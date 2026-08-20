@@ -107,6 +107,34 @@ function activeWindow(until: number | undefined, now: number): number | null {
     : null;
 }
 
+/**
+ * The three honest witnesses of oauth refresh-chain state (#498/#499). Every
+ * surface and seam that asks "is the chain known dead / mid-exchange / backing
+ * off" keys on these — never on a failure REASON, whose presence proves only
+ * that one dispatch failed. "Signed out" copy is earned by terminal evidence
+ * alone; a bare auth-classified dispatch failure earns none of the three.
+ */
+export function hasTerminalOAuthRefreshEvidence(
+  refresh: AvailabilityStats["oauthRefreshFailure"] | undefined,
+): boolean {
+  return refresh?.kind === "terminal";
+}
+
+/** A refresh exchange is durably in flight; render "refreshing", not a verdict. */
+export function hasInFlightOAuthRefresh(
+  refresh: AvailabilityStats["oauthRefreshFailure"] | undefined,
+): boolean {
+  return refresh?.kind === "in_flight";
+}
+
+/** A transient refresh failure is still inside its retry backoff window. */
+export function hasActiveOAuthRefreshBackoff(
+  refresh: AvailabilityStats["oauthRefreshFailure"] | undefined,
+  now: number,
+): boolean {
+  return refresh?.kind === "transient" && activeWindow(refresh.retryAt, now) !== null;
+}
+
 /** The transient refresh backoff blocks use until retryAt (#483); terminal
  * and in_flight are deliberately NOT windows here — terminal projects
  * auth_permanent through its own suppression path (#480), in_flight

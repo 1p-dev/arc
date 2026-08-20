@@ -833,6 +833,86 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     expectInitialPromptThenFailedTurnContinuation();
   });
 
+  it("rescues a stale-token auth failure in place: same profile retries, nothing benches (#498)", async () => {
+    runEmbeddedAttemptMock.mockReset();
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      const authPath = path.join(agentDir, "auth-profiles.json");
+      // The lie shape: the store claims a week of validity while the provider
+      // rejects the access token. The refresh chain is alive.
+      const weekOut = Date.now() + 7 * 24 * 60 * 60_000;
+      await fs.writeFile(
+        authPath,
+        JSON.stringify({
+          version: 1,
+          profiles: {
+            "openai:p1": {
+              type: "oauth",
+              provider: "openai",
+              access: "stale-access",
+              refresh: "alive-refresh",
+              expires: weekOut,
+            },
+            "openai:p2": { type: "api_key", provider: "openai", key: "sk-two" },
+          },
+          usageStats: {
+            "openai:p1": { lastUsed: 1 },
+            "openai:p2": { lastUsed: 2 },
+          },
+        }),
+      );
+      // Same module instance run.ts holds (imported after the registry reset).
+      const { __testing: rescueTesting } = await import("./auth-profiles/oauth-refresh-rescue.js");
+      const refresh = vi.fn(async () => ({
+        status: "updated" as const,
+        store: { version: 1, profiles: {} } as never,
+        credential: {
+          type: "oauth",
+          provider: "openai",
+          access: "fresh-access",
+          refresh: "alive-refresh",
+          expires: weekOut,
+        } as never,
+      }));
+      rescueTesting.setRefreshForTest(refresh as never);
+      try {
+        mockFailedThenSuccessfulAttempt(
+          "Authentication failed for openai. Reconnect this provider under Settings → Providers.",
+        );
+        await runAutoPinnedOpenAiTurn({
+          agentDir,
+          workspaceDir,
+          sessionKey: "agent:test:refresh-rescue",
+          runId: "run:refresh-rescue",
+        });
+
+        expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(2);
+        // The SAME account both times -- rescue, not rotation.
+        expect(runEmbeddedAttemptMock.mock.calls[0]?.[0]).toMatchObject({
+          authProfileId: "openai:p1",
+        });
+        expect(runEmbeddedAttemptMock.mock.calls[1]?.[0]).toMatchObject({
+          authProfileId: "openai:p1",
+        });
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(refresh).toHaveBeenCalledWith(
+          expect.objectContaining({
+            profileId: "openai:p1",
+            source: "reactive_rescue",
+            force: true,
+          }),
+        );
+        // A rescued attempt records no durable verdict, and the sibling was
+        // never touched.
+        const usageStats = await readUsageStats(agentDir);
+        expect(usageStats["openai:p1"]?.cooldownUntil).toBeUndefined();
+        expect(usageStats["openai:p1"]?.disabledReason).toBeUndefined();
+        expect(usageStats["openai:p2"]?.lastUsed).toBe(2);
+      } finally {
+        rescueTesting.setRefreshForTest(null);
+      }
+    });
+  });
+
   it("does not mark a lone revoked OAuth profile successful", async () => {
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       const authPath = path.join(agentDir, "auth-profiles.json");

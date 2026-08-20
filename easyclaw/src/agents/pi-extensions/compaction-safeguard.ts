@@ -1245,6 +1245,15 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
             );
             return;
           }
+          if (event.kind === "refresh_rescue") {
+            log.warn(
+              `[compaction] auth profile "${event.profileId}" hit a stale-token auth failure; ` +
+                (event.outcome === "refreshed"
+                  ? `refreshed in place, retrying the same account`
+                  : `its refresh failed too, proceeding to bench and rotate`),
+            );
+            return;
+          }
           log.warn(
             `[compaction] no usable ${model.provider} account left after ${event.tried} ` +
               `attempt(s); last failure: ${event.message}`,

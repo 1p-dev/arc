@@ -9,7 +9,10 @@ import { applyOAuthRefreshPostPersistSideEffects } from "./oauth-refresh-post-pe
 import { refreshOAuthProfileWithLock, type RefreshOAuthProfileResult } from "./profiles.js";
 import type { OAuthCredential } from "./types.js";
 
-export type ProviderOAuthRefreshSource = "manual_refresh" | "proactive_refresh";
+export type ProviderOAuthRefreshSource =
+  | "manual_refresh"
+  | "proactive_refresh"
+  | "reactive_rescue";
 
 export type ProviderOAuthRefreshResult =
   | {
@@ -26,21 +29,29 @@ export type ProviderOAuthRefreshResult =
   | Exclude<RefreshOAuthProfileResult, { status: "updated" | "exchange_failed" }>;
 
 function eventNames(source: ProviderOAuthRefreshSource): {
-  attempt: "manual_refresh_attempt" | "proactive_refresh_attempt";
-  failure: "manual_refresh_FAILED" | "proactive_refresh_FAILED";
-  success: "manual_refresh_success" | "proactive_refresh_success";
+  attempt: "manual_refresh_attempt" | "proactive_refresh_attempt" | "reactive_rescue_attempt";
+  failure: "manual_refresh_FAILED" | "proactive_refresh_FAILED" | "reactive_rescue_FAILED";
+  success: "manual_refresh_success" | "proactive_refresh_success" | "reactive_rescue_success";
 } {
-  return source === "manual_refresh"
-    ? {
-        attempt: "manual_refresh_attempt",
-        failure: "manual_refresh_FAILED",
-        success: "manual_refresh_success",
-      }
-    : {
-        attempt: "proactive_refresh_attempt",
-        failure: "proactive_refresh_FAILED",
-        success: "proactive_refresh_success",
-      };
+  if (source === "manual_refresh") {
+    return {
+      attempt: "manual_refresh_attempt",
+      failure: "manual_refresh_FAILED",
+      success: "manual_refresh_success",
+    };
+  }
+  if (source === "reactive_rescue") {
+    return {
+      attempt: "reactive_rescue_attempt",
+      failure: "reactive_rescue_FAILED",
+      success: "reactive_rescue_success",
+    };
+  }
+  return {
+    attempt: "proactive_refresh_attempt",
+    failure: "proactive_refresh_FAILED",
+    success: "proactive_refresh_success",
+  };
 }
 
 function safeFailureMessage(provider: string, diagnostic: OAuthRefreshFailureDiagnostic): string {

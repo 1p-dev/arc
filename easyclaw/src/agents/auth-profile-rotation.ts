@@ -39,6 +39,7 @@ import {
   loadAuthProfileStoreForRuntime,
   selectAuthProfile,
 } from "./auth-profiles.js";
+import { attemptOAuthRefreshRescue } from "./auth-profiles/oauth-refresh-rescue.js";
 import {
   classifyProviderAccountFailure,
   createProviderAccountFailureReporter,
@@ -53,6 +54,7 @@ const rotationDeps = {
   loadAuthProfileStoreForRuntime,
   getApiKeyForModel,
   prepareProviderRuntimeAuth,
+  attemptOAuthRefreshRescue,
 };
 
 export const __testing = {
@@ -62,6 +64,8 @@ export const __testing = {
     rotationDeps.getApiKeyForModel = overrides?.getApiKeyForModel ?? getApiKeyForModel;
     rotationDeps.prepareProviderRuntimeAuth =
       overrides?.prepareProviderRuntimeAuth ?? prepareProviderRuntimeAuth;
+    rotationDeps.attemptOAuthRefreshRescue =
+      overrides?.attemptOAuthRefreshRescue ?? attemptOAuthRefreshRescue;
   },
 };
 
@@ -120,7 +124,12 @@ export type AuthProfileRotationEvent =
   | { kind: "rotate"; from: string; to: string; reason: string; message: string }
   | { kind: "probe"; profileId: string }
   | { kind: "exhausted"; tried: number; message: string }
-  | { kind: "resolve_failed"; profileId: string; message: string };
+  | { kind: "resolve_failed"; profileId: string; message: string }
+  /** The one-shot #498 rescue was ATTEMPTED on this profile: `refreshed`
+   * means the same account retries next with a fresh credential and no bench
+   * was recorded; `refresh_failed` means the failure now earns today's
+   * bench-and-rotate path. Skipped rescues emit nothing. */
+  | { kind: "refresh_rescue"; profileId: string; outcome: "refreshed" | "refresh_failed" };
 
 export type AuthProfileRotationParams<T> = {
   model: Model<Api>;
@@ -269,7 +278,7 @@ export async function runWithAuthProfileRotation<T>(
   const provider = params.model.provider;
   const attemptFallback = () =>
     params.attempt({ ...params.fallback, headers: params.inheritedHeaders, rotated: false });
-  const store = loadStore(params.agentDir);
+  let store = loadStore(params.agentDir);
   const candidates = store ? listProfilesForProvider(store, provider) : [];
   if (!store || candidates.length === 0) {
     // Env key, inline key, or an unreadable store: one binding, no rotation.
@@ -281,24 +290,36 @@ export async function runWithAuthProfileRotation<T>(
   // hopeful request, not three guaranteed failures.
   let probeAvailable = params.allowCooldownProbe ?? true;
   let lastError: unknown;
+  // #498: profiles that already spent their one refresh rescue this run, and
+  // the profile a successful rescue retries next, bypassing selection -- the
+  // whole point is that THIS account is healthy again with a fresh credential.
+  const rescuedProfiles = new Set<string>();
+  let rescueRetryProfileId: string | undefined;
 
   for (;;) {
-    const selection = selectAuthProfile({
-      cfg: params.cfg,
-      store,
-      provider,
-      preferredProfile: params.preferredProfileId,
-      exclude: tried,
-      allowCooldownProbe: probeAvailable,
-      now: params.now?.(),
-    });
-    const profileId = selection.profileId;
-    if (!profileId || (selection.allInCooldown && !selection.isProbe)) {
-      break;
-    }
-    if (selection.isProbe) {
-      probeAvailable = false;
-      params.onEvent?.({ kind: "probe", profileId });
+    let profileId: string;
+    if (rescueRetryProfileId !== undefined) {
+      profileId = rescueRetryProfileId;
+      rescueRetryProfileId = undefined;
+    } else {
+      const selection = selectAuthProfile({
+        cfg: params.cfg,
+        store,
+        provider,
+        preferredProfile: params.preferredProfileId,
+        exclude: tried,
+        allowCooldownProbe: probeAvailable,
+        now: params.now?.(),
+      });
+      const selected = selection.profileId;
+      if (!selected || (selection.allInCooldown && !selection.isProbe)) {
+        break;
+      }
+      if (selection.isProbe) {
+        probeAvailable = false;
+        params.onEvent?.({ kind: "probe", profileId: selected });
+      }
+      profileId = selected;
     }
 
     let binding: AuthProfileBinding;
@@ -360,6 +381,34 @@ export async function runWithAuthProfileRotation<T>(
         },
       });
     } catch (error) {
+      // The one-shot #498 rescue: an auth-classified failure on an oauth
+      // profile whose chain is not known-dead gets ONE forced refresh and a
+      // same-account retry BEFORE the failure may bench or rotate. The seam
+      // already logged the assessment; a rescued attempt records no durable
+      // verdict because benching a healthy-after-refresh account is a lie.
+      if (lastAssessment) {
+        const rescue = await rotationDeps.attemptOAuthRefreshRescue({
+          store,
+          profileId,
+          provider,
+          agentDir: params.agentDir,
+          assessment: lastAssessment,
+          rescued: rescuedProfiles,
+          now: params.now?.(),
+        });
+        if (rescue.outcome === "refreshed") {
+          // Adopt the post-refresh snapshot: this loop has no credential-update
+          // subscription, and the stale store's lying expiry would otherwise
+          // hand the retry the very token that just failed.
+          store = rescue.store;
+          rescueRetryProfileId = profileId;
+          params.onEvent?.({ kind: "refresh_rescue", profileId, outcome: "refreshed" });
+          continue;
+        }
+        if (rescue.outcome === "refresh_failed") {
+          params.onEvent?.({ kind: "refresh_rescue", profileId, outcome: "refresh_failed" });
+        }
+      }
       const verdict = await failureReporter.report(
         error,
         lastAssessment

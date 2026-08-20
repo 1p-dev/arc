@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/status.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
+import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import {
@@ -1380,6 +1381,8 @@ export async function runEmbeddedPiAgent(
       }
       try {
         let authRetryPending = false;
+        // #498: profiles that already spent their one-shot refresh rescue.
+        const rescuedOAuthProfiles = new Set<string>();
         const easyCompactionContinuationGate = createEasyCompactionContinuationGate();
         // Monotonic, explicit persistence state. Credential/model failures can
         // happen after the embedded session exists but before prompt submission,
@@ -1463,10 +1466,39 @@ export async function runEmbeddedPiAgent(
                     ? failure.message
                     : String(failure),
             });
-            return attemptFailureReporter.report(failure, {
-              verdict: verdictFromAssessment(assessment),
-              injected: Boolean(assessment.injected),
-            });
+            // #498: an auth-classified failure on an oauth profile whose chain
+            // is not known-dead gets ONE forced refresh and a same-account
+            // retry BEFORE the failure may bench or rotate. The credential
+            // -update subscription installs the fresh token in place for the
+            // retry; a rescued attempt records no durable verdict because
+            // benching a healthy-after-refresh account would record a lie.
+            if (attemptProfileId) {
+              const rescue = await attemptOAuthRefreshRescue({
+                store: authStore,
+                profileId: attemptProfileId,
+                provider,
+                agentDir,
+                assessment,
+                rescued: rescuedOAuthProfiles,
+              });
+              if (rescue.outcome === "refreshed") {
+                return {
+                  failoverReason: null,
+                  profileFailureReason: null,
+                  shouldRotate: false,
+                  genuineRateLimit: false,
+                  message: "",
+                  rescued: true as const,
+                };
+              }
+            }
+            return {
+              ...(await attemptFailureReporter.report(failure, {
+                verdict: verdictFromAssessment(assessment),
+                injected: Boolean(assessment.injected),
+              })),
+              rescued: false as const,
+            };
           };
           const attempt = await runEmbeddedAttempt({
             sessionId: params.sessionId,
@@ -2108,6 +2140,11 @@ export async function runEmbeddedPiAgent(
               fallbackConfigured,
               aborted,
             });
+            if (promptFailureVerdict.rescued) {
+              // Same account, fresh credential; no bench happened.
+              logPromptFailoverDecision("refresh_rescue");
+              continue;
+            }
             if (
               promptFailoverFailure &&
               promptFailoverReason !== "timeout" &&
@@ -2241,6 +2278,12 @@ export async function runEmbeddedPiAgent(
             log.warn(
               `Profile ${lastProfileId} rejected image payload${details ? ` (${details})` : ""}.`,
             );
+          }
+
+          if (assistantFailureVerdict?.rescued && !aborted) {
+            // #498: same account, fresh credential; no bench happened.
+            logAssistantFailoverDecision("refresh_rescue");
+            continue;
           }
 
           // Retryable path failures may still try another account in this turn,

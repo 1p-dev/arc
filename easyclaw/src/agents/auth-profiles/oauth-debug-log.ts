@@ -28,6 +28,9 @@ export type OAuthDiagnosticEventName =
   | "proactive_refresh_attempt"
   | "proactive_refresh_FAILED"
   | "proactive_refresh_success"
+  | "reactive_rescue_attempt"
+  | "reactive_rescue_FAILED"
+  | "reactive_rescue_success"
   | "refresh_attempt"
   | "refresh_failure_state_persist_FAILED"
   | "refresh_FAILED"
@@ -40,7 +43,8 @@ export type OAuthDiagnosticFields = {
     | "manual_refresh"
     | "oauth_connect"
     | "proactive_refresh"
-    | "reactive_refresh";
+    | "reactive_refresh"
+    | "reactive_rescue";
   profileId?: string;
   provider?: string;
   expiresAt?: number | string;
@@ -67,6 +71,9 @@ const EVENT_NAMES = new Set<OAuthDiagnosticEventName>([
   "proactive_refresh_attempt",
   "proactive_refresh_FAILED",
   "proactive_refresh_success",
+  "reactive_rescue_attempt",
+  "reactive_rescue_FAILED",
+  "reactive_rescue_success",
   "refresh_attempt",
   "refresh_failure_state_persist_FAILED",
   "refresh_FAILED",
@@ -80,6 +87,7 @@ const SOURCES = new Set([
   "oauth_connect",
   "proactive_refresh",
   "reactive_refresh",
+  "reactive_rescue",
 ]);
 const STATUS_CODES = new Set([
   "exchange_failed",

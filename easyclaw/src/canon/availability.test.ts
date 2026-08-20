@@ -7,6 +7,9 @@ import {
 import type { AuthProfileStore, ProfileUsageStats } from "../agents/auth-profiles/types.js";
 import {
   aggregateProviderAvailability,
+  hasActiveOAuthRefreshBackoff,
+  hasInFlightOAuthRefresh,
+  hasTerminalOAuthRefreshEvidence,
   isAccountUsable,
   registerAvailabilityFaultHook,
   resolveAccountAvailability,
@@ -333,5 +336,31 @@ describe("the operator disable arm (rulings 19 + 21)", () => {
         now: NOW,
       }).state,
     ).toBe("disabled");
+  });
+});
+
+// The three honest witnesses of refresh-chain state (#498/#499). Surfaces key
+// "Signed out" on terminal evidence ALONE; seams key the rescue gates on the
+// latter two. A bare auth-classified dispatch failure earns none of the three.
+describe("oauth refresh evidence predicates", () => {
+  it("terminal evidence is the kind, nothing else", () => {
+    expect(hasTerminalOAuthRefreshEvidence({ kind: "terminal" })).toBe(true);
+    expect(hasTerminalOAuthRefreshEvidence({ kind: "in_flight" })).toBe(false);
+    expect(hasTerminalOAuthRefreshEvidence({ kind: "transient", retryAt: FUTURE })).toBe(false);
+    expect(hasTerminalOAuthRefreshEvidence(undefined)).toBe(false);
+  });
+
+  it("in-flight is a pending exchange, never a verdict", () => {
+    expect(hasInFlightOAuthRefresh({ kind: "in_flight" })).toBe(true);
+    expect(hasInFlightOAuthRefresh({ kind: "terminal" })).toBe(false);
+    expect(hasInFlightOAuthRefresh(undefined)).toBe(false);
+  });
+
+  it("backoff is transient-with-live-retryAt, expiring by derivation", () => {
+    expect(hasActiveOAuthRefreshBackoff({ kind: "transient", retryAt: FUTURE }, NOW)).toBe(true);
+    expect(hasActiveOAuthRefreshBackoff({ kind: "transient", retryAt: PAST }, NOW)).toBe(false);
+    expect(hasActiveOAuthRefreshBackoff({ kind: "transient" }, NOW)).toBe(false);
+    expect(hasActiveOAuthRefreshBackoff({ kind: "terminal" }, NOW)).toBe(false);
+    expect(hasActiveOAuthRefreshBackoff(undefined, NOW)).toBe(false);
   });
 });

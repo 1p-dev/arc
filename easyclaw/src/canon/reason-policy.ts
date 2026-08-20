@@ -58,6 +58,13 @@ export type ReasonPolicy = {
   /** A probe on this reason consumes the one-shot transient probe slot
    * (billing probes deliberately do not). */
   probeConsumesSlot: boolean;
+  /** On an oauth-type profile, attempt ONE forced refresh and retry the same
+   * account BEFORE this failure may bench, rotate, or claim sign-out. Only
+   * `auth`: a 401 can mean a stale access token whose refresh chain is alive
+   * (the server invalidates early; the stored expiry lies — #498), and the
+   * refresh IS the remedy. Permanent/terminal codes stay unrescuable — their
+   * evidence already proves the chain dead. */
+  oauthRefreshRescue: boolean;
 };
 
 export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
@@ -67,6 +74,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     persistentProviderSkip: true,
     probeAllowed: false,
     probeConsumesSlot: false,
+    oauthRefreshRescue: true,
   },
   auth_permanent: {
     rotationWorthy: true,
@@ -74,6 +82,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     persistentProviderSkip: true,
     probeAllowed: false,
     probeConsumesSlot: false,
+    oauthRefreshRescue: false,
   },
   billing: {
     rotationWorthy: true,
@@ -81,6 +90,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     persistentProviderSkip: false,
     probeAllowed: true,
     probeConsumesSlot: false,
+    oauthRefreshRescue: false,
   },
   rate_limit: {
     rotationWorthy: true,
@@ -88,6 +98,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     persistentProviderSkip: false,
     probeAllowed: true,
     probeConsumesSlot: true,
+    oauthRefreshRescue: false,
   },
   overloaded: {
     rotationWorthy: false,
@@ -95,6 +106,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     persistentProviderSkip: false,
     probeAllowed: true,
     probeConsumesSlot: true,
+    oauthRefreshRescue: false,
   },
   timeout: {
     rotationWorthy: false,
@@ -102,6 +114,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     persistentProviderSkip: false,
     probeAllowed: false,
     probeConsumesSlot: false,
+    oauthRefreshRescue: false,
   },
   format: {
     rotationWorthy: false,
@@ -109,6 +122,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     persistentProviderSkip: false,
     probeAllowed: false,
     probeConsumesSlot: false,
+    oauthRefreshRescue: false,
   },
   model_not_found: {
     rotationWorthy: false,
@@ -116,6 +130,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     persistentProviderSkip: false,
     probeAllowed: false,
     probeConsumesSlot: false,
+    oauthRefreshRescue: false,
   },
   session_expired: {
     rotationWorthy: false,
@@ -123,6 +138,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     persistentProviderSkip: false,
     probeAllowed: false,
     probeConsumesSlot: false,
+    oauthRefreshRescue: false,
   },
   context_too_small: {
     rotationWorthy: false,
@@ -130,6 +146,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     persistentProviderSkip: false,
     probeAllowed: false,
     probeConsumesSlot: false,
+    oauthRefreshRescue: false,
   },
   unknown: {
     rotationWorthy: false,
@@ -137,6 +154,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     persistentProviderSkip: false,
     probeAllowed: true,
     probeConsumesSlot: true,
+    oauthRefreshRescue: false,
   },
 };
 
@@ -175,4 +193,12 @@ export function shouldUseTransientCooldownProbeSlot(
   reason: FailoverReason | null | undefined,
 ): boolean {
   return reason != null && REASON_POLICY[reason].probeConsumesSlot;
+}
+
+/** May this failure attempt the one-shot oauth refresh rescue (#498)?
+ * ELIGIBILITY only — the "is the chain known dead" evidence gates live in
+ * canon/availability.ts and the bounded-once/backoff gates in
+ * auth-profiles/oauth-refresh-rescue.ts. Surfaces must never key on this. */
+export function isOAuthRefreshRescueReason(reason: FailoverReason | null | undefined): boolean {
+  return reason != null && REASON_POLICY[reason].oauthRefreshRescue;
 }

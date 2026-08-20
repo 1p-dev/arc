@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type FailoverReason,
   isBenchableFailureReason,
+  isOAuthRefreshRescueReason,
   isPersistentProviderAuthReason,
   REASON_POLICY,
   ROTATE_WORTHY_REASONS,
@@ -61,6 +62,17 @@ describe("canon reason policy derived views", () => {
       "rate_limit",
       "unknown",
     ]);
+  });
+
+  it("rescues by refresh on exactly the stale-access reason (#498)", () => {
+    // `auth` alone: a 401 on an oauth profile may be a stale access token whose
+    // refresh chain is alive, so ONE forced refresh is the first remedy.
+    // `auth_permanent` and `session_expired` stay unrescuable — their codes
+    // already prove the chain or entitlement dead, and rescuing them would
+    // re-spend a refresh the terminal ladder deliberately stopped.
+    expect(reasonsPassing(isOAuthRefreshRescueReason)).toEqual(["auth"]);
+    expect(isOAuthRefreshRescueReason(null)).toBe(false);
+    expect(isOAuthRefreshRescueReason(undefined)).toBe(false);
   });
 
   it("keeps every rotation-worthy reason benchable, so rotation can record why it moved", () => {
