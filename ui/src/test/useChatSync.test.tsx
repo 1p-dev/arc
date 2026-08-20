@@ -488,6 +488,100 @@ describe("useChatSync", () => {
     expect(JSON.stringify(result.current.messages).match(/visible before acceptance/g)).toHaveLength(1);
   });
 
+  it("recovers from a pending open when a pushed row proves the transcript is readable (#481)", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.messagesOpenSessionPending = true;
+    const sessionKey = "agent:test:aa:pending-open-recovery";
+    seedPausedQueue(sessionKey, [{ id: "recovery-row", text: "sent then reloaded" }]);
+    beginEarlyChatOpen(gateway as never, sessionKey);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    // A reload during the first turn: the rows are not readable yet, so the
+    // snapshot is legitimately empty and the outbox row cannot reconcile.
+    expect(result.current.messages).toHaveLength(0);
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    await act(async () => {
+      await result.current.sendNowFromQueue("recovery-row");
+    });
+    expect(result.current.queuedCount).toBe(1);
+
+    // The turn flushes. Readability follows that flush, not any elapsed time,
+    // so the pushed row is the signal -- and it carries the ASSISTANT row,
+    // while the user's own row (written before this tab subscribed) only comes
+    // back through the sync the push triggers.
+    gateway.messagesOpenSessionPending = false;
+    gateway.historyPayload = {
+      messages: [{
+        role: "user",
+        content: "sent then reloaded",
+        __openclaw: { id: "durable-recovery", seq: 1, clientMessageId: "recovery-row" },
+      }],
+    };
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "assistant-first-flush",
+        messageSeq: 2,
+        message: {
+          role: "assistant",
+          content: "working on it",
+          timestamp: Date.now(),
+          __openclaw: { id: "assistant-first-flush", seq: 2 },
+        },
+      });
+    });
+
+    // The recovery sync brings back the user row, which retires the outbox row.
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+    expect(JSON.stringify(result.current.messages)).toContain("sent then reloaded");
+  });
+
+  it("spends the pending-open recovery only once, however many rows arrive (#481)", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.messagesOpenSessionPending = true;
+    const sessionKey = "agent:test:aa:pending-open-once";
+    beginEarlyChatOpen(gateway as never, sessionKey);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    const before = gateway.request.mock.calls.length;
+
+    // A burst of pushes must not stack fetches: the flag is cleared before the
+    // sync is issued, so this cannot become a request loop.
+    act(() => {
+      for (let i = 2; i <= 6; i += 1) {
+        gateway.emit("session.message", {
+          sessionKey,
+          messageId: `burst-${i}`,
+          messageSeq: i,
+          message: {
+            role: "assistant",
+            content: `chunk ${i}`,
+            timestamp: Date.now(),
+            __openclaw: { id: `burst-${i}`, seq: i },
+          },
+        });
+      }
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+
+    // One recovery sync, not five.
+    const historyCalls = gateway.request.mock.calls
+      .slice(before)
+      .filter(([method]) => method === "sessions.messages.open" || method === "chat.history.page");
+    expect(historyCalls.length).toBeLessThanOrEqual(2);
+  });
+
   it("explains an unknown-agent rejection on the queue row itself (#477)", async () => {
     const gateway = new MockGatewayClient();
     gateway.agentResponse = {

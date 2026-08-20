@@ -475,6 +475,10 @@ function normalizeModelFallback(value: unknown): SessionModelFallback | null {
 
 interface FetchHistoryResult {
   messages: RawChatMessage[];
+  /** The gateway had no readable transcript YET (brand-new chat whose first
+   *  turn has not flushed). The empty snapshot is legitimate but temporary, so
+   *  the caller arms a one-shot recovery rather than treating it as settled. */
+  sessionPending?: boolean;
   /** Server-issued transcript cursor. Null only on the legacy chat.history path. */
   cursor: TranscriptCursor | null;
   /** Server-reported session run status (e.g. "running", "done", null). */
@@ -1104,6 +1108,7 @@ async function fetchOpenedHistory(
     // bounded delta repair.
     return {
       messages: [],
+      sessionPending: true,
       cursor: null,
       status: null,
       activeRunId: null,
@@ -2680,6 +2685,9 @@ export function useChatSync(
   const [isQueuePaused, _setIsQueuePaused] = useState(false);
   const isQueuePausedRef = useRef(false);
   const restoreNeedsPumpRef = useRef(false);
+  /** Set when an open returned an empty pending snapshot; spent by the first
+   *  pushed row, which proves the transcript has become readable (#481). */
+  const pendingOpenRecoveryRef = useRef(false);
   const queuedSendGraceUntilRef = useRef(0);
   const queuePumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mutationReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -4056,6 +4064,7 @@ export function useChatSync(
     let cancelled = false;
     void (async () => {
       let openedAtomically = false;
+      let pendingSnapshot = false;
       if (
         earlyOpen ||
         gateway.features?.methods.includes("sessions.messages.open") === true
@@ -4064,6 +4073,7 @@ export function useChatSync(
         const openedMessages = await doFetch(async () => {
           const result = await fetchOpenedHistory(gateway, key, earlyOpen);
           atomicSnapshotReceived = true;
+          pendingSnapshot = result.sessionPending === true;
           return result;
         });
         if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
@@ -4103,6 +4113,24 @@ export function useChatSync(
           void pumpSendQueueRef.current?.();
         });
       }
+
+      // The open answered "no readable transcript yet": a brand-new chat
+      // reloaded during its first turn, before that turn's rows had flushed.
+      // The empty snapshot is legitimate but temporary, and nothing else would
+      // fetch those rows until the turn ends -- the live subscription only
+      // carries rows written from now on (the user's own row was written
+      // before this tab subscribed), and delta sync deliberately no-ops while
+      // the cursor is null and a run is active. The tab would sit blank, with
+      // its outbox row unreconciled, for the whole turn.
+      //
+      // Arm a ONE-SHOT recovery instead of guessing at a delay. Measured: the
+      // transcript is still unreadable 3s in, because it becomes readable when
+      // the turn first FLUSHES, not after any fixed interval -- which is why
+      // waiting "until the first tool call appears" works by hand. The first
+      // pushed row is exactly that evidence, so the push handler spends the
+      // flag on one reset sync. Event-driven, so no timer, no polling, and no
+      // loop: the flag is cleared before the fetch is issued.
+      if (pendingSnapshot) pendingOpenRecoveryRef.current = true;
     })();
 
     return () => {
@@ -4898,6 +4926,20 @@ export function useChatSync(
         );
       }
       acknowledgePendingSendsFromMessages(visibleMapped, "message-push");
+
+      // This tab opened onto an empty pending snapshot (a new chat reloaded
+      // mid-first-turn, before its rows were readable). A pushed row proves the
+      // transcript is readable NOW -- readability follows the first flush, not
+      // any elapsed time -- so spend the one-shot flag on a single reset sync.
+      // That sync brings in the rows written before this tab subscribed,
+      // notably the user's own message, which is what retires its outbox row.
+      // Cleared BEFORE the call, so repeated pushes cannot stack fetches.
+      if (pendingOpenRecoveryRef.current && !historyCursorRef.current) {
+        pendingOpenRecoveryRef.current = false;
+        chatDebug.log("fetch", "pending-open-recovery", { sessionKey },
+          "pushed row proves the transcript is readable; syncing");
+        void requestTranscriptSyncRef.current?.("reset", "pending-open-recovery");
+      }
       const cursor = historyCursorRef.current;
       if (cursor && rawSeq > 0) {
         const observedThrough = Math.max(cursor.latestSeq, lastPushedTranscriptSeqRef.current);
