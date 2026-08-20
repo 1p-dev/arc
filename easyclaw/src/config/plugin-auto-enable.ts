@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { normalizeProviderId } from "../agents/model-selection.js";
+import { isReservedChannelConfigKey } from "../canon/channel-ids.js";
 import {
   getChatChannelMeta,
   listChatChannels,
@@ -247,7 +248,7 @@ function collectCandidateChannelIds(cfg: OpenClawConfig): string[] {
     return Array.from(channelIds);
   }
   for (const key of Object.keys(configuredChannels)) {
-    if (key === "defaults" || key === "modelByChannel") {
+    if (isReservedChannelConfigKey(key)) {
       continue;
     }
     const normalizedBuiltIn = normalizeChatChannelId(key);
@@ -262,7 +263,7 @@ function configMayNeedPluginManifestRegistry(cfg: OpenClawConfig): boolean {
     return false;
   }
   for (const key of Object.keys(configuredChannels)) {
-    if (key === "defaults" || key === "modelByChannel") {
+    if (isReservedChannelConfigKey(key)) {
       continue;
     }
     if (!normalizeChatChannelId(key)) {

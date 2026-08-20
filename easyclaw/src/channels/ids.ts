@@ -1,18 +1,6 @@
-// Keep built-in channel IDs in a leaf module so shared config/sandbox code can
-// reference them without importing channel registry helpers that may pull in
-// plugin runtime state.
-export const CHAT_CHANNEL_ORDER = [
-  "telegram",
-  "whatsapp",
-  "discord",
-  "irc",
-  "googlechat",
-  "slack",
-  "signal",
-  "imessage",
-  "line",
-] as const;
-
-export type ChatChannelId = (typeof CHAT_CHANNEL_ORDER)[number];
-
-export const CHANNEL_IDS = [...CHAT_CHANNEL_ORDER] as const;
+// The channel-id vocabulary is canon (single-source-of-truth seed 5 F2):
+// src/canon/channel-ids.ts owns the list. This module stays the historical
+// import point so shared config/sandbox code keeps a leaf-module path that
+// never pulls channel registry helpers or plugin runtime state.
+export { CHANNEL_IDS, CHAT_CHANNEL_ORDER } from "../canon/channel-ids.js";
+export type { ChatChannelId } from "../canon/channel-ids.js";

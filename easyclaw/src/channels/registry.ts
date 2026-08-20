@@ -1,3 +1,4 @@
+import { CHAT_CHANNEL_ALIASES } from "../canon/channel-ids.js";
 import { CHANNEL_IDS, CHAT_CHANNEL_ORDER, type ChatChannelId } from "./ids.js";
 import type { ChannelMeta } from "./plugins/types.js";
 import type { ChannelId } from "./plugins/types.js";
@@ -136,12 +137,7 @@ const CHAT_CHANNEL_META: Record<ChatChannelId, ChannelMeta> = {
   },
 };
 
-export const CHAT_CHANNEL_ALIASES: Record<string, ChatChannelId> = {
-  imsg: "imessage",
-  "internet-relay-chat": "irc",
-  "google-chat": "googlechat",
-  gchat: "googlechat",
-};
+export { CHAT_CHANNEL_ALIASES } from "../canon/channel-ids.js";
 
 const normalizeChannelKey = (raw?: string | null): string | undefined => {
   const normalized = raw?.trim().toLowerCase();
