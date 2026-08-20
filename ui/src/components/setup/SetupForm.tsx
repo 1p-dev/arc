@@ -17,6 +17,17 @@ interface SetupFormProps {
 /** How often to re-probe while the instance is still waking. */
 const GATEWAY_PROBE_INTERVAL_MS = 10_000;
 
+/** How long an instance may stay unreachable before we say more about why. */
+const SLOW_CONNECT_NOTICE_MS = 5_000;
+
+/**
+ * When we first saw the instance as unreachable, at module scope alongside
+ * `lastGatewayReachable`. The delayed notice measures from here so a remount
+ * does not restart its clock -- otherwise submitting after a minute of waiting
+ * would take the explanation away and make you earn it again.
+ */
+let unreachableSince: number | null = null;
+
 /**
  * The last answer the reachability probe gave, at module scope.
  *
@@ -48,7 +59,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
   // Easy auth now runs in the gateway process. Keep the reachability probe for
   // status messaging, but default to true and never block the login form.
   const [gatewayReachable, setGatewayReachable] = useState(() => lastGatewayReachable);
-  const [probeInFlight, setProbeInFlight] = useState(false);
+  const [showSlowNotice, setShowSlowNotice] = useState(false);
 
   const isConnecting =
     status === "connecting" || status === "challenge" || status === "authenticating";
@@ -69,11 +80,11 @@ export function SetupForm({ initialError }: SetupFormProps) {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const probe = async () => {
-      setProbeInFlight(true);
       try {
         const s = await createEasyAuthApi(apiUrl, () => "").gatewayStatus();
         if (cancelled) return;
         lastGatewayReachable = s.gatewayReachable;
+        unreachableSince = s.gatewayReachable ? null : (unreachableSince ?? Date.now());
         setGatewayReachable(s.gatewayReachable);
         // Reachable is the end state for a login page: stop asking.
         if (!s.gatewayReachable) timer = setTimeout(() => void probe(), GATEWAY_PROBE_INTERVAL_MS);
@@ -83,8 +94,6 @@ export function SetupForm({ initialError }: SetupFormProps) {
         // that the instance is down -- so hold the last answer rather than
         // inventing one, but keep checking so a blip does not end the polling.
         timer = setTimeout(() => void probe(), GATEWAY_PROBE_INTERVAL_MS);
-      } finally {
-        if (!cancelled) setProbeInFlight(false);
       }
     };
 
@@ -94,6 +103,24 @@ export function SetupForm({ initialError }: SetupFormProps) {
       if (timer) clearTimeout(timer);
     };
   }, [apiUrl, direct]);
+
+  // A short wait is ordinary and needs no explanation. A long one does, so
+  // after a few seconds say what is probably going on -- measured from when
+  // the wait started, not from this mount, so it survives a submit.
+  useEffect(() => {
+    if (direct || gatewayReachable) {
+      setShowSlowNotice(false);
+      return;
+    }
+    if (unreachableSince === null) unreachableSince = Date.now();
+    const waited = Date.now() - unreachableSince;
+    if (waited >= SLOW_CONNECT_NOTICE_MS) {
+      setShowSlowNotice(true);
+      return;
+    }
+    const id = setTimeout(() => setShowSlowNotice(true), SLOW_CONNECT_NOTICE_MS - waited);
+    return () => clearTimeout(id);
+  }, [direct, gatewayReachable]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -326,21 +353,24 @@ export function SetupForm({ initialError }: SetupFormProps) {
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
                 <div className="min-w-0 space-y-1.5">
                   <p>Your instance is still waking up. You can sign in now and we&rsquo;ll keep trying to connect, it can take up to 10 minutes.</p>
-                  {/* The note claims we keep trying, so show the trying. Without
-                      this the panel was indistinguishable from a stuck one. */}
-                  <p className="flex items-center gap-1.5 text-xs opacity-80" aria-live="polite">
-                    {probeInFlight ? (
-                      <>
-                        <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
-                        Checking your instance&hellip;
-                      </>
-                    ) : (
-                      <>
-                        <Loader2 className="h-3 w-3 shrink-0 opacity-40" aria-hidden="true" />
-                        Checking again every {Math.round(GATEWAY_PROBE_INTERVAL_MS / 1000)} seconds.
-                      </>
-                    )}
+                  {/* Spinning for as long as the note is up, not just while a
+                      probe is in flight: a request that answers in a couple of
+                      hundred milliseconds every ten seconds is invisible, and a
+                      still icon on a panel claiming to be trying reads as
+                      stuck. It stops when the note goes, which is the point it
+                      has something to report. */}
+                  <p className="flex items-center gap-1.5 text-xs opacity-80">
+                    <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
+                    Checking your instance&hellip;
                   </p>
+                  {showSlowNotice && (
+                    <p
+                      className="text-xs opacity-80 animate-in fade-in duration-700 motion-reduce:animate-none"
+                      aria-live="polite"
+                    >
+                      Your instance may be updating, or restarting. You&rsquo;ll be connected as soon as it is back online.
+                    </p>
+                  )}
                 </div>
               </div>
             )}

@@ -47,6 +47,7 @@ vi.mock("@/gateway/device-identity", () => ({
 import { SetupForm } from "@/components/setup/SetupForm";
 
 const WAKING_NOTE = /Your instance is still waking up/;
+const SLOW_NOTICE = /may be updating, or restarting/;
 
 /** Let the in-flight probe promise settle. */
 async function settle() {
@@ -120,6 +121,43 @@ describe("login form gateway probe", () => {
     });
     await settle();
     expect(state.gatewayStatus).toHaveBeenCalledTimes(3);
+  });
+
+  it("holds the 'may be updating' line back for a few seconds, then fades it in", async () => {
+    state.gatewayStatus.mockResolvedValue({ gatewayReachable: false });
+
+    render(<SetupForm />);
+    await settle();
+
+    // A short wait is ordinary; leading with "may be updating, or restarting"
+    // would worry someone whose instance was about to answer anyway.
+    expect(screen.queryByText(SLOW_NOTICE)).not.toBeInTheDocument();
+    // The spinner runs from the start, though -- that is the "still trying".
+    expect(screen.getByText(/Checking your instance/)).toBeInTheDocument();
+
+    await act(async () => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(screen.getByText(SLOW_NOTICE)).toBeInTheDocument();
+  });
+
+  it("does not make you wait for the explanation again after a remount", async () => {
+    state.gatewayStatus.mockResolvedValue({ gatewayReachable: false });
+
+    const first = render(<SetupForm />);
+    await settle();
+    await act(async () => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(screen.getByText(SLOW_NOTICE)).toBeInTheDocument();
+    first.unmount();
+
+    // Submitting remounts the form. The wait is measured from when it started,
+    // not from this mount, so the explanation is there rather than earned
+    // twice.
+    render(<SetupForm />);
+    await settle();
+    expect(screen.getByText(SLOW_NOTICE)).toBeInTheDocument();
   });
 
   it("does not blink the note away when the form remounts", async () => {
