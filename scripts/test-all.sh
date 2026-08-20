@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+#
+# Run EVERY test this repository owns, in one command.
+#
+# Why this exists (agency-agent#506): CI deliberately runs only easyclaw's
+# `unit-fast` sub-lane -- 1,306 of 3,433 easyclaw test files. The operator's
+# ruling is that CI stays that way and the LOCAL run covers 100%. Before this
+# script, "the full run" existed only as ad-hoc commands in individual agents'
+# scratch directories: untracked, undiscoverable, and deleted by a restart.
+#
+# Three easyclaw suites are opt-in behind environment variables
+# (scripts/test-parallel.mjs) and four directories have no owning lane at all,
+# so a bare `pnpm test` silently covers a third of the tree. Every one of those
+# gaps is closed here by an explicit lane below.
+#
+# HONEST BY CONSTRUCTION -- the design rule for this script:
+#   * every lane prints its own file/test counts, so a lane that collected
+#     NOTHING shows 0 rather than passing quietly;
+#   * every lane's exit code is surfaced and repeated in the final table;
+#   * a lane whose output carries no recognisable summary is reported as
+#     NO-SUMMARY, never as a pass. A summariser that greps for one line and
+#     finds nothing must not be able to say "green".
+#
+# Usage:
+#   scripts/test-all.sh              # everything (takes ~45-60 min)
+#   scripts/test-all.sh --list       # print the lanes and exit
+#   scripts/test-all.sh --with-e2e   # also run the e2e lane (see E2E below)
+#
+# LOCKING: shares one machine with other agents, so it serialises through
+# .local/scripts/lock.sh under the canonical `test-runner` resource. Pass
+# --no-lock only when you already hold it.
+#
+# E2E: `**/*.e2e.test.ts` is excluded from every default config and runs only
+# under vitest.e2e.config.ts. It is NOT part of the default run here: those
+# suites need a live gateway and credentials, and the smoke/e2e layers were
+# quarantined to tests/legacy/ on 2026-08-19 as old and broken. --with-e2e runs
+# the easyclaw e2e lane deliberately. This is stated rather than silently
+# omitted, because an unstated omission is exactly the bug this script fixes.
+#
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+LOCK="$ROOT/.local/scripts/lock.sh"
+OUT="${TEST_ALL_OUT:-$ROOT/.local/tmp/test-all-$(date -u +%Y%m%dT%H%M%SZ)}"
+WITH_E2E=0
+USE_LOCK=1
+LIST_ONLY=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --with-e2e) WITH_E2E=1 ;;
+    --no-lock) USE_LOCK=0 ;;
+    --list) LIST_ONLY=1 ;;
+    -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) echo "unknown argument: $arg" >&2; exit 2 ;;
+  esac
+done
+
+# Does the unit lane already claim src/agents? Asked of the config itself
+# rather than hardcoded, so this script stays correct both before and after
+# the inherited `src/agents/**` exclusion is removed (#506). If the unit lane
+# claims it, a separate agents lane would just re-run ~669 files for nothing.
+agents_claimed_by_unit() {
+  node --input-type=module -e '
+    import { isUnitConfigTestFile } from "./vitest.unit-paths.mjs";
+    process.exit(isUnitConfigTestFile("src/agents/whole-flow/whole-flow.test.ts") ? 0 : 1);
+  ' >/dev/null 2>&1
+}
+
+# lane: <name> <dir> <command...>
+LANES=()
+add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"); }
+
+add_lane easyclaw-unit       easyclaw "pnpm test"
+add_lane easyclaw-gateway    easyclaw "pnpm test:gateway"
+add_lane easyclaw-channels   easyclaw "pnpm test:channels"
+add_lane easyclaw-extensions easyclaw "pnpm test:extensions"
+# The four directories with no owning lane. src/line has no package script at
+# all (browser/auto-reply/commands do), so all four are named explicitly here
+# rather than relying on scripts that only partly exist.
+add_lane easyclaw-rest       easyclaw "pnpm vitest run --config vitest.config.ts src/auto-reply src/browser src/commands src/line"
+if ! ( cd "$ROOT/easyclaw" && agents_claimed_by_unit ); then
+  add_lane easyclaw-agents   easyclaw "pnpm vitest run --config vitest.config.ts src/agents"
+fi
+add_lane ui                  ui                   "npm test"
+add_lane plugin              plugin               "npm test"
+add_lane tests-unit          tests                "npm run test:unit"
+add_lane plugin-email        plugin-email-channel "npm test"
+add_lane search-indexer      search-indexer       "npm test"
+if [ "$WITH_E2E" = "1" ]; then
+  add_lane easyclaw-e2e      easyclaw "pnpm test:e2e"
+fi
+
+if [ "$LIST_ONLY" = "1" ]; then
+  printf '%-20s %-22s %s\n' LANE DIR COMMAND
+  for entry in "${LANES[@]}"; do
+    IFS=$'\t' read -r n d c <<<"$entry"
+    printf '%-20s %-22s %s\n' "$n" "$d" "$c"
+  done
+  exit 0
+fi
+
+run_all() {
+  mkdir -p "$OUT"
+  echo "test-all: $(git -C "$ROOT" rev-parse --short HEAD) -> $OUT"
+  local results=()
+  for entry in "${LANES[@]}"; do
+    IFS=$'\t' read -r name dir cmd <<<"$entry"
+    echo "=== ${name} START ==="
+    ( cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
+    local rc=$?
+    # Counts come from the raw log, summed across every summary a lane prints
+    # (easyclaw's runner emits one per sub-lane; reading only the last reports
+    # a single small sub-lane as the whole lane).
+    local summary
+    summary=$(python3 - "$OUT/$name.log" <<'PY'
+import re, sys
+t = open(sys.argv[1], errors="replace").read()
+fl = set(re.findall(r"Test Files\s+(?:(\d+) failed \| )?(\d+) passed(?: \| \d+ skipped)? \((\d+)\)", t))
+ts = set(re.findall(r"Tests\s+(?:(\d+) failed \| )?(\d+) passed(?: \| \d+ skipped)? \((\d+)\)", t))
+if not fl and not ts:
+    print("NO-SUMMARY")
+else:
+    fp = sum(int(b) for _, b, _ in fl); ff = sum(int(a or 0) for a, _, _ in fl)
+    tp = sum(int(b) for _, b, _ in ts); tf = sum(int(a or 0) for a, _, _ in ts)
+    zero = len(re.findall(r"\(0 test\)", t))
+    print(f"files {fp}/{ff}f tests {tp}/{tf}f" + (f" ZERO-TEST:{zero}" if zero else ""))
+PY
+)
+    echo "=== ${name} exit=${rc} ${summary} ==="
+    results+=("${name}"$'\t'"${rc}"$'\t'"${summary}")
+  done
+
+  echo
+  echo "================ test-all summary ================"
+  printf '%-20s %-5s %s\n' LANE EXIT COUNTS
+  local failed=0
+  for r in "${results[@]}"; do
+    IFS=$'\t' read -r n rc s <<<"$r"
+    printf '%-20s %-5s %s\n' "$n" "$rc" "$s"
+    # A lane is a problem if it exited non-zero OR printed no summary at all.
+    # The second case is the one a grep-based summariser reports as success.
+    [ "$rc" != "0" ] && failed=1
+    [ "$s" = "NO-SUMMARY" ] && failed=1
+  done
+  echo "logs: $OUT"
+  if [ "$failed" != "0" ]; then
+    echo "RESULT: NOT CLEAN -- see the lanes above with a non-zero exit or NO-SUMMARY"
+    return 1
+  fi
+  echo "RESULT: all lanes clean"
+  return 0
+}
+
+if [ "$USE_LOCK" = "1" ] && [ -x "$LOCK" ]; then
+  export TEST_ALL_OUT="$OUT"
+  exec "$LOCK" run test-runner "test-all: full local suite" -- bash "${BASH_SOURCE[0]}" --no-lock \
+    $([ "$WITH_E2E" = "1" ] && echo --with-e2e)
+fi
+
+run_all
