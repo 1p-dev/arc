@@ -14,6 +14,20 @@ export class CommandLaneClearedError extends Error {
 }
 
 /**
+ * Thrown when a queued command is withdrawn by its own caller via the
+ * AbortSignal passed at enqueue (#481). Distinct from CommandLaneClearedError
+ * on purpose: cleared is lane-wide and administrative, withdrawn is one
+ * caller taking back one piece of queued work -- consumers surface them
+ * differently ("queue cleared" vs "cancelled by you").
+ */
+export class CommandLaneWithdrawnError extends Error {
+  constructor(lane?: string) {
+    super(lane ? `Queued command withdrawn from lane "${lane}"` : "Queued command withdrawn");
+    this.name = "CommandLaneWithdrawnError";
+  }
+}
+
+/**
  * Dedicated error type thrown when a new command is rejected because the
  * gateway is currently draining for restart.
  */
@@ -36,6 +50,37 @@ type QueueEntry = {
   enqueuedAt: number;
   warnAfterMs: number;
   onWait?: (waitMs: number, queuedAhead: number) => void;
+  onQueued?: (info: { queuedAhead: number; activeCount: number }) => void;
+  /** Unhooks the withdrawal AbortSignal listener; set only when a signal was passed. */
+  detachAbort?: () => void;
+};
+
+export type EnqueueCommandOptions = {
+  warnAfterMs?: number;
+  /**
+   * Retrospective wait report, UNCHANGED semantics: fires at dequeue when the
+   * wait exceeded warnAfterMs -- i.e. only once the wait is already over.
+   */
+  onWait?: (waitMs: number, queuedAhead: number) => void;
+  /**
+   * The LIVE half of #481. Fires synchronously at enqueue if the task could
+   * not start immediately -- while the wait is happening, not after it. This
+   * is the hook a user-facing "queued behind a running turn" signal builds
+   * on; `onWait` cannot carry it, because `onWait` is retrospective by
+   * construction (it fires at dequeue). Not fired for tasks that start at
+   * once: a false "you are queued" is the inverse defect of the silence.
+   */
+  onQueued?: (info: { queuedAhead: number; activeCount: number }) => void;
+  /**
+   * Caller-scoped withdrawal, the second half of #481. Aborting while the
+   * task is QUEUED removes it and rejects its promise with
+   * CommandLaneWithdrawnError -- the caller takes back their own work without
+   * touching the lane. Aborting after the task started is a no-op at this
+   * layer: in-flight work belongs to the task, which is the same boundary
+   * clearCommandLane keeps. A signal already aborted at enqueue is refused
+   * before queueing.
+   */
+  signal?: AbortSignal;
 };
 
 type LaneState = {
@@ -174,6 +219,7 @@ function drainLane(lane: string) {
         state.queue.length > 0
       ) {
         const entry = state.queue.shift() as QueueEntry;
+        entry.detachAbort?.(); // started: withdrawal is no longer possible
         const waitedMs = Date.now() - entry.enqueuedAt;
         if (waitedMs >= entry.warnAfterMs) {
           try {
@@ -242,37 +288,62 @@ export function setCommandLaneConcurrency(lane: string, maxConcurrent: number) {
 export function enqueueCommandInLane<T>(
   lane: string,
   task: () => Promise<T>,
-  opts?: {
-    warnAfterMs?: number;
-    onWait?: (waitMs: number, queuedAhead: number) => void;
-  },
+  opts?: EnqueueCommandOptions,
 ): Promise<T> {
   if (queueState.gatewayDraining) {
     return Promise.reject(new GatewayDrainingError());
   }
   const cleaned = normalizeLane(lane);
+  if (opts?.signal?.aborted) {
+    return Promise.reject(new CommandLaneWithdrawnError(cleaned));
+  }
   const warnAfterMs = opts?.warnAfterMs ?? 2_000;
   const state = getLaneState(cleaned);
   return new Promise<T>((resolve, reject) => {
-    state.queue.push({
+    const entry: QueueEntry = {
       task: () => task(),
       resolve: (value) => resolve(value as T),
       reject,
       enqueuedAt: Date.now(),
       warnAfterMs,
       onWait: opts?.onWait,
-    });
+      onQueued: opts?.onQueued,
+    };
+    const signal = opts?.signal;
+    if (signal) {
+      const onAbort = () => {
+        const index = state.queue.indexOf(entry);
+        if (index === -1) {
+          return; // already started (or cleared); in-flight work is the task's own concern
+        }
+        state.queue.splice(index, 1);
+        entry.detachAbort?.();
+        diag.info(`lane task withdrawn: lane=${cleaned} waitedMs=${Date.now() - entry.enqueuedAt}`);
+        entry.reject(new CommandLaneWithdrawnError(cleaned));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      entry.detachAbort = () => signal.removeEventListener("abort", onAbort);
+    }
+    state.queue.push(entry);
     logLaneEnqueue(cleaned, getLaneDepth(state));
     drainLane(cleaned);
+    // Fire the live queued signal only if the synchronous drain did not start
+    // the task. drainLane pumps synchronously, so "still in the queue here"
+    // means "genuinely waiting behind other work".
+    const stillQueuedAt = state.queue.indexOf(entry);
+    if (stillQueuedAt !== -1 && entry.onQueued) {
+      try {
+        entry.onQueued({ queuedAhead: stillQueuedAt, activeCount: state.activeTaskIds.size });
+      } catch (err) {
+        diag.error(`lane onQueued callback failed: lane=${cleaned} error="${String(err)}"`);
+      }
+    }
   });
 }
 
 export function enqueueCommand<T>(
   task: () => Promise<T>,
-  opts?: {
-    warnAfterMs?: number;
-    onWait?: (waitMs: number, queuedAhead: number) => void;
-  },
+  opts?: EnqueueCommandOptions,
 ): Promise<T> {
   return enqueueCommandInLane(CommandLane.Main, task, opts);
 }
@@ -321,6 +392,7 @@ export function clearCommandLane(lane: string = CommandLane.Main) {
   const removed = state.queue.length;
   const pending = state.queue.splice(0);
   for (const entry of pending) {
+    entry.detachAbort?.();
     entry.reject(new CommandLaneClearedError(cleaned));
   }
   return removed;

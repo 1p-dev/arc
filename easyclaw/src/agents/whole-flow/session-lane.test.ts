@@ -9,21 +9,26 @@
  * the seam where they live -- `src/process/command-queue.ts` -- with no model,
  * no gateway, and ~30ms tasks.
  *
- * Everything here is pins-current: the suite documents what the queue does
- * today so the #481 fix flips markers rather than rewrites tests. The sharpest
- * pin is L2: the queue's ONLY wait-observability hook (`onWait`) fires at
- * DEQUEUE time, so it is retrospective by construction -- during the wait the
- * caller cannot hear anything, which is the mechanical location of the silence
- * users experience. A queued-signal fix cannot be built on `onWait` as it
- * stands, and when one lands, L2 fails and says so.
+ * L1/L3/L4 are pins-current: they document the queue as it stands. L2 was the
+ * pins-current record of the #481 silence -- the only wait hook (`onWait`)
+ * fires at DEQUEUE time, retrospective by construction -- and has FLIPPED, as
+ * designed, now that the fix exists: it asserts the live half (`onQueued`
+ * fires at enqueue, during the wait) while still pinning that `onWait` keeps
+ * its retrospective semantics unchanged. L5-L7 assert the second half of the
+ * fix: caller-scoped withdrawal via AbortSignal, which can remove QUEUED work
+ * and deliberately cannot touch RUNNING work (that boundary is L4's truth and
+ * it holds).
  */
 
 import { afterEach, describe, expect, it } from "vitest";
 import {
   clearCommandLane,
   CommandLaneClearedError,
+  CommandLaneWithdrawnError,
   enqueueCommandInLane,
-  getQueueSize,
+  // Queue-only, deliberately: getQueueSize counts the RUNNING task as well,
+  // which reads as "still queued" in exactly the tests that assert withdrawal.
+  getQueuedCommandCount,
   setCommandLaneConcurrency,
 } from "../../process/command-queue.js";
 
@@ -61,10 +66,11 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
     expect(order).toEqual(["first-start", "first-end", "second-start"]);
   });
 
-  it("L2: the only wait signal fires at dequeue -- the wait itself is silent", async () => {
-    const lane = freshLane("silent-wait");
+  it("L2 (flipped): a queued turn gets a LIVE signal at enqueue; onWait stays retrospective", async () => {
+    const lane = freshLane("live-signal");
+    let onQueuedAt: number | null = null;
+    let onQueuedInfo: { queuedAhead: number; activeCount: number } | null = null;
     let onWaitAt: number | null = null;
-    let onWaitMs: number | null = null;
     let firstEndAt: number | null = null;
 
     const first = enqueueCommandInLane(lane, async () => {
@@ -72,28 +78,41 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
       firstEndAt = Date.now();
     });
     await sleep(5);
-    // warnAfterMs: 0 -- the wait "exceeds" the threshold immediately. If the
-    // queue could signal during the wait, this is the configuration that would
-    // make it do so.
     const second = enqueueCommandInLane(
       lane,
       async () => {},
-      { warnAfterMs: 0, onWait: (waitedMs) => { onWaitAt = Date.now(); onWaitMs = waitedMs; } },
+      {
+        warnAfterMs: 0,
+        onWait: () => { onWaitAt = Date.now(); },
+        onQueued: (info) => { onQueuedAt = Date.now(); onQueuedInfo = info; },
+      },
     );
 
-    // Mid-wait: the follow-up is queued, its threshold long exceeded, and the
-    // hook has NOT fired. This is the silence, pinned.
+    // The live half: the caller heard "you are queued" DURING the wait --
+    // synchronously at enqueue, before the running turn ended. This was the
+    // #481 silence, and this assertion is the pins-current L2 flipped.
+    expect(onQueuedAt).not.toBeNull();
+    expect(firstEndAt).toBeNull();
+    expect(onQueuedInfo!.activeCount).toBeGreaterThanOrEqual(1);
+    expect(onQueuedInfo!.queuedAhead).toBe(0);
+
+    // The retrospective hook is UNCHANGED: still silent mid-wait...
     await sleep(15);
-    expect(getQueueSize(lane)).toBeGreaterThan(0);
     expect(onWaitAt).toBeNull();
 
     await Promise.all([first, second]);
-    // The signal arrived -- but only at dequeue, i.e. when the wait was already
-    // over. Retrospective by construction.
+    // ...and still fires only at dequeue.
     expect(onWaitAt).not.toBeNull();
-    expect(firstEndAt).not.toBeNull();
     expect(onWaitAt!).toBeGreaterThanOrEqual(firstEndAt!);
-    expect(onWaitMs!).toBeGreaterThanOrEqual(30);
+  });
+
+  it("L2b: a turn that starts immediately gets NO queued signal", async () => {
+    const lane = freshLane("no-false-signal");
+    let onQueuedFired = false;
+    await enqueueCommandInLane(lane, async () => {}, { onQueued: () => { onQueuedFired = true; } });
+    // An empty lane starts the task synchronously; a "you are queued" here
+    // would be a false signal, the inverse defect of the silence.
+    expect(onQueuedFired).toBe(false);
   });
 
   it("L3: abandoning the wait does not withdraw the work", async () => {
@@ -115,6 +134,66 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
     await first;
     await second; // the abandoned work runs anyway
     expect(followupRan).toBe(true);
+  });
+
+  it("L5: an aborted signal withdraws QUEUED work promptly, leaving the running turn alone", async () => {
+    const lane = freshLane("withdraw");
+    let followupRan = false;
+    let firstCompleted = false;
+
+    const first = enqueueCommandInLane(lane, async () => {
+      await sleep(40);
+      firstCompleted = true;
+    });
+    await sleep(5);
+    const controller = new AbortController();
+    const second = enqueueCommandInLane(
+      lane,
+      async () => { followupRan = true; },
+      { signal: controller.signal },
+    );
+
+    controller.abort();
+    // The withdrawal is LIVE: the rejection lands while the first turn is
+    // still running, not after it -- the cancel no longer queues behind the
+    // work it exists to stop.
+    const rejectedAt = await second.then(
+      () => { throw new Error("second should have been withdrawn"); },
+      (err) => { expect(err).toBeInstanceOf(CommandLaneWithdrawnError); return Date.now(); },
+    );
+    expect(firstCompleted).toBe(false);
+    expect(getQueuedCommandCount(lane)).toBe(0);
+
+    await first;
+    expect(firstCompleted).toBe(true);
+    expect(followupRan).toBe(false); // withdrawn work never runs
+    expect(rejectedAt).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("L6: aborting after the task started is a no-op at the queue layer", async () => {
+    const lane = freshLane("late-abort");
+    const controller = new AbortController();
+    let ran = false;
+    const task = enqueueCommandInLane(
+      lane,
+      async () => { await sleep(20); ran = true; return "done"; },
+      { signal: controller.signal },
+    );
+    await sleep(5); // task is running
+    controller.abort(); // in-flight work is the task's own concern (L4's boundary)
+    await expect(task).resolves.toBe("done");
+    expect(ran).toBe(true);
+  });
+
+  it("L7: a pre-aborted signal is refused at enqueue and never queues", async () => {
+    const lane = freshLane("pre-aborted");
+    const controller = new AbortController();
+    controller.abort();
+    let ran = false;
+    const task = enqueueCommandInLane(lane, async () => { ran = true; }, { signal: controller.signal });
+    await expect(task).rejects.toBeInstanceOf(CommandLaneWithdrawnError);
+    expect(ran).toBe(false);
+    expect(getQueuedCommandCount(lane)).toBe(0);
   });
 
   it("L4: clearing the lane rejects QUEUED work but cannot stop the RUNNING turn", async () => {
