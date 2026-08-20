@@ -21,6 +21,7 @@ import {
 import { useContext, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
+import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { EasyGatewayOkHeader } from "@/components/chat/EasyGatewayOkHeader";
 import { isModelFresh } from "@/components/ModelPickerModal";
 import {
@@ -691,6 +692,19 @@ const ErrorBubbleCard = ({
               </div>
             </div>
           )}
+          {/* The same collapsed explainer the fallback cards carry. This card
+              already has a "Details" list of raw attempt errors; the panel is
+              the human account of the same turn -- what was tried, why it did
+              not serve, and what to do -- composed in canon rather than
+              assembled here. Absent on older rows, in which case nothing
+              renders. */}
+          <WhyExplainer
+            data={
+              modelFailure?.why
+                ? { why: modelFailure.why, ...(modelFailure.trace ? { trace: modelFailure.trace } : {}) }
+                : undefined
+            }
+          />
           {modelFailure?.action.path === "/admin/models" && (
             <div className="mt-2">
               <Link
@@ -1013,18 +1027,103 @@ function splitModelFallbackNotice(
 
 /** A non-error system entry (model-fallback, gateway-restart, notice): a small
  *  muted strip with a severity-toned icon. */
+/** One row of the per-turn candidate walk. Rendered in the order the gateway
+ *  gives it and never re-sorted: the order IS the information -- it is what
+ *  was tried, in the sequence it was tried. */
+type FallbackTraceRow = {
+  ref?: unknown;
+  outcome?: unknown;
+  reason?: unknown;
+  until?: unknown;
+};
+
+function readTrace(data: Record<string, unknown> | undefined): FallbackTraceRow[] {
+  const raw = data?.trace;
+  return Array.isArray(raw) ? (raw as FallbackTraceRow[]) : [];
+}
+
+/**
+ * "Why am I seeing this?" -- collapsed by default, so nobody who does not care
+ * sees more than they do today.
+ *
+ * Everything inside comes from the event: `why` is one sentence-complete string
+ * composed in canon, and `trace` is the ordered candidate walk. The UI renders
+ * and never composes, for the reason the ignore/provider-off mix-up taught --
+ * prose assembled here from codes says the wrong thing the moment a new cause
+ * appears. When `why` is absent (rows written before the field) the affordance
+ * does not appear at all, rather than opening onto a thinner reconstruction.
+ */
+const WhyExplainer = ({ data }: { data?: Record<string, unknown> }) => {
+  const [open, setOpen] = useState(false);
+  const why = readFallbackDataString(data, "why");
+  if (!why) return null;
+  const trace = readTrace(data);
+  return (
+    <div className="mt-1.5">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-expanded={open}
+        className="inline-flex items-center gap-1 text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+      >
+        <ChevronRight className={cn("h-3 w-3 transition-transform", open && "rotate-90")} />
+        Why am I seeing this?
+      </button>
+      {open && (
+        <div className="mt-1.5 space-y-2 rounded border border-border bg-muted/30 px-2.5 py-2">
+          <p className="break-words whitespace-pre-wrap text-[11px] leading-relaxed text-foreground/80">
+            {why}
+          </p>
+          {trace.length > 0 && (
+            <ol className="space-y-1">
+              {trace.map((row, index) => {
+                const ref = typeof row.ref === "string" ? row.ref : "";
+                const outcome = typeof row.outcome === "string" ? row.outcome : "";
+                const reason = typeof row.reason === "string" ? row.reason : "";
+                const until = typeof row.until === "number" ? row.until : undefined;
+                return (
+                  <li
+                    key={`${ref}-${index}`}
+                    className="flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-muted-foreground"
+                  >
+                    <span
+                      className={cn(
+                        "font-mono",
+                        outcome === "served" ? "text-foreground/80" : "line-through",
+                      )}
+                    >
+                      {ref}
+                    </span>
+                    {outcome && <span>{outcome}</span>}
+                    {reason && <span className="font-mono">({reason})</span>}
+                    {until !== undefined && <span>until {formatAvailabilityUntil(until)}</span>}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 const SystemNoticeStrip = ({
   severity,
   text,
   detail,
   headline = false,
   role,
+  explain,
 }: {
   severity: "info" | "warn" | "error";
   text: string;
   detail?: string;
   headline?: boolean;
   role?: "status";
+  /** Event data carrying `why` / `trace`; the affordance renders only when
+   *  `why` is present. */
+  explain?: Record<string, unknown>;
 }) => {
   // Same visual language as ErrorBubbleCard: flat card, amber accent edge for
   // anything that needs attention, the solid WarningSign instead of a thin
@@ -1056,10 +1155,12 @@ const SystemNoticeStrip = ({
           <div className="mt-0.5 break-words whitespace-pre-wrap text-muted-foreground">
             {stripLeadingWarningEmoji(detail)}
           </div>
+          <WhyExplainer data={explain} />
         </div>
       ) : (
         <div className="min-w-0 break-words whitespace-pre-wrap text-foreground/80">
           {stripLeadingWarningEmoji(text)}
+          <WhyExplainer data={explain} />
         </div>
       )}
     </div>
@@ -1429,13 +1530,20 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
   if (system.type === "model-fallback") {
     const parts = splitModelFallbackNotice(text, system.data);
     return parts ? (
-      <SystemNoticeStrip severity={system.severity} text={parts.transition} detail={parts.reason} />
+      <SystemNoticeStrip
+        severity={system.severity}
+        text={parts.transition}
+        detail={parts.reason}
+        explain={system.data}
+      />
     ) : (
-      <SystemNoticeStrip severity={system.severity} text={text} />
+      <SystemNoticeStrip severity={system.severity} text={text} explain={system.data} />
     );
   }
   if (system.type === "model-refused") {
-    return <SystemNoticeStrip severity={system.severity} text={text} />;
+    // Carries `why` but never `trace`: nothing was tried, so there is no walk
+    // to show. The explainer renders the sentence alone.
+    return <SystemNoticeStrip severity={system.severity} text={text} explain={system.data} />;
   }
   return null;
 }

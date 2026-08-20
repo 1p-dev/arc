@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 
 describe("SystemNoticeCard model fallback", () => {
@@ -190,5 +191,158 @@ describe("SystemNoticeCard model fallback", () => {
     );
 
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("the explainer (ruling: give the cards an explainer)", () => {
+  // Fixtures are {9a2}'s, copied from the gateway tests rather than invented --
+  // the testModel red earlier tonight came from a fixture describing a payload
+  // the gateway had stopped producing.
+  const PINNED_PROVIDER_OFF = {
+    fromProvider: "openai",
+    fromModel: "gpt-4.1-mini",
+    toProvider: "anthropic",
+    toModel: "claude-opus-4-5",
+    reason: "Its provider is switched off",
+    cause: "operator_intent",
+    detail: "You've switched off the provider of openai/gpt-4.1-mini",
+    why: "You pinned openai/gpt-4.1-mini. Tried openai/gpt-4.1-mini — provider switched off by you. Serving from anthropic/claude-opus-4-5. The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. What you can do: re-enable the provider under Settings → Providers, or pick another model.",
+    trace: [
+      { ref: "openai/gpt-4.1-mini", outcome: "skipped", reason: "provider_switched_off" },
+      { ref: "anthropic/claude-opus-4-5", outcome: "served" },
+    ],
+  };
+
+  it("stays collapsed until asked", () => {
+    render(<SystemNoticeCard system={{ type: "model-fallback", severity: "info", data: PINNED_PROVIDER_OFF }} text="Serving from anthropic/claude-opus-4-5." />);
+
+    // Nobody who does not care sees more than they did before.
+    expect(screen.getByRole("button", { name: /Why am I seeing this/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText(/You pinned openai\/gpt-4.1-mini/)).not.toBeInTheDocument();
+  });
+
+  it("shows the gateway's sentence and the walk, in the order given", () => {
+    render(<SystemNoticeCard system={{ type: "model-fallback", severity: "info", data: PINNED_PROVIDER_OFF }} text="Serving from anthropic/claude-opus-4-5." />);
+    fireEvent.click(screen.getByRole("button", { name: /Why am I seeing this/ }));
+
+    expect(screen.getByText(/You pinned openai\/gpt-4.1-mini/)).toBeInTheDocument();
+    const rows = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
+    // Order is the information: what was tried, in the sequence tried. Never sorted.
+    expect(rows[0]).toContain("openai/gpt-4.1-mini");
+    expect(rows[0]).toContain("skipped");
+    expect(rows[1]).toContain("anthropic/claude-opus-4-5");
+    expect(rows[1]).toContain("served");
+  });
+
+  it("renders a clocked skip's recovery time", () => {
+    const until = Date.now() + 10 * 60_000;
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "model-fallback",
+          severity: "info",
+          data: {
+            ...PINNED_PROVIDER_OFF,
+            trace: [
+              { ref: "moonshot/kimi-k3", outcome: "skipped", reason: "rate_limit", until },
+              { ref: "openai/gpt-5.2", outcome: "served" },
+            ],
+          },
+        }}
+        text="Serving from openai/gpt-5.2."
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Why am I seeing this/ }));
+
+    expect(screen.getByText(new RegExp(formatAvailabilityUntil(until)))).toBeInTheDocument();
+  });
+
+  it("offers nothing on a row written before the field existed", () => {
+    // An old transcript must not offer a "Why?" that opens onto a thinner
+    // reconstruction. No `why`, no affordance.
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "model-fallback",
+          severity: "info",
+          data: { ...PINNED_PROVIDER_OFF, why: undefined, trace: undefined },
+        }}
+        text="Serving from anthropic/claude-opus-4-5."
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /Why am I seeing this/ })).not.toBeInTheDocument();
+  });
+
+  it("explains a refusal, which has a why but no walk", () => {
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "model-refused",
+          severity: "warn",
+          data: {
+            why: "Can't switch to `openai/gpt-small`: this thread is ~180k tokens; that model's window is 128k. Pick a model with a larger context window or compact the conversation first. The chat stays on its current model.",
+          },
+        }}
+        text="Refused: openai/gpt-small."
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Why am I seeing this/ }));
+
+    expect(screen.getByText(/window is 128k/)).toBeInTheDocument();
+    // Nothing was tried, so there is no walk to show.
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  });
+});
+
+describe("the terminal all-models-failed card explains itself too", () => {
+  // {9a2}'s fixture verbatim. Terminal, so no row ever reads "served".
+  const MODEL_FAILURE = {
+    reason: "auth",
+    title: "No model could serve this turn",
+    message: "Every model in the chain failed.",
+    action: { label: "Open Providers", path: "/admin/providers" as const },
+    attempts: [
+      { provider: "openai-codex", model: "gpt-5.6-terra", error: "signed out" },
+      { provider: "openai-codex", model: "gpt-5.5", error: "signed out" },
+    ],
+    availableProviders: [],
+    why: "No model could serve this turn. Tried openai-codex/gpt-5.6-terra — signed out, needs reconnecting. Tried openai-codex/gpt-5.5 — signed out, needs reconnecting. No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
+    trace: [
+      { ref: "openai-codex/gpt-5.6-terra", outcome: "failed", reason: "auth" },
+      { ref: "openai-codex/gpt-5.5", outcome: "skipped", reason: "auth" },
+    ],
+  };
+
+  it("offers the panel and names the missing fallback as the thing to fix", () => {
+    // Through SystemNoticeCard so the test exercises the PARSER too: it must
+    // pass `why`/`trace` through, having always dropped unknown keys.
+    render(
+      <SystemNoticeCard
+        system={{ type: "auth", severity: "error", data: { modelFailure: MODEL_FAILURE } }}
+        text="Every model in the chain failed."
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Why am I seeing this/ }));
+    expect(screen.getByText(/No fallback is configured under Routes/)).toBeInTheDocument();
+
+    const rows = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
+    // Nothing served, so no row says so -- the walk ends without a winner.
+    expect(rows.join(" ")).not.toContain("served");
+  });
+
+  it("offers nothing when the row predates the field", () => {
+    const { why, trace, ...older } = MODEL_FAILURE;
+    void why;
+    void trace;
+    render(
+      <SystemNoticeCard
+        system={{ type: "auth", severity: "error", data: { modelFailure: older } }}
+        text="Every model in the chain failed."
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /Why am I seeing this/ })).not.toBeInTheDocument();
   });
 });

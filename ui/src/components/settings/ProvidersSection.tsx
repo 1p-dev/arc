@@ -1436,11 +1436,22 @@ export function ProvidersSection({
                         </div>
                       )}
                       {accountIssues[p.id] && !signedOutAccounts[p.id] && (
+                        /* THIS is the "ChatGPT is busy" line the operator could
+                           not see: a 10px red string with no ground, tucked
+                           under the account identity. The per-account cooldown
+                           TAG in the action strip is a different element and
+                           was already restyled; an overloaded account reports
+                           through providers.health as an account ISSUE and
+                           lands here instead. Same red-with-white label at the
+                           same scale as the Off tag, so a state that stops the
+                           account working is legible at a glance. */
                         <div
-                          className="mt-1 truncate text-[10px] font-medium text-destructive"
+                          className={`mt-1 inline-flex h-6 max-w-full items-center gap-1 self-start rounded px-1.5 text-xs font-medium ${availabilityToneClasses(
+                            "intent",
+                          )}`}
                           title={`${accountIssues[p.id].title}. ${accountIssues[p.id].message}`}
                         >
-                          {accountIssues[p.id].title}
+                          <span className="truncate">{accountIssues[p.id].title}</span>
                         </div>
                       )}
                     </div>

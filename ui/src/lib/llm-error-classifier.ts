@@ -49,6 +49,12 @@ export type TerminalModelFailurePresentation = {
   };
   attempts: ModelFailureAttempt[];
   availableProviders: Array<{ provider: string; label: string }>;
+  /** Canon-composed explanation of the whole turn, rendered verbatim in the
+   *  collapsed "Why am I seeing this?" panel. Absent on rows written before
+   *  the field, in which case no affordance appears. */
+  why?: string;
+  /** The ordered candidate walk. Terminal, so no row is ever `served`. */
+  trace?: Array<Record<string, unknown>>;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -102,6 +108,12 @@ export function parseTerminalModelFailure(value: unknown): TerminalModelFailureP
   return {
     reason: value.reason,
     ...(typeof value.provider === "string" && { provider: value.provider }),
+    // Additive and optional: the parser has always dropped unknown keys, so an
+    // older row simply arrives without these and the panel does not render.
+    ...(typeof value.why === "string" && { why: value.why }),
+    ...(Array.isArray(value.trace) && {
+      trace: value.trace.filter(isRecord) as Array<Record<string, unknown>>,
+    }),
     title: value.title,
     message: value.message,
     action: {
