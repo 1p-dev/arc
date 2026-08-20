@@ -1414,18 +1414,23 @@ export function ProvidersSection({
                                 : `Off until ${formatAvailabilityUntil(operatorDisabled.until)}`}
                             </span>
                           </span>
-                          {/* One click back on -- the ruled re-enable. */}
+                          {/* One click back on -- the ruled re-enable, and the
+                              operator asked for it BOLD: while an account is
+                              off, turning it back on is the one thing you came
+                              to this row to do, so it carries solid primary
+                              weight instead of sitting quiet among the muted
+                              icon actions beside it. */}
                           <button
                             onClick={() => void handleReEnableAccount(p)}
                             disabled={disablingAccount === p.id}
-                            className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
+                            className="p-1.5 rounded bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
                             title={`Turn ${providerName} back on`}
                             aria-label={`Turn ${providerName} back on`}
                           >
                             {disablingAccount === p.id ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
                             ) : (
-                              <Power className="w-4 h-4" />
+                              <Power className="w-4 h-4" strokeWidth={2.75} />
                             )}
                           </button>
                         </>
