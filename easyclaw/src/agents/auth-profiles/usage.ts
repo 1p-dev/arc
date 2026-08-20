@@ -82,6 +82,18 @@ export function isProfileInCooldown(
 ): boolean {
   const stats = store.usageStats?.[profileId];
   const ts = now ?? Date.now();
+  // An operator disable (canon availability, ruling 19) makes the account
+  // unusable to selection regardless of provider bypass or failure state.
+  // Interim placement: the full predicate-to-verdict conversion will let
+  // selection distinguish disabled (never probe) from cooled (probe-able).
+  const operatorDisable = store.operatorDisabled?.[profileId];
+  if (
+    operatorDisable &&
+    (operatorDisable.until === undefined ||
+      (Number.isFinite(operatorDisable.until) && ts < operatorDisable.until))
+  ) {
+    return true;
+  }
   // A deliberate usage cooldown (meter window at 100% or a genuine rate-limit
   // burst) sidelines the account even for the aggregators that bypass the
   // transient failover backoff (operator decision B).

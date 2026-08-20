@@ -325,6 +325,26 @@ export const ProvidersSetAccountNameParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Operator disable for one provider account: inactive for a duration or,
+ * with durationMs omitted, permanently until re-enabled (canon availability,
+ * rulings 19/21). Distinct from failure cooldowns and from fault injection. */
+export const ProvidersSetAccountDisabledParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    /** Milliseconds from now (1 minute to 1 year); omitted = permanent. */
+    durationMs: Type.Optional(Type.Number({ minimum: 60_000, maximum: 31_536_000_000 })),
+    note: Type.Optional(Type.String({ maxLength: 200 })),
+  },
+  { additionalProperties: false },
+);
+
+export const ProvidersClearAccountDisabledParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
 export const ProvidersTestParamsSchema = Type.Object(
   {
     /** Probe a stored provider by id, or pass an unsaved `provider` to test. */

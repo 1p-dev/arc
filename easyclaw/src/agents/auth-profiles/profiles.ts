@@ -607,6 +607,11 @@ function applyAuthProfileUpdate(
   }
   // A deliberate reconnect lifts the operator's removal of this slot.
   delete store.externalCliRemoved?.[profileId];
+  // ...and their disable of it (ruling 21: "explicitly reconnecting a
+  // disabled account will lift the disable"). The automatic paths -- refresh
+  // bootstrap and external CLI sync -- write profiles directly and never
+  // reach this seam, so only a deliberate reconnect lifts either.
+  delete store.operatorDisabled?.[profileId];
   clearTransientProfileFailureState(store, profileId);
 }
 

@@ -9,6 +9,10 @@ import {
   PROVIDER_ACCOUNT_NAME_MAX_LENGTH,
   withAuthProfileDisplayName,
 } from "../../agents/auth-profiles/accounts.js";
+import {
+  clearOperatorDisable,
+  setOperatorDisable,
+} from "../../agents/auth-profiles/operator-disable.js";
 import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
@@ -59,6 +63,8 @@ import {
   validateProvidersSetEnabledParams,
   validateProvidersSetOrderParams,
   validateProvidersSetAccountOrderParams,
+  validateProvidersClearAccountDisabledParams,
+  validateProvidersSetAccountDisabledParams,
   validateProvidersSetAccountNameParams,
   validateProvidersSetParams,
   validateProvidersTestParams,
@@ -542,6 +548,83 @@ export const providersHandlers: GatewayRequestHandlers = {
       invalidateProviderUsageSummaryCache({ profileId });
       emitCatalogChanged("providers.setAccountName");
       respond(true, { ok: true, profileId, name: displayName ?? null }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  // The operator disable is durable intent on the ACCOUNT row (canon
+  // availability, rulings 19/21): distinct from failure cooldowns, distinct
+  // from fault injection, lifted only by clear or a deliberate reconnect.
+  "providers.setAccountDisabled": async ({ params, respond }) => {
+    if (!validateProvidersSetAccountDisabledParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid providers.setAccountDisabled params: ${formatValidationErrors(
+            validateProvidersSetAccountDisabledParams.errors,
+          )}`,
+        ),
+      );
+      return;
+    }
+    const { profileId, durationMs, note } = params as {
+      profileId: string;
+      durationMs?: number;
+      note?: string;
+    };
+    try {
+      const found = await setOperatorDisable({
+        profileId,
+        durationMs,
+        note,
+        agentDir: resolveOpenClawAgentDir(),
+      });
+      if (!found) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`),
+        );
+        return;
+      }
+      invalidateProviderUsageSummaryCache({ profileId });
+      emitCatalogChanged("providers.setAccountDisabled");
+      respond(
+        true,
+        { ok: true, profileId, until: durationMs === undefined ? null : Date.now() + durationMs },
+        undefined,
+      );
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  "providers.clearAccountDisabled": async ({ params, respond }) => {
+    if (!validateProvidersClearAccountDisabledParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid providers.clearAccountDisabled params: ${formatValidationErrors(
+            validateProvidersClearAccountDisabledParams.errors,
+          )}`,
+        ),
+      );
+      return;
+    }
+    const { profileId } = params as { profileId: string };
+    try {
+      const cleared = await clearOperatorDisable({
+        profileId,
+        agentDir: resolveOpenClawAgentDir(),
+      });
+      invalidateProviderUsageSummaryCache({ profileId });
+      emitCatalogChanged("providers.clearAccountDisabled");
+      respond(true, { ok: true, profileId, cleared }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

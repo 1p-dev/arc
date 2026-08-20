@@ -51,8 +51,9 @@ export type AuthProfileCredential = ApiKeyCredential | TokenCredential | OAuthCr
 
 // Canon fact 2: owned by canon/reason-policy.ts (FailoverReason minus the
 // pre-flight context_too_small verdict); re-exported here for consumers.
+import type { OperatorDisable } from "../../canon/availability.js";
 import type { AuthProfileFailureReason } from "../../canon/reason-policy.js";
-export type { AuthProfileFailureReason };
+export type { AuthProfileFailureReason, OperatorDisable };
 
 /** Durable refresh-exchange state bound to one exact OAuth refresh credential. */
 export type OAuthRefreshFailureState = {
@@ -128,6 +129,15 @@ export type AuthProfileStore = {
    * threading it through every load/save/merge reconstruction there.
    */
   externalCliRemoved?: Record<string, RemovedProfileTombstone>;
+  /**
+   * Durable operator intent per profile: this account is not to be used
+   * (canon availability, rulings 19/21). Gateway-owned; deliberately OUTSIDE
+   * `usageStats` so failure-bookkeeping resets can never touch it. Lifted
+   * only by an explicit re-enable or a deliberate reconnect
+   * (`applyAuthProfileUpdate`) -- never by automatic sync or bootstrap paths,
+   * which write profiles directly.
+   */
+  operatorDisabled?: Record<string, OperatorDisable>;
 };
 
 export type AuthProfileIdRepairResult = {

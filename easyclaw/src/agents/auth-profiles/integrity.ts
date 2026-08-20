@@ -76,6 +76,21 @@ export function reconcileAuthProfileStoreReferences(store: AuthProfileStore): bo
     }
   }
 
+  // An operator disable dies with its row: a removed account's disable has
+  // nothing left to govern (the removal tombstone carries the identity).
+  if (store.operatorDisabled) {
+    for (const profileId of Object.keys(store.operatorDisabled)) {
+      if (!(profileId in store.profiles)) {
+        delete store.operatorDisabled[profileId];
+        changed = true;
+      }
+    }
+    if (Object.keys(store.operatorDisabled).length === 0) {
+      store.operatorDisabled = undefined;
+      changed = true;
+    }
+  }
+
   const storeWithAccounts = store as StoreWithAccounts;
   const accounts = storeWithAccounts.accounts;
   if (accounts && typeof accounts === "object" && !Array.isArray(accounts)) {

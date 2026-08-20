@@ -39,7 +39,14 @@ function shouldSyncExternalCliCredentials(options?: LoadAuthProfileStoreOptions)
 const AUTH_PROFILE_TYPES = new Set<AuthProfileCredential["type"]>(["api_key", "oauth", "token"]);
 
 /** Top-level auth-store keys the gateway owns and rewrites on save. */
-const GATEWAY_STORE_KEYS = new Set(["version", "profiles", "order", "lastGood", "usageStats"]);
+const GATEWAY_STORE_KEYS = new Set([
+  "version",
+  "profiles",
+  "order",
+  "lastGood",
+  "usageStats",
+  "operatorDisabled",
+]);
 
 /**
  * Top-level keys the gateway does not own -- e.g. the agency-agent plugin's
@@ -437,7 +444,41 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
       record.usageStats && typeof record.usageStats === "object"
         ? (record.usageStats as Record<string, ProfileUsageStats>)
         : undefined,
+    operatorDisabled: coerceOperatorDisabled(record.operatorDisabled),
   };
+}
+
+/** Keep only well-formed operator-disable entries; a malformed one must
+ * degrade to "not disabled", never crash a load (an invalid store entry is a
+ * dropped row, not a boot failure). */
+function coerceOperatorDisabled(
+  raw: unknown,
+): AuthProfileStore["operatorDisabled"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const entries: NonNullable<AuthProfileStore["operatorDisabled"]> = {};
+  for (const [profileId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== "object") {
+      continue;
+    }
+    const record = value as Record<string, unknown>;
+    const setAt = record.setAt;
+    if (typeof setAt !== "number" || !Number.isFinite(setAt)) {
+      continue;
+    }
+    const until = record.until;
+    if (until !== undefined && (typeof until !== "number" || !Number.isFinite(until))) {
+      continue;
+    }
+    const note = record.note;
+    entries[profileId] = {
+      setAt,
+      ...(until === undefined ? {} : { until }),
+      ...(typeof note === "string" && note.trim() ? { note } : {}),
+    };
+  }
+  return Object.keys(entries).length > 0 ? entries : undefined;
 }
 
 function mergeRecord<T>(
@@ -464,7 +505,8 @@ function mergeAuthProfileStores(
     Object.keys(override.profiles).length === 0 &&
     !override.order &&
     !override.lastGood &&
-    !override.usageStats
+    !override.usageStats &&
+    !override.operatorDisabled
   ) {
     reconcileAuthProfileStoreReferences(base);
     return base;
@@ -477,6 +519,7 @@ function mergeAuthProfileStores(
     order: mergeRecord(base.order, override.order),
     lastGood: mergeRecord(base.lastGood, override.lastGood),
     usageStats: mergeRecord(base.usageStats, override.usageStats),
+    operatorDisabled: mergeRecord(base.operatorDisabled, override.operatorDisabled),
   };
   reconcileAuthProfileStoreReferences(merged);
   return merged;
@@ -1006,6 +1049,7 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
     order: store.order ?? undefined,
     lastGood: store.lastGood ?? undefined,
     usageStats: store.usageStats ?? undefined,
+    operatorDisabled: store.operatorDisabled ?? undefined,
   } satisfies AuthProfileStore;
   saveJsonFileAtomic(authPath, payload);
   writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), payload);

@@ -26,6 +26,12 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
     record.usageStats && typeof record.usageStats === "object" && !Array.isArray(record.usageStats)
       ? (record.usageStats as Record<string, ProfileUsageStats>)
       : undefined;
+  const operatorDisabled =
+    record.operatorDisabled &&
+    typeof record.operatorDisabled === "object" &&
+    !Array.isArray(record.operatorDisabled)
+      ? (record.operatorDisabled as AuthProfileStore["operatorDisabled"])
+      : undefined;
 
   return {
     // Plugin-owned keys (e.g. `accounts`) ride along so the upsert save
@@ -39,6 +45,7 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
     ...(order ? { order } : {}),
     ...(lastGood ? { lastGood } : {}),
     ...(usageStats ? { usageStats } : {}),
+    ...(operatorDisabled ? { operatorDisabled } : {}),
   };
 }
 
