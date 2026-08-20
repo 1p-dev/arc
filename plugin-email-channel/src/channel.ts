@@ -368,8 +368,13 @@ export const emailChannelPlugin = {
       const outboundConfigured = !!(account.outbound?.smtp?.host && account.outbound?.from);
       return inboundConfigured || outboundConfigured;
     },
+    // The SDK contract is a total function returning a reason, and both ways
+    // isConfigured can fail have a real one, so neither caller has to fall
+    // back to its generic "not configured".
     unconfiguredReason(account: ResolvedEmailAccount) {
-      return account.configInvalid ? INVALID_ACCOUNT_MESSAGE : undefined;
+      return account.configInvalid
+        ? INVALID_ACCOUNT_MESSAGE
+        : "Email account has no incoming or outgoing mail server configured.";
     },
     describeAccount(account: ResolvedEmailAccount) {
       return {
