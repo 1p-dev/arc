@@ -8,6 +8,7 @@ import {
   providerUsageAccountIssue,
 } from "@/gateway/providerUsage";
 import { providerStatusUrl } from "@/components/ProviderDetailModal";
+import { UsageBar } from "@/components/UsageBar";
 
 // ---------------------------------------------------------------------------
 // Slash commands (mirrors SlashCommandPalette catalog)
@@ -52,18 +53,6 @@ const CATEGORY_ICONS: Record<string, typeof Zap> = {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function formatResetTime(resetAt: number): string {
-  const now = Date.now();
-  const diffMs = resetAt - now;
-  if (diffMs <= 0) return "Now";
-  const mins = Math.floor(diffMs / 60_000);
-  if (mins < 60) return `Resets in ${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `Resets in ${hours}h`;
-  const days = Math.floor(hours / 24);
-  return `Resets in ${days}d`;
-}
 
 // ---------------------------------------------------------------------------
 // Component
@@ -321,31 +310,3 @@ function ProviderUsageBars() {
   );
 }
 
-function UsageBar({ label, percent, resetAt }: { label: string; percent: number; resetAt?: number }) {
-  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
-  // Colour: blue under 60%, amber 60-85%, red above 85%
-  const barColor =
-    clamped >= 85
-      ? "bg-destructive"
-      : clamped >= 60
-        ? "bg-[hsl(var(--status-warn))]"
-        : "bg-blue-500";
-
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-1">
-        <span className="text-xs font-medium text-foreground">{label}</span>
-        <span className="text-xs tabular-nums text-muted-foreground">{clamped}%</span>
-      </div>
-      <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-        <div
-          className={`h-full rounded-full transition-[width] ${barColor}`}
-          style={{ width: `${clamped}%` }}
-        />
-      </div>
-      {resetAt != null && resetAt > 0 && (
-        <div className="text-[10px] text-muted-foreground/60 mt-0.5">{formatResetTime(resetAt)}</div>
-      )}
-    </div>
-  );
-}

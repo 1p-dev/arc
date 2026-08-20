@@ -11,6 +11,7 @@ import {
   type ProviderAccountIssue,
 } from "@/gateway/providerUsage";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { UsageBar } from "@/components/UsageBar";
 import { toast } from "sonner";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -213,18 +214,6 @@ function headerSearchGroup(path: string): string {
   return headerSearchPage(path)?.group ?? path;
 }
 
-function formatResetTime(resetAt: number): string {
-  const now = Date.now();
-  const diffMs = resetAt - now;
-  if (diffMs <= 0) return "Now";
-  const mins = Math.floor(diffMs / 60_000);
-  if (mins < 60) return `Resets in ${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `Resets in ${hours}h`;
-  const days = Math.floor(hours / 24);
-  return `Resets in ${days}d`;
-}
-
 /** Picks the highest usage % across all providers, preferring 5hr windows. */
 function getMaxUsagePercent(providers: { windows: { label: string; usedPercent: number }[] }[]): number | null {
   let max5hr: number | null = null;
@@ -419,11 +408,6 @@ function pickHeaderWindows(windows: { label: string; usedPercent: number }[]): n
   return Array.from(selected, (index) => clamp(windows[index]));
 }
 
-function usageBarColor(percent: number): string {
-  if (percent >= 85) return "bg-destructive";
-  if (percent >= 60) return "bg-[hsl(var(--status-warn))]";
-  return "bg-blue-500";
-}
 // Header usage indicator -- shows instant local token counts, upgrades to
 // provider rate-limit bars once usage.status resolves (lazy, with 10s timeout).
 
@@ -1701,26 +1685,9 @@ function ProviderUsagePanel({
 
   return (
     <div className="px-3 py-3 space-y-2">
-      {provider.windows.map((w, i) => {
-        const clamped = Math.max(0, Math.min(100, Math.round(w.usedPercent)));
-        return (
-          <div key={`${w.label}-${i}`}>
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-medium text-foreground">{w.label}</span>
-              <span className="text-xs tabular-nums text-muted-foreground">{clamped}%</span>
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-[width] ${usageBarColor(clamped)}`}
-                style={{ width: `${clamped}%` }}
-              />
-            </div>
-            {w.resetAt != null && w.resetAt > 0 && (
-              <div className="text-[10px] text-muted-foreground/60 mt-0.5">{formatResetTime(w.resetAt)}</div>
-            )}
-          </div>
-        );
-      })}
+      {provider.windows.map((w, i) => (
+        <UsageBar key={`${w.label}-${i}`} label={w.label} percent={w.usedPercent} resetAt={w.resetAt} />
+      ))}
       {provider.balance ? (
         <div
           className={`${provider.windows.length > 0 ? "border-t border-border pt-2" : ""} flex items-center justify-between gap-3`}
