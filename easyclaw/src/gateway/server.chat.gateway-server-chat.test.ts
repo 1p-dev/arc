@@ -208,7 +208,9 @@ describe("gateway server chat", () => {
         message: "hello from dashboard",
         idempotencyKey: "idem-sessions-send-1",
       });
-      expect(res.ok).toBe(true);
+      // Message carries res.error: a bare "expected false to be true" cost two
+      // sessions an hour of hypothesising while the payload sat unprinted.
+      expect(res.ok, JSON.stringify(res.error)).toBe(true);
       expect(res.payload?.runId).toBe("idem-sessions-send-1");
       expect(res.payload).not.toHaveProperty("messageSeq");
     } finally {
@@ -235,7 +237,9 @@ describe("gateway server chat", () => {
         message: "follow-up from dashboard",
         idempotencyKey: "idem-sessions-steer-1",
       });
-      expect(res.ok).toBe(true);
+      // Message carries res.error: a bare "expected false to be true" cost two
+      // sessions an hour of hypothesising while the payload sat unprinted.
+      expect(res.ok, JSON.stringify(res.error)).toBe(true);
       expect(res.payload?.runId).toBe("idem-sessions-steer-1");
       expect(res.payload).not.toHaveProperty("messageSeq");
     } finally {
@@ -263,13 +267,13 @@ describe("gateway server chat", () => {
         idempotencyKey: "idem-sessions-abort-1",
         timeoutMs: 30_000,
       });
-      expect(sendRes.ok).toBe(true);
+      expect(sendRes.ok, JSON.stringify(sendRes.error)).toBe(true);
 
       const abortRes = await rpcReq(ws, "sessions.abort", {
         key: "agent:main:dashboard:test-abort",
         runId: "idem-sessions-abort-1",
       });
-      expect(abortRes.ok).toBe(true);
+      expect(abortRes.ok, JSON.stringify(abortRes.error)).toBe(true);
       expect(["aborted", "no-active-run"]).toContain(abortRes.payload?.status);
       if (abortRes.payload?.status === "aborted") {
         expect(abortRes.payload?.abortedRunId).toBe("idem-sessions-abort-1");

@@ -476,7 +476,16 @@ describe("resolveProviderAuths key normalization", () => {
         env: buildSuiteEnv(home),
       });
       expect(auths).toEqual([
-        { provider: "anthropic", token: "token-1", profileId: "anthropic:token" },
+        {
+          provider: "anthropic",
+          token: "token-1",
+          profileId: "anthropic:token",
+          // As above: #499 (c13763466) added credentialType. This block is the
+          // one 4d83f35a0 missed -- three failing tests, two expectation
+          // blocks, and asserting the anchor was unique answered "did I edit
+          // the right place", not "did I edit everywhere".
+          credentialType: "token",
+        },
       ]);
     });
   });
