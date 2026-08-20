@@ -8,7 +8,12 @@ import {
 import type { ModelCapabilityGrade } from "../config/types.models.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { candidateModelFitsThread, formatContextFit } from "../sessions/model-fit-check.js";
+import {
+  candidateModelFitsThread,
+  formatContextFit,
+  MODEL_FIT_ESTIMATE_ERROR_BAND,
+} from "../sessions/model-fit-check.js";
+import { resolveThreadSize, type ThreadMeasurement } from "../sessions/thread-size.js";
 import { formatRawAssistantErrorForUi } from "../shared/assistant-error-format.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { abortLogFields, makeAbortReason } from "./abort-reason.js";
@@ -530,6 +535,8 @@ function candidateFitsFallbackAdmission(params: {
   activeCandidate: ModelCandidate | undefined;
   isRequestedPrimary: boolean;
   requiredTokens: number;
+  /** Which model's tokenizer produced `requiredTokens`, when known. */
+  measuredOn?: ThreadMeasurement["measuredOn"];
   candidateContextWindow: number | undefined;
   currentContextWindow: number | undefined;
 }): boolean {
@@ -546,6 +553,25 @@ function candidateFitsFallbackAdmission(params: {
     if (requiredTokens <= 0) return true;
     const contextWindow = candidateContextWindow ?? 0;
     return contextWindow <= 0 || requiredTokens < contextWindow;
+  }
+  if (params.isRequestedPrimary) {
+    // The requested primary may be demoted at the window boundary only by
+    // SAME-FAMILY evidence (#503): a projection counted by another tokenizer
+    // family is an estimate, not evidence -- live 2026-08-20, an
+    // anthropic-counted ~360k demoted a requested 372k-window codex model
+    // that then served the same thread. A family-blind estimate may still
+    // demote beyond the estimate error band, where no plausible tokenizer
+    // disagreement accounts for the gap. Non-primary candidates keep the
+    // tight cushion below: their deferral is ordering, not denial.
+    const size = resolveThreadSize({
+      measurement: { tokens: requiredTokens, measuredOn: params.measuredOn },
+      target: { provider: params.candidate.provider, model: params.candidate.model },
+    });
+    if (size.kind !== "measured") {
+      if (requiredTokens <= 0) return true;
+      const contextWindow = candidateContextWindow ?? 0;
+      return contextWindow <= 0 || requiredTokens < contextWindow * MODEL_FIT_ESTIMATE_ERROR_BAND;
+    }
   }
   return candidateModelFitsThread({
     requiredTokens,
@@ -990,6 +1016,10 @@ export async function runWithModelFallback<T>(params: {
   sessionInputTokens?: number;
   /** Fresh occupancy getter. Read again for every candidate and after compaction. */
   getProjectedInputTokens?: () => number | undefined;
+  /** The projection WITH provenance (#503): same-family evidence keeps the
+   * tight cushion for the requested primary; a family-blind number only
+   * demotes it beyond the estimate error band. */
+  getProjectedInputMeasurement?: () => ThreadMeasurement | undefined;
   /**
    * Last candidate known to have run successfully for this session. An
    * unchanged selected primary has already passed model admission, so its
@@ -1205,6 +1235,7 @@ export async function runWithModelFallback<T>(params: {
           activeCandidate,
           isRequestedPrimary,
           requiredTokens,
+          measuredOn: params.getProjectedInputMeasurement?.()?.measuredOn,
           candidateContextWindow,
           currentContextWindow,
         })

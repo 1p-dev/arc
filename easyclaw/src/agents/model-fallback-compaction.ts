@@ -1,4 +1,5 @@
 import { resolveSessionProjectedInputTokens, type SessionEntry } from "../config/sessions/types.js";
+import type { ModelRef, ThreadMeasurement } from "../sessions/thread-size.js";
 import type {
   BeforeUndersizedCandidateParams,
   BeforeUndersizedCandidateResult,
@@ -77,6 +78,10 @@ export function createModelFallbackCompactionController(params: {
   let persistedInputTokens = normalizeTokenCount(params.initialProjectedInputTokens);
   let pendingInputTokens = normalizeTokenCount(params.pendingInputTokens);
   let hasAbsolutePromptObservation = false;
+  // Which model's tokenizer produced the current absolute observation (#503).
+  // The persisted baseline carries no provenance, so this starts unknown and
+  // is only ever set by a real provider observation.
+  let observedOn: ModelRef | undefined;
 
   const getProjectedInputTokens = (): number =>
     addTokenCounts(persistedInputTokens, pendingInputTokens);
@@ -87,14 +92,29 @@ export function createModelFallbackCompactionController(params: {
       pendingInputTokens = addTokenCounts(pendingInputTokens, next);
     },
     /** Replace the baseline only with prompt usage reported by a real provider call. */
-    observeProviderPromptTokens(next: number): void {
+    observeProviderPromptTokens(next: number, measuredOn?: ModelRef): void {
       if (typeof next === "number" && Number.isFinite(next) && next > 0) {
         // Provider observations are absolute prompt occupancy that already
         // includes the queued turn, so they supersede both tracked parts.
         persistedInputTokens = Math.floor(next);
         pendingInputTokens = 0;
         hasAbsolutePromptObservation = true;
+        observedOn = measuredOn;
       }
+    },
+    /**
+     * The projection with its provenance, for admission decisions that must
+     * distinguish same-family evidence from a family-blind estimate (#503).
+     * `measuredOn` is present only while the projection IS a real provider
+     * observation; pending-text additions and turn carries drop it.
+     */
+    getProjectedInputMeasurement(): ThreadMeasurement {
+      return {
+        tokens: getProjectedInputTokens(),
+        ...(hasAbsolutePromptObservation && pendingInputTokens === 0 && observedOn
+          ? { measuredOn: observedOn }
+          : {}),
+      };
     },
     /** Carry one completed turn into another turn using the same controller. */
     completeTurn(params: { promptTokens?: number; outputTokens?: number }): void {
@@ -107,6 +127,7 @@ export function createModelFallbackCompactionController(params: {
         persistedInputTokens = Number.MAX_SAFE_INTEGER;
         pendingInputTokens = 0;
         hasAbsolutePromptObservation = false;
+        observedOn = undefined;
         return;
       }
       persistedInputTokens = addTokenCounts(
@@ -115,6 +136,7 @@ export function createModelFallbackCompactionController(params: {
       );
       pendingInputTokens = 0;
       hasAbsolutePromptObservation = false;
+      observedOn = undefined;
     },
     getProjectedInputTokens,
     async beforeUndersizedCandidate(

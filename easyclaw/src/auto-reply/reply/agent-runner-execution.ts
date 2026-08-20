@@ -336,6 +336,7 @@ async function runAgentTurnWithFallbackUnchecked(
         }),
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+        getProjectedInputMeasurement: fallbackCompaction.getProjectedInputMeasurement,
         activeCandidate: resolveSessionActiveModelCandidate(activeSessionEntryAtStart),
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         run: (provider, model, runOptions) => {

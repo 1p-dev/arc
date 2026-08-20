@@ -169,7 +169,14 @@ describe("runWithModelFallback context-window fit gate", () => {
     expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual(["openai/gpt-4.1-mini"]);
   });
 
-  it("defers a downsize beyond the 5% cushion", async () => {
+  it("keeps the requested primary on an estimate within the error band (#503)", async () => {
+    // The projection is family-blind: this 191k was counted by the PREVIOUS
+    // model's tokenizer (anthropic active), not the requested primary's. An
+    // estimate that close to the window is not evidence the primary cannot
+    // hold the thread -- live on 2026-08-20, an anthropic-counted ~360k
+    // demoted a requested 372k-window codex model that then served the same
+    // thread. The requested primary is only demoted beyond the estimate
+    // error band; the provider's own overflow error is the honest refusal.
     MODEL_CONTEXT_TOKEN_CACHE.set("anthropic/previous-large-model", 250_000);
     MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 200_000);
     MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 250_000);
@@ -190,6 +197,79 @@ describe("runWithModelFallback context-window fit gate", () => {
       provider: "openai",
       model: "gpt-4.1-mini",
       sessionInputTokens: 191_000,
+      // The count was taken by the anthropic tokenizer -- not evidence about
+      // an openai window. (Omitting provenance behaves identically.)
+      getProjectedInputMeasurement: () => ({
+        tokens: 191_000,
+        measuredOn: { provider: "anthropic", model: "previous-large-model" },
+      }),
+      activeCandidate: { provider: "anthropic", model: "previous-large-model" },
+      run,
+    });
+
+    expect(result.result).toBe("openai/gpt-4.1-mini");
+    expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual(["openai/gpt-4.1-mini"]);
+  });
+
+  it("same-family evidence still defers the requested primary at the boundary (#503)", async () => {
+    // The other side of the rule: when the projection WAS counted inside the
+    // primary's own tokenizer family, it is real evidence and the tight
+    // cushion stands -- 191k * 1.05 exceeds a 200k window.
+    MODEL_CONTEXT_TOKEN_CACHE.set("anthropic/previous-large-model", 250_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 200_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 500_000);
+    const cfg = makeModelFallbackCfg({
+      agents: {
+        defaults: {
+          model: {
+            primary: "openai/gpt-4.1-mini",
+            fallbacks: [`google/${FIT_MODEL}`],
+          },
+        },
+      },
+    } as never);
+    const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      sessionInputTokens: 191_000,
+      getProjectedInputMeasurement: () => ({
+        tokens: 191_000,
+        measuredOn: { provider: "openai", model: "gpt-4o" },
+      }),
+      activeCandidate: { provider: "anthropic", model: "previous-large-model" },
+      run,
+    });
+
+    expect(result.result).toBe(`google/${FIT_MODEL}`);
+    expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual([`google/${FIT_MODEL}`]);
+  });
+
+  it("still defers the requested primary beyond the estimate error band (#503)", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("anthropic/previous-large-model", 500_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 200_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 500_000);
+    const cfg = makeModelFallbackCfg({
+      agents: {
+        defaults: {
+          model: {
+            primary: "openai/gpt-4.1-mini",
+            fallbacks: [`google/${FIT_MODEL}`],
+          },
+        },
+      },
+    } as never);
+    const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      // 200k * 1.15 = 230k; 250k exceeds the band -- no tokenizer-family
+      // disagreement at this scale is plausible, so the demotion stands.
+      sessionInputTokens: 250_000,
       activeCandidate: { provider: "anthropic", model: "previous-large-model" },
       run,
     });
@@ -275,6 +355,11 @@ describe("runWithModelFallback context-window fit gate", () => {
       provider: "openai",
       model: "gpt-4.1-mini",
       sessionInputTokens: 30_500,
+      // Same-family evidence (#503): the tight margin may demote the primary.
+      getProjectedInputMeasurement: () => ({
+        tokens: 30_500,
+        measuredOn: { provider: "openai", model: "gpt-4o" },
+      }),
       run,
     });
 
@@ -414,6 +499,12 @@ describe("runWithModelFallback context-window fit gate", () => {
       model: "chat-32k",
       fallbacksOverride: ["easy-dev-fake/echo-64k"],
       sessionInputTokens: 34_000,
+      // Same-family evidence (#503) so the primed 32k window may demote the
+      // primary; the subject here is the primed-window read, not the doctrine.
+      getProjectedInputMeasurement: () => ({
+        tokens: 34_000,
+        measuredOn: { provider: "easy-test-harness", model: "chat-32k" },
+      }),
       activeCandidate: { provider: "easy-dev-fake", model: "echo-128k" },
       run,
     });
@@ -494,6 +585,12 @@ describe("runWithModelFallback context-window fit gate", () => {
       model: SMALL_MODEL,
       sessionInputTokens: controller.getProjectedInputTokens(),
       getProjectedInputTokens: () => controller.getProjectedInputTokens(),
+      // Same-family evidence (#503); the subject here is controller wiring
+      // and fit-first ordering, not the estimate-band doctrine.
+      getProjectedInputMeasurement: () => ({
+        tokens: controller.getProjectedInputTokens(),
+        measuredOn: { provider: "anthropic", model: SMALL_MODEL },
+      }),
       activeCandidate: { provider: "easy-dev-fake", model: "echo-128k" },
       beforeUndersizedCandidate: (candidate) => controller.beforeUndersizedCandidate(candidate),
       run,

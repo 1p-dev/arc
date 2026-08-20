@@ -592,6 +592,7 @@ export async function runCronIsolatedAgentTurn(params: {
           payloadFallbacks ?? resolveAgentModelFallbacksOverride(params.cfg, agentId),
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+        getProjectedInputMeasurement: fallbackCompaction.getProjectedInputMeasurement,
         activeCandidate: activeCandidateForFallbackAdmission,
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         includeFallbackTransition: true,

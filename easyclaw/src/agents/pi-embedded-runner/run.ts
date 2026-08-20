@@ -1522,7 +1522,13 @@ export async function runEmbeddedPiAgent(
             resumeFailedTurn: turnPersisted,
             onTurnPersisted: markTurnPersisted,
             beforeSessionAccess: params.beforeSessionAccess,
-            onProviderPromptTokens: params.onProviderPromptTokens, // secret-scan-ok -- token callback
+            // Stamp the observing model so the projection carries tokenizer
+            // provenance (#503): a count taken here is evidence only inside
+            // this model's family.
+            onProviderPromptTokens: params.onProviderPromptTokens
+              ? (promptTokens: number) =>
+                  params.onProviderPromptTokens?.(promptTokens, { provider, model: modelId })
+              : undefined, // secret-scan-ok -- token callback
             preDispatchFallbackTransition: params.preDispatchFallbackTransition,
             fallbackTransition: params.fallbackTransition,
             currentChannelId: params.currentChannelId,

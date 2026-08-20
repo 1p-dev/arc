@@ -79,8 +79,13 @@ export type RunEmbeddedPiAgentParams = {
    */
   beforeSessionAccess?: () => void | Promise<void>;
   /** Fresh projected prompt occupancy, updated at both compaction monitor seams. */
-  /** Authoritative prompt usage reported by a completed provider call. */
-  onProviderPromptTokens?: (promptTokens: number) => void;
+  /** Authoritative prompt usage reported by a completed provider call.
+   * `measuredOn` names the model whose tokenizer produced the count (#503);
+   * the attempt-level invoker omits it and the runner wraps in the model. */
+  onProviderPromptTokens?: (
+    promptTokens: number,
+    measuredOn?: { provider: string; model: string },
+  ) => void;
   /** Requested model replaced before dispatch; recorded without marking this attempt as a retry. */
   preDispatchFallbackTransition?: ModelFallbackTransition;
   /** Typed model transition appended before a fallback candidate starts. */

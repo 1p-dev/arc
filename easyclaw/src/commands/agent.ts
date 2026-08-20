@@ -1961,6 +1961,7 @@ async function agentCommandInternalAdmitted(
         // unchanged.
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+        getProjectedInputMeasurement: fallbackCompaction.getProjectedInputMeasurement,
         activeCandidate: resolveSessionActiveModelCandidate(sessionEntryForRun ?? sessionEntry),
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         beforeCandidateDispatch: passthroughGeneration

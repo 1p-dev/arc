@@ -32,6 +32,20 @@ import { admissionTokens, resolveThreadSize, type ThreadSize } from "./thread-si
  */
 export const MODEL_FIT_DOWNSIZE_MARGIN = 1.05;
 
+/**
+ * How far a FAMILY-BLIND estimate must overshoot a window before it may demote
+ * the requested primary in the fallback walk (#503). A projection counted by
+ * another tokenizer family (or with no provenance) is an estimate, not
+ * evidence -- the doctrine in thread-size.ts allows refusal at a window
+ * boundary only on an exact same-family measurement. The band still catches
+ * absurd overshoots (a 180k thread against an 8k window) where no plausible
+ * tokenizer disagreement could account for the gap; anything inside it
+ * dispatches, and the provider's own overflow error is the honest refusal.
+ * Live 2026-08-20: an anthropic-counted ~360k demoted a requested 372k-window
+ * codex model that then served the same thread.
+ */
+export const MODEL_FIT_ESTIMATE_ERROR_BAND = 1.15;
+
 export interface ModelFitRefusal {
   kind: "MODEL_TOO_SMALL";
   /** Provider-qualified model id, e.g. `openai-codex/gpt-5.2`. */

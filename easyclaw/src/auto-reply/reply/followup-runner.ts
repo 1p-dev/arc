@@ -280,6 +280,7 @@ export function createFollowupRunner(params: {
           }),
           sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
           getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+          getProjectedInputMeasurement: fallbackCompaction.getProjectedInputMeasurement,
           activeCandidate: resolveSessionActiveModelCandidate(activeSessionEntry),
           beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
           run: async (provider, model, runOptions) => {
