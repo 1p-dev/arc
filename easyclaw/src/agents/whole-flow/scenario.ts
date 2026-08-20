@@ -87,6 +87,25 @@ export interface DecisionAssertion {
   next?: string;
 }
 
+/**
+ * What a profile must look like in the store AFTER the flow.
+ *
+ * Some behaviour leaves no trace in the candidate walk. The cooldown sweep is
+ * the clearest example: it runs as a side effect of order resolution, and its
+ * effect is a mutation of usage state rather than a decision. A scenario that
+ * only watched the walk would call that green while the backoff ladder was left
+ * starting at the wrong rung.
+ */
+export interface ProfileStateAssertion {
+  id: string;
+  /** Expected error count. 0 asserts the circuit breaker went half-open. */
+  errorCount?: number;
+  /** Whether `failureCounts` must have been dropped. */
+  failureCountsCleared?: boolean;
+  /** Whether every cooldown window must have been cleared. */
+  cooldownCleared?: boolean;
+}
+
 /** An emitted system row (PLAN.md 3.3), asserted by canonical reason. */
 export interface SystemRowAssertion {
   reason: string;
@@ -129,6 +148,8 @@ export interface WholeFlowScenario {
   decisions?: DecisionAssertion[];
   /** ASSERT: emitted system rows (3.3). */
   systemRows?: SystemRowAssertion[];
+  /** ASSERT: profile state after the flow, for side effects the walk cannot show. */
+  profilesAfter?: ProfileStateAssertion[];
   /**
    * ASSERT: the structured shape of a total failure. 3.5 names the
    * single-candidate contract explicitly: it must fail structured with

@@ -21,8 +21,15 @@
  * when the harness path lands, the same declarations drive it.
  */
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { OpenClawConfig } from "../../config/config.js";
-import { saveAuthProfileStore, type AuthProfileStore } from "../auth-profiles.js";
+import {
+  loadAuthProfileStoreForRuntime,
+  saveAuthProfileStore,
+  type AuthProfileStore,
+} from "../auth-profiles.js";
 import { AUTH_STORE_VERSION } from "../auth-profiles/constants.js";
 import { runWithModelFallback } from "../model-fallback.js";
 import {
@@ -43,6 +50,19 @@ export interface ScenarioOutcome {
   attempted: string[];
   /** The error that ended the flow, when it ended in one. */
   error: (Error & { reason?: string; status?: number; code?: string }) | null;
+  /**
+   * The auth store as it stands AFTER the flow, read back from the scenario's
+   * own throwaway agent directory.
+   *
+   * Some behaviour is only visible here rather than in the walk. The clearest
+   * case is the cooldown sweep: `clearExpiredCooldowns` runs as a side effect of
+   * every order resolution and, once a window has expired, resets `errorCount`
+   * and drops `failureCounts` -- the circuit breaker going half-open. A scenario
+   * that only watched the walk would see the profile serve and conclude all was
+   * well, while a mis-timed maintenance trigger left the backoff ladder starting
+   * at the wrong rung.
+   */
+  profilesAfter: AuthProfileStore | null;
 }
 
 /** A provider-shaped failure: the error a real SDK raises, not a pre-classified one. */
@@ -148,8 +168,14 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
   resetModelFallbackFixture();
   seedRoutingDefaultChain(scenario.route);
 
+  // Every scenario gets its own throwaway agent directory. Without one,
+  // `saveAuthProfileStore` writes to the resolved default location, which on a
+  // developer machine is a real auth store: the scenario would both scribble on
+  // real credentials and fail to arrange anything the flow actually reads.
+  const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "whole-flow-agent-"));
+
   const store = buildAuthStore(scenario);
-  if (store) await saveAuthProfileStore(store);
+  if (store) saveAuthProfileStore(store, agentDir);
 
   const cfg: OpenClawConfig = makeModelFallbackCfg();
   const primary = splitCandidate(scenario.route[0]!);
@@ -165,6 +191,7 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
       cfg,
       provider: primary.provider,
       model: primary.model,
+      agentDir,
       fallbacksOverride: fallbacks,
       run: async (provider: string, model: string) => {
         const candidate = key(provider, model);
@@ -182,5 +209,14 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
     capture.stop();
   }
 
-  return { servedBy, decisions: capture.decisions, attempted, error };
+  let profilesAfter: AuthProfileStore | null = null;
+  if (store) {
+    try {
+      profilesAfter = loadAuthProfileStoreForRuntime(agentDir, { readOnly: true });
+    } catch {
+      profilesAfter = null;
+    }
+  }
+
+  return { servedBy, decisions: capture.decisions, attempted, error, profilesAfter };
 }

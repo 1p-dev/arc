@@ -129,4 +129,52 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
     inject: [{ entity: "profile", target: "easy-test-harness:out", state: "signed_out" }],
     servedBy: "easy-test-harness/alpha",
   },
+  {
+    name: "an expired cooldown is swept, and the breaker goes half-open, with no explicit trigger",
+    intent:
+      "Requested by {9a2} as seam owner, from {0c7}'s seam review. Today clearExpiredCooldowns runs " +
+      "as a side effect of EVERY order resolution (order.ts:81, its sole production caller). It clears " +
+      "expired windows AND resets errorCount/failureCounts, which is the circuit breaker going " +
+      "half-open. The canon read seam will be pure, with that maintenance moved to an explicit " +
+      "trigger, which changes real behaviour if the trigger cadence is wrong. This pins current " +
+      "behaviour so the migration has a green bar to keep.",
+    status: "pins-current",
+    route: ["easy-test-harness/alpha"],
+    profiles: [
+      {
+        id: "easy-test-harness:recovering",
+        provider: "easy-test-harness",
+        type: "oauth",
+        usage: {
+          // The window has already expired: an hour in the past.
+          cooldownUntilMs: Date.now() - 60 * 60 * 1000,
+          // And the profile carries a climbed ladder from the failures that put
+          // it into cooldown in the first place.
+          errorCount: 3,
+          failureCounts: { overloaded: 3 },
+          lastFailureAtMs: Date.now() - 60 * 60 * 1000,
+        },
+      },
+    ],
+    // (a) the next dispatch serves on that profile. This part pins today.
+    servedBy: "easy-test-harness/alpha",
+
+    // (b) "a subsequent failure starts the ladder at rung one" and (c) "the
+    // maintenance happened at all" are NOT asserted here, and deliberately so.
+    //
+    // Writing them against the store on disk was the obvious move and it is
+    // wrong. `clearExpiredCooldowns` mutates the in-memory store handed to
+    // `resolveAuthProfileOrder` (order.ts:81), and the dispatch path never
+    // persists it: `model-fallback.ts` contains no `saveAuthProfileStore` call
+    // at all. So the reset lives only in whatever store object the caller
+    // happens to hold, and a disk assertion tests persistence that does not
+    // exist rather than the sweep that does.
+    //
+    // Asserting it anyway would have produced a red bar blamed on the sweep,
+    // or worse, a "fix" that added a write nobody asked for. The honest state
+    // is that this needs an observation seam the runner does not have yet.
+    // Raised with {9a2} as seam owner, since whether the half-open reset should
+    // be durable is a design question for the canon migration and not mine to
+    // settle in a test.
+  },
 ];

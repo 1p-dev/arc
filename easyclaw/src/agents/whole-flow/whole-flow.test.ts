@@ -67,6 +67,24 @@ function checkScenario(scenario: WholeFlowScenario, outcome: ScenarioOutcome): v
     }
   }
 
+  if (scenario.profilesAfter) {
+    const stats = (outcome.profilesAfter?.usageStats ?? {}) as Record<string, Record<string, unknown> | undefined>;
+    for (const want of scenario.profilesAfter) {
+      const got = stats[want.id];
+      expect(got, `no usage stats for profile ${want.id}${walk()}`).toBeTruthy();
+      if (want.errorCount !== undefined) {
+        expect(got?.errorCount ?? 0, `${want.id} errorCount${walk()}`).toBe(want.errorCount);
+      }
+      if (want.failureCountsCleared) {
+        expect(got?.failureCounts, `${want.id} failureCounts should be cleared${walk()}`).toBeFalsy();
+      }
+      if (want.cooldownCleared) {
+        expect(got?.usageCooldownUntil, `${want.id} usageCooldownUntil should be cleared${walk()}`).toBeFalsy();
+        expect(got?.cooldownUntil, `${want.id} cooldownUntil should be cleared${walk()}`).toBeFalsy();
+      }
+    }
+  }
+
   if (scenario.failsStructured) {
     expect(outcome.error, `expected a structured failure${walk()}`).toBeTruthy();
     const last = outcome.decisions.at(-1);
