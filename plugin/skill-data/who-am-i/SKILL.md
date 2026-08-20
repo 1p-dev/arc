@@ -30,6 +30,8 @@ Returns, for THIS session:
 - `note` — set when there is no account to show (API-key provider, or the
   account has not been captured yet).
 
+`whoami` reports the run's live identity only. Whether the operator has switched an account off is read from the `providers` tool's account rows, and switching one on or off is the operator's, on the Providers page.
+
 This is the model/subscription identity. It is NOT the chat sender — for the
 person you are talking to, the `/whoami` command shows the sender id.
 

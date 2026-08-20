@@ -65,10 +65,10 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/activity` | Messages | Cross-job activity feed — operator inbox and agent-to-agent traffic. |
 | `/admin/skills` | Skills | Skill catalogue. Browse, search, enable / configure. To reference one skill, name it in `code` and link this catalogue. |
 | `/search` | Search | Cross-index search (jobs, agents, sessions, files) in the global project scope. Chats hidden from the sidebar remain searchable; open one and use **Unhide** in its chat actions to return it to the sidebar. The legacy `projects=all` parameter seeds **All projects**. |
-| `/search?scope=<scope>` | Search result type | Here `scope` means result type, not project scope: `all`, `jobs`, `agents`, `sessions`, or `files`. Use `sessions` to narrow recovery of a chat hidden from the sidebar. Add `&pinned=1` on `sessions` to see only pinned chats. |
+| `/search?scope=<scope>` | Search result type | Here `scope` means result type, not project scope: `all`, `jobs`, `agents`, `sessions`, or `files`. Use `sessions` to narrow recovery of a chat hidden from the sidebar. Add `&pinned=1` on `sessions` to see only pinned chats, `&unread=1` for unread ones, and `&agent=<agentId>` to narrow the Chats mode to one agent. `q=<text>` runs the search on arrival, so `/search?q=invoice&scope=sessions` opens with results. |
 | `/admin/usage` | Usage: Overview | Token and cost totals, over-time chart, breakdowns by model and by agent. Rolling windows: Today, last 7 / 30 / 90 days, all time. |
 | `/admin/usage/calls` | Usage: API calls | One row per call external apps made through the LLM endpoints: model, prompt size and excerpt, tokens, cost, duration, outcome. Filter by key, model or outcome. |
-| `/voice` | Voice | Standalone voice-chat page (dev-mode). |
+| `/admin/voice-harness` | Voice Harness | Standalone voice-chat page for voice-only interaction and diagnostics (Advanced). `/voice` redirects here; link this form. |
 
 ## Workspaces
 

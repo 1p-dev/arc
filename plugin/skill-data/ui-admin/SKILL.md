@@ -14,7 +14,7 @@ Admin is the second menu: everything the operator configures or supervises about
 
 Every page is its own route, and every tab under a page is a route too, so a link you give the operator opens exactly the view you meant. The site-context marker reads `Admin > <Page>`, so a marker is a location on a specific page.
 
-Every Admin route, including each sub-tab, is listed in the `admin-ui-pages` skill; load it rather than guessing a path. The **Advanced** toggle on the Site page reveals Chat Index, System Logs and the Voice Harness. **Development** mode reveals Observe and Development Testing, both hidden on production.
+Every Admin route, including each sub-tab, is listed in the `admin-ui-pages` skill; load it rather than guessing a path. The **Advanced** toggle on the Gateway page reveals Chat Index, System Logs and the Voice Harness. **Development** mode, also on Gateway, reveals Observe and Development Testing, both hidden on production.
 
 Match the page in front of the operator to its skill -- one hop, not the family:
 
@@ -36,6 +36,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Webhooks (`/admin/webhooks`) | the `webhooks` skill | inbound webhook endpoints that trigger flows/agents |
 | Alerts (`/admin/alerts`) | the `communication` skill | operator alert rules (how the platform reaches the operator) |
 | Vault (`/admin/vault`) | the `ui-vault` skill | searchable encrypted credentials and secure notes, safe metadata, access, rotation, deletion, lock status and migration controls |
+| API keys (`/admin/api-keys`) | -- (info) | the keys external apps use to reach this instance through its LLM endpoints: create with an optional expiry, revoke, and see last use |
 | Devices (`/admin/devices`) | -- (info) | paired devices; pair a new one or revoke access |
 | Skills (`/admin/skills`) | the `ui-skills` skill | the skill catalogue: browse, search, enable, configure credentials. Sits under **Memory** |
 | Engram (`/admin/engram`) | the `ui-engram` skill | global Memory Space sleep queue, run history, scheduling, health checks and safety recovery |

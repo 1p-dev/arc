@@ -1,6 +1,6 @@
 ---
 name: config-bindings
-description: "Writing to `bindings[]` -- routing rules that map incoming traffic (channel + optional peer/account/guild/team/roles) to a specific `agents.list[].id`. Also covers ACP-typed bindings (`type: \"acp\"`) for persistent ACP conversation ownership. Read before adding a new agent to a chat, before changing default-agent routing, before troubleshooting 'why did the wrong agent respond'."
+description: "Writing to `bindings[]` -- routing rules that map incoming traffic (channel + optional peer/account/guild/team/roles) to a specific `agents.list[].id`. Also covers ACP-typed bindings (`type: \"acp\"`) for persistent ACP conversation ownership, and delivery bindings (`type: \"delivery\"`) that pin one chat's outbound destination and route matching inbound senders back into it. Read before adding a new agent to a chat, before changing default-agent routing, before troubleshooting 'why did the wrong agent respond'."
 parent: config-safety
 metadata:
   openclaw:
@@ -10,10 +10,11 @@ disable-model-invocation: true
 
 # `bindings[]` -- routing rules
 
-`bindings` is a top-level array of binding objects. Two types:
+`bindings` is a top-level array of binding objects. Three types:
 
 - `type: "route"` (default if omitted) -- normal channel routing.
 - `type: "acp"` -- persistent ACP conversation binding (currently Discord, Telegram, Feishu only).
+- `type: "delivery"` -- pins one chat's outbound destination and links it both ways: `{ type: "delivery", sessionKey, destination: { channel, accountId?, to, threadId? }, comment? }`. A matching inbound sender lands back in the bound chat instead of forking a fresh per-sender one. Outbound precedence: an explicit target, then the channel the turn arrived on, then the binding, then the session's own fields. The destination is taken whole or not at all, and two delivery bindings for one session resolve to nothing. Note it carries NO `agentId` and NO `match` -- never assume every binding names an agent.
 
 Both shapes are `.strict()`.
 

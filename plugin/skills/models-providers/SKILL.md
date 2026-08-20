@@ -39,9 +39,12 @@ single tool loads in the same turn.
 - **`whoami`** — current identity in full: live model + provider, context-window
   fullness, and the signed-in subscription account behind it (email, plan, org).
 - **`providers_info`** — every configured provider and the account behind each
-  OAuth subscription (the same data the settings UI shows).
+  OAuth subscription (the same data the settings page shows, including whether
+  the operator has switched an account off and until when).
 
-The `providers` tool's `action: "list"` includes `unavailableModels`, and `action: "discover"` reports any discovered models already skipped by routing. `whoami` reports the automatic-routing status of the model serving the current run. These are routing signals, not provider disconnection or catalogue removal.
+The `providers` tool's `action: "list"` includes `unavailableModels`, and `action: "discover"` reports any discovered models already skipped by routing. `whoami` reports the automatic-routing status of the model serving the current run. These are routing signals, not provider disconnection or catalogue removal. The account rows also report a switched-off account: no end time means off until the operator turns it back on, a time means it comes back by itself then. That is deliberate operator intent, not a fault -- answer "the work account is off" truthfully rather than reporting it as healthy or as broken. For lifting a cooldown (per-account via the `providers` tool), the `heal-models-providers` skill has the recipe.
+
+**Seeing this state and changing it are separate capabilities, and you must say which one you have.** You can read whether an account is on or off. You CANNOT switch one on or off: no action does it. Never promise to turn an account back on -- the switch is the operator's, on the Providers page, and reconnecting that account also turns it back on. The split does not apply to models: ignoring and unignoring a model IS yours, on the operator's request.
 
 The natural order when the operator asks "what can we run?": `providers_info`
 (or `models` list) for the provider picture, then `models` with `provider`/
@@ -122,7 +125,8 @@ service — see the `image-generation` skill.
 
 - Ignore and unignore only on the operator's request. The change is instance-wide and affects every automatic route.
 - Use the full `provider/model-id` shown by `models` when possible.
-- Tell the operator that manual selection still works. Ignore changes routing eligibility, not catalogue visibility or provider connection.
+- Tell the operator that manual selection still works. Ignore changes routing eligibility, not catalogue visibility or provider connection. An active ignore shows on every choosing surface as a solid red "Ignored" label; the operator's own control for it is in the model's information panel.
+- If routing is skipping a model because its ACCOUNTS are off, unignoring will not help -- that is a different level, and only the operator can lift it on the Providers page.
 - Use Unignore to retry a model after an automatic quarantine. Read the model or routing status back before confirming the change.
 
 ## Calling Easy models from an external app

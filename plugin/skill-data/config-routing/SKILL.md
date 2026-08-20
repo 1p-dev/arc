@@ -47,7 +47,7 @@ selection; the next non-voice turn returns to that model.
    too. A per-chat model the operator set ALWAYS wins over this (it only falls
    through to routing if that model is broken/unavailable).
 
-Every route is an ordered chain: first entry is the primary, the rest are fallbacks tried in order when a provider fails. Models the catalogue does not know, or that a provider rejected (`model_not_found`), are skipped and flagged. These flags clear automatically when models or providers change. An operator can also ignore a model persistently with the `models` tool. Ignore affects automatic routing only; explicit manual selection remains available.
+Every route is an ordered chain: first entry is the primary, the rest are fallbacks tried in order when a provider fails. Models the catalogue does not know, or that a provider rejected (`model_not_found`), are skipped and flagged. These flags clear automatically when models or providers change. An operator can also ignore a model persistently with the `models` tool. Ignore affects automatic routing only; explicit manual selection remains available. An entry can also be unusable at a different level: its accounts or its whole provider switched off by the operator on the Providers page -- a state with a different owner and a different fix, read from the `providers` tool, and never lifted by anything at the routing level.
 
 The selected chain is complete: a matching rule or per-agent route does **not**
 inherit the default chain. A one-model route therefore has no automatic model

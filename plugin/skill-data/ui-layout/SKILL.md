@@ -17,7 +17,7 @@ The shell that stays on screen around whatever page is open. It has no route of 
 | Top bar | the `ui-header` skill | project identity and selector, search, provider status and Background services, live resources, notes and inbox shortcuts |
 | Left sidebar | -- (here) | the main navigation, the agent scope switcher, and recent chats (below) |
 | Admin menu | the `ui-admin` skill | the second, dark menu that replaces the sidebar across the Admin area; it resizes and collapses to an icon rail like the main sidebar, remembered separately |
-| Mobile bar | -- (here) | on a phone, navigation moves to a bottom tab bar, and the full sidebar -- the same navigation, folders and recent chats -- opens as a slide-over drawer from it or with a horizontal swipe |
+| Mobile bar | -- (here) | on a phone, navigation moves to a bottom tab bar, and the full sidebar -- the same navigation, folders and recent chats -- opens as a slide-over drawer from it or with a horizontal swipe. Site assist works on a phone through a tab strip at the top of the content area that swaps between the page and its chat; the panel fills the content area above the bottom bar, opens only by a tap, and the strip hides where there is nothing to switch to |
 
 ## Project selector
 
