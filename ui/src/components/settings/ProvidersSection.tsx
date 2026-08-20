@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Lightbulb, GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, UserX, SlidersHorizontal, Ban, Power } from "lucide-react";
+import { GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, UserX, SlidersHorizontal, Ban, Power } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
@@ -402,52 +402,27 @@ type ProvidersSectionProps = {
   embedded?: boolean;
 };
 
-/** The Providers page's header actions: the cost tip and the walkthrough video. */
+/**
+ * The Providers page's header actions: the walkthrough video, then routing.
+ *
+ * Routing is the question this page raises and cannot answer -- which of these
+ * providers actually gets used, and when -- so rather than sending the
+ * operator elsewhere to work it out, it hands the question to the assistant
+ * already asked. Both controls are h-8 so the row reads as one bar.
+ */
 export function ProvidersHeaderActions() {
   return (
     <div className="flex flex-wrap items-center gap-2">
-          {/* Cost tip — tucked behind a subtle lightbulb so it's available
-              without a loud amber banner dominating the page. */}
-          <Popover>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                title="Tip: save on tokens"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-all hover:border-primary/40 hover:text-primary hover:shadow-md"
-              >
-                <Lightbulb className="h-4 w-4" />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="end" arrow className="w-80">
-              <div className="flex gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <Lightbulb className="h-5 w-5" />
-                </span>
-                <div className="space-y-1">
-                  <p className="text-sm font-semibold text-foreground">Save on tokens</p>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    Agents burn through tokens fast. Subscription services like Claude
-                    Code, ChatGPT and xAI are subsidised by their providers and typically
-                    cost 5–10× less than direct API keys for the same models.
-                  </p>
-                </div>
-              </div>
-            </PopoverContent>
-          </Popover>
-          <ProviderHelpVideo className="shrink-0" />
-          {/* Routing is the question providers raise and this page cannot
-              answer: which of these actually gets used, and when. Rather than
-              sending the operator to another page to work it out, hand it to
-              the assistant with the question already asked. */}
-          <AssistPromptButton
-            prompt="Help me update my model routing. Show me what my agents use now, ask what I want to change, and make the change once I confirm."
-            title="Update model routing with the assistant"
-            icon={<SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
-            className={ASSIST_PILL_CLASS}
-          >
-            Update your model routing
-          </AssistPromptButton>
-        </div>
+      <ProviderHelpVideo className="shrink-0" />
+      <AssistPromptButton
+        prompt="Help me update my model routing. Show me what my agents use now, ask what I want to change, and make the change once I confirm."
+        title="Update model routing with the assistant"
+        icon={<SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
+        className={ASSIST_PILL_CLASS}
+      >
+        Update routing
+      </AssistPromptButton>
+    </div>
   );
 }
 

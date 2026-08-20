@@ -390,7 +390,10 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
           icon={header.icon}
           title={header.title}
           description={header.description}
-          titleAction={PAGE_PROMPTS[activeTab] ? (
+          // Providers is the exception: its assistant affordance is the
+          // routing button in the row under the description, so a second
+          // pill up here would be two ways to open the same panel.
+          titleAction={activeTab !== "Providers" && PAGE_PROMPTS[activeTab] ? (
             <AssistExplainButton
               prompt={PAGE_PROMPTS[activeTab]!}
               title={`Ask Easy Support about ${header.title}`}

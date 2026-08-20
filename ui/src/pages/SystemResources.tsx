@@ -1093,6 +1093,17 @@ export default function SystemResources() {
   const hasMemSeries = samples.some((s) => s.memUsedBytes !== null);
   const hasCpuSeries = samples.some((s) => s.cpuPercent !== null);
 
+  // One explain button for every branch below. It used to be written inline on
+  // the "gateway too old" branch only, so the page an operator actually reads
+  // -- the happy path, with the live numbers on it -- was the one place that
+  // could not explain itself.
+  const explainAction = (
+    <AssistExplainButton
+      prompt="Explain this Resources page: what the pressure states mean, what I should do when memory is high, and what is safe to leave alone."
+      title="Ask Easy Support about resources"
+    />
+  );
+
   // ---- non-happy paths -----------------------------------------------------
 
   if (connected && features && !capable) {
@@ -1102,12 +1113,7 @@ export default function SystemResources() {
           <PageHeader
             icon={Cpu}
             title="Resources"
-            titleAction={(
-              <AssistExplainButton
-                prompt="Explain this Resources page: what the pressure states mean, what I should do when memory is high, and what is safe to leave alone."
-                title="Ask Easy Support about resources"
-              />
-            )}
+            titleAction={explainAction}
             description="CPU, memory, and pressure for this instance."
           />
           <div className="rounded-lg border border-border bg-card px-4 py-6 text-center">
@@ -1135,6 +1141,7 @@ export default function SystemResources() {
           <PageHeader
             icon={Cpu}
             title="Resources"
+            titleAction={explainAction}
             description="CPU, memory, and pressure for this instance."
           />
           <div className="rounded-lg border border-border bg-card px-4 py-6 text-center">
@@ -1160,6 +1167,7 @@ export default function SystemResources() {
         <PageHeader
           icon={Cpu}
           title="Resources"
+          titleAction={explainAction}
           description="CPU, memory, and pressure for this instance, sampled every 10 seconds across the whole container."
           actions={
             snapshot ? (
