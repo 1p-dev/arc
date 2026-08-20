@@ -78,6 +78,20 @@ export const AVAILABILITY_TONE_CLASSES: Readonly<Record<AvailabilityTone, string
  * Callers append this to their own layout classes and must not re-assert
  * `text-foreground` on the label, or the muting stops at the row's edge.
  */
+/**
+ * TAG ORDER (operator ruling): availability tags come FIRST in any pill list
+ * on a provider or model row -- before Recommended, Subscription, Primary,
+ * plan names and capability grades. A tag that changes WHETHER the thing
+ * serves outranks tags that describe WHAT it is; "Recommended, Ignored" reads
+ * as a recommendation with a footnote, while "Ignored, Recommended" reads as
+ * the truth followed by context.
+ *
+ * There is no shared renderer to enforce this -- each surface composes its own
+ * pill list out of components from different modules -- so the rule lives here
+ * beside the tones it applies to, and each surface's JSX orders itself to
+ * match. If a shared tag-list renderer ever appears, this is its contract.
+ */
+
 export const UNAVAILABLE_CONFIG_ROW_CLASSES = "bg-muted/40 text-muted-foreground";
 
 export function availabilityToneClasses(tone: AvailabilityTone): string {

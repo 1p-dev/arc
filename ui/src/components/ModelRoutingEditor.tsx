@@ -287,6 +287,16 @@ export function ModelRoutingEditor({
                       >
                         {resolveLabel(modelId)}
                       </span>
+                      {entryChips.map((chip, chipIdx) => (
+                        <span
+                          key={chipIdx}
+                          title={chip.title}
+                          className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${availabilityToneClasses(chip.tone)}`}
+                        >
+                          {chip.tone === "automatic" && <TriangleAlert className="w-3 h-3" />}
+                          {chip.text}
+                        </span>
+                      ))}
                       {isPrimary && (
                         <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-primary">
                           Primary
@@ -301,16 +311,6 @@ export function ModelRoutingEditor({
                           {roleGrade === "unsupported" ? `No ${role}` : `Weak ${role}`}
                         </span>
                       )}
-                      {entryChips.map((chip, chipIdx) => (
-                        <span
-                          key={chipIdx}
-                          title={chip.title}
-                          className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${availabilityToneClasses(chip.tone)}`}
-                        >
-                          {chip.tone === "automatic" && <TriangleAlert className="w-3 h-3" />}
-                          {chip.text}
-                        </span>
-                      ))}
                     </div>
                     {/* Badges live on their OWN wrapping row inside the title
                         column: inline they crush the model name in enclosed

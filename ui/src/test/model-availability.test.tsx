@@ -500,3 +500,57 @@ describe("config surfaces grey an unavailable entry but keep it usable", () => {
     expect(screen.getByRole("button", { name: /Claude Fable — model information/ })).toBeInTheDocument();
   });
 });
+
+describe("availability tags come first in a tag list", () => {
+  // Operator: "always put off and ignored as the first tag in the list not
+  // 'recommended ignored' but more like 'ignored recommended subscription'".
+  // A tag that changes whether the thing serves outranks tags describing it.
+  const OFF = {
+    state: "unavailable" as const,
+    level: "account" as const,
+    reason: "account_disabled" as const,
+    source: "operator" as const,
+  };
+
+  // Query document.body, not the render container: ModelPickerModal portals
+  // itself out, so a container-scoped query finds an empty tree and would
+  // "pass" an ordering assertion by matching nothing.
+  function tagOrder(): string[] {
+    return Array.from(document.body.querySelectorAll("span"))
+      .map((el) => el.textContent?.trim() ?? "")
+      .filter((text) => text === "Off" || text === "Recommended" || text === "Primary");
+  }
+
+  it("puts Off before Recommended in the admin picker", () => {
+    render(
+      <ModelPickerModal
+        models={[
+          {
+            id: "claude-opus-5",
+            name: "Claude Opus",
+            provider: "anthropic",
+            recommended: true,
+            availability: OFF,
+          },
+        ]}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(tagOrder()).toEqual(["Off", "Recommended"]);
+  });
+
+  it("puts Off before Primary on a routes row", () => {
+    render(
+      <ModelRoutingEditor
+        modelList={["anthropic/claude-opus-5"]}
+        onChange={vi.fn()}
+        connectedModels={[
+          { id: "claude-opus-5", name: "Claude Opus", provider: "anthropic", availability: OFF },
+        ]}
+      />,
+    );
+    // "Primary" is the chain position; it still describes rather than decides.
+    expect(tagOrder()).toEqual(["Off", "Primary"]);
+  });
+});

@@ -848,14 +848,6 @@ export function ModelPickerModal({
                                       <AlertTriangle className="w-3.5 h-3.5 text-amber-500" aria-label="no reasoning mode -- weak for agentic use" strokeWidth={2} />
                                     </span>
                                   )}
-                                  {recommendation && (
-                                    <span
-                                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 ${recommendation.className}`}
-                                      title={recommendation.tooltip}
-                                    >
-                                      {recommendation.label}
-                                    </span>
-                                  )}
                                   {[avail?.chip, avail?.intentChip].map((chip, chipIdx) =>
                                     chip ? (
                                       <span
@@ -866,6 +858,14 @@ export function ModelPickerModal({
                                         {chip.text}
                                       </span>
                                     ) : null,
+                                  )}
+                                  {recommendation && (
+                                    <span
+                                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 ${recommendation.className}`}
+                                      title={recommendation.tooltip}
+                                    >
+                                      {recommendation.label}
+                                    </span>
                                   )}
                                   <ModelCapabilityBadges
                                     capabilities={m.capabilities}
