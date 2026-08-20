@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import {
+  OAUTH_REFRESH_RECOGNIZED_CODES,
+  OAUTH_REFRESH_TERMINAL_CODES,
+} from "../../canon/oauth-refresh-codes.js";
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
 import {
   isTerminalPiOAuthRefreshFailureMetadata,
@@ -94,61 +98,11 @@ export function clearOAuthRefreshCredentialTerminal(params: {
   }
 }
 
-const STRUCTURED_OAUTH_REFRESH_ERROR_CODES = new Set([
-  "access_denied",
-  "api_error",
-  "authentication_error",
-  "exchange_failed",
-  "insufficient_scope",
-  "invalid_client",
-  "invalid_expires_in",
-  "invalid_grant",
-  "invalid_refresh_token",
-  "invalid_request",
-  "invalid_request_error",
-  "invalid_response_json",
-  "invalid_scope",
-  "invalid_token",
-  "missing_access_token",
-  "missing_refresh_token",
-  "network_error",
-  "overloaded_error",
-  "permission_error",
-  "provider_rejected",
-  "rate_limit_error",
-  "refresh_not_supported",
-  "refresh_token_expired",
-  "refresh_token_invalidated",
-  "refresh_token_reused",
-  "refresh_token_revoked",
-  "request_timeout",
-  "server_error",
-  "temporarily_unavailable",
-  "token_expired",
-  "unauthorized_client",
-  "unsupported_grant_type",
-]);
-
-const TERMINAL_STRUCTURED_OAUTH_REFRESH_ERROR_CODES = new Set([
-  "invalid_grant",
-  // OpenAI Codex answers a dead refresh token with 401 invalid_refresh_token
-  // (#480, observed verbatim on tenant-1a2b3c4e). Absent from this set it
-  // classified transient and retried hourly for eleven days. invalid_token and
-  // authentication_error stay transient DELIBERATELY: on a refresh exchange
-  // they are ambiguous between access-token and client-auth problems, and a
-  // false terminal signs a live account out.
-  "invalid_refresh_token",
-  // OpenAI also answers an expired (rather than revoked) refresh token with
-  // 401 token_expired -- captured live from auth.openai.com on 2026-08-20.
-  // Same operator meaning: sign in again.
-  "token_expired",
-  "missing_refresh_token",
-  "refresh_not_supported",
-  "refresh_token_expired",
-  "refresh_token_invalidated",
-  "refresh_token_reused",
-  "refresh_token_revoked",
-]);
+// Canon fact 1: both sets are owned by canon/oauth-refresh-codes.ts, where
+// the #480 rationale (which codes are terminal and why invalid_token and
+// authentication_error deliberately are not) lives with the data.
+const STRUCTURED_OAUTH_REFRESH_ERROR_CODES = OAUTH_REFRESH_RECOGNIZED_CODES;
+const TERMINAL_STRUCTURED_OAUTH_REFRESH_ERROR_CODES = OAUTH_REFRESH_TERMINAL_CODES;
 
 function normalizeStructuredOAuthRefreshErrorCode(value: unknown): string | undefined {
   if (typeof value !== "string") {

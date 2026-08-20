@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { OAUTH_REFRESH_RECOGNIZED_CODES } from "../../canon/oauth-refresh-codes.js";
 import { resolveStateDir } from "../../config/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -88,51 +89,31 @@ const STATUS_CODES = new Set([
   "store_unavailable",
   "terminal_suppressed",
 ]);
-const FAILURE_CODES = new Set([
-  "access_denied",
-  "api_error",
-  "authentication_error",
+/**
+ * Codes minted by the gateway's own refresh plumbing and status reporting,
+ * never by a provider token endpoint -- so they are not part of the canon
+ * vocabulary but must stay loggable here.
+ */
+const SYNTHETIC_FAILURE_CODES = [
   "credential_persist_failed",
-  "exchange_failed",
   "failure_state_persist_failed",
-  "insufficient_scope",
-  "invalid_client",
-  "invalid_expires_in",
-  "invalid_grant",
-  "invalid_request",
-  "invalid_request_error",
-  "invalid_refresh_token",
-  "invalid_response_json",
-  "invalid_scope",
-  "invalid_token",
-  "missing_access_token",
-  "missing_refresh_token",
-  "network_error",
-  "overloaded_error",
-  "permission_error",
   "profile_not_found",
   "provider_mismatch",
-  "provider_rejected",
   "provider_unavailable",
-  "rate_limit_error",
   "rate_limited",
   "refresh_credential_rejected",
-  "refresh_not_supported",
-  "refresh_token_expired",
-  "refresh_token_invalidated",
-  "refresh_token_reused",
-  "refresh_token_revoked",
-  "request_timeout",
   "retry_deferred",
-  "server_error",
   "store_unavailable",
-  "temporarily_unavailable",
   "terminal_suppressed",
-  "unauthorized_client",
-  "unsupported_grant_type",
-]);
+];
+const FAILURE_CODES = new Set([...OAUTH_REFRESH_RECOGNIZED_CODES, ...SYNTHETIC_FAILURE_CODES]);
 const FAILURE_KINDS = new Set(["in_flight", "terminal", "transient"]);
 const FAILURE_STAGES = new Set(["exchange", "persist"]);
+
+/** Test-only view: the canon vocabulary parity test asserts every recognized
+ * refresh code stays visible here, because this allowlist silently drops
+ * unknown codes from the diagnostic log (#480 was diagnosed from this log). */
+export const __failureCodeAllowlist = FAILURE_CODES as ReadonlySet<string>;
 
 const log = createSubsystemLogger("oauth-diagnostics");
 const runtimeState = resolveGlobalSingleton(
