@@ -41,7 +41,11 @@ import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { type SavedMedia, saveMediaBuffer } from "../../media/store.js";
 import { createChannelReplyPipeline } from "../../plugin-sdk/channel-reply-pipeline.js";
-import { getQueuedCommandCount } from "../../process/command-queue.js";
+import {
+  CommandLaneClearedError,
+  CommandLaneWithdrawnError,
+  getQueuedCommandCount,
+} from "../../process/command-queue.js";
 import { isAcpSessionKey } from "../../routing/session-key.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
@@ -2084,6 +2088,33 @@ export const chatHandlers: GatewayRequestHandlers = {
           });
         })
         .catch(async (err) => {
+          // The turn was withdrawn from the session lane before it started
+          // (#481) -- the user took back their own queued message. Terminal,
+          // like a removed follow-up: the row goes, and the dedupe entry keeps
+          // it from coming back.
+          if (err instanceof CommandLaneWithdrawnError) {
+            setGatewayDedupeEntry({
+              dedupe: context.dedupe,
+              key: `chat:${clientRunId}`,
+              entry: {
+                ts: Date.now(),
+                ok: true,
+                payload: { runId: clientRunId, status: "cancelled" as const },
+              },
+            });
+            broadcastSteerState("cancelled");
+            return;
+          }
+          // The lane was cleared out from under this turn. Administrative and
+          // not the user's doing, so the message is kept and explained rather
+          // than silently dropped, and stays resumable under the same id.
+          if (err instanceof CommandLaneClearedError) {
+            broadcastSteerState(
+              "paused",
+              "The queue was cleared before this message ran.",
+            );
+            return;
+          }
           if (isQueuedFollowupCancelledError(err)) {
             // A removed item is terminal and should stay deduplicated. A paused
             // item is intentionally resumable with the same stable client ID,

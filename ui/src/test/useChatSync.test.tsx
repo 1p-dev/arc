@@ -589,6 +589,79 @@ describe("useChatSync", () => {
     expect(row?.kind === "message" ? row.queuedBehind : "unset").toBeUndefined();
   });
 
+  it("withdraws a lane-queued row when the user cancels it (#481)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:lane-withdraw";
+    seedPausedQueue(sessionKey, [{ id: "withdraw-row", text: "forget that last one" }]);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    await act(async () => {
+      await result.current.sendNowFromQueue("withdraw-row");
+    });
+    act(() => {
+      gateway.emit("chat", {
+        sessionKey,
+        runId: "withdraw-row",
+        seq: 0,
+        state: "queued",
+        queuedAhead: 0,
+        activeCount: 1,
+      });
+    });
+    await waitFor(() => {
+      const row = result.current.queuedMessages[0];
+      expect(row?.kind === "message" ? row.cancellable : false).toBe(true);
+    });
+
+    // A turn still waiting on the lane can be taken back. Before #481 this row
+    // was in-flight-with-no-issue, which the remove path refused outright.
+    await act(async () => {
+      result.current.removeQueuedMessage("withdraw-row");
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+    const abortCall = gateway.request.mock.calls.find(([method]) => method === "chat.abort");
+    expect(abortCall?.[1]).toEqual(
+      expect.objectContaining({ sessionKey, runId: "withdraw-row" }),
+    );
+  });
+
+  it("explains a cleared queue on the row instead of dropping it silently (#481)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:lane-cleared";
+    seedPausedQueue(sessionKey, [{ id: "cleared-row", text: "still wanted" }]);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    await act(async () => {
+      await result.current.sendNowFromQueue("cleared-row");
+    });
+
+    // Lane-wide clearing is administrative: the user did not ask for it, so the
+    // message must stay put and say what happened rather than vanish.
+    const reason = "The queue was cleared before this message ran.";
+    act(() => {
+      gateway.emit("chat", {
+        sessionKey,
+        runId: "cleared-row",
+        seq: 0,
+        state: "paused",
+        reason,
+      });
+    });
+
+    await waitFor(() => expect(result.current.isQueuePaused).toBe(true));
+    expect(result.current.queuedCount).toBe(1);
+    const row = result.current.queuedMessages[0];
+    expect(row?.kind === "message" ? row.deliveryIssue : undefined).toBe(reason);
+  });
+
   it("explains an unknown-agent rejection on the queue row itself (#477)", async () => {
     const gateway = new MockGatewayClient();
     gateway.agentResponse = {

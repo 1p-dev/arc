@@ -2676,6 +2676,13 @@ export async function runEmbeddedPiAgent(
       }
     }
     return queuedResult;
-  }, { onQueued: params.onQueued });
+  }, {
+    onQueued: params.onQueued,
+    // The same controller that aborts this turn while it RUNS also withdraws it
+    // while it is still QUEUED (#481). The lane makes that boundary itself: a
+    // post-start abort is a no-op there, so in-flight work still belongs to the
+    // task and only the existing run-abort path can stop it.
+    signal: params.abortSignal,
+  });
   return result;
 }

@@ -5340,7 +5340,10 @@ export function useChatSync(
                   status: undefined,
                   steerTargetRunId: undefined,
                   steerTargetGeneration: undefined,
-                  deliveryIssue: undefined,
+                  // A pause the user did not ask for (the lane was cleared out
+                  // from under this turn) must say so rather than leave the row
+                  // looking untouched.
+                  deliveryIssue: evt.reason?.trim() || undefined,
                   queuedBehind: undefined,
                 }
               : p,
@@ -6409,7 +6412,11 @@ export function useChatSync(
     if (!item || !isPendingSend(item)) return;
     if (isInFlight(id)) {
       const isDurableDelivery = Boolean(item.serverDeliveryId);
-      if (!isDurableDelivery && !item.deliveryIssue) return;
+      // A turn still waiting on the session lane can be withdrawn (#481): the
+      // abort reaches the lane entry before it starts. Without this a queued
+      // row was in-flight with no deliveryIssue and the remove refused outright,
+      // which is precisely the "no way to cancel by typing" the issue reported.
+      if (!isDurableDelivery && !item.deliveryIssue && !item.queuedBehind) return;
       const method = isDurableDelivery ? "chat.deliveryCancel" : "chat.abort";
       const params = isDurableDelivery
         ? {
