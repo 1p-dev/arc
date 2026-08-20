@@ -27,14 +27,24 @@ import { clearAllFaults, installDispatchFaultHook, setFault } from "../../faults
 
 const PROVIDER = "easy-test-harness";
 
-function arrangeStore(agentDir: string): void {
+function arrangeStore(
+  agentDir: string,
+  extra?: { thirdProfile?: boolean; operatorDisabled?: Record<string, { setAt: number; note?: string }> },
+): void {
+  const profiles: Record<string, unknown> = {
+    [`${PROVIDER}:a`]: { provider: PROVIDER, type: "api_key", key: "key-of-a" },
+    [`${PROVIDER}:b`]: { provider: PROVIDER, type: "api_key", key: "key-of-b" },
+  };
+  const order = [`${PROVIDER}:a`, `${PROVIDER}:b`];
+  if (extra?.thirdProfile) {
+    profiles[`${PROVIDER}:c`] = { provider: PROVIDER, type: "api_key", key: "key-of-c" };
+    order.push(`${PROVIDER}:c`);
+  }
   const store = {
     version: AUTH_STORE_VERSION,
-    profiles: {
-      [`${PROVIDER}:a`]: { provider: PROVIDER, type: "api_key", key: "key-of-a" },
-      [`${PROVIDER}:b`]: { provider: PROVIDER, type: "api_key", key: "key-of-b" },
-    },
-    order: { [PROVIDER]: [`${PROVIDER}:a`, `${PROVIDER}:b`] },
+    profiles,
+    order: { [PROVIDER]: order },
+    ...(extra?.operatorDisabled ? { operatorDisabled: extra.operatorDisabled } : {}),
   } as unknown as AuthProfileStore;
   saveAuthProfileStore(store, agentDir);
 }
@@ -105,5 +115,41 @@ describe("injected account fault against the wired rotation path", () => {
 
     expect(result).toBe("served");
     expect(keysSeen).toEqual(["key-of-a"]);
+  });
+});
+
+describe("combination C3: an operator disable outranks a drill inside a real turn", () => {
+  it("drilled account short-circuits, disabled sibling is never attempted, the healthy third serves", async () => {
+    // The live-proven 13:00:11Z shape: fault on one account, durable operator
+    // disable on the next, health on the third. The drill must not attempt
+    // its faulted account (class O short-circuit), the walk must not attempt
+    // the operator-disabled sibling (durable intent outranks everything,
+    // availability arm 1), and the healthy account serves. The mask-reporting
+    // half of the coexistence rules is seam-tested by the injector's own
+    // suite; this pins the WALK.
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "injector-rotation-"));
+    arrangeStore(agentDir, {
+      thirdProfile: true,
+      operatorDisabled: { [`${PROVIDER}:b`]: { setAt: Date.now(), note: "combination C3" } },
+    });
+    const storePath = resolveAuthStorePath(agentDir);
+    const before = fs.readFileSync(storePath);
+
+    setFault({
+      entity: { kind: "account", profileId: `${PROVIDER}:a`, provider: PROVIDER },
+      state: "auth",
+      reason: "combination C3 drill",
+    });
+
+    const { result, keysSeen } = await driveRotation(agentDir);
+
+    expect(result).toBe("served");
+    // Neither the drilled account nor the disabled one ever reached a
+    // request: only the healthy third's key was seen.
+    expect(keysSeen).toEqual(["key-of-c"]);
+
+    // And the drill still wrote nothing durable, with a disable in play.
+    const after = fs.readFileSync(storePath);
+    expect(before.equals(after)).toBe(true);
   });
 });

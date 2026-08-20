@@ -27,6 +27,8 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
+import { MODEL_CONTEXT_TOKEN_CACHE } from "../context-cache.js";
+import { MODEL_FIT_DOWNSIZE_MARGIN } from "../../sessions/model-fit-check.js";
 import { formatRouteDropReason, routeDropCause } from "../routing/drop-reason.js";
 import { markRouteModelUnavailable, resolveRoute } from "../routing/router.js";
 import { setModelIgnored, writeRoutingTable } from "../routing/store.js";
@@ -116,6 +118,19 @@ describe("combination: fallback flow + the reported story (#496 family)", () => 
     // dropped as breakage -- but flagged rows are retryable, so it rejoins at
     // the BACK of the chain rather than vanishing (the documented last-resort
     // behaviour: a stale flag must not become "no working model").
+    //
+    // The rejoin rule is DOUBLY closed against operator intent:
+    // appendLastResortQuarantined accepts a drop only when the reason is
+    // flagged_unavailable AND the key is in the retryable set, and since #496
+    // an operator ignore does not even reach the first test (its reason is
+    // operator_ignored). This arrangement uses markRouteModelUnavailable --
+    // dispatch feedback, the retryable path -- so the pin is exact.
+    //
+    // Diagnostic pattern, agreed with the seam owner: the same rule is pinned
+    // at the router seam (router.availability-facts.test.ts). If THIS test
+    // fires, read that one first -- both red means the seam moved; theirs
+    // green and this red means the composition between resolve and walk
+    // broke, which is the class neither layer sees alone.
     expect(`${route.primary.provider}/${route.primary.model}`).toBe(FALLBACK);
     const drop = route.dropped?.find((d) => d.ref === PRIMARY);
     expect(drop?.reason).toBe("flagged_unavailable");
@@ -182,5 +197,69 @@ describe("combination: route changes propagate to the next turn (group B)", () =
     setModelIgnored(PRIMARY, false);
     const third = await driveCompiledRoute(cfg);
     expect(third.servedModel).toBe("alpha");
+  });
+});
+
+describe("combination: availability-state mixes with fallback (group C)", () => {
+  const EXPLICIT = "easy-test-harness/sol-like";
+  const DEFAULT = "easy-test-harness/opus-like";
+  const EXPLICIT_WINDOW = 372_000; // the live codex-surface figure from the sol->opus case
+
+  afterEach(() => {
+    MODEL_CONTEXT_TOKEN_CACHE.delete(EXPLICIT);
+    MODEL_CONTEXT_TOKEN_CACHE.delete(DEFAULT);
+  });
+
+  function arrangeFit() {
+    MODEL_CONTEXT_TOKEN_CACHE.set(EXPLICIT, EXPLICIT_WINDOW);
+    MODEL_CONTEXT_TOKEN_CACHE.set(DEFAULT, 1_000_000);
+    return makeModelFallbackCfg({
+      agents: { defaults: { model: { primary: EXPLICIT, fallbacks: [DEFAULT] } } },
+    } as never);
+  }
+
+  async function driveWithProjected(cfg: ReturnType<typeof arrangeFit>, projected: number) {
+    const attempted: string[] = [];
+    const outcome = await runWithModelFallback<string>({
+      cfg,
+      provider: "easy-test-harness",
+      model: "sol-like",
+      sessionInputTokens: projected,
+      getProjectedInputTokens: () => projected,
+      run: async (provider, model) => {
+        attempted.push(`${provider}/${model}`);
+        return "served";
+      },
+    });
+    return { attempted, servedModel: outcome.model };
+  }
+
+  it("C1: a thread that does not fit the explicit model under the margin defers it -- the fitting candidate serves", async () => {
+    // The live 2026-08-20 shape, ruled NO DEFECT: explicit sol, projected
+    // ~354k+, sol's codex-surface window 372k, margin 1.05 -> deferred, the
+    // session default served, and the card told the truth. This pins the
+    // correct behaviour at the same numbers.
+    const cfg = arrangeFit();
+    const projected = 360_000; // 360k * 1.05 = 378k > 372k: does not fit with margin
+
+    const { attempted, servedModel } = await driveWithProjected(cfg, projected);
+
+    // The explicit model is DEFERRED, not attempted and not an error: the
+    // admission gate orders the route so a comfortably fitting candidate runs
+    // first. The user gets an answer, from the model that fits.
+    expect(attempted).toEqual([DEFAULT]);
+    expect(servedModel).toBe("opus-like");
+  });
+
+  it("C1 boundary: inside the margin, the explicit model is admitted and serves", async () => {
+    const cfg = arrangeFit();
+    // Chosen against the real constant so the pin moves with the margin
+    // rather than silently drifting from it: just inside the line.
+    const projected = Math.floor(EXPLICIT_WINDOW / MODEL_FIT_DOWNSIZE_MARGIN) - 1_000;
+
+    const { attempted, servedModel } = await driveWithProjected(cfg, projected);
+
+    expect(attempted).toEqual([EXPLICIT]);
+    expect(servedModel).toBe("sol-like");
   });
 });
