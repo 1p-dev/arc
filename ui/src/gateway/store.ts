@@ -4,7 +4,10 @@ import { toast } from "../components/ui/sonner";
 import { GatewayClient } from "./client";
 import { loadConfig, saveConfig, isConfigured, getEasyAuthUrl, resolveGatewayUrl, isDirectMode } from "./settings";
 import { createEasyAuthApi } from "./easyAuthApi";
-import { markModelCatalogChanged } from "./modelCatalogRevision";
+import {
+  markModelCatalogChanged,
+  routingEventInvalidatesModelCatalog,
+} from "./modelCatalogRevision";
 import { refreshProvidersAfterConfigChange } from "./providerChanges";
 import { agentsMonitor } from "../monitors/instances";
 import { probeUiBuild, uiBuildKnownStale, type UiBuildStatus } from "../lib/ui-build-check";
@@ -243,6 +246,18 @@ gatewayClient.on("config.changed", (event) => {
   markModelCatalogChanged();
   refreshProvidersAfterConfigChange(event);
   void agentsMonitor.refresh().catch(() => {});
+});
+
+// A routing change moves `models.list`'s routing-derived fields (`routed`,
+// `availability`) without touching config, so the picker kept serving a
+// pre-change snapshot: an operator ignoring a model saw no chip until a
+// reload, while the routing page, which subscribes to this channel itself,
+// updated live. That asymmetry WAS the bug. Which events count (and why
+// per-message noise must not) is `routingEventInvalidatesModelCatalog`.
+gatewayClient.on("routing.event", (event) => {
+  if (routingEventInvalidatesModelCatalog(event)) {
+    markModelCatalogChanged();
+  }
 });
 
 // React context -- default value is the singleton
