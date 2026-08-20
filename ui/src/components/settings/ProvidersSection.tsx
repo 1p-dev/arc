@@ -1446,12 +1446,16 @@ export function ProvidersSection({
                                 {p.customName}
                               </span>
                             )}
-                            {p.account?.email && (
-                              // Masked on the list (hover too -- a title would
-                              // leak the full address); the detail panel shows
-                              // the real value.
+                            {/* Only when there is no name to show instead. A
+                                name is what the operator called this account,
+                                so "alex**@gmail.com" beside it identifies
+                                nothing they did not already know and reads as
+                                clutter. Masked either way (hover too -- a
+                                title would leak the full address); the detail
+                                panel shows the real value. */}
+                            {!p.customName && p.account?.email && (
                               <span
-                                className={`truncate text-[11px] ${p.customName ? "text-muted-foreground" : "text-foreground"}`}
+                                className="truncate text-[11px] text-foreground"
                                 title={maskAccountIdentity(p.account.email)}
                               >
                                 {maskAccountIdentity(p.account.email)}
