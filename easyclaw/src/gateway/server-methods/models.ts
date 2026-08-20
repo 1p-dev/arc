@@ -7,6 +7,7 @@ import {
   modelKey,
   resolveThinkingDefault,
 } from "../../agents/model-selection.js";
+import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { type OpenClawConfig, loadConfig } from "../../config/config.js";
 import {
@@ -67,6 +68,12 @@ export const modelsHandlers: GatewayRequestHandlers = {
           return null;
         }
       })();
+      // Sibling availability annotation (operator ruling 23): why an entry is
+      // not freely choosable, at the level the reason lives (model ignored /
+      // account disabled / cooled-until), joined from the three domain stores.
+      // Same safety contract as `routed`: additive field, fail-open absent,
+      // copies never mutate shared catalog entries.
+      const availabilityFor = collectModelAvailabilityAnnotations();
       const connectedByProvider = new Map<string, boolean>();
       const agentDir = resolveOpenClawAgentDir();
       for (const entry of base) {
@@ -80,11 +87,15 @@ export const modelsHandlers: GatewayRequestHandlers = {
           connectedByProvider.set(entry.provider, false);
         }
       }
-      const models = base.map((entry) => ({
-        ...withConfiguredEffort({ entry, cfg, catalog }),
-        connected: connectedByProvider.get(entry.provider) ?? false,
-        ...(routedKeys ? { routed: routedKeys.has(modelKey(entry.provider, entry.id)) } : {}),
-      }));
+      const models = base.map((entry) => {
+        const availability = availabilityFor(entry.provider, entry.id);
+        return {
+          ...withConfiguredEffort({ entry, cfg, catalog }),
+          connected: connectedByProvider.get(entry.provider) ?? false,
+          ...(routedKeys ? { routed: routedKeys.has(modelKey(entry.provider, entry.id)) } : {}),
+          ...(availability ? { availability } : {}),
+        };
+      });
       respond(true, { models }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
