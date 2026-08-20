@@ -6,6 +6,7 @@ import {
   availabilityPresentation,
   formatAvailabilityUntil,
   nearestAvailabilityDeadline,
+  routingFlagChip,
   type ModelAvailabilityInfo,
 } from "@/lib/modelAvailability";
 import type { ModelChoice } from "@/monitors/hooks";
@@ -89,6 +90,27 @@ describe("availabilityPresentation (ruling 23)", () => {
     expect(withBlock?.intentChip?.text).toBe("Provider off");
   });
 
+  it("routingFlagChip splits the model level by cause: operator intent calm, automatic amber", () => {
+    // One word in two tones was the collision {a21} found; "Ignored" on a
+    // catalogue miss also blamed a choice nobody made.
+    const ignored = routingFlagChip("operator_ignored");
+    expect(ignored.text).toBe("Ignored");
+    expect(ignored.tone).toBe("muted");
+
+    const notFound = routingFlagChip("model_not_found");
+    expect(notFound.text).toBe("Unavailable");
+    expect(notFound.tone).toBe("warn");
+
+    const notInCatalog = routingFlagChip("not_in_catalog");
+    expect(notInCatalog.text).toBe("Unavailable");
+    expect(notInCatalog.tone).toBe("warn");
+
+    // Same word, but three distinct fixes -- the titles must not collapse.
+    expect(notFound.title).not.toBe(notInCatalog.title);
+    expect(notFound.title).toContain("not found");
+    expect(notInCatalog.title).toContain("catalogue");
+  });
+
   it("nearestAvailabilityDeadline picks the earliest future until only", () => {
     const annotations: (ModelAvailabilityInfo | undefined)[] = [
       undefined,
@@ -130,7 +152,33 @@ describe("ModelRoutingEditor availability pills", () => {
     },
   ];
 
-  it("shows account-level chips, leaves the model level to the Ignored pill, and keeps the intent marker", () => {
+  it("renders the routing flag pill by cause: an operator ignore is calm, a catalogue miss is amber", () => {
+    render(
+      <ModelRoutingEditor
+        modelList={["anthropic/claude-fable-5", "openai-codex/gpt-5.6-terra"]}
+        onChange={vi.fn()}
+        connectedModels={[
+          { id: "claude-fable-5", name: "Claude Fable", provider: "anthropic" },
+          { id: "gpt-5.6-terra", name: "GPT Terra", provider: "openai-codex" },
+        ]}
+        unavailableModels={[
+          { modelKey: "anthropic/claude-fable-5", reason: "operator_ignored" },
+          { modelKey: "openai-codex/gpt-5.6-terra", reason: "not_in_catalog" },
+        ]}
+      />,
+    );
+
+    // Operator intent: calm (muted tokens, no warning triangle).
+    const ignored = screen.getByText("Ignored");
+    expect(ignored.className).toContain("text-muted-foreground");
+    expect(ignored.className).not.toContain("amber");
+
+    // Automatic drop: amber, and NOT called "Ignored" — nobody chose it.
+    const unavailable = screen.getByText("Unavailable");
+    expect(unavailable.className).toContain("amber");
+  });
+
+  it("shows account-level chips, leaves the model level to the flag pill, and keeps the intent marker", () => {
     render(
       <ModelRoutingEditor
         modelList={["anthropic/claude-fable-5", "openai-codex/gpt-5.6-terra"]}

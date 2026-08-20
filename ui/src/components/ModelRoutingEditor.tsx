@@ -20,6 +20,7 @@ import { useReorderDrag } from "@/hooks/useReorderDrag";
 import {
   availabilityPresentation,
   nearestAvailabilityDeadline,
+  routingFlagChip,
   type AvailabilityChip,
 } from "@/lib/modelAvailability";
 
@@ -61,10 +62,13 @@ interface ModelRoutingEditorProps {
   role?: string;
   /**
    * routing_unavailable flags from `routing.get`: models the router's compiler
-   * SKIPS wherever they appear. Rows matching a flag (and rows that resolve to
-   * no connected model at all) get an amber "Ignored" pill -- without it a
-   * chain can silently shrink and an operator only finds out when a provider
-   * cooldown has nothing to fail over to.
+   * SKIPS wherever they appear. A matching row gets a pill naming WHY -- calm
+   * "Ignored" when the operator ignored it, amber "Unavailable" when the
+   * provider or catalogue dropped it -- because without one a chain can
+   * silently shrink and an operator only finds out when a provider cooldown
+   * has nothing to fail over to. A flag is the ONLY trigger: the old
+   * "resolves to no connected model" heuristic was removed (it false-positived
+   * on alias/bare-id entries the gateway resolves fine).
    */
   unavailableModels?: RoutingUnavailableModel[];
 }
@@ -151,7 +155,11 @@ export function ModelRoutingEditor({
   // alias/bare-id entries the gateway resolves fine.) A bare-id entry is
   // flagged under the gateway's normalized "provider/id" key, so bare rows
   // also match a flag by its model segment.
-  const resolveIgnoredTitle = (id: string): string | undefined => {
+  // Words and tone come from `@/lib/modelAvailability` (the single owner for
+  // every "you can't use this right now" state), so an operator's own ignore
+  // reads calm here exactly as it does in the chat picker, while the two
+  // automatic reasons read amber.
+  const resolveFlagChip = (id: string): AvailabilityChip | undefined => {
     const m = resolveModel(id);
     const keys = m ? [`${m.provider}/${m.id}`, id] : [id];
     const bare = !id.includes("/");
@@ -160,13 +168,7 @@ export function ModelRoutingEditor({
         keys.includes(u.modelKey) ||
         (bare && u.modelKey.slice(u.modelKey.indexOf("/") + 1) === id),
     );
-    if (!flagged) return undefined;
-    if (flagged.reason === "operator_ignored") {
-      return "Routing skips this model because it was manually ignored. Open its model information to unignore it.";
-    }
-    return flagged.reason === "model_not_found"
-      ? "Routing skips this model: its provider reported it as not found. Open its model information to retry it, or remove or replace it."
-      : "Routing skips this model: it is not in the model catalogue (removed, renamed, or its provider is gone). Remove or replace it — it cannot serve as a fallback.";
+    return flagged ? routingFlagChip(flagged.reason) : undefined;
   };
 
   const resolveProvider = (id: string): string | undefined => {
@@ -240,7 +242,7 @@ export function ModelRoutingEditor({
                 reorder.overIndex === i && reorder.activeIndex !== null && reorder.activeIndex !== i;
               const provider = resolveProvider(modelId) ?? resolveModel(modelId)?.provider;
               const roleGrade = resolveRoleGrade(modelId);
-              const ignoredTitle = resolveIgnoredTitle(modelId);
+              const flagChip = resolveFlagChip(modelId);
               const availabilityChips = resolveAvailabilityChips(modelId);
 
               return (
@@ -301,18 +303,9 @@ export function ModelRoutingEditor({
                           {roleGrade === "unsupported" ? `No ${role}` : `Weak ${role}`}
                         </span>
                       )}
-                      {ignoredTitle && (
+                      {[...(flagChip ? [flagChip] : []), ...availabilityChips].map((chip, chipIdx) => (
                         <span
-                          className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-[10px] font-semibold text-amber-600 dark:text-amber-400"
-                          title={ignoredTitle}
-                        >
-                          <TriangleAlert className="w-3 h-3" />
-                          Ignored
-                        </span>
-                      )}
-                      {availabilityChips.map((chip) => (
-                        <span
-                          key={chip.text}
+                          key={chipIdx}
                           title={chip.title}
                           className={
                             chip.tone === "warn"

@@ -128,6 +128,46 @@ export function availabilityPresentation(
   return { chip, intentChip, unusable };
 }
 
+/**
+ * The MODEL-level chip for a `routing_unavailable` flag (`routing.get`), which
+ * the routing chain editor renders instead of the annotation's model arm --
+ * those flags are what the compiler actually wrote, so they stay authoritative
+ * for that surface and that level.
+ *
+ * Here because the tone contract is the point: `operator_ignored` is intent
+ * and reads CALM, while the two automatic reasons are broken and read amber.
+ * One word in two tones would be the doctrine's own vocabulary rendering
+ * inconsistently -- and "Ignored" on a catalogue miss also blames a choice
+ * nobody made, so the automatic reasons say "Unavailable" instead. The three
+ * titles stay distinct because they name three different fixes.
+ */
+export function routingFlagChip(
+  reason: "operator_ignored" | "model_not_found" | "not_in_catalog",
+): AvailabilityChip {
+  if (reason === "operator_ignored") {
+    return {
+      text: "Ignored",
+      tone: "muted",
+      title:
+        "Routing skips this model because it was manually ignored. Open its model information to unignore it.",
+    };
+  }
+  if (reason === "model_not_found") {
+    return {
+      text: "Unavailable",
+      tone: "warn",
+      title:
+        "Routing skips this model: its provider reported it as not found. Open its model information to retry it, or remove or replace it.",
+    };
+  }
+  return {
+    text: "Unavailable",
+    tone: "warn",
+    title:
+      "Routing skips this model: it is not in the model catalogue (removed, renamed, or its provider is gone). Remove or replace it — it cannot serve as a fallback.",
+  };
+}
+
 /** Earliest future recovery deadline across a set of rows, for the caller's
  * single re-render timer. Null when nothing is pending. */
 export function nearestAvailabilityDeadline(
