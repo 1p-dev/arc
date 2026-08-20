@@ -9,7 +9,6 @@ import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
 import { resolveOpenClawAgentDir } from "../agent-paths.js";
 import { describeFailoverError } from "../failover-error.js";
 import { getApiKeyForModel } from "../model-auth.js";
-import { ensureOpenClawModelsJson } from "../models-config.js";
 import { completeSimple } from "../pi-api-registry.js";
 import type { FailoverReason } from "../pi-embedded-helpers/types.js";
 import { resolveModelWithRegistry } from "../pi-embedded-runner/model.js";
@@ -66,7 +65,6 @@ export function mapFailoverReasonToProbeStatus(
 
 /** Injectable seams so tests drive the probe without models on disk. */
 export const accountProbeDeps = {
-  ensureOpenClawModelsJson,
   discoverAuthStorage,
   discoverModels,
   resolveModelWithRegistry,
@@ -143,7 +141,12 @@ export async function probeProviderAccount(params: {
   let assessment: ProviderResultAssessment | undefined;
   try {
     const agentDir = resolveOpenClawAgentDir();
-    await accountProbeDeps.ensureOpenClawModelsJson(params.config, agentDir);
+    // Deliberately NO ensureOpenClawModelsJson here: the probe RPC only runs
+    // inside a live gateway whose boot already ensured models.json, and the
+    // ensure step is the probe path's biggest residual sync cost -- measured
+    // 9.5s cold, and a full replan whenever its fingerprint (which includes
+    // the auth store's mtime) goes stale. A missing file degrades to an
+    // honest model_not_found below instead of a multi-second Test click.
     const modelRegistry = await accountProbeDeps.discoverModels(
       accountProbeDeps.discoverAuthStorage(agentDir),
       agentDir,

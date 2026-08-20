@@ -41,7 +41,6 @@ beforeEach(() => {
   prepareProviderRuntimeAuth.mockReset().mockResolvedValue(undefined);
   resolveModelWithRegistry.mockReset().mockReturnValue(MODEL);
   Object.assign(accountProbeDeps, {
-    ensureOpenClawModelsJson: vi.fn(),
     discoverAuthStorage: vi.fn(() => ({}) as never),
     discoverModels: vi.fn(async () => ({}) as never),
     resolveModelWithRegistry,
