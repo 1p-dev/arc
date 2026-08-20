@@ -28,13 +28,13 @@ describe("availabilityPresentation (ruling 23)", () => {
     expect(availabilityPresentation(spent, NOW)).toBeNull();
   });
 
-  it("operator states read calm and make the row unusable", () => {
+  it("operator states read STRONG (red/white) and make the row unusable", () => {
     const ignored = availabilityPresentation(
       { state: "unavailable", level: "model", reason: "model_ignored", source: "operator" },
       NOW,
     );
     expect(ignored?.chip?.text).toBe("Ignored");
-    expect(ignored?.chip?.tone).toBe("muted");
+    expect(ignored?.chip?.tone).toBe("intent");
     expect(ignored?.unusable).toBe(true);
 
     const off = availabilityPresentation(
@@ -48,7 +48,7 @@ describe("availabilityPresentation (ruling 23)", () => {
       NOW,
     );
     expect(off?.chip?.text).toBe(`Off until ${formatAvailabilityUntil(NOW + 3_600_000)}`);
-    expect(off?.chip?.tone).toBe("muted");
+    expect(off?.chip?.tone).toBe("intent");
     expect(off?.unusable).toBe(true);
   });
 
@@ -58,7 +58,7 @@ describe("availabilityPresentation (ruling 23)", () => {
       NOW,
     );
     expect(cooled?.chip?.text).toBe(`Cooling until ${formatAvailabilityUntil(NOW + 60_000)}`);
-    expect(cooled?.chip?.tone).toBe("warn");
+    expect(cooled?.chip?.tone).toBe("automatic");
     expect(cooled?.unusable).toBe(false);
 
     const locked = availabilityPresentation(
@@ -66,7 +66,7 @@ describe("availabilityPresentation (ruling 23)", () => {
       NOW,
     );
     expect(locked?.chip?.text).toBe("Locked");
-    expect(locked?.chip?.tone).toBe("warn");
+    expect(locked?.chip?.tone).toBe("automatic");
     expect(locked?.unusable).toBe(false);
   });
 
@@ -74,7 +74,7 @@ describe("availabilityPresentation (ruling 23)", () => {
     const alone = availabilityPresentation({ state: "available", providerIntentOff: true }, NOW);
     expect(alone?.chip).toBeNull();
     expect(alone?.intentChip?.text).toBe("Provider off");
-    expect(alone?.intentChip?.tone).toBe("muted");
+    expect(alone?.intentChip?.tone).toBe("intent");
     expect(alone?.unusable).toBe(false);
 
     const withBlock = availabilityPresentation(
@@ -91,20 +91,21 @@ describe("availabilityPresentation (ruling 23)", () => {
     expect(withBlock?.intentChip?.text).toBe("Provider off");
   });
 
-  it("routingFlagChip splits the model level by cause: operator intent calm, automatic amber", () => {
+  it("routingFlagChip splits the model level by cause: operator intent red, automatic amber", () => {
     // One word in two tones was the collision {a21} found; "Ignored" on a
-    // catalogue miss also blamed a choice nobody made.
+    // catalogue miss also blamed a choice nobody made. Operator ruled intent
+    // reads red/white, automatic stays amber.
     const ignored = routingFlagChip("operator_ignored");
     expect(ignored.text).toBe("Ignored");
-    expect(ignored.tone).toBe("muted");
+    expect(ignored.tone).toBe("intent");
 
     const notFound = routingFlagChip("model_not_found");
     expect(notFound.text).toBe("Unavailable");
-    expect(notFound.tone).toBe("warn");
+    expect(notFound.tone).toBe("automatic");
 
     const notInCatalog = routingFlagChip("not_in_catalog");
     expect(notInCatalog.text).toBe("Unavailable");
-    expect(notInCatalog.tone).toBe("warn");
+    expect(notInCatalog.tone).toBe("automatic");
 
     // Same word, but three distinct fixes -- the titles must not collapse.
     expect(notFound.title).not.toBe(notInCatalog.title);
@@ -153,7 +154,7 @@ describe("ModelRoutingEditor availability pills", () => {
     },
   ];
 
-  it("renders the routing flag pill by cause: an operator ignore is calm, a catalogue miss is amber", () => {
+  it("renders the routing flag pill by cause: an operator ignore is red, a catalogue miss is amber", () => {
     render(
       <ModelRoutingEditor
         modelList={["anthropic/claude-fable-5", "openai-codex/gpt-5.6-terra"]}
@@ -169,9 +170,10 @@ describe("ModelRoutingEditor availability pills", () => {
       />,
     );
 
-    // Operator intent: calm (muted tokens, no warning triangle).
+    // Operator intent: STRONG -- red ground, white text (operator's ruling).
     const ignored = screen.getByText("Ignored");
-    expect(ignored.className).toContain("text-muted-foreground");
+    expect(ignored.className).toContain("bg-destructive");
+    expect(ignored.className).toContain("text-destructive-foreground");
     expect(ignored.className).not.toContain("amber");
 
     // Automatic drop: amber, and NOT called "Ignored" — nobody chose it.
@@ -221,10 +223,11 @@ describe("ModelPickerModal availability display (admin picker)", () => {
       <ModelPickerModal models={MODELS} onSelect={onSelect} onClose={vi.fn()} />,
     );
 
-    // The truth is named, in the calm tone (the operator chose this).
+    // The truth is named, in the operator-intent tone (red ground, white text).
     const chip = screen.getByText(`Off until ${formatAvailabilityUntil(offUntil)}`);
     expect(chip).toBeInTheDocument();
-    expect(chip.className).toContain("text-muted-foreground");
+    expect(chip.className).toContain("bg-destructive");
+    expect(chip.className).toContain("text-destructive-foreground");
 
     // ...and the row is NOT blocked. This picker configures routing chains and
     // admin choices, where picking a currently-off model is legitimate; only

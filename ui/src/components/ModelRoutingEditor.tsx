@@ -19,6 +19,7 @@ import type { RoutingUnavailableModel } from "@/gateway/routing";
 import { useReorderDrag } from "@/hooks/useReorderDrag";
 import {
   availabilityPresentation,
+  availabilityToneClasses,
   nearestAvailabilityDeadline,
   routingFlagChip,
   type AvailabilityChip,
@@ -62,7 +63,7 @@ interface ModelRoutingEditorProps {
   role?: string;
   /**
    * routing_unavailable flags from `routing.get`: models the router's compiler
-   * SKIPS wherever they appear. A matching row gets a pill naming WHY -- calm
+   * SKIPS wherever they appear. A matching row gets a pill naming WHY -- red
    * "Ignored" when the operator ignored it, amber "Unavailable" when the
    * provider or catalogue dropped it -- because without one a chain can
    * silently shrink and an operator only finds out when a provider cooldown
@@ -157,8 +158,8 @@ export function ModelRoutingEditor({
   // also match a flag by its model segment.
   // Words and tone come from `@/lib/modelAvailability` (the single owner for
   // every "you can't use this right now" state), so an operator's own ignore
-  // reads calm here exactly as it does in the chat picker, while the two
-  // automatic reasons read amber.
+  // reads red-on-white here exactly as it does in the chat picker, while the
+  // two automatic reasons read amber.
   const resolveFlagChip = (id: string): AvailabilityChip | undefined => {
     const m = resolveModel(id);
     const keys = m ? [`${m.provider}/${m.id}`, id] : [id];
@@ -307,13 +308,9 @@ export function ModelRoutingEditor({
                         <span
                           key={chipIdx}
                           title={chip.title}
-                          className={
-                            chip.tone === "warn"
-                              ? "shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-[10px] font-semibold text-amber-600 dark:text-amber-400"
-                              : "shrink-0 inline-flex items-center px-1.5 py-0.5 rounded border border-border bg-muted/40 text-[10px] font-semibold text-muted-foreground"
-                          }
+                          className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${availabilityToneClasses(chip.tone)}`}
                         >
-                          {chip.tone === "warn" && <TriangleAlert className="w-3 h-3" />}
+                          {chip.tone === "automatic" && <TriangleAlert className="w-3 h-3" />}
                           {chip.text}
                         </span>
                       ))}

@@ -9,6 +9,7 @@ import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import {
   availabilityPresentation,
+  availabilityToneClasses,
   nearestAvailabilityDeadline,
 } from "@/lib/modelAvailability";
 
@@ -846,11 +847,7 @@ export function ModelPickerModal({
                                       <span
                                         key={chipIdx}
                                         title={chip.title}
-                                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 border ${
-                                          chip.tone === "warn"
-                                            ? "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                                            : "border-border bg-muted/40 text-muted-foreground"
-                                        }`}
+                                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 ${availabilityToneClasses(chip.tone)}`}
                                       >
                                         {chip.text}
                                       </span>

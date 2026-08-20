@@ -10,11 +10,19 @@
  * every consumer re-derives and arms its own re-render timer
  * (`nearestAvailabilityDeadline`).
  *
- * Tone contract (from the account-row lane, upheld here): a state the
- * operator chose reads CALM (muted), a broken state reads broken (amber).
- * And only operator intent makes a row unselectable -- automatic verdicts
- * stay selectable with a warning, because the manual-override doctrine says
- * a surface lets an operator re-check past an automatic verdict, while a
+ * Tone contract, as the operator ruled it (2026-08-20, verbatim: "can we make
+ * the off and ignored labels RED with white writing - everywhere"): a state
+ * the operator CHOSE reads STRONG -- red ground, white text -- and an
+ * automatic one reads amber. This deliberately overrides the earlier
+ * calm-for-intent reading: the distinction that matters is intent versus
+ * breakage, and the operator wants their own intent to carry, not recede.
+ * The tone slots are named for what they MEAN (`intent` / `automatic`) rather
+ * than how they look, so a future restyle changes one map and cannot leave a
+ * slot called "muted" painting something red.
+ *
+ * Only operator intent makes a row unselectable -- automatic verdicts stay
+ * selectable with a warning, because the manual-override doctrine says a
+ * surface lets an operator re-check past an automatic verdict, while a
  * deliberate off is respected, not second-guessed.
  */
 
@@ -29,14 +37,38 @@ export interface ModelAvailabilityInfo {
    * the read-side derivation rule; no expiry event exists. */
   until?: number;
   /** The provider's off switch is set but not yet enforced everywhere (D4
-   * window) -- the model may still serve. Shown as its own calm marker. */
+   * window) -- the model may still serve. Shown as its own intent marker. */
   providerIntentOff?: true;
+}
+
+/** intent = the operator chose this; automatic = something broke or is
+ * recovering. Named for MEANING, so a palette ruling changes the map below
+ * and never leaves a slot whose name contradicts its colour. */
+export type AvailabilityTone = "intent" | "automatic";
+
+/**
+ * The palette for those slots, owned HERE so "red everywhere" is one edit
+ * rather than a sweep with one straggler. Consumers paint from this and keep
+ * their own GEOMETRY (padding, radius, icon) -- colour is the ruling, layout
+ * is the surface's business.
+ *
+ * Solid `bg-destructive` is deliberate and, as of this change, unclaimed on
+ * every consuming surface: existing destructive affordances there are tinted
+ * (`bg-destructive/10`) or text-only, so weight alone separates "you turned
+ * this off" from "this would delete something".
+ */
+export const AVAILABILITY_TONE_CLASSES: Readonly<Record<AvailabilityTone, string>> = Object.freeze({
+  intent: "bg-destructive text-destructive-foreground",
+  automatic: "border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+});
+
+export function availabilityToneClasses(tone: AvailabilityTone): string {
+  return AVAILABILITY_TONE_CLASSES[tone];
 }
 
 export interface AvailabilityChip {
   text: string;
-  /** muted = operator intent (calm); warn = automatic state (broken). */
-  tone: "muted" | "warn";
+  tone: AvailabilityTone;
   title: string;
 }
 
@@ -72,7 +104,7 @@ export function availabilityPresentation(
   const intentChip: AvailabilityChip | null = a.providerIntentOff
     ? {
         text: "Provider off",
-        tone: "muted",
+        tone: "intent",
         title:
           "This provider is switched off, but the switch is not fully enforced yet — its models may still answer. This notice makes the mismatch visible.",
       }
@@ -89,7 +121,7 @@ export function availabilityPresentation(
   if (a.reason === "model_ignored") {
     chip = {
       text: "Ignored",
-      tone: "muted",
+      tone: "intent",
       title:
         "You ignored this model. Routing skips it and it can't be picked here. Unignore it in model information.",
     };
@@ -97,21 +129,21 @@ export function availabilityPresentation(
   } else if (a.reason === "account_disabled" && a.source === "operator") {
     chip = {
       text: `Off${untilText}`,
-      tone: "muted",
+      tone: "intent",
       title: `You turned this provider's accounts off${untilText}. Turn them back on in Settings → Providers, or reconnect the account.`,
     };
     unusable = true;
   } else if (a.reason === "account_disabled") {
     chip = {
       text: `Locked${untilText}`,
-      tone: "warn",
+      tone: "automatic",
       title:
         "This provider's accounts are locked out (billing or sign-in problem). Check Settings → Providers.",
     };
   } else if (a.reason === "cooled") {
     chip = {
       text: `Cooling${untilText}`,
-      tone: "warn",
+      tone: "automatic",
       title: `This provider's accounts are cooling down after failures or rate limits. They recover on their own${untilText ? ` at ${formatAvailabilityUntil(a.until as number)}` : ""}; picking this model now may fail over.`,
     };
   } else {
@@ -119,7 +151,7 @@ export function availabilityPresentation(
     // know yet (a newer gateway) -- report honestly rather than hiding.
     chip = {
       text: "Unavailable",
-      tone: "warn",
+      tone: "automatic",
       title:
         "Reported unavailable by its provider or missing from the model catalogue. Routing skips it; picking it may fail.",
     };
@@ -135,7 +167,8 @@ export function availabilityPresentation(
  * for that surface and that level.
  *
  * Here because the tone contract is the point: `operator_ignored` is intent
- * and reads CALM, while the two automatic reasons are broken and read amber.
+ * and reads STRONG (red/white), while the two automatic reasons are broken and
+ * read amber.
  * One word in two tones would be the doctrine's own vocabulary rendering
  * inconsistently -- and "Ignored" on a catalogue miss also blames a choice
  * nobody made, so the automatic reasons say "Unavailable" instead. The three
@@ -147,7 +180,7 @@ export function routingFlagChip(
   if (reason === "operator_ignored") {
     return {
       text: "Ignored",
-      tone: "muted",
+      tone: "intent",
       title:
         "Routing skips this model because it was manually ignored. Open its model information to unignore it.",
     };
@@ -155,14 +188,14 @@ export function routingFlagChip(
   if (reason === "model_not_found") {
     return {
       text: "Unavailable",
-      tone: "warn",
+      tone: "automatic",
       title:
         "Routing skips this model: its provider reported it as not found. Open its model information to retry it, or remove or replace it.",
     };
   }
   return {
     text: "Unavailable",
-    tone: "warn",
+    tone: "automatic",
     title:
       "Routing skips this model: it is not in the model catalogue (removed, renamed, or its provider is gone). Remove or replace it — it cannot serve as a fallback.",
   };
