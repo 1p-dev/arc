@@ -17,14 +17,16 @@ describe("shouldPromoteFallback", () => {
   const attemptWith = (reason: string) =>
     [{ ...baseAttempt, reason }] as Parameters<typeof shouldPromoteFallback>[0];
 
-  it.each(["rate_limit", "overloaded", "billing", "auth", "auth_permanent", "model_not_found"])(
+  it.each(["billing", "auth", "auth_permanent", "model_not_found"])(
     "promotes when the selected model failed with durable reason %s",
     (reason) => {
       expect(shouldPromoteFallback(attemptWith(reason))).toBe(true);
     },
   );
 
-  it.each(["unknown", "timeout", ""])(
+  // Operator, 2026-08-20: a transient fault must not pin the chat to its
+  // fallback -- the next turn returns to the primary organically.
+  it.each(["rate_limit", "overloaded", "unknown", "timeout", ""])(
     "does not promote on transient/one-off reason %s",
     (reason) => {
       expect(shouldPromoteFallback(attemptWith(reason))).toBe(false);

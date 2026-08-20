@@ -129,6 +129,23 @@ explainer.'"
 - Open with the operator (not decided here): whether the chat-input picker
   hides ignored models.
 
+## A fallback is not a pick
+
+Operator, 2026-08-20 evening: semantics stay "follow unless picked"; on the
+promotion rule, verbatim: "ok do the change".
+
+When a turn falls over to a fallback model, the session's stored selection
+is written (promoted) ONLY when the selected model's own failure was durable
+-- `billing`, `auth`, `auth_permanent`, `model_not_found` -- so a dead
+primary stops being re-tried on every send and the picker shows what now
+serves. A TRANSIENT fault (`overloaded`, `rate_limit`, `timeout`, unknown)
+never promotes: that would be a pin the user did not make, and the chat
+would never return to its primary on its own (live, 2026-08-20: the main
+chat fell to kimi-k3 during an overload drill and stayed there). After a
+transient fallback the selection is untouched and the next turn re-resolves
+from the chain primary organically. The fallback card (recovery framing,
+with the explainer) is the whole record of the event.
+
 ## Agent tooling
 
 Agents get READ access to this state (the providers/models tools report the

@@ -75,9 +75,13 @@ const log = createSubsystemLogger("model-fallback");
 
 // --- Sticky fallback promotion + dev rate-limit toggle ----------------------
 
+// DURABLE reasons only (operator, 2026-08-20 evening): a transient fault --
+// overloaded, rate limit, timeout -- must not promote the served fallback into
+// the session's stored selection, because that is a pin the user did not make
+// and the chat never returns to its primary on its own (live: the main chat
+// fell to kimi-k3 during an overload drill and stayed there). A transient
+// fallback leaves the selection alone; the next turn re-resolves the chain.
 const STICKY_FALLBACK_REASONS: ReadonlySet<string> = new Set([
-  "rate_limit",
-  "overloaded",
   "billing",
   "auth",
   "auth_permanent",

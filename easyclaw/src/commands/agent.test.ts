@@ -2110,6 +2110,11 @@ describe("agentCommand", () => {
         return {
           calls: vi.mocked(runEmbeddedPiAgent).mock.calls.map((call) => call[0]),
           lifecycle,
+          // The session entry after the run: promotion writes the stored
+          // selection here; a transient fallback must leave it untouched.
+          saved: readSessionStore<{ providerOverride?: string; modelOverride?: string }>(store)[
+            "agent:main:subagent:retry-swap"
+          ],
         };
       });
     }
@@ -2141,6 +2146,43 @@ describe("agentCommand", () => {
           "Skipped xai/grok-4.6 — ignored by you. Tried openai-codex/gpt-5.6-terra — provider overloaded. " +
           "Serving from moonshot/kimi-k3. What you can do: unignore the model from its info panel, or wait for it to recover, or pick another model.",
       });
+    });
+
+    it("does not promote a TRANSIENT fallback into the chat's selection: the next turn follows the chain again (operator, 2026-08-20)", async () => {
+      // "follow unless picked" -- a fallback is not a pick. Overloaded on the
+      // primary served this turn from the fallback and wrote NO selection.
+      const { lifecycle, saved } = await runFallbackRetry({
+        firstError: new FailoverError("503 overloaded", { reason: "overloaded", status: 503 }),
+        firstTurnPersisted: false,
+      });
+      expect(saved?.modelOverride).toBeUndefined();
+      expect(saved?.providerOverride).toBeUndefined();
+      expect(lifecycle).toContainEqual(
+        expect.objectContaining({
+          phase: "fallback",
+          selectedProvider: "xai",
+          selectedModel: "grok-4.5",
+          activeProvider: "openai",
+          activeModel: "gpt-5.2",
+          promoted: false,
+        }),
+      );
+    });
+
+    it("still promotes a DURABLE failure so a dead primary is not re-tried every send", async () => {
+      const { lifecycle, saved } = await runFallbackRetry({
+        firstError: new FailoverError("401 invalid token", {
+          reason: "auth",
+          provider: "xai",
+          status: 401,
+        }),
+        firstTurnPersisted: false,
+      });
+      expect(saved?.providerOverride).toBe("openai");
+      expect(saved?.modelOverride).toBe("gpt-5.2");
+      expect(lifecycle).toContainEqual(
+        expect.objectContaining({ phase: "fallback", promoted: true }),
+      );
     });
 
     it("continues the failed turn after a post-prompt failover", async () => {
