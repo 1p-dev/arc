@@ -16,13 +16,14 @@ export const unitTestAdditionalExcludePatterns = [
   "extensions/**",
   "src/browser/**",
   "src/line/**",
-  // `src/agents/**` was excluded here until 2026-08-20. It was never a local
-  // decision: the line arrived with the upstream fork in 1a54da81f and was
-  // inherited unreviewed, which left ~669 test files with no owning lane and
-  // no package script -- reachable only by an ad-hoc path argument that
-  // nothing in the repo named. Per-file runtime measured within 2% of this
-  // lane's own (0.836s vs 0.817s), so there is no cost argument for keeping
-  // them out. See agency-agent#506.
+  // Restored 2026-08-20 by operator ruling. Briefly removed in 444a727e3 to
+  // give src/agents an owning lane; that also changed what CI collects, because
+  // CI runs vitest.unit.config.ts, which reads this file. CI's test load must not change, so this list is back to what it was and CI's
+  // collected set is unchanged.
+  //
+  // src/agents is NOT uncovered: scripts/test-all.sh runs it as an explicit
+  // lane, added automatically whenever this exclusion is present. See #506.
+  "src/agents/**",
   "src/auto-reply/**",
   "src/commands/**",
 ];
