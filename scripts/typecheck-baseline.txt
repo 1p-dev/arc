@@ -16,7 +16,7 @@ tc-easyclaw=0
 tc-ui=0
 tc-plugin=0
 tc-searchidx=0
-tc-email=1
+tc-email=0
 # tests/ is 2,449 -- and the number is NOT 2,449 type errors in tests/.
 # Measured 2026-08-20: 825 are TS2307 "Cannot find module
 # 'openclaw/plugin-sdk/*'" raised in ../easyclaw/extensions/**, i.e. in files
