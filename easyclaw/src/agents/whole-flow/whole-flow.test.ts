@@ -67,6 +67,18 @@ function checkScenario(scenario: WholeFlowScenario, outcome: ScenarioOutcome): v
     }
   }
 
+  if (scenario.systemRows && scenario.status === "pins-current") {
+    // Latent vacuous pass, guarded until the capture exists: nothing enforces
+    // SystemRowAssertion yet, so a pins-current scenario carrying one would go
+    // green while asserting nothing. Expected-fail scenarios may carry them as
+    // stated intent; a pins-current one may not until the harness can check it.
+    throw new Error(
+      `whole-flow: scenario "${scenario.name}" asserts systemRows, which the harness cannot ` +
+        `check yet -- a green here would be vacuous. Keep it expected-fail until system-row ` +
+        `capture lands.`,
+    );
+  }
+
   if (scenario.profilesAfter) {
     const stats = (outcome.profilesAfter?.usageStats ?? {}) as Record<string, Record<string, unknown> | undefined>;
     for (const want of scenario.profilesAfter) {

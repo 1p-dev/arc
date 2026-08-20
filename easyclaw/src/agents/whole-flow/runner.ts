@@ -24,6 +24,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { consultDispatchFault } from "../../canon/provider-result.js";
+import { FailoverError } from "../failover-error.js";
+import { clearAllFaults, installDispatchFaultHook, setFault } from "../../faults/injection-store.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
   loadAuthProfileStoreForRuntime,
@@ -160,19 +163,57 @@ function outcomeForCandidate(steps: TestHarnessStep[] | undefined): { ok: true }
 }
 
 export async function runScenario(scenario: WholeFlowScenario): Promise<ScenarioOutcome> {
-  if (scenario.inject?.length) {
-    // Precision matters in a refusal: the injection STORE exists
-    // (src/faults/injection-store.ts, class O implemented) and this suite
-    // consumes its vocabulary. What does not exist yet is the named dispatch
-    // seam that makes a set fault take effect inside the flow -- the one
-    // remaining gate on the W5 spec. Saying "not built" here would send the
-    // reader to build something that already exists.
+  const outcomeInjections = (scenario.inject ?? []).filter((entry) => entry.class === "outcome");
+  const predicateInjections = (scenario.inject ?? []).filter((entry) => entry.class === "predicate");
+  if (predicateInjections.length > 0) {
+    // Class P is the unwired half: predicates project into the availability
+    // verdict at selection, and that wiring has not landed. Class O is live --
+    // see below -- so the refusal is now per-class, not blanket.
     throw new Error(
-      `whole-flow: scenario "${scenario.name}" uses inject. The injection store exists, ` +
-        `but the named dispatch seam that makes a fault take effect in the flow is not wired ` +
-        `yet (fault-injection-spec section 10, the one open gate). ` +
-        `When it lands, the runner sets faults via the overlay module API before the flow.`,
+      `whole-flow: scenario "${scenario.name}" injects predicate states, which take effect ` +
+        `at selection via the availability verdict -- not wired yet. Outcome (class O) ` +
+        `injection is live; split the scenario if half of it can run.`,
     );
+  }
+  const accountOutcomes = outcomeInjections.filter((entry) => entry.entity.kind === "account");
+  if (accountOutcomes.length > 0) {
+    // The stub run callback passes no profileId -- it has no profile binding,
+    // that is the real runner's job -- so an account-entity fault can never
+    // fire on this path. Letting it through produced a literal vacuous pass:
+    // the fault sat in the store, nothing consulted it, and the scenario went
+    // green on default behaviour. Account-level injection is proven on the
+    // rotation path (injector-rotation.test.ts); here it is refused.
+    throw new Error(
+      `whole-flow: scenario "${scenario.name}" injects an account-entity outcome, which cannot ` +
+        `fire on the stubbed runner path (no profile binding). Drive the rotation path instead.`,
+    );
+  }
+  if (outcomeInjections.length > 0) {
+    // Class O is live end to end (W4 wiring 1 + 2b). In-process, the hook must
+    // be installed by us -- the gateway installs it lazily and a test IS the
+    // drill surface; setFault alone arranges nothing (learned the hard way in
+    // injector-rotation.test.ts).
+    installDispatchFaultHook();
+    for (const entry of outcomeInjections) {
+      const record = setFault({
+        entity: entry.entity,
+        state: entry.reason,
+        reason: `whole-flow scenario: ${scenario.name}`,
+      });
+      // The three-state mask check, consumed as designed: "masked" means the
+      // arrangement provably cannot take effect (a durable operator disable
+      // already owns the entity), which is the vacuous-pass class -- refuse.
+      // "unknown" means nobody can answer for this entity kind yet; that is
+      // honest absence of a prober, not a mask, so the scenario proceeds and
+      // its own assertions decide.
+      if (record.maskCheck.status === "masked") {
+        throw new Error(
+          `whole-flow: scenario "${scenario.name}" injected a fault on ` +
+            `${JSON.stringify(entry.entity)} but it is MASKED by ${record.maskCheck.by} -- ` +
+            `the arrangement cannot take effect, so a green result would be vacuous.`,
+        );
+      }
+    }
   }
   if (scenario.route.length === 0) {
     throw new Error(`whole-flow: scenario "${scenario.name}" has an empty route`);
@@ -231,6 +272,41 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
       run: async (provider: string, model: string) => {
         const candidate = key(provider, model);
         attempted.push(candidate);
+        // The stub stands in for the runner, and the runner's contract now
+        // includes consulting the fault seam at its request boundary
+        // (pi-embedded-runner attempt.ts, W4 wiring 2b). Consuming the same
+        // exported canon function keeps the stub a faithful miniature: a
+        // provider- or model-entity class-O fault throws the marked synthetic
+        // error here and walks the REAL classification path from that point.
+        // No profileId is passed -- the stub has no profile binding, so
+        // account-entity faults deliberately cannot fire on this path; they
+        // need the real runner (proven instead on the rotation path in
+        // injector-rotation.test.ts).
+        const fault = consultDispatchFault({ provider, modelId: model });
+        if (fault) {
+          // The real boundary does one more thing after the consult: the
+          // runner converts the seam's assessment into its typed failure
+          // before the fallback layer sees it. Throwing the raw marked error
+          // under-classifies -- the generic chain happened to read the
+          // synthetic `overloaded` (status-shaped) but returned null for
+          // `auth`, which surfaced as reason=- on the decision line. The stub
+          // performs the same conversion the runner does, so every injected
+          // verdict reaches the walk as itself.
+          const message = fault.error instanceof Error ? fault.error.message : String(fault.error);
+          if (fault.assessment.verdict === "ok") {
+            // A fault whose assessment says "ok" is a contradiction the type
+            // permits and the store forbids (outcome faults carry a non-null
+            // reasonVerdict). If it ever happens, something upstream broke.
+            throw new Error(
+              `whole-flow: dispatch fault for ${provider}/${model} carried verdict "ok"`,
+            );
+          }
+          throw new FailoverError(message, {
+            reason: fault.assessment.verdict,
+            provider,
+            model,
+          });
+        }
         const outcome = outcomeForCandidate(scenario.wire?.[candidate]);
         if (!outcome.ok) throw outcome.error;
         servedBy = candidate;
@@ -242,6 +318,8 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
     servedBy = null;
   } finally {
     capture.stop();
+    // TTL would clear them eventually; scenarios must not share faults at all.
+    if (outcomeInjections.length > 0) clearAllFaults();
   }
 
   // Standing guard against the vacuous pass.

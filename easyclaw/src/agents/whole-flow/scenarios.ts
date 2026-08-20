@@ -98,23 +98,43 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
   },
 
   {
-    name: "an overloaded provider is skipped rather than attempted",
+    name: "an injected model outcome fails that candidate and the walk moves on",
     intent:
-      "PLAN.md 3.4/3.5: the injector's first real use. State-level arrangement cannot be expressed on " +
-      "the wire, because 'this provider is overloaded' is a fact about the world rather than about a " +
-      "single response.",
-    status: "expected-fail",
-    flipsWhen: "W5 lands the in-memory TTL overlay at the canonical seams and the runner stops refusing `inject`.",
+      "PLAN.md 3.4/3.5: the injector's first live use on the runner path (W4 wiring 2b). FLIPPED " +
+      "with two corrections, both earned. First, the original asserted skip_candidate -- a class " +
+      "confusion: skipping before dispatch is class P; class O is an OUTCOME, so the candidate is " +
+      "attempted, fails through the real classification path, and the walk moves on. Second, the " +
+      "fault was provider-entity, and a provider fault fails EVERY candidate of that provider -- " +
+      "both route entries here share one. The first flip run showed the whole chain dying, which is " +
+      "its own scenario below; 'the walk moves on' needs the MODEL entity.",
+    status: "pins-current",
     route: ["easy-test-harness/alpha", "easy-test-harness/beta"],
-    // Class O: "overloaded" is a canonical failover REASON, an outcome a
-    // dispatch fails with -- not a predicate about the entity. The first
-    // version of the inject type let it sit in the predicate slot; the
-    // imported vocabulary refuses that confusion at compile time.
+    inject: [{ entity: { kind: "model", modelId: "alpha" }, class: "outcome", reason: "overloaded" }],
+    servedBy: "easy-test-harness/beta",
+    decisions: [
+      { decision: "candidate_failed", candidate: "easy-test-harness/alpha", reason: "overloaded", next: "easy-test-harness/beta" },
+      { decision: "candidate_succeeded", candidate: "easy-test-harness/beta", next: "none" },
+    ],
+  },
+
+  {
+    name: "an injected provider outcome takes the whole group down, structured",
+    intent:
+      "fault-injection-spec section 9, S-C as injection: a provider-entity fault fails every " +
+      "candidate of that provider, the walk follows the written chain in order with truthful " +
+      "attribution, and the end is structured. Discovered rather than designed: the first flip run " +
+      "of the scenario above produced exactly this walk, because both candidates share the provider.",
+    status: "pins-current",
+    route: ["easy-test-harness/alpha", "easy-test-harness/beta"],
     inject: [
       { entity: { kind: "provider", provider: "easy-test-harness" }, class: "outcome", reason: "overloaded" },
     ],
-    servedBy: "easy-test-harness/beta",
-    decisions: [{ decision: "skip_candidate", candidate: "easy-test-harness/alpha", next: "easy-test-harness/beta" }],
+    servedBy: null,
+    decisions: [
+      { decision: "candidate_failed", candidate: "easy-test-harness/alpha", reason: "overloaded", next: "easy-test-harness/beta" },
+      { decision: "candidate_failed", candidate: "easy-test-harness/beta", reason: "overloaded", next: "none" },
+    ],
+    failsStructured: { next: "none" },
   },
 
   {
@@ -125,8 +145,8 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "behaviour rather than any one of those computations.",
     status: "expected-fail",
     flipsWhen:
-      "W5 for the injection, and W3's reason-policy table so 'signed out' is one derived verdict " +
-      "rather than four.",
+      "Class P wiring: predicate faults project into the availability verdict at selection. " +
+      "Class O went live first (W4 wiring 1 + 2b); predicates are the remaining half.",
     route: ["easy-test-harness/alpha"],
     profiles: [
       { id: "easy-test-harness:out", provider: "easy-test-harness", type: "oauth" },
@@ -202,14 +222,14 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "run on a live tenant without leaving marks; a stray persisted cooldown would outlive the " +
       "drill and penalise a healthy profile for a failure that never happened.",
     status: "expected-fail",
-    // Flip conditions are PER-PATH since W4 wiring part 1 (e358bd39a): the
-    // rotation path dispatches through the seam already, and the rail itself
-    // is PROVEN there end to end -- injector-rotation.test.ts drives the real
-    // runWithAuthProfileRotation with a set fault and asserts short-circuit,
-    // rotation to the sibling, and a byte-identical store. THIS scenario stays
-    // expected-fail only because it rides runWithModelFallback, which reaches
-    // the seam with wiring part 2.
-    flipsWhen: "Wiring part 2: the runner attempt boundary routes through attemptProviderDispatch.",
+    // The rail itself is PROVEN end to end on the rotation path
+    // (injector-rotation.test.ts). THIS scenario stays expected-fail because
+    // an account-entity fault cannot fire on the stubbed runner path -- the
+    // stub has no profile binding -- and the runner REFUSES it rather than
+    // letting it pass vacuously, which is exactly what happened on the first
+    // flip attempt: fault set, nothing consulted it, green on default
+    // behaviour.
+    flipsWhen: "The whole-flow runner gains real profile bindings (or drives the real runner).",
     route: ["easy-test-harness/alpha", "easy-test-harness/beta"],
     profiles: [
       { id: "easy-test-harness:a", provider: "easy-test-harness", type: "oauth" },
@@ -236,7 +256,9 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "runner does not do yet. The scenario states the intent so the runner grows toward it " +
       "rather than the requirement living in a message thread.",
     status: "expected-fail",
-    flipsWhen: "Dispatch seam wired AND the runner supports a second dispatch after injected-clock expiry.",
+    flipsWhen:
+      "Class P wiring (the fault is a predicate) AND the runner supports a second dispatch after " +
+      "injected-clock expiry -- two conditions, both named.",
     route: ["easy-test-harness/alpha"],
     inject: [
       { entity: { kind: "provider", provider: "easy-test-harness" }, class: "predicate", state: "unavailable" },
@@ -245,21 +267,24 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
   },
 
   {
-    name: "an injected reason surfaces as its correct system row",
+    name: "an injected auth reason walks the real classification to a structured end",
     intent:
-      "PLAN.md 3.3 as a per-reason contract, fault-injection-spec section 9 last item: each " +
-      "injected canonical reason must produce the correct system-type row end to end, so a missed " +
-      "port fails a test rather than shipping silently. Ruling 15 (no drill transcript row) is what " +
-      "makes this assertion meaningful: the transcript reads exactly as the real incident would, " +
-      "so the scenario asserts against the behaviour rather than against the drill. One exemplar " +
-      "reason here; the family expands to the vocabulary once the seam lands.",
-    status: "expected-fail",
-    flipsWhen: "Dispatch seam wired; then one scenario per reason in the canonical vocabulary.",
+      "The checkable half of the per-reason system-row contract (PLAN.md 3.3, spec section 9 last " +
+      "item), flipped once class-O injection went live. Pins that an injected `auth` carries its " +
+      "reason through the real classification -- candidate_failed reason=auth, structured end. The " +
+      "system-ROW half (each reason producing its correct transcript row, meaningful because of " +
+      "ruling 15's no-drill-row) is recorded intent, NOT asserted: SystemRowAssertion is guarded as " +
+      "unenforceable until row capture lands, and a pins-current scenario may not carry one. When " +
+      "capture exists, add `systemRows: [{ reason: \"auth\" }]` back and expand per reason.",
+    status: "pins-current",
     route: ["easy-test-harness/alpha"],
     inject: [
       { entity: { kind: "provider", provider: "easy-test-harness" }, class: "outcome", reason: "auth" },
     ],
     servedBy: null,
-    systemRows: [{ reason: "auth" }],
+    decisions: [
+      { decision: "candidate_failed", candidate: "easy-test-harness/alpha", reason: "auth", next: "none" },
+    ],
+    failsStructured: { next: "none" },
   },
 ];
