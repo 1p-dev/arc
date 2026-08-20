@@ -219,7 +219,11 @@ describe("combination: availability-state mixes with fallback (group C)", () => 
     } as never);
   }
 
-  async function driveWithProjected(cfg: ReturnType<typeof arrangeFit>, projected: number) {
+  async function driveWithProjected(
+    cfg: ReturnType<typeof arrangeFit>,
+    projected: number,
+    measurement?: { tokens: number; measuredOn?: { provider: string; model: string } },
+  ) {
     const attempted: string[] = [];
     const outcome = await runWithModelFallback<string>({
       cfg,
@@ -227,6 +231,7 @@ describe("combination: availability-state mixes with fallback (group C)", () => 
       model: "sol-like",
       sessionInputTokens: projected,
       getProjectedInputTokens: () => projected,
+      ...(measurement ? { getProjectedInputMeasurement: () => measurement } : {}),
       run: async (provider, model) => {
         attempted.push(`${provider}/${model}`);
         return "served";
@@ -235,27 +240,68 @@ describe("combination: availability-state mixes with fallback (group C)", () => 
     return { attempted, servedModel: outcome.model };
   }
 
-  it("C1: a thread that does not fit the explicit model under the margin defers it -- the fitting candidate serves", async () => {
-    // The live 2026-08-20 shape, ruled NO DEFECT: explicit sol, projected
-    // ~354k+, sol's codex-surface window 372k, margin 1.05 -> deferred, the
-    // session default served, and the card told the truth. This pins the
-    // correct behaviour at the same numbers.
+  /**
+   * C1, evolved for #503 into the two-sided measurement rule.
+   *
+   * The live sol->opus case was ruled NO DEFECT, and #503 then made the reason
+   * explicit: the tight 1.05 cushion is only honest when the projection is real
+   * evidence about THIS model's tokenizer. So the rule has two sides, and the
+   * suite pins both -- plus the deviation, because "beyond the band" is where
+   * the two sides stop disagreeing.
+   *
+   * Note from the fact owner, worth keeping beside the band case: the
+   * controller DROPS measuredOn whenever pending text or a turn-carry makes the
+   * number composite. A scenario that queues input between observation and
+   * admission therefore lands in the band path BY DESIGN, not by defect.
+   */
+  it("C1a same-family evidence: the tight cushion stands and the primary is deferred", async () => {
     const cfg = arrangeFit();
-    const projected = 360_000; // 360k * 1.05 = 378k > 372k: does not fit with margin
+    const projected = 360_000; // 360k * 1.05 = 378k > 372k
 
-    const { attempted, servedModel } = await driveWithProjected(cfg, projected);
+    const { attempted, servedModel } = await driveWithProjected(cfg, projected, {
+      tokens: projected,
+      // Counted inside the primary's own family: real evidence about this
+      // tokenizer, so the tight margin is entitled to act on it.
+      measuredOn: { provider: "easy-test-harness", model: "sol-like-sibling" },
+    });
 
-    // The explicit model is DEFERRED, not attempted and not an error: the
-    // admission gate orders the route so a comfortably fitting candidate runs
-    // first. The user gets an answer, from the model that fits.
     expect(attempted).toEqual([DEFAULT]);
     expect(servedModel).toBe("opus-like");
   });
 
-  it("C1 boundary: inside the margin, the explicit model is admitted and serves", async () => {
+  it("C1b absent provenance at the same size: no deferral -- the provider is the truth-teller", async () => {
     const cfg = arrangeFit();
-    // Chosen against the real constant so the pin moves with the margin
-    // rather than silently drifting from it: just inside the line.
+    const projected = 360_000;
+
+    // Same number, no provenance. Without knowing which tokenizer produced it,
+    // the estimate band applies instead of the tight cushion: the run dispatches
+    // and lets the provider's own overflow error be the truth, rather than
+    // demoting a model on a number that may not transfer.
+    const { attempted, servedModel } = await driveWithProjected(cfg, projected, { tokens: projected });
+
+    expect(attempted).toEqual([EXPLICIT]);
+    expect(servedModel).toBe("sol-like");
+  });
+
+  it("C1c beyond the band: cross-family or not, an impossible thread still defers", async () => {
+    // The accepted deviation, pinned as its own case: a thread far beyond the
+    // window is not a tokenizer disagreement, so provenance stops mattering.
+    MODEL_CONTEXT_TOKEN_CACHE.set(EXPLICIT, 8_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set(DEFAULT, 1_000_000);
+    const cfg = makeModelFallbackCfg({
+      agents: { defaults: { model: { primary: EXPLICIT, fallbacks: [DEFAULT] } } },
+    } as never);
+
+    const { attempted, servedModel } = await driveWithProjected(cfg, 180_000, { tokens: 180_000 });
+
+    expect(attempted).toEqual([DEFAULT]);
+    expect(servedModel).toBe("opus-like");
+  });
+
+  it("C1 boundary: comfortably inside the window, the explicit model is admitted and serves", async () => {
+    const cfg = arrangeFit();
+    // Computed from the real constant so the pin moves with the margin rather
+    // than drifting from it.
     const projected = Math.floor(EXPLICIT_WINDOW / MODEL_FIT_DOWNSIZE_MARGIN) - 1_000;
 
     const { attempted, servedModel } = await driveWithProjected(cfg, projected);
