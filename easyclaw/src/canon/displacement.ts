@@ -198,6 +198,7 @@ export function formatTraceStep(step: TraceStep, opts?: { now?: number }): strin
 }
 
 type RemedyKey =
+  | "add_fallback"
   | "re_enable_provider"
   | "unignore"
   | "reconnect"
@@ -209,6 +210,7 @@ type RemedyKey =
   | "compact";
 
 const REMEDY_TEXT: Record<RemedyKey, string> = {
+  add_fallback: "add a fallback under Routes so the chat can continue on another model",
   re_enable_provider: "re-enable the provider under Settings → Providers",
   unignore: "unignore the model from its info panel",
   reconnect: "reconnect the account under Settings → Providers",
@@ -258,8 +260,14 @@ function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
  * The what-you-can-do sentence, keyed to the reasons in the walk, each remedy
  * once, in walk order, always ending with the universal way out.
  */
-export function formatDisplacementRemedy(reasons: ReadonlyArray<TraceReason | undefined>): string {
-  const keys: RemedyKey[] = [];
+export function formatDisplacementRemedy(
+  reasons: ReadonlyArray<TraceReason | undefined>,
+  opts?: {
+    /** The walk ran with no configured fallback: the first remedy is to add one. */
+    addFallback?: boolean;
+  },
+): string {
+  const keys: RemedyKey[] = opts?.addFallback ? ["add_fallback"] : [];
   for (const reason of reasons) {
     const key = remedyFor(reason);
     if (key && !keys.includes(key)) {
@@ -305,6 +313,36 @@ export function formatDisplacementWhy(params: {
   sentences.push(
     formatDisplacementRemedy(
       params.steps.filter((step) => step.outcome !== "served").map((step) => step.reason),
+    ),
+  );
+  return sentences.join(" ");
+}
+
+/**
+ * The explainer for the TERMINAL walk: nothing served. The same rows and
+ * phrases as a displacement, with no "Serving from" line, a plain first
+ * sentence, and -- when the walk ran with zero configured fallbacks, which is
+ * the operator's own instance tonight -- the remedy leads with adding one.
+ */
+export function formatTerminalWalkWhy(params: {
+  steps: ReadonlyArray<TraceStep>;
+  /** False when the chain had no fallback beyond its primary. */
+  fallbackConfigured?: boolean;
+  now?: number;
+}): string {
+  const sentences: string[] = ["No model could serve this turn."];
+  for (const step of params.steps) {
+    if (step.outcome !== "served") {
+      sentences.push(formatTraceStep(step, { now: params.now }));
+    }
+  }
+  if (params.fallbackConfigured === false) {
+    sentences.push("No fallback is configured under Routes, so the chat stopped there.");
+  }
+  sentences.push(
+    formatDisplacementRemedy(
+      params.steps.filter((step) => step.outcome !== "served").map((step) => step.reason),
+      { addFallback: params.fallbackConfigured === false },
     ),
   );
   return sentences.join(" ");

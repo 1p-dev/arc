@@ -47,6 +47,7 @@ import {
   createModelFallbackFailureError,
   formatTerminalModelFailureForUser,
   serializeTerminalModelFailure,
+  toFallbackTraceSteps,
 } from "./model-fallback-failure.js";
 import { logModelFallbackDecision } from "./model-fallback-observation.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
@@ -217,24 +218,6 @@ export function combineModelFallbackAbortSignals(
     return candidateSignal;
   }
   return AbortSignal.any([callerSignal, candidateSignal]);
-}
-
-/**
- * The walk so far as explainer trace rows, plus the candidate about to serve.
- * `dispatched` decides skipped vs failed; `until` rides along for clocked skips.
- */
-export function toFallbackTraceSteps(
-  attempts: ReadonlyArray<FallbackAttempt>,
-  served: ModelCandidate,
-): TraceStep[] {
-  const steps: TraceStep[] = attempts.map((attempt) => ({
-    ref: `${attempt.provider}/${attempt.model}`,
-    outcome: attempt.dispatched ? "failed" : "skipped",
-    reason: attempt.reason ?? "unknown",
-    ...(attempt.until !== undefined ? { until: attempt.until } : {}),
-  }));
-  steps.push({ ref: `${served.provider}/${served.model}`, outcome: "served" });
-  return steps;
 }
 
 export function formatFallbackAttemptReason(attempt?: {
@@ -1710,6 +1693,7 @@ export async function runWithModelFallback<T>(params: {
   const terminalFailure = createModelFallbackFailureError({
     message: rawError,
     attempts,
+    fallbackConfigured: hasFallbackCandidates,
     availableProviderIds: resolveAvailableProvidersOutsideChain({
       authStore,
       candidates,

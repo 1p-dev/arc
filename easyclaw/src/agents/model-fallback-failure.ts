@@ -1,6 +1,7 @@
+import { formatTerminalWalkWhy, type TraceStep } from "../canon/displacement.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { FailoverError, isFailoverError, resolveFailoverStatus } from "./failover-error.js";
-import type { FallbackAttempt } from "./model-fallback.types.js";
+import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { presentProviderIssue, providerDisplayName } from "./providers/provider-issue.js";
 
@@ -25,7 +26,38 @@ export type TerminalModelFailurePresentation = {
   action: TerminalModelFailureAction;
   attempts: FallbackAttempt[];
   availableProviders: AvailableFallbackProvider[];
+  /**
+   * The explainer (operator, 2026-08-20): the walk as ordered trace rows and
+   * the composed plain-language why, both canon-owned (`canon/displacement.ts`)
+   * and identical in shape to the displacement card's, so every renderer --
+   * chat card, models tool, CLI -- prints the same thing. Nothing served, so
+   * no `served` row.
+   */
+  trace: TraceStep[];
+  why: string;
 };
+
+/**
+ * The walk as explainer trace rows (and, for a displacement, the candidate
+ * about to serve). `dispatched` decides skipped vs failed; `until` rides along
+ * for clocked skips. Lives here, beside the terminal presentation, so the walk
+ * and the terminal card read one mapping.
+ */
+export function toFallbackTraceSteps(
+  attempts: ReadonlyArray<FallbackAttempt>,
+  served?: ModelCandidate,
+): TraceStep[] {
+  const steps: TraceStep[] = attempts.map((attempt) => ({
+    ref: `${attempt.provider}/${attempt.model}`,
+    outcome: attempt.dispatched ? "failed" : "skipped",
+    reason: attempt.reason ?? "unknown",
+    ...(attempt.until !== undefined ? { until: attempt.until } : {}),
+  }));
+  if (served) {
+    steps.push({ ref: `${served.provider}/${served.model}`, outcome: "served" });
+  }
+  return steps;
+}
 
 export class ModelFallbackFailureError extends FailoverError {
   readonly attempts: FallbackAttempt[];
@@ -66,6 +98,7 @@ export class ModelFallbackFailureError extends FailoverError {
       availableProviders: params.presentation.availableProviders.map((provider) => ({
         ...provider,
       })),
+      trace: params.presentation.trace.map((step) => ({ ...step })),
     };
   }
 }
@@ -152,9 +185,18 @@ function appendHint(message: string, hint: string | undefined): string {
 export function presentTerminalModelFailure(params: {
   attempts: readonly FallbackAttempt[];
   availableProviderIds?: readonly string[];
+  /** False when the chain ran with no fallback beyond its primary. */
+  fallbackConfigured?: boolean;
+  now?: number;
 }): TerminalModelFailurePresentation {
   const attempts = params.attempts.map((attempt) => ({ ...attempt }));
   const reason = resolveTerminalModelFailureReason(attempts);
+  const trace = toFallbackTraceSteps(attempts);
+  const why = formatTerminalWalkWhy({
+    steps: trace,
+    fallbackConfigured: params.fallbackConfigured,
+    now: params.now ?? Date.now(),
+  });
   const providers = uniqueAttemptProviders(attempts);
   const provider = providers.length === 1 ? providers[0] : undefined;
   const providerIssue = providerIssueForSingleProvider({ provider, reason });
@@ -181,6 +223,8 @@ export function presentTerminalModelFailure(params: {
       action: { label: "Reconnect provider", path: "/admin/providers" },
       attempts,
       availableProviders,
+      trace,
+      why,
     };
   }
 
@@ -197,6 +241,8 @@ export function presentTerminalModelFailure(params: {
       action: { label: "Review provider", path: "/admin/providers" },
       attempts,
       availableProviders,
+      trace,
+      why,
     };
   }
 
@@ -212,6 +258,8 @@ export function presentTerminalModelFailure(params: {
       action: { label: "Review providers", path: "/admin/providers" },
       attempts,
       availableProviders,
+      trace,
+      why,
     };
   }
 
@@ -227,6 +275,8 @@ export function presentTerminalModelFailure(params: {
       action: { label: "Review model routing", path: "/admin/models" },
       attempts,
       availableProviders,
+      trace,
+      why,
     };
   }
 
@@ -239,6 +289,8 @@ export function presentTerminalModelFailure(params: {
       action: { label: "Choose a larger model", path: "/admin/models" },
       attempts,
       availableProviders,
+      trace,
+      why,
     };
   }
 
@@ -253,6 +305,8 @@ export function presentTerminalModelFailure(params: {
     action: { label: "Review model routing", path: "/admin/models" },
     attempts,
     availableProviders,
+    trace,
+    why,
   };
 }
 
@@ -260,6 +314,8 @@ export function createModelFallbackFailureError(params: {
   message: string;
   attempts: FallbackAttempt[];
   availableProviderIds?: readonly string[];
+  /** False when the chain ran with no fallback beyond its primary. */
+  fallbackConfigured?: boolean;
   /**
    * Milliseconds until the soonest account cooldown behind this failure expires.
    * Callers pass it when they hold the auth store; it becomes the transport's
@@ -271,6 +327,7 @@ export function createModelFallbackFailureError(params: {
   const presentation = presentTerminalModelFailure({
     attempts: params.attempts,
     availableProviderIds: params.availableProviderIds,
+    fallbackConfigured: params.fallbackConfigured,
   });
   const profileId = isFailoverError(params.lastError) ? params.lastError.profileId : undefined;
   return new ModelFallbackFailureError(params.message, {
@@ -295,5 +352,6 @@ export function serializeTerminalModelFailure(
     availableProviders: error.presentation.availableProviders.map((provider) => ({
       ...provider,
     })),
+    trace: error.presentation.trace.map((step) => ({ ...step })),
   };
 }

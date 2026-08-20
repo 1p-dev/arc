@@ -5,6 +5,7 @@ import {
   formatDisplacementDetail,
   formatDisplacementRemedy,
   formatDisplacementWhy,
+  formatTerminalWalkWhy,
   formatTraceStep,
   isOperatorIntentDisplacement,
   shouldAnnounceDisplacement,
@@ -200,5 +201,35 @@ describe("isOperatorIntentDisplacement", () => {
     expect(isOperatorIntentDisplacement("flagged_unavailable")).toBe(false);
     expect(isOperatorIntentDisplacement("not_in_catalog")).toBe(false);
     expect(isOperatorIntentDisplacement("not_allowed")).toBe(false);
+  });
+});
+
+describe("the terminal walk: nothing served", () => {
+  it("says no model served, lists the walk, and leads the remedy with adding a fallback when none is configured", () => {
+    expect(
+      formatTerminalWalkWhy({
+        fallbackConfigured: false,
+        steps: [
+          { ref: "openai-codex/gpt-5.6-terra", outcome: "failed", reason: "auth" },
+          { ref: "openai-codex/gpt-5.5", outcome: "skipped", reason: "auth" },
+        ],
+      }),
+    ).toBe(
+      "No model could serve this turn. Tried openai-codex/gpt-5.6-terra — signed out, needs reconnecting. Tried openai-codex/gpt-5.5 — signed out, needs reconnecting. No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
+    );
+  });
+
+  it("keeps the remedy to the reasons when a fallback chain existed and still ran dry", () => {
+    expect(
+      formatTerminalWalkWhy({
+        fallbackConfigured: true,
+        steps: [
+          { ref: "xai/grok-4.6", outcome: "failed", reason: "rate_limit" },
+          { ref: "anthropic/claude-opus-5", outcome: "failed", reason: "overloaded" },
+        ],
+      }),
+    ).toBe(
+      "No model could serve this turn. Tried xai/grok-4.6 — rate-limited. Tried anthropic/claude-opus-5 — provider overloaded. What you can do: wait for it to recover, or pick another model.",
+    );
   });
 });

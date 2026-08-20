@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { describeFailoverError } from "./failover-error.js";
 import {
   createModelFallbackFailureError,
+  serializeTerminalModelFailure,
   presentTerminalModelFailure,
 } from "./model-fallback-failure.js";
 
@@ -157,5 +158,58 @@ describe("createModelFallbackFailureError transport signalling", () => {
     });
 
     expect(error.status).toBeUndefined();
+  });
+});
+
+describe("the terminal card carries the explainer (operator, 2026-08-20)", () => {
+  it("puts the walk on the presentation as trace rows and a composed why, with the no-fallback remedy first", () => {
+    const result = presentTerminalModelFailure({
+      fallbackConfigured: false,
+      attempts: [
+        {
+          provider: "openai-codex",
+          model: "gpt-5.6-terra",
+          error: "OAuth token refresh failed",
+          reason: "auth",
+          dispatched: true,
+        },
+        {
+          provider: "openai-codex",
+          model: "gpt-5.5",
+          error: "Provider openai-codex has auth issue",
+          reason: "auth",
+        },
+      ],
+    });
+    expect(result.trace).toEqual([
+      { ref: "openai-codex/gpt-5.6-terra", outcome: "failed", reason: "auth" },
+      { ref: "openai-codex/gpt-5.5", outcome: "skipped", reason: "auth" },
+    ]);
+    expect(result.why).toBe(
+      "No model could serve this turn. Tried openai-codex/gpt-5.6-terra — signed out, needs reconnecting. Tried openai-codex/gpt-5.5 — signed out, needs reconnecting. No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
+    );
+    // The existing guidance is untouched beside it.
+    expect(result.reason).toBe("auth");
+    expect(result.action.path).toBe("/admin/providers");
+  });
+
+  it("survives the error round-trip: the serialized presentation carries the same trace and why", () => {
+    const error = createModelFallbackFailureError({
+      message: "All models failed (1): xai/grok-4.6: rate limited (rate_limit)",
+      attempts: [
+        {
+          provider: "xai",
+          model: "grok-4.6",
+          error: "rate limited",
+          reason: "rate_limit",
+          dispatched: true,
+        },
+      ],
+      fallbackConfigured: true,
+    });
+    expect(serializeTerminalModelFailure(error)).toMatchObject({
+      trace: [{ ref: "xai/grok-4.6", outcome: "failed", reason: "rate_limit" }],
+      why: "No model could serve this turn. Tried xai/grok-4.6 — rate-limited. What you can do: wait for it to recover, or pick another model.",
+    });
   });
 });
