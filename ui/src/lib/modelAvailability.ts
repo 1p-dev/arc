@@ -31,14 +31,16 @@
 export interface ModelAvailabilityInfo {
   state: "available" | "cooled" | "unavailable";
   level?: "model" | "account" | "provider";
-  reason?: "model_ignored" | "model_unavailable" | "account_disabled" | "cooled";
+  reason?:
+    | "model_ignored"
+    | "model_unavailable"
+    | "account_disabled"
+    | "provider_disabled"
+    | "cooled";
   source?: "operator" | "automatic";
   /** Earliest recovery when derivable. `until <= now` means NOT blocked --
    * the read-side derivation rule; no expiry event exists. */
   until?: number;
-  /** The provider's off switch is set but not yet enforced everywhere (D4
-   * window) -- the model may still serve. Shown as its own intent marker. */
-  providerIntentOff?: true;
 }
 
 /** intent = the operator chose this; automatic = something broke or is
@@ -107,8 +109,6 @@ export interface AvailabilityChip {
 export interface AvailabilityPresentation {
   /** The blocking-state chip, if anything blocks right now. */
   chip: AvailabilityChip | null;
-  /** The provider intent-off discrepancy marker, independent of `chip`. */
-  intentChip: AvailabilityChip | null;
   /** True only for operator-sourced states: the row is visible but not
    * selectable. Automatic states leave the row selectable with a warning. */
   unusable: boolean;
@@ -120,7 +120,7 @@ export function formatAvailabilityUntil(until: number): string {
 }
 
 /** The read-side derivation: a timed state whose `until` has passed is spent
- * and blocks nothing. The intent-off flag has no window and survives. */
+ * and blocks nothing. */
 function standing(a: ModelAvailabilityInfo, now: number): boolean {
   if (a.state === "available") return false;
   if (typeof a.until === "number" && a.until <= now) return false;
@@ -133,24 +133,31 @@ export function availabilityPresentation(
 ): AvailabilityPresentation | null {
   if (!a) return null;
 
-  const intentChip: AvailabilityChip | null = a.providerIntentOff
-    ? {
-        text: "Provider off",
-        tone: "intent",
-        title:
-          "This provider is switched off, but the switch is not fully enforced yet — its models may still answer. This notice makes the mismatch visible.",
-      }
-    : null;
-
+  // The `providerIntentOff` discrepancy chip is RETIRED (#488), field and all.
+  // It existed to make one thing visible: the switch was set but not enforced,
+  // so a model could be "off" and still answer. With admission gated that gap
+  // is closed, and a notice about a mismatch that can no longer happen is
+  // exactly the stale truth this surface exists to prevent. Provider intent now
+  // arrives as a first-class `provider_disabled` reason at the top of the
+  // ladder instead.
   if (!standing(a, now)) {
-    return intentChip ? { chip: null, intentChip, unusable: false } : null;
+    return null;
   }
 
   const untilText = typeof a.until === "number" ? ` until ${formatAvailabilityUntil(a.until)}` : "";
   let chip: AvailabilityChip;
   let unusable = false;
 
-  if (a.reason === "model_ignored") {
+  if (a.reason === "provider_disabled") {
+    // Top of the ladder: the broadest deliberate switch is the governing fact.
+    chip = {
+      text: "Off",
+      tone: "intent",
+      title:
+        "You switched this provider off. Nothing routes to it and its models cannot be chosen to run; they stay listed so you can see what is off. Turn it back on under Settings → Providers.",
+    };
+    unusable = true;
+  } else if (a.reason === "model_ignored") {
     chip = {
       text: "Ignored",
       tone: "intent",
@@ -189,7 +196,7 @@ export function availabilityPresentation(
     };
   }
 
-  return { chip, intentChip, unusable };
+  return { chip, unusable };
 }
 
 /**
@@ -316,9 +323,6 @@ export function resolveChainEntryState(params: {
       blocked = true;
       summary ??= annotation?.source === "operator" ? "off" : "locked";
     }
-  }
-  if (presentation?.intentChip) {
-    chips.push(presentation.intentChip);
   }
 
   return { chips, unavailable: blocked || cooling, blocked, cooling, summary };

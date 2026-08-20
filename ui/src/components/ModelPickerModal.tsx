@@ -881,7 +881,7 @@ export function ModelPickerModal({
                                       <AlertTriangle className="w-3.5 h-3.5 text-amber-500" aria-label="no reasoning mode -- weak for agentic use" strokeWidth={2} />
                                     </span>
                                   )}
-                                  {[avail?.chip, avail?.intentChip].map((chip, chipIdx) =>
+                                  {[avail?.chip].map((chip, chipIdx) =>
                                     chip ? (
                                       <span
                                         key={chipIdx}

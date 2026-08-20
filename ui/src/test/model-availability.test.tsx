@@ -77,25 +77,16 @@ describe("availabilityPresentation (ruling 23)", () => {
     expect(locked?.unusable).toBe(false);
   });
 
-  it("the provider intent-off marker rides any state, including available", () => {
-    const alone = availabilityPresentation({ state: "available", providerIntentOff: true }, NOW);
-    expect(alone?.chip).toBeNull();
-    expect(alone?.intentChip?.text).toBe("Provider off");
-    expect(alone?.intentChip?.tone).toBe("intent");
-    expect(alone?.unusable).toBe(false);
-
-    const withBlock = availabilityPresentation(
-      {
-        state: "unavailable",
-        level: "model",
-        reason: "model_ignored",
-        source: "operator",
-        providerIntentOff: true,
-      },
+  it("reports a switched-off provider at the top of the ladder", () => {
+    // #488: provider intent is now a first-class reason rather than a
+    // discrepancy notice, and it outranks the narrower levels.
+    const off = availabilityPresentation(
+      { state: "unavailable", level: "provider", reason: "provider_disabled", source: "operator" },
       NOW,
     );
-    expect(withBlock?.chip?.text).toBe("Ignored");
-    expect(withBlock?.intentChip?.text).toBe("Provider off");
+    expect(off?.chip?.text).toBe("Off");
+    expect(off?.chip?.tone).toBe("intent");
+    expect(off?.unusable).toBe(true);
   });
 
   it("routingFlagChip splits the model level by cause: operator intent red, automatic amber", () => {
@@ -156,7 +147,6 @@ describe("ModelRoutingEditor availability pills", () => {
         level: "model",
         reason: "model_ignored",
         source: "operator",
-        providerIntentOff: true,
       },
     },
   ];
@@ -202,8 +192,7 @@ describe("ModelRoutingEditor availability pills", () => {
     // Model arm: NO availability chip -- that level belongs to the routing
     // flags' own "Ignored" pill (absent here because no flags were passed).
     expect(screen.queryByText("Ignored")).not.toBeInTheDocument();
-    // The provider intent-off marker still rides.
-    expect(screen.getByText("Provider off")).toBeInTheDocument();
+
   });
 });
 
@@ -466,15 +455,12 @@ describe("config surfaces grey an unavailable entry but keep it usable", () => {
         {
           provider: "anthropic",
           id: "claude-opus-5",
-          availability: { state: "available", providerIntentOff: true },
+          availability: { state: "available" },
         },
       ],
       now: NOW_MS,
     });
-    // The D4 discrepancy chip still shows, but greying would claim the model
-    // cannot answer when it demonstrably can.
     expect(stillServes.unavailable).toBe(false);
-    expect(stillServes.chips.map((c) => c.text)).toEqual(["Provider off"]);
   });
 
   it("greys the routes row, keeps it editable, and does not dim the label chips", () => {

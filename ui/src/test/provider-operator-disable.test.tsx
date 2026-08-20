@@ -22,6 +22,8 @@ const state = vi.hoisted(() => {
     listeners,
     cooldowns: {} as Record<string, { profileId: string; provider: string; label: string; reason: string; until: number }>,
     disabled: undefined as { until: number | null; setAt: number; note?: string } | undefined,
+    providerOff: false,
+    accountLabels: [] as string[],
     gateway: {
       status: "connected",
       request,
@@ -99,6 +101,7 @@ describe("providers: the operator disable on an account row", () => {
     state.listeners.clear();
     state.cooldowns = {};
     state.disabled = undefined;
+    state.providerOff = false;
     state.request.mockImplementation(async (method: string) => {
       if (method === "onboard.status") {
         return {
@@ -231,5 +234,177 @@ describe("providers: the operator disable on an account row", () => {
 
     expect(await screen.findByText("Off")).toBeInTheDocument();
     expect(screen.queryByText(/^Cooling/)).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * The PROVIDER-level switch (operator: "a provider level switch ... make it a
+ * switch?"), first UI caller of providers.setEnabled — which existed RPC-only,
+ * which is why the operator had never seen such a control.
+ *
+ * It ships in the same increment as #488's admission gate, by operator ruling: until that lands,
+ * routing honours the bit but explicit and pinned dispatch does not, so a
+ * control saying "Off" would claim what the system contradicts. These pin the
+ * shipped behaviour — plain "Off", because with the gate it is simply true.
+ */
+describe("providers: the provider-level switch", () => {
+  const SECOND_ID = "openai-codex:work";
+
+  function accountRows() {
+    return state.accountLabels.map((label, index) => ({
+      id: label,
+      provider: "openai-codex",
+      source: "profile",
+      type: "oauth",
+      // The #488 projection: computed gateway-side through the canon
+      // derivation, present on every row, consumed as-is by the UI.
+      providerSwitchedOff: state.providerOff,
+      // Only the FIRST account carries a disable, so a test can tell an
+      // account-level tag apart from the group-level one.
+      ...(state.disabled && index === 0 ? { disabled: state.disabled } : {}),
+    }));
+  }
+
+  beforeEach(() => {
+    state.request.mockReset();
+    state.listeners.clear();
+    state.cooldowns = {};
+    state.disabled = undefined;
+    state.providerOff = false;
+    state.accountLabels = [PROFILE_ID];
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return { ok: true, payload: { providers: accountRows() } };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "routing.flagships") return { ok: true, payload: { flagships: {} } };
+      if (method === "providers.setEnabled") return { ok: true, payload: { ok: true } };
+      return { ok: true, payload: {} };
+    });
+  });
+
+  it("stays hidden for a single-account provider — the account control already is the off switch", async () => {
+    state.accountLabels = [PROFILE_ID];
+    render(<ProvidersSection />);
+    await screen.findAllByText(/ChatGPT/);
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  });
+
+  it("APPEARS for a single-account provider that is already off — the recovery guarantee", async () => {
+    // The state is reachable without this UI (RPC or CLI), and a provider can
+    // drop to one account while off. Without this branch that state would be
+    // unrecoverable from the interface that created it.
+    state.accountLabels = [PROFILE_ID];
+    state.providerOff = true;
+
+    render(<ProvidersSection />);
+
+    expect(await screen.findByRole("switch")).toBeInTheDocument();
+    expect(screen.getByRole("switch")).not.toBeDisabled();
+  });
+
+  it("appears once for a multi-account provider, above its cards", async () => {
+    state.accountLabels = [PROFILE_ID, SECOND_ID];
+    render(<ProvidersSection />);
+
+    await screen.findAllByText(/ChatGPT/);
+    // One switch for the GROUP, not one per account.
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
+  });
+
+  it("writes the operator's intent through providers.setEnabled", async () => {
+    state.accountLabels = [PROFILE_ID, SECOND_ID];
+    render(<ProvidersSection />);
+
+    fireEvent.click(await screen.findByRole("switch"));
+
+    await waitFor(() => {
+      expect(state.request).toHaveBeenCalledWith("providers.setEnabled", {
+        id: "openai-codex",
+        enabled: false,
+      });
+    });
+    // Optimistic, so the label does not lag a round trip.
+    expect(await screen.findByText("Off")).toBeInTheDocument();
+  });
+
+  it("says Off once at the group, and takes the account tags down (operator ruling)", async () => {
+    state.accountLabels = [PROFILE_ID, SECOND_ID];
+    state.providerOff = true;
+    // An account carrying its OWN disable as well: the operator ruled the
+    // per-row tags come down while the whole provider is off, so the group
+    // states it once rather than repeating it on every row.
+    state.disabled = { until: null, setAt: Date.now() };
+
+    render(<ProvidersSection />);
+
+    expect(await screen.findAllByText("Off")).toHaveLength(1);
+  });
+
+  it("gives the group label the same weight as an account row's", async () => {
+    state.accountLabels = [PROFILE_ID, SECOND_ID];
+    state.providerOff = true;
+
+    render(<ProvidersSection />);
+
+    // Operator: "use the 'off' you use for the provider account rows" -- the
+    // solid intent chip, not a quieter text-only cousin.
+    const label = await screen.findByText("Off");
+    const chip = label.closest("span");
+    expect(chip?.className).toContain("bg-destructive");
+    expect(chip?.className).toContain("text-destructive-foreground");
+  });
+
+  it("restores an account's own tag when the provider comes back on", async () => {
+    // The suppression is presentational only: the account disable is untouched
+    // underneath, so nothing is silently forgotten when the group returns.
+    state.accountLabels = [PROFILE_ID, SECOND_ID];
+    state.providerOff = false;
+    state.disabled = { until: null, setAt: Date.now() };
+
+    render(<ProvidersSection />);
+
+    expect(await screen.findByText("Off")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).toBeInTheDocument();
+  });
+
+  it("greys the group with muted tokens, never opacity, and blocks nothing", async () => {
+    state.accountLabels = [PROFILE_ID, SECOND_ID];
+    state.providerOff = true;
+
+    render(<ProvidersSection />);
+    await screen.findByRole("switch");
+
+    const cards = document.querySelectorAll("div[data-reorder-item]");
+    expect(cards.length).toBeGreaterThan(0);
+    for (const card of Array.from(cards)) {
+      expect(card.className).toContain("bg-muted/40");
+      expect(card.className).toContain("text-muted-foreground");
+      // Opacity would cascade and wash out the state labels inside.
+      expect(card.className).not.toContain("opacity-");
+    }
+    // Grey informs; the control that undoes the state stays live.
+    expect(screen.getByRole("switch")).not.toBeDisabled();
+  });
+
+  it("treats a provider with no store row as ON — absence is not off", async () => {
+    // The store is not an allowlist: a config-only instance has no rows, and
+    // reading absence as off would show every provider switched off.
+    state.accountLabels = [PROFILE_ID, SECOND_ID];
+    state.providerOff = false;
+    render(<ProvidersSection />);
+
+    await screen.findByRole("switch");
+    expect(screen.queryByText("Off")).not.toBeInTheDocument();
+  });
+
+  it("consumes the projection as given, without re-deriving it", async () => {
+    // My earlier local read matched ids by a plain lowercase compare and would
+    // have shown an ALIASED switched-off provider as on. The gateway now
+    // normalises once (kimi-code -> kimi) and the UI consumes the answer.
+    state.accountLabels = [PROFILE_ID, SECOND_ID];
+    state.providerOff = true; // alias-normalised gateway-side now
+    render(<ProvidersSection />);
+    expect(await screen.findByText("Off")).toBeInTheDocument();
   });
 });

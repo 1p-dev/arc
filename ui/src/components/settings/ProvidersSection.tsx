@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, UserX, SlidersHorizontal, Ban, Power } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
 import {
@@ -32,7 +33,11 @@ import { useReorderDrag } from "@/hooks/useReorderDrag";
 // model-scoped one cannot, but the deadline FORMAT is the same fact on every
 // surface, so it is imported rather than restated -- a 12-hour clock, or any
 // other change, then moves everywhere at once.
-import { availabilityToneClasses, formatAvailabilityUntil } from "@/lib/modelAvailability";
+import {
+  availabilityToneClasses,
+  formatAvailabilityUntil,
+  UNAVAILABLE_CONFIG_ROW_CLASSES,
+} from "@/lib/modelAvailability";
 import { isDisableStanding } from "@/gateway/providerAccounts";
 
 // ---------------------------------------------------------------------------
@@ -56,6 +61,11 @@ type AccountProfile = {
 };
 
 type ProviderInfo = {
+  /** #488 projection: the operator switched this whole provider off. Computed
+   *  gateway-side through the canon derivation with the alias-aware normaliser
+   *  (kimi-code -> kimi), so the UI consumes an ANSWER and never re-derives it.
+   *  Always present on every row kind; `false` is a real "on", not an absence. */
+  providerSwitchedOff?: boolean;
   id: string;
   provider: string;
   source: "profile" | "env" | "config";
@@ -417,6 +427,7 @@ export function ProvidersSection({
   // ACCOUNT row, deliberately NOT a failure state. `disablingAccount` is the
   // in-flight write; `disableMenuFor` is the open duration popover.
   const [disablingAccount, setDisablingAccount] = useState<string | null>(null);
+  const [switchingProvider, setSwitchingProvider] = useState<string | null>(null);
   const [disableMenuFor, setDisableMenuFor] = useState<string | null>(null);
   // A refresh-time auth issue means the stored sign-in can no longer refresh
   // itself. Router health is the provider-agnostic authority; usage remains a
@@ -1022,6 +1033,50 @@ export function ProvidersSection({
     [gw, applyDisabledLocally],
   );
 
+  /**
+   * The provider-level switch (operator: "a provider level switch ... make it
+   * a switch?"). First UI caller of `providers.setEnabled`, which has existed
+   * RPC-only -- which is why the operator had never seen such a control.
+   *
+   * SHIPS WITH ENFORCEMENT, deliberately. Routing has honoured this bit since
+   * 25743a4e2, but until #488's open half lands nothing on the explicit
+   * dispatch path reads the providers store, so a pinned or hand-picked model
+   * still answers. A switch must not exist ahead of that, so this
+   * control lands in the same increment as the admission gate and says plain
+   * "Off" because by then it is simply true.
+   */
+  const handleToggleProvider = useCallback(
+    async (provider: string, nextEnabled: boolean) => {
+      const key = provider.toLowerCase();
+      setSwitchingProvider(key);
+      try {
+        const res = await gw.request("providers.setEnabled", { id: provider, enabled: nextEnabled });
+        if (!res.ok) throw new Error(res.error?.message ?? "request failed");
+        // Optimistic: the gateway broadcasts config.changed, which re-runs
+        // fetchProviders, but the switch should not lag a round trip.
+        setProviders((prev) =>
+          prev.map((row) =>
+            row.provider.toLowerCase() === key ? { ...row, providerSwitchedOff: !nextEnabled } : row,
+          ),
+        );
+        toast.success(
+          nextEnabled
+            ? `${providerDisplayName(provider)} is back on.`
+            : `${providerDisplayName(provider)} is off.`,
+        );
+      } catch (err) {
+        toast.error(
+          `Couldn't switch ${providerDisplayName(provider)}: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      } finally {
+        setSwitchingProvider(null);
+      }
+    },
+    [gw],
+  );
+
   const handleReEnableAccount = useCallback(
     async (p: ProviderInfo) => {
       setDisablingAccount(p.id);
@@ -1160,16 +1215,112 @@ export function ProvidersSection({
             // internal divider. Within the group a drag still reorders accounts.
             const groupedWithPrev = orderedProviders[i - 1]?.provider === p.provider;
             const groupedWithNext = orderedProviders[i + 1]?.provider === p.provider;
+            // The provider-level switch belongs to the GROUP, and the group has
+            // no element of its own -- it is merged borders across sibling
+            // cards. So it renders on the group's first card, which is its top
+            // edge. (A true overhang is not available: the card sets
+            // overflow-hidden to clip the segmented rounded corners.)
+            const isGroupHead = !groupedWithPrev;
+            // Consumed, never derived: my earlier local read matched ids by a
+            // plain lowercase compare and would have shown an ALIASED
+            // switched-off provider as on -- the exact defeat 25743a4e2's
+            // comment warns about. The gateway normalises once instead.
+            const providerSwitchedOff = p.providerSwitchedOff === true;
+            const accountsInGroup = orderedProviders.filter(
+              (entry) => entry.provider === p.provider,
+            ).length;
+            // Shown when the provider/account distinction is real (more than
+            // one account) OR when it is already off -- the second half is a
+            // RECOVERY guarantee, not a nicety: a provider switched off by RPC
+            // or CLI, or one that drops to a single account while off, must
+            // stay reachable from the UI or the state is unrecoverable here.
+            const showProviderSwitch = isGroupHead && (accountsInGroup > 1 || providerSwitchedOff);
             return (
+              <Fragment key={p.id}>
+              {showProviderSwitch && (
+                /* The provider's own row, above its account cards: the group
+                   finally has an element of its own. Deliberately NOT a
+                   wrapper -- it is a sibling, so per-account drag hit-testing
+                   (reorder.itemProps lives on the cards) is untouched, and it
+                   carries no itemProps of its own so it can never become a
+                   drop target.
+
+                   Title left, switch right: the convention the account rows
+                   below already use, so the eye finds controls in one column.
+
+                   When the group is off this row is where "Off" is said ONCE -- the group fact stated at the group, which is
+                   the operator's decluttering instinct landing at the right
+                   level. Per-account labels stay only where independently
+                   true, so turning the provider back on cannot reveal an
+                   account state that was quietly suppressed. */
+                <div className="flex items-center justify-between gap-3 px-3 pb-1.5 pt-1">
+                  <div className="flex min-w-0 items-baseline gap-2">
+                    <span
+                      className={`truncate text-sm font-semibold ${
+                        providerSwitchedOff ? "text-muted-foreground" : "text-foreground"
+                      }`}
+                    >
+                      {providerName}
+                    </span>
+                    {providerSwitchedOff && (
+                      /* The same chip the account rows use, not a quieter
+                         cousin: the operator asked for it to carry the weight
+                         it carries one level down, and it is now the ONLY
+                         place the group's off-state is stated. */
+                      <span
+                        className={`flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-xs font-medium ${availabilityToneClasses(
+                          "intent",
+                        )}`}
+                        title={`You switched ${providerName} off. Nothing routes to it and its models cannot be chosen to run, though they stay listed so you can see what is off.`}
+                      >
+                        <Ban className="h-3.5 w-3.5 shrink-0" />
+                        Off
+                      </span>
+                    )}
+                  </div>
+                  <Switch
+                    checked={!providerSwitchedOff}
+                    disabled={switchingProvider === p.provider.toLowerCase()}
+                    onCheckedChange={(next) => void handleToggleProvider(p.provider, next)}
+                    aria-label={`${providerName}: ${providerSwitchedOff ? "off" : "on"}. Switch the whole provider ${providerSwitchedOff ? "on" : "off"}.`}
+                    title={
+                      providerSwitchedOff
+                        ? `You switched ${providerName} off. Nothing routes to it and its models cannot be chosen to run, though they stay listed so you can see what is off.`
+                        : `Switch ${providerName} off. Its models stay listed but nothing will run on them.`
+                    }
+                  />
+                </div>
+              )}
               <div
-                key={p.id}
                 {...reorder.itemProps(i)}
-                className={`overflow-hidden border transition-all hover:shadow-sm ${
+                className={`relative overflow-hidden border transition-all hover:shadow-sm ${
+                  // A provider row directly above owns the spacing.
+                  showProviderSwitch ? "!mt-0" : ""
+                } ${
+                  // The whole group greys while the provider is switched off --
+                  // muted tokens, never opacity, so the red state labels inside
+                  // stay legible (the cascade lesson: a child cannot be more
+                  // opaque than its parent). Grey informs here and blocks
+                  // nothing: every control below stays clickable.
+                  // Red border across the group while it is switched off, so
+                  // the state reads from the container's edge and not only
+                  // from the chip. The border colour is set here and the
+                  // neutral one below is skipped, or the two would fight.
+                  providerSwitchedOff
+                    ? `border-destructive/60 ${UNAVAILABLE_CONFIG_ROW_CLASSES}`
+                    : ""
+                } ${
                   groupedWithPrev ? "!mt-0 rounded-t-none border-t-0" : "rounded-t-xl"
                 } ${groupedWithNext ? "rounded-b-none border-b-0" : "rounded-b-xl"} ${
                   reorder.overIndex === i && reorder.activeIndex !== null && reorder.activeIndex !== i
                     ? "border-primary/40 bg-primary/5"
-                    : "border-border"
+                    : providerSwitchedOff
+                      ? // Skipped on purpose: the switched-off border is set
+                        // above. Emitting `border-border` as well would leave
+                        // two same-specificity colours racing on stylesheet
+                        // order instead of on intent.
+                        ""
+                      : "border-border"
                 } ${reorder.activeIndex === i ? "opacity-40" : ""} ${p.migratable ? "opacity-70" : ""}`}
               >
                   {/* Internal divider between linked accounts of one provider:
@@ -1333,7 +1484,13 @@ export function ProvidersSection({
                           "Cooling 20m" beside it would answer a question
                           nobody asked, since nothing is routing here either
                           way. */}
-                      {operatorDisabled && (
+                      {/* Operator ruling: while the WHOLE provider is off, the
+                          per-account Off tags come down -- the group states it
+                          once, at the level the operator acted on, instead of
+                          repeating it on every row. The account's own disable
+                          is untouched underneath and its tag returns the moment
+                          the provider comes back on. */}
+                      {operatorDisabled && !providerSwitchedOff && (
                         <>
                           <span
                             className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses("intent")}`}
@@ -1389,8 +1546,65 @@ export function ProvidersSection({
                           <span className="hidden sm:inline">Signed out</span>
                         </span>
                       )}
-                      {!operatorDisabled &&
-                        (!signedOutAccounts[p.id] && cooldowns[p.id] ? (
+                      {/* Turn off: park this account without disconnecting it.
+                          Sits to the LEFT of Test (operator placement): the
+                          two controls you reach for on a working account come
+                          first, and Remove stays at the far end where the
+                          irreversible action belongs. Hidden while it IS off;
+                          the tag above owns that state and its own one-click
+                          way back -- and gone entirely while the whole
+                          PROVIDER is off, because parking one account inside a
+                          switched-off provider changes nothing. */}
+                      {!operatorDisabled && !providerSwitchedOff && p.source === "profile" && (
+                        <Popover
+                          open={disableMenuFor === p.id}
+                          onOpenChange={(open) => setDisableMenuFor(open ? p.id : null)}
+                        >
+                          <PopoverTrigger asChild>
+                            <button
+                              disabled={disablingAccount === p.id}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+                              title={`Turn ${providerName} off for a while`}
+                              aria-label={`Turn ${providerName} off`}
+                            >
+                              {disablingAccount === p.id ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Ban className="w-4 h-4" />
+                              )}
+                            </button>
+                          </PopoverTrigger>
+                          <PopoverContent align="end" arrow className="w-60 p-1.5">
+                            <p className="px-2 pb-1.5 pt-1 text-[11px] leading-relaxed text-muted-foreground">
+                              Stop using this account for a while. Your other accounts carry the
+                              work, and it stays connected — nothing is signed out or deleted.
+                            </p>
+                            {DISABLE_DURATIONS.map((option) => (
+                              <button
+                                key={option.label}
+                                onClick={() => void handleDisableAccount(p, option.durationMs)}
+                                className="flex w-full items-center rounded px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
+                              >
+                                {option.label}
+                              </button>
+                            ))}
+                          </PopoverContent>
+                        </Popover>
+                      )}
+
+                      {/* Test STAYS while an account is off (operator ruling,
+                          superseding the earlier hide): the probe is pinned to
+                          this exact profile and still works, so re-checking a
+                          credential is a legitimate thing to do on an account
+                          you have deliberately parked.
+
+                          The COOLING tag is still suppressed while it is off,
+                          which is why the operator-disable test rides this
+                          condition too: one state wins the slot, and your own
+                          intent outranks a cooldown for what the row reports.
+                          Dropping the guard wholesale to free Test also freed
+                          the cooling tag and put two answers on one row. */}
+                      {(!operatorDisabled && !signedOutAccounts[p.id] && cooldowns[p.id] ? (
                         <>
                           <span
                             className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-[hsl(var(--status-warn))] bg-[hsl(var(--status-warn)/0.12)]"
@@ -1457,47 +1671,6 @@ export function ProvidersSection({
                         </button>
                       )}
 
-                      {/* Turn off: park this account without disconnecting it.
-                          Sits beside Remove because both answer "stop using
-                          this", in escalating order -- pause, then delete.
-                          Hidden while it IS off; the tag above owns that
-                          state and its own one-click way back. */}
-                      {!operatorDisabled && p.source === "profile" && (
-                        <Popover
-                          open={disableMenuFor === p.id}
-                          onOpenChange={(open) => setDisableMenuFor(open ? p.id : null)}
-                        >
-                          <PopoverTrigger asChild>
-                            <button
-                              disabled={disablingAccount === p.id}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
-                              title={`Turn ${providerName} off for a while`}
-                              aria-label={`Turn ${providerName} off`}
-                            >
-                              {disablingAccount === p.id ? (
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                              ) : (
-                                <Ban className="w-4 h-4" />
-                              )}
-                            </button>
-                          </PopoverTrigger>
-                          <PopoverContent align="end" arrow className="w-60 p-1.5">
-                            <p className="px-2 pb-1.5 pt-1 text-[11px] leading-relaxed text-muted-foreground">
-                              Stop using this account for a while. Your other accounts carry the
-                              work, and it stays connected — nothing is signed out or deleted.
-                            </p>
-                            {DISABLE_DURATIONS.map((option) => (
-                              <button
-                                key={option.label}
-                                onClick={() => void handleDisableAccount(p, option.durationMs)}
-                                className="flex w-full items-center rounded px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
-                              >
-                                {option.label}
-                              </button>
-                            ))}
-                          </PopoverContent>
-                        </Popover>
-                      )}
 
                       {/* Remove button (two-step) */}
                       <button
@@ -1588,6 +1761,7 @@ export function ProvidersSection({
                     </div>
                   </div>
               </div>
+              </Fragment>
             );
           })}
         </div>
