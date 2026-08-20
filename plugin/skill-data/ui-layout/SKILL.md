@@ -37,7 +37,9 @@ The left navigation, grouped:
 
 Only one section opens at a time -- opening one collapses the rest.
 
-Below the nav sits the **recent-chats list** (pin, rename, fork, hide or delete a chat), and just above it an **agent scope switcher**:
+Below the nav sits the **recent-chats list** (pin, rename, fork, hide or delete a chat), and just above it an **agent scope switcher**. The list's own header carries two controls: a filter reading **All** or **Unread only**, which narrows the non-pinned chats to those with unread agent messages, and **Mark all read** beside it, which clears the unread mark across exactly the scope on screen -- the selected project (or every project), narrowed to the selected agent. It confirms first, naming how many chats it will clear, and counts only chats the operator can actually see: archived and trashed ones are left alone. It changes nothing about the chats themselves.
+
+The scope switcher:
 
 - The switcher shows who the chat list is scoped to -- **All agents** (every agent's chats) or a single agent, with its avatar and name. Tap it to pick.
 - Picking an agent filters the recent and pinned lists to that agent and -- on a new or blank chat -- also aims the composer at them, so **New chat** starts a chat with that agent (the New-chat label then carries the agent's name). **All agents** is a list filter only; it never changes who a chat is with.
