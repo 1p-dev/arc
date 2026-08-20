@@ -6,6 +6,7 @@ import {
 } from "../agents/auth-profiles/usage.js";
 import type { AuthProfileStore, ProfileUsageStats } from "../agents/auth-profiles/types.js";
 import {
+  aggregateProviderAvailability,
   isAccountUsable,
   registerAvailabilityFaultHook,
   resolveAccountAvailability,
@@ -163,6 +164,48 @@ describe("the class-P injection seam (W5)", () => {
       now: NOW,
     });
     expect(verdict).toEqual({ state: "cooled", kind: "transient", until: FUTURE });
+  });
+});
+
+describe("provider-level aggregation over account verdicts (ruling 23)", () => {
+  it("is available while any account is", () => {
+    expect(
+      aggregateProviderAvailability([
+        { state: "cooled", kind: "transient", until: FUTURE },
+        { state: "available" },
+      ]),
+    ).toEqual({ state: "available" });
+    expect(aggregateProviderAvailability([])).toEqual({ state: "available" });
+  });
+
+  it("recovers with its first account: earliest until wins across arms", () => {
+    expect(
+      aggregateProviderAvailability([
+        { state: "cooled", kind: "usage", until: LATER },
+        { state: "disabled", source: "failure", until: FUTURE, reason: "billing" },
+      ]),
+    ).toEqual({ state: "disabled", source: "failure", until: FUTURE, reason: "billing" });
+  });
+
+  it("reports operator-disabled only when every account is", () => {
+    expect(
+      aggregateProviderAvailability([
+        { state: "disabled", source: "operator" },
+        { state: "cooled", kind: "transient", until: FUTURE },
+      ]),
+    ).toEqual({ state: "cooled", kind: "transient", until: FUTURE });
+    expect(
+      aggregateProviderAvailability([
+        { state: "disabled", source: "operator" },
+        { state: "disabled", source: "operator", until: FUTURE },
+      ]),
+    ).toEqual({ state: "disabled", source: "operator" });
+    expect(
+      aggregateProviderAvailability([
+        { state: "disabled", source: "operator", until: LATER },
+        { state: "disabled", source: "operator", until: FUTURE },
+      ]),
+    ).toEqual({ state: "disabled", source: "operator", until: FUTURE });
   });
 });
 

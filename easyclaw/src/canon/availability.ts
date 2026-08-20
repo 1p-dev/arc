@@ -229,6 +229,60 @@ export function isUsageCooldownActive(
   return activeWindow(stats?.usageCooldownUntil, now) !== null;
 }
 
+/**
+ * Provider-level availability as the pure join over its accounts' verdicts
+ * (ruling 23's choosing surfaces ask one question per provider; this is the
+ * one derivation every surface shares instead of composing its own):
+ *
+ * - ANY account available → the provider is available.
+ * - Else the provider recovers when its FIRST account does: the arm with the
+ *   earliest `until` wins (cooled or timed-disabled alike); a permanent
+ *   operator disable never recovers on its own and so never wins while any
+ *   recovering arm exists.
+ * - Operator-disabled is reported at provider level ONLY when EVERY account
+ *   is operator-disabled — one merely-cooled sibling means the provider
+ *   comes back, and the surface must not call it off.
+ * - No accounts at all → available (nothing known against it; eligibility
+ *   is a different fact and a different filter).
+ */
+export function aggregateProviderAvailability(
+  verdicts: readonly AccountAvailability[],
+): AccountAvailability {
+  if (verdicts.length === 0) {
+    return { state: "available" };
+  }
+  const blocked = verdicts.filter((verdict) => verdict.state !== "available");
+  if (blocked.length < verdicts.length) {
+    return { state: "available" };
+  }
+  if (blocked.every((verdict) => verdict.state === "disabled" && verdict.source === "operator")) {
+    const untils = blocked
+      .map((verdict) => (verdict.state === "disabled" ? verdict.until : undefined))
+      .filter((until): until is number => typeof until === "number");
+    // Every account operator-disabled: permanent unless every one is timed.
+    return untils.length === blocked.length
+      ? { state: "disabled", source: "operator", until: Math.min(...untils) }
+      : { state: "disabled", source: "operator" };
+  }
+  let earliest: AccountAvailability | undefined;
+  let earliestUntil = Number.POSITIVE_INFINITY;
+  for (const verdict of blocked) {
+    const until =
+      verdict.state === "cooled"
+        ? verdict.until
+        : verdict.state === "disabled"
+          ? verdict.until
+          : undefined;
+    if (typeof until === "number" && until < earliestUntil) {
+      earliest = verdict;
+      earliestUntil = until;
+    }
+  }
+  // No recovering arm (e.g. permanent disables mixed with terminal-shaped
+  // failure states carrying no window): report the first blocked arm.
+  return earliest ?? blocked[0];
+}
+
 /** Is a standing operator disable active at `now`? (Permanent, or timed and
  * unexpired.) A disabled account is unusable AND never an automatic
  * cooldown-probe target — probing cannot heal operator intent. */
