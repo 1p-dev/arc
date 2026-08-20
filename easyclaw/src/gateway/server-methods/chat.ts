@@ -1873,7 +1873,6 @@ export const chatHandlers: GatewayRequestHandlers = {
       const broadcastSteerState = (
         state: "steered" | "queued" | "paused" | "cancelled",
         reason?: string,
-        lane?: { queuedAhead: number; activeCount: number },
       ) => {
         const payload = {
           runId: clientRunId,
@@ -1881,7 +1880,6 @@ export const chatHandlers: GatewayRequestHandlers = {
           seq: 0,
           state,
           ...(reason ? { reason } : {}),
-          ...(lane ? { queuedAhead: lane.queuedAhead, activeCount: lane.activeCount } : {}),
         };
         context.broadcast("chat", payload);
         context.nodeSendToSession(rawSessionKey, "chat", payload);
@@ -1952,18 +1950,6 @@ export const chatHandlers: GatewayRequestHandlers = {
               });
               broadcastSteerState(state);
             },
-          },
-          // The lane accepted this turn but could not start it: tell the client
-          // it is waiting, and where in the queue, instead of leaving it silent
-          // until the wait is already over (#481).
-          onQueued: ({ queuedAhead, activeCount }) => {
-            traceChat("chat.turn.queued", {
-              sessionKey,
-              requestedSessionKey: rawSessionKey,
-              clientId: clientRunId,
-              runId: clientRunId,
-            });
-            broadcastSteerState("queued", undefined, { queuedAhead, activeCount });
           },
           onAgentRunStart: (runId) => {
             agentRunStarted = true;
@@ -2088,31 +2074,20 @@ export const chatHandlers: GatewayRequestHandlers = {
           });
         })
         .catch(async (err) => {
-          // The turn was withdrawn from the session lane before it started
-          // (#481) -- the user took back their own queued message. Terminal,
-          // like a removed follow-up: the row goes, and the dedupe entry keeps
-          // it from coming back.
-          if (err instanceof CommandLaneWithdrawnError) {
-            setGatewayDedupeEntry({
-              dedupe: context.dedupe,
-              key: `chat:${clientRunId}`,
-              entry: {
-                ts: Date.now(),
-                ok: true,
-                payload: { runId: clientRunId, status: "cancelled" as const },
-              },
-            });
-            broadcastSteerState("cancelled");
-            return;
-          }
-          // The lane was cleared out from under this turn. Administrative and
-          // not the user's doing, so the message is kept and explained rather
-          // than silently dropped, and stays resumable under the same id.
-          if (err instanceof CommandLaneClearedError) {
-            broadcastSteerState(
-              "paused",
-              "The queue was cleared before this message ran.",
-            );
+          // A turn that never started because the session lane withdrew or
+          // cleared it (#481). Defensive only: withdrawal is DISARMED (see the
+          // seam comment in pi-embedded-runner/run.ts), so nothing reaches this
+          // today -- it exists so that arming it later cannot surface a raw
+          // lane error as a failed turn. Both settle as "paused", which is the
+          // established Stop contract: the message is HELD and resumable under
+          // the same client id, never terminally dropped. Do not "improve" this
+          // to a terminal cancel without a UI that asked for one; there is no
+          // UI consumer here by operator decision (2026-08-20).
+          if (
+            err instanceof CommandLaneWithdrawnError ||
+            err instanceof CommandLaneClearedError
+          ) {
+            broadcastSteerState("paused");
             return;
           }
           if (isQueuedFollowupCancelledError(err)) {

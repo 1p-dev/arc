@@ -2720,12 +2720,23 @@ export async function runEmbeddedPiAgent(
     }
     return queuedResult;
   }, {
+    // #481 plumbing. NO UI CONSUMER EXISTS, by operator decision on 2026-08-20
+    // (round LOG + issue #481): the webchat queued-row and take-back controls
+    // were built, found unreachable by hand -- a message typed mid-turn takes
+    // the STEER path and joins the running turn rather than queueing here --
+    // and removed. Do not assume this state is surfaced anywhere. onQueued is
+    // threaded end to end and currently unset by every caller; wiring a
+    // consumer means supplying it, not re-plumbing.
     onQueued: params.onQueued,
-    // The same controller that aborts this turn while it RUNS also withdraws it
-    // while it is still QUEUED (#481). The lane makes that boundary itself: a
-    // post-start abort is a no-op there, so in-flight work still belongs to the
-    // task and only the existing run-abort path can stop it.
-    signal: params.abortSignal,
+    // Withdrawal is DISARMED on purpose. Passing params.abortSignal here would
+    // arm it for EVERY run type -- cron, subagents, teammates, chat -- and
+    // change what an abort does while a turn waits: today it starts and aborts
+    // early, armed it would reject with CommandLaneWithdrawnError instead. Chat
+    // handles that error; the other callers were never audited for it, and the
+    // bar set for keeping this plumbing was that it cannot break normal flow.
+    // A future consumer arms it for ITS OWN runs by setting withdrawSignal, and
+    // must handle CommandLaneWithdrawnError on that path.
+    signal: params.withdrawSignal,
   });
   return result;
 }

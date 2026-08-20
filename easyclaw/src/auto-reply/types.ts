@@ -38,8 +38,15 @@ export type GetReplyOptions = {
    * Fires when the session lane accepts this turn but cannot start it yet,
    * carrying how many turns sit ahead and how many are running (#481). It does
    * NOT fire for a turn that starts immediately -- a false "you are queued" is
-   * the inverse defect of the silence this exists to end. Consumers surface it
-   * as a live "queued behind the running turn" signal.
+   * the inverse defect of the silence this exists to end.
+   *
+   * NO CONSUMER EXISTS. The webchat surface for this was built and then removed
+   * by operator decision on 2026-08-20 (round LOG + issue #481): a message
+   * typed mid-turn takes the STEER path and joins the running turn, so this
+   * state is practically unreachable by hand in webchat. Nothing sets this
+   * today and nothing displays it -- do not assume the queue state is surfaced
+   * anywhere. Kept as plumbing so a future consumer supplies a callback rather
+   * than re-threading the seam.
    */
   onQueued?: EnqueueCommandOptions["onQueued"];
   /**

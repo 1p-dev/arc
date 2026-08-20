@@ -174,8 +174,16 @@ export type RunEmbeddedPiAgentParams = {
   onReasoningEnd?: () => void | Promise<void>;
   onToolResult?: (payload: ReplyPayload) => void | Promise<void>;
   onAgentEvent?: (evt: { stream: string; data: Record<string, unknown> }) => void;
-  /** Fires at session-lane enqueue when this turn must wait for running work (#481). */
+  /** Fires at session-lane enqueue when this turn must wait for running work
+   *  (#481). Threaded end to end but UNSET by every caller: there is no UI
+   *  consumer, by operator decision on 2026-08-20. */
   onQueued?: EnqueueCommandOptions["onQueued"];
+  /** Opt-in withdrawal: aborting this signal while the turn is still QUEUED on
+   *  the session lane removes it and rejects with CommandLaneWithdrawnError.
+   *  Deliberately NOT defaulted to abortSignal -- that would change abort
+   *  behaviour for every run type. A consumer arms it for its own runs and
+   *  handles that error itself. */
+  withdrawSignal?: EnqueueCommandOptions["signal"];
   lane?: string;
   enqueue?: typeof enqueueCommand;
   extraSystemPrompt?: string;

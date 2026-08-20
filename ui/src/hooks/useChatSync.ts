@@ -225,12 +225,6 @@ interface PendingSend extends PendingQueueItemBase {
   steerTargetGeneration?: number;
   /** Reporting-only detail when delivery needs explanation or user action. */
   deliveryIssue?: string;
-  /** The session lane accepted this turn but could not start it: it is waiting
-   *  behind work already running, with `ahead` entries queued in front of it
-   *  (#481). Set from the lane's enqueue-time signal and cleared when the turn
-   *  starts. Normal waiting, not a delivery problem -- deliveryIssue stays for
-   *  things that actually need explaining. */
-  queuedBehind?: { ahead: number };
   /** "sending" = an idle send represented by an optimistic timeline bubble.
    *  "delivering" = a visible Delivery row accepted by the server and awaiting
    *  its sequenced transcript row. It may be an active-run interruption, an
@@ -254,8 +248,6 @@ export type QueuedChatMessagePreview = {
   status?: "delivering";
   /** Visible explanation when delivery needs explanation or user action. */
   deliveryIssue?: string;
-  /** Waiting behind running work on the session lane, `ahead` turns in front. */
-  queuedBehind?: { ahead: number };
   /** The server still owns a cancellable queued or preprocessing delivery. */
   cancellable?: boolean;
   /** Specialised work that is happening before the agent turn can start. */
@@ -2752,19 +2744,6 @@ export function useChatSync(
     return true;
   }, [setIsRunning, setQueuePaused, syncPendingSends]);
 
-  /** A queued turn started: it is no longer waiting behind anything (#481). */
-  const clearQueuedBehindForRun = useCallback((runId: string) => {
-    if (!runId) return;
-    if (!pendingSendsRef.current.some((pending) =>
-      isPendingSend(pending) && pending.id === runId && pending.queuedBehind,
-    )) return;
-    syncPendingSends(pendingSendsRef.current.map((pending) =>
-      isPendingSend(pending) && pending.id === runId && pending.queuedBehind
-        ? { ...pending, queuedBehind: undefined }
-        : pending,
-    ));
-  }, [syncPendingSends]);
-
   const bindUnnamedSteerTargetsToRun = useCallback((runId: string) => {
     if (!isRunningRef.current || activeRunIdRef.current) return;
     const generation = streamGenRef.current;
@@ -3160,7 +3139,6 @@ export function useChatSync(
       queuedSendGraceUntilRef.current = 0;
       if (activity.activeRunId) {
         bindUnnamedSteerTargetsToRun(activity.activeRunId);
-        clearQueuedBehindForRun(activity.activeRunId);
         activeRunIdRef.current = activity.activeRunId;
       }
       if (!isRunningRef.current) streamGenRef.current += 1;
@@ -3195,7 +3173,6 @@ export function useChatSync(
     return false;
   }, [
     bindUnnamedSteerTargetsToRun,
-    clearQueuedBehindForRun,
     clearAutoContinuationPending,
     clearRuntimeState,
     getActiveAutoContinuationPending,
@@ -4583,7 +4560,6 @@ export function useChatSync(
         // New run starting on our session -- enter streaming mode
         if (activeRunIdRef.current !== p.runId) {
           bindUnnamedSteerTargetsToRun(p.runId);
-          clearQueuedBehindForRun(p.runId);
           clearAutoContinuationPending("lifecycle-start", sessionKey);
           // Flush the previous run's streamed text into server messages
           // before starting a new overlay.
@@ -4799,7 +4775,6 @@ export function useChatSync(
     sessionKey,
     gateway,
     bindUnnamedSteerTargetsToRun,
-    clearQueuedBehindForRun,
     clearAutoContinuationPending,
     emitStreamingMsg,
     getActiveAutoContinuationPending,
@@ -4822,7 +4797,6 @@ export function useChatSync(
       if (payload.sessionKey !== sessionKey || payload.stream !== "tool") return;
       if (!activeRunIdRef.current) {
         bindUnnamedSteerTargetsToRun(payload.runId);
-        clearQueuedBehindForRun(payload.runId);
         liveToolFramesRef.current.clear();
         activeRunIdRef.current = payload.runId;
         streamGenRef.current += 1;
@@ -4833,7 +4807,6 @@ export function useChatSync(
     });
   }, [
     bindUnnamedSteerTargetsToRun,
-    clearQueuedBehindForRun,
     gateway,
     ingestLiveToolEvent,
     sessionKey,
@@ -5099,7 +5072,6 @@ export function useChatSync(
           if (cancelledRunIdsRef.current.has(evt.runId)) return;
 
           bindUnnamedSteerTargetsToRun(evt.runId);
-          clearQueuedBehindForRun(evt.runId);
           clearAutoContinuationPending("session-start", sessionKey);
           resetStreamState();
           activeRunIdRef.current = evt.runId;
@@ -5224,7 +5196,6 @@ export function useChatSync(
     sessionKey,
     gateway,
     bindUnnamedSteerTargetsToRun,
-    clearQueuedBehindForRun,
     clearAutoContinuationPending,
     doFetch,
     getActiveAutoContinuationPending,
@@ -5253,8 +5224,6 @@ export function useChatSync(
             state?: string;
             reason?: string;
             abortReason?: string;
-            queuedAhead?: number;
-            activeCount?: number;
           }
         | undefined;
       if (!evt) return;
@@ -5271,27 +5240,6 @@ export function useChatSync(
       if (evt.state === "queued") {
         if (evt.sessionKey !== sessionKey || !evt.runId) return;
         if (!pendingSendsRef.current.some((p) => p.id === evt.runId)) return;
-        // The lane's enqueue-time signal (#481): the turn was accepted and is
-        // waiting behind running work. That is ordinary queueing, so it gets
-        // the live position rather than the rejection wording below -- which
-        // stays for a queued event that carries no position.
-        if (typeof evt.queuedAhead === "number" && Number.isFinite(evt.queuedAhead)) {
-          const ahead = Math.max(0, Math.trunc(evt.queuedAhead));
-          chatDebug.log(
-            "ui",
-            "lane-queued",
-            { sessionKey, runId: evt.runId, data: { ahead, activeCount: evt.activeCount } },
-            `waiting behind ${ahead} ahead`,
-          );
-          syncPendingSends(
-            pendingSendsRef.current.map((pending) =>
-              pending.id === evt.runId && isPendingSend(pending)
-                ? { ...pending, queuedBehind: { ahead } }
-                : pending,
-            ),
-          );
-          return;
-        }
         const deliveryIssue = describeSteerRejection(evt.reason);
         chatDebug.log(
           "ui",
@@ -5340,11 +5288,7 @@ export function useChatSync(
                   status: undefined,
                   steerTargetRunId: undefined,
                   steerTargetGeneration: undefined,
-                  // A pause the user did not ask for (the lane was cleared out
-                  // from under this turn) must say so rather than leave the row
-                  // looking untouched.
-                  deliveryIssue: evt.reason?.trim() || undefined,
-                  queuedBehind: undefined,
+                  deliveryIssue: undefined,
                 }
               : p,
           ),
@@ -6412,11 +6356,7 @@ export function useChatSync(
     if (!item || !isPendingSend(item)) return;
     if (isInFlight(id)) {
       const isDurableDelivery = Boolean(item.serverDeliveryId);
-      // A turn still waiting on the session lane can be withdrawn (#481): the
-      // abort reaches the lane entry before it starts. Without this a queued
-      // row was in-flight with no deliveryIssue and the remove refused outright,
-      // which is precisely the "no way to cancel by typing" the issue reported.
-      if (!isDurableDelivery && !item.deliveryIssue && !item.queuedBehind) return;
+      if (!isDurableDelivery && !item.deliveryIssue) return;
       const method = isDurableDelivery ? "chat.deliveryCancel" : "chat.abort";
       const params = isDurableDelivery
         ? {
@@ -6796,10 +6736,7 @@ export function useChatSync(
           ? "delivering"
           : undefined,
         deliveryIssue: pending.deliveryIssue,
-        queuedBehind: pending.queuedBehind,
-        // A turn still waiting on the lane can be withdrawn, so the row keeps
-        // its remove affordance live rather than locking it as in-flight.
-        cancellable: Boolean(pending.serverDeliveryId) || pending.queuedBehind !== undefined,
+        cancellable: Boolean(pending.serverDeliveryId),
         processingKind:
           (pending.status === "sending" || pending.status === "delivering") &&
           pending.attachments?.some((attachment) => attachment.mimeType.startsWith("audio/"))

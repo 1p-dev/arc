@@ -232,7 +232,6 @@ export const QueuedMessagesPanel = ({
             ? text.split(/\r?\n/, 1)[0]?.trim() || text
             : "Attachment-only message";
         const deliveryIssue = queued.kind === "message" ? queued.deliveryIssue : undefined;
-        const queuedBehind = queued.kind === "message" ? queued.queuedBehind : undefined;
         const cancellable = queued.kind === "message" && queued.cancellable === true;
         const isProcessingAudio =
           queued.kind === "message" && queued.processingKind === "audio";
@@ -306,10 +305,6 @@ export const QueuedMessagesPanel = ({
                 ? "Applies at the next turn boundary"
                 : deliveryIssue
                   ? deliveryIssue
-                : queuedBehind
-                  ? queuedBehind.ahead > 0
-                    ? `Waiting behind the running turn, ${queuedBehind.ahead} ahead of it`
-                    : "Waiting behind the running turn"
                 : queued.status === "delivering"
                   ? isProcessingAudio
                     ? "Processing audio attachment"
@@ -351,12 +346,6 @@ export const QueuedMessagesPanel = ({
             >
               {deliveryIssue
                 ? queued.status === "delivering" ? "Next turn" : "Paused"
-                : queuedBehind
-                  // Waiting on the session lane behind work already running.
-                  // Says it is received and waiting, which the silence did not.
-                  ? queuedBehind.ahead > 0
-                    ? `Queued · ${queuedBehind.ahead} ahead`
-                    : "Queued · next"
                 : queued.status === "delivering"
                 ? isProcessingAudio
                   ? "Processing audio…"
