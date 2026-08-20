@@ -100,6 +100,7 @@ vi.mock("@/contexts/ChatModelContext", () => ({
   useChatModelChatStartedRef: () => ({ current: false }),
   useChatModelSessionSettingsQueueRef: () => ({ current: null }),
   useChatModelSessionKeyRef: () => ({ current: null }),
+  useChatModelSessionSettingsCancelRef: () => ({ current: null }),
   useChatModel: () => ({
     restoreModel: vi.fn(),
     restoreSettings: vi.fn(),

@@ -412,6 +412,11 @@ export function ProvidersSection({
   // Display name of the provider picked inside the add-modal, for its title.
   const [addingName, setAddingName] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
+  // Raw provider error strings, folded away by default. They are the text a
+  // support thread needs and the text nobody reading the page wants: keeping
+  // them open put a third line of small red under the row and made a failure
+  // look like a stack trace. Per-account, so opening one does not open all.
+  const [testDetailOpen, setTestDetailOpen] = useState<Record<string, boolean>>({});
   const [detailProvider, setDetailProvider] = useState<ProviderInfo | null>(null);
   const modelsRef = useRef<ModelEntry[] | null>(null);
   // Per-account cooldowns (keyed by profileId == ProviderInfo.id), polled from
@@ -1227,6 +1232,22 @@ export function ProvidersSection({
             // switched-off provider as on -- the exact defeat 25743a4e2's
             // comment warns about. The gateway normalises once instead.
             const providerSwitchedOff = p.providerSwitchedOff === true;
+            // A rate limit reaches this row by TWO routes: providers.health
+            // reports it as an account ISSUE (which carries no `until`), and
+            // cooldowns.list carries the real cooldown ROW (which does). When
+            // both arrive the row says the same thing twice -- once with a
+            // time, once without -- so the cooldown tag wins, because it is
+            // the one that can answer "for how long". Suppression is scoped to
+            // the reasons a cooldown actually covers: an auth or billing issue
+            // sitting alongside a cooldown is a DIFFERENT fact and still gets
+            // said. Do not paper over the missing time by copying the
+            // cooldown's `until` onto the issue line -- the issue path genuinely
+            // does not know it, and a surface must not invent what it was not told.
+            const accountIssue = signedOutAccounts[p.id] ? undefined : accountIssues[p.id];
+            const cooldownSaysIt =
+              !!cooldowns[p.id] &&
+              !operatorDisabled &&
+              (accountIssue?.reason === "rate_limit" || accountIssue?.reason === "overloaded");
             const accountsInGroup = orderedProviders.filter(
               (entry) => entry.provider === p.provider,
             ).length;
@@ -1435,7 +1456,7 @@ export function ProvidersSection({
                           </div>
                         </div>
                       )}
-                      {accountIssues[p.id] && !signedOutAccounts[p.id] && (
+                      {accountIssue && !cooldownSaysIt && (
                         /* THIS is the "ChatGPT is busy" line the operator could
                            not see: a 10px red string with no ground, tucked
                            under the account identity. The per-account cooldown
@@ -1449,9 +1470,9 @@ export function ProvidersSection({
                           className={`mt-1 inline-flex h-6 max-w-full items-center gap-1 self-start rounded px-1.5 text-xs font-medium ${availabilityToneClasses(
                             "intent",
                           )}`}
-                          title={`${accountIssues[p.id].title}. ${accountIssues[p.id].message}`}
+                          title={`${accountIssue.title}. ${accountIssue.message}`}
                         >
-                          <span className="truncate">{accountIssues[p.id].title}</span>
+                          <span className="truncate">{accountIssue.title}</span>
                         </div>
                       )}
                     </div>
@@ -1762,22 +1783,78 @@ export function ProvidersSection({
                             </span>
                           </div>
                         )}
-                        {test.status === "fail" && (
-                          <div className="flex min-w-0 items-start gap-1.5">
-                            <X className="w-3 h-3 text-destructive shrink-0" />
-                            <div className="min-w-0 text-[11px] leading-snug text-destructive">
-                              <div className="font-medium">
-                                {test.issue?.title ?? "Provider test failed"}
+                        {test.status === "fail" && (() => {
+                          /* This used to be three lines of small red: the
+                             title (already said by the tag on the row above),
+                             the message, and the raw provider error string.
+                             Stacked, in one colour, at 10-11px, they read as a
+                             wall rather than as one fact -- "a bit hard to
+                             read, and it seems quite messy". Three separate
+                             faults, so three separate fixes: say the title
+                             once, put the human sentence in body text, and
+                             fold the machine string away. */
+                          const issue = test.issue;
+                          const title = issue?.title ?? "Provider test failed";
+                          const message = issue?.message ?? test.error ?? "";
+                          /* Suppress the title only when the row above is
+                             ACTUALLY carrying it -- same account, same words,
+                             tag not itself suppressed. Anything less pinned
+                             and a lone failure loses its name. */
+                          const titleSaidAbove =
+                            !!accountIssue && !cooldownSaysIt && accountIssue.title === title;
+                          /* ...and only when a message survives to carry the
+                             line. A failure that shows nothing is worse than
+                             one that repeats itself. */
+                          const lead = titleSaidAbove && message ? null : title;
+                          const detail = issue?.detail;
+                          const detailOpen = testDetailOpen[p.id] === true;
+                          return (
+                            <div className="flex min-w-0 flex-1 flex-col gap-1">
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <X className="h-3 w-3 shrink-0 text-destructive" />
+                                {/* Body text, muted, at the size the rest of
+                                    the card uses. The cross has already said
+                                    this failed; a second colour cannot say it
+                                    louder, and small red text was the part
+                                    that would not read. */}
+                                <span
+                                  className="min-w-0 flex-1 truncate text-xs leading-5 text-muted-foreground"
+                                  title={message ? `${title}. ${message}` : title}
+                                >
+                                  {lead && (
+                                    <span className="font-medium text-foreground">
+                                      {lead}
+                                      {message ? " " : ""}
+                                    </span>
+                                  )}
+                                  {message}
+                                </span>
+                                {detail && (
+                                  /* An expander rather than a tooltip: a
+                                     hover-only string does not exist on touch,
+                                     and this is the text an operator copies
+                                     into a support thread. Closed by default,
+                                     so it costs nothing until asked for. */
+                                  <button
+                                    type="button"
+                                    aria-expanded={detailOpen}
+                                    onClick={() =>
+                                      setTestDetailOpen((prev) => ({ ...prev, [p.id]: !detailOpen }))
+                                    }
+                                    className="shrink-0 rounded px-1 text-[11px] font-medium text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
+                                  >
+                                    {detailOpen ? "Hide details" : "Details"}
+                                  </button>
+                                )}
                               </div>
-                              <div>{test.issue?.message ?? test.error}</div>
-                              {test.issue?.detail && (
-                                <div className="mt-0.5 line-clamp-2 opacity-80" title={test.issue.detail}>
-                                  {test.issue.detail}
+                              {detail && detailOpen && (
+                                <div className="ml-[1.125rem] break-words rounded bg-muted/60 px-1.5 py-1 font-mono text-[11px] leading-snug text-muted-foreground">
+                                  {detail}
                                 </div>
                               )}
                             </div>
-                          </div>
-                        )}
+                          );
+                        })()}
                         {/* Media-only provider (e.g. fal): no chat probe runs, so
                             the API was NOT called. Report the honest "configured"
                             state and name the real check (verifyHint), rather than
