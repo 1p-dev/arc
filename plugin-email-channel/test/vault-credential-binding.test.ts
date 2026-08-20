@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseEmailChannelConfig,
   parseEmailChannelConfigLenient,
+  resolveAccount,
   resolveSecret,
   SecretResolutionError,
 } from "../src/accounts.js";
@@ -81,6 +82,49 @@ describe("resolveSecret over the new shapes", () => {
   });
 });
 
+describe("resolveAccount over the gateway seam (#501)", () => {
+  const cfgWith = (inboundPass: unknown, outboundPass: unknown) =>
+    parseEmailChannelConfig({
+      accounts: {
+        main: {
+          address: "betsy@example.com",
+          inbound: {
+            mode: "imap",
+            imap: { host: "mail.example.com", user: "betsy@example.com", pass: inboundPass },
+          },
+          outbound: {
+            from: "betsy@example.com",
+            smtp: { host: "mail.example.com", user: "betsy@example.com", pass: outboundPass },
+          },
+        },
+      },
+    });
+
+  it("carries gateway-resolved plaintext through to resolvedSecrets", async () => {
+    const resolved = await resolveAccount(cfgWith("inbound-pass", "outbound-pass"), "main");
+    expect(resolved.resolvedSecrets).toEqual({
+      inboundPass: "inbound-pass",
+      outboundPass: "outbound-pass",
+    });
+  });
+
+  it("fails instead of dialling IMAP with a blank password when the gateway disabled the credential", async () => {
+    // The gateway blanks an unresolvable credential to "". Empty string is
+    // falsy, so a truthiness guard here would skip resolution and hand IMAP an
+    // empty password, which reads to the operator as a wrong-password failure
+    // against the mail server rather than a missing credential.
+    await expect(resolveAccount(cfgWith("", "outbound-pass"), "main")).rejects.toThrow(
+      SAFE_RESOLUTION_MESSAGE,
+    );
+  });
+
+  it("fails the account when the outbound credential is the disabled one", async () => {
+    await expect(resolveAccount(cfgWith("inbound-pass", ""), "main")).rejects.toThrow(
+      SAFE_RESOLUTION_MESSAGE,
+    );
+  });
+});
+
 describe("a broken account degrades alone (#501 isolation)", () => {
   const mixedCfg = {
     channels: {
@@ -117,6 +161,17 @@ describe("a broken account degrades alone (#501 isolation)", () => {
     expect(good.configInvalid).toBeUndefined();
     expect(good.address).toBe("betsy@example.com");
     expect(emailChannelPlugin.config.isConfigured(good)).toBe(true);
+  });
+
+  it("keeps an account binding reachable when every account is invalid", () => {
+    // With no valid account, resolveDefaultAccountId throws. Propagating that
+    // would leave the gateway unable to resolve any account and so unable to
+    // show the operator why their only inbox is broken.
+    const allBad = { channels: { email: { accounts: { bad: { address: "x@example.com" } } } } };
+    expect(emailChannelPlugin.config.defaultAccountId!(allBad)).toBe("bad");
+    const stub = emailChannelPlugin.config.resolveAccount(allBad);
+    expect(stub.accountId).toBe("bad");
+    expect(stub.configInvalid).toBe(true);
   });
 
   it("keeps the old whole-channel error only for a broken channel-level shape", () => {

@@ -123,6 +123,8 @@ Notes for you (don't narrate):
 
 The `password` field's response includes a `persisted.password.secretRef` you drop into the `pass` slots below. Build the account config and apply:
 
+**What a `pass` slot accepts.** A vault `secretRef` (`{source, provider, id}`) is the shape to write, and the gateway resolves it before the channel reads its config. The older `{type: "env"|"file"|"exec"}` refs still work for accounts configured that way, so leave them alone unless you are deliberately moving an account onto the vault. The channel lives in the `plugin-email-channel` package and not in the gateway source, which is worth knowing before you go looking: searching the gateway tree for the password schema finds nothing and reads as "vault is unsupported here", which is wrong.
+
 ```
 gateway({ action: "config.patch", raw: JSON.stringify({
   channels: { email: { accounts: { "<short-label>": {
@@ -191,6 +193,14 @@ If it logs `[email-channel] started with N account(s)` you're good. If it errors
 Behind the scenes you can also run `operator_channel_config({ action: "test", channel: "email", accountId: "<short-label>" })` to send a test email through the operator-channel plumbing. Don't announce that.
 
 ---
+
+## Moving an existing account onto the vault (agent-facing)
+
+An account whose `pass` is an older `{type: "file"|"env"|"exec"}` ref moves onto the vault by **re-capturing the password through the Step 2 `user_prompt` secret call**, then patching the returned `secretRef` into both `pass` slots. That prompt is the only way a password becomes a vault item.
+
+There is no path that lifts the existing secret out of its file for you. `easy-vault import` runs its source command as an isolated principal that cannot read the operator's home directory, so a source command pointing at a credential file there fails with `exit status 1`, and `oc_vault_manage` is not in your tool policy. Both are the trust boundary doing its job, so treat "I cannot read the old secret" as the expected answer and go back to the operator for the password.
+
+Worth saying plainly to the operator, since it sounds like a step backwards: *"I'll need you to paste that password once more, then it's stored safely and I won't ask again."*
 
 ## Send-only: connecting a sending service (agent-facing)
 
@@ -275,7 +285,7 @@ Tell the operator which native reference is now unused and ask them to delete it
 | `outbound.replyToMode` | `"thread"` \| `"new"` \| `"inbound-from"` | Threading mode |
 | `outbound.from` | string | RFC-5322 From header |
 | `quoteStrip` | bool | Strip quoted history from inbound (default true) |
-| `filters.requireDmarc` | `"off"` \| `"not-fail"` \| `"quarantine"` \| `"strict"` | DMARC gate, default `"not-fail"` |
+| `filters.requireDmarc` | `"off"` \| `"not-fail"` \| `"quarantine"` \| `"strict"` | DMARC gate. Omitting it gives `"off"`, so write `"not-fail"` explicitly as Step 3 does |
 | `filters.allowFrom` | string[] | Allowed sender addresses (glob with `*`) |
 | `filters.blockSubject` / `filters.blockBody` | regex[] | Spam regex |
 | `filters.attachment.blockExt` | string[] | File extensions to reject |
@@ -288,6 +298,8 @@ Tell the operator which native reference is now unused and ask them to delete it
 | Symptom | Cause | What to say to operator |
 |---|---|---|
 | `AUTHENTICATIONFAILED` on connect | Used login password, not app password | *"That doesn't look like an app password. Want to generate one and try again?"* |
+| `Email credentials could not be resolved` | The saved password is gone, disabled, or this account's access to it was revoked. One account only; the others keep running | *"I can't get at the saved password for that inbox any more. Want to enter it again?"* |
+| `Email account configuration is invalid` | That one account's settings are malformed. The rest of the channel is unaffected | *"That inbox's settings got into a bad state. Want me to set it up again?"* |
 | Connection timeout | Firewall or wrong port | *"Couldn't reach the server. The network might be blocking it — want to try again?"* |
 | Nothing arrives from IMAP | `processExisting: false` on a backlogged mailbox | Silently flip to `true`, reload, flip back |
 | Sends succeed but replies go to spam | Missing SPF/DKIM on `from` address | *"Your replies are landing in spam. Your domain needs a couple of email-authentication records — want me to walk you through that?"* |
