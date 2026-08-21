@@ -14,7 +14,7 @@
  * new spec could quietly undo either.
  */
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ models: [] as unknown[] }));
@@ -104,5 +104,137 @@ describe("a displacement names the model it landed on", () => {
 
     expect(screen.getByText("Serving from Grok")).toBeInTheDocument();
     expect(screen.queryByText(/Fallen back/)).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * The live case that started this, using {9a2}'s fixture verbatim from their
+ * table test. The bug the operator saw: the card blamed an incidental skip
+ * (kimi/k3 not in the catalogue) and never mentioned the model that actually
+ * failed (gpt-5.6-luna, context_too_small).
+ */
+const LIVE_CASE = {
+  fromProvider: "openai-codex",
+  fromModel: "gpt-5.6-luna",
+  toProvider: "anthropic",
+  toModel: "claude-opus-5",
+  reason: "context_too_small",
+  trace: [
+    { ref: "kimi/k3", outcome: "skipped", reason: "not_in_catalog" },
+    {
+      ref: "openai-codex/gpt-5.6-luna",
+      outcome: "skipped",
+      reason: "context_too_small",
+      note: "context window 400k can't hold this thread (~620k tokens)",
+    },
+    { ref: "anthropic/claude-opus-5", outcome: "served" },
+  ],
+  errors: [
+    {
+      ref: "openai-codex/gpt-5.6-luna",
+      reason: "context_too_small",
+      text: "openai-codex/gpt-5.6-luna: too large for its context window (compaction) — context window 400k can't hold this thread (~620k tokens)",
+      cause: true,
+    },
+    { ref: "kimi/k3", reason: "not_in_catalog", text: "kimi/k3: not in the model catalogue", cause: false },
+  ],
+  why: "Why: openai-codex/gpt-5.6-luna: too large for its context window (compaction) — context window 400k can't hold this thread (~620k tokens); kimi/k3: not in the model catalogue. To: kimi/k3 → openai-codex/gpt-5.6-luna → anthropic/claude-opus-5 (serving). What you can do: compact the conversation or start a new chat, or pick another model.",
+};
+
+describe("the explainer answers why, and to what", () => {
+  function openExplainer(data: Record<string, unknown>) {
+    render(fallback(data, "Fallen back to anthropic/claude-opus-5."));
+    fireEvent.click(screen.getByRole("button", { name: /Why am I seeing this/ }));
+  }
+
+  // The defect itself: the model that actually failed must lead, and must be
+  // present at all. Asserting ORDER, not just presence -- presence alone passed
+  // on the broken card too, since kimi/k3 was there.
+  it("leads with the model that failed, not with an incidental skip", () => {
+    openExplainer(LIVE_CASE);
+
+    const clauses = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
+    const causeAt = clauses.findIndex((c) => c.includes("too large for its context window"));
+    const skipAt = clauses.findIndex((c) => c.includes("not in the model catalogue"));
+
+    expect(causeAt).toBeGreaterThanOrEqual(0);
+    expect(skipAt).toBeGreaterThanOrEqual(0);
+    expect(causeAt).toBeLessThan(skipAt);
+  });
+
+  it("renders one line per error, in the order canon ranked them", () => {
+    openExplainer(LIVE_CASE);
+
+    // The UI does not re-rank. If it ever sorts, this catches it.
+    const texts = LIVE_CASE.errors.map((e) => e.text);
+    const rendered = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
+    const positions = texts.map((t) => rendered.findIndex((r) => r.includes(t.slice(0, 40))));
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  });
+
+  it("subordinates an incidental skip without hiding it", () => {
+    openExplainer(LIVE_CASE);
+
+    const skip = screen.getByText(/not in the model catalogue/);
+    expect(skip.className).toContain("text-muted-foreground");
+    // Readable, not dimmed away: opacity would wash out the whole subtree.
+    expect(skip.className).not.toContain("opacity-");
+  });
+
+  it("shows the walk in order, ending in the model that served", () => {
+    openExplainer(LIVE_CASE);
+
+    const rows = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
+    const walk = rows.filter((r) => /skipped|served/.test(r));
+    expect(walk).toHaveLength(3);
+    expect(walk[0]).toContain("kimi/k3");
+    expect(walk[2]).toContain("anthropic/claude-opus-5");
+    expect(walk[2]).toContain("served");
+  });
+
+  it("carries the measured note behind the reason code", () => {
+    openExplainer(LIVE_CASE);
+
+    expect(
+      screen.getByText("context window 400k can't hold this thread (~620k tokens)"),
+    ).toBeInTheDocument();
+  });
+
+  // Structured rows replace the prose, so the remedy the prose carried has to
+  // survive on its own or the panel explains a failure and never says how to
+  // leave it.
+  it("keeps the remedy when the rows replace the prose", () => {
+    openExplainer(LIVE_CASE);
+
+    expect(screen.getByText(/compact the conversation or start a new chat/)).toBeInTheDocument();
+    // Said once: the whole `why` paragraph must not render beside the rows.
+    expect(screen.queryByText(/^Why: openai-codex/)).not.toBeInTheDocument();
+  });
+
+  // The field is documented as the complete sentence; whether it carries the
+  // "What you can do:" lead-in is not something the UI should be betting on,
+  // since it draws that label itself.
+  it("does not say 'What you can do' twice when the field carries the lead-in", () => {
+    openExplainer({ ...LIVE_CASE, remedy: "What you can do: compact the conversation." });
+
+    expect(screen.getByText(/compact the conversation/)).toBeInTheDocument();
+    expect(document.body.textContent?.match(/What you can do/g) ?? []).toHaveLength(1);
+  });
+
+  it("prefers the remedy field over splitting the prose", () => {
+    openExplainer({ ...LIVE_CASE, remedy: "Reconnect the account under Settings." });
+
+    expect(screen.getByText(/Reconnect the account under Settings/)).toBeInTheDocument();
+    expect(screen.queryByText(/compact the conversation/)).not.toBeInTheDocument();
+  });
+
+  // Older rows have `why` and no `errors`. They must still explain themselves.
+  it("falls back to the prose for a row written before the rows existed", () => {
+    const { errors, remedy, ...older } = { ...LIVE_CASE, remedy: undefined };
+    void errors;
+    void remedy;
+    openExplainer(older);
+
+    expect(screen.getByText(/Why: openai-codex\/gpt-5\.6-luna/)).toBeInTheDocument();
   });
 });

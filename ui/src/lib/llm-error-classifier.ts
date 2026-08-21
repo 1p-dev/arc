@@ -55,6 +55,12 @@ export type TerminalModelFailurePresentation = {
   why?: string;
   /** The ordered candidate walk. Terminal, so no row is ever `served`. */
   trace?: Array<Record<string, unknown>>;
+  /** The WHY as ranked clauses, causes before incidental skips. Same shape and
+   *  same ordering guarantee as the fallback rows. */
+  errors?: Array<Record<string, unknown>>;
+  /** "What you can do", derived in canon. Null/absent when there is nothing
+   *  useful to suggest. */
+  remedy?: string;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -114,6 +120,10 @@ export function parseTerminalModelFailure(value: unknown): TerminalModelFailureP
     ...(Array.isArray(value.trace) && {
       trace: value.trace.filter(isRecord) as Array<Record<string, unknown>>,
     }),
+    ...(Array.isArray(value.errors) && {
+      errors: value.errors.filter(isRecord) as Array<Record<string, unknown>>,
+    }),
+    ...(typeof value.remedy === "string" && { remedy: value.remedy }),
     title: value.title,
     message: value.message,
     action: {

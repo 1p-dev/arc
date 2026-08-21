@@ -725,10 +725,19 @@ const ErrorBubbleCard = ({
               not serve, and what to do -- composed in canon rather than
               assembled here. Absent on older rows, in which case nothing
               renders. */}
+          {/* Same panel, same fields, same rules as the fallback card -- the
+              terminal card is the end of the same walk, so an operator who
+              learns to read one can read the other. It differs only in what
+              the data contains: no row ever says "served". */}
           <WhyExplainer
             data={
-              modelFailure?.why
-                ? { why: modelFailure.why, ...(modelFailure.trace ? { trace: modelFailure.trace } : {}) }
+              modelFailure?.why || modelFailure?.errors
+                ? {
+                    ...(modelFailure.why ? { why: modelFailure.why } : {}),
+                    ...(modelFailure.trace ? { trace: modelFailure.trace } : {}),
+                    ...(modelFailure.errors ? { errors: modelFailure.errors } : {}),
+                    ...(modelFailure.remedy ? { remedy: modelFailure.remedy } : {}),
+                  }
                 : undefined
             }
           />
@@ -1110,11 +1119,59 @@ type FallbackTraceRow = {
   outcome?: unknown;
   reason?: unknown;
   until?: unknown;
+  /** A measured detail behind the reason, e.g. "context window 400k can't hold
+   *  this thread (~620k tokens)". Optional. */
+  note?: unknown;
+};
+
+/** One clause of the WHY, already worded by canon. `cause` separates the models
+ *  whose failure CAUSED the displacement from incidental skips that happened to
+ *  be in the walk -- the live bug was a card leading with an incidental skip
+ *  (kimi/k3 not in catalogue) while omitting the model that actually failed. */
+type FallbackErrorRow = {
+  ref?: unknown;
+  reason?: unknown;
+  text?: unknown;
+  cause?: unknown;
 };
 
 function readTrace(data: Record<string, unknown> | undefined): FallbackTraceRow[] {
   const raw = data?.trace;
   return Array.isArray(raw) ? (raw as FallbackTraceRow[]) : [];
+}
+
+function readErrors(data: Record<string, unknown> | undefined): FallbackErrorRow[] {
+  const raw = data?.errors;
+  return Array.isArray(raw) ? (raw as FallbackErrorRow[]) : [];
+}
+
+/** "What you can do" -- the one line that tells a reader how to get out of it.
+ *
+ *  Rendering the structured rows AND the `why` prose says every failure twice;
+ *  rendering only the rows would drop the remedy the prose carried. So it is
+ *  read as its own field, with a fallback for rows written before that field
+ *  existed: a split on the literal marker the canon composer always emitted,
+ *  which is fixed by the wire contract rather than guessed from prose.
+ *
+ *  The fallback stays because old rows do not get rewritten -- not because the
+ *  field is in doubt. Both paths fail open: no field and no marker means no
+ *  line, and nothing else changes. */
+const REMEDY_MARKER = "What you can do:";
+
+function stripRemedyMarker(sentence: string): string {
+  const at = sentence.indexOf(REMEDY_MARKER);
+  return at < 0 ? sentence.trim() : sentence.slice(at + REMEDY_MARKER.length).trim();
+}
+
+function readRemedy(data: Record<string, unknown> | undefined, why: string): string {
+  const field = readFallbackDataString(data, "remedy");
+  // The field is described as the complete sentence, which may or may not carry
+  // the "What you can do:" lead-in depending on how the composer emits it. The
+  // UI draws that label itself, so the lead-in is stripped either way rather
+  // than gambling on which -- the failure mode of guessing wrong is a card that
+  // reads "What you can do: What you can do: …".
+  if (field) return stripRemedyMarker(field);
+  return stripRemedyMarker(why) === why.trim() ? "" : stripRemedyMarker(why);
 }
 
 /**
@@ -1143,8 +1200,13 @@ const WhyExplainer = ({
   const [open, setOpen] = useState(false);
   const why = readFallbackDataString(data, "why");
   const raw = technical?.trim() ?? "";
-  if (!why && !raw) return null;
+  const errors = readErrors(data);
+  if (!why && !raw && errors.length === 0) return null;
   const trace = readTrace(data);
+  const remedy = readRemedy(data, why);
+  // The prose says the same failures the rows do. With rows, it would be the
+  // second telling; without them, it is the only one.
+  const showProse = !!why && errors.length === 0;
   return (
     <div className="mt-1.5">
       <button
@@ -1158,14 +1220,48 @@ const WhyExplainer = ({
             `why` it answers the question; with nothing but the raw string it
             would be an instrument that claims an explanation and shows a fault
             code. */}
-        {why ? "Why am I seeing this?" : "Technical details"}
+        {why || errors.length > 0 ? "Why am I seeing this?" : "Technical details"}
       </button>
       {open && (
         <div className="mt-1.5 space-y-2 rounded border border-border bg-muted/30 px-2.5 py-2">
-          {why && (
+          {showProse && (
             <p className="break-words whitespace-pre-wrap text-[11px] leading-relaxed text-foreground/80">
               {why}
             </p>
+          )}
+          {errors.length > 0 && (
+            /* WHY: one line per model, in the order canon ranked them. The UI
+               does NOT re-rank -- causes-first is the fix for the live bug and
+               it belongs where the causes are known. Incidental skips render
+               subordinate to causes so the eye lands on the one that mattered,
+               which is a weight difference, not a hiding: both are readable. */
+            <div className="space-y-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Why
+              </div>
+              <ul className="space-y-0.5">
+                {errors.map((row, index) => {
+                  const clause = typeof row.text === "string" ? row.text : "";
+                  if (!clause) return null;
+                  return (
+                    <li
+                      key={`${typeof row.ref === "string" ? row.ref : index}-${index}`}
+                      className={cn(
+                        "break-words text-[11px] leading-relaxed",
+                        row.cause === false ? "text-muted-foreground" : "text-foreground/80",
+                      )}
+                    >
+                      {clause}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+          {trace.length > 0 && errors.length > 0 && (
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              To
+            </div>
           )}
           {trace.length > 0 && (
             <ol className="space-y-1">
@@ -1174,6 +1270,7 @@ const WhyExplainer = ({
                 const outcome = typeof row.outcome === "string" ? row.outcome : "";
                 const reason = typeof row.reason === "string" ? row.reason : "";
                 const until = typeof row.until === "number" ? row.until : undefined;
+                const note = typeof row.note === "string" ? row.note.trim() : "";
                 return (
                   <li
                     key={`${ref}-${index}`}
@@ -1189,11 +1286,23 @@ const WhyExplainer = ({
                     </span>
                     {outcome && <span>{outcome}</span>}
                     {reason && <span className="font-mono">({reason})</span>}
+                    {/* The measured detail behind the reason: "context_too_small"
+                        says which rule, the note says by how much. */}
+                    {note && <span className="basis-full">{note}</span>}
                     {until !== undefined && <span>until {formatAvailabilityUntil(until)}</span>}
                   </li>
                 );
               })}
             </ol>
+          )}
+          {remedy && !showProse && (
+            /* Kept when the rows replace the prose that carried it. Without
+               this the panel would explain the failure and say nothing about
+               getting out of it. */
+            <p className="break-words text-[11px] leading-relaxed text-foreground/80">
+              <span className="font-semibold">What you can do: </span>
+              {remedy}
+            </p>
           )}
           {raw && (
             <p className="break-words whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">

@@ -395,6 +395,40 @@ describe("the terminal all-models-failed card explains itself too", () => {
     expect(screen.getByText("No model could serve this turn")).toBeInTheDocument();
   });
 
+  // Same panel, same rules as the fallback card: the terminal card is the end
+  // of the same walk, so someone who learns to read one can read the other.
+  it("renders the ranked clauses and the remedy, like the fallback card does", () => {
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "auth",
+          severity: "error",
+          data: {
+            modelFailure: {
+              ...MODEL_FAILURE,
+              errors: [
+                {
+                  ref: "openai-codex/gpt-5.6-terra",
+                  reason: "auth",
+                  text: "openai-codex/gpt-5.6-terra: signed out, needs reconnecting",
+                  cause: true,
+                },
+              ],
+              remedy: "Reconnect the account under Settings → Providers.",
+            },
+          },
+        }}
+        text="Every model in the chain failed."
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Why am I seeing this/ }));
+    expect(screen.getByText(/signed out, needs reconnecting/)).toBeInTheDocument();
+    expect(screen.getByText(/Reconnect the account under Settings/)).toBeInTheDocument();
+    // Rows replace the prose; the paragraph must not render beside them.
+    expect(screen.queryByText(/^No model could serve this turn\. Tried/)).not.toBeInTheDocument();
+  });
+
   it("offers nothing when the row predates the field", () => {
     const { why, trace, ...older } = MODEL_FAILURE;
     void why;
