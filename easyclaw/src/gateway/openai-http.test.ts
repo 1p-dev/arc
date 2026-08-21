@@ -1057,3 +1057,65 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
     }
   });
 });
+
+/**
+ * #489: the response must name the model that SERVED the turn.
+ *
+ * The bite is the fallback case: a caller names a model, something else
+ * answers, and the old code returned 200 wearing the requested model's name.
+ * The mock stands in for the run result the runner stamps `agentMeta` on, so
+ * these assert the seam the surface actually reads.
+ */
+describe("served-model reporting", () => {
+  const mockServedBy = (agentMeta: Record<string, unknown> | undefined) => {
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({
+      payloads: [{ text: "hello" }],
+      ...(agentMeta ? { meta: { agentMeta } } : {}),
+    } as never);
+  };
+
+  it("names the model that served after a fallback, not the requested one", async () => {
+    mockServedBy({ provider: "anthropic", model: "claude-opus-5" });
+    const res = await postChatCompletions(enabledPort, {
+      model: "openai-codex/gpt-5.6-luna",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { model?: string };
+    expect(body.model).toBe("anthropic/claude-opus-5");
+  });
+
+  it("answers a qualified request with a qualified id, so the value round-trips", async () => {
+    mockServedBy({ provider: "easy-dev-fake", model: "echo-16k" });
+    const res = await postChatCompletions(enabledPort, {
+      model: "easy-dev-fake/echo-16k",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { model?: string };
+    expect(body.model).toBe("easy-dev-fake/echo-16k");
+  });
+
+  it("keeps the alias when the caller addressed an agent", async () => {
+    mockServedBy({ provider: "anthropic", model: "claude-opus-5" });
+    const res = await postChatCompletions(enabledPort, {
+      model: "agent:main",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { model?: string };
+    expect(body.model).toBe("agent:main");
+  });
+
+  it("echoes the request when the run reported no model", async () => {
+    mockServedBy(undefined);
+    const res = await postChatCompletions(enabledPort, {
+      model: "openai-codex/gpt-5.6-luna",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { model?: string };
+    expect(body.model).toBe("openai-codex/gpt-5.6-luna");
+  });
+});

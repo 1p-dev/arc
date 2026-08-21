@@ -36,6 +36,7 @@ import type { ResolvedGatewayAuth } from "./auth.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { getHeader, resolveGatewayRequestContext } from "./http-utils.js";
+import { resolveServedModelLabel } from "./served-model-label.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
 import {
   CreateResponseBodySchema,
@@ -665,6 +666,12 @@ export async function handleOpenResponsesHttpRequest(
 
       const payloads = (result as { payloads?: Array<{ text?: string }> } | null)?.payloads;
       const usage = extractUsageFromResult(result);
+      // #489: report the model that served the turn. On this surface the
+      // request's `model` selects an AGENT and never a model (it reaches
+      // `resolveAgentIdFromModel` and nothing else), so a caller naming a real
+      // model has it silently ignored by routing and echoed back at them.
+      // Agent aliases keep their label; anything else now says what ran.
+      const responseModel = resolveServedModelLabel({ requested: model, result });
       const meta = (result as { meta?: unknown } | null)?.meta;
       const { stopReason, pendingToolCalls } = resolveStopReasonAndPendingToolCalls(meta);
 
@@ -702,7 +709,7 @@ export async function handleOpenResponsesHttpRequest(
 
         const response = createResponseResource({
           id: responseId,
-          model,
+          model: responseModel,
           status: "incomplete",
           output,
           usage,
@@ -722,7 +729,7 @@ export async function handleOpenResponsesHttpRequest(
 
       const response = createResponseResource({
         id: responseId,
-        model,
+        model: responseModel,
         status: "completed",
         output: [
           createAssistantOutputItem({ id: outputItemId, text: content, status: "completed" }),

@@ -1026,3 +1026,48 @@ describe("OpenResponses HTTP API (e2e)", () => {
     }
   });
 });
+
+/**
+ * #489 on this surface. Worse here than on chat completions: `model` selects
+ * an AGENT and nothing else, so a caller naming a real model has it ignored by
+ * routing entirely and echoed back at them.
+ */
+describe("served-model reporting", () => {
+  const mockServedBy = (agentMeta: Record<string, unknown> | undefined) => {
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({
+      payloads: [{ text: "hello" }],
+      ...(agentMeta ? { meta: { agentMeta } } : {}),
+    } as never);
+  };
+
+  it("names the model that served, not the model string the caller sent", async () => {
+    mockServedBy({ provider: "anthropic", model: "claude-opus-5" });
+    const res = await postResponses(enabledPort, {
+      model: "openai-codex/gpt-5.6-luna",
+      input: "hi",
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { model?: string };
+    expect(body.model).toBe("anthropic/claude-opus-5");
+  });
+
+  it("keeps the alias when the caller addressed an agent", async () => {
+    mockServedBy({ provider: "anthropic", model: "claude-opus-5" });
+    const res = await postResponses(enabledPort, { model: "openclaw:beta", input: "hi" });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { model?: string };
+    expect(body.model).toBe("openclaw:beta");
+  });
+
+  it("echoes the request when the run reported no model", async () => {
+    mockServedBy(undefined);
+    const res = await postResponses(enabledPort, {
+      model: "openai-codex/gpt-5.6-luna",
+      input: "hi",
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { model?: string };
+    expect(body.model).toBe("openai-codex/gpt-5.6-luna");
+  });
+});

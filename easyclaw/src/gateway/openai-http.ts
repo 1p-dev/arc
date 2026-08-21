@@ -33,6 +33,7 @@ import { recordClientUsage } from "./client-usage-store.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { FALLBACK_AGENT_ID, getHeader, resolveGatewayRequestContext } from "./http-utils.js";
+import { resolveServedModelLabel } from "./served-model-label.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
 import {
   LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
@@ -901,6 +902,12 @@ export async function handleOpenAiHttpRequest(
       const result = await agentCommandFromIngress(commandInput, defaultRuntime, deps);
       recordCompletionUsage(clientTag, result);
 
+      // #489: the response says which model SERVED the turn, not which one the
+      // caller asked for. A qualified request that falls back to another model
+      // used to come back 200 wearing the requested model's name. Agent
+      // aliases and proxy mode keep their label (they never named a model).
+      const responseModel = resolveServedModelLabel({ requested: model, proxyMode, result });
+
       if (proxyMode) {
         const proxy = resolveProxyResult(result);
         const hasToolCalls = proxy.toolCalls.length > 0;
@@ -908,7 +915,7 @@ export async function handleOpenAiHttpRequest(
           id: runId,
           object: "chat.completion",
           created: Math.floor(Date.now() / 1000),
-          model,
+          model: responseModel,
           choices: [
             {
               index: 0,
@@ -930,7 +937,7 @@ export async function handleOpenAiHttpRequest(
         id: runId,
         object: "chat.completion",
         created: Math.floor(Date.now() / 1000),
-        model,
+        model: responseModel,
         choices: [
           {
             index: 0,
