@@ -277,8 +277,15 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
 
     state.dirty = false;
     forgetStaleFingerprints();
+    // Timed in two halves deliberately. The crawl runs on EVERY event, including
+    // the ones the fingerprint then skips, so it is the floor no scope-level
+    // change can remove. The build-and-ship half is the part a per-file delta
+    // would remove (#535). Deciding whether that is worth building needs the two
+    // separated -- a single total cannot tell you which half you would be buying.
+    const crawlStartedAt = Date.now();
     const run = bootTime(`search:ws-docs:${workspaceId}`, () => buildWorkspaceFileSearchScope(workspaceId))
       .then(async (scope) => {
+        const crawlMs = Date.now() - crawlStartedAt;
         // The crawl is what produced the fingerprint, so it has already run.
         // What is skipped here is the expensive half: building a document per
         // file, serialising them, posting them, and the indexer's own compare
@@ -286,11 +293,20 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
         // minute whether or not it moved a file, which is how an idle tenant
         // came to rebuild 1,513 documents for zero upserts, 1,440 times a day.
         if (shippedFingerprints.get(workspaceId) === scope.fingerprint) {
-          logger?.info?.(`[events] search-indexer: workspace ${workspaceId} unchanged (${scope.fileCount} files); skipped rebuild`);
+          logger?.info?.(`[events] search-indexer: workspace ${workspaceId} unchanged (${scope.fileCount} files); skipped rebuild (crawl ${crawlMs}ms)`);
           return;
         }
         logger?.info?.(`[events] search-indexer: rebuilding workspace ${workspaceId} (${scope.fileCount} files)`);
-        await replaceScope(config, `workspace_files:${workspaceId}`, scope.documents());
+        const buildStartedAt = Date.now();
+        const documents = scope.documents();
+        const buildMs = Date.now() - buildStartedAt;
+        const shipStartedAt = Date.now();
+        await replaceScope(config, `workspace_files:${workspaceId}`, documents);
+        const shipMs = Date.now() - shipStartedAt;
+        logger?.info?.(
+          `[events] search-indexer: rebuilt workspace ${workspaceId} (${scope.fileCount} files) ` +
+            `crawl ${crawlMs}ms build ${buildMs}ms ship ${shipMs}ms`,
+        );
         // Recorded only after the replace lands. A failed post must re-send
         // next pass rather than skip on the strength of what it meant to ship.
         shippedFingerprints.set(workspaceId, scope.fingerprint);
