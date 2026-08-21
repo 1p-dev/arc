@@ -17,28 +17,24 @@ export interface AgentIdentity {
   avatarUrl?: string;
 }
 
+/**
+ * The roster projection `agents.profiles` returns by default: what the agent
+ * picker, the home grid and the agents page read for every agent. The full
+ * card (capabilities, anti-patterns, skills lists, the per-agent tools config)
+ * is detail the gateway ships only on `detail: true`; nothing in the UI reads
+ * it today, so the monitor never asks for it.
+ */
 export interface AgentProfile {
   agentId: string;
   name: string;
   domain: string;
   role: "worker" | "coordinator" | "orchestrator";
-  capabilities: string[];
   strengths: string;
-  /** Optional expertise-depth label shown as a pill on the agent card. May be absent. */
-  depth?: string;
   /** Clean, user-facing job description seeded at provisioning. May be absent on older runtime agents. */
   description?: string;
-  antiPatterns: string[];
-  preloadSkills?: string[];
-  /** Skills listed in openclaw.json (appear in <available_skills> in the system prompt). */
-  provisionSkills?: string[];
-  /** Per-agent tools config from openclaw.json. */
-  toolsConfig?: {
-    profile?: string;
-    allow?: string[];
-    alsoAllow?: string[];
-    deny?: string[];
-  } | null;
+  /** The agent entry's model override, when it carries one. */
+  model?: string;
+  emoji?: string;
 }
 
 export interface AgentEntry {
@@ -62,18 +58,10 @@ export interface AgentEntry {
   sandbox?: boolean;
 }
 
-export interface ToolsConfig {
-  profile?: string;
-  allow?: string[];
-  alsoAllow?: string[];
-  deny?: string[];
-}
-
 export interface AgentsState {
   defaultId: string;
   mainKey: string;
   agents: AgentEntry[];
-  globalToolsConfig?: ToolsConfig;
 }
 
 // ---------------------------------------------------------------------------
@@ -180,7 +168,6 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
     // Routing is the model authority; the legacy agents.* config fields are no
     // longer read after migration.
     let profileMap = new Map<string, AgentProfile>();
-    let globalToolsConfig: ToolsConfig | undefined;
     const agentModelMap = new Map<string, string>();
     let agentTagsMap = new Map<string, string[]>();
     let sandboxedIds = new Set<string>();
@@ -196,10 +183,9 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
         sandboxedIds = new Set(payload.sandboxed ?? []);
       }
       if (profileRes.ok && profileRes.payload) {
-        const p = profileRes.payload as { profiles: AgentProfile[]; globalToolsConfig?: ToolsConfig };
+        const p = profileRes.payload as { profiles: AgentProfile[] };
         const profiles = p.profiles ?? [];
         profileMap = new Map(profiles.map((pr) => [pr.agentId, pr]));
-        globalToolsConfig = p.globalToolsConfig;
       }
       if (routingRes?.ok && routingRes.payload) {
         const table = (routingRes.payload as { table?: RoutingTable }).table ?? {};
@@ -257,7 +243,6 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       defaultId: payload.defaultId,
       mainKey: payload.mainKey,
       agents,
-      globalToolsConfig,
     };
   }
 
@@ -303,7 +288,6 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       defaultId: current?.defaultId ?? agents.find((a) => a.isDefault)?.id ?? "",
       mainKey: current?.mainKey ?? "",
       agents,
-      globalToolsConfig: current?.globalToolsConfig,
     };
   }
 }

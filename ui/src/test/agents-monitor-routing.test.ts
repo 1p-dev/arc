@@ -83,7 +83,6 @@ describe("AgentsMonitor health merge", () => {
   const current = {
     defaultId: "alpha",
     mainKey: "agent:alpha:main",
-    globalToolsConfig: undefined,
     agents: [
       {
         id: "alpha",

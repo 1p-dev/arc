@@ -21,10 +21,17 @@ import { forgeActiveSessions } from "../forge-directive.js";
 import { flowEditorSessions } from "../flow-editor-directive.js";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
 import type { AgentSpec } from "../forge/agent-spec.js";
+import {
+  type AgentToolsConfig,
+  buildAgentsProfilesResponse,
+  readAgentsProfilesDetailFlag,
+} from "./agent-profiles-wire.js";
 
 /**
  * Register every gateway method for agent lifecycle management:
- *   - `agents.profiles` — listing with provision skills + tools-config merge
+ *   - `agents.profiles` — the roster (name, domain, strengths…) by default;
+ *     `detail: true` adds the full card, provision skills and tools config
+ *     (wire shape owned by `agent-profiles-wire.ts`)
  *   - `agent.profile.update` — partial update + persist to disk + plugin-state
  *   - `agent.avatar.upload` — base64 → workspace/avatar.webp + identity link
  *   - `agent.sandbox.list` — cheap sandbox-agent id list for UI overlays
@@ -47,17 +54,22 @@ import type { AgentSpec } from "../forge/agent-spec.js";
  * IIFE has finished seeding builtins + config-only agents.
  */
 export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
-  api.registerGatewayMethod("agents.profiles", async ({ respond }: any) => {
+  api.registerGatewayMethod("agents.profiles", async ({ params, respond }: any) => {
     // Wait for startup profile hydration to complete before responding
     const gate = (globalThis as any).__aaStartupGate as { profilesReady?: Promise<void> } | undefined;
     if (gate?.profilesReady) await gate.profilesReady;
+    const detail = readAgentsProfilesDetailFlag(params);
     const { getAllAgentProfiles } = await import("../agent-registry.js");
     let profiles = getAllAgentProfiles();
 
-    // Read provision skills and tools config from openclaw.json
-    let provisionMap = new Map<string, string[]>();
-    let toolsConfigMap = new Map<string, { profile?: string; allow?: string[]; alsoAllow?: string[]; deny?: string[] }>();
-    let globalToolsConfig: { profile?: string; allow?: string[]; alsoAllow?: string[]; deny?: string[] } = {};
+    // openclaw.json is the registration authority: only registered agents are
+    // listed. Its agent entries also carry the provision skills and the
+    // per-agent tools config, which only the detail record ships -- the tools
+    // config alone was three quarters of a 236 KB roster frame on a
+    // 105-agent tenant, and nothing on the roster surfaces reads it.
+    const provisionSkills = new Map<string, string[]>();
+    const toolsConfig = new Map<string, AgentToolsConfig>();
+    let globalToolsConfig: AgentToolsConfig = {};
     try {
       const configPath = getConfigPath();
       const raw = await fs.readFile(configPath, "utf-8");
@@ -65,31 +77,31 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       const registeredAgentIds = new Set(registeredAgentIdsFromConfig(config));
       profiles = profiles.filter((profile) => registeredAgentIds.has(profile.agentId));
 
-      // Global tools config
-      if (config?.tools) {
-        const gt = config.tools;
-        globalToolsConfig = {
-          profile: gt.profile,
-          allow: gt.allow,
-          alsoAllow: gt.alsoAllow,
-          deny: gt.deny,
-        };
-      }
-
-      const agents = config?.agents?.list;
-      if (Array.isArray(agents)) {
-        for (const a of agents) {
-          if (!a.id) continue;
-          if (Array.isArray(a.skills)) {
-            provisionMap.set(a.id, a.skills);
-          }
-          if (a.tools) {
-            toolsConfigMap.set(a.id, {
-              profile: a.tools.profile,
-              allow: a.tools.allow,
-              alsoAllow: a.tools.alsoAllow,
-              deny: a.tools.deny,
-            });
+      if (detail) {
+        if (config?.tools) {
+          const gt = config.tools;
+          globalToolsConfig = {
+            profile: gt.profile,
+            allow: gt.allow,
+            alsoAllow: gt.alsoAllow,
+            deny: gt.deny,
+          };
+        }
+        const agents = config?.agents?.list;
+        if (Array.isArray(agents)) {
+          for (const a of agents) {
+            if (!a.id) continue;
+            if (Array.isArray(a.skills)) {
+              provisionSkills.set(a.id, a.skills);
+            }
+            if (a.tools) {
+              toolsConfig.set(a.id, {
+                profile: a.tools.profile,
+                allow: a.tools.allow,
+                alsoAllow: a.tools.alsoAllow,
+                deny: a.tools.deny,
+              });
+            }
           }
         }
       }
@@ -99,14 +111,10 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       profiles = [];
     }
 
-    // Merge provision skills and tools config into profiles
-    const enriched = profiles.map((p) => ({
-      ...p,
-      provisionSkills: provisionMap.get(p.agentId) ?? [],
-      toolsConfig: toolsConfigMap.get(p.agentId) ?? null,
-    }));
-
-    respond(true, { profiles: enriched, globalToolsConfig });
+    respond(
+      true,
+      buildAgentsProfilesResponse({ profiles, detail, provisionSkills, toolsConfig, globalToolsConfig }),
+    );
   });
 
   api.registerGatewayMethod("agent.profile.update", async ({ params, respond }: any) => {
