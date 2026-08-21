@@ -7,6 +7,13 @@
 // (src/agents/pi-embedded-helpers/failover-matches.ts), so a given mode lands as
 // the matching system-entry `type`.
 //
+// Two FAMILIES of failure. Everything except the `stream-*` modes fails BEFORE
+// any output: a complete error response, no tokens generated, nothing burned.
+// The `stream-*` modes fail AFTER partial content, which is the shape that
+// matters whenever a turn can be interrupted and continued on another model --
+// a client has already received text, and no usage block ever arrives. Nothing
+// else in this repo can construct that case.
+//
 // Two triggers, both opt-in (default: never fail):
 //   - env EASY_DEV_FAKE_PROVIDER_FAIL_EVERY=N + FAIL_MODE=<mode>: fail every Nth
 //     /v1/chat/completions request with <mode> (default mode: rate-limit).
@@ -24,7 +31,41 @@ export const FAKE_FAIL_MODES = [
   "timeout",
   "transport",
   "server",
+  // Mid-stream: partial content first, then failure. See MID_STREAM_FAIL_MODES.
+  "stream-error",
+  "stream-drop",
 ] as const;
+
+/**
+ * Modes that interrupt a stream AFTER content has been emitted, rather than
+ * refusing before it. `stream-error` sends an error frame and ends the stream;
+ * `stream-drop` destroys the socket without a word. They exercise different
+ * client paths and we do not know which one a given real provider gives us,
+ * so both exist.
+ *
+ * Neither sends a usage block, which is the point: a real provider that dies
+ * mid-stream never reaches the final chunk that carries usage.
+ *
+ * On a NON-streaming request there is nothing to interrupt, so these fall back
+ * to an ordinary pre-output error response (see FAIL_RESPONSES).
+ */
+export const MID_STREAM_FAIL_MODES = ["stream-error", "stream-drop"] as const;
+
+export type MidStreamFailMode = (typeof MID_STREAM_FAIL_MODES)[number];
+
+export function isMidStreamFailMode(value: unknown): value is MidStreamFailMode {
+  return typeof value === "string" && (MID_STREAM_FAIL_MODES as readonly string[]).includes(value);
+}
+
+/**
+ * How many content frames to emit before a mid-stream failure fires. Default 2
+ * so there is always real partial output in front of the failure.
+ */
+export function resolveStreamFailAfterChunks(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = (env.EASY_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER ?? "").trim();
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 2;
+}
 
 export type FakeFailMode = (typeof FAKE_FAIL_MODES)[number];
 
@@ -103,6 +144,28 @@ const FAIL_RESPONSES: Record<FakeFailMode, FakeFailureResponse> = {
     contentType: "json",
     body: { error: { type: "server_error", message: "Internal server error (500)." } },
   },
+  // Only reached when a mid-stream mode meets a NON-streaming request: there is
+  // no stream to interrupt, so it degrades to an ordinary overload error.
+  "stream-error": {
+    status: 529,
+    contentType: "json",
+    body: {
+      error: {
+        type: "overloaded_error",
+        message: "Overloaded: the stream was interrupted (non-streaming request).",
+      },
+    },
+  },
+  "stream-drop": {
+    status: 529,
+    contentType: "json",
+    body: {
+      error: {
+        type: "overloaded_error",
+        message: "Overloaded: the connection dropped (non-streaming request).",
+      },
+    },
+  },
 };
 
 export function isFakeFailMode(value: unknown): value is FakeFailMode {
@@ -114,9 +177,17 @@ export function resolveFailMode(value: unknown): FakeFailMode {
   return isFakeFailMode(value) ? value : "rate-limit";
 }
 
-/** Pick a random failure mode (for `error` / `error random`). */
+/**
+ * Pick a random failure mode (for `error` / `error random`).
+ *
+ * Deliberately excludes the mid-stream modes: `error random` has meant "some
+ * provider error" in every existing drill, and quietly making it sometimes
+ * interrupt a stream instead would change what those drills exercise. A
+ * mid-stream failure is a targeted instrument and has to be asked for by name.
+ */
 export function pickRandomFailMode(rng: () => number = Math.random): FakeFailMode {
-  return FAKE_FAIL_MODES[Math.floor(rng() * FAKE_FAIL_MODES.length)] ?? "rate-limit";
+  const pool = FAKE_FAIL_MODES.filter((mode) => !isMidStreamFailMode(mode));
+  return pool[Math.floor(rng() * pool.length)] ?? "rate-limit";
 }
 
 /**

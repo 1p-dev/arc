@@ -21,7 +21,14 @@
 import * as http from "node:http";
 
 import { contextWindowFor, isDevFakeToolModel } from "./catalog.js";
-import { decideFailure, failureResponseFor, parseFailDirective } from "./failure-modes.js";
+import {
+  decideFailure,
+  failureResponseFor,
+  isMidStreamFailMode,
+  type MidStreamFailMode,
+  parseFailDirective,
+  resolveStreamFailAfterChunks,
+} from "./failure-modes.js";
 
 type Logger = { info: (m: string) => void; warn: (m: string) => void };
 
@@ -859,6 +866,7 @@ async function streamChat(
   reply: string,
   promptTokens: number,
   delayMs = 0,
+  midStreamFail?: MidStreamFailMode,
 ): Promise<void> {
   const id = randomId();
   const created = nowUnix();
@@ -886,6 +894,12 @@ async function streamChat(
   // writing to a dead response.
   frame([{ index: 0, delta: { role: "assistant" }, finish_reason: null }]);
   const words = reply.length > 0 ? reply.split(/(\s+)/) : [];
+  // A mid-stream failure fires after this many CONTENT frames, so the client
+  // has always received real partial output first. Neither flavor sends the
+  // usage frame or `[DONE]`: a provider that dies mid-stream never reaches the
+  // final chunk that carries usage, and reproducing that is the whole point.
+  const failAfterChunks = midStreamFail ? resolveStreamFailAfterChunks() : 0;
+  let contentFrames = 0;
   for (const word of words) {
     if (word.length === 0) continue;
     if (delayMs > 0) {
@@ -893,6 +907,35 @@ async function streamChat(
       await new Promise((r) => setTimeout(r, delayMs));
     }
     frame([{ index: 0, delta: { content: word }, finish_reason: null }]);
+    contentFrames += 1;
+    if (midStreamFail && contentFrames >= failAfterChunks) {
+      if (midStreamFail === "stream-drop") {
+        // Flush what is buffered BEFORE killing the socket. Destroying straight
+        // after a write discards it, and the client then sees a reset with zero
+        // bytes -- a connection failure, not the interrupted answer we are
+        // reproducing. The empty write's callback fires once the preceding
+        // frames have gone out.
+        await new Promise<void>((resolve) => {
+          res.write("", () => {
+            res.destroy();
+            resolve();
+          });
+        });
+        return;
+      }
+      // An error frame on the data channel, the way a provider reports a
+      // failure it discovers after it has started answering.
+      res.write(
+        `data: ${JSON.stringify({
+          error: {
+            type: "overloaded_error",
+            message: "Overloaded: the service is temporarily overloaded due to high demand.",
+          },
+        })}\n\n`,
+      );
+      res.end();
+      return;
+    }
   }
   frame([{ index: 0, delta: {}, finish_reason: "stop" }]);
 
@@ -931,10 +974,18 @@ function handleChatCompletions(
     messageDirective,
     count: opts?.count ?? 0,
   });
-  if (failMode) {
+  // A mid-stream mode must NOT answer here: it needs the stream to have started
+  // before it fails. On a non-streaming request there is nothing to interrupt,
+  // so it degrades to the ordinary pre-output error response.
+  const midStreamFail =
+    failMode && isMidStreamFailMode(failMode) && req.stream ? failMode : undefined;
+  if (failMode && !midStreamFail) {
     logger?.info(`[dev-fake] injecting failure: mode=${failMode}`);
     writeFailure(res, failMode);
     return;
+  }
+  if (midStreamFail) {
+    logger?.info(`[dev-fake] injecting MID-STREAM failure: mode=${midStreamFail}`);
   }
 
   const modelId = (req.model ?? "").trim();
@@ -979,7 +1030,7 @@ function handleChatCompletions(
     });
     logger?.info("[dev-fake] compaction fixture: shape=v2 transport=verified");
     if (req.stream) {
-      void streamChat(res, modelId, reply, promptTokens);
+      void streamChat(res, modelId, reply, promptTokens, 0, midStreamFail);
     } else {
       writeJson(res, 200, nonStreamingBody(modelId, reply, promptTokens));
     }
@@ -989,7 +1040,7 @@ function handleChatCompletions(
     const reply = buildCompactionFixtureReply(req.messages);
     logger?.info("[dev-fake] compaction fixture: shape=legacy-pi");
     if (req.stream) {
-      void streamChat(res, modelId, reply, promptTokens);
+      void streamChat(res, modelId, reply, promptTokens, 0, midStreamFail);
     } else {
       writeJson(res, 200, nonStreamingBody(modelId, reply, promptTokens));
     }
@@ -1009,7 +1060,7 @@ function handleChatCompletions(
     }
     if (decision?.kind === "reply") {
       if (req.stream) {
-        void streamChat(res, modelId, decision.reply, promptTokens);
+        void streamChat(res, modelId, decision.reply, promptTokens, 0, midStreamFail);
       } else {
         writeJson(res, 200, nonStreamingBody(modelId, decision.reply, promptTokens));
       }
@@ -1026,13 +1077,13 @@ function handleChatCompletions(
     const wordCount = Math.max(1, reply.split(/\s+/).length);
     const delayMs = Math.max(10, Math.floor((slowSeconds * 1000) / wordCount));
     logger?.info(`[dev-fake] slow stream: ~${slowSeconds}s over ${wordCount} tokens`);
-    void streamChat(res, modelId, reply, promptTokens, delayMs);
+    void streamChat(res, modelId, reply, promptTokens, delayMs, midStreamFail);
     return;
   }
 
   const reply = buildReply(req.messages, new Date().toISOString());
   if (req.stream) {
-    void streamChat(res, modelId, reply, promptTokens);
+    void streamChat(res, modelId, reply, promptTokens, 0, midStreamFail);
   } else {
     writeJson(res, 200, nonStreamingBody(modelId, reply, promptTokens));
   }
