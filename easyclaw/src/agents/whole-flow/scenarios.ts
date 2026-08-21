@@ -80,39 +80,21 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
     failsStructured: { next: "none" },
   },
 
-  {
-    name: "a terminal auth code retires the profile and rotates to a sibling",
-    intent:
-      "PLAN.md 3.5 seed: 'terminal code retires and rotates'. This is the #480 class directly, and the " +
-      "canary night showed the live shape: one profile terminally dead (auth_permanent) while two " +
-      "siblings on the same provider were healthy and never reached.",
-    status: "expected-fail",
-    // CORRECTED 2026-08-21, and the correction is the audit's own lesson.
-    //
-    // This scenario described ruling 27's failure before it happened, and its
-    // flipsWhen named W3 fact 1 + W4's classifiers -- both of which landed on
-    // 2026-08-20 without it flipping. It did not flip because the blocker was
-    // never W3/W4: the behaviour lives in `resolveUsableProfile`, a closure of
-    // `runEmbeddedPiAgent`, which THIS runner does not drive. The flipsWhen
-    // was wrong, so the marker rotted quietly while reading as tracked.
-    //
-    // The behaviour IS now covered, at the layer that can see it:
-    // `selection-stage.test.ts` case 1, revert-proven against pre-fix code.
-    // This entry stays expected-fail as a deliberate record of the gap in THIS
-    // harness rather than a claim about the platform.
-    flipsWhen:
-      "This runner reaches the embedded runner's own account selection. Until then the " +
-      "behaviour is covered by selection-stage.test.ts, not here -- do not flip this in place.",
-    route: ["easy-test-harness/alpha"],
-    profiles: [
-      { id: "easy-test-harness:dead", provider: "easy-test-harness", type: "oauth", usage: { errorCount: 1, failureCounts: { auth_permanent: 1 } } },
-      { id: "easy-test-harness:healthy", provider: "easy-test-harness", type: "oauth", usage: { errorCount: 0 } },
-    ],
-    wire: {
-      "easy-test-harness/alpha": fails(401, "invalid_refresh_token", "invalid_refresh_token"),
-    },
-    servedBy: "easy-test-harness/alpha",
-  },
+  // RETIRED 2026-08-21: "a terminal auth code retires the profile and rotates
+  // to a sibling".
+  //
+  // It sat expected-fail for a day naming W3 fact 1 and the W4 classifiers as
+  // its blockers. Both landed on 2026-08-20 and it did not flip, because the
+  // blocker was never either of them: the behaviour lives in the embedded
+  // runner's own account selection, which THIS runner does not drive. It then
+  // described ruling 27's live failure before that failure happened, and
+  // nobody re-read it -- the rot this suite's audit is named for.
+  //
+  // It is not blocked now; it is COVERED, at the layer that can see it:
+  // `selection-stage.test.ts`, "a terminal-dead first account does not abandon
+  // the provider -- a sibling serves", revert-proven against pre-fix code.
+  // Keeping a parked duplicate here would report a gap that no longer exists,
+  // which is the same lie as reporting coverage that does not.
 
   {
     name: "an injected model outcome fails that candidate and the walk moves on",
@@ -161,13 +143,16 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "which today has four independent computations and a magic string. The scenario asserts the " +
       "behaviour rather than any one of those computations.",
     status: "expected-fail",
-    // Same correction as above: {9a2} confirms B1's standing disable and class
-    // P's signed_out predicate both project into the verdict at selection
-    // today, so the PLATFORM satisfies this. It still cannot flip here,
-    // because this runner does not reach selection at all.
+    // NARROWED 2026-08-21. This scenario had two halves and only one is still
+    // open. The REAL shape -- terminal evidence becomes a standing disable, so
+    // selection excludes the account and a sibling serves -- is now covered by
+    // `selection-stage.test.ts` case 1. What remains unreached is the DRILLED
+    // shape: a class P `signed_out` fault injected at the seam, which needs the
+    // injector wired into the runner path rather than the rotation path.
     flipsWhen:
-      "This runner reaches the embedded runner's own account selection. The platform already " +
-      "satisfies this (B1 standing disable + class P predicate at selection); the gap is the harness.",
+      "Class P injection reaches the embedded runner's selection path. The real (non-drilled) " +
+      "shape is already covered by selection-stage.test.ts case 1 -- this entry now tracks only " +
+      "the injected-fault half.",
     route: ["easy-test-harness/alpha"],
     profiles: [
       { id: "easy-test-harness:out", provider: "easy-test-harness", type: "oauth" },
