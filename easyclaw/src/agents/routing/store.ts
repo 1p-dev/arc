@@ -1,3 +1,4 @@
+import { canonicalModelKey } from "../model-key.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -733,7 +734,12 @@ export function readOperatorIgnoredModelKeys(): Set<string> {
   const rows = s.db
     .prepare(`SELECT model_key FROM routing_unavailable WHERE reason = 'operator_ignored'`)
     .all() as Array<{ model_key: string }>;
-  return new Set(rows.map((r) => r.model_key));
+  // Normalise on read rather than migrating the table. Before #491 the writer
+  // could store a doubled key (`p/p/x`) that no reader would ever match, so an
+  // ignore saved by an older build is inert until its key is collapsed to the
+  // spelling the readers use. Doing it here rescues those rows without a
+  // migration, and is a no-op for every well-formed key.
+  return new Set(rows.map((r) => canonicalModelKey(r.model_key)));
 }
 
 export function readUnavailableModelKeys(): Set<string> {

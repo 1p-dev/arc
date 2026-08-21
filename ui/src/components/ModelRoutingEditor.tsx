@@ -1,3 +1,4 @@
+import { modelKey as buildModelKey } from "@/lib/modelKey";
 import { useState, useCallback, useEffect } from "react";
 import {
   Loader2, Plus, Trash2, Check, GripVertical, RotateCcw,
@@ -98,8 +99,8 @@ export function ModelRoutingEditor({
     // Uniqueness by RESOLVED model, not raw string: "provider/id" and a bare
     // "id" naming the same catalogue row must not coexist in one chain.
     const refKey = (ref: string) => {
-      const m = connectedModels.find((c) => `${c.provider}/${c.id}` === ref || c.id === ref);
-      return m ? `${m.provider}/${m.id}` : ref;
+      const m = connectedModels.find((c) => buildModelKey(c.provider, c.id) === ref || c.id === ref);
+      return m ? buildModelKey(m.provider, m.id) : ref;
     };
     if (!modelList.some((existing) => refKey(existing) === refKey(modelId))) {
       onChange([...modelList, modelId]);
@@ -122,7 +123,7 @@ export function ModelRoutingEditor({
 
   // Label resolver
   const resolveLabel = (id: string): string => {
-    const m = connectedModels.find((m) => `${m.provider}/${m.id}` === id || m.id === id);
+    const m = connectedModels.find((m) => buildModelKey(m.provider, m.id) === id || m.id === id);
     if (m) return displayModelName(m);
     return id.split("/").pop() ?? id;
   };
@@ -132,7 +133,7 @@ export function ModelRoutingEditor({
   // the gateway applies).
   const resolveRoleGrade = (id: string): "limited" | "unsupported" | undefined => {
     if (!role) return undefined;
-    const m = connectedModels.find((m) => `${m.provider}/${m.id}` === id || m.id === id);
+    const m = connectedModels.find((m) => buildModelKey(m.provider, m.id) === id || m.id === id);
     const grade = m?.capabilities?.[role];
     return grade === "limited" || grade === "unsupported" ? grade : undefined;
   };
@@ -142,7 +143,7 @@ export function ModelRoutingEditor({
   // explicit Agentic / Not-Agentic grade (and relative cost) belongs on each
   // row, never inferred from a blank.
   const resolveModel = (id: string) =>
-    connectedModels.find((m) => `${m.provider}/${m.id}` === id || m.id === id);
+    connectedModels.find((m) => buildModelKey(m.provider, m.id) === id || m.id === id);
 
   // Everything to show beside this row -- the routing store's compile-skip
   // flag and the account/provider availability -- from the ONE derivation the

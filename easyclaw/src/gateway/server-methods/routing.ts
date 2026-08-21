@@ -1,3 +1,4 @@
+import { modelKey } from "../../agents/model-key.js";
 import {
   diagnoseRoutingTable,
   newRoutingDiagnosticErrors,
@@ -193,7 +194,11 @@ export const routingHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const canonicalModelKey = `${provider}/${model}`;
+    // #491: raw concatenation here disagreed with every reader for a model
+    // whose id already begins with its own provider. The operator's ignore was
+    // then stored under a key nothing would ever match, and did nothing at all,
+    // silently. Same derivation as the router and the annotation now.
+    const canonicalModelKey = modelKey(provider, model);
     try {
       const changed = setModelIgnored(canonicalModelKey, ignored);
       if (changed) {

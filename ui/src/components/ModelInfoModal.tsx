@@ -1,3 +1,4 @@
+import { modelKey as buildModelKey } from "@/lib/modelKey";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Info, Loader2, X } from "lucide-react";
@@ -126,7 +127,11 @@ export function ModelInfoModal({
 }) {
   const meta = model;
   const routing = useRoutingApi();
-  const modelKey = `${model.provider}/${model.id}`;
+  // Both the Ignored lookup below and setModelIgnored use this one value, so
+  // the read and the write cannot disagree. Idempotent per #491: a model id
+  // that already carries its provider must not double the prefix, or the key
+  // written here is one the router never reads.
+  const modelKey = buildModelKey(model.provider, model.id);
   const titleId = useId();
   const [routingStatus, setRoutingStatus] = useState<"loading" | "ready" | "error">(
     "loading",
