@@ -79,6 +79,7 @@ const TOOL_DENY_BY_MESSAGE_PROVIDER: Readonly<Record<string, readonly string[]>>
 const TOOL_DENY_FOR_XAI_PROVIDERS = new Set(["web_search"]);
 const TOOLS_LOAD_NAME = "tools_load";
 const TEAMMATE_TOOL_NAME = "teammate";
+const OPERATOR_NOTIFY_TOOL_NAME = "operator_notify";
 
 function requiredRuntimeToolNames(
   cfg: OpenClawConfig | undefined,
@@ -97,6 +98,13 @@ function requiredRuntimeToolNames(
     return [];
   }
   const required = [TOOLS_LOAD_NAME];
+  // operator_notify is the guaranteed verification route to the operator: a
+  // one-way alert with no external reach. An exclusive `allow` must NOT remove
+  // it — an agent restricted to a public/support surface is exactly the agent
+  // that needs an auditable path to the operator when a request looks like
+  // impersonation or data export (#339). Sandboxed agents carry it via the
+  // jail floor instead.
+  required.push(OPERATOR_NOTIFY_TOOL_NAME);
   // A top-level `allow` is an exclusive public/support policy. Do not widen it
   // into internal team chat unless the operator explicitly included teammate.
   // Profile-backed policies (including hand-authored `minimal` agents) are

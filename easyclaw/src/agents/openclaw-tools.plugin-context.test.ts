@@ -103,9 +103,35 @@ describe("createOpenClawTools plugin context", () => {
 
     expect(resolvePluginToolsMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        toolAllowlist: expect.arrayContaining(["tools_load", "teammate"]),
+        toolAllowlist: expect.arrayContaining(["tools_load", "teammate", "operator_notify"]),
       }),
     );
+  });
+
+  it("keeps operator_notify reachable under an exclusive allow that omits it", () => {
+    createOpenClawCodingTools({
+      config: {
+        agents: {
+          list: [
+            {
+              id: "support",
+              tools: {
+                allow: ["read"],
+              },
+            },
+          ],
+        },
+      } as never,
+      sessionKey: "agent:support:main",
+    });
+
+    expect(resolvePluginToolsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolAllowlist: expect.arrayContaining(["tools_load", "operator_notify"]),
+      }),
+    );
+    const call = resolvePluginToolsMock.mock.calls.at(-1)?.[0] as { toolAllowlist: string[] };
+    expect(call.toolAllowlist).not.toContain("teammate");
   });
 
   it("forwards the current model attempt through coding tools", () => {
