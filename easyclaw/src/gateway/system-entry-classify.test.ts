@@ -123,6 +123,7 @@ describe("classifyRunErrorToSystemEntry", () => {
       trace: [],
       why: "No model could serve this turn. What you can do: pick another model.",
       errors: [],
+      remedy: "What you can do: pick another model.",
     };
     const result = classifyRunErrorToSystemEntry("friendly lifecycle copy", {
       rawError,

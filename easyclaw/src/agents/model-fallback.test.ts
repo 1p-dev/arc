@@ -541,6 +541,7 @@ describe("runWithModelFallback", () => {
               cause: true,
             },
           ],
+          remedy: "What you can do: pick another model.",
           attempt: 1,
         },
       },

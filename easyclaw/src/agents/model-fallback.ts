@@ -181,6 +181,9 @@ export type ModelFallbackTransition = {
   why?: string;
   /** WHY, as ranked rows (causes first): one per model that did not serve. */
   errors?: DisplacementError[];
+  /** What you can do, derived from the real failures -- its own field so a
+   * renderer never has to split the prose on a marker. */
+  remedy?: string;
   /** One for the first fallback candidate, two for the next, and so on. */
   attempt: number;
 };
@@ -1555,7 +1558,7 @@ export async function runWithModelFallback<T>(params: {
               steps: trace,
               now: Date.now(),
             });
-            return { why: explained.why, errors: explained.errors };
+            return { why: explained.why, errors: explained.errors, remedy: explained.remedy };
           })(),
           attempt: fallbackTransitionAttempt,
         },

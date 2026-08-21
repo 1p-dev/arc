@@ -1675,7 +1675,7 @@ async function agentCommandInternalAdmitted(
                 steps: stickyTrace,
                 now: Date.now(),
               });
-              return { why: explained.why, errors: explained.errors };
+              return { why: explained.why, errors: explained.errors, remedy: explained.remedy };
             })(),
             attempt: 1,
           };
@@ -1832,7 +1832,7 @@ async function agentCommandInternalAdmitted(
               steps: defaultTrace,
               now: Date.now(),
             });
-            return { why: explained.why, errors: explained.errors };
+            return { why: explained.why, errors: explained.errors, remedy: explained.remedy };
           })(),
           attempt: 1,
         };

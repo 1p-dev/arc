@@ -189,8 +189,12 @@ describe("every displacement reason: Fallen back to <served>, WHY names the fail
     // TO WHAT: the chain in walk order, ending in the served model.
     expect(explained.chain).toBe(`kimi/k3 → ${CHOSEN} → ${SERVED} (serving)`);
     expect(explained.why).toContain(`To: kimi/k3 → ${CHOSEN} → ${SERVED} (serving).`);
-    // The remedy follows the REAL failure, never the incidental catalogue skip.
+    // The remedy follows the REAL failure, never the incidental catalogue skip --
+    // and it is its own complete sentence (its own wire field), never something
+    // a renderer has to split out of the prose.
     expect(explained.remedy).toContain(row.remedy);
+    expect(explained.remedy).toMatch(/^What you can do: .*\.$/);
+    expect(explained.why.endsWith(explained.remedy)).toBe(true);
     if (
       row.reason !== "not_in_catalog" &&
       row.reason !== "flagged_unavailable" &&

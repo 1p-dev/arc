@@ -41,6 +41,8 @@ export type TerminalModelFailurePresentation = {
   why: string;
   /** WHY, as ranked rows (causes first): one per model that did not serve. */
   errors: DisplacementError[];
+  /** What you can do, derived from the real failures (own field, no prose split). */
+  remedy: string;
 };
 
 /**
@@ -220,6 +222,7 @@ export function presentTerminalModelFailure(params: {
   });
   const why = explained.why;
   const errors = explained.errors;
+  const remedy = explained.remedy;
   const providers = uniqueAttemptProviders(attempts);
   const provider = providers.length === 1 ? providers[0] : undefined;
   const providerIssue = providerIssueForSingleProvider({ provider, reason });
@@ -249,6 +252,7 @@ export function presentTerminalModelFailure(params: {
       trace,
       why,
       errors,
+      remedy,
     };
   }
 
@@ -268,6 +272,7 @@ export function presentTerminalModelFailure(params: {
       trace,
       why,
       errors,
+      remedy,
     };
   }
 
@@ -286,6 +291,7 @@ export function presentTerminalModelFailure(params: {
       trace,
       why,
       errors,
+      remedy,
     };
   }
 
@@ -304,6 +310,7 @@ export function presentTerminalModelFailure(params: {
       trace,
       why,
       errors,
+      remedy,
     };
   }
 
@@ -319,6 +326,7 @@ export function presentTerminalModelFailure(params: {
       trace,
       why,
       errors,
+      remedy,
     };
   }
 
@@ -336,6 +344,7 @@ export function presentTerminalModelFailure(params: {
     trace,
     why,
     errors,
+    remedy,
   };
 }
 

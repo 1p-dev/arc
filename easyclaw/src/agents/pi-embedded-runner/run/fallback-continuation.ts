@@ -178,6 +178,7 @@ function buildFallbackTransitionSystemEntry(params: {
       ...(transition.trace ? { trace: transition.trace } : {}),
       ...(transition.why ? { why: transition.why } : {}),
       ...(transition.errors ? { errors: transition.errors } : {}),
+      ...(transition.remedy ? { remedy: transition.remedy } : {}),
       runId: params.runId,
       attempt: transition.attempt,
     },
