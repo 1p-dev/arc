@@ -1,6 +1,7 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model, ProviderHeaders } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
+import { curatedEffortSpec } from "../../catalog/curated-models.js";
 import {
   createXaiEffortWrapper,
   createXaiFastModeWrapper,
@@ -208,7 +209,12 @@ describe("xai effort wrapper", () => {
   });
 
   it("defaults to the catalogue default when no level is set", () => {
-    expect(patchXaiPayload({ modelId: "grok-4.6" }).reasoning_effort).toBe("medium");
+    // Reads the catalogue rather than naming a level: which rung a family starts
+    // at is a product decision, and the claim here is that the wrapper carries
+    // WHATEVER the catalogue says onto the wire.
+    expect(patchXaiPayload({ modelId: "grok-4.6" }).reasoning_effort).toBe(
+      curatedEffortSpec("xai", "grok-4.6")?.default,
+    );
   });
 
   it("never sends the param to always-on grok-build (and strips strays)", () => {

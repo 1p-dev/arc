@@ -431,6 +431,47 @@ function effectiveEffortSpec(m: CuratedModel): EffortSpec {
   return m.effort ?? derivedEffortSpec(m.reasoning);
 }
 
+/**
+ * THE STARTING-EFFORT POLICY, in code so a new model arriving inherits it
+ * instead of relying on someone remembering (operator, 2026-08-21: "generally
+ * all the models should have a slighly higher than average starting point
+ * (we're agentic - it means customer jobs get done better)").
+ *
+ * A row starts at `high` -- one step above `medium`, the middle of the scale --
+ * or at the highest rung it can express when it cannot express high. Never
+ * invent a level a row does not advertise.
+ *
+ * `off` is an absence and `adaptive` is a delegation, so neither is a rung: a
+ * row whose only levels are those has no floor and keeps whatever it declares.
+ * Rows that DECLARE `adaptive` keep it on purpose -- adaptive is the provider
+ * self-calibrating with more information than we have, so replacing it with a
+ * fixed rung is a downgrade wearing an upgrade's clothes.
+ *
+ * The floor is a floor, not an assignment: a row that deliberately starts
+ * HIGHER (Kimi K3 at max, GLM 5.2 at max) keeps its own value.
+ */
+export function platformEffortFloor(levels: readonly EffortLevel[]): EffortLevel | undefined {
+  const ladder = [...levels]
+    .filter((level) => level !== "off" && level !== "adaptive")
+    .sort((a, b) => EFFORT_LEVEL_ORDER.indexOf(a) - EFFORT_LEVEL_ORDER.indexOf(b));
+  if (ladder.length === 0) {
+    return undefined;
+  }
+  return ladder.includes("high") ? "high" : ladder[ladder.length - 1];
+}
+
+/** True when a row starts at or above the platform floor (or keeps adaptive). */
+export function meetsPlatformEffortFloor(spec: EffortSpec): boolean {
+  if (spec.default === "adaptive") {
+    return true;
+  }
+  const floor = platformEffortFloor(spec.levels);
+  if (!floor) {
+    return true;
+  }
+  return EFFORT_LEVEL_ORDER.indexOf(spec.default) >= EFFORT_LEVEL_ORDER.indexOf(floor);
+}
+
 export function toModelEntry(m: CuratedModel): CuratedModelEntry {
   return {
     id: m.id,
@@ -737,7 +778,7 @@ const OPENAI: CuratedModel[] = [
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh", "max"],
       native: "off",
-      default: "medium",
+      default: "high",
       toggles: { fast: true, verbosity: true },
     },
   },
@@ -754,7 +795,7 @@ const OPENAI: CuratedModel[] = [
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh", "max"],
       native: "off",
-      default: "medium",
+      default: "high",
       toggles: { fast: true, verbosity: true },
     },
   },
@@ -770,7 +811,7 @@ const OPENAI: CuratedModel[] = [
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh", "max"],
       native: "off",
-      default: "medium",
+      default: "high",
       toggles: { fast: true, verbosity: true },
     },
   },
@@ -779,7 +820,7 @@ const OPENAI: CuratedModel[] = [
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh", "adaptive"],
       native: "medium",
-      default: "medium",
+      default: "high",
       adaptive: true,
       toggles: { fast: true, verbosity: true },
     },
@@ -795,7 +836,7 @@ const OPENAI: CuratedModel[] = [
     effort: {
       levels: ["medium", "high", "xhigh"],
       native: "high",
-      default: "medium",
+      default: "high",
       note: "Reasoning floor is medium; responses can take minutes.",
     },
   },
@@ -867,7 +908,7 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
   effort: {
     levels: ["low", "medium", "high", "xhigh"],
     native: "medium",
-    default: "medium",
+    default: "high",
     toggles: { fast: true, verbosity: true },
   },
 });
@@ -910,7 +951,7 @@ const CODEX: CuratedModel[] = [
     effort: {
       levels: ["low", "medium", "high", "xhigh", "max"],
       native: "low",
-      default: "medium",
+      default: "high",
       toggles: { fast: true, verbosity: true },
     },
   },
@@ -933,7 +974,7 @@ const CODEX: CuratedModel[] = [
     effort: {
       levels: ["low", "medium", "high", "xhigh", "max"],
       native: "medium",
-      default: "medium",
+      default: "high",
       toggles: { fast: true, verbosity: true },
     },
   },
@@ -949,7 +990,7 @@ const CODEX: CuratedModel[] = [
     effort: {
       levels: ["low", "medium", "high", "xhigh", "max"],
       native: "medium",
-      default: "medium",
+      default: "high",
       toggles: { fast: true, verbosity: true },
     },
   },
@@ -1026,7 +1067,7 @@ const XAI: CuratedModel[] = [
     effort: {
       levels: ["low", "medium", "high"],
       native: "high",
-      default: "medium",
+      default: "high",
       toggles: { fast: true },
     },
   },
@@ -1056,7 +1097,7 @@ const XAI: CuratedModel[] = [
     effort: {
       levels: ["low", "medium", "high"],
       native: "high",
-      default: "medium",
+      default: "high",
       toggles: { fast: true },
     },
   },
@@ -1196,7 +1237,7 @@ const GOOGLE: CuratedModel[] = [
     effort: {
       levels: ["minimal", "low", "medium", "high", "adaptive"],
       native: "medium",
-      default: "medium",
+      default: "high",
       adaptive: true,
       note: "Minimal is near-off, not guaranteed silent.",
     },
@@ -1219,7 +1260,7 @@ const GOOGLE: CuratedModel[] = [
     effort: {
       levels: ["low", "medium", "high", "adaptive"],
       native: "adaptive",
-      default: "medium",
+      default: "high",
       adaptive: true,
       note: "Thinking cannot be disabled; high is dynamic.",
     },
@@ -1244,7 +1285,7 @@ const GOOGLE: CuratedModel[] = [
     effort: {
       levels: ["minimal", "low", "medium", "high", "adaptive"],
       native: "medium",
-      default: "medium",
+      default: "high",
       adaptive: true,
       note: "Minimal is near-off, not guaranteed silent.",
     },
@@ -1267,7 +1308,7 @@ const GOOGLE: CuratedModel[] = [
     effort: {
       levels: ["minimal", "low", "medium", "high", "adaptive"],
       native: "minimal",
-      default: "medium",
+      default: "high",
       adaptive: true,
       note: "Minimal is near-off, not guaranteed silent.",
     },
@@ -1292,7 +1333,7 @@ const GOOGLE: CuratedModel[] = [
     effort: {
       levels: ["low", "medium", "high", "adaptive"],
       native: "adaptive",
-      default: "medium",
+      default: "high",
       adaptive: true,
       note: "Thinking cannot be disabled; high is dynamic.",
     },
@@ -1317,7 +1358,7 @@ const GOOGLE: CuratedModel[] = [
     effort: {
       levels: ["minimal", "low", "medium", "high", "adaptive"],
       native: "adaptive",
-      default: "medium",
+      default: "high",
       adaptive: true,
     },
   },
@@ -1341,7 +1382,7 @@ const GOOGLE: CuratedModel[] = [
     effort: {
       levels: ["minimal", "low", "medium", "high"],
       native: "minimal",
-      default: "medium",
+      default: "high",
     },
   },
   googleRow(

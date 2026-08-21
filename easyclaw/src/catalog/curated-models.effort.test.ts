@@ -14,6 +14,8 @@ import {
   type EffortLevel,
   type EffortSpec,
   effortSpecForModel,
+  meetsPlatformEffortFloor,
+  platformEffortFloor,
   toModelEntry,
 } from "./curated-models.js";
 
@@ -86,6 +88,49 @@ describe("EffortSpec catalogue invariants", () => {
   // value here would mean every intended change arrives as a test edit, which
   // teaches a reader nothing. What must never change is that a row can express
   // the default it advertises.
+  // THE POLICY, as a rule rather than a list of values (operator, 2026-08-21:
+  // "generally all the models should have a slighly higher than average
+  // starting point (we're agentic - it means customer jobs get done better)").
+  // A new model arriving is held to it automatically: no value is named here,
+  // so raising or lowering a family later is a catalogue edit, but shipping a
+  // row that starts BELOW the floor is a test failure.
+  it("starts every curated row at the platform effort floor or above", () => {
+    for (const rows of Object.values(CURATED)) {
+      for (const row of rows) {
+        if (!row.effort) {
+          continue;
+        }
+        expect(
+          meetsPlatformEffortFloor(row.effort),
+          `${row.provider}/${row.id} starts at ${row.effort.default}; floor is ${platformEffortFloor(row.effort.levels)}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("derives the floor from the row's own ladder, never inventing a level", () => {
+    // high when the row can express it...
+    expect(platformEffortFloor(["off", "low", "medium", "high", "xhigh", "max"])).toBe("high");
+    // ...its ceiling when it cannot...
+    expect(platformEffortFloor(["off", "minimal", "low", "medium"])).toBe("medium");
+    // ...and nothing at all for a row with no rungs, so adaptive-only and
+    // off-only rows keep what they declare.
+    expect(platformEffortFloor(["adaptive"])).toBeUndefined();
+    expect(platformEffortFloor(["off"])).toBeUndefined();
+    // A row that deliberately starts higher is not dragged down to the floor.
+    expect(
+      meetsPlatformEffortFloor({ levels: ["low", "high", "max"], native: "high", default: "max" }),
+    ).toBe(true);
+    // adaptive is a delegation, not a rung: a row that declares it keeps it.
+    expect(
+      meetsPlatformEffortFloor({
+        levels: ["off", "high", "max", "adaptive"],
+        native: "adaptive",
+        default: "adaptive",
+      }),
+    ).toBe(true);
+  });
+
   it("gives every curated row a default drawn from its own advertised levels", () => {
     for (const rows of Object.values(CURATED)) {
       for (const row of rows) {

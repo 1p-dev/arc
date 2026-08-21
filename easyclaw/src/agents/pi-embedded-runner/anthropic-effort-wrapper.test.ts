@@ -1,6 +1,7 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
+import { curatedEffortSpec } from "../../catalog/curated-models.js";
 import { createAnthropicEffortWrapper } from "./anthropic-stream-wrappers.js";
 
 /**
@@ -62,8 +63,11 @@ describe("anthropic effort wrapper", () => {
     "sends the catalogue default when the chat has chosen nothing: %s",
     (modelId) => {
       const payload = patchPayload({ modelId, payload: legacyBudgetPayload() });
+      // Whatever the catalogue says for this row is what must reach the wire;
+      // the value itself is a product decision and is not asserted here.
+      const catalogueDefault = curatedEffortSpec("anthropic", modelId)?.default;
       expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
-      expect(payload.output_config).toEqual({ effort: "high" });
+      expect(payload.output_config).toEqual({ effort: catalogueDefault });
     },
   );
 
