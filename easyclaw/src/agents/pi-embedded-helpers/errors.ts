@@ -1046,6 +1046,13 @@ function isCliSessionExpiredErrorMessage(raw: string): boolean {
   );
 }
 
+const NO_USABLE_ACCOUNT_RE = /\bno available auth profile for\b/i;
+
+/** The runner's own "no usable account for this provider" sentence. */
+export function isNoUsableAccountMessage(raw: string): boolean {
+  return NO_USABLE_ACCOUNT_RE.test(raw);
+}
+
 export function classifyFailoverReason(raw: string): FailoverReason | null {
   if (isImageDimensionErrorMessage(raw)) {
     return null;
@@ -1103,6 +1110,14 @@ export function classifyFailoverReason(raw: string): FailoverReason | null {
     }
     // Treat remaining transient 5xx provider failures as retryable transport issues.
     return "timeout";
+  }
+  // Our own selection-stage sentence ("No available auth profile for <provider>
+  // (all in cooldown or unavailable)") is a provider-level verdict over the
+  // accounts, not a credential rejection: classify it as such before the auth
+  // matchers can read "auth profile" as a sign-out. Usage-limit variants of the
+  // sentence were already caught above as rate_limit.
+  if (isNoUsableAccountMessage(raw)) {
+    return "no_usable_account";
   }
   // Auth classifiers run before the broad isJsonApiInternalServerError check so
   // that provider errors like {"type":"api_error","message":"invalid api key"}

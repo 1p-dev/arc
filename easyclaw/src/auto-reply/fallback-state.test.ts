@@ -114,7 +114,8 @@ describe("fallback-state", () => {
       state: {},
     });
 
-    expect(resolved.reasonSummary).toBe("rate limit burst");
+    // Standalone reason lines start with a capital (operator, 2026-08-21).
+    expect(resolved.reasonSummary).toBe("Rate limit burst");
   });
 
   it("refreshes reason when fallback remains active with same model pair", () => {
@@ -133,7 +134,7 @@ describe("fallback-state", () => {
 
     expect(resolved.fallbackTransitioned).toBe(false);
     expect(resolved.stateChanged).toBe(true);
-    expect(resolved.nextState.reason).toBe("timeout");
+    expect(resolved.nextState.reason).toBe("Timeout");
   });
 
   it("surfaces a short provider error instead of only its classification", () => {

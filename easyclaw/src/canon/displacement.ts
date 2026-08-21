@@ -178,6 +178,8 @@ export function describeTraceReason(
       return "every usable account was rejected, needs reconnecting";
     case "session_expired":
       return "session expired on every usable account, needs signing in again";
+    case "no_usable_account":
+      return "no usable account (switched off or cooling down)";
     case "billing":
       return "billing problem on the account";
     case "rate_limit":
@@ -218,7 +220,8 @@ type RemedyKey =
   | "fix_routing"
   | "connect_provider"
   | "allowed_model"
-  | "compact";
+  | "compact"
+  | "account";
 
 const REMEDY_TEXT: Record<RemedyKey, string> = {
   add_fallback: "add a fallback under Routes so the chat can continue on another model",
@@ -231,6 +234,7 @@ const REMEDY_TEXT: Record<RemedyKey, string> = {
   connect_provider: "connect the provider under Settings → Providers",
   allowed_model: "pick a model this agent is allowed to use",
   compact: "compact the conversation or start a new chat",
+  account: "re-enable or reconnect an account under Settings → Providers",
 };
 
 function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
@@ -262,6 +266,8 @@ function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
       return "allowed_model";
     case "context_too_small":
       return "compact";
+    case "no_usable_account":
+      return "account";
     default:
       return undefined;
   }

@@ -33,7 +33,7 @@ export function buildFallbackReasonSummary(attempts: RuntimeFallbackAttempt[]): 
   const firstAttempt = attempts[0];
   const firstReason = firstAttempt
     ? formatFallbackAttemptReason(firstAttempt)
-    : "selected model unavailable";
+    : "Selected model unavailable";
   const moreAttempts = attempts.length > 1 ? ` (+${attempts.length - 1} more attempts)` : "";
   return `${truncateFallbackReasonPart(firstReason)}${moreAttempts}`;
 }

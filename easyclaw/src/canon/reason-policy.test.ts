@@ -36,13 +36,20 @@ describe("canon reason policy derived views", () => {
     expect(reasonsPassing((reason) => !isBenchableFailureReason(reason))).toEqual([
       "context_too_small",
       "model_not_found",
+      "no_usable_account",
       "overloaded",
       "timeout",
     ]);
   });
 
   it("sidelines a whole provider only for auth reasons", () => {
-    expect(reasonsPassing(isPersistentProviderAuthReason)).toEqual(["auth", "auth_permanent"]);
+    // no_usable_account: the provider has no account that can serve, so its
+    // other models are skipped for the walk exactly like an auth failure.
+    expect(reasonsPassing(isPersistentProviderAuthReason)).toEqual([
+      "auth",
+      "auth_permanent",
+      "no_usable_account",
+    ]);
     expect(isPersistentProviderAuthReason(null)).toBe(false);
     expect(isPersistentProviderAuthReason(undefined)).toBe(false);
   });

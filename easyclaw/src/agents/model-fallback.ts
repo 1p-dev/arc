@@ -233,6 +233,12 @@ export function combineModelFallbackAbortSignals(
   return AbortSignal.any([callerSignal, candidateSignal]);
 }
 
+/** Standalone reason lines start with a capital (operator, 2026-08-21:
+ * "Should be 'Selected model ..'"). Embedded phrases keep their own case. */
+function sentenceCase(text: string): string {
+  return text.length > 0 ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+}
+
 export function formatFallbackAttemptReason(attempt?: {
   error?: string;
   reason?: string;
@@ -240,7 +246,7 @@ export function formatFallbackAttemptReason(attempt?: {
   code?: string;
 }): string {
   if (!attempt) {
-    return "selected model unavailable";
+    return "Selected model unavailable";
   }
   const rawError = String(attempt.error ?? "")
     .replace(/\s+/g, " ")
@@ -253,12 +259,12 @@ export function formatFallbackAttemptReason(attempt?: {
       .replace(/\s+/g, " ")
       .trim();
     if (error) {
-      return error.length > 80 ? `${error.slice(0, 79).trimEnd()}…` : error;
+      return sentenceCase(error.length > 80 ? `${error.slice(0, 79).trimEnd()}…` : error);
     }
   }
   const reason = attempt.reason?.trim();
   if (reason) {
-    return reason.replace(/_/g, " ");
+    return sentenceCase(reason.replace(/_/g, " "));
   }
   const code = attempt.code?.trim();
   if (code) {
@@ -267,7 +273,7 @@ export function formatFallbackAttemptReason(attempt?: {
   if (typeof attempt.status === "number") {
     return `HTTP ${attempt.status}`;
   }
-  return "error";
+  return "Error";
 }
 
 /**
@@ -1544,11 +1550,11 @@ export async function runWithModelFallback<T>(params: {
           reason:
             lastDispatchedCandidate === undefined
               ? requestedDeferral
-                ? `selected model context too small (${formatContextFit(
+                ? `Selected model context too small (${formatContextFit(
                     requestedDeferral.requiredTokens,
                     requestedDeferral.candidateContextWindow ?? 0,
                   )})`
-                : "selected model context too small"
+                : "Selected model context too small"
               : formatFallbackAttemptReason(lastDispatchedAttempt),
           trace,
           ...(() => {

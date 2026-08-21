@@ -95,6 +95,14 @@ const ROWS: Row[] = [
     phrase: "model not found",
     remedy: "fix or replace the routing entry",
   },
+  {
+    // Operator's mai card (2026-08-21): pinned kimi-k3, every moonshot account
+    // switched off -> the walk's failure must say so, not "failed (unknown)".
+    reason: "no_usable_account",
+    outcome: "failed",
+    phrase: "no usable account (switched off or cooling down)",
+    remedy: "re-enable or reconnect an account under Settings → Providers",
+  },
   { reason: "unknown", outcome: "failed", phrase: "failed", remedy: "pick another model" },
   // Compile-time and admission reasons (the model never dispatched).
   {

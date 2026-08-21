@@ -62,6 +62,22 @@ describe("pi 0.8x error shapes", () => {
     expect(classifyFailoverReason("OpenAI API error (529): overloaded")).toBe("overloaded");
   });
 
+  it("classifies the runner's own no-usable-account sentence to its own reason, not auth or unknown", () => {
+    // Operator's mai card (2026-08-21): this sentence reached the explainer as
+    // `unknown` ("failed", no cause, generic remedy).
+    expect(
+      classifyFailoverReason(
+        "No available auth profile for moonshot (all in cooldown or unavailable).",
+      ),
+    ).toBe("no_usable_account");
+    // The usage-limit variant keeps its truthful rate_limit classification.
+    expect(
+      classifyFailoverReason(
+        "No available auth profile for moonshot (all in cooldown or unavailable). moonshot usage limit reached on Default, resets in 2 hours.",
+      ),
+    ).toBe("rate_limit");
+  });
+
   it("classifies status-less Codex revoked OAuth errors as permanent auth", () => {
     const shapes = [
       "Encountered invalidated oauth token for user, failing request",

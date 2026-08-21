@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { validateAnthropicTurns, validateGeminiTurns } from "../../pi-embedded-helpers.js";
@@ -192,8 +192,7 @@ describe("fallback continuation", () => {
 
     expect(entry).toMatchObject({
       role: "user",
-      content:
-        "[system] Attempting model fallback from xai/grok-4.5 to openai-codex/gpt-5.6-terra (Model not found).",
+      content: "[system] Fallen back to openai-codex/gpt-5.6-terra.",
       timestamp: 3,
       idempotencyKey: "run-1:model-fallback",
       provenance: { kind: "internal_system" },
@@ -385,7 +384,7 @@ describe("fallback continuation", () => {
     expect(harness.getAgentMessages()).toHaveLength(2);
     expect(JSON.stringify(harness.getAgentMessages())).toContain("original task");
     expect(JSON.stringify(harness.getAgentMessages())).toContain("Compaction cancelled");
-    expect(JSON.stringify(harness.getAgentMessages())).toContain("Attempting model fallback");
+    expect(JSON.stringify(harness.getAgentMessages())).toContain("Fallen back to");
 
     await continueFailedTurn(harness.session, entry.idempotencyKey);
 

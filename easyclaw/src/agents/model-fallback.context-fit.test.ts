@@ -557,7 +557,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     // reason carries the measurement, the trace shows the passed-over primary
     // with it, and the WHY leads with it in the operator's words.
     expect(transition?.reason).toMatch(
-      /^selected model context too small \(context window .* can't hold this thread \(~180k tokens\)\)$/,
+      /^Selected model context too small \(context window .* can't hold this thread \(~180k tokens\)\)$/,
     );
     expect(transition?.trace).toEqual([
       {

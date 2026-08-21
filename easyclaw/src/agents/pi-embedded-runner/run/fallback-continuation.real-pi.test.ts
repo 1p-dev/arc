@@ -9,13 +9,16 @@ import {
   type AssistantMessage,
   type Model,
 } from "@earendil-works/pi-ai";
-import { createAgentSession } from "@earendil-works/pi-coding-agent/core/sdk";
-import { DefaultResourceLoader } from "@earendil-works/pi-coding-agent/core/resource-loader";
+import type {
+  AgentSession,
+  AgentSessionEvent,
+} from "@earendil-works/pi-coding-agent/core/agent-session";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
+import { DefaultResourceLoader } from "@earendil-works/pi-coding-agent/core/resource-loader";
+import { createAgentSession } from "@earendil-works/pi-coding-agent/core/sdk";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
-import type { AgentSession, AgentSessionEvent } from "@earendil-works/pi-coding-agent/core/agent-session";
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runWithModelFallback, type ModelFallbackTransition } from "../../model-fallback.js";
@@ -304,7 +307,7 @@ describe("fallback continuation with the real Pi agent loop", () => {
     const providerContext = contexts[0] ?? [];
     expect(providerContext.slice(-2).map((message) => message.role)).toEqual(["user", "user"]);
     expect(messageText(providerContext.at(-2))).toBe("original task");
-    expect(messageText(providerContext.at(-1))).toContain("Attempting model fallback");
+    expect(messageText(providerContext.at(-1))).toContain("Fallen back to");
     expect(streamFn).toHaveBeenCalledOnce();
     session.dispose();
   });

@@ -18,6 +18,7 @@ import {
   runWithModelFallback,
   shouldFlagRouteCandidateUnavailable,
   shouldPromoteFallback,
+  formatFallbackAttemptReason,
 } from "./model-fallback.js";
 import {
   makeModelFallbackCfg,
@@ -523,7 +524,7 @@ describe("runWithModelFallback", () => {
           fromModel: "gpt-4.1-mini",
           toProvider: "anthropic",
           toModel: "claude-haiku-3-5",
-          reason: "bad request",
+          reason: "Bad request",
           // The explainer rides the hop (operator, 2026-08-20): the walk so
           // far as rows, and the composed why.
           trace: [
@@ -1836,5 +1837,24 @@ describe("isAnthropicBillingError", () => {
     for (const sample of samples) {
       expect(isAnthropicBillingError(sample)).toBe(true);
     }
+  });
+});
+
+describe("standalone reason lines start with a capital (operator, 2026-08-21)", () => {
+  it.each([
+    { name: "no attempt", attempt: undefined, expected: "Selected model unavailable" },
+    {
+      name: "a classified reason code becomes words, capitalised",
+      attempt: { reason: "rate_limit" },
+      expected: "Rate limit",
+    },
+    {
+      name: "a humanised provider error keeps its words, capitalised",
+      attempt: { error: "rate limit exceeded for this key" },
+      expected: "Rate limit exceeded for this key",
+    },
+    { name: "nothing known", attempt: {}, expected: "Error" },
+  ])("$name", ({ attempt, expected }) => {
+    expect(formatFallbackAttemptReason(attempt)).toBe(expected);
   });
 });

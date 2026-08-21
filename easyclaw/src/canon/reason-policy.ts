@@ -33,11 +33,18 @@ export type FailoverReason =
   | "model_not_found"
   | "session_expired"
   | "context_too_small"
+  /** Selection found no usable account for the provider: every account is
+   * switched off by the operator, standing-dead, or cooling with no recorded
+   * cause (operator's mai card, 2026-08-21: this landed as `unknown`). */
+  | "no_usable_account"
   | "unknown";
 
 /** The subset recordable on an auth profile's usage stats: everything except
  * context_too_small, which is a pre-flight sizing verdict, not a provider
- * failure. Owned here; auth-profiles/types.ts re-exports it. */
+ * failure. (no_usable_account is a provider-level verdict over the accounts;
+ * it is never WRITTEN to a profile, but stays in this type so the resolver
+ * that aggregates accounts can return it.) Owned here; auth-profiles/types.ts
+ * re-exports it. */
 export type AuthProfileFailureReason = Exclude<FailoverReason, "context_too_small">;
 
 export type ReasonPolicy = {
@@ -148,6 +155,17 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     probeConsumesSlot: false,
     oauthRefreshRescue: false,
   },
+  // No account of the provider can serve: nothing to rotate to or bench, and
+  // the provider's other models are skipped for the rest of the walk (the same
+  // rule as auth). Recovery is the operator's (re-enable, reconnect) or time's.
+  no_usable_account: {
+    rotationWorthy: false,
+    benchesProfile: false,
+    persistentProviderSkip: true,
+    probeAllowed: false,
+    probeConsumesSlot: false,
+    oauthRefreshRescue: false,
+  },
   unknown: {
     rotationWorthy: false,
     benchesProfile: true,
@@ -167,8 +185,7 @@ function reasonsWhere(column: keyof ReasonPolicy): ReadonlySet<FailoverReason> {
 }
 
 /** Failures that move work to a different account of the same provider. */
-export const ROTATE_WORTHY_REASONS: ReadonlySet<FailoverReason> =
-  reasonsWhere("rotationWorthy");
+export const ROTATE_WORTHY_REASONS: ReadonlySet<FailoverReason> = reasonsWhere("rotationWorthy");
 
 /** Would recording this reason bench the profile? (Reason level only; the
  * transient-throttle message exception lives in cooldown/failure-signal.ts.) */
@@ -177,9 +194,7 @@ export function isBenchableFailureReason(reason: FailoverReason): boolean {
 }
 
 /** The model-fallback walk's rule: skip the provider's whole model family. */
-export function isPersistentProviderAuthReason(
-  reason: FailoverReason | null | undefined,
-): boolean {
+export function isPersistentProviderAuthReason(reason: FailoverReason | null | undefined): boolean {
   return reason != null && REASON_POLICY[reason].persistentProviderSkip;
 }
 

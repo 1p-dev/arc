@@ -1,4 +1,5 @@
 import {
+  hasTerminalOAuthRefreshEvidence,
   isAccountUsable,
   isAuthCooldownBypassedProvider,
   isUsageCooldownActive,
@@ -143,6 +144,12 @@ export function resolveProfilesUnavailableReason(params: {
       addScore(stats.disabledReason, 1_000);
       continue;
     }
+    // Ruling 27: standing terminal refresh evidence is the auth_permanent
+    // disable with no window -- it carries no disabledUntil, so score it here.
+    if (hasTerminalOAuthRefreshEvidence(stats.oauthRefreshFailure)) {
+      addScore("auth_permanent", 1_000);
+      continue;
+    }
 
     if (isActiveUnusableWindow(stats.usageCooldownUntil, now)) {
       // A deliberate usage cooldown (meter window at 100% or a genuine
@@ -180,7 +187,25 @@ export function resolveProfilesUnavailableReason(params: {
   }
 
   if (scores.size === 0) {
-    return null;
+    // Nothing recorded a cause, yet every candidate is unusable by the canon
+    // verdict (switched off by the operator, or cooling with no history): say
+    // so, instead of degrading to "unknown" (operator's mai card, 2026-08-21,
+    // WHY "failed" with no cause). Any usable candidate means this is not the
+    // all-unusable case and the caller keeps its own answer.
+    const everyCandidateUnusable =
+      params.profileIds.length > 0 &&
+      params.profileIds.every(
+        (profileId) =>
+          !isAccountUsable(
+            resolveAccountAvailability({
+              stats: params.store.usageStats?.[profileId],
+              provider: params.store.profiles[profileId]?.provider,
+              operatorDisable: params.store.operatorDisabled?.[profileId],
+              now,
+            }),
+          ),
+      );
+    return everyCandidateUnusable ? "no_usable_account" : null;
   }
 
   let best: AuthProfileFailureReason | null = null;

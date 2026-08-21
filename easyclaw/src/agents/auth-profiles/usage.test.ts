@@ -152,6 +152,66 @@ describe("isProfileInCooldown", () => {
 });
 
 describe("resolveProfilesUnavailableReason", () => {
+  // The claim the operator's mai card falsified (2026-08-21): a CLASSIFIABLE
+  // all-unusable state must never land in `unknown`. Each row is a store
+  // shape that left the provider with no usable account, and its reason.
+  it.each([
+    {
+      name: "every account switched off by the operator",
+      store: {
+        ...makeStore({}),
+        operatorDisabled: {
+          "anthropic:default": { setAt: 1 },
+          "openai:default": { setAt: 1 },
+        },
+      },
+      profileIds: ["anthropic:default", "openai:default"],
+      expected: "no_usable_account",
+    },
+    {
+      name: "every account's refresh chain is terminal (standing disable, no window)",
+      store: makeStore({
+        "anthropic:default": {
+          oauthRefreshFailure: {
+            credentialHash: "h1",
+            kind: "terminal",
+            attemptCount: 3,
+            failedAt: 1,
+          },
+        },
+      }),
+      profileIds: ["anthropic:default"],
+      expected: "auth_permanent",
+    },
+    {
+      name: "one switched off, one usage-cooled: the cooling one speaks (it can recover)",
+      store: {
+        ...makeStore({ "openai:default": { usageCooldownUntil: Number.MAX_SAFE_INTEGER } }),
+        operatorDisabled: { "anthropic:default": { setAt: 1 } },
+      },
+      profileIds: ["anthropic:default", "openai:default"],
+      expected: "rate_limit",
+    },
+    {
+      name: "a usable account among the candidates: not the all-unusable case",
+      store: {
+        ...makeStore({}),
+        operatorDisabled: { "anthropic:default": { setAt: 1 } },
+      },
+      profileIds: ["anthropic:default", "openai:default"],
+      expected: null,
+    },
+    { name: "no candidates at all", store: makeStore({}), profileIds: [], expected: null },
+  ])("never degrades a classifiable state to unknown: $name", ({ store, profileIds, expected }) => {
+    expect(
+      resolveProfilesUnavailableReason({
+        store: store as AuthProfileStore,
+        profileIds,
+        now: Date.now(),
+      }),
+    ).toBe(expected);
+  });
+
   it("prefers active disabledReason when profiles are disabled", () => {
     const now = Date.now();
     const store = makeStore({

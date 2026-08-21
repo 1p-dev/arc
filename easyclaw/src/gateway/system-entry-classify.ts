@@ -40,6 +40,7 @@ function systemEntryTypeForModelFailure(reason: FailoverReason): SystemEntryType
     case "auth":
     case "auth_permanent":
     case "session_expired":
+    case "no_usable_account":
       return "auth";
     case "billing":
       return "billing";
