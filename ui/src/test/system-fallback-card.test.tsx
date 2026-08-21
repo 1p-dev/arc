@@ -26,28 +26,22 @@ describe("SystemNoticeCard model fallback", () => {
       />,
     );
 
-    // The reason used to be the visible second line. On a failover drill that
-    // line reads "injected fault fault-7: overloaded on account:… (operator
-    // fallover drill)", close enough to the top of the card that the operator
-    // read it as the card's title: "it shows ' (operator fallover…' in the
-    // top". It is demoted, not dropped.
-    const transition = screen.getByText(
-      "Attempting model fallback from openai/gpt-5.6-luna to openai-codex/gpt-5.6-terra",
-    );
+    // The operator's words: "it should simply say 'fallen back to the model'"
+    // and "it shuold say want went wrong". Both, in that order -- the served
+    // model names the card, the reason says why it happened.
+    const transition = screen.getByText("Fallen back to gpt-5.6-terra");
     expect(transition).toHaveClass("text-foreground/80");
-    expect(
-      screen.queryByText("API rate limit reached. Please try again later"),
-    ).not.toBeInTheDocument();
-
-    // With no composed `why` the affordance promises only what it holds.
-    fireEvent.click(screen.getByRole("button", { name: /Technical details/ }));
     expect(
       screen.getByText("API rate limit reached. Please try again later"),
     ).toBeInTheDocument();
 
+    // Already on the face, so the disclosure has nothing left to add and does
+    // not offer itself. An affordance that reveals the line above it is a
+    // promise of more that delivers the same.
+    expect(screen.queryByRole("button", { name: /Technical details/ })).not.toBeInTheDocument();
+
     expect(container).not.toHaveTextContent("⚠️");
-    // One warning icon; the disclosure chevron is the second svg.
-    expect(container.querySelectorAll("svg")).toHaveLength(2);
+    expect(container.querySelectorAll("svg")).toHaveLength(1);
   });
 
   // The title names the FAMILY, so no provider string can ever occupy it.
@@ -69,9 +63,13 @@ describe("SystemNoticeCard model fallback", () => {
       />,
     );
 
+    // The TITLE is a constant, so no provider string can ever occupy it --
+    // which is what the operator was actually looking at when they said the
+    // fault code was "in the top". The reason itself belongs on the card and
+    // stays there; making it presentable is the gateway's job at emission, not
+    // something the UI fixes by hiding data it distrusts.
     expect(screen.getByText(ROUTING_CARD_TITLE)).toBeInTheDocument();
-    expect(screen.queryByText(/operator fallover drill/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/injected fault/)).not.toBeInTheDocument();
+    expect(screen.getByText(ROUTING_CARD_TITLE).previousElementSibling).toBeNull();
   });
 
   it("uses authoritative metadata while retaining older completed-transition wording", () => {
@@ -92,11 +90,7 @@ describe("SystemNoticeCard model fallback", () => {
       />,
     );
 
-    expect(
-      screen.getByText("Model fell back from anthropic/claude-a to openai/gpt-b"),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("Provider unavailable (HTTP 503)")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Technical details/ }));
+    expect(screen.getByText("Fallen back to gpt-b")).toBeInTheDocument();
     expect(screen.getByText("Provider unavailable (HTTP 503)")).toBeInTheDocument();
     expect(screen.queryByText(/stale/i)).not.toBeInTheDocument();
   });
@@ -109,13 +103,12 @@ describe("SystemNoticeCard model fallback", () => {
       />,
     );
 
+    // No structured data, so there is no `to` to name and the face cannot be
+    // recomposed as "Fallen back to X" without inventing a model. The
+    // gateway's own sentence stands, with the reason beside it.
     expect(
       screen.getByText("Attempting model fallback from anthropic/claude-a to openai/gpt-b"),
     ).toBeInTheDocument();
-    // Parsed out of prose rather than read from data, but it is the same
-    // provider text arriving by another route, so it is demoted the same way.
-    expect(screen.queryByText("Provider unavailable (HTTP 503)")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Technical details/ }));
     expect(screen.getByText("Provider unavailable (HTTP 503)")).toBeInTheDocument();
   });
 
@@ -143,7 +136,7 @@ describe("SystemNoticeCard model fallback", () => {
       />,
     );
 
-    expect(screen.getByText("Serving from xai/grok-4.6")).toBeInTheDocument();
+    expect(screen.getByText("Serving from grok-4.6")).toBeInTheDocument();
     expect(screen.getByText("You've ignored openai-codex/gpt-5.6-terra")).toHaveClass(
       "text-muted-foreground",
     );
@@ -176,7 +169,7 @@ describe("SystemNoticeCard model fallback", () => {
       />,
     );
 
-    expect(screen.getByText("Serving from anthropic/claude-opus-5")).toBeInTheDocument();
+    expect(screen.getByText("Serving from claude-opus-5")).toBeInTheDocument();
     expect(
       screen.getByText("You've switched off the provider of openai-codex/gpt-5.6-terra"),
     ).toBeInTheDocument();
@@ -207,7 +200,7 @@ describe("SystemNoticeCard model fallback", () => {
       />,
     );
 
-    expect(screen.getByText("Serving from anthropic/claude-opus-5")).toBeInTheDocument();
+    expect(screen.getByText("Serving from claude-opus-5")).toBeInTheDocument();
     expect(
       screen.getByText("Switched off by you: openai-codex/gpt-5.6-terra"),
     ).toBeInTheDocument();

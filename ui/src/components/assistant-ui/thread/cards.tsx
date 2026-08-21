@@ -29,6 +29,7 @@ import {
   resolveProviderFamily,
   compareOllamaModels,
   compareModelsByRelease,
+  displayModelName,
 } from "@/components/modelProviders";
 import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelContext";
 import { resolveExecApproval } from "@/gateway/execApprovals";
@@ -982,11 +983,18 @@ const GATEWAY_RESTART_NOTICE_TEXT =
 type ModelFallbackNoticeParts = {
   /** The human line: what the router did. */
   transition: string;
-  /** A gateway-AUTHORED sentence, safe to show. Empty when all we have is the
-   *  provider's own words, which go to `technical` instead. */
+  /** What went wrong, in words meant for a reader. Shown on the card face:
+   *  the operator asked for it there ("it shuold say want went wrong"), and
+   *  removing it -- which is what e2999abaf did while fixing a raw string
+   *  leaking into the title -- took information off the card instead of
+   *  composing it. Presentability of this string is the gateway's job, not the
+   *  UI's; a surface that hides data it distrusts is fixing the wrong layer. */
   reason: string;
   /** The provider's / router's raw string, for the disclosure only. */
   technical: string;
+  /** `provider/model` that actually served, when known. The face names it in
+   *  catalogue words. */
+  served: string;
 };
 
 const MODEL_FALLBACK_ATTEMPT_PREFIX = "Attempting model fallback from ";
@@ -997,9 +1005,21 @@ function readFallbackDataString(data: Record<string, unknown> | undefined, key: 
   return typeof value === "string" ? value.trim() : "";
 }
 
+/** `provider/model` in the catalogue's words ("Claude Opus 4.8"), falling back
+ *  to the bare id when the catalogue does not carry it. Read from the model
+ *  list the client already holds -- no lookup, nothing new on the wire. */
+function friendlyModelRef(ref: string, catalogue: ModelChoice[]): string {
+  const slash = ref.indexOf("/");
+  const provider = slash < 0 ? "" : ref.slice(0, slash);
+  const id = slash < 0 ? ref : ref.slice(slash + 1);
+  const match = catalogue.find((m) => (provider ? m.provider === provider : true) && m.id === id);
+  return match ? displayModelName(match) : id || ref;
+}
+
 function splitModelFallbackNotice(
   text: string,
   data: Record<string, unknown> | undefined,
+  catalogue: ModelChoice[],
 ): ModelFallbackNoticeParts | null {
   const trimmed = text.trim();
   const prefix = trimmed.startsWith(MODEL_FALLBACK_COMPLETE_PREFIX)
@@ -1035,8 +1055,14 @@ function splitModelFallbackNotice(
     // whose reason is something other than an ignore must not be narrated as one.
     const detail = readFallbackDataString(data, "detail");
     return {
-      transition: `Serving from ${to}`,
+      // NOT "Fallen back": #496 ruled that an operator's own displacement gets
+      // calm substitution framing, never recovery language. The operator's
+      // "it should simply say 'fallen back to the model'" was said looking at
+      // a FAILURE card; applying it here would re-frame their own choice as an
+      // outage, which is the exact defect #496 fixed.
+      transition: `Serving from ${friendlyModelRef(to, catalogue)}`,
       reason: detail || (structuredReason ? `${structuredReason}: ${from}` : from),
+      served: to,
       // Nothing demoted on this path: an intent reason is a sentence about the
       // operator's own action ("Switched off by you: openai-codex/gpt-5.6-terra"),
       // composed in canon, not a provider fault code.
@@ -1045,14 +1071,15 @@ function splitModelFallbackNotice(
   }
   if (from && to && structuredReason) {
     return {
-      transition: `${prefix ?? MODEL_FALLBACK_ATTEMPT_PREFIX}${from} to ${to}`,
-      // The raw reason is DEMOTED, not shown and not dropped. It was rendering
-      // as the line under the title -- close enough to the top of the card that
-      // the operator read it as the heading -- and on a drill it says "injected
-      // fault fault-7: overloaded on account:… (operator fallover drill)". The
-      // card's own sentence is the transition; the fault code is a detail.
-      reason: "",
+      // "Fallen back to <model>", the operator's own words for this card, and
+      // the friendly name the rest of the product uses -- not the wire id.
+      transition: `Fallen back to ${friendlyModelRef(to, catalogue)}`,
+      // Back on the face. It was briefly demoted to the disclosure to stop a
+      // fault code reading as the card's title; the title is a constant now,
+      // so the reason can say what went wrong where it is read.
+      reason: structuredReason,
       technical: structuredReason,
+      served: to,
     };
   }
   if (!prefix) return null;
@@ -1066,9 +1093,11 @@ function splitModelFallbackNotice(
 
   const transition = trimmed.slice(0, reasonStart).trim();
   const reason = stripLeadingWarningEmoji(withoutFinalPeriod.slice(reasonStart + 2, -1)).trim();
-  // Parsed out of gateway prose, so it is the same provider text by another
-  // route -- demoted for the same reason.
-  return transition && reason ? { transition, reason: "", technical: reason } : null;
+  // Legacy prose with no structured data: `to` is unknown, so the face cannot
+  // be recomposed as "Fallen back to X" without inventing a model. The
+  // gateway's own transition sentence stands, and the reason goes back beside
+  // it where it was before e2999abaf.
+  return transition && reason ? { transition, reason, technical: reason, served: "" } : null;
 }
 
 /** A non-error system entry (model-fallback, gateway-restart, notice): a small
@@ -1460,6 +1489,48 @@ function InlineUserTurnRejectedCard({ data }: { data?: Record<string, unknown> }
 /** Render a structured system entry (gateway `__openclaw.kind:"system"`) only
  *  when that type has an explicit UI treatment. Model-only and unknown entries
  *  stay in transcript context without appearing in the chat. */
+/** The displacement card. Its own component because naming the served model in
+ *  catalogue words needs the model list, and SystemNoticeCard returns early a
+ *  dozen times before reaching this branch -- a hook up there would run on
+ *  every card type or not at all. */
+const ModelFallbackNoticeCard = ({
+  system,
+  text,
+}: {
+  system: SystemNoticeMeta;
+  text: string;
+}) => {
+  // Fetching: the terminal failure card in this same file already pulls the
+  // catalogue, so any chat showing a routing failure has paid for it. Skipping
+  // the fetch would save nothing on those chats and would show the wire id on
+  // a cold load -- the exact thing the operator asked us to stop doing.
+  const { models: catalogue } = useConnectedModels();
+  const parts = splitModelFallbackNotice(text, system.data, catalogue);
+  return parts ? (
+    <SystemNoticeStrip
+      severity={system.severity}
+      title={ROUTING_CARD_TITLE}
+      text={parts.transition}
+      detail={parts.reason || undefined}
+      explain={system.data}
+      // Only when it adds something. On the structured path the face already
+      // carries this string, and a disclosure that reveals the line above it
+      // is an affordance that promises more and delivers the same.
+      technical={parts.technical === parts.reason ? undefined : parts.technical}
+    />
+  ) : (
+    // Unparsed: `text` is the gateway's whole sentence, which is the most human
+    // thing available. The title still belongs -- it is the family's name, not
+    // a summary of this row.
+    <SystemNoticeStrip
+      severity={system.severity}
+      title={ROUTING_CARD_TITLE}
+      text={text}
+      explain={system.data}
+    />
+  );
+};
+
 export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; text: string }) {
   // Voice interruptions already render beside the caller's next message using
   // the authoritative [[e:voice-interrupt]] marker. Hide the duplicate system
@@ -1609,27 +1680,7 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
     return <GuardedNoticeCard text={text} data={system.data} />;
   }
   if (system.type === "model-fallback") {
-    const parts = splitModelFallbackNotice(text, system.data);
-    return parts ? (
-      <SystemNoticeStrip
-        severity={system.severity}
-        title={ROUTING_CARD_TITLE}
-        text={parts.transition}
-        detail={parts.reason || undefined}
-        explain={system.data}
-        technical={parts.technical}
-      />
-    ) : (
-      // Unparsed: `text` is the gateway's whole sentence, which is the most
-      // human thing available. The title still belongs -- it is the family's
-      // name, not a summary of this row.
-      <SystemNoticeStrip
-        severity={system.severity}
-        title={ROUTING_CARD_TITLE}
-        text={text}
-        explain={system.data}
-      />
-    );
+    return <ModelFallbackNoticeCard system={system} text={text} />;
   }
   if (system.type === "model-refused") {
     // Carries `why` but never `trace`: nothing was tried, so there is no walk
