@@ -84,7 +84,11 @@ describe("UsageCommandButton freshness", () => {
       ],
     };
     view.rerender(<UsageCommandButton />);
-    expect(screen.getByText("Updated 1m ago · retrying in 3m")).toBeInTheDocument();
+    // "retrying in" counts DOWN, so it rounds up: 3m05s reads "4m", meaning
+    // "no more than four minutes". "Updated 1m ago" beside it counts UP and
+    // still floors -- the same sentence carrying both intents, which is why
+    // this row is worth keeping as one assertion rather than two.
+    expect(screen.getByText("Updated 1m ago · retrying in 4m")).toBeInTheDocument();
   });
 
   it("renders pay-as-you-go balances without inventing a usage percentage", () => {
