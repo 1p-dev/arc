@@ -1396,6 +1396,7 @@ async function startOwnedGatewayServer(
   let routingMaintenance: ReturnType<typeof setInterval> | null = null;
   let tempCleanup: ReturnType<typeof setInterval> | null = null;
   let usageRetention: ReturnType<typeof setInterval> | null = null;
+  let orphanIndexSweep: ReturnType<typeof setInterval> | null = null;
   let usageBackfillKickoff: ReturnType<typeof setTimeout> | null = null;
   if (!minimalTestGateway) {
     ({
@@ -1406,6 +1407,7 @@ async function startOwnedGatewayServer(
       routingMaintenance,
       tempCleanup,
       usageRetention,
+      orphanIndexSweep,
       usageBackfillKickoff,
     } = startGatewayMaintenanceTimers({
       broadcast,
@@ -2308,6 +2310,7 @@ async function startOwnedGatewayServer(
     routingMaintenance,
     tempCleanup,
     usageRetention,
+    orphanIndexSweep,
     usageBackfillKickoff,
     agentUnsub,
     heartbeatUnsub,

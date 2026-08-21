@@ -55,5 +55,12 @@ export const HEALTH_REFRESH_INTERVAL_MS = 60_000;
 // the abort sweep is a backstop for run expiry (the entry already carries a 60s
 // grace over the run's own timeout) rather than the thing that enforces it.
 export const MAINTENANCE_SWEEP_INTERVAL_MS = 71_000;
+// Orphan chat-index sweep. Deliberately coprime with the tick (31s), the health
+// refresh (60s) and the maintenance sweep (71s), for the reason recorded above:
+// timers that share a factor pile onto the same cycle. Its own work is bounded
+// to 16 rows of awaited `stat`, so a coincidence here is cheap -- but the whole
+// point of that note is that cheap things stack, and this one runs on every
+// tenant rather than only where somebody opens chats.
+export const ORPHAN_INDEX_SWEEP_INTERVAL_MS = 67_000;
 export const DEDUPE_TTL_MS = 5 * 60_000;
 export const DEDUPE_MAX = 1000;

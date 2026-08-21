@@ -10,12 +10,14 @@ import {
 } from "../infra/managed-temp.js";
 import { cleanOldMedia } from "../media/store.js";
 import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js";
+import { runOrphanIndexSweep } from "./chat-history-index.js";
 import type { ChatRunEntry } from "./server-chat.js";
 import {
   DEDUPE_MAX,
   DEDUPE_TTL_MS,
   HEALTH_REFRESH_INTERVAL_MS,
   MAINTENANCE_SWEEP_INTERVAL_MS,
+  ORPHAN_INDEX_SWEEP_INTERVAL_MS,
   TICK_INTERVAL_MS,
 } from "./server-constants.js";
 import type { DedupeEntry } from "./server-shared.js";
@@ -60,6 +62,7 @@ export function startGatewayMaintenanceTimers(params: {
   routingMaintenance: ReturnType<typeof setInterval>;
   tempCleanup: ReturnType<typeof setInterval>;
   usageRetention: ReturnType<typeof setInterval>;
+  orphanIndexSweep: ReturnType<typeof setInterval>;
   usageBackfillKickoff: ReturnType<typeof setTimeout>;
 } {
   setBroadcastHealthUpdate((snap: SlimHealthSummary) => {
@@ -258,6 +261,14 @@ export function startGatewayMaintenanceTimers(params: {
   const usageRetention = setInterval(runUsageRetention, 60 * 60_000);
   runUsageRetention();
 
+  // The orphan chat-index sweep used to run only from inside readHistoryPage,
+  // so it fired exactly as often as somebody opened a chat -- and never at all
+  // on a tenant where nobody did, while stale rows kept arriving. Its batch and
+  // interval were dials on a machine that was switched off. A timer gives it a
+  // trigger that does not depend on anyone being logged in; the read-driven one
+  // stays, because it is free clearance wherever the box is already busy.
+  const orphanIndexSweep = setInterval(runOrphanIndexSweep, ORPHAN_INDEX_SWEEP_INTERVAL_MS);
+
   // One-shot history import into the usage store, deliberately off the boot
   // path: a marker makes almost every boot a no-op, and the first boot after
   // this ships walks the transcripts once, streaming and yielding as it goes.
@@ -276,6 +287,7 @@ export function startGatewayMaintenanceTimers(params: {
       routingMaintenance,
       tempCleanup,
       usageRetention,
+      orphanIndexSweep,
       usageBackfillKickoff,
     };
   }
@@ -312,6 +324,7 @@ export function startGatewayMaintenanceTimers(params: {
     routingMaintenance,
     tempCleanup,
     usageRetention,
+    orphanIndexSweep,
     usageBackfillKickoff,
   };
 }

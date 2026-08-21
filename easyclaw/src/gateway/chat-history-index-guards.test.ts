@@ -6,7 +6,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // The sweep's only observable output is a log line, so the logger is the seam.
 // Mocked rather than asserted through console/file settings, which vary by
 // environment and would make this test pass or fail for the wrong reason.
-const { sweepLog } = vi.hoisted(() => ({ sweepLog: { info: vi.fn() } }));
+const { sweepLog } = vi.hoisted(() => ({ sweepLog: { info: vi.fn(), warn: vi.fn() } }));
+
+// The sweep now distinguishes "absent" from "could not be read", and the only
+// deterministic way to produce the second is to make stat fail: a chmod-based
+// fixture does nothing when the suite runs as root.
+const { statOverride } = vi.hoisted(() => ({
+  statOverride: { impl: null as null | (() => Promise<never>) },
+}));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    stat: (target: string, ...rest: unknown[]) =>
+      statOverride.impl
+        ? statOverride.impl()
+        : (actual.stat as (...args: unknown[]) => Promise<unknown>)(target, ...rest),
+  };
+});
 vi.mock("../logging/subsystem.js", () => ({
   createSubsystemLogger: (subsystem: string) => ({
     subsystem,
@@ -14,7 +31,7 @@ vi.mock("../logging/subsystem.js", () => ({
     trace: vi.fn(),
     debug: vi.fn(),
     info: sweepLog.info,
-    warn: vi.fn(),
+    warn: sweepLog.warn,
     error: vi.fn(),
     fatal: vi.fn(),
   }),
@@ -118,18 +135,18 @@ describe("chat history index guards", () => {
     expect(indexedRowCount("chat_history_offsets", "archived-session")).toBe(0);
   });
 
-  it("bounded maintenance removes rows for an externally removed transcript", () => {
+  it("bounded maintenance removes rows for an externally removed transcript", async () => {
     writeTranscript(2);
     readHistoryPage("external-removal", transcriptPath, { limit: 50 });
     fs.rmSync(transcriptPath);
 
-    pruneMissingChatHistoryIndexesForTests();
+    await pruneMissingChatHistoryIndexesForTests();
 
     expect(indexedRowCount("chat_history_index", "external-removal")).toBe(0);
     expect(indexedRowCount("chat_history_offsets", "external-removal")).toBe(0);
   });
 
-  it("says so when it drops rows, and stays silent when it drops none", () => {
+  it("says so when it drops rows, and stays silent when it drops none", async () => {
     // The sweep runs off every history read, so an unconditional line would be
     // noise on a healthy box and the signal would be unfindable. Silence has to
     // mean "nothing was removed", or the log is not worth reading.
@@ -137,16 +154,46 @@ describe("chat history index guards", () => {
     readHistoryPage("logged-removal", transcriptPath, { limit: 50 });
 
     sweepLog.info.mockClear();
-    pruneMissingChatHistoryIndexesForTests();
+    await pruneMissingChatHistoryIndexesForTests();
     expect(sweepLog.info, "a sweep that drops nothing must log nothing").not.toHaveBeenCalled();
 
     fs.rmSync(transcriptPath);
-    pruneMissingChatHistoryIndexesForTests();
+    await pruneMissingChatHistoryIndexesForTests();
 
     expect(sweepLog.info).toHaveBeenCalledTimes(1);
     const [message, meta] = sweepLog.info.mock.calls[0]!;
     expect(message).toContain("pruned 1 index row(s) whose transcript is missing");
     expect(message).toContain("logged-removal");
     expect(meta).toMatchObject({ dropped: 1 });
+  });
+
+  it("keeps the row when the transcript cannot be READ, rather than assuming it is gone", async () => {
+    // `existsSync` reported "absent" for a permission error, an unreadable mount
+    // and a genuinely deleted file alike, so the sweep could drop a live index
+    // row on a transient fault. That was survivable while the only trigger was a
+    // history read on an active tenant; a timer runs this on every tenant.
+    //
+    // heal-chat-history states the rule the platform already follows: an ENOENT
+    // from a healthy probe means the file is absent, but "an unreadable
+    // directory, EACCES, database failure … is uncertainty. Stop."
+    writeTranscript(2);
+    readHistoryPage("unreadable", transcriptPath, { limit: 50 });
+    expect(indexedRowCount("chat_history_index", "unreadable")).toBe(1);
+
+    sweepLog.warn.mockClear();
+    statOverride.impl = () =>
+      Promise.reject(Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }));
+    try {
+      await pruneMissingChatHistoryIndexesForTests();
+    } finally {
+      statOverride.impl = null;
+    }
+
+    expect(
+      indexedRowCount("chat_history_index", "unreadable"),
+      "an unreadable transcript is uncertainty, not absence -- the row must survive",
+    ).toBe(1);
+    expect(sweepLog.warn).toHaveBeenCalledTimes(1);
+    expect(sweepLog.warn.mock.calls[0]![0]).toContain("could not be read");
   });
 });

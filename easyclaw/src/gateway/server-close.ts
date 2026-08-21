@@ -42,6 +42,7 @@ export function createGatewayCloseHandler(params: {
   routingMaintenance?: ReturnType<typeof setInterval> | null;
   tempCleanup?: ReturnType<typeof setInterval> | null;
   usageRetention?: ReturnType<typeof setInterval> | null;
+  orphanIndexSweep?: ReturnType<typeof setInterval> | null;
   usageBackfillKickoff?: ReturnType<typeof setTimeout> | null;
   agentUnsub: (() => void) | null;
   heartbeatUnsub: (() => void) | null;
@@ -200,6 +201,9 @@ export function createGatewayCloseHandler(params: {
       }
       if (params.usageRetention) {
         clearInterval(params.usageRetention);
+      }
+      if (params.orphanIndexSweep) {
+        clearInterval(params.orphanIndexSweep);
       }
       if (params.usageBackfillKickoff) {
         clearTimeout(params.usageBackfillKickoff);

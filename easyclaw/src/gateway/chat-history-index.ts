@@ -31,6 +31,7 @@
 
 import { createHash, randomUUID, type Hash } from "node:crypto";
 import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
+import { stat as statAsync } from "node:fs/promises";
 import { resolve as resolvePath } from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { normalizeUsage, type UsageLike } from "../agents/usage.js";
@@ -102,7 +103,10 @@ const MAX_INDEX_HEADER_PAGE_LIMIT = 1000;
 const MAX_INDEX_HEADER_ID_LOOKUP = 4096;
 const INDEX_HEADER_ID_QUERY_CHUNK = 256;
 const ORPHAN_SWEEP_BATCH_SIZE = 16;
-const ORPHAN_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+// Minimum spacing between sweeps, from either trigger. Lowered from 5 min when
+// the timer landed: the batch stays at 16 (a bigger one is a main-thread block
+// waiting to happen), so throughput comes from firing more often, not harder.
+const ORPHAN_SWEEP_INTERVAL_MS = 60 * 1000;
 /** Enough ids to recognise what went, without turning one line into a list. */
 const ORPHAN_SWEEP_LOG_SAMPLE = 5;
 
@@ -189,6 +193,8 @@ interface MessageOffsetRuntimeCache {
   certifiedAppendHits: number;
   fallbackPrefixBytesHashed: number;
   nextOrphanSweepAt?: number;
+  /** Guards against a timer firing while a slow async sweep is still walking. */
+  orphanSweepInFlight?: boolean;
   orphanSweepCursorSessionId?: string;
 }
 
@@ -1527,10 +1533,15 @@ export function dropIndexBestEffort(sessionId: string | undefined): void {
  * a gateway lifecycle method. Existing transcript paths are deliberately kept:
  * a retained file may still be reachable through another session store.
  */
-function pruneMissingIndexesBestEffort(force = false): void {
+async function pruneMissingIndexesBestEffort(force = false): Promise<void> {
   const state = runtimeCache();
   const now = Date.now();
   if (!force && (state.nextOrphanSweepAt ?? 0) > now) return;
+  // A timer now fires this as well as history reads, and an async sweep can
+  // outlive its own interval on slow storage. Without this, two firings walk
+  // the same cursor and the second re-stats what the first is already dropping.
+  if (state.orphanSweepInFlight) return;
+  state.orphanSweepInFlight = true;
   state.nextOrphanSweepAt = now + ORPHAN_SWEEP_INTERVAL_MS;
 
   try {
@@ -1558,11 +1569,33 @@ function pruneMissingIndexesBestEffort(force = false): void {
     state.orphanSweepCursorSessionId =
       rows.length < ORPHAN_SWEEP_BATCH_SIZE ? undefined : last?.sessionId;
     const dropped: string[] = [];
+    let uncertain = 0;
     for (const row of rows) {
-      if (!existsSync(row.transcriptPath)) {
-        dropIndex(row.sessionId);
-        dropped.push(row.sessionId);
+      // Awaited per row so the loop yields. This used to be `existsSync`, which
+      // was fine when the only trigger was a history read on an active tenant;
+      // a timer runs it on every tenant, so a batch of synchronous stats against
+      // network-backed storage would now be a main-thread block somewhere that
+      // never paid one. Yielding costs nothing here -- nothing waits on this.
+      try {
+        await statAsync(row.transcriptPath);
+      } catch (error) {
+        // ONLY absence justifies dropping the row. An unreadable mount, a
+        // permission regression or any other probe failure is uncertainty, and
+        // heal-chat-history states the rule plainly: "is uncertainty. Stop."
+        // `existsSync` could not tell those apart and reported both as absent.
+        if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+          dropIndex(row.sessionId);
+          dropped.push(row.sessionId);
+        } else {
+          uncertain += 1;
+        }
       }
+    }
+    if (uncertain > 0) {
+      log.warn(
+        `left ${uncertain} index row(s) alone: the transcript could not be read, which is not the same as absent`,
+        { uncertain, batch: rows.length },
+      );
     }
     // Silent when it drops nothing, which is almost every pass -- this runs off
     // every history read, so an unconditional line would be pure noise. One line
@@ -1577,12 +1610,26 @@ function pruneMissingIndexesBestEffort(force = false): void {
     }
   } catch {
     // This is maintenance for disposable rows; history reads remain authoritative.
+  } finally {
+    state.orphanSweepInFlight = false;
   }
 }
 
+/**
+ * Timer entry point. The sweep's only trigger used to be `readHistoryPage`, so
+ * it ran exactly as often as somebody opened a chat -- and not at all on a
+ * tenant where nobody did, while stale rows kept arriving. Tuning its batch or
+ * interval could not fix that: they are dials on a machine that was switched
+ * off. The read-driven trigger is kept as well, because it is free clearance
+ * wherever the box is already active.
+ */
+export function runOrphanIndexSweep(): void {
+  void pruneMissingIndexesBestEffort();
+}
+
 /** Test-only deterministic entry point for the bounded orphan sweep. */
-export function pruneMissingChatHistoryIndexesForTests(): void {
-  pruneMissingIndexesBestEffort(true);
+export async function pruneMissingChatHistoryIndexesForTests(): Promise<void> {
+  await pruneMissingIndexesBestEffort(true);
 }
 
 // ---------------------------------------------------------------------------
@@ -3715,7 +3762,7 @@ export function readHistoryPage(
   const runtime = locatorCatchupRuntime();
   runtime.foregroundReads.set(sessionId, (runtime.foregroundReads.get(sessionId) ?? 0) + 1);
   try {
-    pruneMissingIndexesBestEffort();
+    void pruneMissingIndexesBestEffort();
     let lastError: unknown;
     for (let attempt = 0; attempt < SNAPSHOT_RETRIES; attempt += 1) {
       try {
