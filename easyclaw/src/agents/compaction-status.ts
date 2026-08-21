@@ -180,7 +180,7 @@ type CompactionStatusParams = {
 function skippedCompactionStatusText(reason?: string): string {
   switch (reason) {
     case "base_prompt_exceeds_model_window":
-      return "Conversation cannot be compacted enough for this model because the required prompt is too large.";
+      return "Conversation cannot be compacted enough for this model: the fixed part of the prompt (instructions and tools) is already larger than its context window. Start a new chat or pick a model with a bigger window.";
     case "newest_turn_exceeds_model_window":
       // Says what to DO. The previous wording ("the newest turn must remain
       // intact") described an internal rule and left the operator with no move,

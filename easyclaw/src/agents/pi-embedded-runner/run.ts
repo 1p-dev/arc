@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/status.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
+import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/displacement.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import {
@@ -394,19 +395,27 @@ function buildCompactionImpossibleFitRunResult(params: {
   sessionId: string;
   provider: string;
   model: string;
+  /** Friendly model name for the notice; falls back to provider/model. */
+  modelLabel?: string;
+  /** The window the turn was measured against, for the notice. */
+  contextWindowTokens?: number;
   usageAccumulator: UsageAccumulator;
   lastRunPromptUsage: ReturnType<typeof normalizeUsage> | undefined;
   lastAssistant?: { usage?: unknown } | null;
   lastTurnTotal?: number;
   systemPromptReport?: EmbeddedPiRunResult["meta"]["systemPromptReport"];
 }): EmbeddedPiRunResult {
-  const errorText =
-    `Context overflow: ${params.reason}. ` +
-    "The active model cannot fit the mandatory prompt and protected current turn.";
+  // Canon-owned plain-words notice; the raw reason stays in `error.kind`.
+  const errorText = formatImpossibleFitNotice({
+    modelLabel: params.modelLabel?.trim() || `${params.provider}/${params.model}`,
+    reason: params.reason,
+    contextWindowTokens: params.contextWindowTokens,
+    promptTokens: derivePromptTokens(params.lastRunPromptUsage),
+  });
   return {
     payloads: [
       {
-        text: "Context overflow: prompt too large for the model.",
+        text: errorText,
         isError: true,
       },
     ],
@@ -1777,6 +1786,8 @@ export async function runEmbeddedPiAgent(
                       sessionId: sessionIdUsed,
                       provider,
                       model: model.id,
+                      modelLabel: model.name,
+                      contextWindowTokens: effectiveModel.contextWindow,
                       usageAccumulator,
                       lastRunPromptUsage,
                       lastAssistant,
@@ -2129,7 +2140,7 @@ export async function runEmbeddedPiAgent(
                   return {
                     payloads: [
                       {
-                        text: "Context overflow: prompt too large for the model.",
+                        text: CONTEXT_OVERFLOW_NOTICE,
                         isError: true,
                       },
                     ],
@@ -2651,6 +2662,8 @@ export async function runEmbeddedPiAgent(
                         sessionId: sessionIdUsed,
                         provider,
                         model: model.id,
+                        modelLabel: model.name,
+                        contextWindowTokens: effectiveModel.contextWindow,
                         usageAccumulator,
                         lastRunPromptUsage,
                         lastAssistant,

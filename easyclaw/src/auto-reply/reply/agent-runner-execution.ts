@@ -34,6 +34,7 @@ import {
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { turnCarriesImageInput } from "../../agents/pi-embedded-runner/run/images.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
+import { CONTEXT_RECOVERY_PRESERVED_NOTICE } from "../../canon/displacement.js";
 import {
   deleteSessionStoreEntries,
   resolveGroupSessionKey,
@@ -96,8 +97,7 @@ export type AgentRunLoopResult =
     }
   | { kind: "final"; payload: ReplyPayload };
 
-const CONTEXT_RECOVERY_PRESERVED_TEXT =
-  "⚠️ Context recovery failed, but your conversation was preserved. Try /compact or switch to a model with a larger context window.";
+const CONTEXT_RECOVERY_PRESERVED_TEXT = CONTEXT_RECOVERY_PRESERVED_NOTICE;
 
 type AgentTurnTerminalScope = {
   release: (error: unknown) => void;

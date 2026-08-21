@@ -34,11 +34,11 @@ describe("sanitizeUserFacingText", () => {
   });
 
   it.each([
-    "Context overflow: prompt too large for the model. Try /reset (or /new) to start a fresh session, or use a larger-context model.",
+    "Context overflow: this chat is too large for the model's context window. Start a new chat, compact this one, or pick a model with a bigger window. Try /reset (or /new) to start a fresh session, or use a larger-context model.",
     "Request size exceeds model context window",
   ])("sanitizes direct context-overflow error: %s", (text) => {
     expect(sanitizeUserFacingText(text, { errorContext: true })).toContain(
-      "Context overflow: prompt too large for the model.",
+      "Context overflow: this chat is too large for the model's context window. Start a new chat, compact this one, or pick a model with a bigger window.",
     );
   });
 
@@ -46,12 +46,12 @@ describe("sanitizeUserFacingText", () => {
     const text =
       'Ollama API error 400: {"StatusCode":400,"Status":"400 Bad Request","error":"prompt too long; exceeded max context length by 4 tokens"}';
     expect(sanitizeUserFacingText(text, { errorContext: true })).toContain(
-      "Context overflow: prompt too large for the model.",
+      "Context overflow: this chat is too large for the model's context window. Start a new chat, compact this one, or pick a model with a bigger window.",
     );
   });
 
   it.each([
-    "Changelog note: we fixed false positives for `Context overflow: prompt too large for the model. Try /reset (or /new) to start a fresh session, or use a larger-context model.` in 2026.2.9",
+    "Changelog note: we fixed false positives for `Context overflow: this chat is too large for the model's context window. Start a new chat, compact this one, or pick a model with a bigger window. Try /reset (or /new) to start a fresh session, or use a larger-context model.` in 2026.2.9",
     "nah it failed, hit a context overflow. the prompt was too large for the model. want me to retry it with a different approach?",
     "Problem: When a subagent reads a very large file, it can exceed the model context window. Auto-compaction cannot help in that case.",
   ])("does not rewrite regular context-overflow mentions: %s", (text) => {

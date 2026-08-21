@@ -464,3 +464,74 @@ export function formatTerminalWalkWhy(params: Parameters<typeof explainTerminalW
 
 /** The one sentence every refused switch adds after its refusal text. */
 export const REFUSAL_STAYS_SENTENCE = "The chat stays on its current model.";
+
+// ---------------------------------------------------------------------------
+// Context-overflow notices (operator, 2026-08-21: "make that a more customer
+// friendly explanation"). One owner for the sentences a chat user reads when a
+// turn cannot fit the model: the impossible-fit result, the generic overflow
+// line, and the channel recovery line. Raw reason codes ride in the result's
+// `kind` slot, never in these sentences.
+//
+// The "Context overflow:" lead is load-bearing: `isContextOverflowError`
+// recognises our own notices by it on every reply surface (webchat, channels,
+// CLI), so it stays on the generic and impossible-fit sentences.
+
+export type ImpossibleFitReason =
+  | "base_prompt_exceeds_model_window"
+  | "newest_turn_exceeds_model_window";
+
+/** "16k", "1.2M", "900": the short token figure the operator's vocabulary uses. */
+function formatTokensShort(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) {
+    return "";
+  }
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  if (value >= 1_000) {
+    return `${Math.round(value / 1_000)}k`;
+  }
+  return String(Math.round(value));
+}
+
+/**
+ * The impossible-fit notice: the chat cannot fit the model at all, so no
+ * compaction or retry will help. Names the model in plain words, gives the
+ * measurement when known, and says what to do. Leads with "Context overflow:"
+ * so the overflow detectors still recognise it (see above).
+ */
+export function formatImpossibleFitNotice(params: {
+  /** Friendly model name when known, else the provider/model ref. */
+  modelLabel: string;
+  reason: ImpossibleFitReason;
+  contextWindowTokens?: number;
+  promptTokens?: number;
+}): string {
+  const model = params.modelLabel.trim() || "the model";
+  const window = params.contextWindowTokens ? formatTokensShort(params.contextWindowTokens) : "";
+  const size = params.promptTokens ? formatTokensShort(params.promptTokens) : "";
+  const windowText = window ? `its context window (${window})` : "its context window";
+  const sizeText = size ? ` (~${size} tokens)` : "";
+  if (params.reason === "newest_turn_exceeds_model_window") {
+    return (
+      `Context overflow: this chat is too large for ${model}: ${windowText} can't hold the ` +
+      `latest message and its replies${sizeText} whole, so compacting can't help. ` +
+      "Start a new chat, remove the large message, or pick a model with a bigger window."
+    );
+  }
+  return (
+    `Context overflow: this chat is too large for ${model}: ${windowText} can't hold the ` +
+    `conversation${sizeText}, and compacting can't make it fit. ` +
+    "Start a new chat or pick a model with a bigger window."
+  );
+}
+
+/** The generic overflow line when nothing more specific is known. */
+export const CONTEXT_OVERFLOW_NOTICE =
+  "Context overflow: this chat is too large for the model's context window. " +
+  "Start a new chat, compact this one, or pick a model with a bigger window.";
+
+/** Channel reply when automatic recovery from an overflow failed but the thread was kept. */
+export const CONTEXT_RECOVERY_PRESERVED_NOTICE =
+  "⚠️ This chat is too large for the model and could not be compacted automatically. " +
+  "Your conversation is preserved: try /compact, start a new chat, or switch to a model with a larger context window.";

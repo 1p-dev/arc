@@ -1,4 +1,5 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { CONTEXT_OVERFLOW_NOTICE } from "../../canon/displacement.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -705,7 +706,7 @@ export function formatAssistantErrorText(
   }
 
   if (isContextOverflowError(raw)) {
-    return "Context overflow: prompt too large for the model.";
+    return CONTEXT_OVERFLOW_NOTICE;
   }
 
   if (isReasoningConstraintErrorMessage(raw)) {
@@ -824,7 +825,7 @@ export function sanitizeUserFacingText(text: string, opts?: { errorContext?: boo
     }
 
     if (shouldRewriteContextOverflowText(trimmed)) {
-      return "Context overflow: prompt too large for the model.";
+      return CONTEXT_OVERFLOW_NOTICE;
     }
 
     if (isBillingErrorMessage(trimmed)) {

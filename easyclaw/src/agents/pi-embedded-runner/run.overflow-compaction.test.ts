@@ -214,10 +214,17 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
     expect(mockedGlobalHookRunner.runBeforeCompaction).not.toHaveBeenCalled();
     expect(mockedGlobalHookRunner.runAfterCompaction).not.toHaveBeenCalled();
     expect(result.meta.error?.kind).toBe("base_prompt_exceeds_model_window");
+    // Operator (2026-08-21): the customer reads plain words; the raw code stays
+    // in the kind slot and never in the sentence.
+    expect(result.meta.error?.message).toMatch(
+      /^Context overflow: this chat is too large for .+: its context window.* can't hold the conversation.*Start a new chat or pick a model with a bigger window\.$/,
+    );
+    expect(result.meta.error?.message).not.toContain("base_prompt_exceeds_model_window");
+    expect(result.payloads?.[0]?.text).toBe(result.meta.error?.message);
     expect(lifecycle).toContainEqual(
       expect.objectContaining({
         phase: "error",
-        error: expect.stringContaining("base_prompt_exceeds_model_window"),
+        error: expect.stringContaining("Context overflow: this chat is too large for"),
       }),
     );
   });

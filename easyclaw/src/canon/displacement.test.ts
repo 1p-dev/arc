@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isContextOverflowError } from "../agents/pi-embedded-helpers/errors.js";
 import {
   REFUSAL_STAYS_SENTENCE,
   describeTraceReason,
@@ -9,6 +10,9 @@ import {
   formatTraceStep,
   isOperatorIntentDisplacement,
   shouldAnnounceDisplacement,
+  CONTEXT_OVERFLOW_NOTICE,
+  CONTEXT_RECOVERY_PRESERVED_NOTICE,
+  formatImpossibleFitNotice,
 } from "./displacement.js";
 
 /**
@@ -251,5 +255,63 @@ describe("the terminal walk: nothing served", () => {
     ).toBe(
       "No model could serve this turn. Why: xai/grok-4.6: rate-limited; anthropic/claude-opus-5: provider overloaded. To: xai/grok-4.6 → anthropic/claude-opus-5 (none served). What you can do: wait for it to recover, or pick another model.",
     );
+  });
+});
+
+describe("context-overflow notices (operator, 2026-08-21: customer-friendly words)", () => {
+  it.each([
+    {
+      name: "base prompt, window and size known",
+      params: {
+        modelLabel: "GPT-5.6 Terra",
+        reason: "base_prompt_exceeds_model_window" as const,
+        contextWindowTokens: 16_000,
+        promptTokens: 30_000,
+      },
+      expected:
+        "Context overflow: this chat is too large for GPT-5.6 Terra: its context window (16k) can't hold the conversation (~30k tokens), and compacting can't make it fit. Start a new chat or pick a model with a bigger window.",
+    },
+    {
+      name: "base prompt, nothing measured",
+      params: {
+        modelLabel: "openai/gpt-5.6-terra",
+        reason: "base_prompt_exceeds_model_window" as const,
+      },
+      expected:
+        "Context overflow: this chat is too large for openai/gpt-5.6-terra: its context window can't hold the conversation, and compacting can't make it fit. Start a new chat or pick a model with a bigger window.",
+    },
+    {
+      name: "newest turn, window known",
+      params: {
+        modelLabel: "Claude Opus 5",
+        reason: "newest_turn_exceeds_model_window" as const,
+        contextWindowTokens: 200_000,
+        promptTokens: 1_250_000,
+      },
+      expected:
+        "Context overflow: this chat is too large for Claude Opus 5: its context window (200k) can't hold the latest message and its replies (~1.3M tokens) whole, so compacting can't help. Start a new chat, remove the large message, or pick a model with a bigger window.",
+    },
+  ])("says it in plain words: $name", ({ params, expected }) => {
+    const notice = formatImpossibleFitNotice(params);
+    expect(notice).toBe(expected);
+    // The raw code belongs in the result's kind slot, never in the sentence.
+    expect(notice).not.toContain("base_prompt");
+    expect(notice).not.toContain("newest_turn");
+    expect(notice).not.toContain("mandatory");
+    // The lead the overflow detectors key on stays.
+    expect(isContextOverflowError(notice)).toBe(true);
+  });
+
+  it("keeps the generic and recovery lines detectable and code-free", () => {
+    expect(isContextOverflowError(CONTEXT_OVERFLOW_NOTICE)).toBe(true);
+    expect(CONTEXT_OVERFLOW_NOTICE).toBe(
+      "Context overflow: this chat is too large for the model's context window. Start a new chat, compact this one, or pick a model with a bigger window.",
+    );
+    expect(CONTEXT_RECOVERY_PRESERVED_NOTICE).toBe(
+      "⚠️ This chat is too large for the model and could not be compacted automatically. Your conversation is preserved: try /compact, start a new chat, or switch to a model with a larger context window.",
+    );
+    for (const text of [CONTEXT_OVERFLOW_NOTICE, CONTEXT_RECOVERY_PRESERVED_NOTICE]) {
+      expect(text).not.toMatch(/[a-z]+_[a-z_]+/);
+    }
   });
 });
