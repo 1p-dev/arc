@@ -1,0 +1,353 @@
+/**
+ * The embedded-runner rotation harness, lifted from the auth-profile-rotation
+ * e2e file so the SAME mocks, builders and turn runner drive both the e2e
+ * suite and the unit-collected selection-stage tests (ruling 27: a test nobody
+ * runs is not coverage). One owner, one harness: import these, never copy them.
+ *
+ * Usage: call `loadEmbeddedRunner()` in `beforeAll` (it resets modules,
+ * installs the mocks, and dynamically imports the runner), then drive turns
+ * with `runAutoPinnedOpenAiTurn` / `runEmbeddedPiAgentInline`; arrange the
+ * store with `writeAuthStore`, read it back with `readUsageStats`.
+ */
+
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { vi } from "vitest";
+import type { OpenClawConfig } from "../../config/config.js";
+import type { AuthProfileFailureReason } from "../auth-profiles.js";
+import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
+
+// The rotation suites exercise the per-agent store file, not the single store.
+process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
+export const runEmbeddedAttemptMock =
+  vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
+export const resolveCopilotApiTokenMock = vi.fn();
+export const computeBackoffMock = vi.fn(
+  (
+    _policy: { initialMs: number; maxMs: number; factor: number; jitter: number },
+    _attempt: number,
+  ) => 321,
+);
+export const sleepWithAbortMock = vi.fn(
+  async (_ms: number, _abortSignal?: AbortSignal) => undefined,
+);
+
+/** Install the module mocks the runner needs; call after `vi.resetModules()`. */
+export const installRunEmbeddedMocks = () => {
+  vi.doMock("../../plugins/hook-runner-global.js", () => ({
+    getGlobalHookRunner: vi.fn(() => undefined),
+  }));
+  vi.doMock("../../context-engine/index.js", () => ({
+    ensureContextEnginesInitialized: vi.fn(),
+    resolveContextEngine: vi.fn(async () => ({
+      dispose: async () => undefined,
+    })),
+  }));
+  vi.doMock("../runtime-plugins.js", () => ({
+    ensureRuntimePluginsLoaded: vi.fn(),
+  }));
+  vi.doMock("../pi-embedded-runner/model.js", () => ({
+    resolveModelAsync: async (provider: string, modelId: string) => ({
+      model: {
+        id: modelId,
+        name: modelId,
+        api: "openai-responses",
+        provider,
+        baseUrl:
+          provider === "github-copilot" ? "https://api.copilot.example" : "https://example.com",
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 16_000,
+        maxTokens: 2048,
+      },
+      error: undefined,
+      authStorage: {
+        setRuntimeApiKey: vi.fn(),
+      },
+      modelRegistry: {},
+    }),
+  }));
+  vi.doMock("../pi-embedded-runner/run/attempt.js", () => ({
+    runEmbeddedAttempt: (params: unknown) => runEmbeddedAttemptMock(params),
+  }));
+  vi.doMock("../../plugins/provider-runtime.js", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../../plugins/provider-runtime.js")>();
+    return {
+      ...actual,
+      prepareProviderRuntimeAuth: async (params: {
+        provider: string;
+        context: { apiKey: string };
+      }) => {
+        if (params.provider !== "github-copilot") {
+          return undefined;
+        }
+        const token = await resolveCopilotApiTokenMock(params.context.apiKey);
+        return {
+          apiKey: token.token,
+          baseUrl: token.baseUrl,
+          expiresAt: token.expiresAt,
+        };
+      },
+    };
+  });
+  vi.doMock("../../infra/backoff.js", () => ({
+    computeBackoff: (
+      policy: { initialMs: number; maxMs: number; factor: number; jitter: number },
+      attempt: number,
+    ) => computeBackoffMock(policy, attempt),
+    sleepWithAbort: (ms: number, abortSignal?: AbortSignal) => sleepWithAbortMock(ms, abortSignal),
+  }));
+  vi.doMock("../pi-embedded-runner/compact.js", () => ({
+    compactEmbeddedPiSessionDirect: vi.fn(async () => {
+      throw new Error("compact should not run in auth profile rotation tests");
+    }),
+  }));
+  vi.doMock("../models-config.js", async (importOriginal) => {
+    const mod = await importOriginal<typeof import("../models-config.js")>();
+    return {
+      ...mod,
+      ensureOpenClawModelsJson: vi.fn(async () => ({ wrote: false })),
+    };
+  });
+};
+
+type RunEmbeddedPiAgent = typeof import("../pi-embedded-runner/run.js").runEmbeddedPiAgent;
+let loadedRunner: RunEmbeddedPiAgent | undefined;
+
+/**
+ * Reset the module graph, install the mocks, import the runner. Returns the
+ * runner and the logger module for suites that register log transports.
+ */
+export async function loadEmbeddedRunner(): Promise<{
+  runEmbeddedPiAgent: RunEmbeddedPiAgent;
+  logger: typeof import("../../logging/logger.js");
+}> {
+  vi.resetModules();
+  installRunEmbeddedMocks();
+  const { runEmbeddedPiAgent } = await import("../pi-embedded-runner/run.js");
+  const logger = await import("../../logging/logger.js");
+  loadedRunner = runEmbeddedPiAgent;
+  return { runEmbeddedPiAgent, logger };
+}
+
+/** Run the embedded runner with an inline enqueue (no lanes). */
+export async function runEmbeddedPiAgentInline(
+  params: Parameters<RunEmbeddedPiAgent>[0],
+): Promise<Awaited<ReturnType<RunEmbeddedPiAgent>>> {
+  if (!loadedRunner) {
+    throw new Error("embedded-rotation-harness: call loadEmbeddedRunner() in beforeAll first");
+  }
+  return await loadedRunner({
+    ...params,
+    enqueue: async (task) => await task(),
+  });
+}
+
+/** Default per-test mock posture: every unexpected call fails loudly. */
+export function resetHarnessMocks(): void {
+  runEmbeddedAttemptMock.mockReset();
+  runEmbeddedAttemptMock.mockImplementation(async () => {
+    throw new Error("unexpected extra runEmbeddedAttempt call");
+  });
+  resolveCopilotApiTokenMock.mockReset();
+  resolveCopilotApiTokenMock.mockImplementation(async () => {
+    throw new Error("unexpected extra Copilot token refresh");
+  });
+  computeBackoffMock.mockClear();
+  sleepWithAbortMock.mockClear();
+}
+
+/** A fetch that refuses: these suites never reach a network. */
+export function installRefusingFetch(): typeof fetch {
+  return vi.fn(async (input: string | URL | Request) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    throw new Error(`Unexpected fetch in test: ${url}`);
+  }) as typeof fetch;
+}
+
+export const baseUsage = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 0,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
+
+export const buildAssistant = (overrides: Partial<AssistantMessage>): AssistantMessage => ({
+  role: "assistant",
+  content: [],
+  api: "openai-responses",
+  provider: "openai",
+  model: "mock-1",
+  usage: baseUsage,
+  stopReason: "stop",
+  timestamp: Date.now(),
+  ...overrides,
+});
+
+export const makeAttempt = (
+  overrides: Partial<EmbeddedRunAttemptResult>,
+): EmbeddedRunAttemptResult => ({
+  aborted: false,
+  timedOut: false,
+  timedOutDuringCompaction: false,
+  promptError: null,
+  sessionIdUsed: "session:test",
+  systemPromptReport: undefined,
+  messagesSnapshot: [],
+  assistantTexts: [],
+  toolMetas: [],
+  lastAssistant: undefined,
+  didSendViaMessagingTool: false,
+  messagingToolSentTexts: [],
+  messagingToolSentMediaUrls: [],
+  messagingToolSentTargets: [],
+  cloudCodeAssistFormatError: false,
+  ...overrides,
+});
+
+/** One openai provider with one mock model; optional fallbacks. */
+export const makeConfig = (opts?: { fallbacks?: string[]; apiKey?: string }): OpenClawConfig =>
+  ({
+    agents: {
+      defaults: {
+        model: {
+          fallbacks: opts?.fallbacks ?? [],
+        },
+      },
+    },
+    models: {
+      providers: {
+        openai: {
+          api: "openai-responses",
+          apiKey: opts?.apiKey ?? "sk-test",
+          baseUrl: "https://example.com",
+          models: [
+            {
+              id: "mock-1",
+              name: "Mock 1",
+              reasoning: false,
+              input: ["text"],
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              contextWindow: 16_000,
+              maxTokens: 2048,
+            },
+          ],
+        },
+      },
+    },
+  }) satisfies OpenClawConfig;
+
+export type HarnessUsageStats = Record<
+  string,
+  {
+    lastUsed?: number;
+    cooldownUntil?: number;
+    disabledUntil?: number;
+    disabledReason?: AuthProfileFailureReason;
+    failureCounts?: Partial<Record<AuthProfileFailureReason, number>>;
+  }
+>;
+
+/** Two openai api_key accounts (p1, p2), optional anthropic; usageStats seed. */
+export const writeAuthStore = async (
+  agentDir: string,
+  opts?: {
+    includeAnthropic?: boolean;
+    usageStats?: HarnessUsageStats;
+  },
+) => {
+  const authPath = path.join(agentDir, "auth-profiles.json");
+  const payload = {
+    version: 1,
+    profiles: {
+      "openai:p1": { type: "api_key", provider: "openai", key: "sk-one" },
+      "openai:p2": { type: "api_key", provider: "openai", key: "sk-two" },
+      ...(opts?.includeAnthropic
+        ? { "anthropic:default": { type: "api_key", provider: "anthropic", key: "sk-anth" } }
+        : {}),
+    },
+    usageStats:
+      opts?.usageStats ??
+      ({
+        "openai:p1": { lastUsed: 1 },
+        "openai:p2": { lastUsed: 2 },
+      } as Record<string, { lastUsed?: number }>),
+  };
+  await fs.writeFile(authPath, JSON.stringify(payload));
+};
+
+export async function withAgentWorkspace<T>(
+  run: (ctx: { agentDir: string; workspaceDir: string }) => Promise<T>,
+) {
+  const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-agent-"));
+  const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-workspace-"));
+  try {
+    return await run({ agentDir, workspaceDir });
+  } finally {
+    await fs.rm(agentDir, { recursive: true, force: true });
+    await fs.rm(workspaceDir, { recursive: true, force: true });
+  }
+}
+
+/** One turn on openai/mock-1 with an (auto-)pinned account, default openai:p1. */
+export async function runAutoPinnedOpenAiTurn(params: {
+  agentDir: string;
+  workspaceDir: string;
+  sessionKey: string;
+  runId: string;
+  authProfileId?: string;
+  authProfileIdSource?: "auto" | "user";
+}) {
+  await runEmbeddedPiAgentInline({
+    sessionId: "session:test",
+    sessionKey: params.sessionKey,
+    sessionFile: path.join(params.workspaceDir, "session.jsonl"),
+    workspaceDir: params.workspaceDir,
+    agentDir: params.agentDir,
+    config: makeConfig(),
+    prompt: "hello",
+    provider: "openai",
+    model: "mock-1",
+    authProfileId: params.authProfileId ?? "openai:p1",
+    authProfileIdSource: params.authProfileIdSource ?? "auto",
+    timeoutMs: 5_000,
+    runId: params.runId,
+  });
+}
+
+/** The store after a turn: the falsifying measurement for "was it tried". */
+export async function readUsageStats(agentDir: string) {
+  const stored = JSON.parse(
+    await fs.readFile(path.join(agentDir, "auth-profiles.json"), "utf-8"),
+  ) as {
+    usageStats?: Record<
+      string,
+      {
+        lastUsed?: number;
+        cooldownUntil?: number;
+        disabledUntil?: number;
+        disabledReason?: AuthProfileFailureReason;
+        oauthRefreshFailure?: { kind?: string };
+      }
+    >;
+  };
+  return stored.usageStats ?? {};
+}
+
+export function mockSingleSuccessfulAttempt() {
+  runEmbeddedAttemptMock.mockResolvedValueOnce(
+    makeAttempt({
+      assistantTexts: ["ok"],
+      lastAssistant: buildAssistant({
+        stopReason: "stop",
+        content: [{ type: "text", text: "ok" }],
+      }),
+    }),
+  );
+}
