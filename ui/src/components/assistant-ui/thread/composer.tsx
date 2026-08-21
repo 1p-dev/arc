@@ -78,6 +78,28 @@ import {
 } from "./clipboard";
 import { QueuedMessagesPanel, useQueueComposerDraft } from "./queued-messages";
 
+/**
+ * Drop the composer's attachments while keeping anything typed.
+ *
+ * `reset()` is the composer's only clear and it takes the text with it. After a
+ * voice note is sent with files attached (#536) the files must go, but text the
+ * operator had half-written must not -- losing it would be a silent second bug,
+ * and nobody would report it as "the voice bug is back". They would just
+ * retype, and we would never hear about it.
+ *
+ * A named function rather than four lines inline, so that failure mode has
+ * somewhere to be asserted.
+ */
+export function clearDraftAttachmentsKeepingText(composer: {
+  getState: () => { text?: string };
+  reset: () => void;
+  setText: (text: string) => void;
+}): void {
+  const typed = composer.getState().text ?? "";
+  composer.reset();
+  if (typed) composer.setText(typed);
+}
+
 const CAMERA_INPUT_PROPS = {
   accept: "image/*",
   capture: "environment",
@@ -949,11 +971,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
         // it, so any typed draft is put straight back. Losing what someone had
         // half-written because they sent a voice note would be a worse bug than
         // the one being fixed here, and a silent one.
-        if (draftAttachments.length > 0) {
-          const typed = aui.composer().getState().text;
-          aui.composer().reset();
-          if (typed) aui.composer().setText(typed);
-        }
+        if (draftAttachments.length > 0) clearDraftAttachmentsKeepingText(aui.composer());
       } catch (err) {
         toast.error(describeChatAttachmentUploadError(err));
         recorderPhaseRef.current = "recovered";
