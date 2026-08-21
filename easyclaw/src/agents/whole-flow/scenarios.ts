@@ -87,10 +87,22 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "canary night showed the live shape: one profile terminally dead (auth_permanent) while two " +
       "siblings on the same provider were healthy and never reached.",
     status: "expected-fail",
+    // CORRECTED 2026-08-21, and the correction is the audit's own lesson.
+    //
+    // This scenario described ruling 27's failure before it happened, and its
+    // flipsWhen named W3 fact 1 + W4's classifiers -- both of which landed on
+    // 2026-08-20 without it flipping. It did not flip because the blocker was
+    // never W3/W4: the behaviour lives in `resolveUsableProfile`, a closure of
+    // `runEmbeddedPiAgent`, which THIS runner does not drive. The flipsWhen
+    // was wrong, so the marker rotted quietly while reading as tracked.
+    //
+    // The behaviour IS now covered, at the layer that can see it:
+    // `selection-stage.test.ts` case 1, revert-proven against pre-fix code.
+    // This entry stays expected-fail as a deliberate record of the gap in THIS
+    // harness rather than a claim about the platform.
     flipsWhen:
-      "W3 fact 1 (OAuth-refresh code vocabularies, all five copies pinned or generated) plus W4's " +
-      "per-provider classifiers land, so a terminal code is recognised identically everywhere rather " +
-      "than by three divergent definitions.",
+      "This runner reaches the embedded runner's own account selection. Until then the " +
+      "behaviour is covered by selection-stage.test.ts, not here -- do not flip this in place.",
     route: ["easy-test-harness/alpha"],
     profiles: [
       { id: "easy-test-harness:dead", provider: "easy-test-harness", type: "oauth", usage: { errorCount: 1, failureCounts: { auth_permanent: 1 } } },
@@ -149,9 +161,13 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "which today has four independent computations and a magic string. The scenario asserts the " +
       "behaviour rather than any one of those computations.",
     status: "expected-fail",
+    // Same correction as above: {9a2} confirms B1's standing disable and class
+    // P's signed_out predicate both project into the verdict at selection
+    // today, so the PLATFORM satisfies this. It still cannot flip here,
+    // because this runner does not reach selection at all.
     flipsWhen:
-      "Class P wiring: predicate faults project into the availability verdict at selection. " +
-      "Class O went live first (W4 wiring 1 + 2b); predicates are the remaining half.",
+      "This runner reaches the embedded runner's own account selection. The platform already " +
+      "satisfies this (B1 standing disable + class P predicate at selection); the gap is the harness.",
     route: ["easy-test-harness/alpha"],
     profiles: [
       { id: "easy-test-harness:out", provider: "easy-test-harness", type: "oauth" },
