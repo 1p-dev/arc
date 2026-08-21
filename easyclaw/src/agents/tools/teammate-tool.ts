@@ -25,7 +25,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 512,
       description:
-        "Target an existing session by its unique label for action=send (e.g. an ACP coding-harness session spawned with a label) when the exact sessionKey is not at hand.",
+        "action=send only. Targets an EXISTING session by its unique label (e.g. an ACP coding-harness session spawned with a label) when the exact sessionKey is not at hand. It does not name a session: start returns the new sessionKey, and set-label names one.",
     }),
   ),
   message: Type.String({
@@ -58,7 +58,15 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
           return jsonResult({ status: "error", error: "agentId is required for start." });
         }
         if (input.label !== undefined) {
-          return jsonResult({ status: "error", error: "start does not accept label." });
+          // A refusal that names the alternative: label looks like a plausible
+          // optional field on a flat schema, so agents reach for it to name a
+          // new chat. Without the next step they each pay this toll once and
+          // work around it.
+          return jsonResult({
+            status: "error",
+            error:
+              "start does not accept label. start returns the new sessionKey; name that session with action=set-label, or target an existing labelled session with action=send plus label.",
+          });
         }
       } else if (action === "send") {
         const hasSessionKey = typeof input.sessionKey === "string" && input.sessionKey.trim();
@@ -70,7 +78,11 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
           });
         }
         if (input.agentId !== undefined) {
-          return jsonResult({ status: "error", error: "send does not accept agentId." });
+          return jsonResult({
+            status: "error",
+            error:
+              "send does not accept agentId. send targets an existing session by sessionKey or label; use action=start with agentId to open a new chat.",
+          });
         }
       }
       const result = await executeAction(

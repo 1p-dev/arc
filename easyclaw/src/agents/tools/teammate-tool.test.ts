@@ -60,7 +60,10 @@ describe("teammate tool", () => {
         message: "Hello",
       }),
     ).resolves.toMatchObject({
-      details: { status: "error", error: "start does not accept label." },
+      details: {
+        status: "error",
+        error: expect.stringContaining("start does not accept label."),
+      },
     });
     await expect(
       tool.execute("send-1", { action: "send", message: "Hello" }),
@@ -75,7 +78,10 @@ describe("teammate tool", () => {
         message: "Hello",
       }),
     ).resolves.toMatchObject({
-      details: { status: "error", error: "send does not accept agentId." },
+      details: {
+        status: "error",
+        error: expect.stringContaining("send does not accept agentId."),
+      },
     });
   });
 
@@ -87,6 +93,65 @@ describe("teammate tool", () => {
     expect(schema.properties).toHaveProperty("label");
     expect(schema.properties?.label?.description).toContain("label");
     expect(tool.description).toContain("label");
+  });
+
+  // Parity guard: the schema is flat, so nothing structural stops an optional
+  // field being offered to an action that rejects it. `label` is send-only by
+  // deliberate design (482841d33: it resolves an EXISTING session, and
+  // set-label names one), and an agent reaching for it on start met a refusal
+  // that named no alternative. These pin the field-to-action mapping in the
+  // descriptions AND in the refusals, so the two cannot drift apart.
+  describe("optional fields stay pinned to the action that accepts them", () => {
+    const schemaOf = (tool: ReturnType<typeof createTeammateTool>) =>
+      tool.parameters as {
+        properties?: Record<string, { description?: string } | undefined>;
+      };
+
+    it("names the owning action in each action-scoped field description", () => {
+      const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config }))
+        .properties;
+      expect(props?.agentId?.description).toContain("action=start");
+      expect(props?.label?.description).toContain("action=send");
+      // sessionKey is the one field both actions legitimately take.
+      expect(props?.sessionKey?.description).toContain("action=send");
+      expect(props?.sessionKey?.description).toContain("action=start");
+    });
+
+    it("states label is not a naming mechanism, so start is not the place to reach for it", () => {
+      const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config }))
+        .properties;
+      expect(props?.label?.description).toContain("set-label");
+    });
+
+    it("refuses a misplaced field with the action that would accept it", async () => {
+      const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+
+      const startWithLabel = await tool.execute("parity-start", {
+        action: "start",
+        agentId: "researcher",
+        label: "some-label",
+        message: "Hello",
+      });
+      const startError = String(
+        (startWithLabel.details as { error?: unknown } | undefined)?.error ?? "",
+      );
+      expect(startError).toContain("start does not accept label");
+      // The point of the fix: the refusal has to carry the way forward.
+      expect(startError).toContain("set-label");
+      expect(startError).toContain("action=send");
+
+      const sendWithAgentId = await tool.execute("parity-send", {
+        action: "send",
+        agentId: "researcher",
+        sessionKey: "agent:researcher:main",
+        message: "Hello",
+      });
+      const sendError = String(
+        (sendWithAgentId.details as { error?: unknown } | undefined)?.error ?? "",
+      );
+      expect(sendError).toContain("send does not accept agentId");
+      expect(sendError).toContain("action=start");
+    });
   });
 
   it("returns remaining causal hops to the caller", async () => {
