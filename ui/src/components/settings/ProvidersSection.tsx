@@ -137,15 +137,33 @@ const DISABLE_DURATIONS: { label: string; durationMs?: number }[] = [
   { label: "Until I turn it back on" },
 ];
 
-/** Compact "time left" for a cooldown tag, e.g. "9m", "1h 5m". */
-function formatCooldownRemaining(until: number): string {
-  const ms = until - Date.now();
+/** Compact "time left" for a cooldown tag: "9m", "1h 5m", "23h", "1d 2h".
+ *
+ *  Always two units at most, and never a bare "1d" -- the operator's ask:
+ *  "i'd prefer to see hours (when it's under a day) ... or at a day", then
+ *  "show days AND hours". A weekly limit rounded to "1d" is the least useful
+ *  form of a countdown: it is the point where the number stops telling you
+ *  whether to wait or to go and do something else, and it stays "1d" for
+ *  twenty-three of those hours.
+ *
+ *  Exported for its tests, which is also why the boundaries are pinned rather
+ *  than described: the interesting rows are the ones either side of a unit
+ *  change. */
+export function formatCooldownRemaining(until: number, now: number = Date.now()): string {
+  const ms = until - now;
   if (ms <= 0) return "expiring";
   const mins = Math.ceil(ms / 60000);
   if (mins < 60) return `${mins}m`;
   const hours = Math.floor(mins / 60);
-  const rem = mins % 60;
-  return rem ? `${hours}h ${rem}m` : `${hours}h`;
+  if (hours < 24) {
+    const rem = mins % 60;
+    return rem ? `${hours}h ${rem}m` : `${hours}h`;
+  }
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  // Minutes are dropped above a day rather than shown as a third unit: at that
+  // range they are noise, and two units is the whole point of a compact tag.
+  return remHours ? `${days}d ${remHours}h` : `${days}d`;
 }
 
 // ---------------------------------------------------------------------------
