@@ -1,27 +1,41 @@
 import type { GatewayClient } from "./client";
 
-export type OrchestrationEventType =
-  | "job.updated"
-  | "job.deleted"
-  | "tasks.updated"
-  | "runs.updated"
-  | "mailbox.updated"
-  | "activity.updated"
-  | "workspace.updated"
-  | "workspace.deleted"
-  | "workspace.files.updated"
-  | "session_index.updated"
-  | "session_index.read"
-  | "session_index.read_scope"
-  | "chat.compaction.start"
-  | "chat.compaction.end"
-  | "skills.updated"
-  | "agents.updated"
-  | "flow.run.updated"
-  | "flow.run.cancelled"
-  | "memory_systems.updated"
-  | "projects.updated"
-  | "context_connections.updated";
+/**
+ * Every event type the UI can act on, and the exact filter sent to the poll.
+ *
+ * The array is the single source of truth and the union is derived from it, so
+ * the two cannot drift. That matters because this list is now a *filter*: the
+ * tail previously returned every domain event type and each subscriber ignored
+ * what it did not want, so an omission here silently starves a consumer rather
+ * than failing. Deriving the union means a handler cannot compare against a type
+ * that is absent from the filter and still typecheck, and a new consumer must
+ * add its type here to use it at all — which widens the filter automatically.
+ */
+export const ORCHESTRATION_EVENT_TYPES = [
+  "job.updated",
+  "job.deleted",
+  "tasks.updated",
+  "runs.updated",
+  "mailbox.updated",
+  "activity.updated",
+  "workspace.updated",
+  "workspace.deleted",
+  "workspace.files.updated",
+  "session_index.updated",
+  "session_index.read",
+  "session_index.read_scope",
+  "chat.compaction.start",
+  "chat.compaction.end",
+  "skills.updated",
+  "agents.updated",
+  "flow.run.updated",
+  "flow.run.cancelled",
+  "memory_systems.updated",
+  "projects.updated",
+  "context_connections.updated",
+] as const;
+
+export type OrchestrationEventType = (typeof ORCHESTRATION_EVENT_TYPES)[number];
 
 export type OrchestrationEvent = {
   seq: number;
@@ -123,6 +137,10 @@ class OrchestrationEventStream {
       const res = await this.gateway.request("orchestration.events.since", {
         cursor: this.cursor ?? 0,
         limit: MAX_BATCH,
+        // Without this the tail ships every domain event type on the bus and the
+        // client discards most of them, so unrelated traffic both crosses the
+        // wire and consumes the 200-row batch that real updates need.
+        types: [...ORCHESTRATION_EVENT_TYPES],
       });
 
       if (!res.ok || !res.payload) {
