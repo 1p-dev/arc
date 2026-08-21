@@ -508,7 +508,7 @@ const ANTHROPIC: CuratedModel[] = [
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh", "max", "adaptive"],
       native: "adaptive",
-      default: "medium",
+      default: "high",
       adaptive: true,
       toggles: { fast: true },
       note: "Thinking is on by default; disabling it is limited to high effort or below.",
@@ -545,7 +545,7 @@ const ANTHROPIC: CuratedModel[] = [
     effort: {
       levels: ["low", "medium", "high", "xhigh", "max", "adaptive"],
       native: "adaptive",
-      default: "medium",
+      default: "high",
       adaptive: true,
       note: "Always thinks — reasoning cannot be switched off.",
     },
@@ -582,7 +582,7 @@ const ANTHROPIC: CuratedModel[] = [
     effort: {
       levels: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
       native: "off",
-      default: "medium",
+      default: "high",
       adaptive: true,
       toggles: { fast: true },
       note: "Fast mode is a gated research preview at ~2x pricing.",
@@ -621,7 +621,7 @@ const ANTHROPIC: CuratedModel[] = [
     effort: {
       levels: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
       native: "adaptive",
-      default: "medium",
+      default: "high",
       adaptive: true,
       note: "Thinking is on by default; off is an explicit opt-out.",
     },
@@ -659,7 +659,7 @@ const ANTHROPIC: CuratedModel[] = [
     effort: {
       levels: ["off", "minimal", "low", "medium", "high"],
       native: "off",
-      default: "medium",
+      default: "high",
       note: "Budget-based thinking only.",
     },
   },
@@ -2372,7 +2372,7 @@ const DISABLED: CuratedModel[] = [
     effort: {
       levels: ["off", "minimal", "low", "medium", "high", "max", "adaptive"],
       native: "off",
-      default: "medium",
+      default: "high",
       adaptive: true,
     },
   },

@@ -50,6 +50,23 @@ describe("anthropic effort wrapper", () => {
     expect(payload.temperature).toBeUndefined();
   });
 
+  // The catalogue default is not decorative: with no session level the wrapper
+  // reads `spec.default` and that value is what goes on the wire. This row is
+  // the proof that raising the Claude default to `high` (operator, 2026-08-21)
+  // reaches the provider request, and it bites if the default is lowered again.
+  // Every LIVE Claude row with an adaptive spec. Haiku 4.5 is deliberately
+  // absent: it has no adaptive mode, so the wrapper passes it through and its
+  // effort travels by pi-ai's legacy budget path instead. claude-sonnet-4-6 is
+  // absent because it is parked in DISABLED and is not in CURATED at all.
+  it.each(["claude-opus-5", "claude-fable-5", "claude-opus-4-8", "claude-sonnet-5"])(
+    "sends the catalogue default when the chat has chosen nothing: %s",
+    (modelId) => {
+      const payload = patchPayload({ modelId, payload: legacyBudgetPayload() });
+      expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
+      expect(payload.output_config).toEqual({ effort: "high" });
+    },
+  );
+
   it("sends the native max tier", () => {
     const payload = patchPayload({
       modelId: "claude-opus-4-8",

@@ -80,17 +80,27 @@ describe("EffortSpec catalogue invariants", () => {
     expect(entry.effort?.toggles?.fast).toBe(true);
   });
 
-  it("defaults GPT and other adjustable models to medium", () => {
+  // THE POLICY, not a description of the rows. Changing an expectation here is
+  // a policy change and needs the operator, not a refactor.
+  //
+  // Operator, 2026-08-21, verbatim: "i think we need to change the defaults for
+  // models to a bit higher, like 'high' for claude". Claude rows therefore start
+  // at `high`; every other adjustable family keeps `medium`, including GPT (which
+  // was briefly `high` on 2026-07-20 and returned to `medium` a day later in
+  // b0b6ad2ed). Catalogue defaults are the LOWEST precedence: per-chat, per-model
+  // and global settings still win, so this only moves what a chat gets when
+  // nobody has chosen.
+  it("defaults Claude to high and other adjustable models to medium", () => {
     for (const rows of Object.values(CURATED)) {
       for (const row of rows) {
         if (!row.effort) {
           continue;
         }
-        if (
-          (row.provider === "openai" || row.provider === "openai-codex") &&
-          row.id.startsWith("gpt-")
-        ) {
-          expect(row.effort.default, `${row.provider}/${row.id}`).toBe("medium");
+        if (row.provider === "anthropic" && row.id.startsWith("claude-")) {
+          // A Claude row that cannot express `high` would silently escape the
+          // policy, so the level is asserted beside the default.
+          expect(row.effort.levels, `${row.provider}/${row.id}`).toContain("high");
+          expect(row.effort.default, `${row.provider}/${row.id}`).toBe("high");
         } else if (row.effort.levels.includes("medium")) {
           expect(row.effort.default, `${row.provider}/${row.id}`).toBe("medium");
         }
@@ -131,7 +141,11 @@ describe("clampEffortLevel", () => {
   it("snaps to the nearest ordinal without silently crossing into off", () => {
     // Inline off/low/medium/high spec (de-pinned from grok-4.3, now removed) --
     // clamp behaviour, not a specific model, is what this checks.
-    const grok: EffortSpec = { levels: ["off", "low", "medium", "high"], native: "low", default: "medium" };
+    const grok: EffortSpec = {
+      levels: ["off", "low", "medium", "high"],
+      native: "low",
+      default: "medium",
+    };
     expect(clampEffortLevel("xhigh", grok)).toBe("high");
     expect(clampEffortLevel("max", grok)).toBe("high");
     expect(clampEffortLevel("minimal", grok)).toBe("low"); // never off for a non-off request
@@ -212,12 +226,14 @@ describe("thinking surface reads the catalogue", () => {
   });
 
   it("resolves platform defaults from the spec", () => {
+    // Claude curated rows resolve to the raised default (operator, 2026-08-21);
+    // GPT and the rest still resolve to medium, just below.
     expect(resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-5" })).toBe(
-      "medium",
+      "high",
     );
     expect(
       resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-haiku-4-5-20251001" }),
-    ).toBe("medium");
+    ).toBe("high");
     expect(resolveThinkingDefaultForModel({ provider: "openai", model: "gpt-5.5-pro" })).toBe(
       "medium",
     );
@@ -236,7 +252,10 @@ describe("thinking surface reads the catalogue", () => {
       }),
     ).toBe("adaptive");
     expect(
-      resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-4-6-selfhosted" }),
+      resolveThinkingDefaultForModel({
+        provider: "anthropic",
+        model: "claude-opus-4-6-selfhosted",
+      }),
     ).toBe("adaptive");
     // A curated row still wins over its own family.
     expect(
