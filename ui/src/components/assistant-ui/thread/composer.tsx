@@ -824,8 +824,27 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   const currentSessionContextPercentage = useMemo(() => {
     const contextWindow = activeModelForFit?.contextWindow;
     if (!currentSessionTokens || !contextWindow || contextWindow <= 0) return undefined;
+    // The count above was measured on whatever model served the last call, and
+    // the row records that pair beside it (`llm_input` writes provider/model,
+    // `llm_output` writes the token count, same call). The window here belongs
+    // to the COMPOSER'S model. Divide one by the other and you get the defect
+    // the operator hit on the context dialog -- "621k / 372k = 100%" on a
+    // thread that had never compacted -- because a count taken in one
+    // tokenizer family cannot be spoken about in another's window.
+    //
+    // So: only when the row's pair matches the composer's model is the
+    // fraction about one model. Otherwise no ring: an absent gauge asks a
+    // question, a wrong one answers it. Rows with no pair recorded get the
+    // same treatment, because "we cannot tell" and "they differ" deserve the
+    // same silence.
+    const row = currentSessionRow as { model?: string; modelProvider?: string } | undefined;
+    const rowModel = row?.model;
+    const rowProvider = row?.modelProvider;
+    if (!rowModel) return undefined;
+    if (fitModelId && rowModel !== fitModelId) return undefined;
+    if (fitProvider && rowProvider && rowProvider !== fitProvider) return undefined;
     return Math.min(100, (currentSessionTokens / contextWindow) * 100);
-  }, [activeModelForFit?.contextWindow, currentSessionTokens]);
+  }, [activeModelForFit?.contextWindow, currentSessionTokens, currentSessionRow, fitModelId, fitProvider]);
 
   // Allow Enter to queue messages while the LLM is running.
   // The library's ComposerInput blocks Enter when isRunning, so we intercept first.
