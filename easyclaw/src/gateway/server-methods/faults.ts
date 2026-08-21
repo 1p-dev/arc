@@ -221,7 +221,13 @@ export const faultsHandlers: GatewayRequestHandlers = {
     const requestedBy = requesterOf(client);
     try {
       const record = setFault({ entity, state, reason, ttlSeconds, requestedBy });
-      log.info("fault set", {
+      // A fault that cannot take effect is not an error -- a masked one still
+      // applies if the disable is lifted inside its TTL, so refusing it would
+      // break a legitimate arrangement -- but it must not be logged at the same
+      // volume as one that will. The operator reading back a drill needs the
+      // line that says this exercised nothing (#519).
+      const effective = record.maskCheck.status === "clear";
+      const line = {
         evt: "fault.set",
         fault: record.id,
         entity: entityLabel(entity),
@@ -230,8 +236,17 @@ export const faultsHandlers: GatewayRequestHandlers = {
         reason: record.reason,
         by: requestedBy,
         mask: record.maskCheck.status,
+        ...(record.maskCheck.status === "unknown" ? { maskWhy: record.maskCheck.why } : {}),
+        ...(record.maskCheck.status === "masked"
+          ? { maskedBy: record.maskCheck.by, maskedDetail: record.maskCheck.detail }
+          : {}),
         ...(record.replaced ? { replaced: record.replaced } : {}),
-      });
+      };
+      if (effective) {
+        log.info("fault set", line);
+      } else {
+        log.warn("fault set but it will exercise nothing", line);
+      }
       respond(true, { fault: record }, undefined);
     } catch (err) {
       respond(
