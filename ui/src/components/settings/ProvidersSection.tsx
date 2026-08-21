@@ -40,6 +40,8 @@ import {
   SWITCHED_OFF_LOGO_CLASSES,
 } from "@/lib/modelAvailability";
 import { isDisableStanding } from "@/gateway/providerAccounts";
+import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
+import { useMinuteNow } from "@/hooks/useMinuteNow";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -137,33 +139,11 @@ const DISABLE_DURATIONS: { label: string; durationMs?: number }[] = [
   { label: "Until I turn it back on" },
 ];
 
-/** Compact "time left" for a cooldown tag: "9m", "1h 5m", "23h", "1d 2h".
- *
- *  Always two units at most, and never a bare "1d" -- the operator's ask:
- *  "i'd prefer to see hours (when it's under a day) ... or at a day", then
- *  "show days AND hours". A weekly limit rounded to "1d" is the least useful
- *  form of a countdown: it is the point where the number stops telling you
- *  whether to wait or to go and do something else, and it stays "1d" for
- *  twenty-three of those hours.
- *
- *  Exported for its tests, which is also why the boundaries are pinned rather
- *  than described: the interesting rows are the ones either side of a unit
- *  change. */
+/** "Time left" on a cooldown tag. The rule lives in lib/duration; this keeps
+ *  only the wording for a countdown that has run out, which is this surface's
+ *  to choose ("expiring" reads better on a tag than "Now"). */
 export function formatCooldownRemaining(until: number, now: number = Date.now()): string {
-  const ms = until - now;
-  if (ms <= 0) return "expiring";
-  const mins = Math.ceil(ms / 60000);
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) {
-    const rem = mins % 60;
-    return rem ? `${hours}h ${rem}m` : `${hours}h`;
-  }
-  const days = Math.floor(hours / 24);
-  const remHours = hours % 24;
-  // Minutes are dropped above a day rather than shown as a third unit: at that
-  // range they are noise, and two units is the whole point of a compact tag.
-  return remHours ? `${days}d ${remHours}h` : `${days}d`;
+  return formatTimeUntil(until, now) || "expiring";
 }
 
 // ---------------------------------------------------------------------------
@@ -450,6 +430,10 @@ export function ProvidersSection({
   // the cheap cooldowns.list RPC. A cooled account shows a tag in place of its
   // Test button; the engine skips it until it recovers.
   const cooldowns = useProviderCooldowns();
+  // One clock for every meter on this page, minute-granular. Without it the
+  // countdown is computed once at render and then quietly ages -- which is the
+  // whole of the operator's "so they update naturally".
+  const nowMs = useMinuteNow();
   const { data: providerHealth } = useProviderHealth();
   const accountIssues = useMemo(
     () => Object.fromEntries((providerHealth?.issues ?? []).map((issue) => [issue.profileId, issue])),
@@ -947,13 +931,14 @@ export function ProvidersSection({
       );
       if (res.ok) {
         const payload = res.payload as { expiresAt?: string };
-        let timeStr = "8h";
-        if (payload.expiresAt) {
-          const ms = new Date(payload.expiresAt).getTime() - Date.now();
-          const h = Math.floor(ms / 3_600_000);
-          const m = Math.round((ms % 3_600_000) / 60_000);
-          timeStr = h > 0 ? `${h}h ${m}m` : `${m}m`;
-        }
+        // A SIXTH copy of the duration rule lived here -- "valid for 8h 5m",
+        // hand-rolled inside a click handler, on the same page as the cooldown
+        // tag and the usage meters. Found by the guard below rather than by
+        // reading, which is the whole argument for having one.
+        const expiresAt = payload.expiresAt ? new Date(payload.expiresAt).getTime() : NaN;
+        const timeStr = Number.isFinite(expiresAt)
+          ? formatTimeUntil(expiresAt, Date.now()) || "less than a minute"
+          : "8h";
         setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: `Refreshed -- valid for ${timeStr}`, ok: true } }));
         // A test result describes the credential that existed before this
         // refresh. Keeping a failed result here makes a successful refresh look
@@ -1693,13 +1678,13 @@ export function ProvidersSection({
                             className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses(
                               "intent",
                             )}`}
-                            title={`Rate-limited (${cooldowns[p.id].reason}); routing is skipping this account. Recovers around ${new Date(
+                            title={`Rate-limited (${cooldowns[p.id].reason}); routing is skipping this account. Recovers ${formatLocalInstant(
                               cooldowns[p.id].until,
-                            ).toLocaleTimeString()}.`}
+                            )}.`}
                           >
                             <Snowflake className="w-3.5 h-3.5 shrink-0" />
                             <span className="hidden sm:inline">
-                              Cooling {formatCooldownRemaining(cooldowns[p.id].until)}
+                              Cooling {formatCooldownRemaining(cooldowns[p.id].until, nowMs)}
                             </span>
                           </span>
                           <button

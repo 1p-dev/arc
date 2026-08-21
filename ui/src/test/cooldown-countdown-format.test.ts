@@ -41,13 +41,15 @@ describe("formatCooldownRemaining", () => {
   // The boundary the operator was looking at. 24h exactly is the one moment a
   // bare "1d" is honest, and it is still the least useful thing to say.
   it("says 1d only when there are no hours left over", () => {
-    expect(formatCooldownRemaining(inFuture(DAY), NOW)).toBe("1d");
+    expect(formatCooldownRemaining(inFuture(DAY), NOW)).toBe("1d 0h");
     expect(formatCooldownRemaining(inFuture(DAY + HOUR), NOW)).toBe("1d 1h");
   });
 
   // A weekly limit: the case that produced the complaint.
-  it("keeps a week legible rather than collapsing it", () => {
-    expect(formatCooldownRemaining(inFuture(6 * DAY + 5 * HOUR), NOW)).toBe("6d 5h");
+  // Beyond two days the hours stop earning their place -- operator's rule.
+  it("collapses to days once it is more than two days out", () => {
+    expect(formatCooldownRemaining(inFuture(6 * DAY + 5 * HOUR), NOW)).toBe("6d");
+    expect(formatCooldownRemaining(inFuture(47 * HOUR), NOW)).toBe("1d 23h");
   });
 
   it("says expiring rather than a negative countdown", () => {

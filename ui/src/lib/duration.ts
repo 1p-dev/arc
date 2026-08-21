@@ -1,0 +1,145 @@
+/**
+ * The one humaniser for every meter that shows a time.
+ *
+ * Operator: "for the ui meters, shouldnt they really recieve the full utc times
+ * and humanise the time themselves, so they update naturally?" -- yes, and the
+ * second half is the part that had been missing. A label rendered from a
+ * pre-computed string, or from a `Date.now()` read at render time, is correct
+ * once and then quietly ages: "Resets in 3h" stays "3h" for three hours unless
+ * something else happens to re-render it.
+ *
+ * So every function here takes an absolute instant AND an explicit `now`. The
+ * caller supplies `now` from a shared tick (see `useMinuteNow`), which makes
+ * the label a pure function of two numbers: testable without mocking the clock,
+ * timezone-independent, and re-rendered by the tick rather than by luck.
+ *
+ * WHY ONE FILE. There were four implementations of this rule when it was
+ * written -- `formatCooldownRemaining`, `compactDuration`, its countdown twin,
+ * and `formatResetTime` -- and they disagreed. Three emitted a bare "1d" for
+ * anything from 24 to 47 hours, which is what the operator saw on a weekly
+ * limit; one had just been fixed and the others had not. Four copies of a rule
+ * is how a rule drifts, and the drift is invisible because each copy passes its
+ * own tests.
+ */
+
+/**
+ * What a duration is FOR, which decides how much precision it earns.
+ *
+ * `countdown` -- time remaining, something the reader acts on ("wait, or go and
+ * do something else"). Two units, and never a bare "1d" while hours remain: at
+ * that boundary a single unit stops answering the question and then says the
+ * same thing for twenty-three more hours.
+ *
+ * `elapsed` -- time since something happened ("Updated 3d ago"). Nobody acts on
+ * the hours in that, so a second unit is noise dressed as detail.
+ */
+export type DurationStyle = "countdown" | "elapsed";
+
+const MINUTE_MS = 60_000;
+
+/**
+ * Rounding, decided once for all six former copies: FLOOR, both directions.
+ *
+ * The first draft ceiled countdowns, reasoning that "0m" on a live countdown
+ * reads as expired. True at the bottom of the range and wrong everywhere above
+ * it: with 3m05s left, ceil says "4m", overstating by fifty-five seconds, where
+ * floor says "3m" and understates by five. The bottom case is handled where it
+ * actually occurs -- the sub-minute branch below, which never says "0m" while
+ * time remains -- rather than by distorting every other value to protect it.
+ *
+ * Caught by a test I had not touched: `retrying in 3m` became `4m`. Worth
+ * recording, because the reasoning for ceil was sound and still produced a
+ * worse label at every value but one.
+ */
+function totalMinutes(ms: number): number {
+  return Math.floor(ms / MINUTE_MS);
+}
+
+/**
+ * A span of milliseconds as a compact label: "45s", "9m", "1h 30m", "23h",
+ * "1d 2h". At most two units.
+ *
+ * Negative or zero spans return "" -- the caller decides what a finished
+ * countdown says, because "expiring", "Now" and "just now" are three different
+ * sentences and only the call site knows which it is in.
+ */
+export function formatDurationSpan(ms: number, style: DurationStyle): string {
+  if (ms <= 0) return "";
+  const seconds = Math.floor(ms / 1000);
+  // Sub-minute: a countdown says "1m" (it is still ticking and "0m" would read
+  // as done); an elapsed time can say the seconds honestly.
+  if (seconds < 60) return style === "countdown" ? "1m" : `${seconds}s`;
+  const minutes = totalMinutes(ms);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    const rem = minutes % 60;
+    return style === "countdown" && rem ? `${hours}h ${rem}m` : `${hours}h`;
+  }
+  const days = Math.floor(hours / 24);
+  if (style !== "countdown") return `${days}d`;
+  // Precision decays with distance, because usefulness does. Operator, on
+  // seeing "5d 19h": "which is a bit silly, that should just say 5d - this is
+  // for anything below 2d."
+  //
+  // Under two days the hours still change what you do -- "1d 0h" versus
+  // "1d 14h" is the difference between waiting up and going to bed. Past that
+  // they are decoration on a number nobody is going to sit out, so one unit.
+  // Note "1d 0h" rather than "1d": inside the two-day band the second unit is
+  // kept even at zero, so the label's SHAPE does not flicker as the hours tick
+  // down through a day boundary.
+  if (days >= 2) return `${days}d`;
+  return `${days}d ${hours % 24}h`;
+}
+
+/** Time remaining until an absolute instant. `""` once it has passed. */
+export function formatTimeUntil(instant: number, now: number): string {
+  return formatDurationSpan(instant - now, "countdown");
+}
+
+/** Time since an absolute instant. `""` for an instant in the future. */
+export function formatTimeSince(instant: number, now: number): string {
+  return formatDurationSpan(now - instant, "elapsed");
+}
+
+/**
+ * The same instant in the viewer's LOCAL time, for a hover title.
+ *
+ * Operator: "I guess on hover they could show the times in local time also."
+ * The humanised label answers "how long"; this answers "when", which is the
+ * question you ask when you are deciding whether to wait up for it. Same owner
+ * as the label, so the two can never describe different instants.
+ *
+ * Deliberately local and NOT UTC: the wire carries UTC so the two ends agree,
+ * but a person reading "resets at 09:00" wants their own 09:00. The zone
+ * abbreviation is included so a screenshot in a thread is still unambiguous.
+ */
+export function formatLocalInstant(instant: number): string {
+  const date = new Date(instant);
+  const day = date.toLocaleDateString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+  const time = date.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+  return `${day}, ${time}`;
+}
+
+/** Label plus hover title for one instant, so a meter cannot show one and
+ *  forget the other. `title` is always the absolute local time; `label` is
+ *  empty once a countdown has passed, which the caller words itself. */
+export function describeInstant(
+  instant: number,
+  now: number,
+  style: DurationStyle,
+): { label: string; title: string } {
+  return {
+    label:
+      style === "countdown" ? formatTimeUntil(instant, now) : formatTimeSince(instant, now),
+    title: formatLocalInstant(instant),
+  };
+}

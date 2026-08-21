@@ -1,3 +1,5 @@
+import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
+import { useMinuteNow } from "@/hooks/useMinuteNow";
 /**
  * The usage meter: one provider quota window rendered as a labelled bar.
  *
@@ -30,17 +32,16 @@ function usageBarColor(percent: number): string {
   return "bg-blue-500";
 }
 
-/** How long until this window's allowance refreshes, e.g. "Resets in 3h". */
-export function formatResetTime(resetAt: number): string {
-  const now = Date.now();
-  const diffMs = resetAt - now;
-  if (diffMs <= 0) return "Now";
-  const mins = Math.floor(diffMs / 60_000);
-  if (mins < 60) return `Resets in ${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `Resets in ${hours}h`;
-  const days = Math.floor(hours / 24);
-  return `Resets in ${days}d`;
+/** How long until this window's allowance refreshes, e.g. "Resets in 3h".
+ *
+ *  The fourth copy of the duration rule, now delegating to the one owner. It
+ *  used to read `Date.now()` itself, which made the label correct at first
+ *  paint and stale for as long as nothing else re-rendered the bar -- a weekly
+ *  window could sit on "Resets in 3d" for a day. `now` is passed in from the
+ *  shared minute tick instead. */
+export function formatResetTime(resetAt: number, now: number = Date.now()): string {
+  const remaining = formatTimeUntil(resetAt, now);
+  return remaining ? `Resets in ${remaining}` : "Now";
 }
 
 export function UsageBar({
@@ -50,15 +51,29 @@ export function UsageBar({
 }: {
   label: string;
   percent: number;
+  /** Absolute instant the window rolls over, from the provider payload. */
   resetAt?: number;
 }) {
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
-  const reset = resetAt != null && resetAt > 0 ? formatResetTime(resetAt) : undefined;
+  const now = useMinuteNow();
+  const reset = resetAt != null && resetAt > 0 ? formatResetTime(resetAt, now) : undefined;
+  // "How long" on the face, "when" on hover -- the second is the question you
+  // ask when deciding whether to wait up for it, and it is the one a relative
+  // label cannot answer.
+  const resetTitle = resetAt != null && resetAt > 0 ? formatLocalInstant(resetAt) : undefined;
 
   return (
-    <div>
+    /* The title sits on the WHOLE meter, not just the relative-time line --
+       operator: "the hover should be on the whole bar and title of the section
+       - not just the date". A tooltip you have to find by aiming at four small
+       words is a tooltip most people never learn exists; the thing the eye is
+       already on is the bar. It is repeated on the label rather than inherited,
+       because a nested element with its own title would otherwise shadow it. */
+    <div title={resetTitle}>
       <div className="flex items-center justify-between mb-1">
-        <span className="text-xs font-medium text-foreground">{label}</span>
+        <span className="text-xs font-medium text-foreground" title={resetTitle}>
+          {label}
+        </span>
         <span className="text-xs tabular-nums text-muted-foreground">{clamped}%</span>
       </div>
       {/* A bare div whose width encodes the number is invisible to a screen
@@ -66,6 +81,7 @@ export function UsageBar({
           for sighted users. `meter` carries the value itself. */}
       <div
         className="h-1.5 w-full rounded-full bg-muted overflow-hidden"
+        title={resetTitle}
         role="meter"
         aria-label={reset ? `${label}: ${clamped}% used. ${reset}` : `${label}: ${clamped}% used`}
         aria-valuenow={clamped}
@@ -77,7 +93,11 @@ export function UsageBar({
           style={{ width: `${clamped}%` }}
         />
       </div>
-      {reset && <div className="text-[10px] text-muted-foreground/60 mt-0.5">{reset}</div>}
+      {reset && (
+        <div className="text-[10px] text-muted-foreground/60 mt-0.5" title={resetTitle}>
+          {reset}
+        </div>
+      )}
     </div>
   );
 }
