@@ -16,6 +16,9 @@ const state = vi.hoisted(() => ({
     modelProvider?: string;
     modelOverride?: string | null;
     providerOverride?: string | null;
+    usageModel?: string | null;
+    usageModelProvider?: string | null;
+    measuredOnEffective?: boolean | null;
     warningBoundaryTokens?: number;
     compactionTriggerTokens?: number;
     suppression?: "openai_server";
@@ -128,7 +131,18 @@ describe("ContextUsageIndicator", () => {
     expect(onCompactRequest).not.toHaveBeenCalled();
   });
 
-  it("uses the newly selected model window before that model completes a turn", async () => {
+  // WAS: "uses the newly selected model window before that model completes a
+  // turn", asserting `504k / 372k (100%)`. That is the operator's bug written
+  // as a specification -- a count measured on Opus (1M window) divided by the
+  // window of the model the composer had just switched to. The test passed for
+  // years because it described what the code did; nobody asked whether a
+  // fraction across two models could mean anything.
+  //
+  // It cannot: anthropic and o200k tokenise the same text to different counts,
+  // so there is no scaling that rescues it. The window now comes from the
+  // gateway's recorded value for the measured model, so the same fixture reads
+  // 504k / 1M -- true about the turn that was measured.
+  it("divides by the measured model's window, not the newly selected one", async () => {
     state.contextUsage = {
       contextWindow: 1_000_000,
       effective: 504_067,
@@ -153,14 +167,14 @@ describe("ContextUsageIndicator", () => {
     );
 
     const trigger = screen.getByRole("button", {
-      name: /context usage 100% of 372,000-token window/i,
+      name: /context usage 50% of 1,000,000-token window/i,
     });
     fireEvent.focus(trigger);
 
     const tooltip = await screen.findByRole("tooltip");
-    expect(within(tooltip).getByText("504k / 372k (100%)")).toBeInTheDocument();
-    expect(within(tooltip).getByText("GPT-5.6 Terra")).toBeInTheDocument();
-    expect(within(tooltip).queryByText("Claude Opus 4.8")).not.toBeInTheDocument();
+    expect(within(tooltip).getByText("504k / 1M (50%)")).toBeInTheDocument();
+    // The composer's 372k window must not appear as a denominator anywhere.
+    expect(within(tooltip).queryByText(/372k/)).not.toBeInTheDocument();
   });
 
   it("holds the previous gauge steady until the next chat usage replaces it", () => {
@@ -312,5 +326,138 @@ describe("ContextUsageIndicator", () => {
     expect(within(tooltip).getByText("Context is filling up.")).toBeInTheDocument();
     expect(within(tooltip).queryByText("Warning point")).not.toBeInTheDocument();
     expect(within(tooltip).queryByText("Compaction trigger")).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * The operator's live store, verbatim: a count of 637,601 measured on
+ * anthropic/claude-opus-5 (1,000,000-token window) while the session override
+ * points at openai-codex/gpt-5.6-luna (372,000). The dialog read
+ * "621k / 372k = 100%" and no compaction had ever run in 8 h of logs -- the bar
+ * was stale, not the thread.
+ *
+ * The numbers are individually plausible. Only their PAIRING is wrong, which is
+ * why the fixture uses the real ones: a synthetic 1/2 would have passed a fix
+ * that still divided across models.
+ */
+const OPERATOR_CASE = {
+  contextWindow: 1_000_000,
+  effective: 637_601,
+  model: "gpt-5.6-luna",
+  modelProvider: "openai-codex",
+  modelOverride: "gpt-5.6-luna",
+  providerOverride: "openai-codex",
+  usageModel: "claude-opus-5",
+  usageModelProvider: "anthropic",
+  measuredOnEffective: false,
+};
+
+describe("the context gauge never divides across two models", () => {
+  // {971}'s ruling: assert the ABSENCE of the ratio, not the presence of a
+  // note. They are different claims and only absence closes the bug -- a card
+  // could show "measured on X" beside a wrong 100% and pass a presence test.
+  it("renders no ratio at all when the count was measured on another model", async () => {
+    state.contextUsage = { ...OPERATOR_CASE };
+    state.chatModel = {
+      activeModel: "openai-codex/gpt-5.6-luna",
+      effectiveModel: "openai-codex/gpt-5.6-luna",
+      modelReady: true,
+    };
+    state.activeModelLookup = { model: { contextWindow: 372_000, name: "GPT 5.6 Luna" }, settled: true };
+
+    render(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:aa:eecaa2c6"
+        onCompactRequest={vi.fn()}
+      />,
+    );
+
+    const body = document.body.textContent ?? "";
+    expect(body).not.toContain("100%");
+    expect(body).not.toMatch(/\d+%/);
+    expect(body).not.toContain("372k");
+    // The gauge trigger itself is gone, not merely showing a different number.
+    expect(
+      screen.queryByRole("button", { name: /compaction confirmation/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("still says what it knows: the count, and which model measured it", () => {
+    state.contextUsage = { ...OPERATOR_CASE };
+    state.chatModel = {
+      activeModel: "openai-codex/gpt-5.6-luna",
+      effectiveModel: "openai-codex/gpt-5.6-luna",
+      modelReady: true,
+    };
+    state.activeModelLookup = { model: { contextWindow: 372_000, name: "GPT 5.6 Luna" }, settled: true };
+
+    render(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:aa:eecaa2c6"
+        onCompactRequest={vi.fn()}
+        confirmOpen
+        onConfirmOpenChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/measured on anthropic\/claude-opus-5/)).toBeInTheDocument();
+    expect(screen.getByText(/638k used/)).toBeInTheDocument();
+  });
+
+  // The regression that made the operator's screen wrong: the composer's model
+  // supplying the denominator for someone else's count. Same fixture, but the
+  // measured and dispatch models AGREE, so a ratio is due -- and it must be
+  // over the measured model's 1M window, never the composer lookup's 372k.
+  it("never lets the composer's window displace the measured model's", async () => {
+    state.contextUsage = {
+      ...OPERATOR_CASE,
+      modelOverride: "claude-opus-5",
+      providerOverride: "anthropic",
+      measuredOnEffective: true,
+    };
+    state.chatModel = {
+      activeModel: "anthropic/claude-opus-5",
+      effectiveModel: "anthropic/claude-opus-5",
+      modelReady: true,
+    };
+    // The composer lookup still offers a small window. It must lose.
+    state.activeModelLookup = { model: { contextWindow: 372_000, name: "Wrong Window" }, settled: true };
+
+    render(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:aa:eecaa2c6"
+        onCompactRequest={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: /compaction confirmation/i });
+    fireEvent.focus(trigger);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(within(tooltip).getByText("638k / 1M (64%)")).toBeInTheDocument();
+  });
+
+  // No provenance at all (older entries): make no claim, render as before.
+  it("renders normally for an entry that carries no provenance", async () => {
+    state.contextUsage = {
+      contextWindow: 128_000,
+      effective: 64_000,
+      model: "Claude Opus 4.1",
+    };
+
+    render(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:legacy"
+        onCompactRequest={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: /compaction confirmation/i });
+    fireEvent.focus(trigger);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(within(tooltip).getByText("64k / 128k (50%)")).toBeInTheDocument();
   });
 });

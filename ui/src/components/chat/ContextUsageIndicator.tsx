@@ -51,7 +51,32 @@ type ContextUsagePolicy = {
   warningBoundaryTokens?: number;
   compactionTriggerTokens?: number;
   suppression?: "openai_server";
+  /** The model the count was actually MEASURED on, which is not always the one
+   *  the next turn will dispatch to. Additive: absent on an older gateway, in
+   *  which case the legacy `model`/`modelProvider` stand in. */
+  usageModel?: string | null;
+  usageModelProvider?: string | null;
+  /** True when the measured pair equals the effective dispatch model, false
+   *  when they disagree, null when the entry carries no provenance. */
+  measuredOnEffective?: boolean | null;
+  contextWindowSource?: string | null;
 };
+
+/** Which tokenizer a provider counts with. Only used to decide whether a count
+ *  taken on one model can be spoken about in terms of another -- it cannot,
+ *  across families, because the same text tokenises to different numbers.
+ *
+ *  Deliberately partial and fail-open: an unrecognised provider yields null and
+ *  null never triggers suppression. Refusing to show a figure requires knowing
+ *  the families differ, not merely failing to prove they match. */
+function tokenizerFamily(provider: string | null | undefined): string | null {
+  if (!provider) return null;
+  const p = provider.toLowerCase();
+  if (p === "anthropic" || p.startsWith("claude")) return "anthropic";
+  if (p === "openai" || p === "openai-codex" || p === "azure-openai") return "o200k";
+  if (p === "google" || p === "gemini") return "gemini";
+  return null;
+}
 
 function normalizePolicyBoundary(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
@@ -116,6 +141,8 @@ function CompactConversationDialog({
   onOpenChange,
   onCompactRequest,
   usage,
+  measuredOn,
+  measuredTokens,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -127,6 +154,11 @@ function CompactConversationDialog({
     pctRounded: number;
     barClass: string;
   };
+  /** Set only when the ratio is being withheld because the count was measured
+   *  on a different model than the one that will serve. The count is still
+   *  true, so it is still shown -- what is withheld is the fraction. */
+  measuredOn?: string | null;
+  measuredTokens?: number;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -163,6 +195,17 @@ function CompactConversationDialog({
                     style={{ width: `${usage.pct}%` }}
                   />
                 </span>
+              </span>
+            ) : null}
+            {!usage && measuredOn ? (
+              /* No bar: a percentage here would be a claim about how much room
+                 the NEXT turn has, and this count was taken on another model
+                 whose tokenizer counts differently. The number stays because it
+                 is true; the fraction goes because it would not be. */
+              <span className="block pt-1 text-xs text-muted-foreground">
+                {measuredTokens != null ? `${formatTokens(measuredTokens)} used, ` : ""}
+                measured on {measuredOn}. This chat is now set to a different model, so the
+                percentage is not shown until it runs a turn.
               </span>
             ) : null}
           </DialogDescription>
@@ -307,7 +350,18 @@ export function ContextUsageIndicator({
     // rejected an over-window/stale last-turn value -> source "none"); hide the
     // gauge rather than show a misleading 0%. It self-heals on the next turn.
     if (activeModelReady && usage && usage.effective > 0) {
-      contextWindow = activeModel?.contextWindow ?? usage.contextWindow ?? undefined;
+      // The MEASURED model owns the denominator, because it owns the numerator.
+      // This used to prefer `activeModel?.contextWindow` -- the composer's
+      // selected model -- which produced the operator's "621k / 372k = 100%":
+      // a count taken on Opus (1M window) divided by the window of an override
+      // model (gpt-5.6-luna, 372k). Two different models, one fraction.
+      //
+      // Worse than wrong: not convertible. Anthropic and o200k tokenise the
+      // same text to different counts, so no correction factor rescues that
+      // figure -- which is why the fix is the right denominator, not a scaled
+      // one. The old ordering is kept as the fallback for entries the gateway
+      // has no recorded window for.
+      contextWindow = usage.contextWindow ?? activeModel?.contextWindow ?? undefined;
       effective = usage.effective;
     }
   } else {
@@ -318,10 +372,38 @@ export function ContextUsageIndicator({
       effective = picked?.tokens ?? sessionRow.lastTurnPromptTokens ?? sessionRow.inputTokens ?? 0;
     }
   }
+  // Which model the count was taken on, and whether that is the model the next
+  // turn will actually go to. `measuredOnEffective` is the gateway's own answer;
+  // when an older entry does not carry it, fall back to comparing the refs, and
+  // when there is no provenance at all make no claim either way.
+  const measuredProvider = usageWithPolicy?.usageModelProvider ?? null;
+  const measuredModel = usageWithPolicy?.usageModel ?? null;
+  const measuredOn =
+    measuredModel && measuredProvider ? `${measuredProvider}/${measuredModel}` : measuredModel;
+  const dispatchProvider = usageWithPolicy?.providerOverride ?? usageWithPolicy?.modelProvider ?? activeProvider;
+  const dispatchModel = usageWithPolicy?.modelOverride ?? usageWithPolicy?.model ?? activeModelKey;
+  const measurementDisagrees =
+    usageWithPolicy?.measuredOnEffective === false ||
+    (usageWithPolicy?.measuredOnEffective == null &&
+      !!measuredModel &&
+      !!dispatchModel &&
+      (measuredModel !== dispatchModel || (!!measuredProvider && !!dispatchProvider && measuredProvider !== dispatchProvider)));
+
+  // RULED (operator, via {971}/{90d}): when the measured model and the model
+  // that will serve disagree, render NO RATIO -- not an annotated one. A
+  // percentage is a claim about headroom for the NEXT turn, and a count taken
+  // on another model, in another tokenizer family, cannot make that claim. The
+  // count itself is still true and still shown; only the fraction goes.
+  //
+  // The asymmetry is deliberate: hiding a gauge for one turn costs a glance,
+  // showing a stale "100%" cost the operator eight hours of believing a thread
+  // was full when nothing had ever compacted.
+  const suppressRatio = measurementDisagrees;
+
   // The controlled dialog must remain available even before usage settles:
   // the mobile overflow and model picker both open it from external triggers.
   // The gauge itself still stays hidden until it has honest usage numbers.
-  if (!contextWindow || contextWindow <= 0 || !effective || effective <= 0) {
+  if (suppressRatio || !contextWindow || contextWindow <= 0 || !effective || effective <= 0) {
     const usageStillLoading = sessionKey != null && (usage == null || !activeModelReady);
     return (
       <>
@@ -341,6 +423,8 @@ export function ContextUsageIndicator({
             open={confirmOpen}
             onOpenChange={setConfirmOpen}
             onCompactRequest={onCompactRequest}
+            measuredOn={suppressRatio ? measuredOn : null}
+            measuredTokens={suppressRatio ? effective : undefined}
           />
         ) : null}
       </>
