@@ -1,7 +1,24 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The sweep's only observable output is a log line, so the logger is the seam.
+// Mocked rather than asserted through console/file settings, which vary by
+// environment and would make this test pass or fail for the wrong reason.
+const { sweepLog } = vi.hoisted(() => ({ sweepLog: { info: vi.fn() } }));
+vi.mock("../logging/subsystem.js", () => ({
+  createSubsystemLogger: (subsystem: string) => ({
+    subsystem,
+    isEnabled: () => true,
+    trace: vi.fn(),
+    debug: vi.fn(),
+    info: sweepLog.info,
+    warn: vi.fn(),
+    error: vi.fn(),
+    fatal: vi.fn(),
+  }),
+}));
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import {
   dropIndex,
@@ -110,5 +127,26 @@ describe("chat history index guards", () => {
 
     expect(indexedRowCount("chat_history_index", "external-removal")).toBe(0);
     expect(indexedRowCount("chat_history_offsets", "external-removal")).toBe(0);
+  });
+
+  it("says so when it drops rows, and stays silent when it drops none", () => {
+    // The sweep runs off every history read, so an unconditional line would be
+    // noise on a healthy box and the signal would be unfindable. Silence has to
+    // mean "nothing was removed", or the log is not worth reading.
+    writeTranscript(2);
+    readHistoryPage("logged-removal", transcriptPath, { limit: 50 });
+
+    sweepLog.info.mockClear();
+    pruneMissingChatHistoryIndexesForTests();
+    expect(sweepLog.info, "a sweep that drops nothing must log nothing").not.toHaveBeenCalled();
+
+    fs.rmSync(transcriptPath);
+    pruneMissingChatHistoryIndexesForTests();
+
+    expect(sweepLog.info).toHaveBeenCalledTimes(1);
+    const [message, meta] = sweepLog.info.mock.calls[0]!;
+    expect(message).toContain("pruned 1 index row(s) whose transcript is missing");
+    expect(message).toContain("logged-removal");
+    expect(meta).toMatchObject({ dropped: 1 });
   });
 });

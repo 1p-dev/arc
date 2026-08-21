@@ -35,6 +35,7 @@ import { resolve as resolvePath } from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { normalizeUsage, type UsageLike } from "../agents/usage.js";
 import { getEasyDb } from "../easy-db/database.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import { readStampedTurnNo } from "../sessions/external-user-input.js";
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
@@ -102,6 +103,10 @@ const MAX_INDEX_HEADER_ID_LOOKUP = 4096;
 const INDEX_HEADER_ID_QUERY_CHUNK = 256;
 const ORPHAN_SWEEP_BATCH_SIZE = 16;
 const ORPHAN_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+/** Enough ids to recognise what went, without turning one line into a list. */
+const ORPHAN_SWEEP_LOG_SAMPLE = 5;
+
+const log = createSubsystemLogger("gateway/chat-history-index");
 const LOCATOR_CATCHUP_BATCH_SIZE = 16;
 const LOCATOR_CATCHUP_INTERVAL_MS = 1_000;
 const LOCATOR_CATCHUP_FAILED_RETRY_MS = 5 * 60 * 1000;
@@ -1552,8 +1557,23 @@ function pruneMissingIndexesBestEffort(force = false): void {
     const last = rows.at(-1);
     state.orphanSweepCursorSessionId =
       rows.length < ORPHAN_SWEEP_BATCH_SIZE ? undefined : last?.sessionId;
+    const dropped: string[] = [];
     for (const row of rows) {
-      if (!existsSync(row.transcriptPath)) dropIndex(row.sessionId);
+      if (!existsSync(row.transcriptPath)) {
+        dropIndex(row.sessionId);
+        dropped.push(row.sessionId);
+      }
+    }
+    // Silent when it drops nothing, which is almost every pass -- this runs off
+    // every history read, so an unconditional line would be pure noise. One line
+    // per batch that actually removed something makes the sweep observable
+    // without anyone having to reason about how many rows a batch touched.
+    if (dropped.length > 0) {
+      log.info(
+        `pruned ${dropped.length} index row(s) whose transcript is missing ` +
+          `(sample: ${dropped.slice(0, ORPHAN_SWEEP_LOG_SAMPLE).join(", ")}; batch of ${rows.length})`,
+        { dropped: dropped.length, batch: rows.length },
+      );
     }
   } catch {
     // This is maintenance for disposable rows; history reads remain authoritative.
