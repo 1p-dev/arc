@@ -1,0 +1,117 @@
+/**
+ * A passthrough run's lifecycle must not put sessions.changed on operator sockets.
+ *
+ * After the publisher guard (5759d1acd) and the two transcript/lifecycle fan-out
+ * guards in server.impl.ts (0ba7b4925), a capture on mai still showed exactly
+ * TWO sessions.changed frames per passthrough call, both carrying the call's own
+ * key. Two frames is a run lifecycle -- start and end -- and the emitter is the
+ * lifecycle broadcast at the tail of the agent event handler in server-chat.ts,
+ * which sits outside the isPassthroughRun gate that already silences the
+ * agent/chat streams for these runs.
+ *
+ * This drives the REAL handler with a lifecycle start+end for a passthrough key
+ * and an ordinary key in the same run and counts frames per key. The ordinary
+ * key must broadcast before the passthrough zero is allowed to mean anything:
+ * a fixture that never reached the emitter would make both zero and pass.
+ *
+ * Scope, stated plainly because a narrower test once read as a wider one: this
+ * proves suppression at THIS emitter only. The emit-site-agnostic check -- what
+ * a subscribed operator socket actually receives across every site -- is the
+ * live ws capture, which is the measurement the operator sees. Against the
+ * committed code this fails with passthrough=2, the number that capture saw.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadConfig } from "../config/config.js";
+import { resetAgentRunContextForTest } from "../infra/agent-events.js";
+import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
+
+const persistGatewaySessionLifecycleEventMock = vi.fn();
+
+vi.mock("./session-lifecycle-state.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./session-lifecycle-state.js")>();
+  return {
+    ...actual,
+    persistGatewaySessionLifecycleEvent: (...args: unknown[]) =>
+      persistGatewaySessionLifecycleEventMock(...args),
+  };
+});
+
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
+  loadConfig: vi.fn(() => ({})),
+}));
+
+vi.mock("../infra/sentry-visibility.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../infra/sentry-visibility.js")>()),
+  resolveSentryVisibility: vi.fn(() => ({ showOk: false, showAlerts: true, useIndicator: true })),
+}));
+
+import {
+  createAgentEventHandler,
+  createChatRunState,
+  createSessionEventSubscriberRegistry,
+  createToolEventRecipientRegistry,
+} from "./server-chat.js";
+
+const NORMAL_KEY = "agent:main:main";
+const PASSTHROUGH_KEY = "agent:passthrough:openai:probe";
+
+describe("agent-event handler: lifecycle sessions.changed fan-out", () => {
+  beforeEach(() => {
+    vi.mocked(loadConfig).mockReturnValue({});
+    vi.mocked(resolveSentryVisibility).mockReturnValue({
+      showOk: false,
+      showAlerts: true,
+      useIndicator: true,
+    });
+    persistGatewaySessionLifecycleEventMock.mockReset().mockResolvedValue(undefined);
+    resetAgentRunContextForTest();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("emits start+end for an ordinary run and zero for a passthrough run, from this handler", () => {
+    const broadcast = vi.fn();
+    const broadcastToConnIds = vi.fn();
+    const sessionEventSubscribers = createSessionEventSubscriberRegistry();
+    // One operator socket subscribed to session events, as sessions.subscribe does.
+    sessionEventSubscribers.subscribe("conn-operator");
+
+    const handler = createAgentEventHandler({
+      broadcast,
+      broadcastToConnIds,
+      nodeSendToSession: vi.fn(),
+      agentRunSeq: new Map<string, number>(),
+      chatRunState: createChatRunState(),
+      resolveSessionKeyForRun: () => undefined,
+      clearAgentRunContext: vi.fn(),
+      toolEventRecipients: createToolEventRecipientRegistry(),
+      sessionEventSubscribers,
+    });
+
+    // Identical drive for both keys: a full lifecycle, start then end. Only the
+    // session key differs, and it is carried on the event itself so the handler
+    // resolves it the same way for both.
+    const drive = (runId: string, sessionKey: string) => {
+      handler({ runId, seq: 1, stream: "lifecycle", ts: Date.now(), sessionKey, data: { phase: "start" } });
+      handler({ runId, seq: 2, stream: "lifecycle", ts: Date.now(), sessionKey, data: { phase: "end" } });
+    };
+    drive("run-passthrough", PASSTHROUGH_KEY);
+    drive("run-normal", NORMAL_KEY);
+
+    const sessionsChanged = broadcastToConnIds.mock.calls
+      .filter(([event]) => event === "sessions.changed")
+      .map(([, payload]) => (payload as { sessionKey?: string }).sessionKey);
+
+    const normal = sessionsChanged.filter((key) => key === NORMAL_KEY).length;
+    const passthrough = sessionsChanged.filter((key) => key === PASSTHROUGH_KEY).length;
+
+    // The ordinary run proves the lifecycle fan-out is live and the fixture
+    // reaches it. Two frames: start and end.
+    expect(normal, "ordinary run must broadcast its lifecycle").toBe(2);
+    // The capture on mai saw exactly 2 of these per passthrough call. Zero.
+    expect(passthrough, "passthrough run must send no sessions.changed").toBe(0);
+  });
+});
