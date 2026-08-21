@@ -141,6 +141,70 @@ export function isSubscriptionServed(provider: string, credentialType?: string):
 }
 
 /**
+ * How much a credential row tells us about how a provider is billed.
+ *
+ * `onboard.status` can return SEVERAL rows for one provider -- a stored OAuth
+ * profile plus, say, an `ANTHROPIC_API_KEY` picked up from the environment.
+ * The env row carries no `type`, so it says nothing about billing; the OAuth
+ * row says "subscription". Both describe the same provider and only one of them
+ * can win the lookup.
+ */
+function credentialRank(row: { source?: string; type?: string }): number {
+  // Env and config rows never establish a billing story and must never negate
+  // one: they carry no `type` at all. They fill in only when the provider has
+  // no profile row -- agreed seam with the server half of #524.
+  if (row.source && row.source !== "profile") return 0;
+  if (row.type === "oauth") return 3; // the row that can prove a subscription
+  if (row.type === "api_key" || row.type === "api-key") return 2;
+  if (row.type) return 1; // some other typed profile row
+  return 0.5; // a profile row with no type still beats an env row
+}
+
+/** Provider ids are compared normalised. Operators can name profiles, and an
+ *  id that differs only by case or padding is the same provider -- the alias
+ *  trap that has bitten the off-state surfaces before. */
+function normaliseProviderId(provider: string): string {
+  return provider.trim().toLowerCase();
+}
+
+/**
+ * Collapse `onboard.status` rows to one per provider, keeping the row that
+ * knows the most about how the provider is billed.
+ *
+ * This was LAST-WINS in two places, and #524 is what that costs: an env
+ * `ANTHROPIC_API_KEY` appended after a Claude Max OAuth profile overwrote it,
+ * so a lone Max subscription rendered as non-subscription across the pickers.
+ * The env row did not contradict the OAuth row; it simply knew less and arrived
+ * later.
+ *
+ * Ties keep the FIRST row, so ordering is otherwise untouched -- this only ever
+ * refuses to let a less informative row displace a more informative one.
+ *
+ * Shared rather than copied, deliberately: the same collapse exists in the
+ * full-screen picker and the composer popover, and a rule implemented twice is
+ * a rule that drifts.
+ */
+export function collapseProviderRows<T extends { provider: string; source?: string; type?: string }>(
+  rows: readonly T[] | null | undefined,
+): Map<string, T> {
+  const map = new Map<string, T>();
+  for (const row of rows ?? []) {
+    const key = normaliseProviderId(row.provider);
+    const existing = map.get(key);
+    if (!existing || credentialRank(row) > credentialRank(existing)) {
+      map.set(key, row);
+    }
+  }
+  return map;
+}
+
+/** Read a collapsed map. Goes through the same normalisation the keys were
+ *  built with, so a caller cannot miss a row by case alone. */
+export function providerRow<T>(map: Map<string, T>, provider: string): T | undefined {
+  return map.get(normaliseProviderId(provider));
+}
+
+/**
  * Operator-facing label for the account type serving a model. Keep this next
  * to `isSubscriptionServed` so every model surface shares the same billing
  * distinction instead of growing its own provider/auth mapping.

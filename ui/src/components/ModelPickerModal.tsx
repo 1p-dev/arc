@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key, AlertTriangle, Info } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
-import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
+import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -363,7 +363,7 @@ export function ModelPickerModal({
 
   const matchesCapabilityFilters = (m: ModelChoice): boolean => {
     for (const key of capabilityFilters) {
-      if (key === "subscription" && !isSubscriptionServed(m.provider, providerMetaMap.get(m.provider)?.type)) return false;
+      if (key === "subscription" && !isSubscriptionServed(m.provider, providerRow(providerMetaMap, m.provider)?.type)) return false;
       if (key === "agentic" && m.capabilities?.agentic !== "native") return false;
       if (key === "coding" && m.capabilities?.coding !== "native") return false;
       if (key === "vision" && m.capabilities?.vision !== "native" && !(m.input ?? []).includes("image")) return false;
@@ -378,13 +378,12 @@ export function ModelPickerModal({
   };
 
   // Build a map from provider name -> meta for quick lookup
-  const providerMetaMap = useMemo(() => {
-    const map = new Map<string, ProviderMeta>();
-    if (connectedProviders) {
-      for (const p of connectedProviders) map.set(p.provider, p);
-    }
-    return map;
-  }, [connectedProviders]);
+  const providerMetaMap = useMemo(
+    // Was last-wins, which let a typeless env row overwrite a Max OAuth profile
+    // and render a subscription as non-subscription (#524).
+    () => collapseProviderRows<ProviderMeta>(connectedProviders),
+    [connectedProviders],
+  );
 
   // Auto-focus search
   useEffect(() => {
@@ -674,7 +673,7 @@ export function ModelPickerModal({
             {grouped.map(({ family, models: providerModels }) => {
               // Find meta from any raw provider in this group
               const firstProvider = providerModels[0]?.provider;
-              const meta = providerMetaMap.get(firstProvider);
+              const meta = providerRow(providerMetaMap, firstProvider);
               // "Off" for the whole group means exactly what the operator
               // said: all accounts are off. The family's raw provider ids come
               // from the models in it, so an aliased family (google/gemini)
@@ -785,7 +784,7 @@ export function ModelPickerModal({
                       // here feed chat sessions and routing chains, so the
                       // "+" column is disabled -- row click (info) still works.
                       const notChat = m.capabilities?.chat === "unsupported";
-                      const subscription = isSubscriptionServed(m.provider, providerMetaMap.get(m.provider)?.type);
+                      const subscription = isSubscriptionServed(m.provider, providerRow(providerMetaMap, m.provider)?.type);
                       const meta = m;
                       // Ruling 23: this picker NAMES an off state but never
                       // enforces it. It configures routing chains and admin
@@ -965,7 +964,7 @@ export function ModelPickerModal({
       {infoModel && (
         <ModelInfoModal
           model={infoModel}
-          subscription={isSubscriptionServed(infoModel.provider, providerMetaMap.get(infoModel.provider)?.type)}
+          subscription={isSubscriptionServed(infoModel.provider, providerRow(providerMetaMap, infoModel.provider)?.type)}
           onClose={() => setInfoModel(null)}
         />
       )}
