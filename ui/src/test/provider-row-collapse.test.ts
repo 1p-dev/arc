@@ -20,9 +20,21 @@ import {
   providerRow,
 } from "@/components/modelProviders";
 
-const OAUTH_PROFILE = { provider: "anthropic", source: "profile" as const, type: "oauth" };
-const ENV_ROW = { provider: "anthropic", source: "env" as const };
-const API_KEY_PROFILE = { provider: "anthropic", source: "profile" as const, type: "api_key" };
+/**
+ * One row type for the fixtures, matching what `onboard.status` actually emits:
+ * `type` is present on profile rows and absent on env rows.
+ *
+ * Annotated rather than inferred on purpose. A bare array literal widens to a
+ * discriminated union, and reading `.type` off it fails to compile on the env
+ * arm -- which is a true statement about the union and a useless one about the
+ * fixture, since the whole point is that `collapseProviderRows` takes rows
+ * where the field is optional.
+ */
+type Row = { provider: string; source: "profile" | "env" | "config"; type?: string };
+
+const OAUTH_PROFILE: Row = { provider: "anthropic", source: "profile", type: "oauth" };
+const ENV_ROW: Row = { provider: "anthropic", source: "env" };
+const API_KEY_PROFILE: Row = { provider: "anthropic", source: "profile", type: "api_key" };
 
 describe("collapsing onboard.status rows", () => {
   // The issue itself, in the order the wire actually produces: profile first,
@@ -71,8 +83,13 @@ describe("collapsing onboard.status rows", () => {
   // Ties keep the first row, so this only ever refuses a downgrade -- it does
   // not otherwise reorder what the wire sent.
   it("keeps the first of two equally informative rows", () => {
-    const first = { provider: "xai", source: "profile" as const, type: "oauth", tag: "first" };
-    const second = { provider: "xai", source: "profile" as const, type: "oauth", tag: "second" };
+    const first: Row & { tag: string } = {
+      provider: "xai",
+      source: "profile",
+      type: "oauth",
+      tag: "first",
+    };
+    const second: Row & { tag: string } = { ...first, tag: "second" };
 
     expect(collapseProviderRows([first, second]).get("xai")?.tag).toBe("first");
   });
