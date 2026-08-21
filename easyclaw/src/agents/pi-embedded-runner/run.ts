@@ -1202,6 +1202,29 @@ export async function runEmbeddedPiAgent(
             // no account could be used (every account excluded, or all cooled with no
             // probe allowed).
             let lastSelectError: unknown;
+            // Ruling 27 B1: a terminal-dead refresh chain is a STANDING disable, so
+            // selection filters it out before any attempt -- no dispatch, no bench,
+            // no usageStats movement. Correct, but from outside indistinguishable
+            // from an account that was never seen (a staged drill read as dead on
+            // ai.host.example.com, 2026-08-21). Name the exclusion once per run per account
+            // so the quiet path leaves a decision line.
+            const announcedTerminalExclusions = new Set<string>();
+            const announceTerminalExclusions = (order: string[]) => {
+              for (const id of order) {
+                if (announcedTerminalExclusions.has(id)) {
+                  continue;
+                }
+                if (
+                  !hasTerminalOAuthRefreshEvidence(authStore.usageStats?.[id]?.oauthRefreshFailure)
+                ) {
+                  continue;
+                }
+                announcedTerminalExclusions.add(id);
+                log.warn(
+                  `excluded auth profile "${id}" for ${provider}/${modelId}: terminal refresh evidence, reconnect to re-admit`,
+                );
+              }
+            };
             const resolveUsableProfile = async (): Promise<AccountSelection | null> => {
               if (!hasAuthProfiles) {
                 // Provider has no configured auth profiles -> env / inline key path.
@@ -1249,6 +1272,7 @@ export async function runEmbeddedPiAgent(
                   exclude: triedProfiles,
                   allowCooldownProbe: cooldownProbeAvailable,
                 });
+                announceTerminalExclusions(sel.order);
                 if (sel.profileId === undefined) {
                   return null; // exhausted: every account excluded
                 }

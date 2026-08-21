@@ -41,20 +41,34 @@ import {
 
 const TERMINAL_REFRESH = "fake-refresh-token-dead";
 const originalFetch = globalThis.fetch;
+// The runner's own logger, imported AFTER the harness reset the module graph so
+// it is the same instance run.ts writes to.
+let runnerLog: typeof import("./pi-embedded-runner/logger.js").log;
+let warnSpy: ReturnType<typeof vi.spyOn> | undefined;
 
 beforeAll(async () => {
   await loadEmbeddedRunner();
+  runnerLog = (await import("./pi-embedded-runner/logger.js")).log;
 });
 
 beforeEach(() => {
   vi.useRealTimers();
   resetHarnessMocks();
   globalThis.fetch = installRefusingFetch();
+  warnSpy = vi.spyOn(runnerLog, "warn").mockImplementation(() => undefined);
 });
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  warnSpy?.mockRestore();
+  warnSpy = undefined;
 });
+
+/** The decision lines that name a terminal exclusion, in call order. */
+const terminalExclusionLines = (): string[] =>
+  (warnSpy?.mock.calls ?? [])
+    .map((call: unknown[]) => String(call[0]))
+    .filter((line: string) => line.startsWith("excluded auth profile "));
 
 const writeTerminalFirstStore = async (
   agentDir: string,
@@ -127,6 +141,9 @@ describe("ruling 27 at account selection (unit-collected)", () => {
       expect(usageStats["openai:p2"]?.lastUsed).not.toBe(2);
       expect(usageStats["openai:p1"]?.lastUsed).toBe(1);
       expect(usageStats["openai:p1"]).toMatchObject({ disabledReason: "auth_permanent" });
+      // in_flight is not a standing disable: the account was selected and
+      // failed at resolution, so no exclusion line -- the bench speaks.
+      expect(terminalExclusionLines()).toEqual([]);
     });
   });
 
@@ -170,6 +187,12 @@ describe("ruling 27 at account selection (unit-collected)", () => {
       expect(typeof usageStats["openai:p2"]?.lastUsed).toBe("number");
       expect(usageStats["openai:p2"]?.lastUsed).not.toBe(2);
       expect(usageStats["openai:p1"]?.lastUsed).toBe(1);
+      // The quiet path is not silent: the exclusion is a decision line, once
+      // per run, naming only the dead account (a staged drill on ai.host.example.com
+      // read as "never seen" without it, 2026-08-21).
+      expect(terminalExclusionLines()).toEqual([
+        'excluded auth profile "openai:p1" for openai/mock-1: terminal refresh evidence, reconnect to re-admit',
+      ]);
       // B1: the dead chain is STANDING-disabled -- no until -- so it is not
       // re-selected on the next turn.
       const verdict = resolveAccountAvailability({
@@ -246,6 +269,10 @@ describe("ruling 27 at account selection (unit-collected)", () => {
         }),
       ).rejects.toThrow(/can no longer be refreshed on any account/);
       expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
+      expect(terminalExclusionLines()).toEqual([
+        'excluded auth profile "openai:p1" for openai/mock-1: terminal refresh evidence, reconnect to re-admit',
+        'excluded auth profile "openai:p2" for openai/mock-1: terminal refresh evidence, reconnect to re-admit',
+      ]);
     });
   });
 
