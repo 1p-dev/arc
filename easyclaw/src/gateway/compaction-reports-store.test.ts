@@ -6,6 +6,7 @@ import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/databa
 import {
   getCompactionReport,
   getCoveredRangeForEntry,
+  getReportRevsBySessionKeys,
   listCompactionReportsPage,
   listSessionCompactionReports,
   parseCompactionReportEntry,
@@ -139,6 +140,76 @@ afterEach(() => {
   closeEasyDb();
   setEasyDbPathForTests(null);
   fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+describe("report revisions for the session catalog", () => {
+  // #518: without a revision the search indexer had to GET
+  // /sessions/<key>/reports for every session on every hourly pass -- O(corpus)
+  // synchronous gateway work per hour regardless of what changed.
+  it("moves the revision when the visible report set changes, and holds it steady when it does not", () => {
+    const before = getReportRevsBySessionKeys([SESSION_KEY]).get(SESSION_KEY);
+    expect(before).toBeUndefined();
+
+    upsertCompactionReport(reportRecord());
+    const one = getReportRevsBySessionKeys([SESSION_KEY]).get(SESSION_KEY);
+    expect(one).toBeTruthy();
+
+    // Reading it again with nothing changed is the case that matters: an unstable
+    // revision would make every consumer refetch, which is the bug.
+    expect(getReportRevsBySessionKeys([SESSION_KEY]).get(SESSION_KEY)).toBe(one);
+
+    upsertCompactionReport(
+      reportRecord({
+        operationId: "operation-2",
+        compactionEntryId: "compaction-entry-2",
+        createdAt: "2026-08-02T13:00:00.000Z",
+      }),
+    );
+    const two = getReportRevsBySessionKeys([SESSION_KEY]).get(SESSION_KEY);
+    expect(two).not.toBe(one);
+
+    // A rewrite in place, which the upsert stamps with a new createdAt.
+    upsertCompactionReport(
+      reportRecord({
+        operationId: "operation-2",
+        compactionEntryId: "compaction-entry-2",
+        report: "Rewritten.",
+        createdAt: "2026-08-02T14:00:00.000Z",
+      }),
+    );
+    expect(getReportRevsBySessionKeys([SESSION_KEY]).get(SESSION_KEY)).not.toBe(two);
+  });
+
+  it("answers for many sessions in one call and omits sessions with no reports", () => {
+    const other = "agent:main:other-session";
+    upsertCompactionReport(reportRecord());
+    upsertCompactionReport(reportRecord({ sessionKey: other, operationId: "operation-9" }));
+
+    const revs = getReportRevsBySessionKeys([SESSION_KEY, other, "agent:main:never-compacted"]);
+
+    expect(revs.get(SESSION_KEY)).toBeTruthy();
+    expect(revs.get(other)).toBeTruthy();
+    expect(revs.get(SESSION_KEY)).not.toBe(revs.get(other));
+    // A session with no reports is absent, and the catalog maps that to
+    // EMPTY_REPORT_REV rather than inventing a per-session query.
+    expect(revs.has("agent:main:never-compacted")).toBe(false);
+  });
+
+  it("returns nothing rather than throwing when the store cannot be read", () => {
+    // The catalog is the entry point for the whole sweep; a revision lookup must
+    // never be what takes it down. Degrading to "no revisions" costs the skip and
+    // nothing else.
+    closeEasyDb();
+    setEasyDbPathForTests(path.join(tempDir, "does", "not", "exist", "easy.db"));
+
+    expect(() => getReportRevsBySessionKeys([SESSION_KEY])).not.toThrow();
+    expect(getReportRevsBySessionKeys([SESSION_KEY]).size).toBe(0);
+  });
+
+  it("does not query at all for an empty request", () => {
+    expect(getReportRevsBySessionKeys([]).size).toBe(0);
+    expect(getReportRevsBySessionKeys(["   "]).size).toBe(0);
+  });
 });
 
 describe("compaction reports store", () => {

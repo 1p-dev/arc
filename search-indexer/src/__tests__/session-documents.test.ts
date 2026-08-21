@@ -109,6 +109,7 @@ function catalog(): SessionCatalogEntry {
     sessionId: "session-id",
     updatedAt: 1_700_000_000_000,
     rev: "rev-a",
+    reportsRev: "reports-a",
     lineage: "lineage-a",
     title: "Canonical title",
     excluded: false,

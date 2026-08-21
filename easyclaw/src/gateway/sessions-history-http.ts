@@ -11,7 +11,11 @@ import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
 import { getIndexHeadersBySessionIds, readHistoryPage } from "./chat-history-index.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
-import { listSessionCompactionReports } from "./compaction-reports-store.js";
+import {
+  EMPTY_REPORT_REV,
+  getReportRevsBySessionKeys,
+  listSessionCompactionReports,
+} from "./compaction-reports-store.js";
 import {
   sendGatewayAuthFailure,
   sendInvalidRequest,
@@ -259,6 +263,12 @@ function buildSessionCatalogRows(candidates: readonly SessionCatalogCandidate[])
       (header) => [header.sessionId, header],
     ),
   );
+  // One grouped query for the whole page, so a consumer can decide per session
+  // whether the reports are worth fetching. Without it the indexer must GET
+  // /sessions/<key>/reports for every session on every pass (#518).
+  const reportRevs = getReportRevsBySessionKeys(
+    candidates.map((candidate) => candidate.sessionKey),
+  );
   return candidates.map((candidate) => {
     const header = storedHeaders.get(candidate.sessionId);
     return {
@@ -273,6 +283,7 @@ function buildSessionCatalogRows(candidates: readonly SessionCatalogCandidate[])
           agentId: candidate.agentId,
           ...(candidate.sessionFile ? { sessionFile: candidate.sessionFile } : {}),
         }),
+      reportsRev: reportRevs.get(candidate.sessionKey) ?? EMPTY_REPORT_REV,
       lineage: header?.lineage ?? null,
       title: candidate.title,
       excluded: candidate.excluded,

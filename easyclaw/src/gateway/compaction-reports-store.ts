@@ -10,8 +10,20 @@ const DEFAULT_REPORT_PAGE_SIZE = 50;
 const MAX_REPORT_PAGE_SIZE = 200;
 const REPORT_REPAIR_FAILED_RETRY_MS = 5 * 60 * 1000;
 const REPORT_REPAIR_SWEEP_CURSOR_META_KEY = "compaction_report_repair_sweep_cursor";
+// Bounds mirror the catalog's header lookup (chat-history-index.ts): the caller
+// is one catalog page, so these ceilings are headroom, not a working limit.
+const MAX_REPORT_REV_KEY_LOOKUP = 4096;
+const REPORT_REV_QUERY_CHUNK = 256;
+const REPORT_REV_WARN_INTERVAL_MS = 5 * 60 * 1000;
 
 type SqlValue = string | number | null;
+
+type ReportRevRow = {
+  sessionKey: string;
+  total: number | null;
+  newest: string | null;
+  lastOperationId: string | null;
+};
 
 export type CompactionReportCoveredRange = {
   firstEntryId: string | null;
@@ -357,6 +369,105 @@ export function listSessionCompactionReports(sessionKeyValue: string): Compactio
   } catch {
     return [];
   }
+}
+
+/**
+ * A cheap per-session revision of the VISIBLE report set, so a consumer can tell
+ * "nothing to re-read" without asking for the reports themselves.
+ *
+ * Reports have no revision of their own, so the search indexer used to re-read
+ * every session's reports on every hourly delta pass — one HTTP round trip per
+ * session per hour, whether or not anything had changed. On a tenant with 6,317
+ * sessions that was ~20 minutes of synchronous gateway main-thread work every
+ * hour (see #518). The catalog already does a bulk header lookup to build `rev`;
+ * this rides along the same way so the consumer gets the answer for free.
+ *
+ * The revision covers the same visible set `listSessionCompactionReports` returns
+ * (trashed and pruned rows excluded), and moves when a report is added, removed,
+ * trashed, pruned, or re-written with a new `createdAt` — which the upsert always
+ * stamps. It deliberately does NOT hash report bodies: that would read every
+ * report's text and cost the very scan this exists to avoid. A body rewritten
+ * with a byte-identical `createdAt` therefore rides until the next full sweep,
+ * which re-reads reports unconditionally. Reports are declared eventually
+ * consistent, and that is the window.
+ */
+export function getReportRevsBySessionKeys(
+  sessionKeys: readonly string[],
+): Map<string, string> {
+  const deduplicated: string[] = [];
+  const seen = new Set<string>();
+  for (const value of sessionKeys) {
+    const sessionKey = value.trim();
+    if (!sessionKey || seen.has(sessionKey)) continue;
+    seen.add(sessionKey);
+    deduplicated.push(sessionKey);
+    if (deduplicated.length >= MAX_REPORT_REV_KEY_LOOKUP) break;
+  }
+  const revs = new Map<string, string>();
+  if (deduplicated.length === 0) return revs;
+
+  try {
+    const db = getEasyDb();
+    for (let offset = 0; offset < deduplicated.length; offset += REPORT_REV_QUERY_CHUNK) {
+      const chunk = deduplicated.slice(offset, offset + REPORT_REV_QUERY_CHUNK);
+      const placeholders = chunk.map(() => "?").join(", ");
+      const rows = db
+        .prepare(
+          `SELECT sessionKey,
+                  COUNT(*) AS total,
+                  MAX(createdAt) AS newest,
+                  MAX(operationId) AS lastOperationId
+             FROM compaction_reports
+            WHERE sessionKey IN (${placeholders})
+              AND ${reportIsNotTrashedPredicate()}
+            GROUP BY sessionKey`,
+        )
+        .all(...chunk) as ReportRevRow[];
+      for (const row of rows) {
+        const sessionKey = requiredText(row.sessionKey);
+        if (!sessionKey) continue;
+        revs.set(sessionKey, formatReportRev(row));
+      }
+    }
+  } catch (error) {
+    // A reader that cannot compute revisions must never take the catalog down
+    // with it -- the catalog is the entry point for the whole sweep. Returning
+    // nothing degrades every session to EMPTY_REPORT_REV, which a consumer that
+    // stored a real revision reads as "changed", so the sweep falls back to
+    // fetching reports per session: exactly the behavior that existed before
+    // this optimization. Slower, never wrong, and never a lost report.
+    warnReportRevLookupFailed(error);
+    return new Map();
+  }
+  return revs;
+}
+
+let reportRevWarnAt = 0;
+
+/**
+ * One line per five minutes. This runs once per catalog page, so an unlogged
+ * failure is invisible and a logged one un-throttled would be a flood -- and a
+ * log flood on a gateway whose event loop is already the scarce resource is its
+ * own outage.
+ */
+function warnReportRevLookupFailed(error: unknown): void {
+  const now = Date.now();
+  if (now - reportRevWarnAt < REPORT_REV_WARN_INTERVAL_MS) return;
+  reportRevWarnAt = now;
+  console.warn(
+    `[compaction-reports] report revision lookup failed; the session catalog is serving ` +
+      `"${EMPTY_REPORT_REV}" and consumers will re-read reports per session until it recovers: ` +
+      `${error instanceof Error ? error.message : String(error)}`,
+  );
+}
+
+/** The revision of a session with no visible reports. Stable, so it compares equal. */
+export const EMPTY_REPORT_REV = "0";
+
+function formatReportRev(row: ReportRevRow): string {
+  const total = Number(row.total ?? 0);
+  if (!Number.isFinite(total) || total <= 0) return EMPTY_REPORT_REV;
+  return `${total}:${requiredText(row.newest) ?? ""}:${requiredText(row.lastOperationId) ?? ""}`;
 }
 
 function normalizePageLimit(limit: number | undefined): number {

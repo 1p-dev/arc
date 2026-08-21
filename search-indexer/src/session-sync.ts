@@ -38,6 +38,14 @@ export type SessionSyncCounters = {
   errors: number;
   /** The first few skipped problems, named for the run's error summary. */
   errorSamples: string[];
+  /**
+   * Set once if any session's catalog row arrived without a `reportsRev`. The
+   * sweep still completes -- it just cannot skip report fetches, so it costs
+   * what it did before #518. Recorded once per run rather than once per session:
+   * on a corpus where this happens it happens to every session, and 6,000
+   * identical error lines would bury the run summary they belong in.
+   */
+  reportsRevMissing?: boolean;
 };
 
 const MAX_ERROR_SAMPLES = 5;
@@ -45,6 +53,19 @@ const MAX_ERROR_SAMPLES = 5;
 export function recordSyncError(counters: SessionSyncCounters, text: string): void {
   counters.errors += 1;
   if (counters.errorSamples.length < MAX_ERROR_SAMPLES) counters.errorSamples.push(text);
+}
+
+/**
+ * Record, at most once per run, that the gateway served catalog rows without a
+ * `reportsRev`. Not fatal: the sweep falls back to fetching reports per session.
+ */
+export function noteMissingReportsRev(counters: SessionSyncCounters): void {
+  if (counters.reportsRevMissing) return;
+  counters.reportsRevMissing = true;
+  recordSyncError(
+    counters,
+    "catalog_reports_rev_missing: gateway served no reportsRev; refreshing reports per session",
+  );
 }
 
 /** One bounded line naming what a completed run skipped, or undefined for a clean run. */
@@ -60,6 +81,13 @@ type SessionCursorValue = {
   indexVersion: 4;
   lineage: string | null;
   rev: string;
+  /**
+   * The `reportsRev` this session's report rows were last built from. Absent on
+   * cursors written before reports had a revision; such a session re-reads its
+   * reports once and records the revision, so the fleet heals itself over one
+   * pass without a cursor version bump.
+   */
+  reportsRev?: string;
   lastSeq: number;
   complete: boolean;
   excluded: boolean;
@@ -203,6 +231,8 @@ async function syncCatalogSession(params: {
   const storedRow = readSyncCursor(params.db, sessionScope);
   const stored = parseSessionCursor(storedRow?.value);
 
+  if (params.catalog.reportsRev === null) noteMissingReportsRev(params.counters);
+
   if (params.catalog.excluded) {
     params.counters.deleted += await deleteScopeRows({ db: params.db, scopeKey: sessionScope });
     writeSessionCursor({
@@ -231,20 +261,33 @@ async function syncCatalogSession(params: {
     stored.title === params.catalog.title &&
     lineageCompatible(stored.lineage, params.catalog.lineage)
   ) {
-    // Report repair is eventually consistent with transcript indexing and has no revision
-    // of its own. Refresh this small set even when the transcript revision is unchanged.
-    await replaceReportDocuments({
-      db: params.db,
-      reader: params.reader,
-      catalog: params.catalog,
-      lineage: stored.lineage,
-      counters: params.counters,
-    });
+    // Report repair is eventually consistent with transcript indexing, so its
+    // revision moves independently of the transcript's. Refresh this small set
+    // only when the catalog says it moved: re-reading it unconditionally cost one
+    // gateway round trip per session per pass, which is O(corpus) work every hour
+    // no matter how little changed (#518).
+    const catalogReportsRev = params.catalog.reportsRev;
+    const alreadyCurrent = catalogReportsRev !== null && stored.reportsRev === catalogReportsRev;
+    const refreshed =
+      alreadyCurrent ||
+      (await replaceReportDocuments({
+        db: params.db,
+        reader: params.reader,
+        catalog: params.catalog,
+        lineage: stored.lineage,
+        counters: params.counters,
+      }));
     writeSessionCursor({
       db: params.db,
       scopeKey: sessionScope,
       catalogSweepId: params.catalogSweepId,
-      value: stored,
+      // Bank only a revision the rows were actually built from. A failed refresh,
+      // or a gateway that did not send one, leaves the stored value alone so the
+      // next pass retries rather than skipping on a promise nobody made.
+      value:
+        refreshed && catalogReportsRev !== null
+          ? { ...stored, reportsRev: catalogReportsRev }
+          : stored,
     });
     return;
   }
@@ -347,7 +390,7 @@ async function syncCatalogSession(params: {
     rev: finalRev,
     counters: params.counters,
   });
-  await replaceReportDocuments({
+  const reportsRefreshed = await replaceReportDocuments({
     db: params.db,
     reader: params.reader,
     catalog: params.catalog,
@@ -364,6 +407,11 @@ async function syncCatalogSession(params: {
       indexVersion: INDEX_VERSION,
       lineage,
       rev: finalRev,
+      // Recording it here is what lets the NEXT pass skip the fetch. Omitted on a
+      // failed refresh, or when the gateway sent none, so that pass retries instead.
+      ...(reportsRefreshed && params.catalog.reportsRev !== null
+        ? { reportsRev: params.catalog.reportsRev }
+        : {}),
       lastSeq: latestSeq,
       complete: true,
       excluded: false,
@@ -402,28 +450,30 @@ async function replaceParentDocument(params: {
   params.counters.deleted += stale.length;
 }
 
+/** Returns false when the refresh failed, so the caller does not bank its revision. */
 async function replaceReportDocuments(params: {
   db: Database;
   reader: GatewayHistoryReader;
   catalog: SessionCatalogEntry;
   lineage: string | null;
   counters: SessionSyncCounters;
-}): Promise<void> {
+}): Promise<boolean> {
   let response: SessionReportsResponse;
   try {
     response = await params.reader.readReports(params.catalog.sessionKey);
   } catch (error) {
     // Reports are a small, eventually-consistent side set; a failed refresh
     // must not abort a whole-corpus sweep. The session keeps its existing
-    // report rows, the run summary names the miss, and the next sweep
-    // retries (reports are re-read even when the transcript rev is unchanged).
+    // report rows, the run summary names the miss, and the next sweep retries --
+    // which only happens if the caller leaves the stored reportsRev alone, so
+    // the failure has to be visible to it rather than swallowed here.
     recordSyncError(
       params.counters,
       `reports_refresh_failed:${params.catalog.sessionKey}:${
         error instanceof Error ? error.message : String(error)
       }`,
     );
-    return;
+    return false;
   }
   for (const skipped of response.skippedReports) {
     recordSyncError(
@@ -456,6 +506,7 @@ async function replaceReportDocuments(params: {
   params.counters.processed += documents.length;
   params.counters.upserted += documentsToUpsert.length;
   params.counters.deleted += stale.length;
+  return true;
 }
 
 async function sweepMissingSessionScopes(params: {

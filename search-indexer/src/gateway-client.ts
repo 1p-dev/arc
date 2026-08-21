@@ -13,6 +13,20 @@ export type SessionCatalogEntry = {
   sessionId: string;
   updatedAt: number;
   rev: string;
+  /**
+   * Revision of the session's visible compaction reports. Reports carry no
+   * revision of their own, so without this the sync had to re-read every
+   * session's reports on every pass -- one round trip per session per hour,
+   * regardless of what changed (#518).
+   *
+   * `null` means the gateway did not tell us, and the only safe reading of that
+   * is "assume they moved": the sync refreshes and banks nothing. It is
+   * deliberately NOT a parse error. A missing field aborting the sweep is how
+   * full reindex died silently for twelve days on 2026-08-04, and losing a
+   * cheap skip is worth far less than losing the sweep. The shared contract
+   * test is what keeps the gateway honest about emitting it.
+   */
+  reportsRev: string | null;
   lineage: string | null;
   title: string | null;
   excluded: boolean;
@@ -159,6 +173,7 @@ function parseCatalogPage(value: unknown): SessionCatalogPage {
       sessionId: requiredText(row.sessionId, "catalog_session_id_invalid"),
       updatedAt: finiteNumber(row.updatedAt, "catalog_updated_at_invalid"),
       rev: requiredText(row.rev, "catalog_rev_invalid"),
+      reportsRev: nullableText(row.reportsRev),
       lineage: nullableText(row.lineage),
       title: nullableText(row.title),
       excluded: row.excluded === true,

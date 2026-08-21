@@ -11,8 +11,12 @@
       "shape": {
         "$": {
           "mode": "exact",
-          "required": { "sessions": "array" },
-          "optional": { "nextCursor": "string" }
+          "required": {
+            "sessions": "array"
+          },
+          "optional": {
+            "nextCursor": "string"
+          }
         },
         "$.sessions[]": {
           "mode": "exact",
@@ -21,6 +25,7 @@
             "sessionId": "string",
             "updatedAt": "number",
             "rev": "string",
+            "reportsRev": "string",
             "lineage": "string|null",
             "title": "string|null",
             "excluded": "boolean"
@@ -34,6 +39,7 @@
             "sessionId": "sess-main",
             "updatedAt": 1787144807698,
             "rev": "575:1787144807704849519:1787144807704849519:1787144807700472079:2096:447165:",
+            "reportsRev": "0",
             "lineage": null,
             "title": null,
             "excluded": false
@@ -41,7 +47,6 @@
         ]
       }
     },
-
     "history": {
       "request": "GET /sessions/:sessionKey/history?after=<seq>&limit=<n> (Authorization: Bearer <history.read key>)",
       "notes": "items and messages carry the same array; the indexer reads items. Transcript item bodies are producer-owned and evolve freely, so only the fields the indexer consumes are pinned (mode \"required\"). The __openclaw locator is the durable contract: id, seq and epoch-ms ts always, turnNo once the session is turn-stamped.",
@@ -58,16 +63,29 @@
             "totalCount": "number",
             "latestSeq": "number"
           },
-          "optional": { "nextCursor": "string", "resolvedEntryId": "string" }
+          "optional": {
+            "nextCursor": "string",
+            "resolvedEntryId": "string"
+          }
         },
         "$.items[]": {
           "mode": "required",
-          "required": { "role": "string", "content": "string|array", "__openclaw": "object" }
+          "required": {
+            "role": "string",
+            "content": "string|array",
+            "__openclaw": "object"
+          }
         },
         "$.items[].__openclaw": {
           "mode": "required",
-          "required": { "id": "string", "seq": "integer", "ts": "number" },
-          "optional": { "turnNo": "integer" }
+          "required": {
+            "id": "string",
+            "seq": "integer",
+            "ts": "number"
+          },
+          "optional": {
+            "turnNo": "integer"
+          }
         }
       },
       "sample": {
@@ -75,25 +93,43 @@
         "items": [
           {
             "role": "assistant",
-            "content": [{ "type": "text", "text": "contract probe body" }],
+            "content": [
+              {
+                "type": "text",
+                "text": "contract probe body"
+              }
+            ],
             "api": "openai-responses",
             "provider": "openclaw",
             "model": "delivery-mirror",
             "stopReason": "stop",
             "timestamp": 1787144807702,
-            "__openclaw": { "id": "015393fd", "seq": 1, "ts": 1787144807704 }
+            "__openclaw": {
+              "id": "015393fd",
+              "seq": 1,
+              "ts": 1787144807704
+            }
           }
         ],
         "messages": [
           {
             "role": "assistant",
-            "content": [{ "type": "text", "text": "contract probe body" }],
+            "content": [
+              {
+                "type": "text",
+                "text": "contract probe body"
+              }
+            ],
             "api": "openai-responses",
             "provider": "openclaw",
             "model": "delivery-mirror",
             "stopReason": "stop",
             "timestamp": 1787144807702,
-            "__openclaw": { "id": "015393fd", "seq": 1, "ts": 1787144807704 }
+            "__openclaw": {
+              "id": "015393fd",
+              "seq": 1,
+              "ts": 1787144807704
+            }
           }
         ],
         "hasMore": false,
@@ -103,7 +139,6 @@
         "latestSeq": 1
       }
     },
-
     "reports": {
       "request": "GET /sessions/:sessionKey/reports (Authorization: Bearer <history.read key>)",
       "notes": "Rows mirror the gateway's CompactionReportRecord verbatim. Reports are derived from native Pi type:\"compaction\" transcript entries, so there is no report entry id and every covered-range field is nullable: a detail-less compaction yields an all-null range. The indexer maps a null firstTurnNo/lastTurnNo to an omitted key, so nulls here are load-bearing.",

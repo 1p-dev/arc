@@ -243,6 +243,101 @@ describe("gateway-backed streaming reindex", () => {
     }
   });
 
+  it("does not re-read reports when the catalog says they have not moved", async () => {
+    // #518: the "nothing changed" path fetched /sessions/<key>/reports for EVERY
+    // session on EVERY pass, because reports had no revision to compare. That made
+    // the hourly delta O(corpus) round trips — 20 minutes of gateway main-thread
+    // work per hour on a 6,317-session tenant, whatever had actually changed.
+    const fixture = createFixture();
+    fixture.reader.addSession("session:quiet", [historyItem(1, "q-1", "user", "settled")]);
+    fixture.reader.setReports("session:quiet", [report("session:quiet", "op-1")]);
+    try {
+      await fixture.server.runFullReindex();
+      expect(countRows(fixture.db, "type = 'compaction_report'")).toBe(1);
+
+      fixture.reader.reportCalls.length = 0;
+      await fixture.server.runDeltaReindex();
+      await fixture.server.runDeltaReindex();
+
+      // Nothing changed across two passes, so the reports endpoint is never asked.
+      expect(fixture.reader.reportCalls).toEqual([]);
+      // ...and the rows it would have refreshed are still there.
+      expect(countRows(fixture.db, "type = 'compaction_report'")).toBe(1);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("re-reads reports as soon as the catalog revision moves", async () => {
+    // The control for the test above: skipping is only safe if a real change is
+    // still picked up on the very next pass.
+    const fixture = createFixture();
+    fixture.reader.addSession("session:busy", [historyItem(1, "b-1", "user", "settled")]);
+    try {
+      await fixture.server.runFullReindex();
+      fixture.reader.reportCalls.length = 0;
+
+      fixture.reader.setReports("session:busy", [report("session:busy", "op-late")]);
+      await fixture.server.runDeltaReindex();
+
+      expect(fixture.reader.reportCalls).toEqual(["session:busy"]);
+      expect(countRows(fixture.db, "type = 'compaction_report'")).toBe(1);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("retries a failed report refresh on the next pass instead of banking the revision", async () => {
+    // Banking a revision the rows were NOT built from would strand the session:
+    // the transcript rev never moves for a settled session, so nothing would ever
+    // ask for its reports again.
+    const fixture = createFixture();
+    fixture.reader.addSession("session:flaky", [historyItem(1, "f-1", "user", "settled")]);
+    try {
+      await fixture.server.runFullReindex();
+
+      fixture.reader.setReports("session:flaky", [report("session:flaky", "op-1")]);
+      fixture.reader.failReportsFor = "session:flaky";
+      await fixture.server.runDeltaReindex();
+      expect(countRows(fixture.db, "type = 'compaction_report'")).toBe(0);
+
+      fixture.reader.failReportsFor = undefined;
+      fixture.reader.reportCalls.length = 0;
+      await fixture.server.runDeltaReindex();
+
+      expect(fixture.reader.reportCalls).toEqual(["session:flaky"]);
+      expect(countRows(fixture.db, "type = 'compaction_report'")).toBe(1);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("still refreshes reports, and says so, when the gateway sends no reportsRev", async () => {
+    // An older or degraded gateway must cost us the optimisation, never the
+    // reports. A missing field that throws is how full reindex died silently for
+    // twelve days on 2026-08-04.
+    const fixture = createFixture();
+    fixture.reader.addSession("session:norev", [historyItem(1, "n-1", "user", "settled")]);
+    fixture.reader.setReports("session:norev", [report("session:norev", "op-1")]);
+    fixture.reader.dropReportsRev = true;
+    try {
+      await fixture.server.runFullReindex();
+      fixture.reader.reportCalls.length = 0;
+
+      const result = await fixture.server.runDeltaReindex();
+
+      expect(result.ok).toBe(true);
+      expect(fixture.reader.reportCalls).toEqual(["session:norev"]);
+      expect(countRows(fixture.db, "type = 'compaction_report'")).toBe(1);
+      const run = fixture.db.prepare(
+        "SELECT error_text FROM search_sync_runs ORDER BY started_at DESC LIMIT 1",
+      ).get() as { error_text: string | null };
+      expect(run.error_text).toContain("catalog_reports_rev_missing");
+    } finally {
+      fixture.close();
+    }
+  });
+
   it("finishes a full reindex past a skipped report row and names it in the run summary", async () => {
     // Regression for report_entry_id_invalid (shakedown-20260816-2000): one
     // unparseable report row aborted the entire full reindex, leaving the
@@ -636,6 +731,8 @@ class FakeGatewayReader implements GatewayHistoryReader {
   readonly reportCalls: string[] = [];
   failCatalogCursorOnce?: string;
   failReportsFor?: string;
+  /** Serve catalog rows with no `reportsRev`, as an older gateway would. */
+  dropReportsRev = false;
   catalogKeys?: string[];
   private catalogPause?: {
     cursor: string;
@@ -659,6 +756,7 @@ class FakeGatewayReader implements GatewayHistoryReader {
         sessionId: `id-${sessionKey}`,
         updatedAt: 1_700_000_000_000,
         rev: options.rev ?? "rev-1",
+        reportsRev: "reports-0",
         lineage: options.lineage ?? "lineage-1",
         title: options.title ?? sessionKey,
         excluded: false,
@@ -700,8 +798,13 @@ class FakeGatewayReader implements GatewayHistoryReader {
     this.sessions.delete(sessionKey);
   }
 
+  /** Mirrors the gateway: changing the visible report set moves `reportsRev`. */
   setReports(sessionKey: string, reports: SessionCompactionReport[]): void {
-    this.required(sessionKey).reports = reports;
+    const session = this.required(sessionKey);
+    session.catalog.reportsRev = `reports-${reports.length}:${
+      reports.map((entry) => entry.operationId).join(",") || "none"
+    }`;
+    session.reports = reports;
   }
 
   setSkippedReports(sessionKey: string, skipped: SkippedSessionReport[]): void {
@@ -741,7 +844,7 @@ class FakeGatewayReader implements GatewayHistoryReader {
           return session ? [session] : [];
         });
     const rows = source
-      .map((session) => ({ ...session.catalog }))
+      .map((session) => this.catalogRow(session))
       .sort((left, right) => left.sessionKey.localeCompare(right.sessionKey));
     const sessions = rows.slice(offset, offset + this.catalogPageSize);
     const next = offset + sessions.length;
@@ -754,7 +857,7 @@ class FakeGatewayReader implements GatewayHistoryReader {
   async getCatalogSession(sessionKey: string) {
     this.exactCalls.push(sessionKey);
     const session = this.sessions.get(sessionKey);
-    return session ? { ...session.catalog } : null;
+    return session ? this.catalogRow(session) : null;
   }
 
   async readHistoryPage(sessionKey: string, after: number): Promise<SessionHistoryPage> {
@@ -786,6 +889,10 @@ class FakeGatewayReader implements GatewayHistoryReader {
       skippedReports: session.skippedReports.map((entry) => ({ ...entry })),
       eventuallyConsistent: true as const,
     };
+  }
+
+  private catalogRow(session: StoredSession): SessionCatalogEntry {
+    return { ...session.catalog, ...(this.dropReportsRev ? { reportsRev: null } : {}) };
   }
 
   private required(sessionKey: string): StoredSession {
@@ -847,6 +954,7 @@ class GeneratedReader implements GatewayHistoryReader {
       sessionId: "generated",
       updatedAt: 1_700_000_000_000,
       rev: "generated-rev",
+      reportsRev: "generated-reports-rev",
       lineage: "generated-lineage",
       title: "Generated",
       excluded: false,
