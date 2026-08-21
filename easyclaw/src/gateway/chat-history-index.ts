@@ -326,8 +326,27 @@ export type StoredIndexHeaderPage = {
 export type ResolvedStoredIndexHeader = {
   sessionId: string;
   rev: string;
-  lineage: string;
+  /**
+   * Null when the stored header has no lineage yet. Such a header is still a
+   * valid source of `rev`, and the catalog used to discard it -- which sent the
+   * session down a second revision implementation that could never agree with
+   * this one. See #522.
+   */
+  lineage: string | null;
 };
+
+/**
+ * The revision of a session whose transcript does not exist.
+ *
+ * Both session-reader endpoints have to answer for a session with no transcript,
+ * and they are compared for equality by the search indexer. When they spelled it
+ * differently -- one `"missing"`, the other `missing:<sessionId>` -- every such
+ * session re-read its history on every pass, forever, with nothing erroring and
+ * nothing upserted (#522). One owner, so the two cannot drift apart again.
+ */
+export function missingHistoryRev(sessionId: string): string {
+  return `missing:${sessionId}`;
+}
 
 type StoredIndexHeaderRow = {
   sessionId: string;
@@ -1398,11 +1417,15 @@ export function getIndexHeadersBySessionIds(
       )
       .all(...sqlParams(...chunk)) as StoredIndexHeaderRow[];
     for (const row of rows) {
-      if (!row.lineage) continue;
+      // A null lineage used to disqualify the whole header. It never disqualified
+      // the revision: dropping the header sent the caller to a SECOND revision
+      // implementation whose value could not agree with this one, so those
+      // sessions never matched and re-read forever (#522). Lineage is reported
+      // as null; the revision still comes from the one owner.
       found.set(row.sessionId, {
         sessionId: row.sessionId,
         rev: historyRev(row),
-        lineage: row.lineage,
+        lineage: row.lineage ?? null,
       });
     }
   }

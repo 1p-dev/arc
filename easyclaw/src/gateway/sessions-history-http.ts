@@ -9,7 +9,11 @@ import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
-import { getIndexHeadersBySessionIds, readHistoryPage } from "./chat-history-index.js";
+import {
+  getIndexHeadersBySessionIds,
+  missingHistoryRev,
+  readHistoryPage,
+} from "./chat-history-index.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import {
   EMPTY_REPORT_REV,
@@ -172,7 +176,9 @@ function paginateSessionMessages(
       items: [],
       messages: [],
       hasMore: false,
-      rev: "missing",
+      // Must be the identical string the catalog serves for this session: the
+      // indexer compares the two for equality (#522).
+      rev: missingHistoryRev(sessionId),
       lineage: null,
       totalCount: 0,
       latestSeq: 0,
@@ -231,7 +237,7 @@ function statDerivedHistoryRev(params: {
     params.sessionFile,
     params.agentId,
   ).find((candidate) => fs.existsSync(candidate));
-  if (!transcriptPath) return `missing:${params.sessionId}`;
+  if (!transcriptPath) return missingHistoryRev(params.sessionId);
   try {
     const stat = fs.statSync(transcriptPath, { bigint: true });
     if (stat.size > BigInt(Number.MAX_SAFE_INTEGER)) return `oversized:${params.sessionId}`;
@@ -245,7 +251,7 @@ function statDerivedHistoryRev(params: {
       "",
     ].join(":");
   } catch {
-    return `missing:${params.sessionId}`;
+    return missingHistoryRev(params.sessionId);
   }
 }
 

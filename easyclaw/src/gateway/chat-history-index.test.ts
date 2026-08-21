@@ -1228,6 +1228,30 @@ describe("gateway chat history locator windows", () => {
         .all(),
     ).toEqual(rowsBefore);
   });
+
+  it("still resolves a revision for a header whose lineage is null", () => {
+    // #522. A null lineage used to `continue` past the whole row, so the caller
+    // got no header and fell back to a SECOND revision implementation whose
+    // last field is hard-coded empty where this one carries prefixDigest. The
+    // two could never be equal, and the search indexer compares them to decide
+    // whether a session can be skipped -- so those sessions re-read forever,
+    // silently. Lineage being unknown says nothing about the revision.
+    writeTranscript([msg("e1", null, "user", "one")]);
+    readHistoryPage("lineage-less", transcriptPath, { limit: 1 });
+    getEasyDb()
+      .prepare(`UPDATE chat_history_index SET lineage = NULL WHERE sessionId = ?`)
+      .run("lineage-less");
+
+    const headers = getIndexHeadersBySessionIds(["lineage-less"]);
+
+    expect(headers).toHaveLength(1);
+    expect(headers[0]!.lineage).toBeNull();
+    expect(headers[0]!.rev).toEqual(expect.any(String));
+    // The revision must be the real one, not the degraded form the caller would
+    // otherwise have computed for itself: that ends in an empty field.
+    expect(headers[0]!.rev.split(":")).toHaveLength(7);
+    expect(headers[0]!.rev.endsWith(":")).toBe(false);
+  });
 });
 
 describe("gateway chat history index certified append fast path", () => {

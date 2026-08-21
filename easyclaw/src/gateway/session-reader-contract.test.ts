@@ -179,6 +179,67 @@ describe("gateway session-reader wire contract", () => {
     }
   });
 
+  test("catalog and history agree on the revision of a session with no transcript", async () => {
+    // #522. The two endpoints answered this case with DIFFERENT strings -- the
+    // catalog with `missing:<sessionId>`, the history page with a bare
+    // "missing" -- and the search indexer compares them for equality to decide
+    // whether a session can be skipped. They never matched, so every such
+    // session re-read its history on every hourly pass, indefinitely, with
+    // nothing erroring and nothing upserted. On the tenant that was 1,210 of
+    // 6,319 sessions.
+    //
+    // Neither endpoint was wrong on its own, which is why this survived: the
+    // contract pins each response's SHAPE, and both were shapely. Only
+    // comparing the two producers against EACH OTHER catches it.
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "session-reader-missing-"));
+    cleanupDirs.push(dir);
+    const storePath = path.join(dir, "sessions.json");
+    testState.sessionStorePath = storePath;
+    // A store entry whose transcript was never written: the session is real to
+    // the store and absent from disk.
+    await writeSessionStore({
+      entries: { ghost: { sessionId: "sess-ghost", updatedAt: Date.now() } },
+      storePath,
+    });
+    closeEasyDb();
+    const harness = await createGatewaySuiteHarness();
+
+    try {
+      const headers = historyReadHeader();
+      const base = `http://127.0.0.1:${harness.port}`;
+      const ghostKey = "agent:main:ghost";
+
+      const catalogResponse = await fetch(
+        `${base}/sessions/catalog?sessionKey=${encodeURIComponent(ghostKey)}`,
+        { headers },
+      );
+      expect(catalogResponse.status).toBe(200);
+      const catalog = (await catalogResponse.json()) as {
+        sessions: Array<{ sessionKey: string; rev: string }>;
+      };
+      expect(catalog.sessions).toHaveLength(1);
+
+      const historyResponse = await fetch(
+        `${base}/sessions/${encodeURIComponent(ghostKey)}/history?after=0&limit=10`,
+        { headers },
+      );
+      expect(historyResponse.status).toBe(200);
+      const history = (await historyResponse.json()) as { items: unknown[]; rev: string };
+
+      // The fixture must actually be the no-transcript case, or this asserts nothing.
+      expect(history.items).toHaveLength(0);
+      expect(catalog.sessions[0]!.rev).toContain("missing");
+
+      expect(
+        history.rev,
+        "the history and catalog endpoints must return the identical revision for " +
+          "the same session; the indexer compares them for equality (#522)",
+      ).toBe(catalog.sessions[0]!.rev);
+    } finally {
+      await harness.close();
+    }
+  });
+
   test("the recorded samples still satisfy the contract they were captured under", () => {
     // Guards the contract file itself: a shape edit that its own samples no
     // longer satisfy is a typo, and would otherwise only surface as a confusing
