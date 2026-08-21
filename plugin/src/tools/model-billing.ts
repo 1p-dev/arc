@@ -11,6 +11,14 @@
 //   - everything else (openai, google, openrouter, moonshot, ...) is per-token.
 // Mirrors ui/src/components/modelProviders.ts isSubscriptionServed -- keep the
 // two tables in step.
+//
+// The question is asked of the PROVIDER, so it must be answered from every
+// credential the provider has, not from a representative one (#524, Zendesk
+// 2381): an active Claude Max account read as non-subscription because the
+// lookup only ever inspected `anthropic:default`, so a Max account connected
+// as a second or named account was invisible while its own account row still
+// showed the Max plan. Availability is a separate axis: a disabled or cooled
+// account still proves the instance HAS the subscription.
 
 import * as fs from "node:fs";
 import { resolveAuthStorePathForDisplay } from "openclaw/plugin-sdk/agent-runtime";
@@ -24,24 +32,50 @@ const ALWAYS_SUBSCRIPTION = new Set([
 ]);
 const OAUTH_SUBSCRIPTION = new Set(["anthropic", "xai"]);
 
-function readProfileType(provider: string): string | undefined {
+type StoredCredentialShape = { type?: unknown; provider?: unknown };
+
+function normalizeProviderKey(value: unknown): string {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+/**
+ * True when ANY credential stored for this provider is an OAuth one.
+ *
+ * The credential's own `provider` field decides which provider a row belongs
+ * to; the profile-id prefix is only a fallback for legacy rows that carry no
+ * provider, because ids are operator-nameable and a renamed row must still
+ * resolve. Env and config credentials never appear here and so can neither
+ * establish nor deny a subscription: they carry no credential type.
+ */
+function hasOAuthProfile(provider: string): boolean {
+  const target = normalizeProviderKey(provider);
+  if (!target) return false;
   try {
-    const parsed = JSON.parse(
-      fs.readFileSync(resolveAuthStorePathForDisplay(), "utf-8"),
-    ) as {
-      profiles?: Record<string, { type?: string }>;
+    const parsed = JSON.parse(fs.readFileSync(resolveAuthStorePathForDisplay(), "utf-8")) as {
+      profiles?: Record<string, StoredCredentialShape>;
     };
-    const prof = parsed.profiles?.[`${provider}:default`];
-    if (prof?.type) return String(prof.type);
+    const profiles = parsed.profiles;
+    if (!profiles || typeof profiles !== "object") return false;
+    for (const [profileId, credential] of Object.entries(profiles)) {
+      if (!credential || typeof credential !== "object") continue;
+      if (normalizeProviderKey(credential.type) !== "oauth") continue;
+      const credentialProvider = normalizeProviderKey(credential.provider);
+      if (credentialProvider) {
+        if (credentialProvider === target) return true;
+        continue;
+      }
+      if (normalizeProviderKey(profileId.split(":")[0]) === target) return true;
+    }
   } catch {
     // Missing or unreadable auth state leaves the provider unclassified.
   }
-  return undefined;
+  return false;
 }
 
 /** True when models of this provider are plan-billed on this instance. */
 export function isSubscriptionServed(provider: string): boolean {
-  if (ALWAYS_SUBSCRIPTION.has(provider)) return true;
-  if (!OAUTH_SUBSCRIPTION.has(provider)) return false;
-  return readProfileType(provider) === "oauth";
+  const normalized = normalizeProviderKey(provider);
+  if (ALWAYS_SUBSCRIPTION.has(normalized)) return true;
+  if (!OAUTH_SUBSCRIPTION.has(normalized)) return false;
+  return hasOAuthProfile(normalized);
 }

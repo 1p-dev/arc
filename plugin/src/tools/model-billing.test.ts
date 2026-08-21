@@ -1,0 +1,124 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveAuthStorePathForDisplay } from "openclaw/plugin-sdk/agent-runtime";
+import { isSubscriptionServed } from "./model-billing.js";
+
+/**
+ * #524 (Zendesk 2381): a customer's active Claude Max 20x account, connected
+ * through Claude Code OAuth, was classified non-subscription for automatic
+ * routing while its own account row showed the Max plan. The lookup only ever
+ * inspected `anthropic:default`, so a Max account connected as a second or
+ * named account could not be seen.
+ *
+ * The question is asked of the PROVIDER, so every row below is a store shape
+ * for one instance and the claim is: any OAuth credential of that provider
+ * proves the subscription.
+ */
+
+let storeDir: string | null = null;
+
+const writeStore = (profiles: Record<string, unknown>): void => {
+  storeDir = fs.mkdtempSync(path.join(os.tmpdir(), "model-billing-"));
+  const storePath = path.join(storeDir, "auth-profiles.json");
+  fs.writeFileSync(storePath, JSON.stringify({ version: 1, profiles }));
+  vi.mocked(resolveAuthStorePathForDisplay).mockReturnValue(storePath);
+};
+
+beforeEach(() => {
+  vi.mocked(resolveAuthStorePathForDisplay).mockReset();
+  // Default posture: no readable store at all.
+  vi.mocked(resolveAuthStorePathForDisplay).mockReturnValue(
+    path.join(os.tmpdir(), "model-billing-absent", "auth-profiles.json"),
+  );
+});
+
+afterEach(() => {
+  if (storeDir) {
+    fs.rmSync(storeDir, { recursive: true, force: true });
+    storeDir = null;
+  }
+});
+
+const OAUTH = (provider: string) => ({ type: "oauth", provider, access: "x", refresh: "y" });
+const API_KEY = (provider: string) => ({ type: "api_key", provider, key: "sk-test" });
+
+describe("isSubscriptionServed: any OAuth credential of the provider proves the subscription", () => {
+  it.each([
+    {
+      name: "the Max account is a NAMED account, not :default (the #524 shape)",
+      profiles: { "anthropic:frank": OAUTH("anthropic") },
+      provider: "anthropic",
+      expected: true,
+    },
+    {
+      name: "mixed instance: an API key holds :default and the Max account sits beside it",
+      profiles: {
+        "anthropic:default": API_KEY("anthropic"),
+        "anthropic:frank": OAUTH("anthropic"),
+      },
+      provider: "anthropic",
+      expected: true,
+    },
+    {
+      name: "the only Anthropic credential is an API key",
+      profiles: { "anthropic:default": API_KEY("anthropic") },
+      provider: "anthropic",
+      expected: false,
+    },
+    {
+      name: "a legacy row with no provider field falls back to its id prefix",
+      profiles: { "anthropic:legacy": { type: "oauth", access: "x" } },
+      provider: "anthropic",
+      expected: true,
+    },
+    {
+      name: "a row named like Anthropic but belonging to another provider does not count",
+      profiles: { "anthropic:borrowed-id": OAUTH("openai") },
+      provider: "anthropic",
+      expected: false,
+    },
+    {
+      name: "provider ids are matched case- and whitespace-insensitively",
+      profiles: { "anthropic:frank": { type: "OAuth", provider: " Anthropic " } },
+      provider: "ANTHROPIC",
+      expected: true,
+    },
+    {
+      name: "xai is the same rule",
+      profiles: { "xai:default": OAUTH("xai") },
+      provider: "xai",
+      expected: true,
+    },
+    {
+      name: "a per-token provider is never subscription-served, OAuth or not",
+      profiles: { "google:default": OAUTH("google") },
+      provider: "google",
+      expected: false,
+    },
+  ])("$name", ({ profiles, provider, expected }) => {
+    writeStore(profiles);
+    expect(isSubscriptionServed(provider)).toBe(expected);
+  });
+
+  it("classifies always-subscription providers without consulting the store at all", () => {
+    for (const provider of ["openai-codex", "cloud-ollama", "kimi", "kimi-code", "kimi-coding"]) {
+      expect(isSubscriptionServed(provider)).toBe(true);
+    }
+    expect(vi.mocked(resolveAuthStorePathForDisplay)).not.toHaveBeenCalled();
+  });
+
+  it("leaves an OAuth-subscription provider unclassified when the store cannot be read", () => {
+    // Unreadable state must read as "not proven", never throw.
+    expect(isSubscriptionServed("anthropic")).toBe(false);
+  });
+
+  it("survives a malformed store without throwing", () => {
+    storeDir = fs.mkdtempSync(path.join(os.tmpdir(), "model-billing-"));
+    const storePath = path.join(storeDir, "auth-profiles.json");
+    fs.writeFileSync(storePath, "{not json");
+    vi.mocked(resolveAuthStorePathForDisplay).mockReturnValue(storePath);
+    expect(isSubscriptionServed("anthropic")).toBe(false);
+  });
+});
