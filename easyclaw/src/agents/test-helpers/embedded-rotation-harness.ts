@@ -303,6 +303,8 @@ export async function runAutoPinnedOpenAiTurn(params: {
   runId: string;
   authProfileId?: string;
   authProfileIdSource?: "auto" | "user";
+  /** Vary the dispatched model to exercise a mid-run model change. */
+  model?: string;
 }) {
   await runEmbeddedPiAgentInline({
     sessionId: "session:test",
@@ -313,7 +315,7 @@ export async function runAutoPinnedOpenAiTurn(params: {
     config: makeConfig(),
     prompt: "hello",
     provider: "openai",
-    model: "mock-1",
+    model: params.model ?? "mock-1",
     authProfileId: params.authProfileId ?? "openai:p1",
     authProfileIdSource: params.authProfileIdSource ?? "auto",
     timeoutMs: 5_000,

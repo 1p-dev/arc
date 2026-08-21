@@ -36,6 +36,20 @@ export type AgentRunContext = {
   teamChat?: TeamChatRunContext;
   /** Whether control UI clients should receive chat/agent updates for this run. */
   isControlUiVisible?: boolean;
+  /**
+   * The provider/model pair of the dispatch currently producing output, written
+   * by the embedded runner at its dispatch point (#489, so the OpenAI-compatible
+   * streaming surfaces can label each chunk with the model that produced it).
+   *
+   * Distinct from the REQUESTED model: model fallback and mid-turn continuation
+   * can change it during a run, and the LAST write is the pair that produced the
+   * most recent output. Absent until something actually dispatches -- a candidate
+   * passed over on context fit, or an account that fails credential resolution,
+   * never writes -- so a reader with no value should fall back to the requested
+   * id, which is the behaviour that predates this field.
+   */
+  activeProvider?: string;
+  activeModel?: string;
 };
 
 type AgentEventState = {

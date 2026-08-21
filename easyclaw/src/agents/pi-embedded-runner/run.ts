@@ -10,7 +10,7 @@ import {
   ensureRuntimePluginsLoadedForAgent,
   resolveGenericPluginHookRunner,
 } from "../../engram/runtime-policy.js";
-import { emitAgentEvent } from "../../infra/agent-events.js";
+import { emitAgentEvent, getAgentRunContext } from "../../infra/agent-events.js";
 import { computeBackoff, sleepWithAbort, type BackoffPolicy } from "../../infra/backoff.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
@@ -1599,6 +1599,23 @@ export async function runEmbeddedPiAgent(
                     rescued: false as const,
                   };
                 };
+                // #489: the OpenAI-compatible surfaces must report the model
+                // that is actually producing output, and THIS is the only moment
+                // that fact is final -- after a fit-first deferral has passed a
+                // candidate over, after ruling-27 account selection has settled,
+                // after any hook override, immediately before the provider call.
+                // Recording earlier would name a model that never produces a
+                // delta (the 0.3.166 card shape) or churn across account tries.
+                // Mutate if present: the runner never registers a context it does
+                // not own, and a run without one keeps the reader's existing
+                // fall-back-to-the-requested-id path.
+                const activeRunContext = params.runId
+                  ? getAgentRunContext(params.runId)
+                  : undefined;
+                if (activeRunContext) {
+                  activeRunContext.activeProvider = provider;
+                  activeRunContext.activeModel = modelId;
+                }
                 const attempt = await runEmbeddedAttempt({
                   sessionId: params.sessionId,
                   sessionKey: params.sessionKey,
