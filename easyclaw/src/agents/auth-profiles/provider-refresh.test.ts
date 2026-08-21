@@ -24,14 +24,20 @@ const oldCredential = {
 
 describe("refreshProviderOAuthProfile", () => {
   let killSpy: ReturnType<typeof vi.spyOn>;
+  // The cache-flush self-signal is sent only where a SIGUSR2 handler is
+  // installed (the gateway run loop); a process without one would be
+  // terminated by the signal's default action. Stand in for the gateway.
+  const onSigusr2 = () => undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
     killSpy = vi.spyOn(process, "kill").mockReturnValue(true);
+    process.on("SIGUSR2", onSigusr2);
     cli.provisionCliFromCanonical.mockResolvedValue({ provisioned: true });
   });
 
   afterEach(() => {
+    process.off("SIGUSR2", onSigusr2);
     killSpy.mockRestore();
   });
 
@@ -156,6 +162,36 @@ describe("refreshProviderOAuthProfile", () => {
       );
     },
   );
+
+  it("does not self-signal in a process with no SIGUSR2 handler (a CLI run, a test worker), but still projects the CLI", async () => {
+    // Without the guard the signal's default action terminated the process:
+    // auth-profiles.chutes.test.ts never ran a single case for that reason.
+    process.off("SIGUSR2", onSigusr2);
+    const freshExpiry = Date.now() + 60_000;
+    const store = { version: 1, profiles: {} };
+    exchange.exchangeProviderOAuthCredential.mockResolvedValue({
+      access: "fresh-access-private",
+      refresh: "fresh-refresh-private",
+      expires: freshExpiry,
+    });
+    profiles.refreshOAuthProfileWithLock.mockImplementation(async (input) => {
+      const update = await input.exchange(oldCredential, new AbortController().signal);
+      const credential = { ...oldCredential, ...update };
+      store.profiles = { "anthropic:default": credential };
+      await input.onPersisted?.({ store, credential });
+      return { status: "updated", store, credential };
+    });
+
+    await expect(
+      refreshProviderOAuthProfile({
+        profileId: "anthropic:default",
+        provider: "anthropic",
+        source: "manual_refresh",
+      }),
+    ).resolves.toMatchObject({ status: "updated" });
+    expect(cli.provisionCliFromCanonical).toHaveBeenCalledTimes(1);
+    expect(killSpy).not.toHaveBeenCalled();
+  });
 
   it("returns a redacted gateway diagnostic and performs no post-persist work on exchange failure", async () => {
     const providerFailure = Object.assign(
