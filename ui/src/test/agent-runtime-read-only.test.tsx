@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   enqueueSessionSettingsChange: vi.fn(),
   gateway: { request: vi.fn() },
   runtimeOptions: null as null | { onNew?: (message: unknown) => Promise<void> },
+  sendAudio: null as null | ((recording: unknown, draft?: unknown) => Promise<void>),
   sendMessage: vi.fn(),
   sendNowFromQueue: vi.fn(),
   setChatActive: vi.fn(),
@@ -86,6 +87,21 @@ vi.mock("@/lib/message-converter", () => ({
   convertToThreadMessages: () => [],
 }));
 
+// The voice path opens an IndexedDB job store before submitting. jsdom has no
+// IndexedDB, and the store is not what these assertions are about -- the turn's
+// SHAPE is. Stubbed to the minimum handleSendAudio calls.
+vi.mock("@/lib/voice-media-store", () => ({
+  getVoiceMediaStore: () => ({
+    open: async () => undefined,
+    getJob: async () => undefined,
+    createJob: async () => ({ id: "voice-job-1" }),
+    finaliseJob: async () => undefined,
+    checkpointJob: async () => undefined,
+    deleteJob: async () => undefined,
+    reconstructBlob: async () => new Blob(),
+  }),
+}));
+
 vi.mock("@/lib/chat-attachment-adapter", () => ({
   ChatAttachmentAdapter: class {},
 }));
@@ -114,8 +130,20 @@ vi.mock("@/contexts/ChatModelContext", () => ({
   }),
 }));
 
+// Capture the sender the runtime hands the provider, so a test can drive the
+// voice path directly -- the same trick the harness uses for `onNew`. Going
+// through the real context would test the context, not the turn's shape.
 vi.mock("@/contexts/AudioRecordingContext", () => ({
-  AudioRecordingProvider: ({ children }: { children: ReactNode }) => children,
+  AudioRecordingProvider: ({
+    children,
+    onSendAudio,
+  }: {
+    children: ReactNode;
+    onSendAudio: (recording: unknown, draft?: unknown) => Promise<void>;
+  }) => {
+    state.sendAudio = onSendAudio;
+    return children;
+  },
 }));
 
 vi.mock("@/hooks/useWakeLock", () => ({ useWakeLock: () => undefined }));
@@ -149,6 +177,7 @@ function ProgrammaticSubmitProbe() {
 beforeEach(() => {
   vi.clearAllMocks();
   state.runtimeOptions = null;
+  state.sendAudio = null;
   state.chatSyncOverrides = {};
   state.project.enabled = false;
   state.project.allProjects = false;
@@ -284,6 +313,83 @@ describe("AgentRuntimeProvider audio attachment transport", () => {
     );
     const submittedAttachment = state.sendMessage.mock.calls[0]?.[2]?.[0];
     expect(submittedAttachment).not.toHaveProperty("content");
+  });
+});
+
+/**
+ * #536: a voice note sent with files already attached must carry them.
+ *
+ * The voice path built its own payload -- `[recording]` and nothing else -- and
+ * never read the composer draft, so attachments stayed behind and went out on
+ * the next ordinary submit. The model answered the speech without the files and
+ * received them, out of context, a turn later: deferred rather than dropped,
+ * which reads worse because the reply looks like they were ignored.
+ */
+describe("a voice note carries what was attached before it", () => {
+  async function sendVoiceWith(draft: Array<{ file: File; name: string; contentType: string }>) {
+    render(
+      <AgentRuntimeProvider agentName="engram" sessionKey="agent:engram:aa:voice-with-files">
+        <div />
+      </AgentRuntimeProvider>,
+    );
+    await waitFor(() => expect(state.sendAudio).toBeTypeOf("function"));
+    await act(async () => {
+      await state.sendAudio?.(
+        { blob: new Blob(["voice"], { type: "audio/webm" }), durationMs: 1200 },
+        draft,
+      );
+    });
+  }
+
+  const PDF = () => new File(["pdf bytes"], "brief.pdf", { type: "application/pdf" });
+
+  it("sends the attachment and the recording in ONE turn", async () => {
+    state.uploadChatAttachment.mockResolvedValue({
+      workspaceId: "workspace-test",
+      path: "attachments/brief.pdf",
+      fileName: "brief.pdf",
+      mimeType: "application/pdf",
+      size: 9,
+    });
+
+    await sendVoiceWith([{ file: PDF(), name: "brief.pdf", contentType: "application/pdf" }]);
+
+    // One turn, not two. Two calls would be the old behaviour wearing a
+    // different shape: the files arriving as their own turn.
+    expect(state.sendMessage).toHaveBeenCalledTimes(1);
+
+    const attachments = state.sendMessage.mock.calls[0]?.[2] ?? [];
+    expect(attachments).toHaveLength(2);
+    // Attachment first, voice last -- the operator's ordering: the files are
+    // already there when the voice goes.
+    expect(attachments[0]).toMatchObject({ fileName: "brief.pdf", path: "attachments/brief.pdf" });
+    expect(attachments[1]).toMatchObject({ origin: "voice-recorder" });
+  });
+
+  // The first-turn contract this path carries is what 9b501c272 depends on.
+  // Widening the payload must not have altered it.
+  it("keeps the durable-outbox option the voice turn depends on", async () => {
+    state.uploadChatAttachment.mockResolvedValue({
+      workspaceId: "workspace-test",
+      path: "attachments/brief.pdf",
+      fileName: "brief.pdf",
+      mimeType: "application/pdf",
+      size: 9,
+    });
+
+    await sendVoiceWith([{ file: PDF(), name: "brief.pdf", contentType: "application/pdf" }]);
+
+    expect(state.sendMessage.mock.calls[0]?.[4]).toMatchObject({ requireDurableOutbox: true });
+    expect(state.sendMessage.mock.calls[0]?.[3]).toBe("Voice note");
+  });
+
+  // A voice note with nothing attached must be exactly what it was before.
+  it("still sends a bare recording alone", async () => {
+    await sendVoiceWith([]);
+
+    expect(state.sendMessage).toHaveBeenCalledTimes(1);
+    expect(state.sendMessage.mock.calls[0]?.[2]).toHaveLength(1);
+    expect(state.uploadChatAttachment).not.toHaveBeenCalled();
   });
 });
 

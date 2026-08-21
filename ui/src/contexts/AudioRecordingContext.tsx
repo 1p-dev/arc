@@ -18,7 +18,12 @@ export interface AudioChunkMeta {
 
 interface AudioRecordingContextValue {
   /** Send an audio blob as a chat message. Wired by AgentRuntimeProvider. */
-  sendAudio: (recording: AudioRecordingResult) => Promise<void>;
+  /** `draftAttachments` are the composer's pending files: they travel WITH the
+   *  voice note in one turn rather than being left behind (#536). */
+  sendAudio: (
+    recording: AudioRecordingResult,
+    draftAttachments?: ReadonlyArray<{ file?: File; name?: string; contentType?: string }>,
+  ) => Promise<void>;
   /** Append a streaming audio chunk; the final chunk starts one durable agent turn. */
   sendAudioChunk: (blob: Blob, meta: AudioChunkMeta) => Promise<void>;
 }
@@ -30,7 +35,10 @@ export function AudioRecordingProvider({
   onSendAudioChunk,
   children,
 }: {
-  onSendAudio: (recording: AudioRecordingResult) => Promise<void>;
+  onSendAudio: (
+    recording: AudioRecordingResult,
+    draftAttachments?: ReadonlyArray<{ file?: File; name?: string; contentType?: string }>,
+  ) => Promise<void>;
   onSendAudioChunk: (blob: Blob, meta: AudioChunkMeta) => Promise<void>;
   children: ReactNode;
 }) {
@@ -41,7 +49,10 @@ export function AudioRecordingProvider({
   sendChunkRef.current = onSendAudioChunk;
 
   const stableValue = useRef<AudioRecordingContextValue>({
-    sendAudio: (recording: AudioRecordingResult) => sendRef.current(recording),
+    sendAudio: (
+      recording: AudioRecordingResult,
+      draftAttachments?: ReadonlyArray<{ file?: File; name?: string; contentType?: string }>,
+    ) => sendRef.current(recording, draftAttachments),
     sendAudioChunk: (blob: Blob, meta: AudioChunkMeta) => sendChunkRef.current(blob, meta),
   });
 

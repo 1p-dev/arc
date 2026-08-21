@@ -985,75 +985,14 @@ export function AgentRuntimeProvider({
       // message can persist stable refs in chat history and survive reloads.
       const attachments: RpcAttachment[] = [];
       const attachmentRefs: ChatAttachmentRef[] = [];
-      const uploadableAttachments = message.attachments?.filter((att) => att.file) ?? [];
       try {
-        if (uploadableAttachments.length > 0) {
-          const totalBytes = uploadableAttachments.reduce((sum, att) => sum + (att.file?.size ?? 0), 0);
-          let uploadedBytes = 0;
-          const label = uploadableAttachments.length === 1
-            ? "Uploading 1 attachment..."
-            : `Uploading ${uploadableAttachments.length} attachments...`;
-          const updateProgress = (loaded: number, canCancel = true) => {
-            setUploadProgress({
-              active: true,
-              label,
-              value: totalBytes > 0 ? Math.min(canCancel ? 99 : 100, Math.round((loaded / totalBytes) * 100)) : 0,
-              canCancel,
-              cancel: canCancel ? () => uploadAbort.abort() : undefined,
-            });
-          };
-
-          updateProgress(Math.min(totalBytes, Math.max(1, Math.floor(totalBytes * 0.04))));
-
-          for (const att of uploadableAttachments) {
-            const file = att.file;
-            if (!file) continue;
-
-            const fileName = att.name || file.name || `attachment-${Date.now()}`;
-            const mimeType = file.type || att.contentType || "application/octet-stream";
-            // Resume an upload this file already started, so a reload part-way
-            // through a large attachment costs the operator a re-pick rather
-            // than the whole transfer.
-            const ref = await uploadChatAttachment(gateway, agentName, {
-              fileName,
-              mimeType,
-              file,
-              checkpoint: readUploadCheckpoint(agentName, file, fileName),
-              onCheckpoint: (checkpoint) => {
-                saveUploadCheckpoint(agentName, file, fileName, checkpoint);
-              },
-              onProgress: ({ loaded }) => updateProgress(uploadedBytes + loaded),
-              signal: uploadAbort.signal,
-            });
-            clearUploadCheckpoint(agentName, file, fileName);
-            uploadedBytes += file.size;
-            updateProgress(uploadedBytes);
-            const url = await buildSignedWorkspaceFileUrl(gateway, ref, {
-              download: !mimeType.startsWith("image/") && !mimeType.startsWith("audio/"),
-              fileName: ref.fileName,
-            });
-
-            attachmentRefs.push(ref);
-
-            const rpcAttachment: RpcAttachment = {
-              mimeType,
-              fileName: ref.fileName,
-              workspaceId: ref.workspaceId,
-              path: ref.path,
-              size: ref.size,
-              url,
-            };
-
-            // Deliberately no inline base64 here, for any type. The bytes are
-            // already uploaded and the reference identifies them; duplicating a
-            // photo into the message put it into the browser outbox too, where
-            // a handful of them exhausted localStorage and stalled the send.
-            // The gateway loads images from the reference when it builds the
-            // native block.
-            attachments.push(rpcAttachment);
-          }
-
-          updateProgress(totalBytes, false);
+        {
+          const uploaded = await uploadComposerAttachments(
+            message.attachments ?? [],
+            uploadAbort,
+          );
+          attachments.push(...uploaded.attachments);
+          attachmentRefs.push(...uploaded.attachmentRefs);
         }
 
         // Nothing attached through the paperclip needs gateway preprocessing.
@@ -1125,7 +1064,100 @@ export function AgentRuntimeProvider({
 
   // Audio recording: hand a small IndexedDB job reference to the durable chat
   // outbox. The outbox owns upload, ordering and server delivery from here.
-  const handleSendAudio = useCallback(async (recording: AudioRecordingResult) => {
+  /**
+   * Upload a composer draft's attachments to the workspace and return the RPC
+   * shape a turn carries.
+   *
+   * Shared by the text path and the voice path. It used to live inline in
+   * `onNew`, which is why a voice note went out carrying only its recording:
+   * the second path had no way to reach it and simply did not include the
+   * draft's files (#536). Copying it would have been the faster fix and the
+   * wrong one -- a duplicated upload path is a second place for checkpoints,
+   * abort handling and progress to drift.
+   */
+  const uploadComposerAttachments = useCallback(
+    async (
+      composerAttachments: ReadonlyArray<{ file?: File; name?: string; contentType?: string }>,
+      uploadAbort: AbortController,
+    ): Promise<{ attachments: RpcAttachment[]; attachmentRefs: ChatAttachmentRef[] }> => {
+      const attachments: RpcAttachment[] = [];
+      const attachmentRefs: ChatAttachmentRef[] = [];
+      const uploadable = composerAttachments.filter((att) => att.file);
+      if (uploadable.length === 0) return { attachments, attachmentRefs };
+
+      const totalBytes = uploadable.reduce((sum, att) => sum + (att.file?.size ?? 0), 0);
+      let uploadedBytes = 0;
+      const label = uploadable.length === 1
+        ? "Uploading 1 attachment..."
+        : `Uploading ${uploadable.length} attachments...`;
+      const updateProgress = (loaded: number, canCancel = true) => {
+        setUploadProgress({
+          active: true,
+          label,
+          value: totalBytes > 0 ? Math.min(canCancel ? 99 : 100, Math.round((loaded / totalBytes) * 100)) : 0,
+          canCancel,
+          cancel: canCancel ? () => uploadAbort.abort() : undefined,
+        });
+      };
+
+      updateProgress(Math.min(totalBytes, Math.max(1, Math.floor(totalBytes * 0.04))));
+
+      for (const att of uploadable) {
+        const file = att.file;
+        if (!file) continue;
+
+        const fileName = att.name || file.name || `attachment-${Date.now()}`;
+        const mimeType = file.type || att.contentType || "application/octet-stream";
+        // Resume an upload this file already started, so a reload part-way
+        // through a large attachment costs the operator a re-pick rather
+        // than the whole transfer.
+        const ref = await uploadChatAttachment(gateway, agentName, {
+          fileName,
+          mimeType,
+          file,
+          checkpoint: readUploadCheckpoint(agentName, file, fileName),
+          onCheckpoint: (checkpoint) => {
+            saveUploadCheckpoint(agentName, file, fileName, checkpoint);
+          },
+          onProgress: ({ loaded }) => updateProgress(uploadedBytes + loaded),
+          signal: uploadAbort.signal,
+        });
+        clearUploadCheckpoint(agentName, file, fileName);
+        uploadedBytes += file.size;
+        updateProgress(uploadedBytes);
+        const url = await buildSignedWorkspaceFileUrl(gateway, ref, {
+          download: !mimeType.startsWith("image/") && !mimeType.startsWith("audio/"),
+          fileName: ref.fileName,
+        });
+
+        attachmentRefs.push(ref);
+
+        // Deliberately no inline base64 here, for any type. The bytes are
+        // already uploaded and the reference identifies them; duplicating a
+        // photo into the message put it into the browser outbox too, where a
+        // handful of them exhausted localStorage and stalled the send. The
+        // gateway loads images from the reference when it builds the native
+        // block.
+        attachments.push({
+          mimeType,
+          fileName: ref.fileName,
+          workspaceId: ref.workspaceId,
+          path: ref.path,
+          size: ref.size,
+          url,
+        });
+      }
+
+      updateProgress(totalBytes, false);
+      return { attachments, attachmentRefs };
+    },
+    [gateway, agentName],
+  );
+
+  const handleSendAudio = useCallback(async (
+    recording: AudioRecordingResult,
+    draftAttachments?: ReadonlyArray<{ file?: File; name?: string; contentType?: string }>,
+  ) => {
     if (readOnly) throw new Error("This chat is read-only, so the voice note was not sent.");
     if (chatStartedRef.current && !(await awaitPendingSessionSettings())) {
       throw new Error("The voice note is still saved, but the chat settings were not ready. Try sending it again.");
@@ -1211,10 +1243,24 @@ export function AgentRuntimeProvider({
       localVoiceJobId: jobId,
       origin: "voice-recorder",
     };
+    // #536: anything attached before the recording started travels WITH the
+    // voice note, in one turn. It used to stay in the draft and go out on the
+    // next ordinary submit, so the model answered the speech without the files
+    // and then received them, out of context, a turn later. Deferred rather
+    // than dropped, which reads worse -- the reply looks like the files were
+    // ignored.
+    //
+    // Uploaded through the same step the text path uses, and BEFORE the single
+    // submitMessage below, so the turn's shape and its first-turn handling are
+    // untouched: same call, same options, one more entry in the array.
+    const draftUploads = draftAttachments?.length
+      ? await uploadComposerAttachments(draftAttachments, new AbortController())
+      : { attachments: [] as RpcAttachment[] };
+
     await submitMessage(
       "",
       undefined,
-      [attachment],
+      [...draftUploads.attachments, attachment],
       "Voice note",
       {
         requireDurableOutbox: true,
@@ -1233,6 +1279,7 @@ export function AgentRuntimeProvider({
     stampNewChatProject,
     readOnly,
     agentName,
+    uploadComposerAttachments,
   ]);
 
   // Streaming audio chunks append in order without interrupting the agent. The

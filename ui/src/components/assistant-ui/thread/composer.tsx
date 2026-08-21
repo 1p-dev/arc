@@ -933,8 +933,27 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
       let sent = false;
       let handoffFailed = false;
       try {
-        await audioCtx.sendAudio(recording);
+        // #536: hand the draft's attachments to the voice send so they go in
+        // the SAME turn. Read here rather than in the runtime because this is
+        // where the composer is: the runtime has no view of the draft, which
+        // is exactly why the files used to be left behind.
+        const draftAttachments = aui.composer().getState().attachments ?? [];
+        await audioCtx.sendAudio(recording, draftAttachments);
         sent = true;
+        // Cleared only after the send resolves. A failed send leaves the files
+        // in the draft where the operator can retry, rather than losing them
+        // to an optimistic clear -- the same reason `restore(recording)` puts
+        // the recording back below.
+        //
+        // `reset()` is the composer's only clear, and it takes the text with
+        // it, so any typed draft is put straight back. Losing what someone had
+        // half-written because they sent a voice note would be a worse bug than
+        // the one being fixed here, and a silent one.
+        if (draftAttachments.length > 0) {
+          const typed = aui.composer().getState().text;
+          aui.composer().reset();
+          if (typed) aui.composer().setText(typed);
+        }
       } catch (err) {
         toast.error(describeChatAttachmentUploadError(err));
         recorderPhaseRef.current = "recovered";
@@ -970,7 +989,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
         finishRecordingInFlightRef.current = false;
       }
     }
-  }, [audioCtx, recorderControls]);
+  }, [audioCtx, recorderControls, aui]);
   finishRecordingRef.current = () => {
     void finishRecording();
   };
@@ -1277,6 +1296,24 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
             discardRef={discardDraftRef}
           />
           <StopRestoreGuard />
+          {/* Attachments sit OUTSIDE the collapsing draft surface, so they stay
+              visible while the recorder is open (#536). The operator: "have the
+              queue always visible if there's contents, and remain above the
+              voice system".
+
+              They used to be inside it, where `grid-rows-[0fr]` + `inert` hid
+              them the moment recording started -- files attached, then
+              invisible, then apparently ignored by the reply. `empty:hidden`
+              means this costs nothing when there is nothing attached. */}
+          <div className={cn("flex gap-2 pt-3 empty:hidden flex-wrap", compact ? "px-1.5" : "px-3")}>
+            <ComposerPrimitive.Attachments
+              components={{
+                Image: ComposerAttachmentItem,
+                Document: ComposerAttachmentItem,
+                File: ComposerAttachmentItem,
+              }}
+            />
+          </div>
           {/* Keep the complete draft surface mounted while recording so text,
               attachments, and upload state survive. The grid row collapses
               only the visual space after the recorder starts revealing. */}
@@ -1297,15 +1334,6 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                     : "translate-y-0 opacity-100",
                 )}
               >
-                <div className={cn("flex gap-2 pt-3 empty:hidden flex-wrap", compact ? "px-1.5" : "px-3")}>
-                  <ComposerPrimitive.Attachments
-                    components={{
-                      Image: ComposerAttachmentItem,
-                      Document: ComposerAttachmentItem,
-                      File: ComposerAttachmentItem,
-                    }}
-                  />
-                </div>
                 <SlashCommandPalette />
                 {uploadProgress.active && (
                   <div className="px-4 pt-1 pb-2">
