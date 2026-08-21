@@ -711,6 +711,26 @@ function ChatArtifactWorkspaceView({
   }, [forgeGallery, sessionKey, hydration.messages, gw, api, readOnly]);
 
 
+  /**
+   * Why a chat mutation was refused, in the operator's words.
+   *
+   * The gateway's RespondFn is (ok, payload, error), and these handlers report
+   * a refusal as `respond(false, { error: code, message: "..." })` -- so the
+   * explanation arrives in `payload`, and the protocol `error` field is empty.
+   * Reading only `res.error.message` meant every refusal fell through to a
+   * bare "Delete failed", throwing away sentences written precisely to say
+   * what went wrong and what to do instead ("a compaction boundary can't be
+   * deleted... rewind to an earlier message"). Read both, preferring the
+   * protocol field when a transport-level error really did populate it.
+   */
+  const mutationErrorMessage = useCallback((res: { error?: unknown; payload?: unknown }, fallback: string): string => {
+    const fromError = (res.error as { message?: unknown } | undefined)?.message;
+    if (typeof fromError === "string" && fromError) return fromError;
+    const fromPayload = (res.payload as { message?: unknown } | undefined)?.message;
+    if (typeof fromPayload === "string" && fromPayload) return fromPayload;
+    return fallback;
+  }, []);
+
   // Fork handler -- forks the current session keeping messages up to the given transcript seqs.
   const handleForkAtMessage = useCallback((transcriptSeqs: number[]) => {
     if (readOnly || !sessionKey || !transcriptSeqs.length) return;
@@ -733,11 +753,11 @@ function ChatArtifactWorkspaceView({
         // Reload the session to reflect the change
         void continueSession(sessionKey);
       } else {
-        const msg = (res.error as { message?: string })?.message ?? "Delete failed";
+        const msg = mutationErrorMessage(res, "Delete failed");
         toast.error(msg);
       }
     });
-  }, [sessionKey, gw, continueSession, readOnly]);
+  }, [sessionKey, gw, continueSession, readOnly, mutationErrorMessage]);
 
   // Rewind handler -- truncate transcript keeping entries up to the highest seq.
   // The "Rewind to here" menu is hidden on user messages (see
@@ -753,11 +773,11 @@ function ChatArtifactWorkspaceView({
         toast.success(`Rewound chat (${p?.messagesRemoved ?? 0} messages removed)`);
         void continueSession(sessionKey);
       } else {
-        const msg = (res.error as { message?: string })?.message ?? "Rewind failed";
+        const msg = mutationErrorMessage(res, "Rewind failed");
         toast.error(msg);
       }
     });
-  }, [sessionKey, gw, continueSession, readOnly]);
+  }, [sessionKey, gw, continueSession, readOnly, mutationErrorMessage]);
 
   // Replay handler -- rewind to before the message, then resend it.
   // Stores the message text in sessionStorage so it survives the remount
@@ -771,11 +791,11 @@ function ChatArtifactWorkspaceView({
         sessionStorage.setItem("aa:replayMessage", messageText);
         void continueSession(sessionKey);
       } else {
-        const msg = (res.error as { message?: string })?.message ?? "Replay failed";
+        const msg = mutationErrorMessage(res, "Replay failed");
         toast.error(msg);
       }
     });
-  }, [sessionKey, gw, continueSession, readOnly]);
+  }, [sessionKey, gw, continueSession, readOnly, mutationErrorMessage]);
 
   const nextWorkspaceRequestKey = useCallback(() => {
     workspaceRequestKeyRef.current += 1;
