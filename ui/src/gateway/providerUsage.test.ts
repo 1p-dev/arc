@@ -230,6 +230,50 @@ describe("provider usage freshness", () => {
     issue,
   };
 
+  // Two intents, one implementation. A countdown is something the operator
+  // acts on, so it stays precise; "ago" is not, so it stays coarse. The rows
+  // are paired deliberately: the same number must render differently by
+  // PURPOSE, and a test of only one style would let the other drift.
+  it("keeps a countdown precise and an elapsed time coarse", () => {
+    const HOUR = 3_600_000;
+    const DAY = 24 * HOUR;
+
+    // Countdown: never a bare "1d" while hours remain.
+    expect(
+      formatProviderUsageFreshness(
+        { ...provider, stale: true, lastSuccessAt: now - 5 * DAY, nextRefreshAt: now + DAY + 4 * HOUR },
+        undefined,
+        now,
+      ),
+    ).toBe("Updated 5d ago · retrying in 1d 4h");
+
+    expect(
+      formatProviderUsageFreshness(
+        { ...provider, stale: true, lastSuccessAt: now - 5 * DAY, nextRefreshAt: now + 23 * HOUR },
+        undefined,
+        now,
+      ),
+    ).toBe("Updated 5d ago · retrying in 23h");
+
+    expect(
+      formatProviderUsageFreshness(
+        { ...provider, stale: true, lastSuccessAt: now - 5 * DAY, nextRefreshAt: now + 90 * 60_000 },
+        undefined,
+        now,
+      ),
+    ).toBe("Updated 5d ago · retrying in 1h 30m");
+
+    // ...and the elapsed half of the very same sentence stays coarse: 5d 3h
+    // ago is not a thing anyone acts on.
+    expect(
+      formatProviderUsageFreshness(
+        { ...provider, stale: true, lastSuccessAt: now - (5 * DAY + 3 * HOUR), nextRefreshAt: now + 23 * HOUR },
+        undefined,
+        now,
+      ),
+    ).toBe("Updated 5d ago · retrying in 23h");
+  });
+
   it("formats updated, refreshing and retrying states", () => {
     expect(
       formatProviderUsageFreshness(

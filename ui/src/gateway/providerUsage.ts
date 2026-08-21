@@ -530,14 +530,47 @@ export function providerHealthIndicatesSignedOut(
   );
 }
 
-function compactDuration(ms: number): string {
+/** How much precision a duration is worth, which depends on what it is FOR.
+ *
+ *  "coarse" is for elapsed time -- "Updated 3d ago". Nobody acts on the hours
+ *  in that, and a second unit is noise.
+ *
+ *  "countdown" is for time remaining -- "retrying in 1d 4h". That IS a thing
+ *  someone acts on, and a bare "1d" is the least useful form it can take: it
+ *  stops answering "wait, or go and do something else", then says "1d" for
+ *  twenty-three more hours.
+ *
+ *  One implementation, because the two must not drift into different rounding
+ *  for the same number; two named intents, because `compactDuration(ms, true)`
+ *  at a call site would say nothing about which is meant. */
+type DurationStyle = "coarse" | "countdown";
+
+function formatDuration(ms: number, style: DurationStyle): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
+  if (hours < 24) {
+    const rem = minutes % 60;
+    return style === "countdown" && rem ? `${hours}h ${rem}m` : `${hours}h`;
+  }
+  const days = Math.floor(hours / 24);
+  if (style !== "countdown") return `${days}d`;
+  const remHours = hours % 24;
+  // Two units at most: minutes below a day boundary are noise at this range.
+  return remHours ? `${days}d ${remHours}h` : `${days}d`;
+}
+
+/** Elapsed time, for "... ago". */
+function compactDuration(ms: number): string {
+  return formatDuration(ms, "coarse");
+}
+
+/** Time remaining, for anything the operator is waiting on. Exported for its
+ *  tests; the call sites go through the sentences that use it. */
+export function formatCountdownDuration(ms: number): string {
+  return formatDuration(ms, "countdown");
 }
 
 /** Plain, shared freshness copy for every provider-usage surface. */
@@ -574,7 +607,7 @@ export function formatProviderUsageFreshness(
       ? "retrying soon"
       : retryAt <= now
         ? "retrying now"
-        : `retrying in ${compactDuration(retryAt - now)}`;
+        : `retrying in ${formatCountdownDuration(retryAt - now)}`;
     return updated ? `${updated} · ${retrying}` : `No usage yet · ${retrying}`;
   }
   return updated;
