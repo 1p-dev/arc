@@ -290,6 +290,55 @@ describe("normalizeCronJobCreate", () => {
     expect(delivery.mode).toBe("announce");
   });
 
+  it("gives a chat-created task no delivery it did not ask for", () => {
+    // #482: the answer belongs in the chat the task was created in. Defaulting
+    // it to "announce to the last channel" sent it to a channel a web chat
+    // cannot be, and dispatch then threw the answer away and failed the run.
+    const normalized = normalizeCronJobCreate(
+      {
+        name: "weekly summary",
+        enabled: true,
+        schedule: { kind: "cron", expr: "0 9 * * 1" },
+        sessionTarget: "current",
+        payload: { kind: "agentTurn", message: "summarise the week" },
+      },
+      { sessionContext: { sessionKey: "agent:main:webchat:abc" } },
+    ) as unknown as Record<string, unknown>;
+
+    expect(normalized.sessionTarget).toBe("session:agent:main:webchat:abc");
+    expect(normalized.delivery).toBeUndefined();
+  });
+
+  it("still defaults an unbound isolated task to announce", () => {
+    const normalized = normalizeCronJobCreate({
+      name: "briefing",
+      enabled: true,
+      schedule: { kind: "cron", expr: "0 9 * * 1" },
+      sessionTarget: "isolated",
+      payload: { kind: "agentTurn", message: "brief me" },
+    }) as unknown as Record<string, unknown>;
+
+    expect((normalized.delivery as Record<string, unknown>).mode).toBe("announce");
+  });
+
+  it("keeps a delivery the caller named on a chat-created task", () => {
+    const normalized = normalizeCronJobCreate(
+      {
+        name: "weekly summary to telegram",
+        enabled: true,
+        schedule: { kind: "cron", expr: "0 9 * * 1" },
+        sessionTarget: "current",
+        delivery: { mode: "announce", channel: "telegram", to: "12345" },
+        payload: { kind: "agentTurn", message: "summarise the week" },
+      },
+      { sessionContext: { sessionKey: "agent:main:webchat:abc" } },
+    ) as unknown as Record<string, unknown>;
+
+    const delivery = normalized.delivery as Record<string, unknown>;
+    expect(delivery.mode).toBe("announce");
+    expect(delivery.channel).toBe("telegram");
+  });
+
   it("migrates legacy delivery fields to delivery", () => {
     const normalized = normalizeCronJobCreate({
       name: "legacy deliver",

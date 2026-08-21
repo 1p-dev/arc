@@ -141,6 +141,15 @@ function resolveCronToolPolicy(params: {
   };
 }
 
+/** Did the job itself name where its output goes? "last" is not a name. */
+function cronDeliveryNamesATarget(plan: { channel?: string; to?: string }): boolean {
+  if (typeof plan.to === "string" && plan.to.trim()) {
+    return true;
+  }
+  const channel = typeof plan.channel === "string" ? plan.channel.trim() : "";
+  return Boolean(channel) && channel !== "last";
+}
+
 async function resolveCronDeliveryContext(params: {
   cfg: OpenClawConfig;
   job: CronJob;
@@ -174,6 +183,12 @@ async function resolveCronDeliveryContext(params: {
     to: deliveryPlan.to,
     accountId: deliveryPlan.accountId,
     sessionKey: params.job.sessionKey,
+    // A task that named neither a channel nor a recipient may deliver only
+    // where it is bound. Borrowing the agent's most recent conversation puts
+    // a private answer in front of whoever happens to be in it (#532).
+    implicitTargetScope: cronDeliveryNamesATarget(deliveryPlan)
+      ? "any-recent-conversation"
+      : "bound-session",
   });
   return {
     deliveryPlan,

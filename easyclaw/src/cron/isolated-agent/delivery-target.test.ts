@@ -320,6 +320,91 @@ describe("resolveDeliveryTarget", () => {
     expect(result.error.message).toContain("Channel is required");
   });
 
+  it("refuses an unnamed target rather than borrowing the main conversation", async () => {
+    // #532: a task that named no channel and no recipient must not inherit
+    // whichever conversation the agent last spoke in.
+    setLastSessionEntry({
+      sessionId: "sess-main",
+      lastChannel: "telegram",
+      lastTo: "someone-else",
+    });
+    vi.mocked(resolveMessageChannelSelection).mockClear();
+
+    const result = await resolveDeliveryTarget(makeCfg({ bindings: [] }), AGENT_ID, {
+      channel: "last",
+      to: undefined,
+      implicitTargetScope: "bound-session",
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error("expected the unnamed target to be refused");
+    }
+    expect(result.to).toBeUndefined();
+    expect(result.error.message).toContain("named no delivery channel");
+    expect(resolveMessageChannelSelection).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unnamed target whose bound session cannot receive one", async () => {
+    // A chat-created task: the session exists but a web chat is not a
+    // deliverable channel, so the single configured channel must not stand in
+    // for it (#482 on a single-channel instance).
+    const entries: SessionStoreMap = {
+      "agent:test:main": {
+        sessionId: "main-session",
+        updatedAt: 1000,
+        lastChannel: "telegram",
+        lastTo: "main-chat",
+      },
+      "agent:test:webchat:42": { sessionId: "chat-session", updatedAt: 2000 },
+    };
+    vi.mocked(SessionStore.get).mockImplementation((_storePath, key) => entries[key]);
+    vi.mocked(resolveMessageChannelSelection).mockClear();
+
+    const result = await resolveDeliveryTarget(makeCfg({ bindings: [] }), AGENT_ID, {
+      channel: "last",
+      to: undefined,
+      sessionKey: "agent:test:webchat:42",
+      implicitTargetScope: "bound-session",
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error("expected the unresolvable bound session to be refused");
+    }
+    expect(result.error.message).toContain("cannot receive one");
+    expect(resolveMessageChannelSelection).not.toHaveBeenCalled();
+  });
+
+  it("still delivers an unnamed target to the conversation it is bound to", async () => {
+    const entries: SessionStoreMap = {
+      "agent:test:main": {
+        sessionId: "main-session",
+        updatedAt: 1000,
+        lastChannel: "telegram",
+        lastTo: "main-chat",
+      },
+      "agent:test:thread:7": {
+        sessionId: "thread-session",
+        updatedAt: 2000,
+        lastChannel: "telegram",
+        lastTo: "bound-chat",
+      },
+    };
+    vi.mocked(SessionStore.get).mockImplementation((_storePath, key) => entries[key]);
+
+    const result = await resolveDeliveryTarget(makeCfg({ bindings: [] }), AGENT_ID, {
+      channel: "last",
+      to: undefined,
+      sessionKey: "agent:test:thread:7",
+      implicitTargetScope: "bound-session",
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.channel).toBe("telegram");
+    expect(result.to).toBe("bound-chat");
+  });
+
   it("uses sessionKey thread entry before main session entry", async () => {
     const entries: SessionStoreMap = {
       "agent:test:main": {

@@ -58,6 +58,12 @@ export async function runTelegramAnnounceTurn(params: {
     deliverWhenQuiet?: boolean;
   };
   deliveryContract?: "cron-owned" | "shared";
+  /**
+   * The conversation the job belongs to. A job that names no channel resolves
+   * its destination from this session and nowhere else (#532), so a
+   * channel:"last" case has to say which conversation it means.
+   */
+  jobSessionKey?: string;
 }): Promise<Awaited<ReturnType<typeof runCronIsolatedAgentTurn>>> {
   return runCronIsolatedAgentTurn({
     cfg: makeCfg(params.home, params.storePath, {
@@ -67,6 +73,7 @@ export async function runTelegramAnnounceTurn(params: {
     job: {
       ...makeJob({ kind: "agentTurn", message: "do it" }),
       delivery: params.delivery,
+      ...(params.jobSessionKey ? { sessionKey: params.jobSessionKey } : {}),
     },
     message: "do it",
     sessionKey: "cron:job-1",

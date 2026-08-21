@@ -536,12 +536,15 @@ export function normalizeCronJobInput(
     const payload = isRecord(next.payload) ? next.payload : null;
     const payloadKind = payload && typeof payload.kind === "string" ? payload.kind : "";
     const sessionTarget = typeof next.sessionTarget === "string" ? next.sessionTarget : "";
-    // Support "isolated", custom session IDs (session:xxx), and resolved "current" as isolated-like targets
-    const isIsolatedAgentTurn =
-      sessionTarget === "isolated" ||
-      sessionTarget === "current" ||
-      sessionTarget.startsWith("session:") ||
-      (sessionTarget === "" && payloadKind === "agentTurn");
+    // A task bound to a conversation already has a destination: its answer
+    // lands in that transcript. Only a task with nowhere to be read -- an
+    // isolated run -- gets a channel delivery it never asked for, which is the
+    // same rule resolveInitialCronDelivery applies on the service path. A
+    // chat-created task used to be defaulted to "announce to the last channel"
+    // here, and since a web chat is not a deliverable channel the answer was
+    // then thrown away at dispatch with the run marked failed (#482).
+    const isUnboundAgentTurn =
+      sessionTarget === "isolated" || (sessionTarget === "" && payloadKind === "agentTurn");
     const hasDelivery = "delivery" in next && next.delivery !== undefined;
     const normalizedLegacy = normalizeLegacyDeliveryInput({
       delivery: isRecord(next.delivery) ? next.delivery : null,
@@ -553,7 +556,7 @@ export function normalizeCronJobInput(
     if (
       !hasDelivery &&
       !normalizedLegacy.delivery &&
-      isIsolatedAgentTurn &&
+      isUnboundAgentTurn &&
       payloadKind === "agentTurn"
     ) {
       next.delivery = { mode: "announce" };

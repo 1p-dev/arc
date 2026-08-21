@@ -59,15 +59,17 @@ A recurring task spends tokens **every time it fires, and keeps firing until som
 
 ## `announce` needs an explicit channel on multi-channel gateways
 
-When `announce` cannot resolve a single destination -- the gateway has more than one outbound channel and `delivery.channel` is unset, or `channel: "last"` is used on a session with no previous channel -- the agent turn still runs, but the run is marked **`error`** with `errorKind: "delivery-target"`: it produced output with nowhere valid to send it. The error message reads like:
+When `announce` cannot resolve a single destination -- the gateway has more than one outbound channel and `delivery.channel` is unset, or `channel: "last"` is used on a session with no previous channel -- **the task is refused when you create it**, with the resolver's own message:
 
-> "Channel is required when multiple channels are configured"
+> "this task has nowhere to deliver: Channel is required when multiple channels are configured"
+
+Read that as "name the channel", not "scheduling is broken". A task saved before this check existed fails later instead, at delivery: the agent turn runs, and the run is marked **`error`** with `errorKind: "delivery-target"` -- output produced with nowhere valid to send it.
 
 What to do:
 
 1. Set `delivery.channel` explicitly for any `announce` job (e.g. `"discord"`, `"telegram"`, `"slack"`) unless the gateway has exactly one channel.
 2. If the user does not say which channel, check what is configured (gateway status) or ask.
-3. `"last"` is only safe when a single channel is configured or the bound session has a known previous channel.
+3. `"last"` is only safe when the task's **own** bound conversation has a known previous channel. It means "the conversation this task belongs to", never "whatever the agent spoke in most recently": a task that names no channel and is bound to no conversation is refused rather than delivered somewhere unrelated.
 4. If a missing target should be tolerated rather than fail the run, set `delivery.bestEffort: true`.
 
 ```json
@@ -94,11 +96,11 @@ Once `delivery.channel` is pinned, `delivery.to` is the recipient on that channe
 | `isolated` | `agentTurn` | Fresh session each run, no conversation carry-over. Produces output to deliver (briefings, reports). **Default.** |
 | `main` | `systemEvent` | Injects a nudge / state update into the main agent session; acts on the next Sentry pass (or immediately, per `wakeMode`). |
 | `main` | `agentTurn` | **Not supported** -- skipped at run time with `main job requires payload.kind="systemEvent"`. To nudge the main session use `main` + `systemEvent`; for an agent turn that produces output use `isolated` / `current` / `session:<id>`. |
-| `current` | `agentTurn` | Binds to the chat the task was created in (resolved to that session at creation time). |
+| `current` | `agentTurn` | Binds to the chat the task was created in (resolved to that session at creation time). **Its answer appears in that chat**, so no channel delivery is added by default -- add one only if the output should also go somewhere else. |
 | `session:<id>` | `agentTurn` | A persistent named session reused across runs, so context carries between runs (unlike `isolated`). |
 
 - `systemEvent` only pairs with `main`. Do not combine it with `isolated`/`current`/`session:<id>`.
-- For output you want delivered, use `isolated` + `agentTurn` + `announce`.
+- For output delivered to a messaging channel, use `isolated` + `agentTurn` + `announce` with an explicit `channel`. For output the person will read in the chat they asked from, bind the task to that chat (`current`) and leave delivery alone.
 - **`current` and `session:<id>` reuse one transcript forever.** Only `isolated` starts clean each run; named/current sessions accumulate context across every run (input-token cost grows without bound, and yesterday's state bleeds into today), and the cron reaper never resets them. Pin a named session only when carry-over is the actual goal; for recurring reports or checks, keep the default `isolated`.
 
 ## Delivery + session target combinations
@@ -107,6 +109,7 @@ Once `delivery.channel` is pinned, `delivery.to` is the recipient on that channe
 |---------------|--------------|--------|
 | `isolated` | `announce` | Runs in isolation, result delivered to channel. Standard pattern. |
 | `isolated` | `none` | Runs but output goes nowhere. Useful only if the agent writes to a workspace or external system. |
+| `current` / `session:<id>` | `none` (the default) | Runs in that conversation; the answer is in its transcript, waiting to be read. This is what a task asked for inside a chat should normally be. |
 | `main` | `announce` | Runs in main session AND delivers to channel. Usually redundant. |
 | `main` | `none` | Runs in main session. Output visible only in chat. |
 

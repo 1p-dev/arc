@@ -46,6 +46,21 @@ export async function resolveDeliveryTarget(
     /** Explicit accountId from job.delivery — overrides session-derived and binding-derived values. */
     accountId?: string;
     sessionKey?: string;
+    /**
+     * Where a job that named NO channel and NO recipient may take its
+     * destination from.
+     *
+     * "any-recent-conversation" (the default, and what the webhook and
+     * failure-alert callers want) lets an unnamed target fall back to the
+     * agent's main session and then to the instance's configured channel.
+     *
+     * "bound-session" allows only the conversation the job itself is bound
+     * to. A scheduled task that named no target must not inherit whichever
+     * conversation the agent happened to speak in last: that posts a private
+     * answer into an unrelated chat (#532), and on a single-channel instance
+     * it happens without any error at all.
+     */
+    implicitTargetScope?: "any-recent-conversation" | "bound-session";
   },
 ): Promise<DeliveryTargetResolution> {
   const requestedChannel = typeof jobPayload.channel === "string" ? jobPayload.channel : "last";
@@ -58,9 +73,14 @@ export async function resolveDeliveryTarget(
 
   // Look up thread-specific session first (e.g. agent:main:main:thread:1234),
   // then fall back to the main session entry. Point reads -- no whole-map load.
+  // The main-session fall-back is skipped for a bound-session scope: there the
+  // job's own conversation is the only destination it may claim.
+  const boundSessionOnly = jobPayload.implicitTargetScope === "bound-session";
   const threadSessionKey = jobPayload.sessionKey?.trim();
   const threadEntry = threadSessionKey ? SessionStore.get(storePath, threadSessionKey) : undefined;
-  const main = threadEntry ?? SessionStore.get(storePath, mainSessionKey);
+  const main = boundSessionOnly
+    ? threadEntry
+    : (threadEntry ?? SessionStore.get(storePath, mainSessionKey));
 
   const preliminary = resolveSessionDeliveryTarget({
     entry: main,
@@ -74,6 +94,11 @@ export async function resolveDeliveryTarget(
   if (!preliminary.channel) {
     if (preliminary.lastChannel) {
       fallbackChannel = preliminary.lastChannel;
+    } else if (boundSessionOnly) {
+      channelResolutionError = new Error(
+        "This scheduled task named no delivery channel, and the conversation it belongs to cannot receive one. " +
+          "Set delivery.channel (and delivery.to) explicitly, or bind the task to a chat and read the answer there.",
+      );
     } else {
       try {
         const selection = await resolveMessageChannelSelection({ cfg });

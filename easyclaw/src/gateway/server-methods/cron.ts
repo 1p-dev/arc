@@ -1,3 +1,6 @@
+import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { loadConfig } from "../../config/config.js";
+import { checkCronDeliveryResolvable } from "../../cron/delivery-preflight.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
 import {
   readCronRunLogEntriesPage,
@@ -125,6 +128,18 @@ export const cronHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(ErrorCodes.INVALID_REQUEST, timestampValidation.message),
       );
+      return;
+    }
+    // Refuse a task that cannot reach the destination it claims, while the
+    // person who asked for it is still here to hear why (#482).
+    const cfg = loadConfig();
+    const deliveryPreflight = await checkCronDeliveryResolvable({
+      cfg,
+      agentId: jobCreate.agentId?.trim() || resolveDefaultAgentId(cfg),
+      job: jobCreate,
+    });
+    if (!deliveryPreflight.ok) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, deliveryPreflight.reason));
       return;
     }
     const job = await context.cron.add(jobCreate);

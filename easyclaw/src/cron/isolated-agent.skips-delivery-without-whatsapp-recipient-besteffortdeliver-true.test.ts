@@ -344,6 +344,7 @@ describe("runCronIsolatedAgentTurn", () => {
         storePath,
         deps,
         delivery: { mode: "announce", channel: "last" },
+        jobSessionKey: "agent:main:main",
       });
 
       expect(res.status).toBe("ok");
