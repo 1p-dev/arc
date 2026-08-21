@@ -37,14 +37,30 @@ const state = vi.hoisted(() => ({
   setChatActive: vi.fn(),
   stampSessionProject: vi.fn(),
   onSendAudio: null as null | SendAudioFn,
+  runtimeOptions: null as null | { onNew?: (m: unknown) => Promise<void> },
   uploadedFiles: [] as Array<{ name: string }>,
+  progressUpdates: [] as Array<{ active: boolean }>,
+  addedToComposer: [] as unknown[],
+  chatStartedRef: { current: false } as { current: boolean },
+  settingsReady: true,
 }));
 
 vi.mock("@assistant-ui/react", () => ({
   AssistantRuntimeProvider: ({ children }: { children: ReactNode }) => children,
-  useExternalStoreRuntime: () => ({
-    thread: { composer: { addAttachment: vi.fn(), setText: vi.fn() } },
-  }),
+  useExternalStoreRuntime: (options: { onNew?: (m: unknown) => Promise<void> }) => {
+    state.runtimeOptions = options;
+    return {
+      thread: {
+        composer: {
+          addAttachment: vi.fn(async (a: unknown) => {
+            state.addedToComposer.push(a);
+          }),
+          setText: vi.fn(),
+          getState: () => ({ text: "" }),
+        },
+      },
+    };
+  },
 }));
 
 vi.mock("@/contexts/SessionContext", () => ({
@@ -118,7 +134,7 @@ vi.mock("@/lib/voice-media-store", () => ({
 
 vi.mock("@/contexts/ChatModelContext", () => ({
   useChatModelSendRef: () => ({ current: null }),
-  useChatModelChatStartedRef: () => ({ current: false }),
+  useChatModelChatStartedRef: () => state.chatStartedRef,
   useChatModelSessionSettingsQueueRef: () => ({ current: null }),
   useChatModelSessionKeyRef: () => ({ current: null }),
   useChatModelSessionSettingsCancelRef: () => ({ current: null }),
@@ -129,7 +145,7 @@ vi.mock("@/contexts/ChatModelContext", () => ({
     notifyRunState: vi.fn(),
     activeModel: null,
     consumePendingSessionSettings: () => ({}),
-    awaitPendingSessionSettings: async () => true,
+    awaitPendingSessionSettings: async () => state.settingsReady,
     applyQueuedSessionSettings: vi.fn(),
   }),
 }));
@@ -159,14 +175,29 @@ vi.mock("@/monitors/projects", () => ({
   stampSessionProject: state.stampSessionProject,
 }));
 
-import { AgentRuntimeProvider } from "@/components/assistant-ui/AgentRuntimeProvider";
+import {
+  AgentRuntimeProvider,
+  useChatUploadProgress,
+} from "@/components/assistant-ui/AgentRuntimeProvider";
+
+/** Records every upload-progress value the provider publishes. */
+function UploadProgressProbe() {
+  const progress = useChatUploadProgress();
+  state.progressUpdates.push({ active: progress.active });
+  return null;
+}
 
 const SESSION_KEY = "agent:main:aa:08bac898-14b6-4b2c-be43-6eb52cad3d9a";
 
 beforeEach(() => {
   vi.clearAllMocks();
   state.onSendAudio = null;
+  state.runtimeOptions = null;
   state.uploadedFiles = [];
+  state.progressUpdates = [];
+  state.addedToComposer = [];
+  state.chatStartedRef = { current: false };
+  state.settingsReady = true;
   state.sendMessage.mockResolvedValue(undefined);
   state.stampSessionProject.mockResolvedValue(undefined);
 });
@@ -176,7 +207,7 @@ afterEach(cleanup);
 async function mountAndGetSendAudio(): Promise<SendAudioFn> {
   render(
     <AgentRuntimeProvider agentName="main" sessionKey={SESSION_KEY}>
-      <div />
+      <UploadProgressProbe />
     </AgentRuntimeProvider>,
   );
   await waitFor(() => expect(state.onSendAudio).not.toBeNull());
@@ -229,6 +260,56 @@ describe("voice send carries the composer's draft attachments", () => {
     expect(submittedAttachmentIds().length).toBe(1);
     // No upload should have been attempted for a turn with no draft.
     expect(state.uploadedFiles).toEqual([]);
+  });
+
+  it("clears the upload progress even when the voice upload throws", async () => {
+    // setUploadProgress(idleUploadProgress) is the ONLY clear. Without a
+    // finally around the voice upload, a failure leaves the progress row on
+    // screen for good -- a stuck bar the operator cannot dismiss.
+    const { uploadChatAttachment } = await import("@/lib/chat-attachment-store");
+    vi.mocked(uploadChatAttachment).mockRejectedValueOnce(new Error("upload exploded"));
+
+    const sendAudio = await mountAndGetSendAudio();
+    const pdf = new File(["%PDF-1.4"], "boom.pdf", { type: "application/pdf" });
+
+    await act(async () => {
+      await sendAudio(
+        { blob: new Blob(["audio"], { type: "audio/webm" }), durationMs: 500 },
+        [{ file: pdf, name: "boom.pdf", contentType: "application/pdf" }],
+      ).catch(() => {});
+    });
+
+    // Whatever else happened, the last published progress must be idle.
+    expect(state.progressUpdates.at(-1)?.active).toBe(false);
+  });
+
+  it("restores a rejected draft's attachment as a real File, not a stripped copy", async () => {
+    // AgentRuntimeProvider's onNew bounces the message back into the composer
+    // when session settings are not ready. Handing the composer the attachment
+    // OBJECT takes the library's whitelist branch, which drops `file`; the
+    // upload step then filters it out and the retry sends without it, silently.
+    state.chatStartedRef = { current: true };
+    state.settingsReady = false;
+
+    render(
+      <AgentRuntimeProvider agentName="main" sessionKey={SESSION_KEY}>
+        <UploadProgressProbe />
+      </AgentRuntimeProvider>,
+    );
+    await waitFor(() => expect(state.runtimeOptions?.onNew).toBeTypeOf("function"));
+
+    const pdf = new File(["%PDF-1.4"], "restored.pdf", { type: "application/pdf" });
+    await act(async () => {
+      await state.runtimeOptions?.onNew?.({
+        content: [{ type: "text", text: "with a file" }],
+        attachments: [{ file: pdf, name: "restored.pdf", contentType: "application/pdf" }],
+      });
+    });
+
+    expect(state.addedToComposer).toHaveLength(1);
+    // A File, so the adapter branch runs and `file` survives the round trip.
+    expect(state.addedToComposer[0]).toBeInstanceOf(File);
+    expect((state.addedToComposer[0] as File).name).toBe("restored.pdf");
   });
 
   it("drops an attachment that lost its file, silently, which is the trap", async () => {

@@ -943,7 +943,25 @@ export function AgentRuntimeProvider({
           .join("\n");
         runtime.thread.composer.setText(text);
         for (const attachment of message.attachments ?? []) {
-          await runtime.thread.composer.addAttachment(attachment);
+          // Hand the composer the real File, not the attachment object (#536).
+          // `addAttachment` has two branches: a File goes through the adapter
+          // and is stored intact, while anything else is rebuilt from a
+          // whitelist of {id, type, name, contentType, content} -- which drops
+          // `file`. The upload step filters on `att.file`, so a restored
+          // attachment that lost it is discarded with no error and the retry
+          // sends without it. These attachments do carry a File: the ordinary
+          // send path below hands this same array to uploadComposerAttachments.
+          const file = (attachment as { file?: File }).file;
+          if (!file) {
+            // Refuse rather than degrade. Putting back an attachment that
+            // cannot be re-sent looks like it worked and fails silently at
+            // send, which is worse than saying so now.
+            toast.error(
+              `"${(attachment as { name?: string }).name ?? "An attachment"}" could not be restored to the draft. Attach it again before sending.`,
+            );
+            continue;
+          }
+          await runtime.thread.composer.addAttachment(file);
         }
         return;
       }
@@ -1253,9 +1271,30 @@ export function AgentRuntimeProvider({
     // Uploaded through the same step the text path uses, and BEFORE the single
     // submitMessage below, so the turn's shape and its first-turn handling are
     // untouched: same call, same options, one more entry in the array.
-    const draftUploads = draftAttachments?.length
-      ? await uploadComposerAttachments(draftAttachments, new AbortController())
-      : { attachments: [] as RpcAttachment[] };
+    // Same shape as onNew's upload above, for one reason that bites and one
+    // that is housekeeping.
+    //
+    // The finally is the one that bites: setUploadProgress(idleUploadProgress)
+    // is the ONLY clear, and without it a failed voice upload leaves the
+    // progress row on screen indefinitely.
+    //
+    // Publishing the controller on uploadAbortRef is consistency, not a fix:
+    // nothing currently reads that ref. Cancel works today through the
+    // `cancel` closure uploadComposerAttachments puts on the progress state,
+    // which captures this controller directly. The ref is assigned here so the
+    // voice path matches the text path and a future reader gets both, rather
+    // than silently working for one.
+    let draftUploads: { attachments: RpcAttachment[] } = { attachments: [] };
+    if (draftAttachments?.length) {
+      const uploadAbort = new AbortController();
+      uploadAbortRef.current = uploadAbort;
+      try {
+        draftUploads = await uploadComposerAttachments(draftAttachments, uploadAbort);
+      } finally {
+        uploadAbortRef.current = null;
+        setUploadProgress(idleUploadProgress);
+      }
+    }
 
     await submitMessage(
       "",
