@@ -123,8 +123,8 @@ import {
   type VerboseLevel,
 } from "../auto-reply/thinking.js";
 import {
+  explainDisplacement,
   formatDisplacementDetail,
-  formatDisplacementWhy,
   shouldAnnounceDisplacement,
   type TraceStep,
 } from "../canon/displacement.js";
@@ -1667,13 +1667,16 @@ async function agentCommandInternalAdmitted(
             ...(stickyIntent ? { cause: "operator_intent" as const } : {}),
             ...(stickyDetail ? { detail: stickyDetail } : {}),
             trace: stickyTrace,
-            why: formatDisplacementWhy({
-              selection: "pinned",
-              chosenRef: key,
-              pinKept: stickyIntent,
-              steps: stickyTrace,
-              now: Date.now(),
-            }),
+            ...(() => {
+              const explained = explainDisplacement({
+                selection: "pinned",
+                chosenRef: key,
+                pinKept: stickyIntent,
+                steps: stickyTrace,
+                now: Date.now(),
+              });
+              return { why: explained.why, errors: explained.errors };
+            })(),
             attempt: 1,
           };
           if (!stickyIntent) {
@@ -1822,11 +1825,15 @@ async function agentCommandInternalAdmitted(
           ...(cause ? { cause } : {}),
           ...(detail ? { detail } : {}),
           trace: defaultTrace,
-          why: formatDisplacementWhy({
-            selection: "default",
-            steps: defaultTrace,
-            now: Date.now(),
-          }),
+          ...(() => {
+            const explained = explainDisplacement({
+              selection: "default",
+              chosenRef: modelKey(requested.provider, requested.model),
+              steps: defaultTrace,
+              now: Date.now(),
+            });
+            return { why: explained.why, errors: explained.errors };
+          })(),
           attempt: 1,
         };
       }

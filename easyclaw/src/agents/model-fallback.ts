@@ -1,4 +1,8 @@
-import { formatDisplacementWhy, type TraceStep } from "../canon/displacement.js";
+import {
+  type DisplacementError,
+  explainDisplacement,
+  type TraceStep,
+} from "../canon/displacement.js";
 import { isPersistentProviderAuthReason } from "../canon/reason-policy.js";
 import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
@@ -175,6 +179,8 @@ export type ModelFallbackTransition = {
    */
   trace?: TraceStep[];
   why?: string;
+  /** WHY, as ranked rows (causes first): one per model that did not serve. */
+  errors?: DisplacementError[];
   /** One for the first fallback candidate, two for the next, and so on. */
   attempt: number;
 };
@@ -1107,9 +1113,23 @@ export async function runWithModelFallback<T>(params: {
   const deferredUndersizedCandidates: Array<{
     candidate: ModelCandidate;
     originalIndex: number;
+    /** The measurement that deferred it, for the explainer's trace row. */
+    requiredTokens: number;
+    candidateContextWindow: number | undefined;
   }> = [];
   let sourceCandidateIndex = 0;
   let deferredCandidateIndex = 0;
+  /** The candidates passed over on context fit so far, as explainer trace rows
+   * (skipped, with the measured fit text), in candidate order. */
+  const deferredTraceRows = (): TraceStep[] =>
+    [...deferredUndersizedCandidates]
+      .sort((a, b) => a.originalIndex - b.originalIndex)
+      .map((entry) => ({
+        ref: `${entry.candidate.provider}/${entry.candidate.model}`,
+        outcome: "skipped" as const,
+        reason: "context_too_small" as const,
+        note: formatContextFit(entry.requiredTokens, entry.candidateContextWindow ?? 0),
+      }));
   let projectedInputTokens =
     typeof params.sessionInputTokens === "number" && Number.isFinite(params.sessionInputTokens)
       ? Math.max(0, Math.floor(params.sessionInputTokens))
@@ -1273,10 +1293,18 @@ export async function runWithModelFallback<T>(params: {
           currentContextWindow,
         })
       ) {
-        deferredUndersizedCandidates.push({ candidate, originalIndex });
-        // Deferral is silent by design (ordering, not denial), but it still
-        // DISPLACES the requested primary for any candidate that serves ahead
-        // of it -- remember why, so the success record can say so (#497).
+        deferredUndersizedCandidates.push({
+          candidate,
+          originalIndex,
+          requiredTokens,
+          candidateContextWindow,
+        });
+        // Deferral is silent in the DECISION LOG by design (ordering, not
+        // denial), but it still DISPLACES the requested primary for any
+        // candidate that serves ahead of it -- remember why, so the success
+        // record can say so (#497) and the explainer's trace can show the
+        // passed-over candidate with its measurement (live, 2026-08-21: the
+        // card said nothing about the chat being too large for the pick).
         if (isRequestedPrimary) {
           requestedPrimaryDeferredOnFit = true;
         }
@@ -1493,9 +1521,16 @@ export async function runWithModelFallback<T>(params: {
     }
     if (params.includeFallbackTransition && (!isPrimary || lastDispatchedCandidate !== undefined)) {
       fallbackTransitionAttempt += 1;
-      // The explainer rides the hop: the walk so far (skips and failures, in
-      // order) plus this candidate as the one serving, and the composed why.
-      const trace = toFallbackTraceSteps(attempts, candidate, params.priorTrace);
+      // The explainer rides the hop: the walk so far -- candidates deferred
+      // on context fit (never dispatched) and attempts, in candidate order --
+      // plus this candidate as the one serving, and the composed why.
+      const trace = toFallbackTraceSteps(attempts, candidate, [
+        ...(params.priorTrace ?? []),
+        ...deferredTraceRows(),
+      ]);
+      const requestedDeferral = deferredUndersizedCandidates.find(
+        (entry) => entry.originalIndex === 0 && requestedPrimaryDeferredOnFit,
+      );
       runOptions = {
         ...(runOptions ?? {}),
         fallbackTransition: {
@@ -1505,10 +1540,23 @@ export async function runWithModelFallback<T>(params: {
           toModel: candidate.model,
           reason:
             lastDispatchedCandidate === undefined
-              ? "selected model context too small"
+              ? requestedDeferral
+                ? `selected model context too small (${formatContextFit(
+                    requestedDeferral.requiredTokens,
+                    requestedDeferral.candidateContextWindow ?? 0,
+                  )})`
+                : "selected model context too small"
               : formatFallbackAttemptReason(lastDispatchedAttempt),
           trace,
-          why: formatDisplacementWhy({ selection: "runtime", steps: trace, now: Date.now() }),
+          ...(() => {
+            const explained = explainDisplacement({
+              selection: "runtime",
+              chosenRef: `${params.provider}/${params.model}`,
+              steps: trace,
+              now: Date.now(),
+            });
+            return { why: explained.why, errors: explained.errors };
+          })(),
           attempt: fallbackTransitionAttempt,
         },
       };
@@ -1706,7 +1754,8 @@ export async function runWithModelFallback<T>(params: {
     message: rawError,
     attempts,
     fallbackConfigured: hasFallbackCandidates,
-    priorTrace: params.priorTrace,
+    requestedRef: `${params.provider}/${params.model}`,
+    priorTrace: [...(params.priorTrace ?? []), ...deferredTraceRows()],
     availableProviderIds: resolveAvailableProvidersOutsideChain({
       authStore,
       candidates,

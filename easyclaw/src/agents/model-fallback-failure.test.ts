@@ -186,7 +186,7 @@ describe("the terminal card carries the explainer (operator, 2026-08-20)", () =>
       { ref: "openai-codex/gpt-5.5", outcome: "skipped", reason: "auth" },
     ]);
     expect(result.why).toBe(
-      "No model could serve this turn. Tried openai-codex/gpt-5.6-terra — signed out on every usable account, needs reconnecting. Skipped openai-codex/gpt-5.5 — signed out on every usable account, needs reconnecting. No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
+      "No model could serve this turn. Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.5: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served). No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
     );
     // The existing guidance is untouched beside it.
     expect(result.reason).toBe("auth");
@@ -209,7 +209,7 @@ describe("the terminal card carries the explainer (operator, 2026-08-20)", () =>
     });
     expect(serializeTerminalModelFailure(error)).toMatchObject({
       trace: [{ ref: "xai/grok-4.6", outcome: "failed", reason: "rate_limit" }],
-      why: "No model could serve this turn. Tried xai/grok-4.6 — rate-limited. What you can do: wait for it to recover, or pick another model.",
+      why: "No model could serve this turn. Why: xai/grok-4.6: rate-limited. To: xai/grok-4.6 (none served). What you can do: wait for it to recover, or pick another model.",
     });
   });
 });

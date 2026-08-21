@@ -119,6 +119,10 @@ export type TraceStep = {
   reason?: TraceReason;
   /** Earliest recovery (epoch ms) when the reason is clocked: cooldowns. */
   until?: number;
+  /** A measured detail for the reason, rendered in parentheses after the
+   * phrase -- e.g. the context-fit measurement "context window 400k can't hold
+   * this thread (~611k tokens)". Additive; renderers may ignore it. */
+  note?: string;
 };
 
 function formatRoughDuration(ms: number): string {
@@ -185,7 +189,7 @@ export function describeTraceReason(
     case "format":
       return "request rejected by the provider";
     case "context_too_small":
-      return "context window too small for this conversation";
+      return "too large for its context window (compaction)";
     default:
       return "failed";
   }
@@ -199,7 +203,9 @@ export function formatTraceStep(step: TraceStep, opts?: { now?: number }): strin
     return `Serving from ${step.ref}.`;
   }
   const verb = step.outcome === "skipped" ? "Skipped" : "Tried";
-  return `${verb} ${step.ref} — ${describeTraceReason(step.reason, { until: step.until, now: opts?.now })}.`;
+  const phrase = describeTraceReason(step.reason, { until: step.until, now: opts?.now });
+  const note = step.note?.trim();
+  return `${verb} ${step.ref} — ${phrase}${note ? ` (${note})` : ""}.`;
 }
 
 type RemedyKey =
@@ -283,31 +289,123 @@ export function formatDisplacementRemedy(
   return `What you can do: ${parts.join(", or ")}.`;
 }
 
+/** One clause of the WHY: a model that did not serve, and its reason in plain words. */
+export type DisplacementError = {
+  ref: string;
+  reason?: TraceReason;
+  /** `${ref}: ${phrase}` -- ready to render, one line per model. */
+  text: string;
+  /** True when this row is a CAUSE of the displacement (the chosen model, or a
+   * dispatched failure) rather than an incidental skip along the chain. */
+  cause: boolean;
+};
+
+export type DisplacementExplanation = {
+  /** The visible card line: "Fallen back to <served ref>." (or the terminal lead). */
+  headline: string;
+  /** WHY: ranked causes first, incidental skips after, each in plain words. */
+  errors: DisplacementError[];
+  /** TO WHAT: the chain in walk order, e.g. "a → b → c (serving)". */
+  chain: string;
+  /** What you can do, derived from the real failures (not incidental skips). */
+  remedy: string;
+  /** The whole explainer as one paragraph: lead, Why, To, stays, remedy. */
+  why: string;
+};
+
+function plainClause(
+  step: Pick<TraceStep, "ref" | "reason" | "until" | "note">,
+  now?: number,
+): string {
+  const phrase = describeTraceReason(step.reason, { until: step.until, now });
+  const note = step.note?.trim();
+  return `${step.ref}: ${phrase}${note ? ` — ${note}` : ""}`;
+}
+
 /**
- * The explainer, complete: where the selection came from, the walk, what
- * serves, what stays, what you can do. Capitalised sentences, full stops; the
- * renderer prints it verbatim.
+ * Rank the non-served rows: the chosen model first (the pin / pick / chain
+ * head that was SUPPOSED to serve), then dispatched failures, then incidental
+ * skips -- each group in walk order. A chosen model that the walk never
+ * recorded is still named (operator, 2026-08-21: the card blamed an incidental
+ * catalogue skip because the model that actually failed left no row).
  */
-export function formatDisplacementWhy(params: {
+function rankErrors(
+  steps: ReadonlyArray<TraceStep>,
+  chosenRef: string | undefined,
+  now?: number,
+): DisplacementError[] {
+  const nonServed = steps.filter((step) => step.outcome !== "served");
+  const chosen = chosenRef ? nonServed.filter((step) => step.ref === chosenRef) : [];
+  const failed = nonServed.filter((step) => step.outcome === "failed" && !chosen.includes(step));
+  const skipped = nonServed.filter((step) => !chosen.includes(step) && !failed.includes(step));
+  const rows: DisplacementError[] = [];
+  if (chosenRef && chosen.length === 0) {
+    rows.push({
+      ref: chosenRef,
+      text: `${chosenRef}: could not serve (no reason recorded)`,
+      cause: true,
+    });
+  }
+  for (const step of chosen) {
+    rows.push({ ref: step.ref, reason: step.reason, text: plainClause(step, now), cause: true });
+  }
+  for (const step of failed) {
+    rows.push({ ref: step.ref, reason: step.reason, text: plainClause(step, now), cause: true });
+  }
+  for (const step of skipped) {
+    rows.push({ ref: step.ref, reason: step.reason, text: plainClause(step, now), cause: false });
+  }
+  return rows;
+}
+
+function formatChain(steps: ReadonlyArray<TraceStep>): string {
+  return steps
+    .map((step) => (step.outcome === "served" ? `${step.ref} (serving)` : step.ref))
+    .join(" → ");
+}
+
+function remedyFromErrors(
+  errors: ReadonlyArray<DisplacementError>,
+  opts?: { addFallback?: boolean },
+): string {
+  const causes = errors.filter((error) => error.cause);
+  const source = causes.length > 0 ? causes : errors;
+  return formatDisplacementRemedy(
+    source.map((error) => error.reason),
+    opts,
+  );
+}
+
+/**
+ * The explainer for a displacement that SERVED (operator, 2026-08-21, verbatim:
+ * "it should simply say 'fallen back to the model' and the explain should be a
+ * combination of the errors"; structure "why: compaction / to what: model
+ * chain"). Capitalised sentences, full stops; renderers print verbatim.
+ */
+export function explainDisplacement(params: {
   selection: DisplacementSelection | "runtime";
-  /** The model the user pinned or explicitly picked (selection pinned/explicit). */
+  /** The model that was supposed to serve: the pin / pick / requested chain head. */
   chosenRef?: string;
-  /** Pinned only: the pin survives the bypass (operator intent: provider off,
-   * ignored -- ruling 24) or was cleared (it can never serve here: not allowed,
-   * not in the catalogue). Default true. */
+  /** Pinned only: the pin survives the bypass (default) or was cleared. */
   pinKept?: boolean;
   steps: ReadonlyArray<TraceStep>;
   now?: number;
-}): string {
+}): DisplacementExplanation {
+  const served = params.steps.find((step) => step.outcome === "served");
+  const errors = rankErrors(params.steps, params.chosenRef, params.now);
+  const chain = formatChain(params.steps);
+  const remedy = remedyFromErrors(errors);
+  const headline = served ? `Fallen back to ${served.ref}.` : "No model could serve this turn.";
   const sentences: string[] = [];
   if (params.selection === "pinned" && params.chosenRef) {
     sentences.push(`You pinned ${params.chosenRef}.`);
   } else if (params.selection === "explicit" && params.chosenRef) {
     sentences.push(`You picked ${params.chosenRef} for this turn.`);
   }
-  for (const step of params.steps) {
-    sentences.push(formatTraceStep(step, { now: params.now }));
+  if (errors.length > 0) {
+    sentences.push(`Why: ${errors.map((error) => error.text).join("; ")}.`);
   }
+  sentences.push(`To: ${chain}.`);
   if (params.selection === "pinned" && params.chosenRef) {
     sentences.push(
       params.pinKept === false
@@ -315,42 +413,53 @@ export function formatDisplacementWhy(params: {
         : `The chat stays pinned to ${params.chosenRef}; it serves again as soon as that changes.`,
     );
   }
-  sentences.push(
-    formatDisplacementRemedy(
-      params.steps.filter((step) => step.outcome !== "served").map((step) => step.reason),
-    ),
-  );
-  return sentences.join(" ");
+  sentences.push(remedy);
+  return { headline, errors, chain, remedy, why: sentences.join(" ") };
+}
+
+/** Thin wrapper kept for callers that only want the paragraph. */
+export function formatDisplacementWhy(params: Parameters<typeof explainDisplacement>[0]): string {
+  return explainDisplacement(params).why;
 }
 
 /**
- * The explainer for the TERMINAL walk: nothing served. The same rows and
- * phrases as a displacement, with no "Serving from" line, a plain first
- * sentence, and -- when the walk ran with zero configured fallbacks, which is
- * the operator's own instance tonight -- the remedy leads with adding one.
+ * The explainer for the TERMINAL walk: nothing served. Same WHY / TO shape; the
+ * lead says so, and -- when the walk ran with zero configured fallbacks -- the
+ * remedy leads with adding one.
  */
-export function formatTerminalWalkWhy(params: {
+export function explainTerminalWalk(params: {
   steps: ReadonlyArray<TraceStep>;
+  /** The model that was supposed to serve, if known. */
+  chosenRef?: string;
   /** False when the chain had no fallback beyond its primary. */
   fallbackConfigured?: boolean;
   now?: number;
-}): string {
+}): DisplacementExplanation {
+  const errors = rankErrors(params.steps, params.chosenRef, params.now);
+  const chain =
+    params.steps.length > 0 ? `${formatChain(params.steps)} (none served)` : "(nothing tried)";
+  const remedy = remedyFromErrors(errors, { addFallback: params.fallbackConfigured === false });
   const sentences: string[] = ["No model could serve this turn."];
-  for (const step of params.steps) {
-    if (step.outcome !== "served") {
-      sentences.push(formatTraceStep(step, { now: params.now }));
-    }
+  if (errors.length > 0) {
+    sentences.push(`Why: ${errors.map((error) => error.text).join("; ")}.`);
   }
+  sentences.push(`To: ${chain}.`);
   if (params.fallbackConfigured === false) {
     sentences.push("No fallback is configured under Routes, so the chat stopped there.");
   }
-  sentences.push(
-    formatDisplacementRemedy(
-      params.steps.filter((step) => step.outcome !== "served").map((step) => step.reason),
-      { addFallback: params.fallbackConfigured === false },
-    ),
-  );
-  return sentences.join(" ");
+  sentences.push(remedy);
+  return {
+    headline: "No model could serve this turn.",
+    errors,
+    chain,
+    remedy,
+    why: sentences.join(" "),
+  };
+}
+
+/** Thin wrapper kept for callers that only want the paragraph. */
+export function formatTerminalWalkWhy(params: Parameters<typeof explainTerminalWalk>[0]): string {
+  return explainTerminalWalk(params).why;
 }
 
 /** The one sentence every refused switch adds after its refusal text. */

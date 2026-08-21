@@ -1,4 +1,8 @@
-import { formatTerminalWalkWhy, type TraceStep } from "../canon/displacement.js";
+import {
+  type DisplacementError,
+  explainTerminalWalk,
+  type TraceStep,
+} from "../canon/displacement.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { FailoverError, isFailoverError, resolveFailoverStatus } from "./failover-error.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
@@ -35,6 +39,8 @@ export type TerminalModelFailurePresentation = {
    */
   trace: TraceStep[];
   why: string;
+  /** WHY, as ranked rows (causes first): one per model that did not serve. */
+  errors: DisplacementError[];
 };
 
 /**
@@ -108,6 +114,7 @@ export class ModelFallbackFailureError extends FailoverError {
         ...provider,
       })),
       trace: params.presentation.trace.map((step) => ({ ...step })),
+      errors: params.presentation.errors.map((error) => ({ ...error })),
     };
   }
 }
@@ -198,16 +205,21 @@ export function presentTerminalModelFailure(params: {
   fallbackConfigured?: boolean;
   /** Compile-time skips that preceded the walk, in chain order. */
   priorTrace?: ReadonlyArray<TraceStep>;
+  /** The model that was supposed to serve (the requested primary), if known. */
+  requestedRef?: string;
   now?: number;
 }): TerminalModelFailurePresentation {
   const attempts = params.attempts.map((attempt) => ({ ...attempt }));
   const reason = resolveTerminalModelFailureReason(attempts);
   const trace = toFallbackTraceSteps(attempts, undefined, params.priorTrace);
-  const why = formatTerminalWalkWhy({
+  const explained = explainTerminalWalk({
     steps: trace,
+    chosenRef: params.requestedRef,
     fallbackConfigured: params.fallbackConfigured,
     now: params.now ?? Date.now(),
   });
+  const why = explained.why;
+  const errors = explained.errors;
   const providers = uniqueAttemptProviders(attempts);
   const provider = providers.length === 1 ? providers[0] : undefined;
   const providerIssue = providerIssueForSingleProvider({ provider, reason });
@@ -236,6 +248,7 @@ export function presentTerminalModelFailure(params: {
       availableProviders,
       trace,
       why,
+      errors,
     };
   }
 
@@ -254,6 +267,7 @@ export function presentTerminalModelFailure(params: {
       availableProviders,
       trace,
       why,
+      errors,
     };
   }
 
@@ -271,6 +285,7 @@ export function presentTerminalModelFailure(params: {
       availableProviders,
       trace,
       why,
+      errors,
     };
   }
 
@@ -288,6 +303,7 @@ export function presentTerminalModelFailure(params: {
       availableProviders,
       trace,
       why,
+      errors,
     };
   }
 
@@ -302,6 +318,7 @@ export function presentTerminalModelFailure(params: {
       availableProviders,
       trace,
       why,
+      errors,
     };
   }
 
@@ -318,6 +335,7 @@ export function presentTerminalModelFailure(params: {
     availableProviders,
     trace,
     why,
+    errors,
   };
 }
 
@@ -329,6 +347,8 @@ export function createModelFallbackFailureError(params: {
   fallbackConfigured?: boolean;
   /** Compile-time skips that preceded the walk, in chain order. */
   priorTrace?: ReadonlyArray<TraceStep>;
+  /** The model that was supposed to serve (the requested primary), if known. */
+  requestedRef?: string;
   /**
    * Milliseconds until the soonest account cooldown behind this failure expires.
    * Callers pass it when they hold the auth store; it becomes the transport's
@@ -342,6 +362,7 @@ export function createModelFallbackFailureError(params: {
     availableProviderIds: params.availableProviderIds,
     fallbackConfigured: params.fallbackConfigured,
     priorTrace: params.priorTrace,
+    requestedRef: params.requestedRef,
   });
   const profileId = isFailoverError(params.lastError) ? params.lastError.profileId : undefined;
   return new ModelFallbackFailureError(params.message, {
@@ -367,5 +388,6 @@ export function serializeTerminalModelFailure(
       ...provider,
     })),
     trace: error.presentation.trace.map((step) => ({ ...step })),
+    errors: error.presentation.errors.map((error) => ({ ...error })),
   };
 }

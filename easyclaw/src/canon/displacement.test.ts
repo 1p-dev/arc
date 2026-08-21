@@ -103,6 +103,17 @@ describe("the explainer: trace rows, phrases, remedy, why", () => {
     expect(formatTraceStep({ ref: "anthropic/claude-opus-5", outcome: "served" })).toBe(
       "Serving from anthropic/claude-opus-5.",
     );
+    // A measured note rides in parentheses after the phrase.
+    expect(
+      formatTraceStep({
+        ref: "openai-codex/gpt-5.6-terra",
+        outcome: "skipped",
+        reason: "context_too_small",
+        note: "context window 400k can't hold this thread (~611k tokens)",
+      }),
+    ).toBe(
+      "Skipped openai-codex/gpt-5.6-terra — too large for its context window (compaction) (context window 400k can't hold this thread (~611k tokens)).",
+    );
   });
 
   it("keys the remedy to the reasons present, once each, always ending with another model", () => {
@@ -127,11 +138,12 @@ describe("the explainer: trace rows, phrases, remedy, why", () => {
       ],
     });
     expect(why).toBe(
-      "Skipped openai-codex/gpt-5.6-terra — provider switched off by you. " +
-        "Skipped moonshot/kimi-k3 — rate-limited, about 10 minutes to go. " +
-        "Tried xai/grok-4.6 — signed out on every usable account, needs reconnecting. " +
-        "Serving from anthropic/claude-opus-5. " +
-        "What you can do: re-enable the provider under Settings → Providers, or wait for it to recover, or reconnect the account under Settings → Providers, or pick another model.",
+      // WHY ranks the real failure first (grok, dispatched and failed), then the
+      // passed-over candidates in walk order; TO is the whole chain; the remedy
+      // follows the failure, not the incidental skips.
+      "Why: xai/grok-4.6: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.6-terra: provider switched off by you; moonshot/kimi-k3: rate-limited, about 10 minutes to go. " +
+        "To: openai-codex/gpt-5.6-terra → moonshot/kimi-k3 → xai/grok-4.6 → anthropic/claude-opus-5 (serving). " +
+        "What you can do: reconnect the account under Settings → Providers, or pick another model.",
     );
   });
 
@@ -146,7 +158,7 @@ describe("the explainer: trace rows, phrases, remedy, why", () => {
         ],
       }),
     ).toBe(
-      "You pinned openai/gpt-4.1-mini. Skipped openai/gpt-4.1-mini — provider switched off by you. Serving from anthropic/claude-opus-4-5. The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. What you can do: re-enable the provider under Settings → Providers, or pick another model.",
+      "You pinned openai/gpt-4.1-mini. Why: openai/gpt-4.1-mini: provider switched off by you. To: openai/gpt-4.1-mini → anthropic/claude-opus-4-5 (serving). The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. What you can do: re-enable the provider under Settings → Providers, or pick another model.",
     );
     expect(REFUSAL_STAYS_SENTENCE).toBe("The chat stays on its current model.");
   });
@@ -163,7 +175,7 @@ describe("the explainer: trace rows, phrases, remedy, why", () => {
         ],
       }),
     ).toBe(
-      "You pinned anthropic/claude-retired. Skipped anthropic/claude-retired — not in the model catalogue. Serving from openai/gpt-4.1-mini. The pin to anthropic/claude-retired has been cleared; the chat now follows the default. What you can do: fix or replace the routing entry, or pick another model.",
+      "You pinned anthropic/claude-retired. Why: anthropic/claude-retired: not in the model catalogue. To: anthropic/claude-retired → openai/gpt-4.1-mini (serving). The pin to anthropic/claude-retired has been cleared; the chat now follows the default. What you can do: fix or replace the routing entry, or pick another model.",
     );
   });
 });
@@ -223,7 +235,7 @@ describe("the terminal walk: nothing served", () => {
         ],
       }),
     ).toBe(
-      "No model could serve this turn. Tried openai-codex/gpt-5.6-terra — signed out on every usable account, needs reconnecting. Skipped openai-codex/gpt-5.5 — signed out on every usable account, needs reconnecting. No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
+      "No model could serve this turn. Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.5: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served). No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
     );
   });
 
@@ -237,7 +249,7 @@ describe("the terminal walk: nothing served", () => {
         ],
       }),
     ).toBe(
-      "No model could serve this turn. Tried xai/grok-4.6 — rate-limited. Tried anthropic/claude-opus-5 — provider overloaded. What you can do: wait for it to recover, or pick another model.",
+      "No model could serve this turn. Why: xai/grok-4.6: rate-limited; anthropic/claude-opus-5: provider overloaded. To: xai/grok-4.6 → anthropic/claude-opus-5 (none served). What you can do: wait for it to recover, or pick another model.",
     );
   });
 });

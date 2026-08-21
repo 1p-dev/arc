@@ -2142,9 +2142,11 @@ describe("agentCommand", () => {
           { ref: "openai-codex/gpt-5.6-terra", outcome: "failed", reason: "overloaded" },
           { ref: "moonshot/kimi-k3", outcome: "served" },
         ],
+        // The requested primary's failure leads the WHY; the operator's own
+        // ignore is an incidental skip and does not drive the remedy.
         why:
-          "Skipped xai/grok-4.6 — ignored by you. Tried openai-codex/gpt-5.6-terra — provider overloaded. " +
-          "Serving from moonshot/kimi-k3. What you can do: unignore the model from its info panel, or wait for it to recover, or pick another model.",
+          "Why: openai-codex/gpt-5.6-terra: provider overloaded; xai/grok-4.6: ignored by you. " +
+          "To: xai/grok-4.6 → openai-codex/gpt-5.6-terra → moonshot/kimi-k3 (serving). What you can do: wait for it to recover, or pick another model.",
       });
     });
 
@@ -2203,7 +2205,7 @@ describe("agentCommand", () => {
       expect(calls[1]?.prompt).toBe("original task");
       expect(calls[1]?.isFallbackRetry).toBe(true);
       expect(calls[1]?.resumeFailedTurn).toBe(true);
-      expect(calls[1]?.fallbackTransition).toEqual({
+      expect(calls[1]?.fallbackTransition).toMatchObject({
         fromProvider: "xai",
         fromModel: "grok-4.5",
         toProvider: "openai",
@@ -2215,7 +2217,7 @@ describe("agentCommand", () => {
           { ref: "openai/gpt-5.2", outcome: "served" },
         ],
         why:
-          "Tried xai/grok-4.5 — model not found. Serving from openai/gpt-5.2. " +
+          "Why: xai/grok-4.5: model not found. To: xai/grok-4.5 → openai/gpt-5.2 (serving). " +
           "What you can do: fix or replace the routing entry, or pick another model.",
         attempt: 1,
       });
@@ -2249,7 +2251,7 @@ describe("agentCommand", () => {
       expect(calls[1]?.prompt).toBe("original task");
       expect(calls[1]?.isFallbackRetry).toBe(true);
       expect(calls[1]?.resumeFailedTurn).toBe(false);
-      expect(calls[1]?.fallbackTransition).toEqual({
+      expect(calls[1]?.fallbackTransition).toMatchObject({
         fromProvider: "openai-codex",
         fromModel: "gpt-5.6-terra",
         toProvider: "openai",
@@ -2260,7 +2262,7 @@ describe("agentCommand", () => {
           { ref: "openai/gpt-5.2", outcome: "served" },
         ],
         why:
-          "Tried openai-codex/gpt-5.6-terra — signed out on every usable account, needs reconnecting. Serving from openai/gpt-5.2. " +
+          "Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai/gpt-5.2 (serving). " +
           "What you can do: reconnect the account under Settings → Providers, or pick another model.",
         attempt: 1,
       });
@@ -2421,7 +2423,7 @@ describe("agentCommand", () => {
       await runAgentWithSessionKey("agent:main:subagent:clear-overrides");
 
       expectLastRunProviderModel("openai", "gpt-4.1-mini");
-      expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toEqual({
+      expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toMatchObject({
         fromProvider: "anthropic",
         fromModel: "claude-retired",
         toProvider: "openai",
@@ -2433,8 +2435,8 @@ describe("agentCommand", () => {
           { ref: "openai/gpt-4.1-mini", outcome: "served" },
         ],
         why:
-          "You pinned anthropic/claude-retired. Skipped anthropic/claude-retired — not in the model catalogue. " +
-          "Serving from openai/gpt-4.1-mini. The pin to anthropic/claude-retired has been cleared; the chat now follows the default. " +
+          "You pinned anthropic/claude-retired. Why: anthropic/claude-retired: not in the model catalogue. " +
+          "To: anthropic/claude-retired → openai/gpt-4.1-mini (serving). The pin to anthropic/claude-retired has been cleared; the chat now follows the default. " +
           "What you can do: fix or replace the routing entry, or pick another model.",
         attempt: 1,
       });
@@ -2482,7 +2484,7 @@ describe("agentCommand", () => {
       await runAgentWithSessionKey("agent:main:subagent:routing-primary-dropped");
 
       expectLastRunProviderModel("openai", "gpt-4.1-mini");
-      expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toEqual({
+      expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toMatchObject({
         fromProvider: "anthropic",
         fromModel: "claude-opus-4-5",
         toProvider: "openai",
@@ -2494,7 +2496,7 @@ describe("agentCommand", () => {
           { ref: "openai/gpt-4.1-mini", outcome: "served" },
         ],
         why:
-          "Skipped anthropic/claude-opus-4-5 — model not found. Serving from openai/gpt-4.1-mini. " +
+          "Why: anthropic/claude-opus-4-5: model not found. To: anthropic/claude-opus-4-5 → openai/gpt-4.1-mini (serving). " +
           "What you can do: fix or replace the routing entry, or pick another model.",
         attempt: 1,
       });
@@ -2706,8 +2708,8 @@ describe("agentCommand", () => {
             { ref: `anthropic/${lastRun?.model}`, outcome: "served" },
           ],
           why:
-            `You pinned openai/gpt-4.1-mini. Skipped openai/gpt-4.1-mini — provider switched off by you. ` +
-            `Serving from anthropic/${lastRun?.model}. The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. ` +
+            `You pinned openai/gpt-4.1-mini. Why: openai/gpt-4.1-mini: provider switched off by you. ` +
+            `To: openai/gpt-4.1-mini → anthropic/${lastRun?.model} (serving). The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. ` +
             `What you can do: re-enable the provider under Settings → Providers, or pick another model.`,
         });
         // The pin SURVIVES the outage, organically (operator ruling): it is
@@ -2838,8 +2840,8 @@ describe("agentCommand", () => {
             { ref: "anthropic/claude-opus-4-5", outcome: "served" },
           ],
           why:
-            "You pinned openai/gpt-4.1-mini. Skipped openai/gpt-4.1-mini — ignored by you. " +
-            "Serving from anthropic/claude-opus-4-5. The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. " +
+            "You pinned openai/gpt-4.1-mini. Why: openai/gpt-4.1-mini: ignored by you. " +
+            "To: openai/gpt-4.1-mini → anthropic/claude-opus-4-5 (serving). The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. " +
             "What you can do: unignore the model from its info panel, or pick another model.",
         });
         // The pin survives (same logic as a switched-off provider): unignore

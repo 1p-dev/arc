@@ -531,8 +531,16 @@ describe("runWithModelFallback", () => {
             { ref: "anthropic/claude-haiku-3-5", outcome: "served" },
           ],
           why:
-            "Tried openai/gpt-4.1-mini — failed. Serving from anthropic/claude-haiku-3-5. " +
+            "Why: openai/gpt-4.1-mini: failed. To: openai/gpt-4.1-mini → anthropic/claude-haiku-3-5 (serving). " +
             "What you can do: pick another model.",
+          errors: [
+            {
+              ref: "openai/gpt-4.1-mini",
+              reason: "unknown",
+              text: "openai/gpt-4.1-mini: failed",
+              cause: true,
+            },
+          ],
           attempt: 1,
         },
       },
@@ -570,9 +578,11 @@ describe("runWithModelFallback", () => {
         { ref: "anthropic/claude-haiku-3-5", outcome: "failed", reason: "unknown" },
         { ref: "google/gemini-2.5-flash", outcome: "served" },
       ],
+      // WHY: the requested primary first, the other dispatched failure next, the
+      // caller's incidental compile skip last; the remedy follows the failures.
       why:
-        "Skipped xai/grok-4.6 — ignored by you. Tried openai/gpt-4.1-mini — failed. Tried anthropic/claude-haiku-3-5 — failed. " +
-        "Serving from google/gemini-2.5-flash. What you can do: unignore the model from its info panel, or pick another model.",
+        "Why: openai/gpt-4.1-mini: failed; anthropic/claude-haiku-3-5: failed; xai/grok-4.6: ignored by you. " +
+        "To: xai/grok-4.6 → openai/gpt-4.1-mini → anthropic/claude-haiku-3-5 → google/gemini-2.5-flash (serving). What you can do: pick another model.",
     });
   });
 

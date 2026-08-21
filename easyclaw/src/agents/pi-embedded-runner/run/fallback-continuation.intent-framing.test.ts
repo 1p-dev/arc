@@ -217,9 +217,9 @@ describe("fallback card framing by cause", () => {
       now: 3,
     });
 
-    expect(entry.content).toBe(
-      "[system] Attempting model fallback from xai/grok-4.5 to openai-codex/gpt-5.6-terra (Model not found).",
-    );
+    // Operator, 2026-08-21: a fault row simply says where the turn landed; the
+    // reason stays in data (behind the disclosure) and the WHY/TO in why/errors.
+    expect(entry.content).toBe("[system] Fallen back to openai-codex/gpt-5.6-terra.");
     expect(entry.content).not.toContain("Serving from");
     expect(entry).toMatchObject({
       openclawSystem: { type: "model-fallback", severity: "warn" },

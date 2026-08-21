@@ -544,14 +544,36 @@ describe("runWithModelFallback context-window fit gate", () => {
 
     expect(result.result).toBe(`google/${FIT_MODEL}`);
     expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual([`google/${FIT_MODEL}`]);
-    expect(run.mock.calls[0]?.[2]?.fallbackTransition).toMatchObject({
+    const transition = run.mock.calls[0]?.[2]?.fallbackTransition;
+    expect(transition).toMatchObject({
       fromProvider: "openai",
       fromModel: "gpt-4.1-mini",
       toProvider: "google",
       toModel: FIT_MODEL,
-      reason: "selected model context too small",
       attempt: 1,
     });
+    // The deferral is part of the turn's decision sequence (live, 2026-08-21:
+    // the card said nothing about the chat being too large for the pick): the
+    // reason carries the measurement, the trace shows the passed-over primary
+    // with it, and the WHY leads with it in the operator's words.
+    expect(transition?.reason).toMatch(
+      /^selected model context too small \(context window .* can't hold this thread \(~180k tokens\)\)$/,
+    );
+    expect(transition?.trace).toEqual([
+      {
+        ref: "openai/gpt-4.1-mini",
+        outcome: "skipped",
+        reason: "context_too_small",
+        note: expect.stringMatching(/can't hold this thread \(~180k tokens\)/),
+      },
+      { ref: `google/${FIT_MODEL}`, outcome: "served" },
+    ]);
+    expect(transition?.why).toContain(
+      "Why: openai/gpt-4.1-mini: too large for its context window (compaction) — context window ",
+    );
+    expect(transition?.why).toContain(`To: openai/gpt-4.1-mini → google/${FIT_MODEL} (serving).`);
+    expect(transition?.why).toContain("compact the conversation or start a new chat");
+    expect(transition?.errors?.[0]).toMatchObject({ ref: "openai/gpt-4.1-mini", cause: true });
   });
 
   it("includes the final persisted completion before fit-first candidate ordering", async () => {

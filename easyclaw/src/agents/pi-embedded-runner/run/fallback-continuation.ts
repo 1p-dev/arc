@@ -152,12 +152,17 @@ function buildFallbackTransitionSystemEntry(params: {
   // off provider was that defect. Rows from before `detail` existed fall back
   // to the truthful label, which cannot narrate a provider switch as an ignore.
   const detail = transition.detail?.trim() || `${reason}: ${from}`;
+  // Operator, 2026-08-21, verbatim: "it should simply say 'fallen back to the
+  // model' and the explain should be a combination of the errors". The visible
+  // line names the served model only; WHY and TO WHAT live in data (`why`,
+  // `errors`, `trace`), the raw reason stays behind the disclosure (`reason`),
+  // and operator intent keeps its one complete sentence (`detail`).
   return buildSystemEntryMessage({
     type: "model-fallback",
     severity: intent ? "info" : "warn",
-    text: intent
-      ? `Serving from ${to}. ${detail}.`
-      : `Attempting model fallback from ${from} to ${to}${reason ? ` (${reason})` : ""}.`,
+    // Fault rows say only where the turn landed; operator-intent rows keep their
+    // calm substitution sentence (#496: intent must never read as an outage).
+    text: intent ? `Serving from ${to}. ${detail}.` : `Fallen back to ${to}.`,
     rollupKey: `${transition.fromProvider}:model-fallback`,
     data: {
       fromProvider: transition.fromProvider,
@@ -172,6 +177,7 @@ function buildFallbackTransitionSystemEntry(params: {
       // card, models tool, CLI -- prints the same thing.
       ...(transition.trace ? { trace: transition.trace } : {}),
       ...(transition.why ? { why: transition.why } : {}),
+      ...(transition.errors ? { errors: transition.errors } : {}),
       runId: params.runId,
       attempt: transition.attempt,
     },
