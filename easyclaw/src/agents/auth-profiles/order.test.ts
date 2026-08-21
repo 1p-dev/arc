@@ -105,7 +105,10 @@ describe("resolveAuthProfileOrder", () => {
     ]);
   });
 
-  it("does not reorder on a terminal refresh state — that is the #480 suppression path", () => {
+  it("sorts a terminal refresh state LAST: the chain is disabled until reconnect (ruling 27)", () => {
+    // Before ruling 27 this was the #480 suppression path (no reorder, so a
+    // dead chain was not re-requested by ordering). The standing disable now
+    // keeps it out of selection and probing; ordering it last is the truth.
     const store = codexStoreWithRefreshFailure({
       oauthRefreshFailure: {
         credentialHash: "hash-dead",
@@ -116,9 +119,9 @@ describe("resolveAuthProfileOrder", () => {
     });
 
     expect(resolveAuthProfileOrder({ store, provider: "openai-codex" })).toEqual([
-      "openai-codex:dead",
       "openai-codex:h2",
       "openai-codex:h3",
+      "openai-codex:dead",
     ]);
   });
 });

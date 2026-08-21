@@ -1,3 +1,4 @@
+import os from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import {
@@ -19,6 +20,7 @@ vi.mock("../plugins/provider-runtime.js", () => ({
 // share ONE auth-profile store module instance -- otherwise the runtime
 // snapshot we inject lands on a different module's Map than the resolver reads.
 import {
+  __testing,
   describeProviderUsageAuthResolutionIssue,
   resolveProviderAuths,
 } from "./provider-usage.auth.js";
@@ -222,5 +224,46 @@ describe("resolveProviderAuths multi-account fan-out", () => {
     expect(auths.map((a) => a.profileId).sort()).toEqual(["anthropic:default", "anthropic:work"]);
     // The plugin's single token never leaks in -- each chip uses its own token.
     expect(auths.every((a) => a.token !== "plugin-single-token")).toBe(true);
+  });
+
+  it("never asks a terminal-dead chain to refresh: listed signed-out with the reconnect issue, no resolution attempted (ruling 27)", async () => {
+    // Drive the per-provider listing loop directly with an in-memory store so
+    // the terminal evidence is exactly what the loop sees (the public entry
+    // overlays volatile state from disk, which a unit test cannot seed in
+    // single-store mode).
+    const store = {
+      version: 1,
+      profiles: {
+        // The sweep keys on the EVIDENCE, not the credential type.
+        "anthropic:dead": { type: "token", provider: "anthropic", token: "dead-token" },
+        "anthropic:work": { type: "token", provider: "anthropic", token: "tkn-work" },
+      },
+      usageStats: {
+        "anthropic:dead": {
+          oauthRefreshFailure: {
+            credentialHash: "would-not-match-anyway",
+            kind: "terminal",
+            attemptCount: 14,
+            failedAt: Date.now() - 60_000,
+          },
+        },
+      },
+    } as AuthProfileStore;
+
+    const auths = await __testing.resolveOAuthTokens({
+      state: { cfg: pluginsOff, store, env: process.env },
+      provider: "anthropic",
+    });
+    const byId = Object.fromEntries(auths.map((a) => [a.profileId, a]));
+    // The live sibling resolves normally.
+    expect(byId["anthropic:work"]).toMatchObject({ token: "tkn-work" });
+    // The dead chain is listed, signed-out, with the reconnect issue -- and the
+    // evidence rides along so the projection keys "Signed out" on it.
+    expect(byId["anthropic:dead"]).toMatchObject({
+      token: "",
+      credentialType: "token",
+      refreshFailure: { kind: "terminal" },
+      resolutionIssue: { reason: "auth_permanent", action: "reconnect" },
+    });
   });
 });

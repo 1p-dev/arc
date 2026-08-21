@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/status.js";
-import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
-import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
+import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
+import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
+import { isBenchableFailureReason } from "../../canon/reason-policy.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import {
   ensureRuntimePluginsLoadedForAgent,
@@ -37,6 +38,7 @@ import {
   resolveProfilesUnavailableReason,
   selectAuthProfile,
 } from "../auth-profiles.js";
+import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
 import {
   subscribeToAuthProfileCredentialUpdates,
   type AuthProfileCredentialUpdate,
@@ -482,2267 +484,2353 @@ export async function runEmbeddedPiAgent(
   // The session lane is where a turn typed during another turn actually waits
   // (#481). Forward the lane's enqueue-time signal so the surface that sent it
   // can say so; the lane fires this only when the turn cannot start at once.
-  const result = await enqueueSession(async () => {
-    const queuedResult = await enqueueGlobal(
-      withTurnSlot(
-        turnClass
-          ? {
-              class: turnClass,
+  const result = await enqueueSession(
+    async () => {
+      const queuedResult = await enqueueGlobal(
+        withTurnSlot(
+          turnClass
+            ? {
+                class: turnClass,
+                sessionKey: params.sessionKey,
+                lane: globalLane,
+                runId: params.runId,
+              }
+            : null,
+          async (): Promise<EmbeddedPiRunResult> => {
+            const started = Date.now();
+            markLaneAcquired(params.sessionKey);
+            const workspaceResolution = resolveRunWorkspaceDir({
+              workspaceDir: params.workspaceDir,
               sessionKey: params.sessionKey,
-              lane: globalLane,
-              runId: params.runId,
-            }
-          : null,
-        async (): Promise<EmbeddedPiRunResult> => {
-      const started = Date.now();
-      markLaneAcquired(params.sessionKey);
-      const workspaceResolution = resolveRunWorkspaceDir({
-        workspaceDir: params.workspaceDir,
-        sessionKey: params.sessionKey,
-        agentId: params.agentId,
-        config: params.config,
-      });
-      const resolvedWorkspace = workspaceResolution.workspaceDir;
-      const redactedSessionId = redactRunIdentifier(params.sessionId);
-      const redactedSessionKey = redactRunIdentifier(params.sessionKey);
-      const redactedWorkspace = redactRunIdentifier(resolvedWorkspace);
-      if (workspaceResolution.usedFallback) {
-        log.warn(
-          `[workspace-fallback] caller=runEmbeddedPiAgent reason=${workspaceResolution.fallbackReason} run=${params.runId} session=${redactedSessionId} sessionKey=${redactedSessionKey} agent=${workspaceResolution.agentId} workspace=${redactedWorkspace}`,
-        );
-      }
-      const diskAdmission = checkDiskSafeguardAdmission({
-        config: params.config,
-        sessionKey: params.sessionKey,
-        agentId: workspaceResolution.agentId,
-        background: params.teamChat !== undefined,
-        trigger: params.trigger,
-      });
-      if (!diskAdmission.allowed) {
-        log.warn(
-          `agent run blocked by disk safeguard: run=${params.runId} session=${redactedSessionId} agent=${diskAdmission.sessionAgentId} episode=${diskAdmission.status.episodeId ?? "unknown"}`,
-        );
-        return buildDiskSafeguardBlockedRunResult({
-          sessionId: params.sessionId,
-          provider: params.provider,
-          model: params.model,
-          startedAtMs: started,
-        });
-      }
-      ensureRuntimePluginsLoadedForAgent({
-        agentId: workspaceResolution.agentId,
-        load: () =>
-          ensureRuntimePluginsLoaded({
-            config: params.config,
-            workspaceDir: resolvedWorkspace,
-            allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
-          }),
-      });
-
-      let provider = (params.provider ?? DEFAULT_PROVIDER).trim() || DEFAULT_PROVIDER;
-      let modelId = (params.model ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
-      const agentDir = params.agentDir ?? resolveOpenClawAgentDir();
-      // An explicit account probe has no outer model-fallback loop, but it must
-      // still take the runner's FailoverError path. Otherwise an assistant-side
-      // provider failure can resolve as an error payload and be mistaken for a
-      // successful probe by a direct caller.
-      const fallbackConfigured =
-        params.authProfileProbe === true ||
-        hasConfiguredModelFallbacks({
-          cfg: params.config,
-          agentId: params.agentId,
-          sessionKey: params.sessionKey,
-        });
-      await ensureOpenClawModelsJson(params.config, agentDir);
-
-      // Run before_model_resolve hooks early so plugins can override the
-      // provider/model before resolveModel().
-      //
-      // Legacy compatibility: before_agent_start is also checked for override
-      // fields if present. New hook takes precedence when both are set.
-      let modelResolveOverride: { providerOverride?: string; modelOverride?: string } | undefined;
-      let legacyBeforeAgentStartResult: PluginHookBeforeAgentStartResult | undefined;
-      const hookRunner = resolveGenericPluginHookRunner({
-        agentId: workspaceResolution.agentId,
-        load: getGlobalHookRunner,
-      });
-      const hookCtx = {
-        agentId: workspaceResolution.agentId,
-        sessionKey: params.sessionKey,
-        sessionId: params.sessionId,
-        workspaceDir: resolvedWorkspace,
-        messageProvider: params.messageProvider ?? undefined,
-        trigger: params.trigger,
-        channelId: params.messageChannel ?? params.messageProvider ?? undefined,
-      };
-      if (hookRunner?.hasHooks("before_model_resolve")) {
-        try {
-          modelResolveOverride = await hookRunner.runBeforeModelResolve(
-            { prompt: params.prompt },
-            hookCtx,
-          );
-        } catch (hookErr) {
-          log.warn(`before_model_resolve hook failed: ${String(hookErr)}`);
-        }
-      }
-      if (hookRunner?.hasHooks("before_agent_start")) {
-        try {
-          legacyBeforeAgentStartResult = await hookRunner.runBeforeAgentStart(
-            { prompt: params.prompt },
-            hookCtx,
-          );
-          modelResolveOverride = {
-            providerOverride:
-              modelResolveOverride?.providerOverride ??
-              legacyBeforeAgentStartResult?.providerOverride,
-            modelOverride:
-              modelResolveOverride?.modelOverride ?? legacyBeforeAgentStartResult?.modelOverride,
-          };
-        } catch (hookErr) {
-          log.warn(
-            `before_agent_start hook (legacy model resolve path) failed: ${String(hookErr)}`,
-          );
-        }
-      }
-      // Hook overrides only apply to the primary attempt. A fallback retry is
-      // running a candidate from the regular fallback chain; re-applying the
-      // override here would clamp every candidate to the same (failing) model
-      // and defeat fallback entirely (live hit: a voice session pinned to a
-      // broken test model failed all candidates with "Unknown model:
-      // <override>"). The override had its chance on attempt one.
-      if (params.isFallbackRetry) {
-        if (modelResolveOverride?.providerOverride || modelResolveOverride?.modelOverride) {
-          log.info(
-            `[hooks] ignoring model override on fallback retry (candidate ${provider}/${modelId} stands)`,
-          );
-        }
-      } else {
-        if (modelResolveOverride?.providerOverride) {
-          provider = modelResolveOverride.providerOverride;
-          log.info(`[hooks] provider overridden to ${provider}`);
-        }
-        if (modelResolveOverride?.modelOverride) {
-          modelId = modelResolveOverride.modelOverride;
-          log.info(`[hooks] model overridden to ${modelId}`);
-        }
-      }
-
-      const { model, error, authStorage, modelRegistry } = await resolveModelAsync(
-        provider,
-        modelId,
-        agentDir,
-        params.config,
-      );
-      if (!model) {
-        // code marks this as a RESOLUTION-time failure (no session activity
-        // yet) -- provider-surfaced model_not_found (e.g. a 403 region gate)
-        // arrives without it, after the user turn persisted.
-        throw new FailoverError(error ?? `Unknown model: ${provider}/${modelId}`, {
-          reason: "model_not_found",
-          code: MODEL_RESOLUTION_ERROR_CODE,
-          provider,
-          model: modelId,
-        });
-      }
-      let runtimeModel = model;
-
-      const ctxInfo = resolveContextWindowInfo({
-        cfg: params.config,
-        provider,
-        modelId,
-        modelContextWindow: runtimeModel.contextWindow,
-        defaultTokens: DEFAULT_CONTEXT_TOKENS,
-      });
-      // Apply the contextTokens cap to Pi's model so native compaction and the
-      // provider output-allowance clamp use the effective physical window.
-      let effectiveModel =
-        ctxInfo.tokens < (runtimeModel.contextWindow ?? Infinity)
-          ? { ...runtimeModel, contextWindow: ctxInfo.tokens }
-          : runtimeModel;
-      const ctxGuard = evaluateContextWindowGuard({
-        info: ctxInfo,
-        warnBelowTokens: CONTEXT_WINDOW_WARN_BELOW_TOKENS,
-        hardMinTokens: CONTEXT_WINDOW_HARD_MIN_TOKENS,
-      });
-      if (ctxGuard.shouldWarn) {
-        log.warn(
-          `low context window: ${provider}/${modelId} ctx=${ctxGuard.tokens} (warn<${CONTEXT_WINDOW_WARN_BELOW_TOKENS}) source=${ctxGuard.source}`,
-        );
-      }
-      if (ctxGuard.shouldBlock) {
-        log.error(
-          `blocked model (context window too small): ${provider}/${modelId} ctx=${ctxGuard.tokens} (min=${CONTEXT_WINDOW_HARD_MIN_TOKENS}) source=${ctxGuard.source}`,
-        );
-        throw new FailoverError(
-          `Model context window too small (${ctxGuard.tokens} tokens). Minimum is ${CONTEXT_WINDOW_HARD_MIN_TOKENS}.`,
-          { reason: "unknown", provider, model: modelId },
-        );
-      }
-
-      // Same shape as the context-window guard above: a capability this run
-      // needs is missing, so hand the chain its next candidate before any
-      // session activity. Without it a fallback onto a `supportsTools: false`
-      // model empties the whole per-turn tool array and the chat keeps
-      // answering with every tool reporting "not found" (agency-agent#283).
-      const fallbackTransition = params.fallbackTransition;
-      if (
-        fallbackTransition &&
-        (await fallbackDropsToolSupport({
-          fallbackTransition,
-          disableTools: params.disableTools,
-          candidateModel: effectiveModel,
-          resolvePreviousModel: async () =>
-            (
-              await resolveModelAsync(
-                fallbackTransition.fromProvider,
-                fallbackTransition.fromModel,
-                agentDir,
-                params.config,
-              )
-            ).model,
-        }))
-      ) {
-        const message = fallbackToolSupportErrorMessage(fallbackTransition);
-        log.error(`blocked fallback candidate (no tool support): ${provider}/${modelId}`);
-        throw new FailoverError(message, { reason: "unknown", provider, model: modelId });
-      }
-
-      const authStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
-      const preferredProfileId = params.authProfileId?.trim() || undefined;
-      // A pin (user or auto) is a PREFERENCE that yields to cooldown, never a
-      // hard lock. `selectAuthProfile` owns the choice: it honours the preference
-      // when the account is healthy, otherwise rotates to a non-cooled sibling
-      // (notifying when a user pin was passed over), and the pin recovers
-      // automatically once its cooldown lifts.
-      const preferredSource: AccountPreferenceSource =
-        params.authProfileIdSource === "user" ? "user" : "auto";
-      // The cooldown-aware candidate order (available first, cooled last). Used
-      // for the retry-cap scale and the all-cooled failover reason; the per-pick
-      // account choice goes through `selectAuthProfile` below.
-      const allProfileCandidates = resolveAuthProfileOrder({
-        cfg: params.config,
-        store: authStore,
-        provider,
-      });
-      const isIsolatedAuthProfileProbe = Boolean(params.authProfileProbe && preferredProfileId);
-      const profileCandidates = isIsolatedAuthProfileProbe
-        ? [preferredProfileId as string]
-        : allProfileCandidates;
-      const hasAuthProfiles = profileCandidates.length > 0;
-      // Accounts already tried this run -- `selectAuthProfile` excludes these so a
-      // failed/rotated-off account is never re-picked within the same run.
-      const triedProfiles = new Set<string>();
-
-      const initialThinkLevel = params.thinkLevel ?? "off";
-      let thinkLevel = initialThinkLevel;
-      const attemptedThinking = new Set<ThinkLevel>();
-      let apiKeyInfo: ApiKeyInfo | null = null;
-      let credentialType: ApiKeyInfo["mode"] | undefined;
-      let lastProfileId: string | undefined;
-      let runtimeAuthState: RuntimeAuthState | null = null;
-      const latestCredentialRevisions = new Map<string, number>();
-      const latestRuntimeApiKeys = new Map<string, { revision: number; apiKey: string }>();
-      let boundCredentialProfileId: string | undefined;
-      let unsubscribeBoundCredentialUpdates: (() => void) | undefined;
-      let runtimeAuthRefreshCancelled = false;
-      const hasRefreshableRuntimeAuth = () => Boolean(runtimeAuthState?.sourceApiKey.trim());
-
-      const clearRuntimeAuthRefreshTimer = () => {
-        if (!runtimeAuthState?.refreshTimer) {
-          return;
-        }
-        clearTimeout(runtimeAuthState.refreshTimer);
-        runtimeAuthState.refreshTimer = undefined;
-      };
-
-      const stopRuntimeAuthRefreshTimer = () => {
-        if (!runtimeAuthState) {
-          return;
-        }
-        runtimeAuthRefreshCancelled = true;
-        clearRuntimeAuthRefreshTimer();
-      };
-
-      const refreshRuntimeAuth = async (reason: string): Promise<void> => {
-        if (!runtimeAuthState) {
-          return;
-        }
-        if (runtimeAuthState.refreshInFlight) {
-          await runtimeAuthState.refreshInFlight;
-          return;
-        }
-        runtimeAuthState.refreshInFlight = (async () => {
-          const sourceApiKey = runtimeAuthState?.sourceApiKey.trim() ?? "";
-          if (!sourceApiKey) {
-            throw new Error(`Runtime auth refresh requires a source credential.`);
-          }
-          log.debug(`Refreshing runtime auth for ${runtimeModel.provider} (${reason})...`);
-          const preparedAuth = await prepareProviderRuntimeAuth({
-            provider: runtimeModel.provider,
-            config: params.config,
-            workspaceDir: resolvedWorkspace,
-            env: process.env,
-            context: {
+              agentId: params.agentId,
               config: params.config,
-              agentDir,
-              workspaceDir: resolvedWorkspace,
-              env: process.env,
-              provider: runtimeModel.provider,
-              modelId,
-              model: runtimeModel,
-              apiKey: sourceApiKey,
-              authMode: runtimeAuthState?.authMode ?? "unknown",
-              profileId: runtimeAuthState?.profileId,
-            },
-          });
-          if (!preparedAuth?.apiKey) {
-            throw new Error(
-              `Provider "${runtimeModel.provider}" does not support runtime auth refresh.`,
-            );
-          }
-          authStorage.setRuntimeApiKey(runtimeModel.provider, preparedAuth.apiKey);
-          if (preparedAuth.baseUrl) {
-            runtimeModel = { ...runtimeModel, baseUrl: preparedAuth.baseUrl };
-            effectiveModel = { ...effectiveModel, baseUrl: preparedAuth.baseUrl };
-          }
-          runtimeAuthState = {
-            ...runtimeAuthState,
-            expiresAt: preparedAuth.expiresAt,
-          };
-          if (preparedAuth.expiresAt) {
-            const remaining = preparedAuth.expiresAt - Date.now();
-            log.debug(
-              `Runtime auth refreshed for ${runtimeModel.provider}; expires in ${Math.max(0, Math.floor(remaining / 1000))}s.`,
-            );
-          }
-        })()
-          .catch((err) => {
-            log.warn(
-              `Runtime auth refresh failed for ${runtimeModel.provider}: ${describeUnknownError(err)}`,
-            );
-            throw err;
-          })
-          .finally(() => {
-            if (runtimeAuthState) {
-              runtimeAuthState.refreshInFlight = undefined;
+            });
+            const resolvedWorkspace = workspaceResolution.workspaceDir;
+            const redactedSessionId = redactRunIdentifier(params.sessionId);
+            const redactedSessionKey = redactRunIdentifier(params.sessionKey);
+            const redactedWorkspace = redactRunIdentifier(resolvedWorkspace);
+            if (workspaceResolution.usedFallback) {
+              log.warn(
+                `[workspace-fallback] caller=runEmbeddedPiAgent reason=${workspaceResolution.fallbackReason} run=${params.runId} session=${redactedSessionId} sessionKey=${redactedSessionKey} agent=${workspaceResolution.agentId} workspace=${redactedWorkspace}`,
+              );
             }
-          });
-        await runtimeAuthState.refreshInFlight;
-      };
+            const diskAdmission = checkDiskSafeguardAdmission({
+              config: params.config,
+              sessionKey: params.sessionKey,
+              agentId: workspaceResolution.agentId,
+              background: params.teamChat !== undefined,
+              trigger: params.trigger,
+            });
+            if (!diskAdmission.allowed) {
+              log.warn(
+                `agent run blocked by disk safeguard: run=${params.runId} session=${redactedSessionId} agent=${diskAdmission.sessionAgentId} episode=${diskAdmission.status.episodeId ?? "unknown"}`,
+              );
+              return buildDiskSafeguardBlockedRunResult({
+                sessionId: params.sessionId,
+                provider: params.provider,
+                model: params.model,
+                startedAtMs: started,
+              });
+            }
+            ensureRuntimePluginsLoadedForAgent({
+              agentId: workspaceResolution.agentId,
+              load: () =>
+                ensureRuntimePluginsLoaded({
+                  config: params.config,
+                  workspaceDir: resolvedWorkspace,
+                  allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+                }),
+            });
 
-      const scheduleRuntimeAuthRefresh = (): void => {
-        if (!runtimeAuthState || runtimeAuthRefreshCancelled) {
-          return;
-        }
-        if (!hasRefreshableRuntimeAuth()) {
-          log.warn(
-            `Skipping runtime auth refresh scheduling for ${runtimeModel.provider}; source credential missing.`,
-          );
-          return;
-        }
-        if (!runtimeAuthState.expiresAt) {
-          return;
-        }
-        clearRuntimeAuthRefreshTimer();
-        const now = Date.now();
-        const refreshAt = runtimeAuthState.expiresAt - RUNTIME_AUTH_REFRESH_MARGIN_MS;
-        const delayMs = Math.max(RUNTIME_AUTH_REFRESH_MIN_DELAY_MS, refreshAt - now);
-        const timer = setTimeout(() => {
-          if (runtimeAuthRefreshCancelled) {
-            return;
-          }
-          refreshRuntimeAuth("scheduled")
-            .then(() => scheduleRuntimeAuthRefresh())
-            .catch(() => {
-              if (runtimeAuthRefreshCancelled) {
+            let provider = (params.provider ?? DEFAULT_PROVIDER).trim() || DEFAULT_PROVIDER;
+            let modelId = (params.model ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+            const agentDir = params.agentDir ?? resolveOpenClawAgentDir();
+            // An explicit account probe has no outer model-fallback loop, but it must
+            // still take the runner's FailoverError path. Otherwise an assistant-side
+            // provider failure can resolve as an error payload and be mistaken for a
+            // successful probe by a direct caller.
+            const fallbackConfigured =
+              params.authProfileProbe === true ||
+              hasConfiguredModelFallbacks({
+                cfg: params.config,
+                agentId: params.agentId,
+                sessionKey: params.sessionKey,
+              });
+            await ensureOpenClawModelsJson(params.config, agentDir);
+
+            // Run before_model_resolve hooks early so plugins can override the
+            // provider/model before resolveModel().
+            //
+            // Legacy compatibility: before_agent_start is also checked for override
+            // fields if present. New hook takes precedence when both are set.
+            let modelResolveOverride:
+              | { providerOverride?: string; modelOverride?: string }
+              | undefined;
+            let legacyBeforeAgentStartResult: PluginHookBeforeAgentStartResult | undefined;
+            const hookRunner = resolveGenericPluginHookRunner({
+              agentId: workspaceResolution.agentId,
+              load: getGlobalHookRunner,
+            });
+            const hookCtx = {
+              agentId: workspaceResolution.agentId,
+              sessionKey: params.sessionKey,
+              sessionId: params.sessionId,
+              workspaceDir: resolvedWorkspace,
+              messageProvider: params.messageProvider ?? undefined,
+              trigger: params.trigger,
+              channelId: params.messageChannel ?? params.messageProvider ?? undefined,
+            };
+            if (hookRunner?.hasHooks("before_model_resolve")) {
+              try {
+                modelResolveOverride = await hookRunner.runBeforeModelResolve(
+                  { prompt: params.prompt },
+                  hookCtx,
+                );
+              } catch (hookErr) {
+                log.warn(`before_model_resolve hook failed: ${String(hookErr)}`);
+              }
+            }
+            if (hookRunner?.hasHooks("before_agent_start")) {
+              try {
+                legacyBeforeAgentStartResult = await hookRunner.runBeforeAgentStart(
+                  { prompt: params.prompt },
+                  hookCtx,
+                );
+                modelResolveOverride = {
+                  providerOverride:
+                    modelResolveOverride?.providerOverride ??
+                    legacyBeforeAgentStartResult?.providerOverride,
+                  modelOverride:
+                    modelResolveOverride?.modelOverride ??
+                    legacyBeforeAgentStartResult?.modelOverride,
+                };
+              } catch (hookErr) {
+                log.warn(
+                  `before_agent_start hook (legacy model resolve path) failed: ${String(hookErr)}`,
+                );
+              }
+            }
+            // Hook overrides only apply to the primary attempt. A fallback retry is
+            // running a candidate from the regular fallback chain; re-applying the
+            // override here would clamp every candidate to the same (failing) model
+            // and defeat fallback entirely (live hit: a voice session pinned to a
+            // broken test model failed all candidates with "Unknown model:
+            // <override>"). The override had its chance on attempt one.
+            if (params.isFallbackRetry) {
+              if (modelResolveOverride?.providerOverride || modelResolveOverride?.modelOverride) {
+                log.info(
+                  `[hooks] ignoring model override on fallback retry (candidate ${provider}/${modelId} stands)`,
+                );
+              }
+            } else {
+              if (modelResolveOverride?.providerOverride) {
+                provider = modelResolveOverride.providerOverride;
+                log.info(`[hooks] provider overridden to ${provider}`);
+              }
+              if (modelResolveOverride?.modelOverride) {
+                modelId = modelResolveOverride.modelOverride;
+                log.info(`[hooks] model overridden to ${modelId}`);
+              }
+            }
+
+            const { model, error, authStorage, modelRegistry } = await resolveModelAsync(
+              provider,
+              modelId,
+              agentDir,
+              params.config,
+            );
+            if (!model) {
+              // code marks this as a RESOLUTION-time failure (no session activity
+              // yet) -- provider-surfaced model_not_found (e.g. a 403 region gate)
+              // arrives without it, after the user turn persisted.
+              throw new FailoverError(error ?? `Unknown model: ${provider}/${modelId}`, {
+                reason: "model_not_found",
+                code: MODEL_RESOLUTION_ERROR_CODE,
+                provider,
+                model: modelId,
+              });
+            }
+            let runtimeModel = model;
+
+            const ctxInfo = resolveContextWindowInfo({
+              cfg: params.config,
+              provider,
+              modelId,
+              modelContextWindow: runtimeModel.contextWindow,
+              defaultTokens: DEFAULT_CONTEXT_TOKENS,
+            });
+            // Apply the contextTokens cap to Pi's model so native compaction and the
+            // provider output-allowance clamp use the effective physical window.
+            let effectiveModel =
+              ctxInfo.tokens < (runtimeModel.contextWindow ?? Infinity)
+                ? { ...runtimeModel, contextWindow: ctxInfo.tokens }
+                : runtimeModel;
+            const ctxGuard = evaluateContextWindowGuard({
+              info: ctxInfo,
+              warnBelowTokens: CONTEXT_WINDOW_WARN_BELOW_TOKENS,
+              hardMinTokens: CONTEXT_WINDOW_HARD_MIN_TOKENS,
+            });
+            if (ctxGuard.shouldWarn) {
+              log.warn(
+                `low context window: ${provider}/${modelId} ctx=${ctxGuard.tokens} (warn<${CONTEXT_WINDOW_WARN_BELOW_TOKENS}) source=${ctxGuard.source}`,
+              );
+            }
+            if (ctxGuard.shouldBlock) {
+              log.error(
+                `blocked model (context window too small): ${provider}/${modelId} ctx=${ctxGuard.tokens} (min=${CONTEXT_WINDOW_HARD_MIN_TOKENS}) source=${ctxGuard.source}`,
+              );
+              throw new FailoverError(
+                `Model context window too small (${ctxGuard.tokens} tokens). Minimum is ${CONTEXT_WINDOW_HARD_MIN_TOKENS}.`,
+                { reason: "unknown", provider, model: modelId },
+              );
+            }
+
+            // Same shape as the context-window guard above: a capability this run
+            // needs is missing, so hand the chain its next candidate before any
+            // session activity. Without it a fallback onto a `supportsTools: false`
+            // model empties the whole per-turn tool array and the chat keeps
+            // answering with every tool reporting "not found" (agency-agent#283).
+            const fallbackTransition = params.fallbackTransition;
+            if (
+              fallbackTransition &&
+              (await fallbackDropsToolSupport({
+                fallbackTransition,
+                disableTools: params.disableTools,
+                candidateModel: effectiveModel,
+                resolvePreviousModel: async () =>
+                  (
+                    await resolveModelAsync(
+                      fallbackTransition.fromProvider,
+                      fallbackTransition.fromModel,
+                      agentDir,
+                      params.config,
+                    )
+                  ).model,
+              }))
+            ) {
+              const message = fallbackToolSupportErrorMessage(fallbackTransition);
+              log.error(`blocked fallback candidate (no tool support): ${provider}/${modelId}`);
+              throw new FailoverError(message, { reason: "unknown", provider, model: modelId });
+            }
+
+            const authStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+            const preferredProfileId = params.authProfileId?.trim() || undefined;
+            // A pin (user or auto) is a PREFERENCE that yields to cooldown, never a
+            // hard lock. `selectAuthProfile` owns the choice: it honours the preference
+            // when the account is healthy, otherwise rotates to a non-cooled sibling
+            // (notifying when a user pin was passed over), and the pin recovers
+            // automatically once its cooldown lifts.
+            const preferredSource: AccountPreferenceSource =
+              params.authProfileIdSource === "user" ? "user" : "auto";
+            // The cooldown-aware candidate order (available first, cooled last). Used
+            // for the retry-cap scale and the all-cooled failover reason; the per-pick
+            // account choice goes through `selectAuthProfile` below.
+            const allProfileCandidates = resolveAuthProfileOrder({
+              cfg: params.config,
+              store: authStore,
+              provider,
+            });
+            const isIsolatedAuthProfileProbe = Boolean(
+              params.authProfileProbe && preferredProfileId,
+            );
+            const profileCandidates = isIsolatedAuthProfileProbe
+              ? [preferredProfileId as string]
+              : allProfileCandidates;
+            const hasAuthProfiles = profileCandidates.length > 0;
+            // Accounts already tried this run -- `selectAuthProfile` excludes these so a
+            // failed/rotated-off account is never re-picked within the same run.
+            const triedProfiles = new Set<string>();
+
+            const initialThinkLevel = params.thinkLevel ?? "off";
+            let thinkLevel = initialThinkLevel;
+            const attemptedThinking = new Set<ThinkLevel>();
+            let apiKeyInfo: ApiKeyInfo | null = null;
+            let credentialType: ApiKeyInfo["mode"] | undefined;
+            let lastProfileId: string | undefined;
+            let runtimeAuthState: RuntimeAuthState | null = null;
+            const latestCredentialRevisions = new Map<string, number>();
+            const latestRuntimeApiKeys = new Map<string, { revision: number; apiKey: string }>();
+            let boundCredentialProfileId: string | undefined;
+            let unsubscribeBoundCredentialUpdates: (() => void) | undefined;
+            let runtimeAuthRefreshCancelled = false;
+            const hasRefreshableRuntimeAuth = () => Boolean(runtimeAuthState?.sourceApiKey.trim());
+
+            const clearRuntimeAuthRefreshTimer = () => {
+              if (!runtimeAuthState?.refreshTimer) {
                 return;
               }
-              const retryTimer = setTimeout(() => {
+              clearTimeout(runtimeAuthState.refreshTimer);
+              runtimeAuthState.refreshTimer = undefined;
+            };
+
+            const stopRuntimeAuthRefreshTimer = () => {
+              if (!runtimeAuthState) {
+                return;
+              }
+              runtimeAuthRefreshCancelled = true;
+              clearRuntimeAuthRefreshTimer();
+            };
+
+            const refreshRuntimeAuth = async (reason: string): Promise<void> => {
+              if (!runtimeAuthState) {
+                return;
+              }
+              if (runtimeAuthState.refreshInFlight) {
+                await runtimeAuthState.refreshInFlight;
+                return;
+              }
+              runtimeAuthState.refreshInFlight = (async () => {
+                const sourceApiKey = runtimeAuthState?.sourceApiKey.trim() ?? "";
+                if (!sourceApiKey) {
+                  throw new Error(`Runtime auth refresh requires a source credential.`);
+                }
+                log.debug(`Refreshing runtime auth for ${runtimeModel.provider} (${reason})...`);
+                const preparedAuth = await prepareProviderRuntimeAuth({
+                  provider: runtimeModel.provider,
+                  config: params.config,
+                  workspaceDir: resolvedWorkspace,
+                  env: process.env,
+                  context: {
+                    config: params.config,
+                    agentDir,
+                    workspaceDir: resolvedWorkspace,
+                    env: process.env,
+                    provider: runtimeModel.provider,
+                    modelId,
+                    model: runtimeModel,
+                    apiKey: sourceApiKey,
+                    authMode: runtimeAuthState?.authMode ?? "unknown",
+                    profileId: runtimeAuthState?.profileId,
+                  },
+                });
+                if (!preparedAuth?.apiKey) {
+                  throw new Error(
+                    `Provider "${runtimeModel.provider}" does not support runtime auth refresh.`,
+                  );
+                }
+                authStorage.setRuntimeApiKey(runtimeModel.provider, preparedAuth.apiKey);
+                if (preparedAuth.baseUrl) {
+                  runtimeModel = { ...runtimeModel, baseUrl: preparedAuth.baseUrl };
+                  effectiveModel = { ...effectiveModel, baseUrl: preparedAuth.baseUrl };
+                }
+                runtimeAuthState = {
+                  ...runtimeAuthState,
+                  expiresAt: preparedAuth.expiresAt,
+                };
+                if (preparedAuth.expiresAt) {
+                  const remaining = preparedAuth.expiresAt - Date.now();
+                  log.debug(
+                    `Runtime auth refreshed for ${runtimeModel.provider}; expires in ${Math.max(0, Math.floor(remaining / 1000))}s.`,
+                  );
+                }
+              })()
+                .catch((err) => {
+                  log.warn(
+                    `Runtime auth refresh failed for ${runtimeModel.provider}: ${describeUnknownError(err)}`,
+                  );
+                  throw err;
+                })
+                .finally(() => {
+                  if (runtimeAuthState) {
+                    runtimeAuthState.refreshInFlight = undefined;
+                  }
+                });
+              await runtimeAuthState.refreshInFlight;
+            };
+
+            const scheduleRuntimeAuthRefresh = (): void => {
+              if (!runtimeAuthState || runtimeAuthRefreshCancelled) {
+                return;
+              }
+              if (!hasRefreshableRuntimeAuth()) {
+                log.warn(
+                  `Skipping runtime auth refresh scheduling for ${runtimeModel.provider}; source credential missing.`,
+                );
+                return;
+              }
+              if (!runtimeAuthState.expiresAt) {
+                return;
+              }
+              clearRuntimeAuthRefreshTimer();
+              const now = Date.now();
+              const refreshAt = runtimeAuthState.expiresAt - RUNTIME_AUTH_REFRESH_MARGIN_MS;
+              const delayMs = Math.max(RUNTIME_AUTH_REFRESH_MIN_DELAY_MS, refreshAt - now);
+              const timer = setTimeout(() => {
                 if (runtimeAuthRefreshCancelled) {
                   return;
                 }
-                refreshRuntimeAuth("scheduled-retry")
+                refreshRuntimeAuth("scheduled")
                   .then(() => scheduleRuntimeAuthRefresh())
-                  .catch(() => undefined);
-              }, RUNTIME_AUTH_REFRESH_RETRY_MS);
-              const activeRuntimeAuthState = runtimeAuthState;
-              if (activeRuntimeAuthState) {
-                activeRuntimeAuthState.refreshTimer = retryTimer;
-              }
-              if (runtimeAuthRefreshCancelled && activeRuntimeAuthState) {
-                clearTimeout(retryTimer);
-                activeRuntimeAuthState.refreshTimer = undefined;
-              }
-            });
-        }, delayMs);
-        runtimeAuthState.refreshTimer = timer;
-        if (runtimeAuthRefreshCancelled) {
-          clearTimeout(timer);
-          runtimeAuthState.refreshTimer = undefined;
-        }
-      };
-
-      const resolveAuthProfileFailoverReason = (params: {
-        allInCooldown: boolean;
-        message: string;
-        profileIds?: Array<string | undefined>;
-      }): FailoverReason => {
-        if (params.allInCooldown) {
-          const profileIds = (params.profileIds ?? profileCandidates).filter(
-            (id): id is string => typeof id === "string" && id.length > 0,
-          );
-          return (
-            resolveProfilesUnavailableReason({
-              store: authStore,
-              profileIds,
-            }) ?? "unknown"
-          );
-        }
-        const classified = classifyFailoverReason(params.message);
-        return classified ?? "auth";
-      };
-
-      const throwAuthProfileFailover = (params: {
-        allInCooldown: boolean;
-        message?: string;
-        error?: unknown;
-      }): never => {
-        // Name WHO is usage-limited and WHEN it resets instead of an opaque
-        // "no available auth profile": with a single subscription account in a
-        // 5h/weekly window this line IS the user-facing explanation.
-        const fallbackMessage = (() => {
-          const generic = `No available auth profile for ${provider} (all in cooldown or unavailable).`;
-          if (!params.allInCooldown) {
-            return generic;
-          }
-          const candidateIds = profileCandidates.filter(
-            (id): id is string => typeof id === "string" && id.length > 0,
-          );
-          const usageMessage = formatUsageCooldownMessage({
-            providerLabel: providerDisplayName(provider),
-            cooldowns: listActiveUsageCooldowns(authStore, candidateIds),
-          });
-          if (!usageMessage) {
-            return generic;
-          }
-          // Every account usage-limited -> the sentence stands alone; a mix of
-          // usage and transient cooldowns keeps the generic lead-in as context.
-          const allUsageCooled = candidateIds.every((id) =>
-            isProfileInUsageCooldown(authStore, id),
-          );
-          return allUsageCooled ? usageMessage : `${generic} ${usageMessage}`;
-        })();
-        const message =
-          params.message?.trim() ||
-          (params.error ? describeUnknownError(params.error).trim() : "") ||
-          fallbackMessage;
-        const reason = resolveAuthProfileFailoverReason({
-          allInCooldown: params.allInCooldown,
-          message,
-          profileIds: profileCandidates,
-        });
-        if (fallbackConfigured) {
-          throw new FailoverError(message, {
-            reason,
-            provider,
-            model: modelId,
-            status: resolveFailoverStatus(reason),
-            cause: params.error,
-          });
-        }
-        if (params.error instanceof Error) {
-          throw params.error;
-        }
-        throw new Error(message);
-      };
-
-      const installLatestRuntimeApiKey = (profileId: string): void => {
-        const latest = latestRuntimeApiKeys.get(profileId);
-        if (!latest || lastProfileId !== profileId) {
-          return;
-        }
-        if (runtimeAuthState) {
-          // A provider-owned prepareRuntimeAuth hook produced a derived token.
-          // Keep that valid runtime token in place and only replace its source;
-          // asynchronously minting a replacement here could lose the race with
-          // Pi's next model call. Current canonical OAuth refresh providers use
-          // their formatted OAuth key directly and do not enter this branch.
-          runtimeAuthState = {
-            ...runtimeAuthState,
-            sourceApiKey: latest.apiKey, // secret-scan-ok: in-process runtime key
-          };
-          return;
-        }
-        authStorage.setRuntimeApiKey(runtimeModel.provider, latest.apiKey);
-        if (apiKeyInfo?.profileId === profileId) {
-          apiKeyInfo = { ...apiKeyInfo, apiKey: latest.apiKey }; // secret-scan-ok
-        }
-      };
-
-      const handleCredentialUpdate = (update: AuthProfileCredentialUpdate): void => {
-        const previousRevision = latestCredentialRevisions.get(update.profileId) ?? 0;
-        if (update.revision <= previousRevision) {
-          return;
-        }
-        latestCredentialRevisions.set(update.profileId, update.revision);
-
-        // Keep future in-run account rotation off a revoked sibling credential.
-        // Use the post-persist representation so vault-backed secrets remain
-        // references rather than leaking resolved material into this snapshot.
-        authStore.profiles[update.profileId] = structuredClone(update.storedCredential);
-
-        const formatted = formatProviderAuthProfileApiKeyWithPlugin({
-          provider: update.provider,
-          config: params.config,
-          workspaceDir: resolvedWorkspace,
-          env: process.env,
-          context: update.credential,
-        });
-        const apiKey =
-          typeof formatted === "string" && formatted.trim() ? formatted : update.credential.access;
-        latestRuntimeApiKeys.set(update.profileId, {
-          revision: update.revision,
-          apiKey,
-        });
-        installLatestRuntimeApiKey(update.profileId);
-      };
-
-      const unsubscribeCredentialUpdates = (): void => {
-        unsubscribeBoundCredentialUpdates?.();
-        unsubscribeBoundCredentialUpdates = undefined;
-        boundCredentialProfileId = undefined;
-        latestCredentialRevisions.clear();
-        latestRuntimeApiKeys.clear();
-      };
-
-      const bindCredentialUpdates = (profileId: string | undefined): string | undefined => {
-        const previousProfileId = boundCredentialProfileId;
-        if (profileId === boundCredentialProfileId) {
-          return previousProfileId;
-        }
-        unsubscribeBoundCredentialUpdates?.();
-        unsubscribeBoundCredentialUpdates = undefined;
-        boundCredentialProfileId = profileId;
-        latestCredentialRevisions.clear();
-        latestRuntimeApiKeys.clear();
-        if (!profileId) {
-          return previousProfileId;
-        }
-        unsubscribeBoundCredentialUpdates = subscribeToAuthProfileCredentialUpdates({
-          storeIdentity: resolveAuthProfileStoreIdentityForProfile(agentDir, profileId),
-          provider,
-          profileIds: [profileId],
-          onUpdate: handleCredentialUpdate,
-        });
-        return previousProfileId;
-      };
-
-      const resolveApiKeyForCandidate = async (candidate?: string) => {
-        const previousProfileId = bindCredentialUpdates(candidate);
-        if (candidate && previousProfileId !== candidate) {
-          // Refresh from durable state on the initial bind and every account
-          // switch. This closes the tiny save-before-subscribe window and covers
-          // a sibling event that occurred while another profile was active,
-          // without retaining resolved sibling secrets in a global replay cache.
-          const freshStore = loadAuthProfileStoreForRuntime(agentDir, {
-            readOnly: true,
-            allowKeychainPrompt: false,
-            mode: "canonical-no-external-sync",
-          });
-          const freshCredential = freshStore.profiles[candidate]; // secret-scan-ok
-          if (freshCredential) {
-            authStore.profiles[candidate] = freshCredential;
-          }
-        }
-        const latest = candidate ? latestRuntimeApiKeys.get(candidate) : undefined;
-        if (candidate && latest) {
-          return {
-            apiKey: latest.apiKey, // secret-scan-ok: in-process runtime key
-            profileId: candidate,
-            source: `profile:${candidate}`,
-            mode: "oauth" as const,
-          };
-        }
-        return getApiKeyForModel({
-          model: runtimeModel,
-          cfg: params.config,
-          profileId: candidate,
-          store: authStore,
-          agentDir,
-        });
-      };
-
-      const applyApiKeyInfo = async (candidate?: string): Promise<void> => {
-        apiKeyInfo = await resolveApiKeyForCandidate(candidate);
-        credentialType = apiKeyInfo.mode;
-        const resolvedProfileId = apiKeyInfo.profileId ?? candidate;
-        if (!apiKeyInfo.apiKey) {
-          if (apiKeyInfo.mode !== "aws-sdk") {
-            throw new Error(
-              `No API key resolved for provider "${runtimeModel.provider}" (auth mode: ${apiKeyInfo.mode}).`,
-            );
-          }
-          lastProfileId = resolvedProfileId;
-          return;
-        }
-        let runtimeAuthHandled = false;
-        const preparedAuth = await prepareProviderRuntimeAuth({
-          provider: runtimeModel.provider,
-          config: params.config,
-          workspaceDir: resolvedWorkspace,
-          env: process.env,
-          context: {
-            config: params.config,
-            agentDir,
-            workspaceDir: resolvedWorkspace,
-            env: process.env,
-            provider: runtimeModel.provider,
-            modelId,
-            model: runtimeModel,
-            apiKey: apiKeyInfo.apiKey,
-            authMode: apiKeyInfo.mode,
-            profileId: apiKeyInfo.profileId,
-          },
-        });
-        if (preparedAuth?.baseUrl) {
-          runtimeModel = { ...runtimeModel, baseUrl: preparedAuth.baseUrl };
-          effectiveModel = { ...effectiveModel, baseUrl: preparedAuth.baseUrl };
-        }
-        if (preparedAuth?.apiKey) {
-          authStorage.setRuntimeApiKey(runtimeModel.provider, preparedAuth.apiKey);
-          runtimeAuthState = {
-            sourceApiKey: apiKeyInfo.apiKey,
-            authMode: apiKeyInfo.mode,
-            profileId: apiKeyInfo.profileId,
-            expiresAt: preparedAuth.expiresAt,
-          };
-          if (preparedAuth.expiresAt) {
-            scheduleRuntimeAuthRefresh();
-          }
-          runtimeAuthHandled = true;
-        }
-        if (runtimeAuthHandled) {
-          // Plugin-owned runtime auth already stored the exchanged credential.
-        } else {
-          authStorage.setRuntimeApiKey(runtimeModel.provider, apiKeyInfo.apiKey);
-          runtimeAuthState = null;
-        }
-        lastProfileId = apiKeyInfo.profileId;
-        if (lastProfileId) {
-          installLatestRuntimeApiKey(lastProfileId);
-        }
-      };
-
-      // The account-level last-resort probe: when EVERY eligible account is
-      // cooled, allow ONE best-effort attempt on a cooled account -- for
-      // transient reasons only, a deliberate usage cooldown is never probed away
-      // here -- instead of hard-failing. Reason-gated + one-shot, as before.
-      const allCandidatesCooled =
-        hasAuthProfiles && profileCandidates.every((id) => isProfileInCooldown(authStore, id));
-      const unavailableReason = allCandidatesCooled
-        ? (resolveProfilesUnavailableReason({
-            store: authStore,
-            profileIds: profileCandidates,
-          }) ?? "unknown")
-        : null;
-      let cooldownProbeAvailable =
-        isIsolatedAuthProfileProbe ||
-        (params.allowTransientCooldownProbe === true &&
-          allCandidatesCooled &&
-          shouldAllowCooldownProbeForReason(unavailableReason) &&
-          // A deliberate usage cooldown is never probed away (the promise the
-          // comment above makes): when EVERY candidate sits inside
-          // `usageCooldownUntil`, a probe is a guaranteed re-limit -- skip it so
-          // the run fails over to the next provider immediately. Recovery from a
-          // stale usage cooldown is the usage.status reconciler's job, not a
-          // burned in-run attempt. Mixed transient/usage cooldowns keep the
-          // probe (the transient account may have recovered).
-          !profileCandidates.every((id) => isProfileInUsageCooldown(authStore, id)));
-
-      // Surface a one-line notice when a USER pin is passed over because it is
-      // cooled (or rotated off mid-run) and a healthy sibling is used instead.
-      const notifyPinYield = (pinnedProfileId: string, servedProfileId: string | undefined) => {
-        log.warn(
-          `auth profile "${pinnedProfileId}" is rate-limited or temporarily unavailable for ${provider}/${modelId}; using "${
-            servedProfileId ?? "fallback"
-          }" until it recovers`,
-        );
-      };
-
-      // The single account picker for this run: choose via the seam, resolve the
-      // credential, and on a credential-resolution failure (not cooldown) exclude
-      // that account and try the next. Returns the applied selection, or null when
-      // no account could be used (every account excluded, or all cooled with no
-      // probe allowed).
-      let lastSelectError: unknown;
-      const resolveUsableProfile = async (): Promise<AccountSelection | null> => {
-        if (!hasAuthProfiles) {
-          // Provider has no configured auth profiles -> env / inline key path.
-          // Funnel a resolution failure through throwAuthProfileFailover so it is
-          // classified (FailoverError) for the outer model-fallback loop, exactly
-          // as the has-profiles path does; a FailoverError still propagates raw.
-          try {
-            await applyApiKeyInfo(undefined);
-          } catch (err) {
-            if (err instanceof FailoverError) {
-              throw err;
-            }
-            throwAuthProfileFailover({ allInCooldown: false, error: err });
-          }
-          return { profileId: undefined, allInCooldown: false, isProbe: false, order: [] };
-        }
-        if (isIsolatedAuthProfileProbe && preferredProfileId) {
-          if (triedProfiles.has(preferredProfileId)) {
-            return null;
-          }
-          try {
-            await applyApiKeyInfo(preferredProfileId);
-            return {
-              profileId: preferredProfileId,
-              allInCooldown: isProfileInCooldown(authStore, preferredProfileId),
-              isProbe: true,
-              order: [preferredProfileId],
-            };
-          } catch (err) {
-            if (err instanceof FailoverError) {
-              throw err;
-            }
-            triedProfiles.add(preferredProfileId);
-            lastSelectError = err;
-            return null;
-          }
-        }
-        for (;;) {
-          const sel = selectAuthProfile({
-            cfg: params.config,
-            store: authStore,
-            provider,
-            preferredProfile: preferredProfileId,
-            preferredSource,
-            exclude: triedProfiles,
-            allowCooldownProbe: cooldownProbeAvailable,
-          });
-          if (sel.profileId === undefined) {
-            return null; // exhausted: every account excluded
-          }
-          if (sel.allInCooldown && !sel.isProbe) {
-            return null; // every remaining account cooled and probing not allowed
-          }
-          if (sel.isProbe) {
-            cooldownProbeAvailable = false; // one-shot
-            log.warn(
-              `probing cooldowned auth profile "${sel.profileId}" for ${provider}/${modelId} due to ${
-                unavailableReason ?? "transient"
-              } unavailability`,
-            );
-          }
-          try {
-            await applyApiKeyInfo(sel.profileId);
-            return sel;
-          } catch (err) {
-            if (err instanceof FailoverError) {
-              throw err;
-            }
-            triedProfiles.add(sel.profileId);
-            // Keep the FIRST resolution error so an exhaustion failover surfaces
-            // the same account's error the pre-seam code did.
-            if (lastSelectError === undefined) {
-              lastSelectError = err;
-            }
-          }
-        }
-      };
-
-      // In-run failover: exclude the current account and rotate to the next
-      // usable one. A genuine rate-limit on the current account therefore moves
-      // off it immediately (no same-account retry). Returns false when nothing
-      // else is usable, so the caller falls through to model fallback / surface.
-      const advanceAuthProfile = async (): Promise<boolean> => {
-        const rotatingOffPin =
-          preferredSource === "user" &&
-          typeof lastProfileId === "string" &&
-          lastProfileId === preferredProfileId;
-        // A user pin is honoured until its OWN account is actually benched (in
-        // cooldown -- a genuine rate-limit or a transient failover backoff have
-        // already marked it by the time we get here). For failures that do NOT
-        // bench the account (notably a timeout, which is model/network-specific
-        // and deliberately not cooled), keep the pre-seam behaviour: don't burn a
-        // sibling, fall through to model fallback. Cooldown/rate-limit yield is
-        // the only case that rotates a pin off its account (operator decision).
-        if (rotatingOffPin && !isProfileInCooldown(authStore, preferredProfileId as string)) {
-          return false;
-        }
-        if (typeof lastProfileId === "string") {
-          triedProfiles.add(lastProfileId);
-        }
-        const sel = await resolveUsableProfile();
-        if (!sel || sel.profileId === undefined) {
-          return false;
-        }
-        thinkLevel = initialThinkLevel;
-        attemptedThinking.clear();
-        if (rotatingOffPin && preferredProfileId) {
-          notifyPinYield(preferredProfileId, sel.profileId);
-        } else if (sel.yieldedFromPin) {
-          notifyPinYield(sel.yieldedFromPin, sel.profileId);
-        }
-        return true;
-      };
-
-      let initialSelection: AccountSelection | null;
-      try {
-        initialSelection = await resolveUsableProfile();
-      } catch (error) {
-        unsubscribeCredentialUpdates();
-        stopRuntimeAuthRefreshTimer();
-        throw error;
-      }
-      if (!initialSelection) {
-        unsubscribeCredentialUpdates();
-        stopRuntimeAuthRefreshTimer();
-        // A captured credential-resolution error always wins over the generic
-        // "all in cooldown" classification: lastSelectError is only set when
-        // applyApiKeyInfo actually threw (incl. the probe path), so a real error
-        // is surfaced with its own reason/cause rather than mislabelled.
-        if (lastSelectError) {
-          throwAuthProfileFailover({ allInCooldown: false, error: lastSelectError });
-        }
-        throwAuthProfileFailover({ allInCooldown: true });
-      } else if (initialSelection.yieldedFromPin) {
-        notifyPinYield(initialSelection.yieldedFromPin, initialSelection.profileId);
-      }
-
-      const maybeRefreshRuntimeAuthForAuthError = async (
-        errorText: string,
-        retried: boolean,
-      ): Promise<boolean> => {
-        if (!runtimeAuthState || retried) {
-          return false;
-        }
-        if (!isFailoverErrorMessage(errorText)) {
-          return false;
-        }
-        if (classifyFailoverReason(errorText) !== "auth") {
-          return false;
-        }
-        try {
-          await refreshRuntimeAuth("auth-error");
-          scheduleRuntimeAuthRefresh();
-          return true;
-        } catch {
-          return false;
-        }
-      };
-
-      const MAX_OVERFLOW_COMPACTION_ATTEMPTS = 3;
-      const MAX_RUN_LOOP_ITERATIONS = resolveMaxRunRetryIterations(profileCandidates.length);
-      let overflowCompactionAttempts = 0;
-      let toolResultTruncationAttempted = false;
-      let bootstrapPromptWarningSignaturesSeen =
-        params.bootstrapPromptWarningSignaturesSeen ??
-        (params.bootstrapPromptWarningSignature ? [params.bootstrapPromptWarningSignature] : []);
-      const usageAccumulator = createUsageAccumulator();
-      let lastRunPromptUsage: ReturnType<typeof normalizeUsage> | undefined;
-      let autoCompactionCount = 0;
-      let runLoopIterations = 0;
-      let overloadFailoverAttempts = 0;
-      const maybeBackoffBeforeOverloadFailover = async (reason: FailoverReason | null) => {
-        if (reason !== "overloaded") {
-          return;
-        }
-        overloadFailoverAttempts += 1;
-        const delayMs = computeBackoff(OVERLOAD_FAILOVER_BACKOFF_POLICY, overloadFailoverAttempts);
-        log.warn(
-          `overload backoff before failover for ${provider}/${modelId}: attempt=${overloadFailoverAttempts} delayMs=${delayMs}`,
-        );
-        try {
-          await sleepWithAbort(delayMs, params.abortSignal);
-        } catch (err) {
-          if (params.abortSignal?.aborted) {
-            const abortErr = new Error("Operation aborted", { cause: err });
-            abortErr.name = "AbortError";
-            throw abortErr;
-          }
-          throw err;
-        }
-      };
-      // Resolve the context engine once and reuse across retries to avoid
-      // repeated initialization/connection overhead per attempt.
-      let contextEngine: Awaited<ReturnType<typeof resolveEmbeddedContextEngineForAgent>>;
-      try {
-        contextEngine = await resolveEmbeddedContextEngineForAgent({
-          agentId: workspaceResolution.agentId,
-          config: params.config,
-        });
-      } catch (error) {
-        unsubscribeCredentialUpdates();
-        stopRuntimeAuthRefreshTimer();
-        throw error;
-      }
-      try {
-        let authRetryPending = false;
-        // #498: profiles that already spent their one-shot refresh rescue.
-        const rescuedOAuthProfiles = new Set<string>();
-        const easyCompactionContinuationGate = createEasyCompactionContinuationGate();
-        // Monotonic, explicit persistence state. Credential/model failures can
-        // happen after the embedded session exists but before prompt submission,
-        // so merely returning from an attempt is not evidence that a turn exists.
-        let turnPersisted = params.resumeFailedTurn === true;
-        const markTurnPersisted = () => {
-          if (turnPersisted) {
-            return;
-          }
-          turnPersisted = true;
-          params.onTurnPersisted?.();
-        };
-        // Hoisted so the retry-limit error path can use the most recent API total.
-        let lastTurnTotal: number | undefined;
-        while (true) {
-          if (runLoopIterations >= MAX_RUN_LOOP_ITERATIONS) {
-            const message =
-              `Exceeded retry limit after ${runLoopIterations} attempts ` +
-              `(max=${MAX_RUN_LOOP_ITERATIONS}).`;
-            log.error(
-              `[run-retry-limit] sessionKey=${params.sessionKey ?? params.sessionId} ` +
-                `provider=${provider}/${modelId} attempts=${runLoopIterations} ` +
-                `maxAttempts=${MAX_RUN_LOOP_ITERATIONS}`,
-            );
-            return {
-              payloads: [
-                {
-                  text:
-                    "Request failed after repeated internal retries. " +
-                    "Please try again, or use /new to start a fresh session.",
-                  isError: true,
-                },
-              ],
-              meta: {
-                durationMs: Date.now() - started,
-                agentMeta: buildErrorAgentMeta({
-                  sessionId: params.sessionId,
-                  provider,
-                  model: model.id,
-                  usageAccumulator,
-                  lastRunPromptUsage,
-                  lastTurnTotal,
-                }),
-                error: { kind: "retry_limit", message },
-              },
-            };
-          }
-          runLoopIterations += 1;
-          const runtimeAuthRetry = authRetryPending;
-          authRetryPending = false;
-          attemptedThinking.add(thinkLevel);
-          await fs.mkdir(resolvedWorkspace, { recursive: true });
-
-          const prompt =
-            provider === "anthropic" ? scrubAnthropicRefusalMagic(params.prompt) : params.prompt;
-
-          const attemptProfileId = lastProfileId;
-          const attemptFailureReporter = createProviderAccountFailureReporter({
-            provider,
-            profileId: attemptProfileId,
-            store: authStore,
-            cfg: params.config,
-            agentDir,
-            runId: params.runId,
-          });
-          // Both failure paths report through the canon dispatch seam: one
-          // assessment per attempt (central assess-and-log line, provider
-          // classifiers when registered), with the reporter recording the
-          // seam's verdict and refusing durable writes on injected provenance.
-          const reportThroughSeam = async (failure: unknown) => {
-            const assessment = await assessProviderResult({
-              provider,
-              modelId: model.id,
-              profileId: attemptProfileId,
-              phase: "dispatch",
-              error: failure,
-              message:
-                typeof failure === "string"
-                  ? failure
-                  : failure instanceof Error
-                    ? failure.message
-                    : String(failure),
-            });
-            // #498: an auth-classified failure on an oauth profile whose chain
-            // is not known-dead gets ONE forced refresh and a same-account
-            // retry BEFORE the failure may bench or rotate. The credential
-            // -update subscription installs the fresh token in place for the
-            // retry; a rescued attempt records no durable verdict because
-            // benching a healthy-after-refresh account would record a lie.
-            if (attemptProfileId) {
-              const rescue = await attemptOAuthRefreshRescue({
-                store: authStore,
-                profileId: attemptProfileId,
-                provider,
-                agentDir,
-                assessment,
-                rescued: rescuedOAuthProfiles,
-              });
-              if (rescue.outcome === "refreshed") {
-                return {
-                  failoverReason: null,
-                  profileFailureReason: null,
-                  shouldRotate: false,
-                  genuineRateLimit: false,
-                  message: "",
-                  rescued: true as const,
-                };
-              }
-            }
-            return {
-              ...(await attemptFailureReporter.report(failure, {
-                verdict: verdictFromAssessment(assessment),
-                injected: Boolean(assessment.injected),
-              })),
-              rescued: false as const,
-            };
-          };
-          const attempt = await runEmbeddedAttempt({
-            sessionId: params.sessionId,
-            sessionKey: params.sessionKey,
-            trigger: params.trigger,
-            messageChannel: params.messageChannel,
-            messageProvider: params.messageProvider,
-            agentAccountId: params.agentAccountId,
-            messageTo: params.messageTo,
-            messageThreadId: params.messageThreadId,
-            groupId: params.groupId,
-            groupChannel: params.groupChannel,
-            groupSpace: params.groupSpace,
-            spawnedBy: params.spawnedBy,
-            senderId: params.senderId,
-            senderName: params.senderName,
-            senderUsername: params.senderUsername,
-            senderE164: params.senderE164,
-            senderIsOwner: params.senderIsOwner,
-            isFallbackRetry: params.isFallbackRetry,
-            resumeFailedTurn: turnPersisted,
-            onTurnPersisted: markTurnPersisted,
-            beforeSessionAccess: params.beforeSessionAccess,
-            // Stamp the observing model so the projection carries tokenizer
-            // provenance (#503): a count taken here is evidence only inside
-            // this model's family.
-            onProviderPromptTokens: params.onProviderPromptTokens
-              ? (promptTokens: number) =>
-                  params.onProviderPromptTokens?.(promptTokens, { provider, model: modelId })
-              : undefined, // secret-scan-ok -- token callback
-            preDispatchFallbackTransition: params.preDispatchFallbackTransition,
-            fallbackTransition: params.fallbackTransition,
-            currentChannelId: params.currentChannelId,
-            currentThreadTs: params.currentThreadTs,
-            currentMessageId: params.currentMessageId,
-            replyToMode: params.replyToMode,
-            hasRepliedRef: params.hasRepliedRef,
-            sessionFile: params.sessionFile,
-            workspaceDir: resolvedWorkspace,
-            agentDir,
-            config: params.config,
-            allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
-            contextEngine,
-            contextTokenBudget: ctxInfo.tokens,
-            suppressEasyCompaction: easyCompactionContinuationGate.consumeThresholdSuppression(),
-            skillsSnapshot: params.skillsSnapshot,
-            prompt,
-            inputSystemEntry: params.inputSystemEntry,
-            inputSystemEntries: params.inputSystemEntries,
-            suppressAssistantDisplay: params.suppressAssistantDisplay,
-            images: params.images,
-            clientTools: params.clientTools,
-            disableTools: params.disableTools,
-            provider,
-            modelId,
-            model: applyLocalNoAuthHeaderOverride(effectiveModel, apiKeyInfo),
-            authProfileId: lastProfileId,
-            credentialType,
-            authProfileIdSource:
-              preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
-            authStorage,
-            modelRegistry,
-            agentId: workspaceResolution.agentId,
-            legacyBeforeAgentStartResult,
-            thinkLevel,
-            fastMode: params.fastMode,
-            verboseLevel: params.verboseLevel,
-            reasoningLevel: params.reasoningLevel,
-            toolResultFormat: resolvedToolResultFormat,
-            execOverrides: params.execOverrides,
-            bashElevated: params.bashElevated,
-            timeoutMs: params.timeoutMs,
-            runId: params.runId,
-            abortSignal: params.abortSignal,
-            deferAttemptTimeoutLifecycle: params.deferAttemptTimeoutLifecycle,
-            shouldEmitToolResult: params.shouldEmitToolResult,
-            shouldEmitToolOutput: params.shouldEmitToolOutput,
-            onPartialReply: params.onPartialReply,
-            onAssistantMessageStart: params.onAssistantMessageStart,
-            onBlockReply: params.onBlockReply,
-            onBlockReplyFlush: params.onBlockReplyFlush,
-            blockReplyBreak: params.blockReplyBreak,
-            blockReplyChunking: params.blockReplyChunking,
-            onReasoningStream: params.onReasoningStream,
-            onReasoningEnd: params.onReasoningEnd,
-            onToolResult: params.onToolResult,
-            onAgentEvent: trackedOnAgentEvent,
-            extraSystemPrompt: params.extraSystemPrompt,
-            clientMessageId: params.clientMessageId,
-            replyToMessage: params.replyToMessage,
-            inputProvenance: params.inputProvenance,
-            inboundSystemContext: params.inboundSystemContext,
-            teamChat: params.teamChat,
-            streamParams: params.streamParams,
-            ownerNumbers: params.ownerNumbers,
-            enforceFinalTag: params.enforceFinalTag,
-            bootstrapPromptWarningSignaturesSeen,
-            bootstrapPromptWarningSignature:
-              bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
-          });
-
-          const {
-            aborted,
-            promptError,
-            timedOut,
-            abortReason,
-            timedOutDuringCompaction,
-            sessionIdUsed,
-            lastAssistant,
-          } = attempt;
-          bootstrapPromptWarningSignaturesSeen =
-            attempt.bootstrapPromptWarningSignaturesSeen ??
-            (attempt.bootstrapPromptWarningSignature
-              ? Array.from(
-                  new Set([
-                    ...bootstrapPromptWarningSignaturesSeen,
-                    attempt.bootstrapPromptWarningSignature,
-                  ]),
-                )
-              : bootstrapPromptWarningSignaturesSeen);
-          const lastAssistantUsage = normalizeUsage(lastAssistant?.usage as UsageLike);
-          const attemptUsage = attempt.attemptUsage ?? lastAssistantUsage;
-          mergeUsageIntoAccumulator(usageAccumulator, attemptUsage);
-          // Keep prompt size from the latest model call so session totalTokens
-          // reflects current context usage, not accumulated tool-loop usage.
-          lastRunPromptUsage = lastAssistantUsage ?? attemptUsage;
-          lastTurnTotal = lastAssistantUsage?.total ?? attemptUsage?.total;
-          const attemptCompactionCount = Math.max(0, attempt.compactionCount ?? 0);
-          autoCompactionCount += attemptCompactionCount;
-          const activeErrorContext = resolveActiveErrorContext({
-            lastAssistant,
-            provider,
-            model: modelId,
-          });
-          const formattedAssistantErrorText = lastAssistant
-            ? formatAssistantErrorText(lastAssistant, {
-                cfg: params.config,
-                sessionKey: params.sessionKey ?? params.sessionId,
-                provider: activeErrorContext.provider,
-                model: activeErrorContext.model,
-              })
-            : undefined;
-          const assistantErrorText =
-            lastAssistant?.stopReason === "error"
-              ? lastAssistant.errorMessage?.trim() || formattedAssistantErrorText
-              : undefined;
-
-          const contextOverflowError = !aborted
-            ? (() => {
-                if (promptError) {
-                  const errorText = describeUnknownError(promptError);
-                  if (isLikelyContextOverflowError(errorText)) {
-                    return { text: errorText, source: "promptError" as const };
-                  }
-                  // Prompt submission failed with a non-overflow error. Do not
-                  // inspect prior assistant errors from history for this attempt.
-                  return null;
-                }
-                if (assistantErrorText && isLikelyContextOverflowError(assistantErrorText)) {
-                  return { text: assistantErrorText, source: "assistantError" as const };
-                }
-                return null;
-              })()
-            : null;
-
-          // Provider-confirmed overflow is the last-resort recovery path.
-          // Ordinarily the transport guard pauses before dispatch when Pi's
-          // available output collapses to its one-token floor. If provider
-          // accounting still rejects the request, compact the older completed
-          // history here and retry the protected current turn. Direct OpenAI
-          // Responses requests may already have passed through server-side
-          // compaction before reaching this fallback.
-          if (contextOverflowError) {
-            const providerConfirmedOverflow =
-              contextOverflowError.source === "assistantError" ||
-              !isPreemptiveContextOverflowError(promptError);
-            if (attempt.preflightImpossibleFitReason && providerConfirmedOverflow) {
-              return buildCompactionImpossibleFitRunResult({
-                reason: attempt.preflightImpossibleFitReason,
-                startedAtMs: started,
-                sessionId: sessionIdUsed,
-                provider,
-                model: model.id,
-                usageAccumulator,
-                lastRunPromptUsage,
-                lastAssistant,
-                lastTurnTotal,
-                systemPromptReport: attempt.systemPromptReport,
-              });
-            }
-            const overflowDiagId = createCompactionDiagId();
-            const errorText = contextOverflowError.text;
-            const msgCount = attempt.messagesSnapshot?.length ?? 0;
-            // Typed classification: the provider's own numbers beat our
-            // estimates, and recording which detector matched is how unknown
-            // provider shapes get learned from live traffic rather than guessed.
-            const overflowVerdict = detectContextOverflow({ provider, errorMessage: errorText });
-            const observedOverflowTokens =
-              /* secret-scan-ok -- token count */ overflowVerdict.observedTokens ??
-              extractObservedOverflowTokenCount(errorText);
-            log.warn(
-              `[context-overflow-diag] sessionKey=${params.sessionKey ?? params.sessionId} ` +
-                `provider=${provider}/${modelId} source=${contextOverflowError.source} ` +
-                `messages=${msgCount} sessionFile=${params.sessionFile} ` +
-                `diagId=${overflowDiagId} compactionAttempts=${overflowCompactionAttempts} ` +
-                `observedTokens=${observedOverflowTokens ?? "unknown"} ` +
-                `limitTokens=${overflowVerdict.limitTokens ?? "unknown"} ` +
-                `detector=${overflowVerdict.detector} confidence=${overflowVerdict.confidence} ` +
-                `error=${errorText.slice(0, 200)}`,
-            );
-            if (overflowVerdict.overflow && overflowVerdict.confidence === "heuristic") {
-              // No exact detector owns this shape yet. Record a digit-masked
-              // signature so the provider can be added from a real payload.
-              log.warn(
-                `[context-overflow-shape] unrecognised provider shape; ` +
-                  `signature=${describeUnknownOverflowShape({ provider, errorMessage: errorText })}`,
-              );
-            }
-            const isCompactionFailure = isCompactionFailureError(errorText);
-            const hadAttemptLevelCompaction = attemptCompactionCount > 0;
-            // If this attempt already compacted (SDK auto-compaction), avoid immediately
-            // running another explicit compaction for the same overflow trigger.
-            if (
-              !isCompactionFailure &&
-              hadAttemptLevelCompaction &&
-              overflowCompactionAttempts < MAX_OVERFLOW_COMPACTION_ATTEMPTS
-            ) {
-              overflowCompactionAttempts++;
-              log.warn(
-                `context overflow persisted after in-attempt compaction (attempt ${overflowCompactionAttempts}/${MAX_OVERFLOW_COMPACTION_ATTEMPTS}); retrying prompt without additional compaction for ${provider}/${modelId}`,
-              );
-              continue;
-            }
-            // Attempt explicit overflow compaction only when this attempt did not
-            // already auto-compact.
-            if (
-              !isCompactionFailure &&
-              !hadAttemptLevelCompaction &&
-              overflowCompactionAttempts < MAX_OVERFLOW_COMPACTION_ATTEMPTS
-            ) {
-              if (log.isEnabled("debug")) {
-                log.debug(
-                  `[compaction-diag] decision diagId=${overflowDiagId} branch=compact ` +
-                    `isCompactionFailure=${isCompactionFailure} hasOversizedToolResults=unknown ` +
-                    `attempt=${overflowCompactionAttempts + 1} maxAttempts=${MAX_OVERFLOW_COMPACTION_ATTEMPTS}`,
-                );
-              }
-              overflowCompactionAttempts++;
-              log.warn(
-                `context overflow detected (attempt ${overflowCompactionAttempts}/${MAX_OVERFLOW_COMPACTION_ATTEMPTS}); attempting auto-compaction for ${provider}/${modelId}`,
-              );
-              let compactResult: Awaited<ReturnType<typeof contextEngine.compact>>;
-              // When the engine owns compaction, hooks are not fired inside
-              // compactEmbeddedPiSessionDirect (which is bypassed).  Fire them
-              // here so subscribers (memory extensions, usage trackers) are
-              // notified even on overflow-recovery compactions.
-              const overflowEngineOwnsCompaction = contextEngine.info.ownsCompaction === true;
-              const overflowHookRunner = overflowEngineOwnsCompaction ? hookRunner : null;
-              const overflowCompactionOperationId = `${params.runId}:${overflowDiagId}`;
-              let durableOverflowCompactionStarted = false;
-              const writeDurableOverflowCompactionStatus = (
-                state: "running" | "completed" | "cancelled" | "failed" | "skipped",
-              ) => {
-                const statusResult = appendCompactionStatusToTranscript({
-                  transcriptPath: params.sessionFile,
-                  operationId: overflowCompactionOperationId,
-                  state,
-                  runId: params.runId,
-                  trigger: "overflow",
-                });
-                if (!statusResult.ok) {
-                  log.warn(
-                    `overflow compaction status entry not written: ${statusResult.error ?? "unknown error"}`,
-                  );
-                }
-                return statusResult.ok;
-              };
-              if (overflowEngineOwnsCompaction) {
-                durableOverflowCompactionStarted = writeDurableOverflowCompactionStatus("running");
-              }
-              // See the local_easy path: attached clients need a live signal,
-              // not only the durable entry they may not read until afterwards.
-              emitCompactionActivity({ runId: params.runId, phase: "start" });
-              if (overflowHookRunner?.hasHooks("before_compaction")) {
-                try {
-                  await overflowHookRunner.runBeforeCompaction(
-                    { messageCount: -1, sessionFile: params.sessionFile },
-                    hookCtx,
-                  );
-                } catch (hookErr) {
-                  log.warn(
-                    `before_compaction hook failed during overflow recovery: ${String(hookErr)}`,
-                  );
-                }
-              }
-              try {
-                const overflowCompactionRuntimeContext = {
-                  ...buildEmbeddedCompactionRuntimeContext({
-                    sessionKey: params.sessionKey,
-                    messageChannel: params.messageChannel,
-                    messageProvider: params.messageProvider,
-                    agentAccountId: params.agentAccountId,
-                    currentChannelId: params.currentChannelId,
-                    currentThreadTs: params.currentThreadTs,
-                    currentMessageId: params.currentMessageId,
-                    authProfileId: lastProfileId,
-                    workspaceDir: resolvedWorkspace,
-                    agentDir,
-                    config: params.config,
-                    skillsSnapshot: params.skillsSnapshot,
-                    senderIsOwner: params.senderIsOwner,
-                    senderId: params.senderId,
-                    provider,
-                    modelId,
-                    thinkLevel,
-                    reasoningLevel: params.reasoningLevel,
-                    bashElevated: params.bashElevated,
-                    extraSystemPrompt: params.extraSystemPrompt,
-                    ownerNumbers: params.ownerNumbers,
-                  }),
-                  runId: params.runId,
-                  trigger: "overflow",
-                  ...(observedOverflowTokens !== undefined
-                    ? { currentTokenCount: observedOverflowTokens }
-                    : {}),
-                  diagId: overflowDiagId,
-                  attempt: overflowCompactionAttempts,
-                  maxAttempts: MAX_OVERFLOW_COMPACTION_ATTEMPTS,
-                };
-                compactResult = await contextEngine.compact({
-                  sessionId: params.sessionId,
-                  sessionKey: params.sessionKey,
-                  sessionFile: params.sessionFile,
-                  tokenBudget: ctxInfo.tokens,
-                  ...(observedOverflowTokens !== undefined
-                    ? { currentTokenCount: observedOverflowTokens }
-                    : {}),
-                  force: true,
-                  compactionTarget: "budget",
-                  runtimeContext: overflowCompactionRuntimeContext,
-                });
-                if (compactResult.ok && compactResult.compacted) {
-                  await runContextEngineMaintenance({
-                    contextEngine,
-                    sessionId: params.sessionId,
-                    sessionKey: params.sessionKey,
-                    sessionFile: params.sessionFile,
-                    reason: "compaction",
-                    runtimeContext: overflowCompactionRuntimeContext,
+                  .catch(() => {
+                    if (runtimeAuthRefreshCancelled) {
+                      return;
+                    }
+                    const retryTimer = setTimeout(() => {
+                      if (runtimeAuthRefreshCancelled) {
+                        return;
+                      }
+                      refreshRuntimeAuth("scheduled-retry")
+                        .then(() => scheduleRuntimeAuthRefresh())
+                        .catch(() => undefined);
+                    }, RUNTIME_AUTH_REFRESH_RETRY_MS);
+                    const activeRuntimeAuthState = runtimeAuthState;
+                    if (activeRuntimeAuthState) {
+                      activeRuntimeAuthState.refreshTimer = retryTimer;
+                    }
+                    if (runtimeAuthRefreshCancelled && activeRuntimeAuthState) {
+                      clearTimeout(retryTimer);
+                      activeRuntimeAuthState.refreshTimer = undefined;
+                    }
                   });
-                }
-              } catch (compactErr) {
-                log.warn(
-                  `contextEngine.compact() threw during overflow recovery for ${provider}/${modelId}: ${String(compactErr)}`,
-                );
-                compactResult = { ok: false, compacted: false, reason: String(compactErr) };
+              }, delayMs);
+              runtimeAuthState.refreshTimer = timer;
+              if (runtimeAuthRefreshCancelled) {
+                clearTimeout(timer);
+                runtimeAuthState.refreshTimer = undefined;
               }
-              emitCompactionActivity({
-                runId: params.runId,
-                phase: "end",
-                completed: compactResult.ok && compactResult.compacted,
-              });
-              if (durableOverflowCompactionStarted) {
-                writeDurableOverflowCompactionStatus(
-                  params.abortSignal?.aborted
-                    ? "cancelled"
-                    : compactResult.ok && compactResult.compacted
-                      ? "completed"
-                      : compactResult.ok
-                        ? "skipped"
-                        : "failed",
-                );
-              }
-              if (
-                compactResult.ok &&
-                compactResult.compacted &&
-                overflowHookRunner?.hasHooks("after_compaction")
-              ) {
-                try {
-                  await overflowHookRunner.runAfterCompaction(
-                    {
-                      messageCount: -1,
-                      compactedCount: -1,
-                      tokenCount: compactResult.result?.tokensAfter,
-                      sessionFile: params.sessionFile,
-                    },
-                    hookCtx,
-                  );
-                } catch (hookErr) {
-                  log.warn(
-                    `after_compaction hook failed during overflow recovery: ${String(hookErr)}`,
-                  );
-                }
-              }
-              if (compactResult.compacted) {
-                autoCompactionCount += 1;
-                // Loop-breaker. Compaction is not guaranteed to free space: a
-                // small compactable prefix can be replaced by a checkpoint of
-                // comparable size (observed on the 32k fixture -- a 457-token
-                // prefix became an ~11,700-character checkpoint). Under
-                // demand-driven compaction that would be overflow -> compact ->
-                // overflow forever, so a non-reductive result retires the
-                // compaction remedy and leaves the other remedies (tool-result
-                // truncation, terminal capacity failure) to run.
-                const reductionBefore =
-                  /* secret-scan-ok -- token count */ compactResult.result?.tokensBefore;
-                const reductionAfter =
-                  /* secret-scan-ok -- token count */ compactResult.result?.tokensAfter;
-                if (
-                  typeof reductionBefore === "number" &&
-                  typeof reductionAfter === "number" &&
-                  reductionBefore - reductionAfter < MINIMUM_COMPACTION_SAVINGS_TOKENS &&
-                  overflowCompactionAttempts < MAX_OVERFLOW_COMPACTION_ATTEMPTS
-                ) {
-                  log.warn(
-                    `auto-compaction freed no material space for ${provider}/${modelId} ` +
-                      `(${reductionBefore} -> ${reductionAfter}); retiring compaction for this run`,
-                  );
-                  overflowCompactionAttempts = MAX_OVERFLOW_COMPACTION_ATTEMPTS;
-                }
-                log.info(`auto-compaction succeeded for ${provider}/${modelId}; retrying prompt`);
-                // Bubble the same "Compacted" line the manual /compact handler
-                // emits, so the chat shows a "⚙️ Auto-compacted (X → Y) •
-                // Context …" line and the user sees that auto-compaction ran.
-                // Without this the overflow recovery is silent to the UI:
-                // the divider lands in history but no system event explains
-                // why the prompt window suddenly shrank.
-                try {
-                  const sessionKeyForEvent =
-                    typeof params.sessionKey === "string" && params.sessionKey.trim()
-                      ? params.sessionKey
-                      : null;
-                  if (sessionKeyForEvent) {
-                    const tokensBefore =
-                      observedOverflowTokens ?? compactResult.result?.tokensBefore;
-                    const tokensAfter = compactResult.result?.tokensAfter;
-                    const label =
-                      tokensBefore != null && tokensAfter != null
-                        ? `Auto-compacted (${formatTokenCount(tokensBefore)} → ${formatTokenCount(tokensAfter)})`
-                        : tokensBefore != null
-                          ? `Auto-compacted (${formatTokenCount(tokensBefore)} before)`
-                          : "Auto-compacted";
-                    const contextSummary = formatContextUsageShort(
-                      typeof tokensAfter === "number" && tokensAfter > 0 ? tokensAfter : null,
-                      typeof ctxInfo.tokens === "number" && ctxInfo.tokens > 0
-                        ? ctxInfo.tokens
-                        : null,
-                    );
-                    enqueueSystemEvent(`⚙️ ${label} • ${contextSummary}`, {
-                      sessionKey: sessionKeyForEvent,
-                    });
-                  }
-                } catch (eventErr) {
-                  log.warn(`enqueueSystemEvent failed after auto-compaction: ${String(eventErr)}`);
-                }
-                continue;
-              }
-              log.warn(
-                `auto-compaction failed for ${provider}/${modelId}: ${compactResult.reason ?? "nothing to compact"}`,
-              );
-            }
-            // Fallback: try truncating oversized tool results in the session.
-            // This handles the case where a single tool result exceeds the
-            // context window and compaction cannot reduce it further.
-            if (!toolResultTruncationAttempted) {
-              const contextWindowTokens = ctxInfo.tokens;
-              const hasOversized = attempt.messagesSnapshot
-                ? sessionLikelyHasOversizedToolResults({
-                    messages: attempt.messagesSnapshot,
-                    contextWindowTokens,
-                  })
-                : false;
-
-              if (hasOversized) {
-                if (log.isEnabled("debug")) {
-                  log.debug(
-                    `[compaction-diag] decision diagId=${overflowDiagId} branch=truncate_tool_results ` +
-                      `isCompactionFailure=${isCompactionFailure} hasOversizedToolResults=${hasOversized} ` +
-                      `attempt=${overflowCompactionAttempts} maxAttempts=${MAX_OVERFLOW_COMPACTION_ATTEMPTS}`,
-                  );
-                }
-                toolResultTruncationAttempted = true;
-                log.warn(
-                  `[context-overflow-recovery] Attempting tool result truncation for ${provider}/${modelId} ` +
-                    `(contextWindow=${contextWindowTokens} tokens)`,
-                );
-                const truncResult = await truncateOversizedToolResultsInSession({
-                  sessionFile: params.sessionFile,
-                  contextWindowTokens,
-                  sessionId: params.sessionId,
-                  sessionKey: params.sessionKey,
-                });
-                if (truncResult.truncated) {
-                  log.info(
-                    `[context-overflow-recovery] Truncated ${truncResult.truncatedCount} tool result(s); retrying prompt`,
-                  );
-                  // Do NOT reset overflowCompactionAttempts here — the global cap must remain
-                  // enforced across all iterations to prevent unbounded compaction cycles (OC-65).
-                  continue;
-                }
-                log.warn(
-                  `[context-overflow-recovery] Tool result truncation did not help: ${truncResult.reason ?? "unknown"}`,
-                );
-              } else if (log.isEnabled("debug")) {
-                log.debug(
-                  `[compaction-diag] decision diagId=${overflowDiagId} branch=give_up ` +
-                    `isCompactionFailure=${isCompactionFailure} hasOversizedToolResults=${hasOversized} ` +
-                    `attempt=${overflowCompactionAttempts} maxAttempts=${MAX_OVERFLOW_COMPACTION_ATTEMPTS}`,
-                );
-              }
-            }
-            if (
-              (isCompactionFailure ||
-                overflowCompactionAttempts >= MAX_OVERFLOW_COMPACTION_ATTEMPTS ||
-                toolResultTruncationAttempted) &&
-              log.isEnabled("debug")
-            ) {
-              log.debug(
-                `[compaction-diag] decision diagId=${overflowDiagId} branch=give_up ` +
-                  `isCompactionFailure=${isCompactionFailure} hasOversizedToolResults=unknown ` +
-                  `attempt=${overflowCompactionAttempts} maxAttempts=${MAX_OVERFLOW_COMPACTION_ATTEMPTS}`,
-              );
-            }
-            const kind = isCompactionFailure ? "compaction_failure" : "context_overflow";
-            return {
-              payloads: [
-                {
-                  text: "Context overflow: prompt too large for the model.",
-                  isError: true,
-                },
-              ],
-              meta: {
-                durationMs: Date.now() - started,
-                agentMeta: buildErrorAgentMeta({
-                  sessionId: sessionIdUsed,
-                  provider,
-                  model: model.id,
-                  usageAccumulator,
-                  lastRunPromptUsage,
-                  lastAssistant,
-                  lastTurnTotal,
-                }),
-                systemPromptReport: attempt.systemPromptReport,
-                error: { kind, message: errorText },
-              },
             };
-          }
 
-          if (promptError && !aborted) {
-            // Normalize wrapped errors (e.g. abort-wrapped RESOURCE_EXHAUSTED) into
-            // FailoverError so rate-limit classification works even for nested shapes.
-            const normalizedPromptFailover = coerceToFailoverError(promptError, {
-              provider: activeErrorContext.provider,
-              model: activeErrorContext.model,
-              profileId: lastProfileId,
-            });
-            const promptErrorDetails = normalizedPromptFailover
-              ? describeFailoverError(normalizedPromptFailover)
-              : describeFailoverError(promptError);
-            const errorText = promptErrorDetails.message || describeUnknownError(promptError);
-            if (await maybeRefreshRuntimeAuthForAuthError(errorText, runtimeAuthRetry)) {
-              authRetryPending = true;
-              continue;
-            }
-            // Handle role ordering errors with a user-friendly message
-            if (/incorrect role information|roles must alternate/i.test(errorText)) {
-              return {
-                payloads: [
-                  {
-                    text:
-                      "Message ordering conflict - please try again. " +
-                      "If this persists, use /new to start a fresh session.",
-                    isError: true,
-                  },
-                ],
-                meta: {
-                  durationMs: Date.now() - started,
-                  agentMeta: buildErrorAgentMeta({
-                    sessionId: sessionIdUsed,
-                    provider,
-                    model: model.id,
-                    usageAccumulator,
-                    lastRunPromptUsage,
-                    lastAssistant,
-                    lastTurnTotal,
-                  }),
-                  systemPromptReport: attempt.systemPromptReport,
-                  error: { kind: "role_ordering", message: errorText },
-                },
-              };
-            }
-            // Handle image size errors with a user-friendly message (no retry needed)
-            const imageSizeError = parseImageSizeError(errorText);
-            if (imageSizeError) {
-              const maxMb = imageSizeError.maxMb;
-              const maxMbLabel =
-                typeof maxMb === "number" && Number.isFinite(maxMb) ? `${maxMb}` : null;
-              const maxBytesHint = maxMbLabel ? ` (max ${maxMbLabel}MB)` : "";
-              return {
-                payloads: [
-                  {
-                    text:
-                      `Image too large for the model${maxBytesHint}. ` +
-                      "Please compress or resize the image and try again.",
-                    isError: true,
-                  },
-                ],
-                meta: {
-                  durationMs: Date.now() - started,
-                  agentMeta: buildErrorAgentMeta({
-                    sessionId: sessionIdUsed,
-                    provider,
-                    model: model.id,
-                    usageAccumulator,
-                    lastRunPromptUsage,
-                    lastAssistant,
-                    lastTurnTotal,
-                  }),
-                  systemPromptReport: attempt.systemPromptReport,
-                  error: { kind: "image_size", message: errorText },
-                },
-              };
-            }
-            const promptFailureVerdict = await reportThroughSeam(
-              normalizedPromptFailover ?? promptError,
-            );
-            const promptFailoverReason =
-              promptFailureVerdict.failoverReason ??
-              promptErrorDetails.reason ??
-              classifyFailoverReason(errorText);
-            const promptProfileFailureReason = promptFailureVerdict.profileFailureReason;
-            const promptFailoverFailure =
-              promptFailoverReason !== null || isFailoverErrorMessage(errorText);
-            // Capture the failing profile before auth-profile rotation mutates `lastProfileId`.
-            const failedPromptProfileId = attemptProfileId;
-            const logPromptFailoverDecision = createFailoverDecisionLogger({
-              stage: "prompt",
-              runId: params.runId,
-              rawError: errorText,
-              failoverReason: promptFailoverReason,
-              profileFailureReason: promptProfileFailureReason,
-              provider,
-              model: modelId,
-              profileId: failedPromptProfileId,
-              fallbackConfigured,
-              aborted,
-            });
-            if (promptFailureVerdict.rescued) {
-              // Same account, fresh credential; no bench happened.
-              logPromptFailoverDecision("refresh_rescue");
-              continue;
-            }
-            if (
-              promptFailoverFailure &&
-              promptFailoverReason !== "timeout" &&
-              (await advanceAuthProfile())
-            ) {
-              logPromptFailoverDecision("rotate_profile");
-              await maybeBackoffBeforeOverloadFailover(promptFailoverReason);
-              continue;
-            }
-            const fallbackThinking = pickFallbackThinkingLevel({
-              message: errorText,
-              attempted: attemptedThinking,
-            });
-            if (fallbackThinking) {
-              log.warn(
-                `unsupported thinking level for ${provider}/${modelId}; retrying with ${fallbackThinking}`,
-              );
-              thinkLevel = fallbackThinking;
-              continue;
-            }
-            // Throw FailoverError for prompt-side failover reasons when fallbacks
-            // are configured so outer model fallback can continue on overload,
-            // rate-limit, auth, or billing failures.
-            if (fallbackConfigured && promptFailoverFailure) {
-              const status = resolveFailoverStatus(promptFailoverReason ?? "unknown");
-              logPromptFailoverDecision("fallback_model", { status });
-              await maybeBackoffBeforeOverloadFailover(promptFailoverReason);
-              throw (
-                normalizedPromptFailover ??
-                new FailoverError(errorText, {
-                  reason: promptFailoverReason ?? "unknown",
+            const resolveAuthProfileFailoverReason = (params: {
+              allInCooldown: boolean;
+              message: string;
+              profileIds?: Array<string | undefined>;
+            }): FailoverReason => {
+              if (params.allInCooldown) {
+                const profileIds = (params.profileIds ?? profileCandidates).filter(
+                  (id): id is string => typeof id === "string" && id.length > 0,
+                );
+                return (
+                  resolveProfilesUnavailableReason({
+                    store: authStore,
+                    profileIds,
+                  }) ?? "unknown"
+                );
+              }
+              const classified = classifyFailoverReason(params.message);
+              return classified ?? "auth";
+            };
+
+            const throwAuthProfileFailover = (params: {
+              allInCooldown: boolean;
+              message?: string;
+              error?: unknown;
+            }): never => {
+              // Name WHO is usage-limited and WHEN it resets instead of an opaque
+              // "no available auth profile": with a single subscription account in a
+              // 5h/weekly window this line IS the user-facing explanation.
+              const fallbackMessage = (() => {
+                const generic = `No available auth profile for ${provider} (all in cooldown or unavailable).`;
+                if (!params.allInCooldown) {
+                  return generic;
+                }
+                const candidateIds = profileCandidates.filter(
+                  (id): id is string => typeof id === "string" && id.length > 0,
+                );
+                // Ruling 27: when every candidate account's refresh chain is known
+                // dead, say so for all of them -- the singular "this account" is
+                // true only when one account existed.
+                if (
+                  candidateIds.length > 0 &&
+                  candidateIds.every((id) =>
+                    hasTerminalOAuthRefreshEvidence(
+                      authStore.usageStats?.[id]?.oauthRefreshFailure,
+                    ),
+                  )
+                ) {
+                  return `OAuth session for ${provider} can no longer be refreshed on any account. Reconnect this provider's accounts.`;
+                }
+                const usageMessage = formatUsageCooldownMessage({
+                  providerLabel: providerDisplayName(provider),
+                  cooldowns: listActiveUsageCooldowns(authStore, candidateIds),
+                });
+                if (!usageMessage) {
+                  return generic;
+                }
+                // Every account usage-limited -> the sentence stands alone; a mix of
+                // usage and transient cooldowns keeps the generic lead-in as context.
+                const allUsageCooled = candidateIds.every((id) =>
+                  isProfileInUsageCooldown(authStore, id),
+                );
+                return allUsageCooled ? usageMessage : `${generic} ${usageMessage}`;
+              })();
+              const message =
+                params.message?.trim() ||
+                (params.error ? describeUnknownError(params.error).trim() : "") ||
+                fallbackMessage;
+              const reason = resolveAuthProfileFailoverReason({
+                allInCooldown: params.allInCooldown,
+                message,
+                profileIds: profileCandidates,
+              });
+              if (fallbackConfigured) {
+                throw new FailoverError(message, {
+                  reason,
                   provider,
                   model: modelId,
-                  profileId: lastProfileId,
-                  status: resolveFailoverStatus(promptFailoverReason ?? "unknown"),
-                })
-              );
-            }
-            if (promptFailoverFailure || promptFailoverReason) {
-              logPromptFailoverDecision("surface_error");
-            }
-            throw promptError;
-          }
+                  status: resolveFailoverStatus(reason),
+                  cause: params.error,
+                });
+              }
+              if (params.error instanceof Error) {
+                throw params.error;
+              }
+              throw new Error(message);
+            };
 
-          const fallbackThinking = pickFallbackThinkingLevel({
-            message: lastAssistant?.errorMessage,
-            attempted: attemptedThinking,
-          });
-          if (fallbackThinking && !aborted) {
-            log.warn(
-              `unsupported thinking level for ${provider}/${modelId}; retrying with ${fallbackThinking}`,
-            );
-            thinkLevel = fallbackThinking;
-            continue;
-          }
+            const installLatestRuntimeApiKey = (profileId: string): void => {
+              const latest = latestRuntimeApiKeys.get(profileId);
+              if (!latest || lastProfileId !== profileId) {
+                return;
+              }
+              if (runtimeAuthState) {
+                // A provider-owned prepareRuntimeAuth hook produced a derived token.
+                // Keep that valid runtime token in place and only replace its source;
+                // asynchronously minting a replacement here could lose the race with
+                // Pi's next model call. Current canonical OAuth refresh providers use
+                // their formatted OAuth key directly and do not enter this branch.
+                runtimeAuthState = {
+                  ...runtimeAuthState,
+                  sourceApiKey: latest.apiKey, // secret-scan-ok: in-process runtime key
+                };
+                return;
+              }
+              authStorage.setRuntimeApiKey(runtimeModel.provider, latest.apiKey);
+              if (apiKeyInfo?.profileId === profileId) {
+                apiKeyInfo = { ...apiKeyInfo, apiKey: latest.apiKey }; // secret-scan-ok
+              }
+            };
 
-          const authFailure = isAuthAssistantError(lastAssistant);
-          const rateLimitFailure = isRateLimitAssistantError(lastAssistant);
-          const billingFailure = isBillingAssistantError(lastAssistant);
-          const failoverFailure = isFailoverAssistantError(lastAssistant);
-          const preliminaryAssistantFailoverReason = classifyFailoverReason(
-            lastAssistant?.errorMessage ?? "",
-          );
-          const cloudCodeAssistFormatError = attempt.cloudCodeAssistFormatError;
-          const imageDimensionError = parseImageDimensionError(lastAssistant?.errorMessage ?? "");
+            const handleCredentialUpdate = (update: AuthProfileCredentialUpdate): void => {
+              const previousRevision = latestCredentialRevisions.get(update.profileId) ?? 0;
+              if (update.revision <= previousRevision) {
+                return;
+              }
+              latestCredentialRevisions.set(update.profileId, update.revision);
 
-          if (
-            authFailure &&
-            (await maybeRefreshRuntimeAuthForAuthError(
-              lastAssistant?.errorMessage ?? "",
-              runtimeAuthRetry,
-            ))
-          ) {
-            authRetryPending = true;
-            continue;
-          }
-          const assistantFailureVerdict =
-            failoverFailure || timedOut || authFailure || rateLimitFailure || billingFailure
-              ? await reportThroughSeam(
-                  lastAssistant?.errorMessage?.trim()
-                    ? lastAssistant.errorMessage
-                    : new FailoverError(
-                        timedOut ? "LLM request timed out." : "LLM request failed.",
-                        {
-                          reason: timedOut
-                            ? "timeout"
-                            : rateLimitFailure
-                              ? "rate_limit"
-                              : billingFailure
-                                ? "billing"
-                                : authFailure
-                                  ? "auth"
-                                  : (preliminaryAssistantFailoverReason ?? "unknown"),
-                        },
-                      ),
-                )
-              : undefined;
-          const assistantFailoverReason =
-            assistantFailureVerdict?.failoverReason ?? preliminaryAssistantFailoverReason;
-          const assistantProfileFailureReason =
-            assistantFailureVerdict?.profileFailureReason ?? null;
-          // Capture the failing profile before auth-profile rotation mutates `lastProfileId`.
-          const failedAssistantProfileId = attemptProfileId;
-          const logAssistantFailoverDecision = createFailoverDecisionLogger({
-            stage: "assistant",
-            runId: params.runId,
-            rawError: lastAssistant?.errorMessage?.trim(),
-            failoverReason: assistantFailoverReason,
-            profileFailureReason: assistantProfileFailureReason,
-            provider: activeErrorContext.provider,
-            model: activeErrorContext.model,
-            profileId: failedAssistantProfileId,
-            fallbackConfigured,
-            timedOut,
-            aborted,
-          });
-          if (imageDimensionError && lastProfileId) {
-            const details = [
-              imageDimensionError.messageIndex !== undefined
-                ? `message=${imageDimensionError.messageIndex}`
-                : null,
-              imageDimensionError.contentIndex !== undefined
-                ? `content=${imageDimensionError.contentIndex}`
-                : null,
-              imageDimensionError.maxDimensionPx !== undefined
-                ? `limit=${imageDimensionError.maxDimensionPx}px`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" ");
-            log.warn(
-              `Profile ${lastProfileId} rejected image payload${details ? ` (${details})` : ""}.`,
-            );
-          }
+              // Keep future in-run account rotation off a revoked sibling credential.
+              // Use the post-persist representation so vault-backed secrets remain
+              // references rather than leaking resolved material into this snapshot.
+              authStore.profiles[update.profileId] = structuredClone(update.storedCredential);
 
-          if (assistantFailureVerdict?.rescued && !aborted) {
-            // #498: same account, fresh credential; no bench happened.
-            logAssistantFailoverDecision("refresh_rescue");
-            continue;
-          }
+              const formatted = formatProviderAuthProfileApiKeyWithPlugin({
+                provider: update.provider,
+                config: params.config,
+                workspaceDir: resolvedWorkspace,
+                env: process.env,
+                context: update.credential,
+              });
+              const apiKey =
+                typeof formatted === "string" && formatted.trim()
+                  ? formatted
+                  : update.credential.access;
+              latestRuntimeApiKeys.set(update.profileId, {
+                revision: update.revision,
+                apiKey,
+              });
+              installLatestRuntimeApiKey(update.profileId);
+            };
 
-          // Retryable path failures may still try another account in this turn,
-          // but only the account-failure reporter decides whether that account
-          // is benched or receives a deliberate usage cooldown.
-          const shouldFailover =
-            (!aborted && failoverFailure) || (timedOut && !timedOutDuringCompaction);
+            const unsubscribeCredentialUpdates = (): void => {
+              unsubscribeBoundCredentialUpdates?.();
+              unsubscribeBoundCredentialUpdates = undefined;
+              boundCredentialProfileId = undefined;
+              latestCredentialRevisions.clear();
+              latestRuntimeApiKeys.clear();
+            };
 
-          if (shouldFailover) {
-            if (cloudCodeAssistFormatError && lastProfileId) {
+            const bindCredentialUpdates = (profileId: string | undefined): string | undefined => {
+              const previousProfileId = boundCredentialProfileId;
+              if (profileId === boundCredentialProfileId) {
+                return previousProfileId;
+              }
+              unsubscribeBoundCredentialUpdates?.();
+              unsubscribeBoundCredentialUpdates = undefined;
+              boundCredentialProfileId = profileId;
+              latestCredentialRevisions.clear();
+              latestRuntimeApiKeys.clear();
+              if (!profileId) {
+                return previousProfileId;
+              }
+              unsubscribeBoundCredentialUpdates = subscribeToAuthProfileCredentialUpdates({
+                storeIdentity: resolveAuthProfileStoreIdentityForProfile(agentDir, profileId),
+                provider,
+                profileIds: [profileId],
+                onUpdate: handleCredentialUpdate,
+              });
+              return previousProfileId;
+            };
+
+            const resolveApiKeyForCandidate = async (candidate?: string) => {
+              const previousProfileId = bindCredentialUpdates(candidate);
+              if (candidate && previousProfileId !== candidate) {
+                // Refresh from durable state on the initial bind and every account
+                // switch. This closes the tiny save-before-subscribe window and covers
+                // a sibling event that occurred while another profile was active,
+                // without retaining resolved sibling secrets in a global replay cache.
+                const freshStore = loadAuthProfileStoreForRuntime(agentDir, {
+                  readOnly: true,
+                  allowKeychainPrompt: false,
+                  mode: "canonical-no-external-sync",
+                });
+                const freshCredential = freshStore.profiles[candidate]; // secret-scan-ok
+                if (freshCredential) {
+                  authStore.profiles[candidate] = freshCredential;
+                }
+              }
+              const latest = candidate ? latestRuntimeApiKeys.get(candidate) : undefined;
+              if (candidate && latest) {
+                return {
+                  apiKey: latest.apiKey, // secret-scan-ok: in-process runtime key
+                  profileId: candidate,
+                  source: `profile:${candidate}`,
+                  mode: "oauth" as const,
+                };
+              }
+              return getApiKeyForModel({
+                model: runtimeModel,
+                cfg: params.config,
+                profileId: candidate,
+                store: authStore,
+                agentDir,
+              });
+            };
+
+            const applyApiKeyInfo = async (candidate?: string): Promise<void> => {
+              apiKeyInfo = await resolveApiKeyForCandidate(candidate);
+              credentialType = apiKeyInfo.mode;
+              const resolvedProfileId = apiKeyInfo.profileId ?? candidate;
+              if (!apiKeyInfo.apiKey) {
+                if (apiKeyInfo.mode !== "aws-sdk") {
+                  throw new Error(
+                    `No API key resolved for provider "${runtimeModel.provider}" (auth mode: ${apiKeyInfo.mode}).`,
+                  );
+                }
+                lastProfileId = resolvedProfileId;
+                return;
+              }
+              let runtimeAuthHandled = false;
+              const preparedAuth = await prepareProviderRuntimeAuth({
+                provider: runtimeModel.provider,
+                config: params.config,
+                workspaceDir: resolvedWorkspace,
+                env: process.env,
+                context: {
+                  config: params.config,
+                  agentDir,
+                  workspaceDir: resolvedWorkspace,
+                  env: process.env,
+                  provider: runtimeModel.provider,
+                  modelId,
+                  model: runtimeModel,
+                  apiKey: apiKeyInfo.apiKey,
+                  authMode: apiKeyInfo.mode,
+                  profileId: apiKeyInfo.profileId,
+                },
+              });
+              if (preparedAuth?.baseUrl) {
+                runtimeModel = { ...runtimeModel, baseUrl: preparedAuth.baseUrl };
+                effectiveModel = { ...effectiveModel, baseUrl: preparedAuth.baseUrl };
+              }
+              if (preparedAuth?.apiKey) {
+                authStorage.setRuntimeApiKey(runtimeModel.provider, preparedAuth.apiKey);
+                runtimeAuthState = {
+                  sourceApiKey: apiKeyInfo.apiKey,
+                  authMode: apiKeyInfo.mode,
+                  profileId: apiKeyInfo.profileId,
+                  expiresAt: preparedAuth.expiresAt,
+                };
+                if (preparedAuth.expiresAt) {
+                  scheduleRuntimeAuthRefresh();
+                }
+                runtimeAuthHandled = true;
+              }
+              if (runtimeAuthHandled) {
+                // Plugin-owned runtime auth already stored the exchanged credential.
+              } else {
+                authStorage.setRuntimeApiKey(runtimeModel.provider, apiKeyInfo.apiKey);
+                runtimeAuthState = null;
+              }
+              lastProfileId = apiKeyInfo.profileId;
+              if (lastProfileId) {
+                installLatestRuntimeApiKey(lastProfileId);
+              }
+            };
+
+            // The account-level last-resort probe: when EVERY eligible account is
+            // cooled, allow ONE best-effort attempt on a cooled account -- for
+            // transient reasons only, a deliberate usage cooldown is never probed away
+            // here -- instead of hard-failing. Reason-gated + one-shot, as before.
+            const allCandidatesCooled =
+              hasAuthProfiles &&
+              profileCandidates.every((id) => isProfileInCooldown(authStore, id));
+            const unavailableReason = allCandidatesCooled
+              ? (resolveProfilesUnavailableReason({
+                  store: authStore,
+                  profileIds: profileCandidates,
+                }) ?? "unknown")
+              : null;
+            let cooldownProbeAvailable =
+              isIsolatedAuthProfileProbe ||
+              (params.allowTransientCooldownProbe === true &&
+                allCandidatesCooled &&
+                shouldAllowCooldownProbeForReason(unavailableReason) &&
+                // A deliberate usage cooldown is never probed away (the promise the
+                // comment above makes): when EVERY candidate sits inside
+                // `usageCooldownUntil`, a probe is a guaranteed re-limit -- skip it so
+                // the run fails over to the next provider immediately. Recovery from a
+                // stale usage cooldown is the usage.status reconciler's job, not a
+                // burned in-run attempt. Mixed transient/usage cooldowns keep the
+                // probe (the transient account may have recovered).
+                !profileCandidates.every((id) => isProfileInUsageCooldown(authStore, id)));
+
+            // Surface a one-line notice when a USER pin is passed over because it is
+            // cooled (or rotated off mid-run) and a healthy sibling is used instead.
+            const notifyPinYield = (
+              pinnedProfileId: string,
+              servedProfileId: string | undefined,
+            ) => {
               log.warn(
-                `Profile ${lastProfileId} hit Cloud Code Assist format error. Tool calls will be sanitized on retry.`,
+                `auth profile "${pinnedProfileId}" is rate-limited or temporarily unavailable for ${provider}/${modelId}; using "${
+                  servedProfileId ?? "fallback"
+                }" until it recovers`,
               );
+            };
+
+            // The single account picker for this run: choose via the seam, resolve the
+            // credential, and on a credential-resolution failure (not cooldown) exclude
+            // that account and try the next. Returns the applied selection, or null when
+            // no account could be used (every account excluded, or all cooled with no
+            // probe allowed).
+            let lastSelectError: unknown;
+            const resolveUsableProfile = async (): Promise<AccountSelection | null> => {
+              if (!hasAuthProfiles) {
+                // Provider has no configured auth profiles -> env / inline key path.
+                // Funnel a resolution failure through throwAuthProfileFailover so it is
+                // classified (FailoverError) for the outer model-fallback loop, exactly
+                // as the has-profiles path does; a FailoverError still propagates raw.
+                try {
+                  await applyApiKeyInfo(undefined);
+                } catch (err) {
+                  if (err instanceof FailoverError) {
+                    throw err;
+                  }
+                  throwAuthProfileFailover({ allInCooldown: false, error: err });
+                }
+                return { profileId: undefined, allInCooldown: false, isProbe: false, order: [] };
+              }
+              if (isIsolatedAuthProfileProbe && preferredProfileId) {
+                if (triedProfiles.has(preferredProfileId)) {
+                  return null;
+                }
+                try {
+                  await applyApiKeyInfo(preferredProfileId);
+                  return {
+                    profileId: preferredProfileId,
+                    allInCooldown: isProfileInCooldown(authStore, preferredProfileId),
+                    isProbe: true,
+                    order: [preferredProfileId],
+                  };
+                } catch (err) {
+                  if (err instanceof FailoverError) {
+                    throw err;
+                  }
+                  triedProfiles.add(preferredProfileId);
+                  lastSelectError = err;
+                  return null;
+                }
+              }
+              for (;;) {
+                const sel = selectAuthProfile({
+                  cfg: params.config,
+                  store: authStore,
+                  provider,
+                  preferredProfile: preferredProfileId,
+                  preferredSource,
+                  exclude: triedProfiles,
+                  allowCooldownProbe: cooldownProbeAvailable,
+                });
+                if (sel.profileId === undefined) {
+                  return null; // exhausted: every account excluded
+                }
+                if (sel.allInCooldown && !sel.isProbe) {
+                  return null; // every remaining account cooled and probing not allowed
+                }
+                if (sel.isProbe) {
+                  cooldownProbeAvailable = false; // one-shot
+                  log.warn(
+                    `probing cooldowned auth profile "${sel.profileId}" for ${provider}/${modelId} due to ${
+                      unavailableReason ?? "transient"
+                    } unavailability`,
+                  );
+                }
+                try {
+                  await applyApiKeyInfo(sel.profileId);
+                  return sel;
+                } catch (err) {
+                  if (err instanceof FailoverError) {
+                    // Ruling 27 (operator, 2026-08-21: "all fallovers should check
+                    // the other accounts if they can"): a credential-resolution
+                    // failure that names THIS account with an account-benching
+                    // reason (a terminal refresh, a revoked token) is an ACCOUNT
+                    // failure, not a provider one. Bench it through the seam, keep
+                    // the first error, and try the next usable sibling; only when
+                    // none remains does that first error surface (then the
+                    // provider-level sentence is true). Anything not account-scoped
+                    // -- no profile, a model-property reason -- still propagates at
+                    // once, exactly as before.
+                    const accountScoped =
+                      err.profileId === sel.profileId &&
+                      err.reason !== undefined &&
+                      isBenchableFailureReason(err.reason);
+                    if (!accountScoped) {
+                      throw err;
+                    }
+                    try {
+                      await createProviderAccountFailureReporter({
+                        provider,
+                        profileId: sel.profileId,
+                        store: authStore,
+                        cfg: params.config,
+                        agentDir,
+                        runId: params.runId,
+                      }).report(err);
+                    } catch {
+                      // Benching is best effort; selection must go on regardless.
+                    }
+                    triedProfiles.add(sel.profileId);
+                    if (lastSelectError === undefined) {
+                      lastSelectError = err;
+                    }
+                    continue;
+                  }
+                  triedProfiles.add(sel.profileId);
+                  // Keep the FIRST resolution error so an exhaustion failover surfaces
+                  // the same account's error the pre-seam code did.
+                  if (lastSelectError === undefined) {
+                    lastSelectError = err;
+                  }
+                }
+              }
+            };
+
+            // In-run failover: exclude the current account and rotate to the next
+            // usable one. A genuine rate-limit on the current account therefore moves
+            // off it immediately (no same-account retry). Returns false when nothing
+            // else is usable, so the caller falls through to model fallback / surface.
+            const advanceAuthProfile = async (): Promise<boolean> => {
+              const rotatingOffPin =
+                preferredSource === "user" &&
+                typeof lastProfileId === "string" &&
+                lastProfileId === preferredProfileId;
+              // A user pin is honoured until its OWN account is actually benched (in
+              // cooldown -- a genuine rate-limit or a transient failover backoff have
+              // already marked it by the time we get here). For failures that do NOT
+              // bench the account (notably a timeout, which is model/network-specific
+              // and deliberately not cooled), keep the pre-seam behaviour: don't burn a
+              // sibling, fall through to model fallback. Cooldown/rate-limit yield is
+              // the only case that rotates a pin off its account (operator decision).
+              if (rotatingOffPin && !isProfileInCooldown(authStore, preferredProfileId as string)) {
+                return false;
+              }
+              if (typeof lastProfileId === "string") {
+                triedProfiles.add(lastProfileId);
+              }
+              const sel = await resolveUsableProfile();
+              if (!sel || sel.profileId === undefined) {
+                return false;
+              }
+              thinkLevel = initialThinkLevel;
+              attemptedThinking.clear();
+              if (rotatingOffPin && preferredProfileId) {
+                notifyPinYield(preferredProfileId, sel.profileId);
+              } else if (sel.yieldedFromPin) {
+                notifyPinYield(sel.yieldedFromPin, sel.profileId);
+              }
+              return true;
+            };
+
+            let initialSelection: AccountSelection | null;
+            try {
+              initialSelection = await resolveUsableProfile();
+            } catch (error) {
+              unsubscribeCredentialUpdates();
+              stopRuntimeAuthRefreshTimer();
+              throw error;
+            }
+            if (!initialSelection) {
+              unsubscribeCredentialUpdates();
+              stopRuntimeAuthRefreshTimer();
+              // A captured credential-resolution error always wins over the generic
+              // "all in cooldown" classification: lastSelectError is only set when
+              // applyApiKeyInfo actually threw (incl. the probe path), so a real error
+              // is surfaced with its own reason/cause rather than mislabelled.
+              if (lastSelectError) {
+                throwAuthProfileFailover({ allInCooldown: false, error: lastSelectError });
+              }
+              throwAuthProfileFailover({ allInCooldown: true });
+            } else if (initialSelection.yieldedFromPin) {
+              notifyPinYield(initialSelection.yieldedFromPin, initialSelection.profileId);
             }
 
-            const rotated = await advanceAuthProfile();
-            if (rotated) {
-              logAssistantFailoverDecision("rotate_profile");
-              await maybeBackoffBeforeOverloadFailover(assistantFailoverReason);
-              continue;
-            }
+            const maybeRefreshRuntimeAuthForAuthError = async (
+              errorText: string,
+              retried: boolean,
+            ): Promise<boolean> => {
+              if (!runtimeAuthState || retried) {
+                return false;
+              }
+              if (!isFailoverErrorMessage(errorText)) {
+                return false;
+              }
+              if (classifyFailoverReason(errorText) !== "auth") {
+                return false;
+              }
+              try {
+                await refreshRuntimeAuth("auth-error");
+                scheduleRuntimeAuthRefresh();
+                return true;
+              } catch {
+                return false;
+              }
+            };
 
-            if (fallbackConfigured) {
-              await maybeBackoffBeforeOverloadFailover(assistantFailoverReason);
-              // Prefer formatted error message (user-friendly) over raw errorMessage
-              const message =
-                (lastAssistant
+            const MAX_OVERFLOW_COMPACTION_ATTEMPTS = 3;
+            const MAX_RUN_LOOP_ITERATIONS = resolveMaxRunRetryIterations(profileCandidates.length);
+            let overflowCompactionAttempts = 0;
+            let toolResultTruncationAttempted = false;
+            let bootstrapPromptWarningSignaturesSeen =
+              params.bootstrapPromptWarningSignaturesSeen ??
+              (params.bootstrapPromptWarningSignature
+                ? [params.bootstrapPromptWarningSignature]
+                : []);
+            const usageAccumulator = createUsageAccumulator();
+            let lastRunPromptUsage: ReturnType<typeof normalizeUsage> | undefined;
+            let autoCompactionCount = 0;
+            let runLoopIterations = 0;
+            let overloadFailoverAttempts = 0;
+            const maybeBackoffBeforeOverloadFailover = async (reason: FailoverReason | null) => {
+              if (reason !== "overloaded") {
+                return;
+              }
+              overloadFailoverAttempts += 1;
+              const delayMs = computeBackoff(
+                OVERLOAD_FAILOVER_BACKOFF_POLICY,
+                overloadFailoverAttempts,
+              );
+              log.warn(
+                `overload backoff before failover for ${provider}/${modelId}: attempt=${overloadFailoverAttempts} delayMs=${delayMs}`,
+              );
+              try {
+                await sleepWithAbort(delayMs, params.abortSignal);
+              } catch (err) {
+                if (params.abortSignal?.aborted) {
+                  const abortErr = new Error("Operation aborted", { cause: err });
+                  abortErr.name = "AbortError";
+                  throw abortErr;
+                }
+                throw err;
+              }
+            };
+            // Resolve the context engine once and reuse across retries to avoid
+            // repeated initialization/connection overhead per attempt.
+            let contextEngine: Awaited<ReturnType<typeof resolveEmbeddedContextEngineForAgent>>;
+            try {
+              contextEngine = await resolveEmbeddedContextEngineForAgent({
+                agentId: workspaceResolution.agentId,
+                config: params.config,
+              });
+            } catch (error) {
+              unsubscribeCredentialUpdates();
+              stopRuntimeAuthRefreshTimer();
+              throw error;
+            }
+            try {
+              let authRetryPending = false;
+              // #498: profiles that already spent their one-shot refresh rescue.
+              const rescuedOAuthProfiles = new Set<string>();
+              const easyCompactionContinuationGate = createEasyCompactionContinuationGate();
+              // Monotonic, explicit persistence state. Credential/model failures can
+              // happen after the embedded session exists but before prompt submission,
+              // so merely returning from an attempt is not evidence that a turn exists.
+              let turnPersisted = params.resumeFailedTurn === true;
+              const markTurnPersisted = () => {
+                if (turnPersisted) {
+                  return;
+                }
+                turnPersisted = true;
+                params.onTurnPersisted?.();
+              };
+              // Hoisted so the retry-limit error path can use the most recent API total.
+              let lastTurnTotal: number | undefined;
+              while (true) {
+                if (runLoopIterations >= MAX_RUN_LOOP_ITERATIONS) {
+                  const message =
+                    `Exceeded retry limit after ${runLoopIterations} attempts ` +
+                    `(max=${MAX_RUN_LOOP_ITERATIONS}).`;
+                  log.error(
+                    `[run-retry-limit] sessionKey=${params.sessionKey ?? params.sessionId} ` +
+                      `provider=${provider}/${modelId} attempts=${runLoopIterations} ` +
+                      `maxAttempts=${MAX_RUN_LOOP_ITERATIONS}`,
+                  );
+                  return {
+                    payloads: [
+                      {
+                        text:
+                          "Request failed after repeated internal retries. " +
+                          "Please try again, or use /new to start a fresh session.",
+                        isError: true,
+                      },
+                    ],
+                    meta: {
+                      durationMs: Date.now() - started,
+                      agentMeta: buildErrorAgentMeta({
+                        sessionId: params.sessionId,
+                        provider,
+                        model: model.id,
+                        usageAccumulator,
+                        lastRunPromptUsage,
+                        lastTurnTotal,
+                      }),
+                      error: { kind: "retry_limit", message },
+                    },
+                  };
+                }
+                runLoopIterations += 1;
+                const runtimeAuthRetry = authRetryPending;
+                authRetryPending = false;
+                attemptedThinking.add(thinkLevel);
+                await fs.mkdir(resolvedWorkspace, { recursive: true });
+
+                const prompt =
+                  provider === "anthropic"
+                    ? scrubAnthropicRefusalMagic(params.prompt)
+                    : params.prompt;
+
+                const attemptProfileId = lastProfileId;
+                const attemptFailureReporter = createProviderAccountFailureReporter({
+                  provider,
+                  profileId: attemptProfileId,
+                  store: authStore,
+                  cfg: params.config,
+                  agentDir,
+                  runId: params.runId,
+                });
+                // Both failure paths report through the canon dispatch seam: one
+                // assessment per attempt (central assess-and-log line, provider
+                // classifiers when registered), with the reporter recording the
+                // seam's verdict and refusing durable writes on injected provenance.
+                const reportThroughSeam = async (failure: unknown) => {
+                  const assessment = await assessProviderResult({
+                    provider,
+                    modelId: model.id,
+                    profileId: attemptProfileId,
+                    phase: "dispatch",
+                    error: failure,
+                    message:
+                      typeof failure === "string"
+                        ? failure
+                        : failure instanceof Error
+                          ? failure.message
+                          : String(failure),
+                  });
+                  // #498: an auth-classified failure on an oauth profile whose chain
+                  // is not known-dead gets ONE forced refresh and a same-account
+                  // retry BEFORE the failure may bench or rotate. The credential
+                  // -update subscription installs the fresh token in place for the
+                  // retry; a rescued attempt records no durable verdict because
+                  // benching a healthy-after-refresh account would record a lie.
+                  if (attemptProfileId) {
+                    const rescue = await attemptOAuthRefreshRescue({
+                      store: authStore,
+                      profileId: attemptProfileId,
+                      provider,
+                      agentDir,
+                      assessment,
+                      rescued: rescuedOAuthProfiles,
+                    });
+                    if (rescue.outcome === "refreshed") {
+                      return {
+                        failoverReason: null,
+                        profileFailureReason: null,
+                        shouldRotate: false,
+                        genuineRateLimit: false,
+                        message: "",
+                        rescued: true as const,
+                      };
+                    }
+                  }
+                  return {
+                    ...(await attemptFailureReporter.report(failure, {
+                      verdict: verdictFromAssessment(assessment),
+                      injected: Boolean(assessment.injected),
+                    })),
+                    rescued: false as const,
+                  };
+                };
+                const attempt = await runEmbeddedAttempt({
+                  sessionId: params.sessionId,
+                  sessionKey: params.sessionKey,
+                  trigger: params.trigger,
+                  messageChannel: params.messageChannel,
+                  messageProvider: params.messageProvider,
+                  agentAccountId: params.agentAccountId,
+                  messageTo: params.messageTo,
+                  messageThreadId: params.messageThreadId,
+                  groupId: params.groupId,
+                  groupChannel: params.groupChannel,
+                  groupSpace: params.groupSpace,
+                  spawnedBy: params.spawnedBy,
+                  senderId: params.senderId,
+                  senderName: params.senderName,
+                  senderUsername: params.senderUsername,
+                  senderE164: params.senderE164,
+                  senderIsOwner: params.senderIsOwner,
+                  isFallbackRetry: params.isFallbackRetry,
+                  resumeFailedTurn: turnPersisted,
+                  onTurnPersisted: markTurnPersisted,
+                  beforeSessionAccess: params.beforeSessionAccess,
+                  // Stamp the observing model so the projection carries tokenizer
+                  // provenance (#503): a count taken here is evidence only inside
+                  // this model's family.
+                  onProviderPromptTokens: params.onProviderPromptTokens
+                    ? (promptTokens: number) =>
+                        params.onProviderPromptTokens?.(promptTokens, { provider, model: modelId })
+                    : undefined, // secret-scan-ok -- token callback
+                  preDispatchFallbackTransition: params.preDispatchFallbackTransition,
+                  fallbackTransition: params.fallbackTransition,
+                  currentChannelId: params.currentChannelId,
+                  currentThreadTs: params.currentThreadTs,
+                  currentMessageId: params.currentMessageId,
+                  replyToMode: params.replyToMode,
+                  hasRepliedRef: params.hasRepliedRef,
+                  sessionFile: params.sessionFile,
+                  workspaceDir: resolvedWorkspace,
+                  agentDir,
+                  config: params.config,
+                  allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+                  contextEngine,
+                  contextTokenBudget: ctxInfo.tokens,
+                  suppressEasyCompaction:
+                    easyCompactionContinuationGate.consumeThresholdSuppression(),
+                  skillsSnapshot: params.skillsSnapshot,
+                  prompt,
+                  inputSystemEntry: params.inputSystemEntry,
+                  inputSystemEntries: params.inputSystemEntries,
+                  suppressAssistantDisplay: params.suppressAssistantDisplay,
+                  images: params.images,
+                  clientTools: params.clientTools,
+                  disableTools: params.disableTools,
+                  provider,
+                  modelId,
+                  model: applyLocalNoAuthHeaderOverride(effectiveModel, apiKeyInfo),
+                  authProfileId: lastProfileId,
+                  credentialType,
+                  authProfileIdSource:
+                    preferredSource === "user" && lastProfileId === preferredProfileId
+                      ? "user"
+                      : "auto",
+                  authStorage,
+                  modelRegistry,
+                  agentId: workspaceResolution.agentId,
+                  legacyBeforeAgentStartResult,
+                  thinkLevel,
+                  fastMode: params.fastMode,
+                  verboseLevel: params.verboseLevel,
+                  reasoningLevel: params.reasoningLevel,
+                  toolResultFormat: resolvedToolResultFormat,
+                  execOverrides: params.execOverrides,
+                  bashElevated: params.bashElevated,
+                  timeoutMs: params.timeoutMs,
+                  runId: params.runId,
+                  abortSignal: params.abortSignal,
+                  deferAttemptTimeoutLifecycle: params.deferAttemptTimeoutLifecycle,
+                  shouldEmitToolResult: params.shouldEmitToolResult,
+                  shouldEmitToolOutput: params.shouldEmitToolOutput,
+                  onPartialReply: params.onPartialReply,
+                  onAssistantMessageStart: params.onAssistantMessageStart,
+                  onBlockReply: params.onBlockReply,
+                  onBlockReplyFlush: params.onBlockReplyFlush,
+                  blockReplyBreak: params.blockReplyBreak,
+                  blockReplyChunking: params.blockReplyChunking,
+                  onReasoningStream: params.onReasoningStream,
+                  onReasoningEnd: params.onReasoningEnd,
+                  onToolResult: params.onToolResult,
+                  onAgentEvent: trackedOnAgentEvent,
+                  extraSystemPrompt: params.extraSystemPrompt,
+                  clientMessageId: params.clientMessageId,
+                  replyToMessage: params.replyToMessage,
+                  inputProvenance: params.inputProvenance,
+                  inboundSystemContext: params.inboundSystemContext,
+                  teamChat: params.teamChat,
+                  streamParams: params.streamParams,
+                  ownerNumbers: params.ownerNumbers,
+                  enforceFinalTag: params.enforceFinalTag,
+                  bootstrapPromptWarningSignaturesSeen,
+                  bootstrapPromptWarningSignature:
+                    bootstrapPromptWarningSignaturesSeen[
+                      bootstrapPromptWarningSignaturesSeen.length - 1
+                    ],
+                });
+
+                const {
+                  aborted,
+                  promptError,
+                  timedOut,
+                  abortReason,
+                  timedOutDuringCompaction,
+                  sessionIdUsed,
+                  lastAssistant,
+                } = attempt;
+                bootstrapPromptWarningSignaturesSeen =
+                  attempt.bootstrapPromptWarningSignaturesSeen ??
+                  (attempt.bootstrapPromptWarningSignature
+                    ? Array.from(
+                        new Set([
+                          ...bootstrapPromptWarningSignaturesSeen,
+                          attempt.bootstrapPromptWarningSignature,
+                        ]),
+                      )
+                    : bootstrapPromptWarningSignaturesSeen);
+                const lastAssistantUsage = normalizeUsage(lastAssistant?.usage as UsageLike);
+                const attemptUsage = attempt.attemptUsage ?? lastAssistantUsage;
+                mergeUsageIntoAccumulator(usageAccumulator, attemptUsage);
+                // Keep prompt size from the latest model call so session totalTokens
+                // reflects current context usage, not accumulated tool-loop usage.
+                lastRunPromptUsage = lastAssistantUsage ?? attemptUsage;
+                lastTurnTotal = lastAssistantUsage?.total ?? attemptUsage?.total;
+                const attemptCompactionCount = Math.max(0, attempt.compactionCount ?? 0);
+                autoCompactionCount += attemptCompactionCount;
+                const activeErrorContext = resolveActiveErrorContext({
+                  lastAssistant,
+                  provider,
+                  model: modelId,
+                });
+                const formattedAssistantErrorText = lastAssistant
                   ? formatAssistantErrorText(lastAssistant, {
                       cfg: params.config,
                       sessionKey: params.sessionKey ?? params.sessionId,
                       provider: activeErrorContext.provider,
                       model: activeErrorContext.model,
                     })
-                  : undefined) ||
-                lastAssistant?.errorMessage?.trim() ||
-                (timedOut
-                  ? "LLM request timed out."
-                  : rateLimitFailure
-                    ? "LLM request rate limited."
-                    : billingFailure
-                      ? formatBillingErrorMessage(
-                          activeErrorContext.provider,
-                          activeErrorContext.model,
-                        )
-                      : authFailure
-                        ? "LLM request unauthorized."
-                        : "LLM request failed.");
-              const status =
-                resolveFailoverStatus(assistantFailoverReason ?? "unknown") ??
-                (isTimeoutErrorMessage(message) ? 408 : undefined);
-              logAssistantFailoverDecision("fallback_model", { status });
-              throw new FailoverError(message, {
-                reason: assistantFailoverReason ?? "unknown",
-                provider: activeErrorContext.provider,
-                model: activeErrorContext.model,
-                profileId: lastProfileId,
-                status,
-              });
-            }
-            logAssistantFailoverDecision("surface_error");
-          }
+                  : undefined;
+                const assistantErrorText =
+                  lastAssistant?.stopReason === "error"
+                    ? lastAssistant.errorMessage?.trim() || formattedAssistantErrorText
+                    : undefined;
 
-          if (
-            attempt.easyCompactionRequest &&
-            !aborted &&
-            !promptError &&
-            (attempt.easyCompactionPaused || lastAssistant?.stopReason !== "error")
-          ) {
-            const request = attempt.easyCompactionRequest;
-            const outputAllowanceExhausted = request.cause === "output_allowance_exhausted";
-            const localCompactionDiagId = createCompactionDiagId();
-            const localRuntimeContext = {
-              ...buildEmbeddedCompactionRuntimeContext({
-                sessionKey: params.sessionKey,
-                messageChannel: params.messageChannel,
-                messageProvider: params.messageProvider,
-                agentAccountId: params.agentAccountId,
-                currentChannelId: params.currentChannelId,
-                currentThreadTs: params.currentThreadTs,
-                currentMessageId: params.currentMessageId,
-                authProfileId: lastProfileId,
-                workspaceDir: resolvedWorkspace,
-                agentDir,
-                config: params.config,
-                skillsSnapshot: params.skillsSnapshot,
-                senderIsOwner: params.senderIsOwner,
-                senderId: params.senderId,
-                provider,
-                modelId,
-                thinkLevel,
-                reasoningLevel: params.reasoningLevel,
-                bashElevated: params.bashElevated,
-                extraSystemPrompt: params.extraSystemPrompt,
-                ownerNumbers: params.ownerNumbers,
-              }),
-              runId: params.runId,
-              diagId: localCompactionDiagId,
-              trigger: "local_easy",
-              mechanism: request.mechanism,
-              ...(request.projectedInputTokens !== undefined
-                ? { currentTokenCount: request.projectedInputTokens }
-                : {}),
-              triggerPolicy: request.boundaries.diagnostics,
-            };
-            log.info(
-              `[compaction] mechanism=local_easy provider=${provider}/${modelId} ` +
-                `cause=${request.cause} ` +
-                `contextWindow=${request.boundaries.contextWindowTokens} ` +
-                `warningBoundary=${request.boundaries.warningBoundaryTokens} ` +
-                `trigger=${request.boundaries.compactionTriggerTokens} ` +
-                `observedContext=${request.projectedInputTokens ?? "provider_output_floor"}`,
-            );
-            const localEngineOwnsCompaction = contextEngine.info.ownsCompaction === true;
-            const localCompactionOperationId = `${params.runId}:${localCompactionDiagId}`;
-            let durableLocalCompactionStarted = false;
-            const writeDurableLocalCompactionStatus = (
-              state: "running" | "completed" | "cancelled" | "failed" | "skipped",
-            ) => {
-              const statusResult = appendCompactionStatusToTranscript({
-                transcriptPath: params.sessionFile,
-                operationId: localCompactionOperationId,
-                state,
-                runId: params.runId,
-                trigger: "local_easy",
-              });
-              if (!statusResult.ok) {
-                log.warn(
-                  `local Easy compaction status entry not written: ${statusResult.error ?? "unknown error"}`,
-                );
-              }
-              return statusResult.ok;
-            };
-            if (localEngineOwnsCompaction) {
-              durableLocalCompactionStarted = writeDurableLocalCompactionStatus("running");
-            }
-            // Live "we are compacting" signal for attached clients.
-            //
-            // Emitted for EVERY local compaction, not only when the engine owns
-            // it: the durable status entry above reaches a browser in a
-            // transcript snapshot, which during a run generally arrives after
-            // the run has finished, so a compaction lasting minutes showed the
-            // operator a chat that simply sat there. Only the pi auto-compaction
-            // subscriber emitted this stream before, which is why the Easy path
-            // -- the one that actually runs here -- was invisible.
-            emitCompactionActivity({ runId: params.runId, phase: "start" });
-            if (localEngineOwnsCompaction && hookRunner?.hasHooks("before_compaction")) {
-              try {
-                await hookRunner.runBeforeCompaction(
-                  { messageCount: -1, sessionFile: params.sessionFile },
-                  hookCtx,
-                );
-              } catch (hookError) {
-                log.warn(
-                  `before_compaction hook failed during local Easy compaction: ${String(hookError)}`,
-                );
-              }
-            }
-            let compactResult: Awaited<ReturnType<typeof contextEngine.compact>>;
-            try {
-              compactResult = await contextEngine.compact({
-                sessionId: params.sessionId,
-                sessionKey: params.sessionKey,
-                sessionFile: params.sessionFile,
-                tokenBudget: ctxInfo.tokens,
-                ...(request.projectedInputTokens !== undefined
-                  ? { currentTokenCount: request.projectedInputTokens }
-                  : {}),
-                force: outputAllowanceExhausted,
-                compactionTarget: outputAllowanceExhausted ? "budget" : "threshold",
-                runtimeContext: localRuntimeContext,
-              });
-              if (compactResult.ok && compactResult.compacted) {
-                autoCompactionCount += 1;
-                await runContextEngineMaintenance({
-                  contextEngine,
-                  sessionId: params.sessionId,
-                  sessionKey: params.sessionKey,
-                  sessionFile: params.sessionFile,
-                  reason: "compaction",
-                  runtimeContext: localRuntimeContext,
-                });
-              } else {
-                log.warn(
-                  `[compaction] mechanism=local_easy outcome=${compactResult.reason ?? "no_real_history"}`,
-                );
-              }
-            } catch (error) {
-              compactResult = { ok: false, compacted: false, reason: String(error) };
-              log.warn(
-                `[compaction] mechanism=local_easy outcome=failed error=${describeUnknownError(error)}`,
-              );
-            }
-            emitCompactionActivity({
-              runId: params.runId,
-              phase: "end",
-              completed: compactResult.ok && compactResult.compacted,
-            });
-            if (durableLocalCompactionStarted) {
-              writeDurableLocalCompactionStatus(
-                params.abortSignal?.aborted
-                  ? "cancelled"
-                  : compactResult.ok && compactResult.compacted
-                    ? "completed"
-                    : compactResult.ok
-                      ? "skipped"
-                      : "failed",
-              );
-            }
-            if (
-              localEngineOwnsCompaction &&
-              compactResult.ok &&
-              compactResult.compacted &&
-              hookRunner?.hasHooks("after_compaction")
-            ) {
-              try {
-                await hookRunner.runAfterCompaction(
-                  {
-                    messageCount: -1,
-                    compactedCount: -1,
-                    tokenCount: compactResult.result?.tokensAfter,
-                    sessionFile: params.sessionFile,
-                  },
-                  hookCtx,
-                );
-              } catch (hookError) {
-                log.warn(
-                  `after_compaction hook failed during local Easy compaction: ${String(hookError)}`,
-                );
-              }
-            }
-            if (attempt.easyCompactionPaused) {
-              const pausedResolution = easyCompactionContinuationGate.resolvePausedCompaction({
-                ...compactResult,
-                cause: request.cause,
-              });
-              if (pausedResolution.action === "resume_after_compaction") {
-                // The persisted assistant/tool batch remains the active turn.
-                // Reload it and continue before the provider subcall we paused.
-                continue;
-              }
-              if (pausedResolution.action === "retry_once_without_threshold") {
-                log.info(
-                  `[compaction] mechanism=local_easy outcome=${pausedResolution.reason} ` +
-                    "continuing once without the Easy threshold scheduler",
-                );
-                continue;
-              }
-              if (pausedResolution.action === "impossible_fit") {
-                return buildCompactionImpossibleFitRunResult({
-                  reason: pausedResolution.reason,
-                  startedAtMs: started,
-                  sessionId: sessionIdUsed,
-                  provider,
-                  model: model.id,
-                  usageAccumulator,
-                  lastRunPromptUsage,
-                  lastAssistant,
-                  lastTurnTotal,
-                  systemPromptReport: attempt.systemPromptReport,
-                });
-              }
-              throw new Error(
-                `Easy compaction could not resume the paused tool loop: ${pausedResolution.reason ?? "unknown"}`,
-              );
-            }
-          }
+                const contextOverflowError = !aborted
+                  ? (() => {
+                      if (promptError) {
+                        const errorText = describeUnknownError(promptError);
+                        if (isLikelyContextOverflowError(errorText)) {
+                          return { text: errorText, source: "promptError" as const };
+                        }
+                        // Prompt submission failed with a non-overflow error. Do not
+                        // inspect prior assistant errors from history for this attempt.
+                        return null;
+                      }
+                      if (assistantErrorText && isLikelyContextOverflowError(assistantErrorText)) {
+                        return { text: assistantErrorText, source: "assistantError" as const };
+                      }
+                      return null;
+                    })()
+                  : null;
 
-          const usage = toNormalizedUsage(usageAccumulator);
-          if (usage && lastTurnTotal && lastTurnTotal > 0) {
-            usage.total = lastTurnTotal;
-          }
-          // Extract the last individual API call's usage for context-window
-          // utilization display. The accumulated `usage` sums input tokens
-          // across all calls (tool-use loops, compaction retries), which
-          // overstates the actual context size. `lastCallUsage` reflects only
-          // the final call, giving an accurate snapshot of current context.
-          const lastCallUsage = normalizeUsage(lastAssistant?.usage as UsageLike);
-          const promptTokens = derivePromptTokens(lastRunPromptUsage);
-          const agentMeta: EmbeddedPiAgentMeta = {
-            sessionId: sessionIdUsed,
-            provider: lastAssistant?.provider ?? provider,
-            model: lastAssistant?.model ?? model.id,
-            usage,
-            lastCallUsage: lastCallUsage ?? undefined,
-            promptTokens,
-            compactionCount: autoCompactionCount > 0 ? autoCompactionCount : undefined,
-          };
+                // Provider-confirmed overflow is the last-resort recovery path.
+                // Ordinarily the transport guard pauses before dispatch when Pi's
+                // available output collapses to its one-token floor. If provider
+                // accounting still rejects the request, compact the older completed
+                // history here and retry the protected current turn. Direct OpenAI
+                // Responses requests may already have passed through server-side
+                // compaction before reaching this fallback.
+                if (contextOverflowError) {
+                  const providerConfirmedOverflow =
+                    contextOverflowError.source === "assistantError" ||
+                    !isPreemptiveContextOverflowError(promptError);
+                  if (attempt.preflightImpossibleFitReason && providerConfirmedOverflow) {
+                    return buildCompactionImpossibleFitRunResult({
+                      reason: attempt.preflightImpossibleFitReason,
+                      startedAtMs: started,
+                      sessionId: sessionIdUsed,
+                      provider,
+                      model: model.id,
+                      usageAccumulator,
+                      lastRunPromptUsage,
+                      lastAssistant,
+                      lastTurnTotal,
+                      systemPromptReport: attempt.systemPromptReport,
+                    });
+                  }
+                  const overflowDiagId = createCompactionDiagId();
+                  const errorText = contextOverflowError.text;
+                  const msgCount = attempt.messagesSnapshot?.length ?? 0;
+                  // Typed classification: the provider's own numbers beat our
+                  // estimates, and recording which detector matched is how unknown
+                  // provider shapes get learned from live traffic rather than guessed.
+                  const overflowVerdict = detectContextOverflow({
+                    provider,
+                    errorMessage: errorText,
+                  });
+                  const observedOverflowTokens =
+                    /* secret-scan-ok -- token count */ overflowVerdict.observedTokens ??
+                    extractObservedOverflowTokenCount(errorText);
+                  log.warn(
+                    `[context-overflow-diag] sessionKey=${params.sessionKey ?? params.sessionId} ` +
+                      `provider=${provider}/${modelId} source=${contextOverflowError.source} ` +
+                      `messages=${msgCount} sessionFile=${params.sessionFile} ` +
+                      `diagId=${overflowDiagId} compactionAttempts=${overflowCompactionAttempts} ` +
+                      `observedTokens=${observedOverflowTokens ?? "unknown"} ` +
+                      `limitTokens=${overflowVerdict.limitTokens ?? "unknown"} ` +
+                      `detector=${overflowVerdict.detector} confidence=${overflowVerdict.confidence} ` +
+                      `error=${errorText.slice(0, 200)}`,
+                  );
+                  if (overflowVerdict.overflow && overflowVerdict.confidence === "heuristic") {
+                    // No exact detector owns this shape yet. Record a digit-masked
+                    // signature so the provider can be added from a real payload.
+                    log.warn(
+                      `[context-overflow-shape] unrecognised provider shape; ` +
+                        `signature=${describeUnknownOverflowShape({ provider, errorMessage: errorText })}`,
+                    );
+                  }
+                  const isCompactionFailure = isCompactionFailureError(errorText);
+                  const hadAttemptLevelCompaction = attemptCompactionCount > 0;
+                  // If this attempt already compacted (SDK auto-compaction), avoid immediately
+                  // running another explicit compaction for the same overflow trigger.
+                  if (
+                    !isCompactionFailure &&
+                    hadAttemptLevelCompaction &&
+                    overflowCompactionAttempts < MAX_OVERFLOW_COMPACTION_ATTEMPTS
+                  ) {
+                    overflowCompactionAttempts++;
+                    log.warn(
+                      `context overflow persisted after in-attempt compaction (attempt ${overflowCompactionAttempts}/${MAX_OVERFLOW_COMPACTION_ATTEMPTS}); retrying prompt without additional compaction for ${provider}/${modelId}`,
+                    );
+                    continue;
+                  }
+                  // Attempt explicit overflow compaction only when this attempt did not
+                  // already auto-compact.
+                  if (
+                    !isCompactionFailure &&
+                    !hadAttemptLevelCompaction &&
+                    overflowCompactionAttempts < MAX_OVERFLOW_COMPACTION_ATTEMPTS
+                  ) {
+                    if (log.isEnabled("debug")) {
+                      log.debug(
+                        `[compaction-diag] decision diagId=${overflowDiagId} branch=compact ` +
+                          `isCompactionFailure=${isCompactionFailure} hasOversizedToolResults=unknown ` +
+                          `attempt=${overflowCompactionAttempts + 1} maxAttempts=${MAX_OVERFLOW_COMPACTION_ATTEMPTS}`,
+                      );
+                    }
+                    overflowCompactionAttempts++;
+                    log.warn(
+                      `context overflow detected (attempt ${overflowCompactionAttempts}/${MAX_OVERFLOW_COMPACTION_ATTEMPTS}); attempting auto-compaction for ${provider}/${modelId}`,
+                    );
+                    let compactResult: Awaited<ReturnType<typeof contextEngine.compact>>;
+                    // When the engine owns compaction, hooks are not fired inside
+                    // compactEmbeddedPiSessionDirect (which is bypassed).  Fire them
+                    // here so subscribers (memory extensions, usage trackers) are
+                    // notified even on overflow-recovery compactions.
+                    const overflowEngineOwnsCompaction = contextEngine.info.ownsCompaction === true;
+                    const overflowHookRunner = overflowEngineOwnsCompaction ? hookRunner : null;
+                    const overflowCompactionOperationId = `${params.runId}:${overflowDiagId}`;
+                    let durableOverflowCompactionStarted = false;
+                    const writeDurableOverflowCompactionStatus = (
+                      state: "running" | "completed" | "cancelled" | "failed" | "skipped",
+                    ) => {
+                      const statusResult = appendCompactionStatusToTranscript({
+                        transcriptPath: params.sessionFile,
+                        operationId: overflowCompactionOperationId,
+                        state,
+                        runId: params.runId,
+                        trigger: "overflow",
+                      });
+                      if (!statusResult.ok) {
+                        log.warn(
+                          `overflow compaction status entry not written: ${statusResult.error ?? "unknown error"}`,
+                        );
+                      }
+                      return statusResult.ok;
+                    };
+                    if (overflowEngineOwnsCompaction) {
+                      durableOverflowCompactionStarted =
+                        writeDurableOverflowCompactionStatus("running");
+                    }
+                    // See the local_easy path: attached clients need a live signal,
+                    // not only the durable entry they may not read until afterwards.
+                    emitCompactionActivity({ runId: params.runId, phase: "start" });
+                    if (overflowHookRunner?.hasHooks("before_compaction")) {
+                      try {
+                        await overflowHookRunner.runBeforeCompaction(
+                          { messageCount: -1, sessionFile: params.sessionFile },
+                          hookCtx,
+                        );
+                      } catch (hookErr) {
+                        log.warn(
+                          `before_compaction hook failed during overflow recovery: ${String(hookErr)}`,
+                        );
+                      }
+                    }
+                    try {
+                      const overflowCompactionRuntimeContext = {
+                        ...buildEmbeddedCompactionRuntimeContext({
+                          sessionKey: params.sessionKey,
+                          messageChannel: params.messageChannel,
+                          messageProvider: params.messageProvider,
+                          agentAccountId: params.agentAccountId,
+                          currentChannelId: params.currentChannelId,
+                          currentThreadTs: params.currentThreadTs,
+                          currentMessageId: params.currentMessageId,
+                          authProfileId: lastProfileId,
+                          workspaceDir: resolvedWorkspace,
+                          agentDir,
+                          config: params.config,
+                          skillsSnapshot: params.skillsSnapshot,
+                          senderIsOwner: params.senderIsOwner,
+                          senderId: params.senderId,
+                          provider,
+                          modelId,
+                          thinkLevel,
+                          reasoningLevel: params.reasoningLevel,
+                          bashElevated: params.bashElevated,
+                          extraSystemPrompt: params.extraSystemPrompt,
+                          ownerNumbers: params.ownerNumbers,
+                        }),
+                        runId: params.runId,
+                        trigger: "overflow",
+                        ...(observedOverflowTokens !== undefined
+                          ? { currentTokenCount: observedOverflowTokens }
+                          : {}),
+                        diagId: overflowDiagId,
+                        attempt: overflowCompactionAttempts,
+                        maxAttempts: MAX_OVERFLOW_COMPACTION_ATTEMPTS,
+                      };
+                      compactResult = await contextEngine.compact({
+                        sessionId: params.sessionId,
+                        sessionKey: params.sessionKey,
+                        sessionFile: params.sessionFile,
+                        tokenBudget: ctxInfo.tokens,
+                        ...(observedOverflowTokens !== undefined
+                          ? { currentTokenCount: observedOverflowTokens }
+                          : {}),
+                        force: true,
+                        compactionTarget: "budget",
+                        runtimeContext: overflowCompactionRuntimeContext,
+                      });
+                      if (compactResult.ok && compactResult.compacted) {
+                        await runContextEngineMaintenance({
+                          contextEngine,
+                          sessionId: params.sessionId,
+                          sessionKey: params.sessionKey,
+                          sessionFile: params.sessionFile,
+                          reason: "compaction",
+                          runtimeContext: overflowCompactionRuntimeContext,
+                        });
+                      }
+                    } catch (compactErr) {
+                      log.warn(
+                        `contextEngine.compact() threw during overflow recovery for ${provider}/${modelId}: ${String(compactErr)}`,
+                      );
+                      compactResult = { ok: false, compacted: false, reason: String(compactErr) };
+                    }
+                    emitCompactionActivity({
+                      runId: params.runId,
+                      phase: "end",
+                      completed: compactResult.ok && compactResult.compacted,
+                    });
+                    if (durableOverflowCompactionStarted) {
+                      writeDurableOverflowCompactionStatus(
+                        params.abortSignal?.aborted
+                          ? "cancelled"
+                          : compactResult.ok && compactResult.compacted
+                            ? "completed"
+                            : compactResult.ok
+                              ? "skipped"
+                              : "failed",
+                      );
+                    }
+                    if (
+                      compactResult.ok &&
+                      compactResult.compacted &&
+                      overflowHookRunner?.hasHooks("after_compaction")
+                    ) {
+                      try {
+                        await overflowHookRunner.runAfterCompaction(
+                          {
+                            messageCount: -1,
+                            compactedCount: -1,
+                            tokenCount: compactResult.result?.tokensAfter,
+                            sessionFile: params.sessionFile,
+                          },
+                          hookCtx,
+                        );
+                      } catch (hookErr) {
+                        log.warn(
+                          `after_compaction hook failed during overflow recovery: ${String(hookErr)}`,
+                        );
+                      }
+                    }
+                    if (compactResult.compacted) {
+                      autoCompactionCount += 1;
+                      // Loop-breaker. Compaction is not guaranteed to free space: a
+                      // small compactable prefix can be replaced by a checkpoint of
+                      // comparable size (observed on the 32k fixture -- a 457-token
+                      // prefix became an ~11,700-character checkpoint). Under
+                      // demand-driven compaction that would be overflow -> compact ->
+                      // overflow forever, so a non-reductive result retires the
+                      // compaction remedy and leaves the other remedies (tool-result
+                      // truncation, terminal capacity failure) to run.
+                      const reductionBefore =
+                        /* secret-scan-ok -- token count */ compactResult.result?.tokensBefore;
+                      const reductionAfter =
+                        /* secret-scan-ok -- token count */ compactResult.result?.tokensAfter;
+                      if (
+                        typeof reductionBefore === "number" &&
+                        typeof reductionAfter === "number" &&
+                        reductionBefore - reductionAfter < MINIMUM_COMPACTION_SAVINGS_TOKENS &&
+                        overflowCompactionAttempts < MAX_OVERFLOW_COMPACTION_ATTEMPTS
+                      ) {
+                        log.warn(
+                          `auto-compaction freed no material space for ${provider}/${modelId} ` +
+                            `(${reductionBefore} -> ${reductionAfter}); retiring compaction for this run`,
+                        );
+                        overflowCompactionAttempts = MAX_OVERFLOW_COMPACTION_ATTEMPTS;
+                      }
+                      log.info(
+                        `auto-compaction succeeded for ${provider}/${modelId}; retrying prompt`,
+                      );
+                      // Bubble the same "Compacted" line the manual /compact handler
+                      // emits, so the chat shows a "⚙️ Auto-compacted (X → Y) •
+                      // Context …" line and the user sees that auto-compaction ran.
+                      // Without this the overflow recovery is silent to the UI:
+                      // the divider lands in history but no system event explains
+                      // why the prompt window suddenly shrank.
+                      try {
+                        const sessionKeyForEvent =
+                          typeof params.sessionKey === "string" && params.sessionKey.trim()
+                            ? params.sessionKey
+                            : null;
+                        if (sessionKeyForEvent) {
+                          const tokensBefore =
+                            observedOverflowTokens ?? compactResult.result?.tokensBefore;
+                          const tokensAfter = compactResult.result?.tokensAfter;
+                          const label =
+                            tokensBefore != null && tokensAfter != null
+                              ? `Auto-compacted (${formatTokenCount(tokensBefore)} → ${formatTokenCount(tokensAfter)})`
+                              : tokensBefore != null
+                                ? `Auto-compacted (${formatTokenCount(tokensBefore)} before)`
+                                : "Auto-compacted";
+                          const contextSummary = formatContextUsageShort(
+                            typeof tokensAfter === "number" && tokensAfter > 0 ? tokensAfter : null,
+                            typeof ctxInfo.tokens === "number" && ctxInfo.tokens > 0
+                              ? ctxInfo.tokens
+                              : null,
+                          );
+                          enqueueSystemEvent(`⚙️ ${label} • ${contextSummary}`, {
+                            sessionKey: sessionKeyForEvent,
+                          });
+                        }
+                      } catch (eventErr) {
+                        log.warn(
+                          `enqueueSystemEvent failed after auto-compaction: ${String(eventErr)}`,
+                        );
+                      }
+                      continue;
+                    }
+                    log.warn(
+                      `auto-compaction failed for ${provider}/${modelId}: ${compactResult.reason ?? "nothing to compact"}`,
+                    );
+                  }
+                  // Fallback: try truncating oversized tool results in the session.
+                  // This handles the case where a single tool result exceeds the
+                  // context window and compaction cannot reduce it further.
+                  if (!toolResultTruncationAttempted) {
+                    const contextWindowTokens = ctxInfo.tokens;
+                    const hasOversized = attempt.messagesSnapshot
+                      ? sessionLikelyHasOversizedToolResults({
+                          messages: attempt.messagesSnapshot,
+                          contextWindowTokens,
+                        })
+                      : false;
 
-          const payloads = params.suppressAssistantDisplay
-            ? []
-            : buildEmbeddedRunPayloads({
-                assistantTexts: attempt.assistantTexts,
-                toolMetas: attempt.toolMetas,
-                lastAssistant: attempt.lastAssistant,
-                lastToolError: attempt.lastToolError,
-                config: params.config,
-                sessionKey: params.sessionKey ?? params.sessionId,
-                provider: activeErrorContext.provider,
-                model: activeErrorContext.model,
-                verboseLevel: params.verboseLevel,
-                reasoningLevel: params.reasoningLevel,
-                toolResultFormat: resolvedToolResultFormat,
-                suppressToolErrorWarnings: params.suppressToolErrorWarnings,
-                inlineToolResultsAllowed: false,
-                didSendViaMessagingTool: attempt.didSendViaMessagingTool,
-                didSendDeterministicApprovalPrompt: attempt.didSendDeterministicApprovalPrompt,
-              });
-          const malformedToolCall = detectMalformedToolCall(attempt.lastAssistant);
-
-          // Timeout aborts can leave the run without any assistant payloads.
-          // Emit an explicit timeout error instead of silently completing, so
-          // callers do not lose the turn as an orphaned user message.
-          if (
-            !params.suppressAssistantDisplay &&
-            timedOut &&
-            !timedOutDuringCompaction &&
-            payloads.length === 0
-          ) {
-            return {
-              payloads: [
-                {
-                  text:
-                    "Request timed out before a response was generated. " +
-                    "Please try again, or increase `agents.defaults.timeoutSeconds` in your config.",
-                  isError: true,
-                },
-              ],
-              meta: {
-                durationMs: Date.now() - started,
-                agentMeta,
-                aborted,
-                stopReason: "timeout",
-                abortReason: abortReason ?? "request_timeout",
-                systemPromptReport: attempt.systemPromptReport,
-              },
-              didSendViaMessagingTool: attempt.didSendViaMessagingTool,
-              didSendDeterministicApprovalPrompt: attempt.didSendDeterministicApprovalPrompt,
-              messagingToolSentTexts: attempt.messagingToolSentTexts,
-              messagingToolSentMediaUrls: attempt.messagingToolSentMediaUrls,
-              messagingToolSentTargets: attempt.messagingToolSentTargets,
-              successfulCronAdds: attempt.successfulCronAdds,
-            };
-          }
-
-          log.debug(
-            `embedded run done: runId=${params.runId} sessionId=${params.sessionId} durationMs=${Date.now() - started} aborted=${aborted}`,
-          );
-          // A terminal assistant error can resolve here when no sibling or model
-          // fallback is available. Only successful attempts may set lastGood or
-          // clear the profile's recorded failure state via markAuthProfileUsed.
-          if (lastProfileId && lastAssistant?.stopReason !== "error") {
-            await markAuthProfileGood({
-              store: authStore,
-              provider,
-              profileId: lastProfileId,
-              agentDir: params.agentDir,
-            });
-            await markAuthProfileUsed({
-              store: authStore,
-              profileId: lastProfileId,
-              agentDir: params.agentDir,
-            });
-          }
-          return {
-            payloads: payloads.length ? payloads : undefined,
-            meta: {
-              durationMs: Date.now() - started,
-              agentMeta,
-              aborted,
-              abortReason: aborted
-                ? (abortReason ??
-                  (timedOut && !timedOutDuringCompaction ? "request_timeout" : undefined))
-                : undefined,
-              systemPromptReport: attempt.systemPromptReport,
-              // Handle client tool calls (OpenResponses hosted tools)
-              // Propagate the LLM stop reason so callers (lifecycle events,
-              // ACP bridge) can distinguish end_turn from max_tokens.
-              stopReason:
-                timedOut && !timedOutDuringCompaction
-                  ? "timeout"
-                  : attempt.clientToolCall
-                    ? "tool_calls"
-                    : attempt.yieldDetected
-                      ? "end_turn"
-                      : (lastAssistant?.stopReason as string | undefined),
-              pendingToolCalls: attempt.clientToolCall
-                ? [
-                    {
-                      id: randomBytes(5).toString("hex").slice(0, 9),
-                      name: attempt.clientToolCall.name,
-                      arguments: JSON.stringify(attempt.clientToolCall.params),
+                    if (hasOversized) {
+                      if (log.isEnabled("debug")) {
+                        log.debug(
+                          `[compaction-diag] decision diagId=${overflowDiagId} branch=truncate_tool_results ` +
+                            `isCompactionFailure=${isCompactionFailure} hasOversizedToolResults=${hasOversized} ` +
+                            `attempt=${overflowCompactionAttempts} maxAttempts=${MAX_OVERFLOW_COMPACTION_ATTEMPTS}`,
+                        );
+                      }
+                      toolResultTruncationAttempted = true;
+                      log.warn(
+                        `[context-overflow-recovery] Attempting tool result truncation for ${provider}/${modelId} ` +
+                          `(contextWindow=${contextWindowTokens} tokens)`,
+                      );
+                      const truncResult = await truncateOversizedToolResultsInSession({
+                        sessionFile: params.sessionFile,
+                        contextWindowTokens,
+                        sessionId: params.sessionId,
+                        sessionKey: params.sessionKey,
+                      });
+                      if (truncResult.truncated) {
+                        log.info(
+                          `[context-overflow-recovery] Truncated ${truncResult.truncatedCount} tool result(s); retrying prompt`,
+                        );
+                        // Do NOT reset overflowCompactionAttempts here — the global cap must remain
+                        // enforced across all iterations to prevent unbounded compaction cycles (OC-65).
+                        continue;
+                      }
+                      log.warn(
+                        `[context-overflow-recovery] Tool result truncation did not help: ${truncResult.reason ?? "unknown"}`,
+                      );
+                    } else if (log.isEnabled("debug")) {
+                      log.debug(
+                        `[compaction-diag] decision diagId=${overflowDiagId} branch=give_up ` +
+                          `isCompactionFailure=${isCompactionFailure} hasOversizedToolResults=${hasOversized} ` +
+                          `attempt=${overflowCompactionAttempts} maxAttempts=${MAX_OVERFLOW_COMPACTION_ATTEMPTS}`,
+                      );
+                    }
+                  }
+                  if (
+                    (isCompactionFailure ||
+                      overflowCompactionAttempts >= MAX_OVERFLOW_COMPACTION_ATTEMPTS ||
+                      toolResultTruncationAttempted) &&
+                    log.isEnabled("debug")
+                  ) {
+                    log.debug(
+                      `[compaction-diag] decision diagId=${overflowDiagId} branch=give_up ` +
+                        `isCompactionFailure=${isCompactionFailure} hasOversizedToolResults=unknown ` +
+                        `attempt=${overflowCompactionAttempts} maxAttempts=${MAX_OVERFLOW_COMPACTION_ATTEMPTS}`,
+                    );
+                  }
+                  const kind = isCompactionFailure ? "compaction_failure" : "context_overflow";
+                  return {
+                    payloads: [
+                      {
+                        text: "Context overflow: prompt too large for the model.",
+                        isError: true,
+                      },
+                    ],
+                    meta: {
+                      durationMs: Date.now() - started,
+                      agentMeta: buildErrorAgentMeta({
+                        sessionId: sessionIdUsed,
+                        provider,
+                        model: model.id,
+                        usageAccumulator,
+                        lastRunPromptUsage,
+                        lastAssistant,
+                        lastTurnTotal,
+                      }),
+                      systemPromptReport: attempt.systemPromptReport,
+                      error: { kind, message: errorText },
                     },
+                  };
+                }
+
+                if (promptError && !aborted) {
+                  // Normalize wrapped errors (e.g. abort-wrapped RESOURCE_EXHAUSTED) into
+                  // FailoverError so rate-limit classification works even for nested shapes.
+                  const normalizedPromptFailover = coerceToFailoverError(promptError, {
+                    provider: activeErrorContext.provider,
+                    model: activeErrorContext.model,
+                    profileId: lastProfileId,
+                  });
+                  const promptErrorDetails = normalizedPromptFailover
+                    ? describeFailoverError(normalizedPromptFailover)
+                    : describeFailoverError(promptError);
+                  const errorText = promptErrorDetails.message || describeUnknownError(promptError);
+                  if (await maybeRefreshRuntimeAuthForAuthError(errorText, runtimeAuthRetry)) {
+                    authRetryPending = true;
+                    continue;
+                  }
+                  // Handle role ordering errors with a user-friendly message
+                  if (/incorrect role information|roles must alternate/i.test(errorText)) {
+                    return {
+                      payloads: [
+                        {
+                          text:
+                            "Message ordering conflict - please try again. " +
+                            "If this persists, use /new to start a fresh session.",
+                          isError: true,
+                        },
+                      ],
+                      meta: {
+                        durationMs: Date.now() - started,
+                        agentMeta: buildErrorAgentMeta({
+                          sessionId: sessionIdUsed,
+                          provider,
+                          model: model.id,
+                          usageAccumulator,
+                          lastRunPromptUsage,
+                          lastAssistant,
+                          lastTurnTotal,
+                        }),
+                        systemPromptReport: attempt.systemPromptReport,
+                        error: { kind: "role_ordering", message: errorText },
+                      },
+                    };
+                  }
+                  // Handle image size errors with a user-friendly message (no retry needed)
+                  const imageSizeError = parseImageSizeError(errorText);
+                  if (imageSizeError) {
+                    const maxMb = imageSizeError.maxMb;
+                    const maxMbLabel =
+                      typeof maxMb === "number" && Number.isFinite(maxMb) ? `${maxMb}` : null;
+                    const maxBytesHint = maxMbLabel ? ` (max ${maxMbLabel}MB)` : "";
+                    return {
+                      payloads: [
+                        {
+                          text:
+                            `Image too large for the model${maxBytesHint}. ` +
+                            "Please compress or resize the image and try again.",
+                          isError: true,
+                        },
+                      ],
+                      meta: {
+                        durationMs: Date.now() - started,
+                        agentMeta: buildErrorAgentMeta({
+                          sessionId: sessionIdUsed,
+                          provider,
+                          model: model.id,
+                          usageAccumulator,
+                          lastRunPromptUsage,
+                          lastAssistant,
+                          lastTurnTotal,
+                        }),
+                        systemPromptReport: attempt.systemPromptReport,
+                        error: { kind: "image_size", message: errorText },
+                      },
+                    };
+                  }
+                  const promptFailureVerdict = await reportThroughSeam(
+                    normalizedPromptFailover ?? promptError,
+                  );
+                  const promptFailoverReason =
+                    promptFailureVerdict.failoverReason ??
+                    promptErrorDetails.reason ??
+                    classifyFailoverReason(errorText);
+                  const promptProfileFailureReason = promptFailureVerdict.profileFailureReason;
+                  const promptFailoverFailure =
+                    promptFailoverReason !== null || isFailoverErrorMessage(errorText);
+                  // Capture the failing profile before auth-profile rotation mutates `lastProfileId`.
+                  const failedPromptProfileId = attemptProfileId;
+                  const logPromptFailoverDecision = createFailoverDecisionLogger({
+                    stage: "prompt",
+                    runId: params.runId,
+                    rawError: errorText,
+                    failoverReason: promptFailoverReason,
+                    profileFailureReason: promptProfileFailureReason,
+                    provider,
+                    model: modelId,
+                    profileId: failedPromptProfileId,
+                    fallbackConfigured,
+                    aborted,
+                  });
+                  if (promptFailureVerdict.rescued) {
+                    // Same account, fresh credential; no bench happened.
+                    logPromptFailoverDecision("refresh_rescue");
+                    continue;
+                  }
+                  if (
+                    promptFailoverFailure &&
+                    promptFailoverReason !== "timeout" &&
+                    (await advanceAuthProfile())
+                  ) {
+                    logPromptFailoverDecision("rotate_profile");
+                    await maybeBackoffBeforeOverloadFailover(promptFailoverReason);
+                    continue;
+                  }
+                  const fallbackThinking = pickFallbackThinkingLevel({
+                    message: errorText,
+                    attempted: attemptedThinking,
+                  });
+                  if (fallbackThinking) {
+                    log.warn(
+                      `unsupported thinking level for ${provider}/${modelId}; retrying with ${fallbackThinking}`,
+                    );
+                    thinkLevel = fallbackThinking;
+                    continue;
+                  }
+                  // Throw FailoverError for prompt-side failover reasons when fallbacks
+                  // are configured so outer model fallback can continue on overload,
+                  // rate-limit, auth, or billing failures.
+                  if (fallbackConfigured && promptFailoverFailure) {
+                    const status = resolveFailoverStatus(promptFailoverReason ?? "unknown");
+                    logPromptFailoverDecision("fallback_model", { status });
+                    await maybeBackoffBeforeOverloadFailover(promptFailoverReason);
+                    throw (
+                      normalizedPromptFailover ??
+                      new FailoverError(errorText, {
+                        reason: promptFailoverReason ?? "unknown",
+                        provider,
+                        model: modelId,
+                        profileId: lastProfileId,
+                        status: resolveFailoverStatus(promptFailoverReason ?? "unknown"),
+                      })
+                    );
+                  }
+                  if (promptFailoverFailure || promptFailoverReason) {
+                    logPromptFailoverDecision("surface_error");
+                  }
+                  throw promptError;
+                }
+
+                const fallbackThinking = pickFallbackThinkingLevel({
+                  message: lastAssistant?.errorMessage,
+                  attempted: attemptedThinking,
+                });
+                if (fallbackThinking && !aborted) {
+                  log.warn(
+                    `unsupported thinking level for ${provider}/${modelId}; retrying with ${fallbackThinking}`,
+                  );
+                  thinkLevel = fallbackThinking;
+                  continue;
+                }
+
+                const authFailure = isAuthAssistantError(lastAssistant);
+                const rateLimitFailure = isRateLimitAssistantError(lastAssistant);
+                const billingFailure = isBillingAssistantError(lastAssistant);
+                const failoverFailure = isFailoverAssistantError(lastAssistant);
+                const preliminaryAssistantFailoverReason = classifyFailoverReason(
+                  lastAssistant?.errorMessage ?? "",
+                );
+                const cloudCodeAssistFormatError = attempt.cloudCodeAssistFormatError;
+                const imageDimensionError = parseImageDimensionError(
+                  lastAssistant?.errorMessage ?? "",
+                );
+
+                if (
+                  authFailure &&
+                  (await maybeRefreshRuntimeAuthForAuthError(
+                    lastAssistant?.errorMessage ?? "",
+                    runtimeAuthRetry,
+                  ))
+                ) {
+                  authRetryPending = true;
+                  continue;
+                }
+                const assistantFailureVerdict =
+                  failoverFailure || timedOut || authFailure || rateLimitFailure || billingFailure
+                    ? await reportThroughSeam(
+                        lastAssistant?.errorMessage?.trim()
+                          ? lastAssistant.errorMessage
+                          : new FailoverError(
+                              timedOut ? "LLM request timed out." : "LLM request failed.",
+                              {
+                                reason: timedOut
+                                  ? "timeout"
+                                  : rateLimitFailure
+                                    ? "rate_limit"
+                                    : billingFailure
+                                      ? "billing"
+                                      : authFailure
+                                        ? "auth"
+                                        : (preliminaryAssistantFailoverReason ?? "unknown"),
+                              },
+                            ),
+                      )
+                    : undefined;
+                const assistantFailoverReason =
+                  assistantFailureVerdict?.failoverReason ?? preliminaryAssistantFailoverReason;
+                const assistantProfileFailureReason =
+                  assistantFailureVerdict?.profileFailureReason ?? null;
+                // Capture the failing profile before auth-profile rotation mutates `lastProfileId`.
+                const failedAssistantProfileId = attemptProfileId;
+                const logAssistantFailoverDecision = createFailoverDecisionLogger({
+                  stage: "assistant",
+                  runId: params.runId,
+                  rawError: lastAssistant?.errorMessage?.trim(),
+                  failoverReason: assistantFailoverReason,
+                  profileFailureReason: assistantProfileFailureReason,
+                  provider: activeErrorContext.provider,
+                  model: activeErrorContext.model,
+                  profileId: failedAssistantProfileId,
+                  fallbackConfigured,
+                  timedOut,
+                  aborted,
+                });
+                if (imageDimensionError && lastProfileId) {
+                  const details = [
+                    imageDimensionError.messageIndex !== undefined
+                      ? `message=${imageDimensionError.messageIndex}`
+                      : null,
+                    imageDimensionError.contentIndex !== undefined
+                      ? `content=${imageDimensionError.contentIndex}`
+                      : null,
+                    imageDimensionError.maxDimensionPx !== undefined
+                      ? `limit=${imageDimensionError.maxDimensionPx}px`
+                      : null,
                   ]
-                : undefined,
-              ...(malformedToolCall ? { malformedToolCall } : {}),
-            },
-            didSendViaMessagingTool: attempt.didSendViaMessagingTool,
-            didSendDeterministicApprovalPrompt: attempt.didSendDeterministicApprovalPrompt,
-            messagingToolSentTexts: attempt.messagingToolSentTexts,
-            messagingToolSentMediaUrls: attempt.messagingToolSentMediaUrls,
-            messagingToolSentTargets: attempt.messagingToolSentTargets,
-            successfulCronAdds: attempt.successfulCronAdds,
-          };
+                    .filter(Boolean)
+                    .join(" ");
+                  log.warn(
+                    `Profile ${lastProfileId} rejected image payload${details ? ` (${details})` : ""}.`,
+                  );
+                }
+
+                if (assistantFailureVerdict?.rescued && !aborted) {
+                  // #498: same account, fresh credential; no bench happened.
+                  logAssistantFailoverDecision("refresh_rescue");
+                  continue;
+                }
+
+                // Retryable path failures may still try another account in this turn,
+                // but only the account-failure reporter decides whether that account
+                // is benched or receives a deliberate usage cooldown.
+                const shouldFailover =
+                  (!aborted && failoverFailure) || (timedOut && !timedOutDuringCompaction);
+
+                if (shouldFailover) {
+                  if (cloudCodeAssistFormatError && lastProfileId) {
+                    log.warn(
+                      `Profile ${lastProfileId} hit Cloud Code Assist format error. Tool calls will be sanitized on retry.`,
+                    );
+                  }
+
+                  const rotated = await advanceAuthProfile();
+                  if (rotated) {
+                    logAssistantFailoverDecision("rotate_profile");
+                    await maybeBackoffBeforeOverloadFailover(assistantFailoverReason);
+                    continue;
+                  }
+
+                  if (fallbackConfigured) {
+                    await maybeBackoffBeforeOverloadFailover(assistantFailoverReason);
+                    // Prefer formatted error message (user-friendly) over raw errorMessage
+                    const message =
+                      (lastAssistant
+                        ? formatAssistantErrorText(lastAssistant, {
+                            cfg: params.config,
+                            sessionKey: params.sessionKey ?? params.sessionId,
+                            provider: activeErrorContext.provider,
+                            model: activeErrorContext.model,
+                          })
+                        : undefined) ||
+                      lastAssistant?.errorMessage?.trim() ||
+                      (timedOut
+                        ? "LLM request timed out."
+                        : rateLimitFailure
+                          ? "LLM request rate limited."
+                          : billingFailure
+                            ? formatBillingErrorMessage(
+                                activeErrorContext.provider,
+                                activeErrorContext.model,
+                              )
+                            : authFailure
+                              ? "LLM request unauthorized."
+                              : "LLM request failed.");
+                    const status =
+                      resolveFailoverStatus(assistantFailoverReason ?? "unknown") ??
+                      (isTimeoutErrorMessage(message) ? 408 : undefined);
+                    logAssistantFailoverDecision("fallback_model", { status });
+                    throw new FailoverError(message, {
+                      reason: assistantFailoverReason ?? "unknown",
+                      provider: activeErrorContext.provider,
+                      model: activeErrorContext.model,
+                      profileId: lastProfileId,
+                      status,
+                    });
+                  }
+                  logAssistantFailoverDecision("surface_error");
+                }
+
+                if (
+                  attempt.easyCompactionRequest &&
+                  !aborted &&
+                  !promptError &&
+                  (attempt.easyCompactionPaused || lastAssistant?.stopReason !== "error")
+                ) {
+                  const request = attempt.easyCompactionRequest;
+                  const outputAllowanceExhausted = request.cause === "output_allowance_exhausted";
+                  const localCompactionDiagId = createCompactionDiagId();
+                  const localRuntimeContext = {
+                    ...buildEmbeddedCompactionRuntimeContext({
+                      sessionKey: params.sessionKey,
+                      messageChannel: params.messageChannel,
+                      messageProvider: params.messageProvider,
+                      agentAccountId: params.agentAccountId,
+                      currentChannelId: params.currentChannelId,
+                      currentThreadTs: params.currentThreadTs,
+                      currentMessageId: params.currentMessageId,
+                      authProfileId: lastProfileId,
+                      workspaceDir: resolvedWorkspace,
+                      agentDir,
+                      config: params.config,
+                      skillsSnapshot: params.skillsSnapshot,
+                      senderIsOwner: params.senderIsOwner,
+                      senderId: params.senderId,
+                      provider,
+                      modelId,
+                      thinkLevel,
+                      reasoningLevel: params.reasoningLevel,
+                      bashElevated: params.bashElevated,
+                      extraSystemPrompt: params.extraSystemPrompt,
+                      ownerNumbers: params.ownerNumbers,
+                    }),
+                    runId: params.runId,
+                    diagId: localCompactionDiagId,
+                    trigger: "local_easy",
+                    mechanism: request.mechanism,
+                    ...(request.projectedInputTokens !== undefined
+                      ? { currentTokenCount: request.projectedInputTokens }
+                      : {}),
+                    triggerPolicy: request.boundaries.diagnostics,
+                  };
+                  log.info(
+                    `[compaction] mechanism=local_easy provider=${provider}/${modelId} ` +
+                      `cause=${request.cause} ` +
+                      `contextWindow=${request.boundaries.contextWindowTokens} ` +
+                      `warningBoundary=${request.boundaries.warningBoundaryTokens} ` +
+                      `trigger=${request.boundaries.compactionTriggerTokens} ` +
+                      `observedContext=${request.projectedInputTokens ?? "provider_output_floor"}`,
+                  );
+                  const localEngineOwnsCompaction = contextEngine.info.ownsCompaction === true;
+                  const localCompactionOperationId = `${params.runId}:${localCompactionDiagId}`;
+                  let durableLocalCompactionStarted = false;
+                  const writeDurableLocalCompactionStatus = (
+                    state: "running" | "completed" | "cancelled" | "failed" | "skipped",
+                  ) => {
+                    const statusResult = appendCompactionStatusToTranscript({
+                      transcriptPath: params.sessionFile,
+                      operationId: localCompactionOperationId,
+                      state,
+                      runId: params.runId,
+                      trigger: "local_easy",
+                    });
+                    if (!statusResult.ok) {
+                      log.warn(
+                        `local Easy compaction status entry not written: ${statusResult.error ?? "unknown error"}`,
+                      );
+                    }
+                    return statusResult.ok;
+                  };
+                  if (localEngineOwnsCompaction) {
+                    durableLocalCompactionStarted = writeDurableLocalCompactionStatus("running");
+                  }
+                  // Live "we are compacting" signal for attached clients.
+                  //
+                  // Emitted for EVERY local compaction, not only when the engine owns
+                  // it: the durable status entry above reaches a browser in a
+                  // transcript snapshot, which during a run generally arrives after
+                  // the run has finished, so a compaction lasting minutes showed the
+                  // operator a chat that simply sat there. Only the pi auto-compaction
+                  // subscriber emitted this stream before, which is why the Easy path
+                  // -- the one that actually runs here -- was invisible.
+                  emitCompactionActivity({ runId: params.runId, phase: "start" });
+                  if (localEngineOwnsCompaction && hookRunner?.hasHooks("before_compaction")) {
+                    try {
+                      await hookRunner.runBeforeCompaction(
+                        { messageCount: -1, sessionFile: params.sessionFile },
+                        hookCtx,
+                      );
+                    } catch (hookError) {
+                      log.warn(
+                        `before_compaction hook failed during local Easy compaction: ${String(hookError)}`,
+                      );
+                    }
+                  }
+                  let compactResult: Awaited<ReturnType<typeof contextEngine.compact>>;
+                  try {
+                    compactResult = await contextEngine.compact({
+                      sessionId: params.sessionId,
+                      sessionKey: params.sessionKey,
+                      sessionFile: params.sessionFile,
+                      tokenBudget: ctxInfo.tokens,
+                      ...(request.projectedInputTokens !== undefined
+                        ? { currentTokenCount: request.projectedInputTokens }
+                        : {}),
+                      force: outputAllowanceExhausted,
+                      compactionTarget: outputAllowanceExhausted ? "budget" : "threshold",
+                      runtimeContext: localRuntimeContext,
+                    });
+                    if (compactResult.ok && compactResult.compacted) {
+                      autoCompactionCount += 1;
+                      await runContextEngineMaintenance({
+                        contextEngine,
+                        sessionId: params.sessionId,
+                        sessionKey: params.sessionKey,
+                        sessionFile: params.sessionFile,
+                        reason: "compaction",
+                        runtimeContext: localRuntimeContext,
+                      });
+                    } else {
+                      log.warn(
+                        `[compaction] mechanism=local_easy outcome=${compactResult.reason ?? "no_real_history"}`,
+                      );
+                    }
+                  } catch (error) {
+                    compactResult = { ok: false, compacted: false, reason: String(error) };
+                    log.warn(
+                      `[compaction] mechanism=local_easy outcome=failed error=${describeUnknownError(error)}`,
+                    );
+                  }
+                  emitCompactionActivity({
+                    runId: params.runId,
+                    phase: "end",
+                    completed: compactResult.ok && compactResult.compacted,
+                  });
+                  if (durableLocalCompactionStarted) {
+                    writeDurableLocalCompactionStatus(
+                      params.abortSignal?.aborted
+                        ? "cancelled"
+                        : compactResult.ok && compactResult.compacted
+                          ? "completed"
+                          : compactResult.ok
+                            ? "skipped"
+                            : "failed",
+                    );
+                  }
+                  if (
+                    localEngineOwnsCompaction &&
+                    compactResult.ok &&
+                    compactResult.compacted &&
+                    hookRunner?.hasHooks("after_compaction")
+                  ) {
+                    try {
+                      await hookRunner.runAfterCompaction(
+                        {
+                          messageCount: -1,
+                          compactedCount: -1,
+                          tokenCount: compactResult.result?.tokensAfter,
+                          sessionFile: params.sessionFile,
+                        },
+                        hookCtx,
+                      );
+                    } catch (hookError) {
+                      log.warn(
+                        `after_compaction hook failed during local Easy compaction: ${String(hookError)}`,
+                      );
+                    }
+                  }
+                  if (attempt.easyCompactionPaused) {
+                    const pausedResolution = easyCompactionContinuationGate.resolvePausedCompaction(
+                      {
+                        ...compactResult,
+                        cause: request.cause,
+                      },
+                    );
+                    if (pausedResolution.action === "resume_after_compaction") {
+                      // The persisted assistant/tool batch remains the active turn.
+                      // Reload it and continue before the provider subcall we paused.
+                      continue;
+                    }
+                    if (pausedResolution.action === "retry_once_without_threshold") {
+                      log.info(
+                        `[compaction] mechanism=local_easy outcome=${pausedResolution.reason} ` +
+                          "continuing once without the Easy threshold scheduler",
+                      );
+                      continue;
+                    }
+                    if (pausedResolution.action === "impossible_fit") {
+                      return buildCompactionImpossibleFitRunResult({
+                        reason: pausedResolution.reason,
+                        startedAtMs: started,
+                        sessionId: sessionIdUsed,
+                        provider,
+                        model: model.id,
+                        usageAccumulator,
+                        lastRunPromptUsage,
+                        lastAssistant,
+                        lastTurnTotal,
+                        systemPromptReport: attempt.systemPromptReport,
+                      });
+                    }
+                    throw new Error(
+                      `Easy compaction could not resume the paused tool loop: ${pausedResolution.reason ?? "unknown"}`,
+                    );
+                  }
+                }
+
+                const usage = toNormalizedUsage(usageAccumulator);
+                if (usage && lastTurnTotal && lastTurnTotal > 0) {
+                  usage.total = lastTurnTotal;
+                }
+                // Extract the last individual API call's usage for context-window
+                // utilization display. The accumulated `usage` sums input tokens
+                // across all calls (tool-use loops, compaction retries), which
+                // overstates the actual context size. `lastCallUsage` reflects only
+                // the final call, giving an accurate snapshot of current context.
+                const lastCallUsage = normalizeUsage(lastAssistant?.usage as UsageLike);
+                const promptTokens = derivePromptTokens(lastRunPromptUsage);
+                const agentMeta: EmbeddedPiAgentMeta = {
+                  sessionId: sessionIdUsed,
+                  provider: lastAssistant?.provider ?? provider,
+                  model: lastAssistant?.model ?? model.id,
+                  usage,
+                  lastCallUsage: lastCallUsage ?? undefined,
+                  promptTokens,
+                  compactionCount: autoCompactionCount > 0 ? autoCompactionCount : undefined,
+                };
+
+                const payloads = params.suppressAssistantDisplay
+                  ? []
+                  : buildEmbeddedRunPayloads({
+                      assistantTexts: attempt.assistantTexts,
+                      toolMetas: attempt.toolMetas,
+                      lastAssistant: attempt.lastAssistant,
+                      lastToolError: attempt.lastToolError,
+                      config: params.config,
+                      sessionKey: params.sessionKey ?? params.sessionId,
+                      provider: activeErrorContext.provider,
+                      model: activeErrorContext.model,
+                      verboseLevel: params.verboseLevel,
+                      reasoningLevel: params.reasoningLevel,
+                      toolResultFormat: resolvedToolResultFormat,
+                      suppressToolErrorWarnings: params.suppressToolErrorWarnings,
+                      inlineToolResultsAllowed: false,
+                      didSendViaMessagingTool: attempt.didSendViaMessagingTool,
+                      didSendDeterministicApprovalPrompt:
+                        attempt.didSendDeterministicApprovalPrompt,
+                    });
+                const malformedToolCall = detectMalformedToolCall(attempt.lastAssistant);
+
+                // Timeout aborts can leave the run without any assistant payloads.
+                // Emit an explicit timeout error instead of silently completing, so
+                // callers do not lose the turn as an orphaned user message.
+                if (
+                  !params.suppressAssistantDisplay &&
+                  timedOut &&
+                  !timedOutDuringCompaction &&
+                  payloads.length === 0
+                ) {
+                  return {
+                    payloads: [
+                      {
+                        text:
+                          "Request timed out before a response was generated. " +
+                          "Please try again, or increase `agents.defaults.timeoutSeconds` in your config.",
+                        isError: true,
+                      },
+                    ],
+                    meta: {
+                      durationMs: Date.now() - started,
+                      agentMeta,
+                      aborted,
+                      stopReason: "timeout",
+                      abortReason: abortReason ?? "request_timeout",
+                      systemPromptReport: attempt.systemPromptReport,
+                    },
+                    didSendViaMessagingTool: attempt.didSendViaMessagingTool,
+                    didSendDeterministicApprovalPrompt: attempt.didSendDeterministicApprovalPrompt,
+                    messagingToolSentTexts: attempt.messagingToolSentTexts,
+                    messagingToolSentMediaUrls: attempt.messagingToolSentMediaUrls,
+                    messagingToolSentTargets: attempt.messagingToolSentTargets,
+                    successfulCronAdds: attempt.successfulCronAdds,
+                  };
+                }
+
+                log.debug(
+                  `embedded run done: runId=${params.runId} sessionId=${params.sessionId} durationMs=${Date.now() - started} aborted=${aborted}`,
+                );
+                // A terminal assistant error can resolve here when no sibling or model
+                // fallback is available. Only successful attempts may set lastGood or
+                // clear the profile's recorded failure state via markAuthProfileUsed.
+                if (lastProfileId && lastAssistant?.stopReason !== "error") {
+                  await markAuthProfileGood({
+                    store: authStore,
+                    provider,
+                    profileId: lastProfileId,
+                    agentDir: params.agentDir,
+                  });
+                  await markAuthProfileUsed({
+                    store: authStore,
+                    profileId: lastProfileId,
+                    agentDir: params.agentDir,
+                  });
+                }
+                return {
+                  payloads: payloads.length ? payloads : undefined,
+                  meta: {
+                    durationMs: Date.now() - started,
+                    agentMeta,
+                    aborted,
+                    abortReason: aborted
+                      ? (abortReason ??
+                        (timedOut && !timedOutDuringCompaction ? "request_timeout" : undefined))
+                      : undefined,
+                    systemPromptReport: attempt.systemPromptReport,
+                    // Handle client tool calls (OpenResponses hosted tools)
+                    // Propagate the LLM stop reason so callers (lifecycle events,
+                    // ACP bridge) can distinguish end_turn from max_tokens.
+                    stopReason:
+                      timedOut && !timedOutDuringCompaction
+                        ? "timeout"
+                        : attempt.clientToolCall
+                          ? "tool_calls"
+                          : attempt.yieldDetected
+                            ? "end_turn"
+                            : (lastAssistant?.stopReason as string | undefined),
+                    pendingToolCalls: attempt.clientToolCall
+                      ? [
+                          {
+                            id: randomBytes(5).toString("hex").slice(0, 9),
+                            name: attempt.clientToolCall.name,
+                            arguments: JSON.stringify(attempt.clientToolCall.params),
+                          },
+                        ]
+                      : undefined,
+                    ...(malformedToolCall ? { malformedToolCall } : {}),
+                  },
+                  didSendViaMessagingTool: attempt.didSendViaMessagingTool,
+                  didSendDeterministicApprovalPrompt: attempt.didSendDeterministicApprovalPrompt,
+                  messagingToolSentTexts: attempt.messagingToolSentTexts,
+                  messagingToolSentMediaUrls: attempt.messagingToolSentMediaUrls,
+                  messagingToolSentTargets: attempt.messagingToolSentTargets,
+                  successfulCronAdds: attempt.successfulCronAdds,
+                };
+              }
+            } finally {
+              unsubscribeCredentialUpdates();
+              stopRuntimeAuthRefreshTimer();
+              await contextEngine.dispose?.();
+            }
+          },
+        ),
+      );
+      if (!terminalLifecycleObserved) {
+        const terminalError = resolveResolvedRunTerminalError(queuedResult, lastAttemptError);
+        if (terminalError) {
+          // `agent_end` belongs to an individual embedded attempt. This is the first
+          // boundary that knows OAuth/account/thinking/overflow retries are exhausted
+          // for the model. Throws stay non-terminal because the outer model-fallback
+          // or caller recovery loop may still continue under the same runId.
+          emitResolvedRunTerminalError(
+            params,
+            terminalError,
+            trackedOnAgentEvent,
+            queuedResult.meta.malformedToolCall,
+          );
+        } else if (
+          queuedResult.meta.stopReason === "timeout" &&
+          !(
+            params.deferAttemptTimeoutLifecycle === true &&
+            queuedResult.meta.abortReason === "candidate_timeout"
+          )
+        ) {
+          emitResolvedRunTimeoutEnd(params, queuedResult, trackedOnAgentEvent);
         }
-      } finally {
-        unsubscribeCredentialUpdates();
-        stopRuntimeAuthRefreshTimer();
-        await contextEngine.dispose?.();
       }
-    }),
-    );
-    if (!terminalLifecycleObserved) {
-      const terminalError = resolveResolvedRunTerminalError(queuedResult, lastAttemptError);
-      if (terminalError) {
-        // `agent_end` belongs to an individual embedded attempt. This is the first
-        // boundary that knows OAuth/account/thinking/overflow retries are exhausted
-        // for the model. Throws stay non-terminal because the outer model-fallback
-        // or caller recovery loop may still continue under the same runId.
-        emitResolvedRunTerminalError(
-          params,
-          terminalError,
-          trackedOnAgentEvent,
-          queuedResult.meta.malformedToolCall,
-        );
-      } else if (
-        queuedResult.meta.stopReason === "timeout" &&
-        !(
-          params.deferAttemptTimeoutLifecycle === true &&
-          queuedResult.meta.abortReason === "candidate_timeout"
-        )
-      ) {
-        emitResolvedRunTimeoutEnd(params, queuedResult, trackedOnAgentEvent);
-      }
-    }
-    return queuedResult;
-  }, {
-    // #481 plumbing. NO UI CONSUMER EXISTS, by operator decision on 2026-08-20
-    // (round LOG + issue #481): the webchat queued-row and take-back controls
-    // were built, found unreachable by hand -- a message typed mid-turn takes
-    // the STEER path and joins the running turn rather than queueing here --
-    // and removed. Do not assume this state is surfaced anywhere. onQueued is
-    // threaded end to end and currently unset by every caller; wiring a
-    // consumer means supplying it, not re-plumbing.
-    onQueued: params.onQueued,
-    // Withdrawal is DISARMED on purpose. Passing params.abortSignal here would
-    // arm it for EVERY run type -- cron, subagents, teammates, chat -- and
-    // change what an abort does while a turn waits: today it starts and aborts
-    // early, armed it would reject with CommandLaneWithdrawnError instead. Chat
-    // handles that error; the other callers were never audited for it, and the
-    // bar set for keeping this plumbing was that it cannot break normal flow.
-    // A future consumer arms it for ITS OWN runs by setting withdrawSignal, and
-    // must handle CommandLaneWithdrawnError on that path.
-    signal: params.withdrawSignal,
-  });
+      return queuedResult;
+    },
+    {
+      // #481 plumbing. NO UI CONSUMER EXISTS, by operator decision on 2026-08-20
+      // (round LOG + issue #481): the webchat queued-row and take-back controls
+      // were built, found unreachable by hand -- a message typed mid-turn takes
+      // the STEER path and joins the running turn rather than queueing here --
+      // and removed. Do not assume this state is surfaced anywhere. onQueued is
+      // threaded end to end and currently unset by every caller; wiring a
+      // consumer means supplying it, not re-plumbing.
+      onQueued: params.onQueued,
+      // Withdrawal is DISARMED on purpose. Passing params.abortSignal here would
+      // arm it for EVERY run type -- cron, subagents, teammates, chat -- and
+      // change what an abort does while a turn waits: today it starts and aborts
+      // early, armed it would reject with CommandLaneWithdrawnError instead. Chat
+      // handles that error; the other callers were never audited for it, and the
+      // bar set for keeping this plumbing was that it cannot break normal flow.
+      // A future consumer arms it for ITS OWN runs by setting withdrawSignal, and
+      // must handle CommandLaneWithdrawnError on that path.
+      signal: params.withdrawSignal,
+    },
+  );
   return result;
 }

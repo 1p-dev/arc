@@ -188,7 +188,7 @@ function extractErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function terminalOAuthRefreshError(params: {
+export function terminalOAuthRefreshError(params: {
   provider: string;
   profileId: string;
   cause?: unknown;
@@ -424,7 +424,10 @@ async function refreshOAuthTokenOwned(
 
       // Forced attempt: clear transient history so escalation restarts from
       // this attempt's result (see RefreshOAuthTokenParams.force).
-      if (params.force && store.usageStats?.[params.profileId]?.oauthRefreshFailure?.kind === "transient") {
+      if (
+        params.force &&
+        store.usageStats?.[params.profileId]?.oauthRefreshFailure?.kind === "transient"
+      ) {
         store.usageStats[params.profileId] = {
           ...store.usageStats[params.profileId],
           oauthRefreshFailure: undefined,

@@ -66,6 +66,9 @@ target; probing cannot heal intent) — and only those.
   deliberate-upsert seam).
 - Removal of the account row (the disable dies with the row).
 - For timed disables: their own expiry, by derivation at read time.
+- A terminal OAuth refresh failure (the chain is known dead) is a STANDING
+  failure disable: no window, no background re-request; only a reconnect
+  lifts it (ruling 27).
 
 ## The surface doctrine
 
@@ -145,6 +148,29 @@ chat fell to kimi-k3 during an overload drill and stayed there). After a
 transient fallback the selection is untouched and the next turn re-resolves
 from the chain primary organically. The fallback card (recovery framing,
 with the explainer) is the whole record of the event.
+
+## Every account before the next model
+
+Operator, 2026-08-21, verbatim: "all fallovers should check the other
+accounts if they can obviously.. unless it's provider off, it's meant to fan
+out to all accounts that could serve the model in the chain before quitting."
+(Ruling 27.)
+
+- On any dispatch failure of a model, every usable sibling account is tried
+  -- at account SELECTION (credential resolution) and at the prompt/assistant
+  stage alike -- before the walk moves to the next model. The first account's
+  error surfaces only when no usable sibling remains; then, and only then,
+  the provider-level sentence ("every usable account was rejected") is true.
+- Exceptions, each because another account cannot help: the provider is
+  switched off (no account is a candidate); an account the operator switched
+  off (never a candidate, never a probe target); model-property failures
+  (context too small / fit, model not found).
+- A terminal-dead account stays out until reconnect: no lapsing window, and
+  no background sweep asks its chain to refresh.
+- This closes divergence D2 of the routing/fallover walk map ("two 'try the
+  next thing' policies, one reason vocabulary"): the account layer fans out
+  on every account-benching reason (canon reason-policy `benchesProfile`),
+  and the model layer leaves a provider only after that fan-out is exhausted.
 
 ## Agent tooling
 

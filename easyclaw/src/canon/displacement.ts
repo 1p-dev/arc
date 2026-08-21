@@ -166,12 +166,14 @@ export function describeTraceReason(
       return "provider not connected";
     case "not_allowed":
       return "not allowed for this agent";
+    // Ruling 27: every usable account is tried before a model is left, so an
+    // auth-class reason at the model level speaks for all of them.
     case "auth":
-      return "signed out, needs reconnecting";
+      return "signed out on every usable account, needs reconnecting";
     case "auth_permanent":
-      return "the account was rejected, needs reconnecting";
+      return "every usable account was rejected, needs reconnecting";
     case "session_expired":
-      return "session expired, needs signing in again";
+      return "session expired on every usable account, needs signing in again";
     case "billing":
       return "billing problem on the account";
     case "rate_limit":

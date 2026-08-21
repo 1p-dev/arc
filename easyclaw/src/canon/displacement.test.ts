@@ -72,7 +72,12 @@ describe("the explainer: trace rows, phrases, remedy, why", () => {
     expect(describeTraceReason("provider_disabled")).toBe("provider switched off by you");
     expect(describeTraceReason("operator_ignored")).toBe("ignored by you");
     expect(describeTraceReason("model_not_found")).toBe("model not found");
-    expect(describeTraceReason("auth")).toBe("signed out, needs reconnecting");
+    expect(describeTraceReason("auth")).toBe(
+      "signed out on every usable account, needs reconnecting",
+    );
+    expect(describeTraceReason("auth_permanent")).toBe(
+      "every usable account was rejected, needs reconnecting",
+    );
     expect(describeTraceReason("rate_limit", { until: NOW + 12 * 60_000, now: NOW })).toBe(
       "rate-limited, about 12 minutes to go",
     );
@@ -93,7 +98,7 @@ describe("the explainer: trace rows, phrases, remedy, why", () => {
       }),
     ).toBe("Skipped openai-codex/gpt-5.6-terra — provider switched off by you.");
     expect(formatTraceStep({ ref: "xai/grok-4.6", outcome: "failed", reason: "auth" })).toBe(
-      "Tried xai/grok-4.6 — signed out, needs reconnecting.",
+      "Tried xai/grok-4.6 — signed out on every usable account, needs reconnecting.",
     );
     expect(formatTraceStep({ ref: "anthropic/claude-opus-5", outcome: "served" })).toBe(
       "Serving from anthropic/claude-opus-5.",
@@ -124,7 +129,7 @@ describe("the explainer: trace rows, phrases, remedy, why", () => {
     expect(why).toBe(
       "Skipped openai-codex/gpt-5.6-terra — provider switched off by you. " +
         "Skipped moonshot/kimi-k3 — rate-limited, about 10 minutes to go. " +
-        "Tried xai/grok-4.6 — signed out, needs reconnecting. " +
+        "Tried xai/grok-4.6 — signed out on every usable account, needs reconnecting. " +
         "Serving from anthropic/claude-opus-5. " +
         "What you can do: re-enable the provider under Settings → Providers, or wait for it to recover, or reconnect the account under Settings → Providers, or pick another model.",
     );
@@ -218,7 +223,7 @@ describe("the terminal walk: nothing served", () => {
         ],
       }),
     ).toBe(
-      "No model could serve this turn. Tried openai-codex/gpt-5.6-terra — signed out, needs reconnecting. Skipped openai-codex/gpt-5.5 — signed out, needs reconnecting. No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
+      "No model could serve this turn. Tried openai-codex/gpt-5.6-terra — signed out on every usable account, needs reconnecting. Skipped openai-codex/gpt-5.5 — signed out on every usable account, needs reconnecting. No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
     );
   });
 

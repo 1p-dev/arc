@@ -207,7 +207,13 @@ export function registerAvailabilityFaultHook(hook: AvailabilityFaultHook | null
  * 3. an injected class-P fault (W5) — outranks derived state only;
  * 4. deliberate usage cooldown — applies even to bypass providers;
  * 5. aggregator bypass — otherwise available regardless of failure windows;
- * 6. automatic failure disable (billing/auth_permanent ladder);
+ * 6. terminal oauth refresh evidence -- a STANDING failure disable, no window
+ *    (ruling 27, 2026-08-21): the chain is known dead until the operator
+ *    reconnects; the old escalating window lapsed and put a dead account back
+ *    into selection, where it was picked first and abandoned the provider
+ *    (live, ai.host.example.com). Above the timed window so the verdict never carries
+ *    an `until` for a dead chain;
+ * 6b. automatic failure disable (billing/auth_permanent ladder, timed);
  * 7. transient failure cooldown;
  * 8. transient refresh backoff (#483).
  */
@@ -255,6 +261,13 @@ export function resolveAccountAvailability(params: {
   }
   if (!stats) {
     return { state: "available" };
+  }
+  // Ruling 27: terminal refresh evidence is a STANDING failure disable -- it
+  // outranks the timed failure window below (which the bench may also have
+  // written) so the verdict carries no `until`; only a reconnect (a new
+  // credential clears the evidence) lifts it.
+  if (hasTerminalOAuthRefreshEvidence(stats.oauthRefreshFailure)) {
+    return { state: "disabled", source: "failure", reason: "auth_permanent" };
   }
   const disabled = activeWindow(stats.disabledUntil, now);
   if (disabled !== null) {

@@ -1,4 +1,5 @@
 import { isOperatorDisableActive } from "../../canon/availability.js";
+import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { resolveAuthProfileOrder } from "./order.js";
 import type { AuthProfileStore } from "./types.js";
@@ -129,8 +130,12 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
   //    exists to heal transient state, and it cannot heal operator intent
   //    (canon availability, ruling 19). The operator's own explicit Test
   //    takes the isolated-probe path and is unaffected.
+  // ...nor is a terminal-dead chain (ruling 27): probing heals transient state,
+  // and a known-dead refresh chain heals only by reconnect.
   const probeEligible = order.filter(
-    (id) => !isOperatorDisableActive(store.operatorDisabled?.[id], ts),
+    (id) =>
+      !isOperatorDisableActive(store.operatorDisabled?.[id], ts) &&
+      !hasTerminalOAuthRefreshEvidence(store.usageStats?.[id]?.oauthRefreshFailure),
   );
   if (probeEligible.length === 0) {
     return { profileId: undefined, allInCooldown: true, isProbe: false, order };

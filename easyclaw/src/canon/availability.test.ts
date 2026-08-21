@@ -373,6 +373,93 @@ describe("oauth refresh evidence predicates", () => {
 // The provider arm of operator intent (#488): one derivation consumed by route
 // compile, run-primary admission and the annotation. Pinned here so a consumer
 // can never re-derive it with a different notion of "off".
+describe("terminal refresh evidence is a standing failure disable (ruling 27)", () => {
+  const terminal = {
+    credentialHash: "hash",
+    kind: "terminal" as const,
+    attemptCount: 14,
+    failedAt: PAST,
+  };
+
+  it("disables the account with no window; nothing but a reconnect (cleared evidence) lifts it", () => {
+    const verdict = resolveAccountAvailability({
+      stats: { oauthRefreshFailure: terminal, disabledUntil: PAST },
+      provider: "openai-codex",
+      now: NOW,
+    });
+    expect(verdict).toEqual({ state: "disabled", source: "failure", reason: "auth_permanent" });
+    expect(isAccountUsable(verdict)).toBe(false);
+    // The old escalating window lapsing changes nothing.
+    expect(
+      resolveAccountAvailability({
+        stats: { oauthRefreshFailure: terminal, disabledUntil: PAST, cooldownUntil: PAST },
+        provider: "openai-codex",
+        now: LATER,
+      }).state,
+    ).toBe("disabled");
+    // Evidence cleared (a reconnect wrote a new credential): available again.
+    expect(
+      resolveAccountAvailability({
+        stats: { disabledUntil: PAST },
+        provider: "openai-codex",
+        now: NOW,
+      }),
+    ).toEqual({ state: "available" });
+  });
+
+  it("sits below the operator and usage arms in the ladder, above the transient windows", () => {
+    expect(
+      resolveAccountAvailability({
+        stats: { oauthRefreshFailure: terminal },
+        provider: "openai-codex",
+        operatorDisable: { setAt: PAST },
+        now: NOW,
+      }),
+    ).toEqual({ state: "disabled", source: "operator" });
+    expect(
+      resolveAccountAvailability({
+        stats: { oauthRefreshFailure: terminal, usageCooldownUntil: FUTURE },
+        provider: "openai-codex",
+        now: NOW,
+      }),
+    ).toMatchObject({ state: "cooled", kind: "usage" });
+    expect(
+      resolveAccountAvailability({
+        stats: { oauthRefreshFailure: terminal, cooldownUntil: FUTURE },
+        provider: "openai-codex",
+        now: NOW,
+      }),
+    ).toMatchObject({ state: "disabled", source: "failure", reason: "auth_permanent" });
+    // Above the timed failure window too: a bench may have written
+    // disabledUntil, but a dead chain reports standing, never with an until.
+    const benchedAndDead = resolveAccountAvailability({
+      stats: {
+        oauthRefreshFailure: terminal,
+        disabledUntil: FUTURE,
+        disabledReason: "auth_permanent",
+      },
+      provider: "openai-codex",
+      now: NOW,
+    });
+    expect(benchedAndDead).toEqual({
+      state: "disabled",
+      source: "failure",
+      reason: "auth_permanent",
+    });
+    expect("until" in benchedAndDead).toBe(false);
+  });
+
+  it("a transient refresh backoff is still only a cooled window", () => {
+    expect(
+      resolveAccountAvailability({
+        stats: { oauthRefreshFailure: { ...terminal, kind: "transient", retryAt: FUTURE } },
+        provider: "openai-codex",
+        now: NOW,
+      }),
+    ).toMatchObject({ state: "cooled", kind: "refresh", until: FUTURE });
+  });
+});
+
 describe("operator-disabled provider ids", () => {
   const lower = (id: string) => id.trim().toLowerCase();
 

@@ -2260,7 +2260,7 @@ describe("agentCommand", () => {
           { ref: "openai/gpt-5.2", outcome: "served" },
         ],
         why:
-          "Tried openai-codex/gpt-5.6-terra — signed out, needs reconnecting. Serving from openai/gpt-5.2. " +
+          "Tried openai-codex/gpt-5.6-terra — signed out on every usable account, needs reconnecting. Serving from openai/gpt-5.2. " +
           "What you can do: reconnect the account under Settings → Providers, or pick another model.",
         attempt: 1,
       });
