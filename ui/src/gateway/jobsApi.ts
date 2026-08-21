@@ -3128,8 +3128,19 @@ export function useProviderCooldownState(): {
   useEffect(
     () =>
       subscribeProviderUsageRefresh(() => {
+        // Refetch, but do NOT clear first. Emptying the map publishes "this
+        // account has no cooldown" to every consumer for one frame -- an answer
+        // nobody measured, and one that is never true of a cooling account.
+        //
+        // The operator saw it on host.example.com: refreshing a cooling Claude account
+        // flashed a red "usage limit reached" label for a frame. That label is
+        // suppressed while a cooldown row covers the same rate limit, and the
+        // suppression was not missing -- it was being fed a momentary lie.
+        //
+        // Clearing bought nothing: the map is replaced wholesale on success
+        // below. `knownRef` stays reset, because that is change detection
+        // rather than display state.
         knownRef.current = null;
-        setMap({});
         doFetch();
       }),
     [doFetch],
