@@ -18,6 +18,7 @@ import {
   SessionStore,
   type SessionEntry,
 } from "../../config/sessions.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -73,12 +74,39 @@ function resolveMutationTarget(requestedSessionKey: string): MutationTarget | nu
   };
 }
 
+const log = createSubsystemLogger("chat-mutations");
+
 function errorMessage(error: unknown, fallback: string): string {
   if (error && typeof error === "object" && "message" in error) {
     const message = (error as { message?: unknown }).message;
-    if (typeof message === "string") return message;
+    if (typeof message === "string" && message) return message;
   }
+  // A thrown string, or anything else without a usable `message`, still says
+  // more than the fallback: "Failed to delete message" on its own leaves the
+  // operator and whoever reads the report with nothing to go on.
+  if (typeof error === "string" && error) return error;
   return fallback;
+}
+
+/**
+ * Record why a mutation failed before answering the client.
+ *
+ * These handlers used to catch, flatten the error to a fixed sentence and
+ * return it -- so an exception anywhere in the rewrite (indexing, planning,
+ * the file rewrite, usage projection) reached the operator as "Failed to
+ * delete message" and left no trace anywhere else. There was nothing to debug
+ * from: not the message, not the type, not the stack.
+ */
+function logMutationFailure(method: string, sessionKey: string | undefined, error: unknown): void {
+  log.error(
+    `${method} failed`,
+    {
+      sessionKey,
+      errorType: error?.constructor?.name ?? typeof error,
+      message: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    },
+  );
 }
 
 async function createRewrittenTranscriptUsage(
@@ -276,6 +304,7 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
         });
       });
     } catch (error) {
+      logMutationFailure("chat.fork", sourceSessionKey, error);
       respond(false, { message: errorMessage(error, "Failed to fork chat") });
     }
   },
@@ -358,6 +387,7 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
         respond(true, { ok: true, messagesRemaining: remaining });
       });
     } catch (error) {
+      logMutationFailure("chat.deleteMessage", sessionKey, error);
       respond(false, { message: errorMessage(error, "Failed to delete message") });
     }
   },
@@ -467,6 +497,7 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
         });
       });
     } catch (error) {
+      logMutationFailure("chat.rewind", sessionKey, error);
       respond(false, { message: errorMessage(error, "Failed to rewind chat") });
     }
   },
