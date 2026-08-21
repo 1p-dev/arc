@@ -38,21 +38,28 @@ export type DurationStyle = "countdown" | "elapsed";
 const MINUTE_MS = 60_000;
 
 /**
- * Rounding, decided once for all six former copies: FLOOR, both directions.
+ * Rounding: a countdown rounds UP, an elapsed time rounds DOWN.
  *
- * The first draft ceiled countdowns, reasoning that "0m" on a live countdown
- * reads as expired. True at the bottom of the range and wrong everywhere above
- * it: with 3m05s left, ceil says "4m", overstating by fifty-five seconds, where
- * floor says "3m" and understates by five. The bottom case is handled where it
- * actually occurs -- the sub-minute branch below, which never says "0m" while
- * time remains -- rather than by distorting every other value to protect it.
+ * This was briefly floor in both directions, changed to satisfy a pre-existing
+ * `retrying in 3m` expectation. That was the wrong way round -- I let a failing
+ * test change a behaviour instead of asking whether the test was right -- and a
+ * fifth assertion site said so: a nine-minute cooldown rendered "Cooling 8m".
  *
- * Caught by a test I had not touched: `retrying in 3m` became `4m`. Worth
- * recording, because the reasoning for ceil was sound and still produced a
- * worse label at every value but one.
+ * The decisive case is not the arithmetic but what the label can never say. Any
+ * measurable moment after a nine-minute cooldown starts, floor shows "8m", so a
+ * meter can never display the value it was configured with, and understates the
+ * wait by up to fifty-nine seconds. Ceil shows "9m" for the whole ninth minute:
+ * "no more than nine minutes", which is what a countdown means. Overstating a
+ * wait costs a reader some patience; understating it sends them back early to
+ * something that is not ready.
+ *
+ * The `retrying in 3m05s -> 4m` case is the price, and it is the right price:
+ * "up to 4 minutes" is true. That expectation was written against
+ * `compactDuration`, an ELAPSED formatter reused for a countdown, so it encoded
+ * elapsed semantics on a value that is counting down.
  */
-function totalMinutes(ms: number): number {
-  return Math.floor(ms / MINUTE_MS);
+function totalMinutes(ms: number, style: DurationStyle): number {
+  return style === "countdown" ? Math.ceil(ms / MINUTE_MS) : Math.floor(ms / MINUTE_MS);
 }
 
 /**
@@ -69,7 +76,7 @@ export function formatDurationSpan(ms: number, style: DurationStyle): string {
   // Sub-minute: a countdown says "1m" (it is still ticking and "0m" would read
   // as done); an elapsed time can say the seconds honestly.
   if (seconds < 60) return style === "countdown" ? "1m" : `${seconds}s`;
-  const minutes = totalMinutes(ms);
+  const minutes = totalMinutes(ms, style);
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {

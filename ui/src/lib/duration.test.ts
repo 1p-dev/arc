@@ -52,15 +52,17 @@ describe("countdowns", () => {
 
   // Rounding decided once: a countdown rounds UP, so a live cooldown never
   // reads "0m" while it is still running.
-  // Floors like everything else, EXCEPT that it never says "0m" while time
-  // remains -- the one case ceiling was introduced to protect, handled where it
-  // occurs instead of by rounding every other value up.
-  it("never says 0m while time remains, and does not overstate above that", () => {
+  // Rounds UP, so the label means "no more than this". The case that settles
+  // it: a nine-minute cooldown. Flooring, it reads "8m" at any measurable
+  // moment after it starts -- a meter that can never show the value it was
+  // configured with, understating the wait by up to fifty-nine seconds.
+  it("rounds up, so a nine-minute wait can actually say nine minutes", () => {
+    expect(formatDurationSpan(9 * 60_000 - 3, "countdown")).toBe("9m");
     expect(formatDurationSpan(30_000, "countdown")).toBe("1m");
-    expect(formatDurationSpan(61_000, "countdown")).toBe("1m");
-    // 3m05s: "3m" understates by five seconds, "4m" would overstate by
-    // fifty-five. This is the assertion an untouched test caught me on.
-    expect(formatDurationSpan(185_000, "countdown")).toBe("3m");
+    expect(formatDurationSpan(61_000, "countdown")).toBe("2m");
+    // The price: 3m05s reads "4m". "Up to 4 minutes" is true, and overstating
+    // a wait costs patience where understating sends someone back early.
+    expect(formatDurationSpan(185_000, "countdown")).toBe("4m");
   });
 
   it("returns empty once it has passed, leaving the wording to the caller", () => {

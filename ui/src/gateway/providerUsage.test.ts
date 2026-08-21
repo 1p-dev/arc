@@ -301,7 +301,7 @@ describe("provider usage freshness", () => {
         undefined,
         now,
       ),
-    ).toBe("Updated 1m ago · retrying in 3m");
+    ).toBe("Updated 1m ago · retrying in 4m");
   });
 
   it("does not call a never-read account refreshing or retrying", () => {
@@ -325,7 +325,7 @@ describe("provider usage freshness", () => {
         undefined,
         now,
       ),
-    ).toBe("No usage yet · retrying in 3m");
+    ).toBe("No usage yet · retrying in 4m");
   });
 
   it("still says nothing when a permanent auth failure owns the account", () => {
