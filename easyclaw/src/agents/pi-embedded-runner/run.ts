@@ -4,7 +4,6 @@ import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/stat
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
-import { isBenchableFailureReason } from "../../canon/reason-policy.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import {
   ensureRuntimePluginsLoadedForAgent,
@@ -127,6 +126,7 @@ import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
 import { buildResolvedRunTerminalErrorData } from "./run/terminal-lifecycle.js";
+import { classifySelectionFailure } from "./selection-failure.js";
 import { isPreemptiveContextOverflowError } from "./tool-result-context-guard.js";
 import {
   truncateOversizedToolResultsInSession,
@@ -1278,11 +1278,10 @@ export async function runEmbeddedPiAgent(
                     // provider-level sentence is true). Anything not account-scoped
                     // -- no profile, a model-property reason -- still propagates at
                     // once, exactly as before.
-                    const accountScoped =
-                      err.profileId === sel.profileId &&
-                      err.reason !== undefined &&
-                      isBenchableFailureReason(err.reason);
-                    if (!accountScoped) {
+                    if (
+                      classifySelectionFailure({ error: err, selectedProfileId: sel.profileId }) !==
+                      "account_scoped"
+                    ) {
                       throw err;
                     }
                     try {
