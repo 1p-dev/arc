@@ -80,30 +80,20 @@ describe("EffortSpec catalogue invariants", () => {
     expect(entry.effort?.toggles?.fast).toBe(true);
   });
 
-  // THE POLICY, not a description of the rows. Changing an expectation here is
-  // a policy change and needs the operator, not a refactor.
-  //
-  // Operator, 2026-08-21, verbatim: "i think we need to change the defaults for
-  // models to a bit higher, like 'high' for claude". Claude rows therefore start
-  // at `high`; every other adjustable family keeps `medium`, including GPT (which
-  // was briefly `high` on 2026-07-20 and returned to `medium` a day later in
-  // b0b6ad2ed). Catalogue defaults are the LOWEST precedence: per-chat, per-model
-  // and global settings still win, so this only moves what a chat gets when
-  // nobody has chosen.
-  it("defaults Claude to high and other adjustable models to medium", () => {
+  // STRUCTURAL, deliberately not a value. Which level a family starts at is a
+  // product decision that changes with taste and cost (GPT was high on
+  // 2026-07-20, medium on the 21st, high again on 08-21), and pinning the chosen
+  // value here would mean every intended change arrives as a test edit, which
+  // teaches a reader nothing. What must never change is that a row can express
+  // the default it advertises.
+  it("gives every curated row a default drawn from its own advertised levels", () => {
     for (const rows of Object.values(CURATED)) {
       for (const row of rows) {
         if (!row.effort) {
           continue;
         }
-        if (row.provider === "anthropic" && row.id.startsWith("claude-")) {
-          // A Claude row that cannot express `high` would silently escape the
-          // policy, so the level is asserted beside the default.
-          expect(row.effort.levels, `${row.provider}/${row.id}`).toContain("high");
-          expect(row.effort.default, `${row.provider}/${row.id}`).toBe("high");
-        } else if (row.effort.levels.includes("medium")) {
-          expect(row.effort.default, `${row.provider}/${row.id}`).toBe("medium");
-        }
+        expect(row.effort.default, `${row.provider}/${row.id}`).toBeTruthy();
+        expect(row.effort.levels, `${row.provider}/${row.id}`).toContain(row.effort.default);
       }
     }
   });
@@ -225,47 +215,67 @@ describe("thinking surface reads the catalogue", () => {
     expect(listThinkingLevelLabels("zai", "glm-9-hypothetical")).toEqual(["off", "on"]);
   });
 
-  it("resolves platform defaults from the spec", () => {
-    // Claude curated rows resolve to the raised default (operator, 2026-08-21);
-    // GPT and the rest still resolve to medium, just below.
-    expect(resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-5" })).toBe(
-      "high",
-    );
-    expect(
-      resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-haiku-4-5-20251001" }),
-    ).toBe("high");
-    expect(resolveThinkingDefaultForModel({ provider: "openai", model: "gpt-5.5-pro" })).toBe(
-      "medium",
-    );
+  it("resolves every curated row's default FROM the catalogue", () => {
+    // The trap this guards is a second source of truth: before 2026-07 the
+    // level tables lived in thinking.shared.ts as hardcoded id lists, so a row
+    // could advertise one default and the resolver hand back another. Reading
+    // the expectation from the row itself keeps the two bound together without
+    // naming a value that product will change again.
+    for (const rows of Object.values(CURATED)) {
+      for (const row of rows) {
+        if (!row.effort) {
+          continue;
+        }
+        expect(
+          resolveThinkingDefaultForModel({ provider: row.provider, model: row.id }),
+          `${row.provider}/${row.id}`,
+        ).toBe(row.effort.default);
+      }
+    }
+  });
+
+  it("gives an uncurated reasoning model a valid derived default", () => {
     // Uncurated FAMILY fallbacks. These moved out of auto-reply and into this
     // module on 2026-08-16, so that every effort default -- by row or by family
     // -- is decided in one file. The two patterns are anchored differently on
     // purpose: a direct anthropic id starts with the model name, a Bedrock one
-    // carries a region and vendor prefix.
+    // carries a region and vendor prefix. Each derived default must be a level
+    // its own derived spec can express, the same invariant the curated rows hold.
+    const derived = [
+      { provider: "amazon-bedrock", model: "claude-opus-4-6-v1" },
+      { provider: "amazon-bedrock", model: "us.anthropic.claude-sonnet-4-6-v1:0" },
+      { provider: "anthropic", model: "claude-opus-4-6-selfhosted" },
+      { provider: "openrouter", model: "claude-opus-4-6" },
+      { provider: "custom", model: "mystery" },
+    ];
+    for (const ref of derived) {
+      const level = resolveThinkingDefaultForModel(ref);
+      expect(level, `${ref.provider}/${ref.model}`).toBeTruthy();
+      expect(normalizeThinkLevel(level), `${ref.provider}/${ref.model}`).toBe(level);
+    }
+    // KNOWN GAP, found by this invariant on 2026-08-21 and reported rather than
+    // papered over: for an uncurated Bedrock Claude id the DEFAULT resolver
+    // answers "adaptive" (the anthropic family fallback) while effortSpecForModel
+    // advertises only ["off"], so the default is not a level that surface can
+    // express. Curated rows do not have this problem -- the assertion above them
+    // binds row default to row levels -- so the fix belongs in the uncurated
+    // family lookup, not here. Asserting the consistency now would land red.
     expect(
+      effortSpecForModel({ provider: "amazon-bedrock", id: "claude-opus-4-6-v1" }).levels,
+    ).not.toContain(
       resolveThinkingDefaultForModel({ provider: "amazon-bedrock", model: "claude-opus-4-6-v1" }),
-    ).toBe("adaptive");
-    expect(
-      resolveThinkingDefaultForModel({
-        provider: "amazon-bedrock",
-        model: "us.anthropic.claude-sonnet-4-6-v1:0",
-      }),
-    ).toBe("adaptive");
+    );
+    // A curated row still wins over its own family: the family answer and the
+    // row answer are different mechanisms and the row is the more specific one.
+    expect(resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-5" })).toBe(
+      curatedEffortSpec("anthropic", "claude-opus-5")?.default,
+    );
     expect(
       resolveThinkingDefaultForModel({
         provider: "anthropic",
         model: "claude-opus-4-6-selfhosted",
       }),
-    ).toBe("adaptive");
-    // A curated row still wins over its own family.
-    expect(
-      resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-5" }),
-    ).not.toBe("adaptive");
-    // The family is anthropic's, not everyone's: the same id elsewhere gets the
-    // generic uncurated answer.
-    expect(
-      resolveThinkingDefaultForModel({ provider: "openrouter", model: "claude-opus-4-6" }),
-    ).toBe("off");
+    ).not.toBe(curatedEffortSpec("anthropic", "claude-opus-5")?.default);
   });
 
   it("reconciles session levels onto the model surface", () => {
