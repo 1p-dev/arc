@@ -1365,7 +1365,9 @@ describe("agent event handler", () => {
   });
 
   it("sends nothing about a passthrough run to operator sockets", () => {
-    const { broadcast, broadcastToConnIds, handler } = createHarness();
+    const { broadcast, broadcastToConnIds, sessionEventSubscribers, handler } = createHarness();
+    // A sidebar-style subscriber, so the lifecycle sessions.changed site is live too.
+    sessionEventSubscribers.subscribe("conn-sidebar");
     const passthroughKey = "agent:passthrough:openai:1063f0d5-a80a-48d9-922f-2b481bac65c0";
     registerAgentRunContext("chatcmpl_pt", { sessionKey: passthroughKey });
 
@@ -1414,5 +1416,17 @@ describe("agent event handler", () => {
     const agentCalls = broadcast.mock.calls.filter(([event]) => event === "agent");
     expect(agentCalls).toHaveLength(1);
     expect((agentCalls[0]?.[1] as { sessionKey?: string }).sessionKey).toBe("agent:main:main");
+    handler({
+      runId: "run-main",
+      seq: 2,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "end" },
+    });
+    const sessionsChanged = broadcastToConnIds.mock.calls.filter(
+      ([event]) => event === "sessions.changed",
+    );
+    expect(sessionsChanged).toHaveLength(1);
+    expect((sessionsChanged[0]?.[1] as { sessionKey?: string }).sessionKey).toBe("agent:main:main");
   });
 });

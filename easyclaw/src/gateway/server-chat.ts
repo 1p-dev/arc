@@ -1177,7 +1177,7 @@ export function createAgentEventHandler({
       });
     }
 
-    if (sessionKey && shouldPersistLifecycle) {
+    if (sessionKey && shouldPersistLifecycle && !isPassthroughRun) {
       const sessionEventConnIds = sessionEventSubscribers.getAll();
       if (sessionEventConnIds.size > 0) {
         broadcastToConnIds(
