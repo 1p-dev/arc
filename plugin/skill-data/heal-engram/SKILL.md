@@ -21,7 +21,7 @@ Start with `engram_status`. It is read-only and reports the coordinator pause re
 - `runtime_unavailable` points to the Engram runtime adapter rather than a Memory Space filing fault.
 - A Memory Space's `faultAt` and `faultReason` are diagnostic history. They do not by themselves mean that Memory Space was disabled.
 
-Only the operator may clear a cooldown or re-enable the global circuit, through the Engram page. No agent tool may perform either action.
+Only the operator may clear a cooldown or re-enable the global circuit, on the Engram page's **Settings** tab. Overview reports the cooldown but cannot lift it, so send the operator to Settings by name: pointing at the page alone leaves them hunting on the tab that shows the state. No agent tool may perform either action.
 
 ## Trace the affected layer
 

@@ -75,7 +75,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 |-------|------|------------------------------|
 | `/admin/engram` | Engram: Overview | The memory sleep coordinator: what is queued, what is running, and whether it is healthy. |
 | `/admin/engram/history` | Engram: History | Past sleep runs and how each ended. |
-| `/admin/engram/settings` | Engram: Settings | When sleep runs, its health checks and its recovery behaviour. |
+| `/admin/engram/settings` | Engram: Settings | When sleep runs, its health checks, and the operator-only recovery controls: clear a safety cooldown early, and re-enable a safety-locked coordinator. Overview shows that state; only here can it be changed. |
 | `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search, enable, install. |
 | `/admin/fold` | Fold | Search indexing across accessible Fold items: health, indexed contents, memory and skipped-file counts, token usage, and pause, resume or reindex controls. |
 | `/admin/fold?project=<canonical-id>` | Fold: one item | The same page focused on one item. Use an ID returned by the `fold_status` tool. |
