@@ -1,6 +1,7 @@
 import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
+import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
@@ -1250,6 +1251,14 @@ async function startOwnedGatewayServer(
   const nodePresenceTimers = new Map<string, ReturnType<typeof setInterval>>();
   const nodeSubscriptions = createNodeSubscriptionManager();
   const sessionEventSubscribers = createSessionEventSubscriberRegistry();
+  // Passthrough runs (Fold's file summaries via /v1/chat/completions) write
+  // transcript messages like any other session, so they reach the broadcasts
+  // below. Nobody can open one -- server-methods/sessions.ts hides them from
+  // every list -- so the frames are pure noise, and a Fold reindex burst sent
+  // four sessions.changed per call to every connected socket. Suppress at the
+  // fan-out rather than the emitter: in-process consumers keep their events.
+  const isPassthroughSessionKey = (sessionKey: string): boolean =>
+    sessionKey.startsWith(`agent:${FALLBACK_AGENT_ID}:`);
   const sessionMessageSubscribers = createSessionMessageSubscriberRegistry();
   const nodeSendEvent = (opts: { nodeId: string; event: string; payloadJSON?: string | null }) => {
     const payload = safeParseJson(opts.payloadJSON ?? null);
@@ -1536,7 +1545,9 @@ async function startOwnedGatewayServer(
               : undefined,
         });
         const messageConnIds = sessionMessageSubscribers.get(sessionKey);
-        const sessionEventConnIds = sessionEventSubscribers.getAll();
+        const sessionEventConnIds = isPassthroughSessionKey(sessionKey)
+          ? new Set<string>()
+          : sessionEventSubscribers.getAll();
         if (messageConnIds.size === 0 && sessionEventConnIds.size === 0) {
           return;
         }
@@ -1681,7 +1692,9 @@ async function startOwnedGatewayServer(
   const lifecycleUnsub = minimalTestGateway
     ? null
     : onSessionLifecycleEvent((event) => {
-        const connIds = sessionEventSubscribers.getAll();
+        const connIds = isPassthroughSessionKey(event.sessionKey)
+          ? new Set<string>()
+          : sessionEventSubscribers.getAll();
         if (connIds.size === 0) {
           return;
         }
