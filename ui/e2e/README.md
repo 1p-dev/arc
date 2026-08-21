@@ -90,6 +90,32 @@ Specs that don't pin a project run against `chromium`.
   Until one of those is wired up in the test setup, the gated tests
   exit at the pairing screen even with the right env vars.
 
+- **`ws-hot-path.spec.ts`** — the websocket hot path, pinned on the wire.
+  Records every RPC the app makes on connect, on a warm in-app chat open
+  and on a cold page load of a chat URL (`ws-recorder.ts` wraps
+  `WebSocket` inside the page), and compares methods, counts and response
+  sizes to `ws-hot-path.baseline.json`. Fails on a method that joins the
+  hot path, a response over 1.5x its recorded size, any response over
+  128 KiB, or a fetch that starts repeating. Opt-in, because it needs a
+  live UI over a live gateway:
+
+  ```sh
+  PLAYWRIGHT_WS_HOT_PATH=1 PLAYWRIGHT_NO_WEB_SERVER=1 \
+  PLAYWRIGHT_BASE_URL=https://localhost:3248 npm run e2e -- ws-hot-path.spec.ts
+  ```
+
+  The baseline is shaped by the instance it was recorded on (the local
+  Vite on :3248 talks to the dev box); record and assert against the same
+  one. `EASY_USER` + `EASY_PASS` if the sign-in form appears,
+  `PLAYWRIGHT_WS_CHAT_PATH` to pick the chat. After a deliberate change to
+  the hot path, re-record with `UPDATE_WS_BASELINE=1` (merges: union of
+  methods, max of counts and sizes, so repeat runs widen the baseline over
+  timing jitter) or `UPDATE_WS_BASELINE=replace` (overwrites, which is how a
+  method that left the hot path stops being allowed back), and say in the
+  commit what moved and why: the baseline is the contract, a re-record is a
+  decision. The full per-method report and the raw frames are attached to
+  the test result.
+
 ## Not yet covered
 
 - **Agent-to-agent handoff** (`HandoffCard` / `SubagentInlineTranscript`).

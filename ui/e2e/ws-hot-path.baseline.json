@@ -1,0 +1,470 @@
+{
+  "recordedAt": "2026-08-21T09:21:36.901Z",
+  "url": "https://localhost:3248",
+  "chat": "/chat/agent/main/openai-user/acc165b-091039",
+  "phases": {
+    "connect": {
+      "methods": {
+        "agent-tags.bulk": {
+          "count": 1,
+          "maxBytes": 1159
+        },
+        "agent-usage.get": {
+          "count": 1,
+          "maxBytes": 1111
+        },
+        "agent.examplePrompts": {
+          "count": 1,
+          "maxBytes": 2156
+        },
+        "agent.sandbox.list": {
+          "count": 1,
+          "maxBytes": 189
+        },
+        "agents.list": {
+          "count": 1,
+          "maxBytes": 4902
+        },
+        "agents.profiles": {
+          "count": 1,
+          "maxBytes": 9530
+        },
+        "chat.mode": {
+          "count": 1,
+          "maxBytes": 116
+        },
+        "connect": {
+          "count": 1,
+          "maxBytes": 20688
+        },
+        "cooldowns.list": {
+          "count": 1,
+          "maxBytes": 213
+        },
+        "cron.list": {
+          "count": 1,
+          "maxBytes": 2206
+        },
+        "debug.session.tokenUsage": {
+          "count": 2,
+          "maxBytes": 245
+        },
+        "exec.approval.list": {
+          "count": 1,
+          "maxBytes": 95
+        },
+        "flow.runs.list": {
+          "count": 1,
+          "maxBytes": 100
+        },
+        "job.healthCheck": {
+          "count": 1,
+          "maxBytes": 114
+        },
+        "job.operatorInbox": {
+          "count": 1,
+          "maxBytes": 11321
+        },
+        "job.stats": {
+          "count": 1,
+          "maxBytes": 95
+        },
+        "models.get": {
+          "count": 1,
+          "maxBytes": 934
+        },
+        "onboard.status": {
+          "count": 3,
+          "maxBytes": 8887
+        },
+        "onboarding.status": {
+          "count": 1,
+          "maxBytes": 97
+        },
+        "operator.listRequests": {
+          "count": 2,
+          "maxBytes": 94
+        },
+        "orchestration.events.cursor": {
+          "count": 1,
+          "maxBytes": 96
+        },
+        "orchestration.events.since": {
+          "count": 5,
+          "maxBytes": 763
+        },
+        "project.list": {
+          "count": 1,
+          "maxBytes": 77006
+        },
+        "project.members.list": {
+          "count": 1,
+          "maxBytes": 902
+        },
+        "providers.health": {
+          "count": 1,
+          "maxBytes": 548
+        },
+        "routing.get": {
+          "count": 1,
+          "maxBytes": 4561
+        },
+        "routing.test": {
+          "count": 2,
+          "maxBytes": 272
+        },
+        "search.index.status": {
+          "count": 1,
+          "maxBytes": 15653
+        },
+        "session_index.context_usage": {
+          "count": 1,
+          "maxBytes": 154
+        },
+        "session_index.get": {
+          "count": 1,
+          "maxBytes": 95
+        },
+        "session_index.list": {
+          "count": 2,
+          "maxBytes": 949
+        },
+        "sessions.messages.open": {
+          "count": 1,
+          "maxBytes": 179
+        },
+        "sessions.subscribe": {
+          "count": 1,
+          "maxBytes": 98
+        },
+        "sidebar.chats.list": {
+          "count": 1,
+          "maxBytes": 15760
+        },
+        "site.settings.get": {
+          "count": 1,
+          "maxBytes": 405
+        },
+        "surface.presence": {
+          "count": 1,
+          "maxBytes": 111
+        },
+        "system.resources.history": {
+          "count": 1,
+          "maxBytes": 7106
+        },
+        "system.resources.status": {
+          "count": 1,
+          "maxBytes": 4268
+        },
+        "trash.count": {
+          "count": 1,
+          "maxBytes": 90
+        },
+        "ui.prefs.get": {
+          "count": 1,
+          "maxBytes": 10594
+        },
+        "update.status": {
+          "count": 1,
+          "maxBytes": 444
+        },
+        "usage.clients": {
+          "count": 1,
+          "maxBytes": 379
+        },
+        "usage.status": {
+          "count": 4,
+          "maxBytes": 3896
+        },
+        "voice.config.get": {
+          "count": 1,
+          "maxBytes": 357
+        },
+        "workspace.files.download": {
+          "count": 3,
+          "maxBytes": 311
+        },
+        "workspace.files.list": {
+          "count": 1,
+          "maxBytes": 645
+        },
+        "workspace.list": {
+          "count": 2,
+          "maxBytes": 596
+        }
+      },
+      "inboundBytes": 265256
+    },
+    "chat-open": {
+      "methods": {
+        "chat.mode": {
+          "count": 1,
+          "maxBytes": 116
+        },
+        "job.healthCheck": {
+          "count": 1,
+          "maxBytes": 114
+        },
+        "models.get": {
+          "count": 1,
+          "maxBytes": 1023
+        },
+        "models.list": {
+          "count": 1,
+          "maxBytes": 51426
+        },
+        "onboard.status": {
+          "count": 1,
+          "maxBytes": 8887
+        },
+        "orchestration.events.since": {
+          "count": 3,
+          "maxBytes": 112
+        },
+        "routing.test": {
+          "count": 2,
+          "maxBytes": 272
+        },
+        "session_group.get": {
+          "count": 1,
+          "maxBytes": 415
+        },
+        "session_index.context_usage": {
+          "count": 1,
+          "maxBytes": 705
+        },
+        "session_index.counts": {
+          "count": 1,
+          "maxBytes": 134
+        },
+        "session_index.get": {
+          "count": 1,
+          "maxBytes": 1026
+        },
+        "sessions.messages.open": {
+          "count": 1,
+          "maxBytes": 24052
+        },
+        "sessions.messages.unsubscribe": {
+          "count": 1,
+          "maxBytes": 158
+        },
+        "surface.presence": {
+          "count": 2,
+          "maxBytes": 111
+        },
+        "system.resources.status": {
+          "count": 1,
+          "maxBytes": 4269
+        },
+        "usage.status": {
+          "count": 1,
+          "maxBytes": 3896
+        }
+      },
+      "inboundBytes": 97883
+    },
+    "chat-open-cold": {
+      "methods": {
+        "agent-tags.bulk": {
+          "count": 1,
+          "maxBytes": 1159
+        },
+        "agent-usage.get": {
+          "count": 1,
+          "maxBytes": 1111
+        },
+        "agent.sandbox.list": {
+          "count": 1,
+          "maxBytes": 189
+        },
+        "agents.list": {
+          "count": 1,
+          "maxBytes": 4902
+        },
+        "agents.profiles": {
+          "count": 1,
+          "maxBytes": 9530
+        },
+        "chat.mode": {
+          "count": 1,
+          "maxBytes": 116
+        },
+        "connect": {
+          "count": 1,
+          "maxBytes": 20688
+        },
+        "cooldowns.list": {
+          "count": 1,
+          "maxBytes": 213
+        },
+        "cron.list": {
+          "count": 1,
+          "maxBytes": 2206
+        },
+        "debug.session.tokenUsage": {
+          "count": 2,
+          "maxBytes": 245
+        },
+        "exec.approval.list": {
+          "count": 1,
+          "maxBytes": 95
+        },
+        "flow.runs.list": {
+          "count": 1,
+          "maxBytes": 100
+        },
+        "job.healthCheck": {
+          "count": 1,
+          "maxBytes": 114
+        },
+        "job.operatorInbox": {
+          "count": 1,
+          "maxBytes": 11321
+        },
+        "job.stats": {
+          "count": 1,
+          "maxBytes": 95
+        },
+        "models.get": {
+          "count": 2,
+          "maxBytes": 1023
+        },
+        "models.list": {
+          "count": 1,
+          "maxBytes": 51426
+        },
+        "onboard.status": {
+          "count": 3,
+          "maxBytes": 8887
+        },
+        "onboarding.status": {
+          "count": 1,
+          "maxBytes": 97
+        },
+        "operator.listRequests": {
+          "count": 1,
+          "maxBytes": 94
+        },
+        "orchestration.events.cursor": {
+          "count": 1,
+          "maxBytes": 96
+        },
+        "orchestration.events.since": {
+          "count": 3,
+          "maxBytes": 112
+        },
+        "project.list": {
+          "count": 1,
+          "maxBytes": 77006
+        },
+        "project.members.list": {
+          "count": 1,
+          "maxBytes": 902
+        },
+        "providers.health": {
+          "count": 1,
+          "maxBytes": 548
+        },
+        "routing.get": {
+          "count": 1,
+          "maxBytes": 4561
+        },
+        "routing.test": {
+          "count": 2,
+          "maxBytes": 272
+        },
+        "search.index.status": {
+          "count": 1,
+          "maxBytes": 15653
+        },
+        "session_group.get": {
+          "count": 1,
+          "maxBytes": 415
+        },
+        "session_index.context_usage": {
+          "count": 1,
+          "maxBytes": 705
+        },
+        "session_index.counts": {
+          "count": 1,
+          "maxBytes": 134
+        },
+        "session_index.get": {
+          "count": 1,
+          "maxBytes": 1026
+        },
+        "session_index.list": {
+          "count": 1,
+          "maxBytes": 403
+        },
+        "sessions.messages.open": {
+          "count": 1,
+          "maxBytes": 24052
+        },
+        "sessions.subscribe": {
+          "count": 1,
+          "maxBytes": 98
+        },
+        "sidebar.chats.list": {
+          "count": 1,
+          "maxBytes": 15760
+        },
+        "site.settings.get": {
+          "count": 1,
+          "maxBytes": 405
+        },
+        "surface.presence": {
+          "count": 1,
+          "maxBytes": 111
+        },
+        "system.resources.history": {
+          "count": 1,
+          "maxBytes": 7106
+        },
+        "system.resources.status": {
+          "count": 1,
+          "maxBytes": 4269
+        },
+        "trash.count": {
+          "count": 1,
+          "maxBytes": 90
+        },
+        "ui.prefs.get": {
+          "count": 1,
+          "maxBytes": 10594
+        },
+        "update.status": {
+          "count": 1,
+          "maxBytes": 444
+        },
+        "usage.clients": {
+          "count": 1,
+          "maxBytes": 379
+        },
+        "usage.status": {
+          "count": 1,
+          "maxBytes": 3896
+        },
+        "voice.config.get": {
+          "count": 1,
+          "maxBytes": 357
+        },
+        "workspace.files.download": {
+          "count": 3,
+          "maxBytes": 311
+        },
+        "workspace.files.list": {
+          "count": 1,
+          "maxBytes": 645
+        },
+        "workspace.list": {
+          "count": 2,
+          "maxBytes": 596
+        }
+      },
+      "inboundBytes": 310382
+    }
+  }
+}
