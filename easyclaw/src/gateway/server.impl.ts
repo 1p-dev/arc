@@ -1350,6 +1350,16 @@ async function startOwnedGatewayServer(
     ) {
       recheckEngramModelAdmission({ refreshUsage: event.type === "route.table_updated" });
     }
+    // route.resolved fires on every message and has no socket consumer: every
+    // UI listener already skips it by name as per-message noise, and the
+    // emitter itself declines to log it for the same reason. Broadcasting it
+    // put a dozen frames per 3 s on every operator socket during a passthrough
+    // loop, most of them keyless (source: "default"), so a passthrough
+    // predicate cannot classify them -- the honest fix is to not send the
+    // type at all. Every other route event still goes.
+    if (event.type === "route.resolved") {
+      return;
+    }
     broadcast("routing.event", event, { dropIfSlow: true });
   });
 
