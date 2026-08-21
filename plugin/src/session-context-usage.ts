@@ -190,11 +190,37 @@ export interface SessionContextUsage {
   /** The session's fast-mode toggle; `null` when never set. */
   fastMode: boolean | null;
   /**
-   * Real provider-surface context window when the current runner policy is
-   * available. Falls back to the session's last resolved window for older
-   * gateways and the first read after a restart.
+   * The model that PRODUCED the count (session entry `usageModel` /
+   * `usageModelProvider`, stamped with the usage snapshot). Distinct from the
+   * dispatch model above: the two diverge the moment a switch lands without a
+   * completed turn. `null` on older entries without provenance.
+   */
+  usageModel: string | null;
+  usageModelProvider: string | null;
+  /**
+   * Whether the measured pair equals the effective dispatch pair
+   * (`modelOverride ?? model` / `providerOverride ?? modelProvider`).
+   * `false` = they disagree: the count and the dispatch model's window are not
+   * comparable (tokenizer families differ), so no ratio should be rendered
+   * against the dispatch model. `null` = no provenance on the entry.
+   */
+  measuredOnEffective: boolean | null;
+  /**
+   * The window used as the denominator below: the MEASURED model's window --
+   * its recorded runner policy when it matches that pair, else the session's
+   * recorded `contextTokens` (written with the same snapshot). Only entries
+   * without provenance fall back to the dispatch model's window (operator's
+   * ai.host.example.com bug, 2026-08-21: a count measured on Opus 5 was divided by the
+   * override model's window and showed 100%).
    */
   contextWindow: number | null;
+  /** Which window became the denominator. */
+  contextWindowSource:
+    | "usage-model-policy"
+    | "usage-model-recorded"
+    | "dispatch-model-policy"
+    | "session-recorded"
+    | "none";
   /** Runner-resolved boundary for the one-per-generation warning. */
   warningBoundaryTokens?: number;
   /** Runner-resolved point at which Easy starts automatic compaction. */
@@ -244,7 +270,9 @@ export async function getSessionContextUsage(
   let authProfileId: string | null = null;
   let thinkingLevel: string | null = null;
   let fastMode: boolean | null = null;
-  let contextWindow: number | null = null;
+  let usageModel: string | null = null;
+  let usageModelProvider: string | null = null;
+  let recordedContextTokens: number | null = null;
   let hasSessionEntry = false;
   try {
     const meta = await loadSessionMeta(sessionKey);
@@ -265,6 +293,14 @@ export async function getSessionContextUsage(
       thinkingLevel =
         typeof meta.thinkingLevel === "string" && meta.thinkingLevel ? meta.thinkingLevel : null;
       fastMode = typeof meta.fastMode === "boolean" ? meta.fastMode : null;
+      usageModel =
+        typeof meta.usageModel === "string" && meta.usageModel.trim()
+          ? meta.usageModel.trim()
+          : null;
+      usageModelProvider =
+        typeof meta.usageModelProvider === "string" && meta.usageModelProvider.trim()
+          ? meta.usageModelProvider.trim()
+          : null;
       const hasResolvedModelIdentity = Boolean(
         modelOverride ?? providerOverride ?? model ?? modelProvider,
       );
@@ -273,7 +309,7 @@ export async function getSessionContextUsage(
         typeof meta.contextTokens === "number" &&
         meta.contextTokens > 0
       ) {
-        contextWindow = meta.contextTokens;
+        recordedContextTokens = meta.contextTokens;
       }
     }
   } catch {
@@ -286,16 +322,55 @@ export async function getSessionContextUsage(
   // than nothing.
   if (!row && !hasSessionEntry) return null;
 
+  // The dispatch model's runner policy still owns the boundaries (warning,
+  // compaction trigger, suppression): those describe the model the NEXT turn
+  // runs on.
+  const effectiveProvider = providerOverride ?? modelProvider;
+  const effectiveModel = modelOverride ?? model;
   const compactionPolicy = row
     ? readSessionCompactionPolicy({
         sessionKey,
         sessionId: row.sessionId,
-        provider: providerOverride ?? modelProvider,
-        model: modelOverride ?? model,
+        provider: effectiveProvider,
+        model: effectiveModel,
       })
     : undefined;
-  if (compactionPolicy) {
+
+  // ONE owner for "which model's window is the denominator": the model that
+  // produced the count. A count measured on one tokenizer family cannot be
+  // read against another family's window, so when provenance exists only the
+  // measured model's window is a denominator; the dispatch model's window is
+  // the fallback for entries that predate provenance.
+  const hasMeasuredProvenance = Boolean(usageModel && usageModelProvider);
+  const sameRef = (a: string | null, b: string | null): boolean =>
+    Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
+  const measuredOnEffective: boolean | null = hasMeasuredProvenance
+    ? sameRef(usageModelProvider, effectiveProvider) && sameRef(usageModel, effectiveModel)
+    : null;
+  let contextWindow: number | null = null;
+  let contextWindowSource: SessionContextUsage["contextWindowSource"] = "none";
+  if (hasMeasuredProvenance) {
+    const usagePolicy = row
+      ? readSessionCompactionPolicy({
+          sessionKey,
+          sessionId: row.sessionId,
+          provider: usageModelProvider,
+          model: usageModel,
+        })
+      : undefined;
+    if (usagePolicy) {
+      contextWindow = usagePolicy.contextWindowTokens;
+      contextWindowSource = "usage-model-policy";
+    } else if (recordedContextTokens) {
+      contextWindow = recordedContextTokens;
+      contextWindowSource = "usage-model-recorded";
+    }
+  } else if (compactionPolicy) {
     contextWindow = compactionPolicy.contextWindowTokens;
+    contextWindowSource = "dispatch-model-policy";
+  } else if (recordedContextTokens) {
+    contextWindow = recordedContextTokens;
+    contextWindowSource = "session-recorded";
   }
 
   const lastTurn = row?.lastTurnPromptTokens || 0;
@@ -365,7 +440,11 @@ export async function getSessionContextUsage(
     authProfileId,
     thinkingLevel,
     fastMode,
+    usageModel,
+    usageModelProvider,
+    measuredOnEffective,
     contextWindow,
+    contextWindowSource,
     ...(compactionPolicy
       ? {
           warningBoundaryTokens: compactionPolicy.warningBoundaryTokens, // secret-scan-ok -- token count
