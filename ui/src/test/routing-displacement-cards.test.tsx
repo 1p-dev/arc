@@ -192,12 +192,69 @@ describe("the explainer answers why, and to what", () => {
     expect(walk[2]).toContain("served");
   });
 
-  it("carries the measured note behind the reason code", () => {
+  // The operator's screenshot: "moonshot/kimi-k3 failed (unknown)". With the
+  // newer reasons that line reads "(no_usable_account)" -- code-speak on a line
+  // a person reads.
+  it("says the walk's reasons in words, never as a reason code", () => {
     openExplainer(LIVE_CASE);
 
-    expect(
-      screen.getByText("context window 400k can't hold this thread (~620k tokens)"),
-    ).toBeInTheDocument();
+    // No codes on the WALK rows. Scoped deliberately: the card's own raw
+    // `reason` still renders as the mono technical line inside the disclosure,
+    // which is where raw strings are supposed to live -- asserting "nowhere on
+    // the card" would have failed for the right behaviour.
+    const walk = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(walk.join(" ")).not.toContain("context_too_small");
+    expect(walk.join(" ")).not.toContain("not_in_catalog");
+
+    // ...and not replaced by canon's phrase either, which would only move the
+    // problem from code-speak to saying the same words twice. The walk answers
+    // what was tried and in what order; WHY answers why, once. Each phrase
+    // appears exactly once on the card.
+    const body = document.body.textContent ?? "";
+    expect(body.match(/not in the model catalogue/g) ?? []).toHaveLength(1);
+    expect(body.match(/too large for its context window/g) ?? []).toHaveLength(1);
+  });
+
+  // A row canon wrote no clause for must not fall back to printing the code:
+  // that is the exact thing being removed. It shows outcome only, and the code
+  // stays reachable on hover.
+  it("drops the parenthetical entirely when there is no phrase for that row", () => {
+    openExplainer({
+      ...LIVE_CASE,
+      trace: [
+        { ref: "moonshot/kimi-k3", outcome: "failed", reason: "no_usable_account" },
+        { ref: "anthropic/claude-opus-5", outcome: "served" },
+      ],
+      errors: [],
+      why: "Why: something went wrong. What you can do: try again.",
+    });
+
+    expect(screen.queryByText(/no_usable_account/)).not.toBeInTheDocument();
+    const row = screen.getByText("moonshot/kimi-k3").closest("li");
+    expect(row?.textContent).toContain("failed");
+    // Reachable, not printed: nothing is lost, it is just not shouted at
+    // someone reading the walk.
+    expect(row?.getAttribute("title")).toBe("no_usable_account");
+  });
+
+  // The measurement is inside canon's clause when there are errors rows, so the
+  // walk does not repeat it -- but a row written before those rows exist has no
+  // other plain-words account, and there it must still show.
+  it("keeps the measured note for a row that has no WHY clause", () => {
+    const { errors, remedy, ...older } = { ...LIVE_CASE, remedy: undefined };
+    void errors;
+    void remedy;
+    openExplainer(older);
+
+    const body = document.body.textContent ?? "";
+    expect(body).toContain("context window 400k can't hold this thread (~620k tokens)");
+  });
+
+  it("says the measurement once when WHY is carrying it", () => {
+    openExplainer(LIVE_CASE);
+
+    const body = document.body.textContent ?? "";
+    expect(body.match(/context window 400k can't hold this thread/g) ?? []).toHaveLength(1);
   });
 
   // Structured rows replace the prose, so the remedy the prose carried has to

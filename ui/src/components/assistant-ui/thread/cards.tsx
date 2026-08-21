@@ -1145,6 +1145,7 @@ function readErrors(data: Record<string, unknown> | undefined): FallbackErrorRow
   return Array.isArray(raw) ? (raw as FallbackErrorRow[]) : [];
 }
 
+
 /** "What you can do" -- the one line that tells a reader how to get out of it.
  *
  *  Rendering the structured rows AND the `why` prose says every failure twice;
@@ -1275,6 +1276,10 @@ const WhyExplainer = ({
                   <li
                     key={`${ref}-${index}`}
                     className="flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-muted-foreground"
+                    /* The code stays reachable on hover rather than printed.
+                       Nothing is lost when a row has no canon phrase -- it is
+                       just not shouted at someone reading the walk. */
+                    title={reason || undefined}
                   >
                     <span
                       className={cn(
@@ -1285,10 +1290,17 @@ const WhyExplainer = ({
                       {ref}
                     </span>
                     {outcome && <span>{outcome}</span>}
-                    {reason && <span className="font-mono">({reason})</span>}
-                    {/* The measured detail behind the reason: "context_too_small"
-                        says which rule, the note says by how much. */}
-                    {note && <span className="basis-full">{note}</span>}
+                    {/* No reason here, and no note when WHY is carrying them.
+                        The walk answers WHAT WAS TRIED AND IN WHAT ORDER; the
+                        words belong to WHY, said once. Printing the code was
+                        the operator's complaint ("failed (unknown)", and
+                        "(no_usable_account)" with the newer reasons), and
+                        repeating canon's phrase here instead just moved the
+                        problem from code-speak to saying it twice.
+
+                        Older rows have no WHY, so their note still renders --
+                        it is the only plain-words account they carry. */}
+                    {note && errors.length === 0 && <span className="basis-full">{note}</span>}
                     {until !== undefined && <span>until {formatAvailabilityUntil(until)}</span>}
                   </li>
                 );
