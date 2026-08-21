@@ -1,5 +1,11 @@
 import { readOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
+import {
+  modelKey,
+  readOperatorDisabledProviderIds,
+  normalizeProviderIdForAuth,
+} from "../../agents/model-selection.js";
+import { readUnavailableModels } from "../../agents/routing/store.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import {
   clearAllFaults,
@@ -46,28 +52,7 @@ function ensureFaultRuntimeWired(): void {
   runtimeWired = true;
   installDispatchFaultHook();
   installAvailabilityFaultHook();
-  registerFaultAvailabilityProbe((entity) => {
-    // Only accounts have a durable operator disable today (PLAN 3.6:
-    // provider-level disable is unruled). Returning null keeps the mask
-    // check honestly "unknown" for the other kinds instead of claiming
-    // "clear" when nothing was checked.
-    if (entity.kind !== "account") {
-      return null;
-    }
-    try {
-      const disable = readOperatorDisable(loadAuthProfileStoreForRuntime(), entity.profileId);
-      if (isOperatorDisableActive(disable, Date.now())) {
-        return {
-          disabled: true,
-          by: "operator_disable",
-          detail: disable?.until ? `until ${new Date(disable.until).toISOString()}` : "permanent",
-        };
-      }
-      return { disabled: false };
-    } catch {
-      return null;
-    }
-  });
+  registerFaultAvailabilityProbe(maskProbe);
   registerFaultExpiryReporter((record, lifetimeMs) => {
     log.info("fault expired", {
       evt: "fault.expired",
@@ -85,6 +70,85 @@ export const __testing = {
     runtimeWired = false;
   },
 };
+
+/**
+ * Does a durable disable already stop this entity serving, so that the drill
+ * about to be armed would exercise nothing (spec section 7, rule 3)?
+ *
+ * One rule governs all three arms: **read exactly what enforcement reads**.
+ * That is what makes an answer of "clear" a fact rather than an assumption,
+ * and it is why a store that fails open answers "clear" rather than "unknown":
+ * if the enforcement path sees no disable, no disable is masking the drill.
+ * A read that THROWS is different -- nothing was established, so those return
+ * null and the caller reports "unknown" (#519: the two must not be conflated,
+ * which is the whole point of the three-state check).
+ *
+ * The provider and model arms are new (#519). Their absence was not neutral:
+ * a model-level drill on a model carrying a stale `routing_unavailable` row
+ * is vacuous -- the model is skipped at compile, so nothing the operator
+ * arranged is ever reached -- and for an entire round the check that exists to
+ * say so answered "unknown" instead. That is the arranged-but-unreached
+ * failure the three-state design was built to catch, and it went uncaught.
+ */
+function maskProbe(
+  entity: FaultEntity,
+): { disabled: true; by: string; detail?: string } | { disabled: false } | null {
+  try {
+    switch (entity.kind) {
+      case "account": {
+        // Account operator intent, rulings 19/21. The AGENT disable arm of the
+        // canon verdict outranks a drill too, but has no durable store key yet
+        // (canon `AgentDisable` has no writer), so there is nothing to read.
+        const disable = readOperatorDisable(loadAuthProfileStoreForRuntime(), entity.profileId);
+        if (isOperatorDisableActive(disable, Date.now())) {
+          return {
+            disabled: true,
+            by: "operator_disable",
+            detail: disable?.until ? `until ${new Date(disable.until).toISOString()}` : "permanent",
+          };
+        }
+        return { disabled: false };
+      }
+      case "provider": {
+        // The SAME set route compile and run-primary admission consult (#488),
+        // so "switched off" here is exactly what the router enforces.
+        const off = readOperatorDisabledProviderIds();
+        return off.has(normalizeProviderIdForAuth(entity.provider))
+          ? { disabled: true, by: "provider_disabled", detail: "providers.db enabled=false" }
+          : { disabled: false };
+      }
+      case "model": {
+        // Every routing_unavailable row masks a drill, not just the operator's
+        // ignore: an automatic flag (`model_not_found`, `not_in_catalog`) keeps
+        // the model out of the compiled chain just as firmly, and outlives the
+        // drill that wrote it.
+        const reason = findRoutingFlagReason(entity);
+        return reason
+          ? { disabled: true, by: "model_unavailable", detail: reason }
+          : { disabled: false };
+      }
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** A fault names a model as `modelId` plus an optional provider; the routing
+ * store keys rows by the composed `provider/model`. Qualified faults match
+ * exactly; a bare model id matches any provider's row for that model, because
+ * that is the same set the operator named. */
+function findRoutingFlagReason(entity: { modelId: string; provider?: string }): string | null {
+  const wanted = entity.provider ? modelKey(entity.provider, entity.modelId).toLowerCase() : null;
+  const bare = entity.modelId.trim().toLowerCase();
+  for (const row of readUnavailableModels()) {
+    const key = row.modelKey.trim().toLowerCase();
+    const matches = wanted ? key === wanted : key === bare || key.endsWith(`/${bare}`);
+    if (matches) {
+      return row.reason;
+    }
+  }
+  return null;
+}
 
 function entityLabel(entity: FaultEntity): string {
   switch (entity.kind) {

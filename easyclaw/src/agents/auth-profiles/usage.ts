@@ -75,10 +75,18 @@ export function isProfileInCooldown(
   // (operator decision B), the aggregator bypass hides only failure windows,
   // and the #483 transient-refresh window counts. The verdict is a pure
   // derivation; this wrapper keeps the historical name for its ~10 callers.
+  //
+  // `profileId` is not decoration: it is the only argument that lets the canon
+  // class-P injection seam answer for THIS account (#519). Omitting it left
+  // account-level predicate faults reaching the reporting surface, which does
+  // pass it, while every enforcement consumer of this predicate -- the
+  // select.ts candidate filter, the fallback engine's all-cooled displacement,
+  // the runner's exhaustion check -- silently saw a healthy account.
   return !isAccountUsable(
     resolveAccountAvailability({
       stats: store.usageStats?.[profileId],
       provider: store.profiles[profileId]?.provider,
+      profileId,
       operatorDisable: store.operatorDisabled?.[profileId],
       now: now ?? Date.now(),
     }),
@@ -200,6 +208,10 @@ export function resolveProfilesUnavailableReason(params: {
             resolveAccountAvailability({
               stats: params.store.usageStats?.[profileId],
               provider: params.store.profiles[profileId]?.provider,
+              // Same reason as isProfileInCooldown (#519): without it the
+              // class-P seam cannot answer, and a drill that empties the
+              // candidate set would be attributed to "unknown" instead.
+              profileId,
               operatorDisable: params.store.operatorDisabled?.[profileId],
               now,
             }),

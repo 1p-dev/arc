@@ -20,6 +20,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
+  clearAllFaults,
+  installAvailabilityFaultHook,
+  installDispatchFaultHook,
+  setFault,
+} from "../../faults/injection-store.js";
+import {
   runWithAuthProfileRotation,
   type AuthProfileRotationEvent,
 } from "../auth-profile-rotation.js";
@@ -27,7 +33,6 @@ import { __testing as rescueTesting } from "../auth-profiles/oauth-refresh-rescu
 import { saveAuthProfileStore, type AuthProfileStore } from "../auth-profiles.js";
 import { AUTH_STORE_VERSION } from "../auth-profiles/constants.js";
 import { resolveAuthStorePath } from "../auth-profiles/paths.js";
-import { clearAllFaults, installDispatchFaultHook, setFault } from "../../faults/injection-store.js";
 
 const PROVIDER = "easy-test-harness";
 
@@ -77,6 +82,7 @@ async function driveRotation(agentDir: string): Promise<{ result: string; keysSe
  */
 beforeAll(() => {
   installDispatchFaultHook();
+  installAvailabilityFaultHook();
 });
 
 afterEach(() => {
@@ -119,6 +125,96 @@ describe("injected account fault against the wired rotation path", () => {
 
     expect(result).toBe("served");
     expect(keysSeen).toEqual(["key-of-a"]);
+  });
+});
+
+/**
+ * Class P against the same wired path (#519). The class-O block above proves a
+ * fault that is SELECTED and fails at dispatch; these prove a fault that is
+ * never selected at all, which is the whole distinction between the classes.
+ *
+ * They exist because the distinction was not real on a shipped build: the
+ * predicate hook was installed and the canon verdict consulted it, but the
+ * selection predicate every enforcement consumer calls -- `isProfileInCooldown`
+ * -- built its verdict WITHOUT `profileId`, so the seam could never answer for
+ * an account. The reporting surface passed it and showed the fault; selection
+ * did not and served straight through. A live drill read as
+ * "the predicate class does nothing on this build", and it was right.
+ */
+describe("class P: an injected predicate state removes the account from selection", () => {
+  async function driveWithEvents(
+    agentDir: string,
+  ): Promise<{ result: string; keysSeen: string[]; events: AuthProfileRotationEvent[] }> {
+    const keysSeen: string[] = [];
+    const events: AuthProfileRotationEvent[] = [];
+    const result = await runWithAuthProfileRotation<string>({
+      model: { id: "alpha", provider: PROVIDER } as never,
+      agentDir,
+      attempt: async (binding: { apiKey?: string }) => {
+        keysSeen.push(binding.apiKey ?? "(none)");
+        return "served";
+      },
+      onEvent: (event: AuthProfileRotationEvent) => events.push(event),
+      fallback: {} as never,
+    } as never);
+    return { result, keysSeen, events };
+  }
+
+  it("is not attempted at all -- the sibling serves and the store stays byte-identical", async () => {
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "injector-predicate-"));
+    arrangeStore(agentDir);
+    const storePath = resolveAuthStorePath(agentDir);
+    const before = fs.readFileSync(storePath);
+
+    setFault({
+      entity: { kind: "account", profileId: `${PROVIDER}:a`, provider: PROVIDER },
+      state: "signed_out",
+      reason: "class P selection proof (#519)",
+    });
+
+    const { result, keysSeen } = await driveWithEvents(agentDir);
+
+    expect(result).toBe("served");
+    // The discriminator against class O: `:a` is absent from the attempt list
+    // because it was never a candidate, not because its attempt was failed.
+    expect(keysSeen).toEqual(["key-of-b"]);
+    expect(fs.readFileSync(storePath).equals(before)).toBe(true);
+  });
+
+  /**
+   * The correction to my own live reading. Arming every account of a provider
+   * does NOT stop it serving, and "it still served" is therefore not evidence
+   * that the class is inert: with no healthy candidate left, selection falls
+   * to a single last-resort PROBE, exactly as it does for a real cooldown on
+   * every account. The difference a working class P makes is that the probe is
+   * announced. Silence is the inert signature; a probe event is the live one.
+   */
+  it("with every account faulted, selection falls to one announced probe, not a silent serve", async () => {
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "injector-predicate-"));
+    arrangeStore(agentDir);
+
+    for (const suffix of ["a", "b"]) {
+      setFault({
+        entity: { kind: "account", profileId: `${PROVIDER}:${suffix}`, provider: PROVIDER },
+        state: "unavailable",
+        reason: "class P exhaustion proof (#519)",
+      });
+    }
+
+    const { keysSeen, events } = await driveWithEvents(agentDir);
+
+    expect(events.filter((e) => e.kind === "probe")).toHaveLength(1);
+    expect(keysSeen).toHaveLength(1);
+  });
+
+  it("contrast: with the fault cleared, the first account serves with no probe", async () => {
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "injector-predicate-"));
+    arrangeStore(agentDir);
+
+    const { keysSeen, events } = await driveWithEvents(agentDir);
+
+    expect(keysSeen).toEqual(["key-of-a"]);
+    expect(events.filter((e) => e.kind === "probe")).toHaveLength(0);
   });
 });
 

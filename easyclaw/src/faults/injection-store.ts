@@ -19,13 +19,22 @@
  * 2. Every record is TTL-bound with no infinite value, and expiry is enforced
  *    lazily on read, so correctness never depends on a timer having fired.
  *
- * This file implements class O (outcome injection): the entity stays a real
- * candidate, is genuinely selected, and its attempt short-circuits at the canon
- * dispatch seam with a synthetic canonical failure, so classification, rotation
- * and fallback all run for real without a request reaching the provider. Class
- * P (predicate overlay -- reporting an entity unusable BEFORE dispatch) hooks
- * the canon availability verdict and lands with that fact; the states are
- * accepted and listed here already so the two arms share one vocabulary.
+ * Both classes live here and share one vocabulary:
+ *
+ * - class O (outcome injection): the entity stays a real candidate, is
+ *   genuinely selected, and its attempt short-circuits at the canon dispatch
+ *   seam with a synthetic canonical failure, so classification, rotation and
+ *   fallback all run for real without a request reaching the provider;
+ * - class P (predicate overlay): the entity is reported unusable BEFORE
+ *   dispatch through the canon availability verdict, so it is never a
+ *   candidate and is never attempted.
+ *
+ * Each arm needs BOTH its hook installed and its seam asking the right
+ * question. Class P was installed for a day while `isProfileInCooldown` --
+ * the predicate every enforcement consumer calls -- built its verdict without
+ * a `profileId`, so no account-level fault could ever be seen and the class
+ * read as inert on a live instance (#519). An installed hook is not evidence
+ * that a class engages; the tests in whole-flow/injector-rotation.test.ts are.
  */
 
 import type { AccountAvailability } from "../canon/availability.js";
@@ -67,18 +76,26 @@ export type FaultEntity =
  * durable operator disable on the same entity (spec section 7, rule 3: a drill
  * over an already-disabled account exercises nothing).
  *
- * Three states, not two, and deliberately so: until the canon availability fact
- * lands there is no one to ask, and answering "clear" when nobody checked would
- * let a scenario pass vacuously -- the precise failure W6's arranged-but-
- * unreached guard exists to catch. "unknown" is honest and machine-readable.
+ * Three states, not two, and deliberately so: answering "clear" when nobody
+ * checked would let a scenario pass vacuously -- the precise failure W6's
+ * arranged-but-unreached guard exists to catch. "unknown" is honest and
+ * machine-readable.
+ *
+ * The probe answers for all three entity kinds (#519). "unknown" now means
+ * what it says: a read that THREW, establishing nothing. It is not a standing
+ * answer for kinds nobody wired -- that is how the guard came to report
+ * "unknown" for provider and model faults for an entire round, including for
+ * a model whose stale routing_unavailable row was making every drill on it
+ * vacuous.
  */
 export type FaultMaskCheck =
   | { status: "clear" }
   | { status: "masked"; by: string; detail?: string }
   | { status: "unknown"; why: string };
 
-/** Installed by the canon availability fact when it lands; until then every
- * mask check honestly reports "unknown". */
+/** Installed by the admin surface (gateway/server-methods/faults.ts), which
+ * owns the store reads. A null return means the probe could not establish an
+ * answer, never "there is nobody to ask". */
 export type FaultAvailabilityProbe = (
   entity: FaultEntity,
 ) => { disabled: true; by: string; detail?: string } | { disabled: false } | null;
@@ -115,8 +132,8 @@ const state = resolveGlobalSingleton(Symbol.for("openclaw.faults.injection-overl
 
 const deps: Deps = { now: () => Date.now(), onExpired: null, availabilityProbe: null };
 
-/** The canon availability fact installs this so a drill over a durably
- * disabled entity is reported as masked instead of passing for effective. */
+/** The admin surface installs this so a drill over a durably disabled entity
+ * is reported as masked instead of passing for effective. */
 export function registerFaultAvailabilityProbe(probe: FaultAvailabilityProbe | null): void {
   deps.availabilityProbe = probe;
 }
