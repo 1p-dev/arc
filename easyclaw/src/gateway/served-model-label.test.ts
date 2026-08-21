@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   formatServedModelLabel,
-  isProviderQualifiedModel,
+  requestNamesAModel,
   readServedModelIdentity,
+  resolveActiveModelLabel,
   resolveServedModelLabel,
 } from "./served-model-label.js";
 
@@ -89,23 +90,18 @@ describe("resolveServedModelLabel", () => {
     ).toBe("claude-opus-5");
   });
 
-  it("leaves a BARE requested id echoing, deliberately", () => {
-    // `gpt-4` and `openclaw` select no agent either, so routing ignores them
-    // exactly as it ignores a qualified id it cannot serve -- but widening the
-    // substitution to bare ids would change what every generic caller sees,
-    // which was not in this change's scope. Pinned so the narrowness is a
-    // decision on the record rather than an accident, and so widening it later
-    // has to come here first. Open question on #489.
-    expect(resolveServedModelLabel({ requested: "gpt-4", result: servedByOpus })).toBe("gpt-4");
-    expect(resolveServedModelLabel({ requested: "openclaw", result: servedByOpus })).toBe(
-      "openclaw",
+  it("answers a BARE requested id with the canonical qualified form", () => {
+    // Operator ruling: "we should report the full provider/model format that
+    // most systems use". A bare id names a model that routing ignores
+    // entirely, so echoing it claimed a model that never ran. This is the
+    // widest-blast-radius case -- bare ids are how most off-the-shelf clients
+    // address us -- so it is pinned deliberately rather than left implied.
+    expect(resolveServedModelLabel({ requested: "gpt-4", result: servedByOpus })).toBe(
+      "anthropic/claude-opus-5",
     );
-  });
-
-  it("is not fooled by shapes that only look qualified", () => {
-    for (const requested of ["/leading", "trailing/", "a/ ", " ", ""]) {
-      expect(resolveServedModelLabel({ requested, result: servedByOpus })).toBe(requested);
-    }
+    expect(resolveServedModelLabel({ requested: "openclaw", result: servedByOpus })).toBe(
+      "anthropic/claude-opus-5",
+    );
   });
 });
 
@@ -141,25 +137,76 @@ describe("formatServedModelLabel", () => {
   });
 });
 
-describe("isProviderQualifiedModel", () => {
-  it("accepts a provider-qualified model and nothing else", () => {
-    expect(isProviderQualifiedModel("anthropic/claude-opus-5")).toBe(true);
-    expect(isProviderQualifiedModel("easy-dev-fake/echo-16k")).toBe(true);
-    for (const not of [
-      "agent:main",
-      "openclaw:main",
-      // wears the qualified shape, but selects an agent
-      "openclaw/main",
-      "gpt-4",
-      "openclaw",
-      "/leading",
-      "trailing/",
-      "",
-      undefined,
-    ]) {
-      expect(isProviderQualifiedModel(not), `${String(not)} must not count as qualified`).toBe(
-        false,
-      );
+describe("requestNamesAModel", () => {
+  it("separates model names from the agent namespace", () => {
+    for (const named of ["anthropic/claude-opus-5", "easy-dev-fake/echo-16k", "gpt-4", "openclaw"]) {
+      expect(requestNamesAModel(named), `${named} names a model`).toBe(true);
     }
+    // The agent namespace is not an unqualified model id: these keep their
+    // label, and the operator's widening ruling was read as not touching them.
+    for (const alias of ["agent:main", "openclaw:main", "openclaw/main"]) {
+      expect(requestNamesAModel(alias), `${alias} addresses an agent`).toBe(false);
+    }
+    for (const nothing of ["", "   ", undefined]) {
+      expect(requestNamesAModel(nothing)).toBe(false);
+    }
+  });
+});
+
+/**
+ * Streaming half: one label per chunk, because a turn can be served by two
+ * models and no single label is true of the whole stream.
+ */
+describe("resolveActiveModelLabel", () => {
+  const dispatched = { activeProvider: "anthropic", activeModel: "claude-opus-5" };
+
+  it("names the dispatch producing this chunk, composed", () => {
+    expect(
+      resolveActiveModelLabel({ requested: "openai-codex/gpt-5.6-luna", context: dispatched }),
+    ).toBe("anthropic/claude-opus-5");
+  });
+
+  it("follows a mid-stream switch: the same request, two labels", () => {
+    const requested = "openai-codex/gpt-5.6-luna";
+    const first = resolveActiveModelLabel({
+      requested,
+      context: { activeProvider: "openai-codex", activeModel: "gpt-5.6-luna" },
+    });
+    const afterSwitch = resolveActiveModelLabel({ requested, context: dispatched });
+    // This is the whole point of per-chunk labeling: the switch is visible in
+    // the stream rather than hidden behind one label chosen up front.
+    expect(first).toBe("openai-codex/gpt-5.6-luna");
+    expect(afterSwitch).toBe("anthropic/claude-opus-5");
+    expect(first).not.toBe(afterSwitch);
+  });
+
+  it("falls back to the request when nothing has been dispatched yet", () => {
+    // The role chunk can be written before any dispatch is recorded, and the
+    // created/in_progress resources on /v1/responses always are. That is the
+    // accepted gap, not a bug: the operator priced it.
+    const requested = "openai-codex/gpt-5.6-luna";
+    for (const context of [undefined, {}, { activeProvider: "anthropic" }, { activeModel: "  " }]) {
+      expect(resolveActiveModelLabel({ requested, context })).toBe(requested);
+    }
+  });
+
+  it("uses the bare id when the dispatch recorded no provider", () => {
+    expect(
+      resolveActiveModelLabel({ requested: "a/b", context: { activeModel: "claude-opus-5" } }),
+    ).toBe("claude-opus-5");
+  });
+
+  it("keeps the agent namespace and proxy mode untouched, as the completed-run path does", () => {
+    for (const alias of ["agent:main", "openclaw:main", "openclaw/main"]) {
+      expect(resolveActiveModelLabel({ requested: alias, context: dispatched })).toBe(alias);
+    }
+    expect(
+      resolveActiveModelLabel({ requested: "openai/proxy", proxyMode: true, context: dispatched }),
+    ).toBe("openai/proxy");
+    // A bare id is NOT in that group: it names a model, so it is answered with
+    // the canonical form, streaming included.
+    expect(resolveActiveModelLabel({ requested: "gpt-4", context: dispatched })).toBe(
+      "anthropic/claude-opus-5",
+    );
   });
 });

@@ -13,7 +13,7 @@ import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/para
 import { createDefaultDeps } from "../cli/deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpResponsesConfig } from "../config/types.gateway.js";
-import { emitAgentEvent, onAgentEvent } from "../infra/agent-events.js";
+import { emitAgentEvent, getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
 import { logWarn } from "../logger.js";
 import { renderFileContextBlock } from "../media/file-context.js";
 import {
@@ -36,7 +36,7 @@ import type { ResolvedGatewayAuth } from "./auth.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { getHeader, resolveGatewayRequestContext } from "./http-utils.js";
-import { resolveServedModelLabel } from "./served-model-label.js";
+import { resolveActiveModelLabel, resolveServedModelLabel } from "./served-model-label.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
 import {
   CreateResponseBodySchema,
@@ -641,6 +641,15 @@ export async function handleOpenResponsesHttpRequest(
   }
 
   const responseId = `resp_${randomUUID()}`;
+  // #489 (streaming half): a streamed response resource names the model
+  // producing it at the moment it is built, so `response.completed` names the
+  // model that finished the turn. `response.created` / `in_progress` are built
+  // before anything has been dispatched and therefore still name the request:
+  // that intra-response disagreement is the accepted gap, priced by the
+  // operator ("just return the last model that served the request - if there's
+  // a gap, that's fine"). Do not add buffering to close it.
+  const activeModelLabel = () =>
+    resolveActiveModelLabel({ requested: model, context: getAgentRunContext(responseId) });
   const rememberResponseSession = () =>
     storeResponseSession(responseId, sessionKey, responseSessionScope);
   const outputItemId = `msg_${randomUUID()}`;
@@ -812,7 +821,7 @@ export async function handleOpenResponsesHttpRequest(
 
     const finalResponse = createResponseResource({
       id: responseId,
-      model,
+      model: activeModelLabel(),
       status: finalizeRequested.status,
       output: [completedItem],
       usage,
@@ -835,7 +844,7 @@ export async function handleOpenResponsesHttpRequest(
   // Send initial events
   const initialResponse = createResponseResource({
     id: responseId,
-    model,
+    model: activeModelLabel(),
     status: "in_progress",
     output: [],
   });
@@ -999,7 +1008,7 @@ export async function handleOpenResponsesHttpRequest(
 
         const incompleteResponse = createResponseResource({
           id: responseId,
-          model,
+          model: activeModelLabel(),
           status: "incomplete",
           output: [completedItem, functionCallItem],
           usage,
@@ -1050,7 +1059,7 @@ export async function handleOpenResponsesHttpRequest(
       finalUsage = finalUsage ?? createEmptyUsage();
       const errorResponse = createResponseResource({
         id: responseId,
-        model,
+        model: activeModelLabel(),
         status: "failed",
         output: [],
         error: { code: "api_error", message: "internal error" },

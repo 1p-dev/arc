@@ -25,29 +25,33 @@ import { resolveAgentIdFromModel } from "./http-utils.js";
  *
  * **Not every caller named a model.** `model: "agent:<id>"` (and its
  * `openclaw:<id>` / `openclaw/<id>` spellings) is an alias, and `proxy` is a
- * mode; neither claims a model id, so echoing what was asked for is correct
- * there and is left alone. The substitution is therefore scoped to a
- * PROVIDER-QUALIFIED id -- `<provider>/<model>` -- which is the only shape
- * where the caller unambiguously named a model. One rule serves both surfaces
- * even though they disagree about what `model` means: on
- * `/v1/chat/completions` a qualified id is a real model override, while on
- * `/v1/responses` it selects no agent and sets no model, so the caller's model
- * string is silently ignored by routing and echoed back at them -- the same
- * defect, one degree worse.
+ * mode. Those are a different namespace, not an unqualified model id, so they
+ * are echoed unchanged. Everything else is treated as the caller naming a
+ * model -- including a BARE id such as `gpt-4` -- and answers with the
+ * canonical `provider/model` form of whatever served.
  *
- * A BARE id (`gpt-4`, `openclaw`) is deliberately left echoing for now. It
- * also names no agent and is also ignored by routing, so the same argument
- * applies, but widening the substitution to it would change what a large class
- * of generic callers sees, and that was not in the scope this landed under.
- * Recorded on #489 as an open question rather than decided here.
+ * Bare ids were deliberately excluded when this first landed, and the operator
+ * widened it: "we should report the full provider/model format that most
+ * systems use". **This is the change with the widest blast radius here**,
+ * because a bare id is how most off-the-shelf clients address us: a client that
+ * sends `gpt-4` now gets back, say, `anthropic/claude-opus-5`. That is the
+ * intent -- a bare id names a model that routing ignores entirely, so echoing
+ * it claimed a model that never ran -- but an integrator meeting it for the
+ * first time should find this paragraph rather than a diff.
  *
- * **Only a completed run has one answer.** Deliberately NOT used on the
- * streaming paths: the role chunk is written on the first assistant delta,
- * before any result exists, and a turn can be continued on a SECOND model
- * after it has already produced output (`stripTrailingFailedAssistantMessages`
- * + `continueFailedTurn` in `agents/pi-embedded-runner/run/`), so no single
- * response-level label is honest for a streamed turn. Tracked separately; this
- * module answers only the unambiguous case.
+ * One rule serves both surfaces even though they disagree about what `model`
+ * means: on `/v1/chat/completions` a qualified id is a real model override,
+ * while on `/v1/responses` it selects no agent and sets no model, so the
+ * caller's model string is silently ignored by routing and echoed back at them
+ * -- the same defect, one degree worse.
+ *
+ * **A streamed turn has no single answer.** A turn can be continued on a
+ * SECOND model after it has already produced output
+ * (`stripTrailingFailedAssistantMessages` + `continueFailedTurn` in
+ * `agents/pi-embedded-runner/run/`), so one response-level label cannot be
+ * true of the whole stream. `resolveServedModelLabel` therefore answers only
+ * for a COMPLETED run; streaming uses `resolveActiveModelLabel`, which labels
+ * each chunk with the model producing that chunk.
  */
 
 /** The served identity, as the run reported it. Both fields are bare ids. */
@@ -90,9 +94,9 @@ export function formatServedModelLabel(served: ServedModelIdentity): string | un
 /**
  * The `model` value to report for a completed, non-streamed run.
  *
- * Returns the requested string unchanged unless the caller named a
- * provider-qualified model AND the run reported which model served; then the
- * response says what actually served, in the caller's own vocabulary.
+ * Returns the requested string unchanged for an agent alias or proxy mode, or
+ * when the run reported no model; otherwise the canonical `provider/model` of
+ * whatever served.
  */
 export function resolveServedModelLabel(params: {
   /** Exactly what goes on the response today: the caller's string. */
@@ -102,23 +106,73 @@ export function resolveServedModelLabel(params: {
   /** The completed run result. */
   result: unknown;
 }): string {
-  if (params.proxyMode || !isProviderQualifiedModel(params.requested)) {
+  if (params.proxyMode || !requestNamesAModel(params.requested)) {
     return params.requested;
   }
   return formatServedModelLabel(readServedModelIdentity(params.result)) ?? params.requested;
 }
 
 /**
- * Did the caller name a model, rather than an agent or a mode? True only for
- * `<provider>/<model>` with both halves present, and never for the
- * `openclaw/<id>` agent spelling, which wears the same shape but selects an
- * agent.
+ * Did the caller name a MODEL, rather than address an agent?
+ *
+ * True for anything that is not an agent alias: `provider/model`, a bare
+ * `gpt-4`, or a string routing cannot place at all. False only for
+ * `agent:<id>` and its `openclaw:<id>` / `openclaw/<id>` spellings, which
+ * select an agent and never claimed to be a model. Proxy mode is handled by
+ * its own flag at the call sites, since `proxy` is a mode rather than a name.
  */
-export function isProviderQualifiedModel(requested: string | undefined): boolean {
+export function requestNamesAModel(requested: string | undefined): boolean {
   const raw = requested?.trim() ?? "";
-  if (!raw || resolveAgentIdFromModel(raw)) {
-    return false;
+  return raw.length > 0 && !resolveAgentIdFromModel(raw);
+}
+
+/**
+ * The dispatch currently producing output, as the runner records it on the run
+ * context. Structurally typed rather than imported so this module stays free of
+ * the events layer, and so it reads as absent (falling back to the requested
+ * id, today's behaviour) on any run whose context predates the writer.
+ */
+export type ActiveModelIdentity = {
+  activeProvider?: string;
+  activeModel?: string;
+};
+
+/**
+ * The `model` value for ONE streamed chunk: the model producing that chunk.
+ *
+ * Streaming cannot carry a single honest label, because a turn interrupted
+ * after partial output continues on a different model and both models' output
+ * lands on one stream. Every SSE chunk carries its own `model` field, so the
+ * truth is expressible per chunk: early chunks name the model that began the
+ * answer, later chunks name the one that finished it, and a mid-stream switch
+ * becomes visible rather than hidden.
+ *
+ * The residual is deliberate and was priced by the operator: a client that
+ * reads `model` from the first chunk only, and treats it as the whole
+ * response, sees the earlier model when a switch happened. The wire format has
+ * no way to say "the model changed" -- the API being emulated never does it --
+ * and the ruling was "just return the last model that served the request - if
+ * there's a gap, that's fine - it cant be helped easily". Do not add buffering
+ * or a correction chunk to close it: that spends first-token latency on a gap
+ * that has been accepted.
+ *
+ * Scoping matches the non-streaming path exactly: an agent alias and proxy mode
+ * keep their label, and a run that has recorded no dispatch falls back to the
+ * requested id.
+ */
+export function resolveActiveModelLabel(params: {
+  requested: string;
+  proxyMode?: boolean;
+  /** The run context for the runId THIS chunk carries, not the stream's. */
+  context: ActiveModelIdentity | undefined;
+}): string {
+  if (params.proxyMode || !requestNamesAModel(params.requested)) {
+    return params.requested;
   }
-  const slash = raw.indexOf("/");
-  return slash > 0 && raw.slice(slash + 1).trim().length > 0;
+  const model = params.context?.activeModel?.trim();
+  if (!model) {
+    return params.requested;
+  }
+  const provider = params.context?.activeProvider?.trim();
+  return provider ? `${provider}/${model}` : model;
 }

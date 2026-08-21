@@ -33,7 +33,7 @@ import { recordClientUsage } from "./client-usage-store.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { FALLBACK_AGENT_ID, getHeader, resolveGatewayRequestContext } from "./http-utils.js";
-import { resolveServedModelLabel } from "./served-model-label.js";
+import { resolveActiveModelLabel, resolveServedModelLabel } from "./served-model-label.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
 import {
   LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
@@ -1077,6 +1077,19 @@ export async function handleOpenAiHttpRequest(
   const eventSessionKey = (evt: { runId: string; sessionKey?: string }): string | undefined =>
     evt.sessionKey ?? getAgentRunContext(evt.runId)?.sessionKey;
 
+  // #489 (streaming half): each chunk names the model producing THAT chunk,
+  // read from the run context of the runId the chunk carries -- not the
+  // stream's active runId, because a continuation can run under a different id
+  // and the label has to follow the producer. A run that has recorded no
+  // dispatch reads as absent and falls back to the requested id, which is the
+  // behavior that shipped before this.
+  const chunkModel = (forRunId: string) =>
+    resolveActiveModelLabel({
+      requested: model,
+      proxyMode,
+      context: getAgentRunContext(forRunId),
+    });
+
   const unsubscribe = onAgentEvent((evt) => {
     if (closed) {
       return;
@@ -1111,7 +1124,7 @@ export async function handleOpenAiHttpRequest(
 
       if (!wroteRole) {
         wroteRole = true;
-        writeAssistantRoleChunk(res, { runId, model });
+        writeAssistantRoleChunk(res, { runId, model: chunkModel(evt.runId) });
       }
 
       sawAssistantDelta = true;
@@ -1120,7 +1133,7 @@ export async function handleOpenAiHttpRequest(
       }
       writeAssistantContentChunk(res, {
         runId,
-        model,
+        model: chunkModel(evt.runId),
         content,
         finishReason: null,
       });
@@ -1160,15 +1173,15 @@ export async function handleOpenAiHttpRequest(
       if (proxyMode) {
         const proxy = resolveProxyResult(result);
         if (proxy.toolCalls.length > 0) {
-          writeAssistantToolCallsChunk(res, { runId, model, toolCalls: proxy.toolCalls });
+          writeAssistantToolCallsChunk(res, { runId, model: chunkModel(runId), toolCalls: proxy.toolCalls });
         } else {
           if (!wroteRole) {
             wroteRole = true;
-            writeAssistantRoleChunk(res, { runId, model });
+            writeAssistantRoleChunk(res, { runId, model: chunkModel(runId) });
           }
           writeAssistantContentChunk(res, {
             runId,
-            model,
+            model: chunkModel(runId),
             content: proxy.content,
             finishReason: "stop",
           });
@@ -1188,7 +1201,7 @@ export async function handleOpenAiHttpRequest(
         if (!continuationAhead) {
           if (!wroteRole) {
             wroteRole = true;
-            writeAssistantRoleChunk(res, { runId, model });
+            writeAssistantRoleChunk(res, { runId, model: chunkModel(runId) });
           }
 
           const content = resolveAgentResponseText(result);
@@ -1196,7 +1209,7 @@ export async function handleOpenAiHttpRequest(
           sawAssistantDelta = true;
           writeAssistantContentChunk(res, {
             runId,
-            model,
+            model: chunkModel(runId),
             content,
             finishReason: null,
           });
@@ -1224,7 +1237,7 @@ export async function handleOpenAiHttpRequest(
       }
       writeAssistantContentChunk(res, {
         runId,
-        model,
+        model: chunkModel(runId),
         content: `Error: ${classified.body.error.message}`,
         finishReason: "stop",
       });

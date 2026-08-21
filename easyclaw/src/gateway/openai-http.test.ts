@@ -1119,3 +1119,95 @@ describe("served-model reporting", () => {
     expect(body.model).toBe("openai-codex/gpt-5.6-luna");
   });
 });
+
+/**
+ * #489 streaming half: each chunk names the model producing THAT chunk.
+ *
+ * The mid-stream switch is the case worth pinning -- a turn interrupted after
+ * partial output continues on another model, and both models' output lands on
+ * one stream. The run context is mutated between deltas here to stand in for
+ * the runner recording its second dispatch.
+ */
+describe("served-model reporting while streaming", () => {
+  function chunkModels(body: string): string[] {
+    return body
+      .split("\n")
+      .filter((line) => line.startsWith("data: ") && !line.includes("[DONE]"))
+      .map((line) => {
+        try {
+          return (JSON.parse(line.slice("data: ".length)) as { model?: string }).model ?? "";
+        } catch {
+          return "";
+        }
+      })
+      .filter(Boolean);
+  }
+
+  it("labels each chunk with the dispatch producing it, and follows a mid-stream switch", async () => {
+    const { registerAgentRunContext, getAgentRunContext, clearAgentRunContext } = await import(
+      "../infra/agent-events.js"
+    );
+    let runId = "";
+    agentCommand.mockClear();
+    agentCommand.mockImplementationOnce((async (opts: unknown) => {
+      runId = (opts as { runId?: string }).runId ?? "";
+      // MUTATE, never re-register: registerAgentRunContext merges only a known
+      // list of fields into an existing context, so a second register() with
+      // these two silently does nothing. That is exactly why the runner's
+      // writer mutates, and this test has to do the same or it pins nothing.
+      registerAgentRunContext(runId, {});
+      const dispatch = (activeProvider: string, activeModel: string) => {
+        const context = getAgentRunContext(runId);
+        if (context) Object.assign(context, { activeProvider, activeModel });
+      };
+
+      // The first dispatch answers part way...
+      dispatch("openai-codex", "gpt-5.6-luna");
+      emitAgentEvent({ runId, stream: "assistant", data: { delta: "par" } });
+      // ...then the turn is continued on a second model.
+      dispatch("anthropic", "claude-opus-5");
+      emitAgentEvent({ runId, stream: "assistant", data: { delta: "tial" } });
+      return {
+        payloads: [{ text: "partial" }],
+        meta: { agentMeta: { provider: "anthropic", model: "claude-opus-5" } },
+      };
+    }) as never);
+
+    const res = await postChatCompletions(enabledPort, {
+      stream: true,
+      model: "openai-codex/gpt-5.6-luna",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(res.status).toBe(200);
+    const models = chunkModels(await res.text());
+    if (runId) clearAgentRunContext(runId);
+
+    // The first chunks name the model that began the answer, the later ones the
+    // model that finished it. A client reading only the first chunk sees the
+    // earlier model: that gap is accepted, not a defect to engineer around.
+    expect(models.length).toBeGreaterThan(1);
+    expect(models[0]).toBe("openai-codex/gpt-5.6-luna");
+    expect(models.at(-1)).toBe("anthropic/claude-opus-5");
+  });
+
+  it("falls back to the requested id when no dispatch was recorded", async () => {
+    agentCommand.mockClear();
+    agentCommand.mockImplementationOnce((async (opts: unknown) =>
+      buildAssistantDeltaResult({
+        opts,
+        emit: emitAgentEvent,
+        deltas: ["he", "llo"],
+        text: "hello",
+      })) as never);
+
+    const res = await postChatCompletions(enabledPort, {
+      stream: true,
+      model: "openai-codex/gpt-5.6-luna",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(res.status).toBe(200);
+    const models = chunkModels(await res.text());
+    expect(models.length).toBeGreaterThan(0);
+    expect(new Set(models)).toEqual(new Set(["openai-codex/gpt-5.6-luna"]));
+  });
+});
