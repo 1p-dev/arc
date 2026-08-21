@@ -28,7 +28,9 @@ const log = createSubsystemLogger("model-router");
  * throw -- the gateway must never crash-loop over routing data.
  */
 
-const SCHEMA_VERSION = 1;
+// Bumped to 2 for the #491 key collapse: every existing install already stores
+// version 1, so the migration below only runs if this moves.
+const SCHEMA_VERSION = 2;
 
 export type RoutingSessionRow = { sessionKey: string; use: RoutingListRef };
 export type RoutingActivationRow = {
@@ -94,6 +96,46 @@ function routingDbPath(): string {
   return path.join(resolveStateDir(), "routing.db");
 }
 
+/**
+ * Collapse routing_unavailable rows whose key doubled its provider prefix (#491).
+ *
+ * Before that fix the ignore writer concatenated raw, so a model whose id
+ * already began with its own provider was stored as `p/p/x` while every reader
+ * asked for `p/x`. Those rows are inert: the operator's ignore does nothing and
+ * nothing errors.
+ *
+ * Done once here rather than on read. There are four readers of this table and
+ * they do not share an accessor, so normalising on read fixes only the callers
+ * of whichever one you happen to change -- the annotation reads
+ * readUnavailableModels() and would have kept missing these rows. Fixing the
+ * data fixes every reader at once, including any added later.
+ *
+ * A collapsed key can collide with a correct row that already exists, so the
+ * correct row wins and the doubled one is dropped.
+ */
+function collapseDoubledModelKeys(db: DatabaseSync): void {
+  const rows = db.prepare(`SELECT model_key FROM routing_unavailable`).all() as Array<{
+    model_key: string;
+  }>;
+  for (const { model_key: stored } of rows) {
+    const canonical = canonicalModelKey(stored);
+    if (canonical === stored) {
+      continue;
+    }
+    const existing = db
+      .prepare(`SELECT 1 FROM routing_unavailable WHERE model_key = ?`)
+      .get(canonical);
+    if (existing) {
+      db.prepare(`DELETE FROM routing_unavailable WHERE model_key = ?`).run(stored);
+      continue;
+    }
+    db.prepare(`UPDATE routing_unavailable SET model_key = ? WHERE model_key = ?`).run(
+      canonical,
+      stored,
+    );
+  }
+}
+
 function migrate(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS routing_settings (
@@ -141,6 +183,7 @@ function migrate(db: DatabaseSync): void {
   const current = row ? Number(JSON.parse(row.value_json)) : 0;
   if (current < SCHEMA_VERSION) {
     // Forward-only migrations land here as `if (current < N) { ... }` blocks.
+    collapseDoubledModelKeys(db);
     db.prepare(
       `INSERT INTO routing_settings (key, value_json) VALUES ('schema_version', ?)
        ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
@@ -734,12 +777,7 @@ export function readOperatorIgnoredModelKeys(): Set<string> {
   const rows = s.db
     .prepare(`SELECT model_key FROM routing_unavailable WHERE reason = 'operator_ignored'`)
     .all() as Array<{ model_key: string }>;
-  // Normalise on read rather than migrating the table. Before #491 the writer
-  // could store a doubled key (`p/p/x`) that no reader would ever match, so an
-  // ignore saved by an older build is inert until its key is collapsed to the
-  // spelling the readers use. Doing it here rescues those rows without a
-  // migration, and is a no-op for every well-formed key.
-  return new Set(rows.map((r) => canonicalModelKey(r.model_key)));
+  return new Set(rows.map((r) => r.model_key));
 }
 
 export function readUnavailableModelKeys(): Set<string> {

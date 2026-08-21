@@ -106,6 +106,56 @@ describe("routing.model.setIgnored stores the key readers look up", () => {
     expect(readOperatorIgnoredModelKeys()).not.toContain("p/x");
   });
 
+  it("collapses a row an older build stored doubled, for EVERY reader", async () => {
+    // The migration half, and the reason it is a migration rather than a
+    // normalising read: this table has four readers that do not share an
+    // accessor. Normalising one of them fixed only its callers -- the
+    // availability annotation reads readUnavailableModels() and kept missing
+    // these rows, which live verification on mai caught and the unit tests did
+    // not. Fixing the data fixes every reader at once.
+    //
+    // Write the pre-fix row exactly as the old writer would have, behind the
+    // store's back, then reopen so the migration runs.
+    const { DatabaseSync } = await import("node:sqlite");
+    // Open once so the schema exists, then write behind the store's back.
+    readUnavailableModelKeys();
+    closeRoutingStore();
+    const raw = new DatabaseSync(path.join(root, "routing.db"));
+    raw.prepare(
+      `INSERT INTO routing_unavailable (model_key, reason, catalog_signature, created_at)
+       VALUES ('p/p/x', 'operator_ignored', '', 1)`,
+    ).run();
+    // Force the migration to re-run on the next open.
+    raw.prepare(`DELETE FROM routing_settings WHERE key = 'schema_version'`).run();
+    raw.close();
+
+    // Reopening runs migrate(), which collapses the key.
+    expect(readUnavailableModelKeys()).toContain("p/x");
+    expect(readUnavailableModelKeys()).not.toContain("p/p/x");
+    // And it is visible as an operator ignore, not merely present.
+    expect(readOperatorIgnoredModelKeys()).toContain("p/x");
+  });
+
+  it("keeps the correct row when a doubled one collapses onto it", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    readUnavailableModelKeys();
+    closeRoutingStore();
+    const raw = new DatabaseSync(path.join(root, "routing.db"));
+    for (const key of ["p/x", "p/p/x"]) {
+      raw.prepare(
+        `INSERT INTO routing_unavailable (model_key, reason, catalog_signature, created_at)
+         VALUES (?, 'operator_ignored', '', 1)`,
+      ).run(key);
+    }
+    raw.prepare(`DELETE FROM routing_settings WHERE key = 'schema_version'`).run();
+    raw.close();
+
+    // The collapse must not violate the primary key or drop the good row.
+    const keys = readUnavailableModelKeys();
+    expect(keys).toContain("p/x");
+    expect(keys).not.toContain("p/p/x");
+  });
+
   it("still rejects a reference with no model half", async () => {
     // Normalisation must not have turned a malformed request into a stored row.
     expect(await setIgnored("noslash", true)).toBe(false);
