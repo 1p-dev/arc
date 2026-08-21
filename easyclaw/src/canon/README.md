@@ -25,5 +25,8 @@ directory that fails the build when it drifts.
 
 Adding a fact: one new file owning it, old homes converted to importers or
 re-exporters, every unavoidable copy pinned, and the derived views pinned to
-the pre-canon behaviour they replace. The plan of record is
-`planning/single-source-of-truth/PLAN.md`.
+the pre-canon behaviour they replace -- and, when the fact lands, a ping to
+every parked test scenario whose `flipsWhen` names it (the same export-ping
+convention as for plugin-sdk surfaces). A parked scenario described ruling
+27's failure a day before it happened; the facts it named landed and nobody
+re-read it. The plan of record is `planning/single-source-of-truth/PLAN.md`.
