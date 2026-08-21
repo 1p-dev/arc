@@ -13,6 +13,7 @@ import {
 import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getQueuedCommandCount } from "../process/command-queue.js";
+import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import {
   normalizeTeamChatMessageDescriptor,
@@ -22,6 +23,7 @@ import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { clearAcceptPending, peekAcceptPending } from "./accept-pending.js";
 import { markRunActive, markRunEnded } from "./active-runs.js";
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "./auto-continuation.js";
+import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
 import {
   appendSystemEntry,
@@ -870,7 +872,16 @@ export function createAgentEventHandler({
       eventSessionKey ??
       runContext?.sessionKey ??
       resolveSessionKeyForRun(evt.runId);
-    const isControlUiVisible = runContext?.isControlUiVisible ?? true;
+    // Passthrough runs are infrastructure, not conversations: Fold's file
+    // summaries and the OpenAI-compatible surface run through that agent, the
+    // sessions list hides its keys, and no chat client is looking at them.
+    // Nothing about them goes to operator sockets. Without this, one tenant
+    // reindex put every summary's assistant deltas on the user's websocket
+    // (2026-08-21); the control-UI visibility flag below stays the rule for
+    // channel runs, whose agent frames the active-conversations view still uses.
+    const isPassthroughRun =
+      Boolean(sessionKey) && resolveAgentIdFromSessionKey(sessionKey) === FALLBACK_AGENT_ID;
+    const isControlUiVisible = (runContext?.isControlUiVisible ?? true) && !isPassthroughRun;
     const clientRunId = chatLink?.clientRunId ?? evt.runId;
     const eventRunId = chatLink?.clientRunId ?? evt.runId;
     const eventForClients = chatLink ? { ...evt, runId: eventRunId } : evt;
@@ -901,7 +912,7 @@ export function createAgentEventHandler({
               : { ...eventForClients, data };
           })()
         : toolAgentPayload;
-    if (last > 0 && evt.seq !== last + 1) {
+    if (last > 0 && evt.seq !== last + 1 && !isPassthroughRun) {
       broadcast("agent", {
         runId: eventRunId,
         stream: "error",
@@ -941,7 +952,7 @@ export function createAgentEventHandler({
           broadcastToConnIds("session.tool", toolPayload, sessionSubscribers, { dropIfSlow: true });
         }
       }
-    } else {
+    } else if (!isPassthroughRun) {
       broadcast("agent", agentPayload);
     }
 

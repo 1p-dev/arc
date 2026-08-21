@@ -1363,4 +1363,56 @@ describe("agent event handler", () => {
       "Disk usage crossed 95 percent on /data and needs cleanup now.",
     );
   });
+
+  it("sends nothing about a passthrough run to operator sockets", () => {
+    const { broadcast, broadcastToConnIds, handler } = createHarness();
+    const passthroughKey = "agent:passthrough:openai:1063f0d5-a80a-48d9-922f-2b481bac65c0";
+    registerAgentRunContext("chatcmpl_pt", { sessionKey: passthroughKey });
+
+    handler({
+      runId: "chatcmpl_pt",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "start" },
+    });
+    handler({
+      runId: "chatcmpl_pt",
+      seq: 2,
+      stream: "assistant",
+      ts: Date.now(),
+      data: { text: '{ "sections": [', delta: '{ "sections": [' },
+    });
+    // A seq gap on a passthrough run must not surface either.
+    handler({
+      runId: "chatcmpl_pt",
+      seq: 4,
+      stream: "assistant",
+      ts: Date.now(),
+      data: { text: '{ "sections": [ {"id": 1', delta: ' {"id": 1' },
+    });
+    handler({
+      runId: "chatcmpl_pt",
+      seq: 5,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "end" },
+    });
+
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(broadcastToConnIds).not.toHaveBeenCalled();
+
+    // Control: an ordinary chat run on the same handler still fans out.
+    registerAgentRunContext("run-main", { sessionKey: "agent:main:main" });
+    handler({
+      runId: "run-main",
+      seq: 1,
+      stream: "assistant",
+      ts: Date.now(),
+      data: { text: "hello", delta: "hello" },
+    });
+    const agentCalls = broadcast.mock.calls.filter(([event]) => event === "agent");
+    expect(agentCalls).toHaveLength(1);
+    expect((agentCalls[0]?.[1] as { sessionKey?: string }).sessionKey).toBe("agent:main:main");
+  });
 });
