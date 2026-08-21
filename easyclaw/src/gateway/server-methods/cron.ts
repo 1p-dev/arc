@@ -2,12 +2,13 @@ import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { loadConfig } from "../../config/config.js";
 import { checkCronDeliveryResolvable } from "../../cron/delivery-preflight.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
+import { applyJobPatch } from "../../cron/service/jobs.js";
 import {
   readCronRunLogEntriesPage,
   readCronRunLogEntriesPageAll,
   resolveCronRunLogPath,
 } from "../../cron/run-log.js";
-import type { CronJobCreate, CronJobPatch } from "../../cron/types.js";
+import type { CronJob, CronJobCreate, CronJobPatch } from "../../cron/types.js";
 import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
 import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
 import {
@@ -24,6 +25,41 @@ import {
   validateWakeParams,
 } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
+
+/**
+ * Does this patch restate where the task delivers? Only then is the merged job
+ * re-checked -- an edit to a schedule or a name must not fail on a destination
+ * the job has carried since before the check existed.
+ */
+function patchTouchesDestination(patch: CronJobPatch): boolean {
+  if (patch.delivery !== undefined || patch.sessionTarget !== undefined) {
+    return true;
+  }
+  if ("sessionKey" in patch) {
+    return true;
+  }
+  const payload = patch.payload as { channel?: unknown; to?: unknown; deliver?: unknown } | undefined;
+  return Boolean(
+    payload &&
+      (payload.channel !== undefined || payload.to !== undefined || payload.deliver !== undefined),
+  );
+}
+
+/**
+ * The job as it would be after the patch. Applying the patch to a copy is the
+ * only honest way to check it: delivery merges field by field, and the legacy
+ * payload fields rewrite it too. A patch the service itself would reject is
+ * left to the service to reject, with its own message.
+ */
+function mergeJobPatchForPreflight(job: CronJob, patch: CronJobPatch): CronJob | undefined {
+  try {
+    const copy = structuredClone(job);
+    applyJobPatch(copy, patch);
+    return copy;
+  } catch {
+    return undefined;
+  }
+}
 
 export const cronHandlers: GatewayRequestHandlers = {
   wake: ({ params, respond, context }) => {
@@ -187,6 +223,29 @@ export const cronHandlers: GatewayRequestHandlers = {
           errorShape(ErrorCodes.INVALID_REQUEST, timestampValidation.message),
         );
         return;
+      }
+    }
+    // Editing where a task delivers goes through the same check as creating it:
+    // otherwise the guard holds only for tasks nobody ever edits (#482/#532).
+    if (patchTouchesDestination(patch)) {
+      const jobs = await context.cron.list({ includeDisabled: true });
+      const current = jobs.find((entry) => entry.id === jobId);
+      const merged = current ? mergeJobPatchForPreflight(current, patch) : undefined;
+      if (merged) {
+        const cfg = loadConfig();
+        const deliveryPreflight = await checkCronDeliveryResolvable({
+          cfg,
+          agentId: merged.agentId?.trim() || resolveDefaultAgentId(cfg),
+          job: merged,
+        });
+        if (!deliveryPreflight.ok) {
+          respond(
+            false,
+            undefined,
+            errorShape(ErrorCodes.INVALID_REQUEST, deliveryPreflight.reason),
+          );
+          return;
+        }
       }
     }
     const job = await context.cron.update(jobId, patch);
