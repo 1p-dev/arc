@@ -228,6 +228,10 @@
       "types": "./dist/plugin-sdk/gateway-runtime.d.ts",
       "default": "./dist/plugin-sdk/gateway-runtime.js"
     },
+    "./plugin-sdk/gateway-restart": {
+      "types": "./dist/plugin-sdk/gateway-restart.d.ts",
+      "default": "./dist/plugin-sdk/gateway-restart.js"
+    },
     "./plugin-sdk/cli-runtime": {
       "types": "./dist/plugin-sdk/cli-runtime.d.ts",
       "default": "./dist/plugin-sdk/cli-runtime.js"

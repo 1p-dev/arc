@@ -40,9 +40,51 @@ let lastRestartEmittedAt = 0;
 let pendingRestartTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingRestartDueAt = 0;
 let pendingRestartReason: string | undefined;
+// The one deferral poll that may be waiting for in-flight work to finish before
+// a restart is emitted. Tracked here so a restart request that arrives while it
+// runs joins it instead of starting a second poll (#540): two polls emit two
+// restarts back to back the moment the work drains, and the second one lands
+// inside the first restart's startup (#539).
+type ActiveRestartDeferral = {
+  startedAt: number;
+  maxWaitMs: number;
+  pendingCount: number;
+  reason?: string;
+};
+let activeDeferral: ActiveRestartDeferral | null = null;
 
 function hasUnconsumedRestartSignal(): boolean {
   return emittedRestartToken > consumedRestartToken;
+}
+
+export type GatewayRestartStatus = {
+  /** A SIGUSR1 has been emitted and the run loop has not picked it up yet. */
+  inFlight: boolean;
+  /** A restart timer is armed (delay or cooldown) and has not fired yet. */
+  scheduled: boolean;
+  scheduledInMs: number | null;
+  /** A restart is waiting for in-flight operations/runs to finish. */
+  deferred: boolean;
+  deferredPendingCount: number | null;
+  /** Upper bound on how much longer the deferral can wait before restarting anyway. */
+  deferredRemainingMs: number | null;
+  reason?: string;
+};
+
+/** What the restart machinery is doing right now, for tools that report on it. */
+export function getGatewayRestartStatus(nowMs = Date.now()): GatewayRestartStatus {
+  const deferredRemainingMs = activeDeferral
+    ? Math.max(0, activeDeferral.startedAt + activeDeferral.maxWaitMs - nowMs)
+    : null;
+  return {
+    inFlight: hasUnconsumedRestartSignal(),
+    scheduled: pendingRestartTimer !== null,
+    scheduledInMs: pendingRestartTimer ? Math.max(0, pendingRestartDueAt - nowMs) : null,
+    deferred: activeDeferral !== null,
+    deferredPendingCount: activeDeferral ? activeDeferral.pendingCount : null,
+    deferredRemainingMs,
+    reason: activeDeferral?.reason ?? pendingRestartReason,
+  };
 }
 
 function clearPendingScheduledRestart(): void {
@@ -200,6 +242,7 @@ export function deferGatewayRestartUntilIdle(opts: {
   hooks?: RestartDeferralHooks;
   pollMs?: number;
   maxWaitMs?: number;
+  reason?: string;
 }): void {
   const pollMsRaw = opts.pollMs ?? DEFAULT_DEFERRAL_POLL_MS;
   const pollMs = Math.max(10, Math.floor(pollMsRaw));
@@ -222,18 +265,33 @@ export function deferGatewayRestartUntilIdle(opts: {
 
   opts.hooks?.onDeferring?.(pending);
   const startedAt = Date.now();
+  const deferral: ActiveRestartDeferral = {
+    startedAt,
+    maxWaitMs,
+    pendingCount: pending,
+    reason: opts.reason,
+  };
+  activeDeferral = deferral;
+  const finish = () => {
+    if (activeDeferral === deferral) {
+      activeDeferral = null;
+    }
+  };
   const poll = setInterval(() => {
     let current: number;
     try {
       current = opts.getPendingCount();
     } catch (err) {
       clearInterval(poll);
+      finish();
       opts.hooks?.onCheckError?.(err);
       emitGatewayRestart();
       return;
     }
+    deferral.pendingCount = current;
     if (current <= 0) {
       clearInterval(poll);
+      finish();
       opts.hooks?.onReady?.();
       emitGatewayRestart();
       return;
@@ -241,6 +299,7 @@ export function deferGatewayRestartUntilIdle(opts: {
     const elapsedMs = Date.now() - startedAt;
     if (elapsedMs >= maxWaitMs) {
       clearInterval(poll);
+      finish();
       opts.hooks?.onTimeout?.(current, elapsedMs);
       emitGatewayRestart();
     }
@@ -403,6 +462,10 @@ export type ScheduledRestart = {
   mode: "emit" | "signal";
   coalesced: boolean;
   cooldownMsApplied: number;
+  /** The request joined a restart that is waiting for in-flight work to finish. */
+  deferred?: boolean;
+  /** In-flight operations/runs the deferred restart is waiting on. */
+  deferredPendingCount?: number;
 };
 
 export function scheduleGatewaySigusr1Restart(opts?: {
@@ -440,6 +503,27 @@ export function scheduleGatewaySigusr1Restart(opts?: {
     };
   }
 
+  if (activeDeferral) {
+    // A restart is already waiting for in-flight work. Join it: a second poll
+    // would emit a second SIGUSR1 the instant the work drains (#540, #539).
+    const remainingMs = Math.max(0, activeDeferral.startedAt + activeDeferral.maxWaitMs - nowMs);
+    restartLog.warn(
+      `restart request coalesced (deferred: waiting on ${activeDeferral.pendingCount} pending operation(s), up to ${remainingMs}ms more) reason=${reason ?? "unspecified"} pendingReason=${activeDeferral.reason ?? "unspecified"} ${formatRestartAudit(opts?.audit)}`,
+    );
+    return {
+      ok: true,
+      pid: process.pid,
+      signal: "SIGUSR1",
+      delayMs: remainingMs,
+      reason,
+      mode,
+      coalesced: true,
+      cooldownMsApplied,
+      deferred: true,
+      deferredPendingCount: activeDeferral.pendingCount,
+    };
+  }
+
   if (pendingRestartTimer) {
     const remainingMs = Math.max(0, pendingRestartDueAt - nowMs);
     const shouldPullEarlier = requestedDueAt < pendingRestartDueAt;
@@ -465,6 +549,25 @@ export function scheduleGatewaySigusr1Restart(opts?: {
     }
   }
 
+  // Report truthfully: a zero-delay request on a busy gateway does not restart
+  // now, it starts a deferral the moment the timer fires (#540). Peek at the
+  // same pending count the timer will consult so the caller can say so.
+  let eagerPending: number | null = null;
+  if (requestedDueAt <= nowMs && preRestartCheck) {
+    try {
+      eagerPending = preRestartCheck();
+    } catch {
+      eagerPending = null;
+    }
+  }
+  const willDefer = (eagerPending ?? 0) > 0;
+  const deferralMaxWaitMs = willDefer
+    ? Math.max(
+        0,
+        Math.floor(loadConfig().gateway?.reload?.deferralTimeoutMs ?? DEFAULT_DEFERRAL_MAX_WAIT_MS),
+      )
+    : 0;
+
   pendingRestartDueAt = requestedDueAt;
   pendingRestartReason = reason;
   pendingRestartTimer = setTimeout(
@@ -478,9 +581,29 @@ export function scheduleGatewaySigusr1Restart(opts?: {
         return;
       }
       const cfg = loadConfig();
+      const label = reason ?? "unspecified";
       deferGatewayRestartUntilIdle({
         getPendingCount: pendingCheck,
         maxWaitMs: cfg.gateway?.reload?.deferralTimeoutMs,
+        reason,
+        // Say so in the log: a silently deferred restart reads as a restart
+        // that never happened (#540).
+        hooks: {
+          onDeferring: (pending) =>
+            restartLog.warn(
+              `restart deferred until ${pending} pending operation(s) complete reason=${label}`,
+            ),
+          onReady: () =>
+            restartLog.info(`pending operations complete; restarting now reason=${label}`),
+          onTimeout: (pending, elapsedMs) =>
+            restartLog.warn(
+              `restart deferral timed out after ${elapsedMs}ms with ${pending} pending operation(s); restarting anyway reason=${label}`,
+            ),
+          onCheckError: (err) =>
+            restartLog.warn(
+              `restart deferral check failed (${String(err)}); restarting now reason=${label}`,
+            ),
+        },
       });
     },
     Math.max(0, requestedDueAt - nowMs),
@@ -489,11 +612,12 @@ export function scheduleGatewaySigusr1Restart(opts?: {
     ok: true,
     pid: process.pid,
     signal: "SIGUSR1",
-    delayMs: Math.max(0, requestedDueAt - nowMs),
+    delayMs: willDefer ? deferralMaxWaitMs : Math.max(0, requestedDueAt - nowMs),
     reason,
     mode,
     coalesced: false,
     cooldownMsApplied,
+    ...(willDefer ? { deferred: true, deferredPendingCount: eagerPending ?? 0 } : {}),
   };
 }
 
@@ -507,6 +631,7 @@ export const __testing = {
     emittedRestartToken = 0;
     consumedRestartToken = 0;
     lastRestartEmittedAt = 0;
+    activeDeferral = null;
     clearPendingScheduledRestart();
   },
 };

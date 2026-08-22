@@ -1205,28 +1205,55 @@ export function createSiteAdminTool(sessionKey?: string) {
         }
 
         case "restart": {
-          // Trigger the gateway's in-process restart by sending SIGUSR1 to our
-          // own process -- the plugin runs INSIDE the gateway process. The run
-          // loop's SIGUSR1 handler re-runs gateway start(): it re-reads
-          // openclaw.json from disk (rebuilding a stale runtime config snapshot,
-          // so agents added since boot reappear) and recreates the server +
-          // channels. Same restart config.patch falls through to; works
-          // identically on k8s and bare-metal, no process-exit/supervisor
-          // dependency. Requires commands.restart !== false (the default).
+          // Ask the gateway's own restart scheduler for an in-process restart --
+          // the plugin runs INSIDE the gateway process. The run loop's SIGUSR1
+          // handler re-runs gateway start(): it re-reads openclaw.json from disk
+          // (rebuilding a stale runtime config snapshot, so agents added since
+          // boot reappear) and recreates the server, plugins and channels. Same
+          // path config.patch and the core `gateway` tool use; works identically
+          // on k8s and bare-metal, no process-exit/supervisor dependency.
+          // Requires commands.restart !== false (the default).
+          //
+          // Why the scheduler and not a raw process.kill(SIGUSR1) (#540): the run
+          // loop treats a raw signal as an external request and defers it behind
+          // in-flight runs for up to five minutes WITHOUT logging, and a request
+          // that arrives while a deferral is already waiting must join it rather
+          // than queue a second restart behind it. The scheduler's result says
+          // which of those happened, so the message below can tell the truth:
+          // "triggered now" was what this tool said while nothing happened.
           //
           // The OLD path stamped env.vars.OPENCLAW_RESTART_AT and relied on the
           // config-file watcher to notice and restart -- but that watcher never
           // fires on k8s volumes (atomic writes to /data/state deliver no fs
           // events), so the button returned instantly and did nothing. See
           // engram: how-the-gateway-restarts-and-config-propagates.
+          const reason =
+            typeof params.reason === "string" && params.reason.trim()
+              ? `site_admin: ${params.reason.trim().slice(0, 160)}`
+              : "site_admin";
+          let scheduled: import("openclaw/plugin-sdk/gateway-restart").ScheduledRestart;
           try {
-            process.kill(process.pid, "SIGUSR1");
+            const { scheduleGatewaySigusr1Restart } = await import(
+              /* webpackIgnore: true */ "openclaw/plugin-sdk/gateway-restart"
+            );
+            scheduled = scheduleGatewaySigusr1Restart({ delayMs: 0, reason });
           } catch (e: any) {
             return err("restart_failed", e?.message ?? String(e));
           }
+          const seconds = Math.max(1, Math.ceil(scheduled.delayMs / 1000));
+          const message = scheduled.deferred
+            ? scheduled.coalesced
+              ? `A gateway restart is already waiting for ${scheduled.deferredPendingCount ?? "in-flight"} in-flight operation(s) to finish; this request joined it. It restarts when they finish, or after at most ${seconds}s more. Do not send another restart: it would join the same one.`
+              : `Gateway restart queued: ${scheduled.deferredPendingCount ?? "in-flight"} operation(s) are in flight, so it restarts when they finish, or after at most ${seconds}s. Until it lands, restart-required config changes (plugins, acp, gateway) are on disk but not live. Do not send another restart: it would join this one.`
+            : scheduled.coalesced
+              ? `A gateway restart is already scheduled (in about ${seconds}s); this request joined it.`
+              : scheduled.delayMs > 0
+                ? `Gateway restart scheduled in about ${seconds}s (cooldown after the previous restart). In-process restart: re-reads config, reloads plugins and agents; expect a brief WebSocket drop.`
+                : "Gateway restart triggered now (SIGUSR1 in-process restart: re-reads config, reloads plugins and agents). Expect a brief WebSocket drop.";
           return ok({
             restarting: true,
-            message: "Gateway restart triggered (SIGUSR1 in-process restart -- re-reads config and reloads agents).",
+            scheduled,
+            message,
           });
         }
 

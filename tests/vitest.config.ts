@@ -158,6 +158,14 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/tool-file-content.ts"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/gateway-restart$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/gateway-restart.ts"),
+      },
+      {
+        find: /^openclaw\/plugin-sdk\/acp-runtime$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/acp-runtime.ts"),
+      },
+      {
         find: /^openclaw\/plugin-sdk$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/index.js"),
       },
