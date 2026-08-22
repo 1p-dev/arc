@@ -11,7 +11,12 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { EntryPointInputDialog } from "./EntryPointInputDialog";
-import { readEntryPointFields, type EntryPointField } from "./entry-point-input";
+import {
+  buildPredatesInputSchema,
+  readEntryPointFields,
+  REBUILD_FOR_INPUTS_MESSAGE,
+  type EntryPointField,
+} from "./entry-point-input";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -229,7 +234,7 @@ function ResolvedFlowLibraryTable({ onCountChange }: FlowLibraryTableProps) {
   // Set when a flow's build declares Entry Point inputs: Run asks for them
   // rather than sending `input: {}` and being refused by #582's gate (#583).
   const [inputPrompt, setInputPrompt] = useState<
-    { flow: FlowSummary; fields: EntryPointField[]; refusal: string | null } | null
+    { flow: FlowSummary; fields: EntryPointField[]; schema: unknown; refusal: string | null } | null
   >(null);
   const [showDisabled, setShowDisabled] = useState(false);
   const deepLinkedOnce = useRef(false);
@@ -511,11 +516,18 @@ function ResolvedFlowLibraryTable({ onCountChange }: FlowLibraryTableProps) {
     // A build with declared Entry Point inputs is asked for, not guessed at:
     // `input: {}` is what #582 refuses, and before #582 it produced a green run
     // that did nothing. A build with none keeps the one click it always had.
-    const fields = readEntryPointFields(
-      latestBuilds.get(`${f.workspaceId}::${f.name}`)?.entryPointInputSchema,
-    );
+    const build = latestBuilds.get(`${f.workspaceId}::${f.name}`);
+    // Built before the schema column existed: its manifest says it has an Entry
+    // Point but the row has no schema, so starting it would run the trigger
+    // branch and report success having done nothing.
+    if (build && buildPredatesInputSchema(build)) {
+      toast.error(REBUILD_FOR_INPUTS_MESSAGE, { duration: 12_000 });
+      return;
+    }
+    const schema = build?.entryPointInputSchema;
+    const fields = readEntryPointFields(schema);
     if (fields) {
-      setInputPrompt({ flow: f, fields, refusal: null });
+      setInputPrompt({ flow: f, fields, schema, refusal: null });
       return;
     }
     await startRun(f, {}, false);
@@ -685,6 +697,7 @@ function ResolvedFlowLibraryTable({ onCountChange }: FlowLibraryTableProps) {
           open
           flowName={inputPrompt.flow.name}
           fields={inputPrompt.fields}
+          schema={inputPrompt.schema}
           busy={busyIds.has(`run:${flowKey(inputPrompt.flow)}`)}
           refusal={inputPrompt.refusal}
           onCancel={() => setInputPrompt(null)}

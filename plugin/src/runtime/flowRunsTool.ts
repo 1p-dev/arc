@@ -26,6 +26,8 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import type { FlowRunStatus, FlowEventKind } from "../../../flowdown/lib/types.js";
 import { getSessionProjectId } from "../projects.js";
+// The one Entry Point rule, shared with the artifact runtime and the UI (#584).
+import { checkEntryPointInput } from "../../../flowdown/runtime/js/entry-point-schema.mjs";
 
 type ToolResult =
   | { status: "ok"; [k: string]: unknown }
@@ -340,52 +342,26 @@ export function resolveStartInvocation(params: {
   return { ok: true, reason: "trigger" };
 }
 
+/**
+ * The RPC's gate, now a thin call into the ONE rule (#584). The body that used
+ * to live here checked `required`, `type` and `additionalProperties` and
+ * nothing else, so `enum`, `minimum` and `minLength` were declared by the
+ * compiler and enforced by nobody -- and it did not apply `default`, which the
+ * artifact did, so the same input was two different inputs depending on which
+ * validator saw it first.
+ *
+ * The rule is plain `.mjs` because the artifact runtime is run by node and
+ * cannot import TypeScript; `flowdown/runtime/js/entry-point-schema.d.mts`
+ * gives it types here. Note what an edit to it reaches: this gate picks it up
+ * at once, while a compiled artifact carries a vendored copy and adopts it on
+ * rebuild. The gate standing in front of every start is what makes that safe.
+ */
 export function validateInputAgainstSchema(
   input: Record<string, unknown>,
   schema: Record<string, unknown>,
 ): { ok: true } | { ok: false; errors: string[] } {
-  const errors: string[] = [];
-  const properties = isPlainObject(schema.properties) ? (schema.properties as Record<string, unknown>) : {};
-  const required = Array.isArray(schema.required) ? (schema.required as unknown[]).filter((r) => typeof r === "string") as string[] : [];
-  const additionalProps = schema.additionalProperties !== false; // default true per JSON Schema
-
-  for (const name of required) {
-    if (!(name in input)) errors.push(`missing required field "${name}"`);
-  }
-
-  for (const [name, value] of Object.entries(input)) {
-    const propSchema = properties[name];
-    if (!propSchema) {
-      if (!additionalProps) errors.push(`unknown field "${name}" (additionalProperties: false)`);
-      continue;
-    }
-    if (!isPlainObject(propSchema)) continue;
-    const expectedType = typeof propSchema.type === "string" ? propSchema.type : null;
-    if (expectedType && !matchesType(value, expectedType)) {
-      errors.push(`field "${name}" expected type ${expectedType}, got ${actualType(value)}`);
-    }
-  }
-
-  return errors.length === 0 ? { ok: true } : { ok: false, errors };
-}
-
-function matchesType(value: unknown, type: string): boolean {
-  switch (type) {
-    case "string": return typeof value === "string";
-    case "number": return typeof value === "number" && !Number.isNaN(value);
-    case "integer": return typeof value === "number" && Number.isInteger(value);
-    case "boolean": return typeof value === "boolean";
-    case "array": return Array.isArray(value);
-    case "object": return isPlainObject(value);
-    case "null": return value === null;
-    default: return true;
-  }
-}
-
-function actualType(value: unknown): string {
-  if (value === null) return "null";
-  if (Array.isArray(value)) return "array";
-  return typeof value;
+  const result = checkEntryPointInput(input, schema);
+  return result.ok ? { ok: true } : { ok: false, errors: result.errors };
 }
 
 // ---------------------------------------------------------------------------

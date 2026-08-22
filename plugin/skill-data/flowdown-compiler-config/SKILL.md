@@ -71,7 +71,16 @@ If the source FLOW.md has `## Entry Point`, those arguments
 not operator-tunable config. They flow through the runtime as
 `EASY_FLOW_INPUT_JSON` and are read via `rt.input` — validated
 against `manifest.entryPoint.inputSchema` by `flow_runs_start` and
-again by the artifact via `validateEntryPointInput`.
+again by the artifact via `validateEntryPointInput`. Both run the
+same rule, so a value survives both or neither.
+
+What that rule enforces, which is what a schema you emit will
+actually be held to: `required`, `type`, `additionalProperties`,
+`enum`, `minimum`/`maximum`, `minLength`/`maxLength`, `minItems`,
+`uniqueItems`, `items.type`, and `default` for absent fields.
+**`format` and nested object schemas are accepted and NOT enforced** —
+emit them as documentation if you like, but do not rely on them to
+keep a bad value out.
 
 Decide which surface each value belongs on:
 

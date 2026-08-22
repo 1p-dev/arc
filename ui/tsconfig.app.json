@@ -24,7 +24,8 @@
 
     "paths": {
       "@/*": ["./src/*"],
-      "@flowdown/*": ["../flowdown/lib/*"]
+      "@flowdown/*": ["../flowdown/lib/*"],
+      "@flowdown-runtime/*": ["../flowdown/runtime/js/*"]
     }
   },
   "include": [
@@ -32,6 +33,7 @@
     "../flowdown/lib/types.ts",
     "../flowdown/lib/parser.ts",
     "../flowdown/lib/visualGraph.ts",
-    "../flowdown/lib/diffFlow.ts"
+    "../flowdown/lib/diffFlow.ts",
+    "../flowdown/runtime/js/entry-point-schema.d.mts"
   ]
 }

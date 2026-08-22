@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { EntryPointInputDialog } from "@/pages/flows/EntryPointInputDialog";
 import {
+  buildPredatesInputSchema,
   coerceEntryPointInput,
   readEntryPointFields,
 } from "@/pages/flows/entry-point-input";
@@ -23,8 +24,9 @@ const SCHEMA = {
   type: "object",
   properties: {
     city: { type: "string", description: "Where to look up the weather" },
-    days: { type: "integer" },
+    days: { type: "integer", minimum: 1 },
     verbose: { type: "boolean" },
+    units: { type: "string", enum: ["metric", "imperial"] },
   },
   required: ["city"],
 };
@@ -33,9 +35,10 @@ describe("reading a build's entry point", () => {
   it("lists the declared fields with their types and which are required", () => {
     const fields = readEntryPointFields(SCHEMA);
     expect(fields).toEqual([
-      { name: "city", type: "string", required: true, description: "Where to look up the weather" },
-      { name: "days", type: "integer", required: false, description: undefined },
-      { name: "verbose", type: "boolean", required: false, description: undefined },
+      { name: "city", type: "string", required: true, description: "Where to look up the weather", options: undefined },
+      { name: "days", type: "integer", required: false, description: undefined, options: undefined },
+      { name: "verbose", type: "boolean", required: false, description: undefined, options: undefined },
+      { name: "units", type: "string", required: false, description: undefined, options: ["metric", "imperial"] },
     ]);
   });
 
@@ -86,6 +89,62 @@ describe("turning what was typed into the runtime's input", () => {
   });
 });
 
+describe("a build compiled before the schema column existed (#584)", () => {
+  // flow_builds.entryPointInputSchema was a nullable ADD COLUMN with no
+  // backfill, so every build from before it carries null for ever. The RPC has
+  // nothing to validate and starts the run as `reason: "trigger"`, and the
+  // artifact branches on `reason === "direct"` -- so it runs the wrong branch
+  // and reports success. The UI can tell, because the manifest's entryPoint is
+  // persisted separately from the schema column.
+  const PRE_RELEASE = {
+    entryPointInputSchema: null,
+    compileReport: { entryPoint: { exampleCall: "run the estimator for 40 guests" } },
+  };
+
+  it("recognises the shape: a manifest entry point with no schema row", () => {
+    expect(buildPredatesInputSchema(PRE_RELEASE)).toBe(true);
+  });
+
+  it("does not mistake a current Entry Point build for it", () => {
+    expect(buildPredatesInputSchema({
+      entryPointInputSchema: SCHEMA,
+      compileReport: { entryPoint: { exampleCall: "..." } },
+    })).toBe(false);
+  });
+
+  it("does not mistake an ordinary trigger-only flow for it", () => {
+    // The direction that must not regress: most flows have no entry point at
+    // all, and telling their operator to rebuild would be nonsense.
+    expect(buildPredatesInputSchema({ entryPointInputSchema: null, compileReport: {} })).toBe(false);
+    expect(buildPredatesInputSchema({ compileReport: { triggerSubscriptions: [] } })).toBe(false);
+    expect(buildPredatesInputSchema({})).toBe(false);
+  });
+});
+
+describe("the shared rule (#584), reached from the form", () => {
+  const fields = readEntryPointFields(SCHEMA)!;
+
+  it("refuses a number under `minimum`, which nothing enforced before", () => {
+    const result = coerceEntryPointInput(fields, { city: "Lisbon", days: "0" }, SCHEMA);
+    expect(result).toEqual({ ok: false, errors: ['field "days" must be at least 1, got 0'] });
+  });
+
+  it("refuses a value outside a declared enum, in the rule's own words", () => {
+    const result = coerceEntryPointInput(fields, { city: "Lisbon", units: "furlongs" }, SCHEMA);
+    expect(result.ok).toBe(false);
+    expect(result.ok === false && result.errors[0]).toMatch(/must be one of "metric", "imperial"/);
+  });
+
+  it("returns what the rule normalised, not what was typed", () => {
+    // Defaults are applied in the shared rule; the form must send its result
+    // rather than its own object, or the UI and the RPC disagree again.
+    const withDefault = { ...SCHEMA, properties: { ...SCHEMA.properties, units: { type: "string", enum: ["metric", "imperial"], default: "metric" } } };
+    const f = readEntryPointFields(withDefault)!;
+    const result = coerceEntryPointInput(f, { city: "Lisbon" }, withDefault);
+    expect(result).toEqual({ ok: true, input: { city: "Lisbon", verbose: false, units: "metric" } });
+  });
+});
+
 describe("the prompt itself", () => {
   const fields = readEntryPointFields(SCHEMA)!;
 
@@ -127,6 +186,22 @@ describe("the prompt itself", () => {
     fireEvent.click(screen.getByRole("button", { name: /run flow/i }));
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByRole("alert").textContent).toContain('"city" is required');
+  });
+
+  it("renders a declared enum as a select and submits the chosen value", () => {
+    // Unpickable beats validated: #584 found nothing anywhere enforced `enum`,
+    // so a text box here would let a typo reach a flow that branches on it.
+    const onSubmit = vi.fn();
+    render(
+      <EntryPointInputDialog open flowName="weather-report" fields={fields} schema={SCHEMA} onCancel={() => {}} onSubmit={onSubmit} />,
+    );
+    const select = screen.getByLabelText(/units/i) as HTMLSelectElement;
+    expect(select.tagName).toBe("SELECT");
+    expect([...select.options].map((o) => o.value)).toEqual(["", "metric", "imperial"]);
+    fireEvent.change(screen.getByLabelText(/city/i), { target: { value: "Lisbon" } });
+    fireEvent.change(select, { target: { value: "imperial" } });
+    fireEvent.click(screen.getByRole("button", { name: /run flow/i }));
+    expect(onSubmit).toHaveBeenCalledWith({ city: "Lisbon", verbose: false, units: "imperial" });
   });
 
   it("shows the runtime's refusal verbatim, because it names the failing fields", () => {

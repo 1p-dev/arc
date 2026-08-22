@@ -2,16 +2,19 @@
  * Reading a flow build's declared Entry Point inputs, and turning what someone
  * typed into the `input` the runtime will accept (#583).
  *
- * The authority on a valid input is `validateInputAgainstSchema` in
- * `plugin/src/runtime/flowRunsTool.ts`, which #582 made the gate on every
- * start. These rules mirror it deliberately: `required` must be present, a
- * declared `type` must match, and `additionalProperties: false` rejects
- * anything unnamed. If the two ever disagree the UI builds an input the RPC
- * then refuses, which is the bug this fixes wearing different clothes -- so
- * they must be changed together.
+ * This no longer mirrors the runtime's rules -- it CALLS them. #584 replaced
+ * three hand-written validators with one shared module, so what this form
+ * accepts and what `flow.runs.start` accepts are the same code rather than two
+ * descriptions of the same intention that have to be kept in step.
+ *
+ * What stays here is the part that is genuinely the form's job: turning
+ * strings out of input boxes into the declared types. Judging the result is
+ * the shared rule's.
  *
  * Kept free of React so the coercion can be tested without rendering.
  */
+
+import { checkEntryPointInput } from "@flowdown-runtime/entry-point-schema.mjs";
 
 export type EntryPointFieldType = "string" | "number" | "integer" | "boolean";
 
@@ -22,6 +25,10 @@ export type EntryPointField = {
   type: EntryPointFieldType;
   required: boolean;
   description?: string;
+  /** Declared allowed values. A field with these renders as a select rather
+   *  than a text box: an unpickable wrong value beats a validated one, and it
+   *  is the case #584 found nothing was enforcing anywhere. */
+  options?: unknown[];
 };
 
 const KNOWN_TYPES: EntryPointFieldType[] = ["string", "number", "integer", "boolean"];
@@ -52,6 +59,7 @@ export function readEntryPointFields(schema: unknown): EntryPointField[] | null 
       type: (KNOWN_TYPES as string[]).includes(declared) ? (declared as EntryPointFieldType) : "string",
       required: required.has(name),
       description: typeof prop.description === "string" ? prop.description : undefined,
+      options: Array.isArray(prop.enum) && prop.enum.length > 0 ? prop.enum : undefined,
     });
   }
   return fields.length > 0 ? fields : null;
@@ -70,6 +78,9 @@ export type CoerceResult =
 export function coerceEntryPointInput(
   fields: EntryPointField[],
   raw: Record<string, string | boolean>,
+  /** The build's schema. Passed so the shared rule can judge the coerced
+   *  input; omitted only by callers testing the coercion alone. */
+  schema?: unknown,
 ): CoerceResult {
   const input: Record<string, unknown> = {};
   const errors: string[] = [];
@@ -104,5 +115,52 @@ export function coerceEntryPointInput(
     input[field.name] = num;
   }
 
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, input };
+  if (errors.length > 0) return { ok: false, errors };
+  if (schema === undefined) return { ok: true, input };
+
+  // The same rule the RPC and the artifact run. Anything it refuses -- an enum
+  // that is not one of the declared values, a number under `minimum`, a string
+  // under `minLength` -- is refused here, in the dialog, rather than after a
+  // round trip.
+  const checked = checkEntryPointInput(input, schema);
+  if (checked.ok === false) return { ok: false, errors: checked.errors };
+  return { ok: true, input: checked.value };
 }
+
+/**
+ * A build compiled BEFORE `flow_builds.entryPointInputSchema` existed
+ * (`plugin/src/db.ts:1561`, a plain nullable ADD COLUMN with no backfill).
+ * Such a row carries null for ever, until the flow is recompiled.
+ *
+ * It is not harmless, and it is not what it looks like. `resolveStartInvocation`
+ * has nothing to validate, so it starts the run as `reason: "trigger"` — and
+ * the artifact branches on `rt.reason === "direct"`, so an Entry Point flow
+ * started this way runs the trigger branch and does nothing. That is exactly
+ * the green-run-that-did-nothing shape #582 removed, surviving here because
+ * the RPC cannot tell the flow has an Entry Point at all.
+ *
+ * The UI can tell, because the compiler persists the two separately: the
+ * manifest's `compileReport.entryPoint` is present while the schema column is
+ * null. `flow_describe` reads them from the same pair. So this is the one case
+ * where refusing to start is the kinder answer — a message that says what to
+ * do beats a run that reports success and did nothing.
+ */
+export function buildPredatesInputSchema(build: {
+  entryPointInputSchema?: unknown;
+  compileReport?: unknown;
+}): boolean {
+  const schema = build.entryPointInputSchema;
+  const hasSchema = schema !== null && schema !== undefined && typeof schema === "object";
+  if (hasSchema) return false;
+  const report = build.compileReport;
+  if (!report || typeof report !== "object" || Array.isArray(report)) return false;
+  const entryPoint = (report as Record<string, unknown>).entryPoint;
+  return entryPoint !== null && entryPoint !== undefined && typeof entryPoint === "object";
+}
+
+/** What to tell the operator about such a build. Named so the test and the
+ *  component cannot drift about the wording. */
+export const REBUILD_FOR_INPUTS_MESSAGE =
+  "This flow was built before input prompting existed, so its declared inputs are not recorded. " +
+  "Rebuild it (Edit flow, then ask for a recompile) before running it from here — starting it now " +
+  "would run its trigger branch and do nothing.";

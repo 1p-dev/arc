@@ -37,6 +37,8 @@ import { readFileSync } from "node:fs";
 // artifact.
 // ---------------------------------------------------------------------------
 
+import { checkEntryPointInput } from "./entry-point-schema.mjs";
+
 export function loadFlowConfig(defaults = {}) {
   const merged = { ...defaults };
   const configPath = process.env.FLOWDOWN_FLOW_CONFIG_PATH;
@@ -200,66 +202,11 @@ export function interpolate(template, values = {}) {
 // ---------------------------------------------------------------------------
 
 export function validateEntryPointInput(input, schema) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    throw new Error(`Entry point input must be an object, got ${input === null ? "null" : typeof input}`);
+  const result = checkEntryPointInput(input, schema);
+  if (!result.ok) {
+    throw new Error(`Entry point input validation failed: ${result.errors.join("; ")}`);
   }
-  if (!schema || typeof schema !== "object") {
-    throw new Error("Entry point schema is missing or invalid");
-  }
-  const properties = (schema.properties && typeof schema.properties === "object") ? schema.properties : {};
-  const required = Array.isArray(schema.required) ? schema.required.filter((r) => typeof r === "string") : [];
-  const additionalProps = schema.additionalProperties !== false;
-  const errors = [];
-
-  for (const name of required) {
-    if (!(name in input)) errors.push(`missing required field "${name}"`);
-  }
-
-  // Apply defaults from the schema for fields not present in input.
-  const out = { ...input };
-  for (const [name, propSchema] of Object.entries(properties)) {
-    if (name in out) continue;
-    if (propSchema && typeof propSchema === "object" && "default" in propSchema) {
-      out[name] = propSchema.default;
-    }
-  }
-
-  for (const [name, value] of Object.entries(out)) {
-    const propSchema = properties[name];
-    if (!propSchema) {
-      if (!additionalProps) errors.push(`unknown field "${name}" (additionalProperties: false)`);
-      continue;
-    }
-    if (!propSchema || typeof propSchema !== "object") continue;
-    const expectedType = typeof propSchema.type === "string" ? propSchema.type : null;
-    if (expectedType && !_matchesType(value, expectedType)) {
-      errors.push(`field "${name}" expected type ${expectedType}, got ${_actualType(value)}`);
-    }
-  }
-
-  if (errors.length > 0) {
-    throw new Error(`Entry point input validation failed: ${errors.join("; ")}`);
-  }
-  return out;
-}
-
-function _matchesType(value, type) {
-  switch (type) {
-    case "string":  return typeof value === "string";
-    case "number":  return typeof value === "number" && !Number.isNaN(value);
-    case "integer": return typeof value === "number" && Number.isInteger(value);
-    case "boolean": return typeof value === "boolean";
-    case "array":   return Array.isArray(value);
-    case "object":  return value !== null && typeof value === "object" && !Array.isArray(value);
-    case "null":    return value === null;
-    default:        return true;
-  }
-}
-
-function _actualType(value) {
-  if (value === null) return "null";
-  if (Array.isArray(value)) return "array";
-  return typeof value;
+  return result.value;
 }
 
 export function sanitiseAgentText(text, opts = {}) {

@@ -30,6 +30,10 @@ export type EntryPointInputDialogProps = {
   open: boolean;
   flowName: string;
   fields: EntryPointField[];
+  /** The build's declared schema. Handed to the shared rule (#584) so the
+   *  dialog refuses exactly what `flow.runs.start` would refuse, in the same
+   *  words, without a round trip. */
+  schema?: unknown;
   busy?: boolean;
   /** The runtime's own refusal, shown verbatim: it names the failing fields,
    *  and paraphrasing it would lose the part that tells someone what to fix. */
@@ -42,6 +46,7 @@ export function EntryPointInputDialog({
   open,
   flowName,
   fields,
+  schema,
   busy,
   refusal,
   onCancel,
@@ -52,7 +57,7 @@ export function EntryPointInputDialog({
   const title = useMemo(() => `Run ${flowName}`, [flowName]);
 
   const submit = () => {
-    const result = coerceEntryPointInput(fields, values);
+    const result = coerceEntryPointInput(fields, values, schema);
     if (result.ok === false) {
       setErrors(result.errors);
       return;
@@ -84,7 +89,23 @@ export function EntryPointInputDialog({
                 {field.description && (
                   <p className="text-xs text-muted-foreground">{field.description}</p>
                 )}
-                {field.type === "boolean" ? (
+                {field.options ? (
+                  // Unpickable beats validated: #584 found nothing anywhere
+                  // enforced `enum`, so a text box here would let a typo reach
+                  // a flow that branches on the value.
+                  <select
+                    id={id}
+                    className="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
+                    value={typeof values[field.name] === "string" ? (values[field.name] as string) : ""}
+                    onChange={(e) => setValues((v) => ({ ...v, [field.name]: e.target.value }))}
+                  >
+                    <option value="">{field.required ? "Choose one…" : "(not set)"}</option>
+                    {field.options.map((option) => {
+                      const text = typeof option === "string" ? option : JSON.stringify(option);
+                      return <option key={text} value={text}>{text}</option>;
+                    })}
+                  </select>
+                ) : field.type === "boolean" ? (
                   <input
                     id={id}
                     type="checkbox"
