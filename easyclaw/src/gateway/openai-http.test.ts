@@ -654,7 +654,10 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
         const json = await postSyncUserMessage("hi");
         const choice0 = (json.choices as Array<Record<string, unknown>>)[0] ?? {};
         const msg = (choice0.message as Record<string, unknown> | undefined) ?? {};
-        expect(msg.content).toBe("No response from OpenClaw.");
+        // #545: no fabricated sentence. Empty content, and a field saying
+        // which kind of empty, so a caller can tell this from a real answer.
+        expect(msg.content).toBe("");
+        expect(json.easy_empty_reason).toBe("no_output");
       }
 
       {
@@ -1364,7 +1367,7 @@ describe("gateway restart reporting", () => {
     await resetDraining();
   });
 
-  it("still answers an empty turn with the placeholder when nothing is draining", async () => {
+  it("answers an empty turn with empty content and a reason when nothing is draining", async () => {
     await resetDraining();
     agentCommand.mockClear();
     agentCommand.mockResolvedValueOnce({ payloads: [] });
@@ -1374,10 +1377,12 @@ describe("gateway restart reporting", () => {
     });
     const body = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
+      easy_empty_reason?: string;
     };
 
     expect(res.status).toBe(200);
-    expect(body.choices?.[0]?.message?.content).toBe("No response from OpenClaw.");
+    expect(body.choices?.[0]?.message?.content).toBe("");
+    expect(body.easy_empty_reason).toBe("no_output");
   });
 
   it("keeps a classified provider failure's own reason during the drain window", async () => {
@@ -1395,5 +1400,64 @@ describe("gateway restart reporting", () => {
     expect(res.status).toBe(429);
     expect(body.error?.code).not.toBe("gateway_restarting");
     await resetDraining();
+  });
+});
+
+/**
+ * #545: an empty turn must not be answered with a fabricated sentence.
+ * Operator: "never fabricate prose". Empty content, standard finish_reason,
+ * and an additive field saying which kind of empty it was.
+ */
+describe("empty-turn reporting", () => {
+  async function emptyTurnBody(result: Record<string, unknown>) {
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce(result as never);
+    const res = await postChatCompletions(enabledPort, {
+      model: "openai-codex/gpt-5.6-luna",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    const body = (await res.json()) as {
+      easy_empty_reason?: string;
+      choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+    };
+    return { res, body };
+  }
+
+  it("says a run was interrupted rather than answering for it", async () => {
+    const { res, body } = await emptyTurnBody({ payloads: [], meta: { aborted: true } });
+    expect(res.status).toBe(200);
+    expect(body.choices?.[0]?.message?.content).toBe("");
+    expect(body.easy_empty_reason).toBe("interrupted");
+    // The finish reason stays on the standard vocabulary: the extension field
+    // carries the detail, so an OpenAI client that ignores it still parses.
+    expect(body.choices?.[0]?.finish_reason).toBe("stop");
+  });
+
+  it("distinguishes a tool-only turn from a silent one", async () => {
+    const { body } = await emptyTurnBody({
+      payloads: [],
+      meta: { stopReason: "tool_calls", pendingToolCalls: [{ id: "t1", name: "read" }] },
+    });
+    expect(body.easy_empty_reason).toBe("tool_only");
+  });
+
+  it("leaves an ordinary answer byte-for-byte unchanged", async () => {
+    // The guarantee that makes this additive: a response with content carries
+    // no new field at all.
+    const { body } = await emptyTurnBody({ payloads: [{ text: "hello" }] });
+    expect(body.choices?.[0]?.message?.content).toBe("hello");
+    expect("easy_empty_reason" in body).toBe(false);
+  });
+
+  it("never sends the old placeholder on any empty path", async () => {
+    for (const result of [
+      { payloads: [] },
+      { payloads: [{ text: "" }] },
+      { payloads: [], meta: { aborted: true } },
+      { payloads: [], meta: { stopReason: "tool_calls" } },
+    ]) {
+      const { body } = await emptyTurnBody(result);
+      expect(JSON.stringify(body)).not.toContain("No response from OpenClaw");
+    }
   });
 });

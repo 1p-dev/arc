@@ -18,6 +18,7 @@ import {
   describeModelRefusalForHttp,
   isModelRefusedError,
 } from "../agents/model-refused-error.js";
+import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
 import { isGatewayDraining, isGatewayDrainingError } from "../process/command-queue.js";
 import { GATEWAY_RESTARTING_MESSAGE } from "./openai-http.js";
 import { logWarn } from "../logger.js";
@@ -345,6 +346,8 @@ function createResponseResource(params: {
   output: OutputItem[];
   usage?: Usage;
   error?: { code: string; message: string };
+  /** Why this response carries no text, when it carries none (#545). */
+  emptyReason?: ReturnType<typeof resolveEmptyTurnReason>;
 }): ResponseResource {
   return {
     id: params.id,
@@ -352,6 +355,7 @@ function createResponseResource(params: {
     created_at: Math.floor(Date.now() / 1000),
     status: params.status,
     model: params.model,
+    ...emptyTurnField(params.emptyReason),
     output: params.output,
     usage: params.usage ?? createEmptyUsage(),
     error: params.error,
@@ -764,12 +768,16 @@ export async function handleOpenResponsesHttpRequest(
         return true;
       }
 
-      const content = producedText || "No response from OpenClaw.";
+      // #545: no fabricated sentence. Empty content plus a reason field, so a
+      // caller can tell "produced nothing" from "said that".
+      const content = producedText;
+      const emptyReason = resolveEmptyTurnReason({ result, producedText: content });
 
       const response = createResponseResource({
         id: responseId,
         model: responseModel,
         status: "completed",
+        emptyReason,
         output: [
           createAssistantOutputItem({ id: outputItemId, text: content, status: "completed" }),
         ],
@@ -821,6 +829,9 @@ export async function handleOpenResponsesHttpRequest(
 
   let accumulatedText = "";
   let sawAssistantDelta = false;
+  // Set when the run resolves with no text, so the final resource can say which
+  // kind of empty it was rather than inventing a sentence (#545).
+  let streamEmptyReason: ReturnType<typeof resolveEmptyTurnReason>;
   let closed = false;
   let unsubscribe = () => {};
   let finalUsage: Usage | undefined;
@@ -875,6 +886,9 @@ export async function handleOpenResponsesHttpRequest(
       status: finalizeRequested.status,
       output: [completedItem],
       usage,
+      emptyReason:
+        streamEmptyReason ??
+        (finalizeRequested.text.trim().length === 0 ? "no_output" : undefined),
     });
 
     rememberResponseSession();
@@ -954,7 +968,7 @@ export async function handleOpenResponsesHttpRequest(
     if (evt.stream === "lifecycle") {
       const phase = evt.data?.phase;
       if (phase === "end" || phase === "error") {
-        const finalText = accumulatedText || "No response from OpenClaw.";
+        const finalText = accumulatedText;
         const finalStatus = phase === "error" ? "failed" : "completed";
         requestFinalize(finalStatus, finalText);
       }
@@ -1087,7 +1101,9 @@ export async function handleOpenResponsesHttpRequest(
                 .map((p) => (typeof p.text === "string" ? p.text : ""))
                 .filter(Boolean)
                 .join("\n\n")
-            : "No response from OpenClaw.";
+            : "";
+        // #545: the reason travels with the final resource, not as prose here.
+        streamEmptyReason = resolveEmptyTurnReason({ result, producedText: content });
 
         accumulatedText = content;
         sawAssistantDelta = true;

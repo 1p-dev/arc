@@ -1191,3 +1191,33 @@ describe("gateway restart reporting", () => {
     expect(body.error?.code).toBe("api_error");
   });
 });
+
+/** #545 on this surface: same rule, same vocabulary, additive field. */
+describe("empty-turn reporting", () => {
+  it("returns empty output with a reason instead of a fabricated sentence", async () => {
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({ payloads: [], meta: { aborted: true } } as never);
+    const res = await postResponses(enabledPort, { model: "openclaw", input: "hi" });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { easy_empty_reason?: string; status?: string };
+    expect(body.easy_empty_reason).toBe("interrupted");
+    expect(body.status).toBe("completed");
+    expect(JSON.stringify(body)).not.toContain("No response from OpenClaw");
+  });
+
+  it("says no_output when the run simply produced nothing", async () => {
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({ payloads: [] } as never);
+    const res = await postResponses(enabledPort, { model: "openclaw", input: "hi" });
+    const body = (await res.json()) as { easy_empty_reason?: string };
+    expect(body.easy_empty_reason).toBe("no_output");
+  });
+
+  it("leaves a response that produced text unchanged", async () => {
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({ payloads: [{ text: "hello" }] } as never);
+    const res = await postResponses(enabledPort, { model: "openclaw", input: "hi" });
+    const body = (await res.json()) as Record<string, unknown>;
+    expect("easy_empty_reason" in body).toBe(false);
+  });
+});

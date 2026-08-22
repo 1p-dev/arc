@@ -38,6 +38,7 @@ import { recordClientUsage } from "./client-usage-store.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { FALLBACK_AGENT_ID, getHeader, resolveGatewayRequestContext } from "./http-utils.js";
+import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
 import { resolveActiveModelLabel, resolveServedModelLabel } from "./served-model-label.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
 import {
@@ -527,7 +528,7 @@ function resolveProxyResult(result: unknown): ProxyResult {
       : [];
   return {
     toolCalls,
-    content: resolveAgentResponseText(result),
+    content: agentResponseTextOrEmpty(result),
     usage: {
       prompt_tokens: input,
       completion_tokens: output,
@@ -548,13 +549,21 @@ function writeAssistantRoleChunk(res: ServerResponse, params: { runId: string; m
 
 function writeAssistantContentChunk(
   res: ServerResponse,
-  params: { runId: string; model: string; content: string; finishReason: "stop" | null },
+  params: {
+    runId: string;
+    model: string;
+    content: string;
+    finishReason: "stop" | null;
+    /** Additive, non-OpenAI fields for this chunk (see empty-turn.ts). */
+    extra?: Record<string, unknown>;
+  },
 ) {
   writeSse(res, {
     id: params.runId,
     object: "chat.completion.chunk",
     created: Math.floor(Date.now() / 1000),
     model: params.model,
+    ...params.extra,
     choices: [
       {
         index: 0,
@@ -843,10 +852,6 @@ export function agentResponseTextOrEmpty(result: unknown): string {
     .join("\n\n");
 }
 
-function resolveAgentResponseText(result: unknown): string {
-  return agentResponseTextOrEmpty(result) || "No response from OpenClaw.";
-}
-
 export async function handleOpenAiHttpRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -979,6 +984,11 @@ export async function handleOpenAiHttpRequest(
           object: "chat.completion",
           created: Math.floor(Date.now() / 1000),
           model: responseModel,
+          ...emptyTurnField(
+            hasToolCalls
+              ? undefined
+              : resolveEmptyTurnReason({ result, producedText: proxy.content }),
+          ),
           choices: [
             {
               index: 0,
@@ -993,7 +1003,7 @@ export async function handleOpenAiHttpRequest(
         return true;
       }
 
-      const content = resolveAgentResponseText(result);
+      const content = agentResponseTextOrEmpty(result);
       const usage = extractAgentUsage(result);
 
       // An abort resolves the run rather than rejecting it, so a turn ended by
@@ -1014,6 +1024,9 @@ export async function handleOpenAiHttpRequest(
         object: "chat.completion",
         created: Math.floor(Date.now() / 1000),
         model: responseModel,
+        // #545: the content is what the run produced. When that is nothing,
+        // this says which kind of nothing instead of inventing a sentence.
+        ...emptyTurnField(resolveEmptyTurnReason({ result, producedText: content })),
         choices: [
           {
             index: 0,
@@ -1280,7 +1293,7 @@ export async function handleOpenAiHttpRequest(
             writeAssistantRoleChunk(res, { runId, model: chunkModel(runId) });
           }
 
-          const content = resolveAgentResponseText(result);
+          const content = agentResponseTextOrEmpty(result);
 
           sawAssistantDelta = true;
           writeAssistantContentChunk(res, {
@@ -1288,6 +1301,9 @@ export async function handleOpenAiHttpRequest(
             model: chunkModel(runId),
             content,
             finishReason: null,
+            // Empty content on a chunk is honest but silent; the reason says
+            // which kind of empty it was (#545).
+            extra: emptyTurnField(resolveEmptyTurnReason({ result, producedText: content })),
           });
         }
       }

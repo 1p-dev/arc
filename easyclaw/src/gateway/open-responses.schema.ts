@@ -276,6 +276,12 @@ export const ResponseResourceSchema = z.object({
       message: z.string(),
     })
     .optional(),
+  /**
+   * Why this response carries no text, when it carries none (#545). Additive
+   * and vendor-prefixed: an extension to a contract we do not own, and absent
+   * entirely on any response that produced text. See gateway/empty-turn.ts.
+   */
+  easy_empty_reason: z.enum(["interrupted", "tool_only", "no_output"]).optional(),
 });
 
 export type ResponseResource = z.infer<typeof ResponseResourceSchema>;
