@@ -7,6 +7,13 @@
  * existing domain is pointed at the current port instead of minting a new URL.
  * If Easy Admin rejects reusing an allocated subdomain, a fresh allocated URL
  * is used as a fallback. Custom domains never fall back to a different name.
+ *
+ * Re-pointing needs a delete and a create, because a binding's port cannot be
+ * updated in place. That makes the destructive half unavoidable, so the rules
+ * are: never leave the domain unbound without trying to put back what was
+ * there, never discard the domain itself (it is the operator's link and the
+ * next boot should reclaim it), and never report success for a binding that is
+ * not actually routing (#487).
  */
 
 import type { BindingResponse, EasyAdminClient } from "../../easy-admin/client.js";
@@ -36,7 +43,7 @@ export async function ensureStableBinding(
   const bindings = await client.getBindings();
   const match = bindings.find((binding) => binding.domain === existing.domain);
   if (match && match.port === port && match.isActive) {
-    return { ...existing, bindingId: match.id };
+    return { ...existing, bindingId: match.id, notRouting: undefined };
   }
   if (match) await client.deleteBinding(match.id).catch(() => undefined);
 
@@ -48,14 +55,74 @@ export async function ensureStableBinding(
       domain: created.domain,
       bindingId: created.id,
       kind: existing.kind,
+      // A binding that exists but is inactive routes nothing. The reuse check
+      // above already demands isActive; demanding it here too closes the gap
+      // where a created-inactive binding was recorded as a success.
+      ...(await settleActive(client, created)),
     };
   } catch (error) {
-    if (existing.kind === "custom") throw error;
-    const site = await client.createSite(port);
-    if (!site?.domain) throw error;
+    if (existing.kind === "custom") {
+      // A custom domain never becomes a different name, so there is nothing to
+      // fall back to -- but the delete already happened. Put it back if we can,
+      // and tell the caller the URL is not routing either way.
+      return await restoreOrMarkUnrouted(client, existing, match, error);
+    }
+    const site = await client.createSite(port).catch(() => null);
+    if (!site?.domain) {
+      // Both the re-bind and the fresh allocation failed. The old binding is
+      // already gone; restoring it is the only way the operator's link works
+      // again without waiting for the next boot. Keep the domain regardless --
+      // discarding it turns a recoverable failure into a permanently changed URL.
+      return await restoreOrMarkUnrouted(client, existing, match, error);
+    }
     const bindingId = await findBindingId(client, site.domain).catch(() => undefined);
     return { port, domain: site.domain, bindingId, kind: "allocated" };
   }
+}
+
+/** A created binding that is not active routes nothing; activate it if we can,
+ * and record the failure rather than reporting a working URL. */
+async function settleActive(
+  client: EasyAdminClient,
+  created: BindingResponse,
+): Promise<Pick<AppUrlBinding, "notRouting">> {
+  if (created.isActive) return { notRouting: undefined };
+  try {
+    const updated = await client.updateBinding(created.id, true);
+    if (updated?.isActive) return { notRouting: undefined };
+  } catch {
+    // fall through to the honest answer
+  }
+  return {
+    notRouting: { since: Date.now(), reason: "Easy Admin binding is not active" },
+  };
+}
+
+/** Try to put back the binding the re-point destroyed. Either way the domain is
+ * kept, and the result says plainly whether anything routes it. */
+async function restoreOrMarkUnrouted(
+  client: EasyAdminClient,
+  existing: AppUrlBinding,
+  removed: BindingResponse | undefined,
+  error: unknown,
+): Promise<AppUrlBinding> {
+  const reason = error instanceof Error ? error.message : String(error);
+  if (removed) {
+    try {
+      const restored = await client.createBinding(removed.port, existing.domain);
+      if (restored?.domain) {
+        return {
+          ...existing,
+          port: removed.port,
+          bindingId: restored.id,
+          ...(await settleActive(client, restored)),
+        };
+      }
+    } catch {
+      // The restore failed too; say so below rather than claiming a URL.
+    }
+  }
+  return { ...existing, notRouting: { since: Date.now(), reason } };
 }
 
 /**

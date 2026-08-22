@@ -28,6 +28,22 @@ export interface AppUrlBinding {
   bindingId?: string;
   /** "allocated" = first minted by /internal/sites; "custom" = operator-owned domain. */
   kind: "allocated" | "custom";
+  /**
+   * Set when the last re-bind failed and nothing is routing this domain.
+   *
+   * The domain is kept deliberately -- it is the operator's link and the next
+   * boot should try to reclaim it -- but while this is present the URL resolves
+   * to the platform and gets the default page. Surfaces must say so rather than
+   * report a bare `publicUrl`: a registry that claims a working URL it knows is
+   * unrouted defeats the four-surface diagnostic entirely, because every other
+   * surface really is healthy (#487).
+   */
+  notRouting?: {
+    /** Epoch ms of the failed re-bind. */
+    since: number;
+    /** What Easy Admin said, for the operator and the heal path. */
+    reason: string;
+  };
 }
 
 /** The durable spec for a managed app. */

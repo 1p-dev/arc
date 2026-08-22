@@ -884,11 +884,29 @@ export async function reconcileHostApps(): Promise<{ launched: number; total: nu
       if (easyAdmin && m.app?.urlBinding && m.app.port) {
         try {
           const binding = await ensureStableBinding(m.app.urlBinding, m.app.port, easyAdmin);
+          // Record the outcome either way. A binding that came back marked
+          // notRouting is a real state the operator has to be able to see; if
+          // this is not persisted, every surface goes on reporting a public URL
+          // that resolves to the platform default page (#487).
           await setAppUrlBinding(m.id, binding);
+          if (binding.notRouting) {
+            g().__hostSiteApi?.logger?.error?.(
+              `[hosting] public URL for ${m.id} is not routing: ${binding.notRouting.reason}`,
+            );
+          }
         } catch (err) {
-          g().__hostSiteApi?.logger?.warn?.(
-            `[hosting] URL re-register failed for ${m.id}: ${err instanceof Error ? err.message : String(err)}`,
+          // Losing a working public URL is not a best-effort outcome, and the
+          // registry must not keep advertising one. Mark it and say so loudly.
+          const reason = err instanceof Error ? err.message : String(err);
+          g().__hostSiteApi?.logger?.error?.(
+            `[hosting] URL re-register failed for ${m.id}: ${reason}`,
           );
+          if (m.app?.urlBinding) {
+            await setAppUrlBinding(m.id, {
+              ...m.app.urlBinding,
+              notRouting: { since: Date.now(), reason },
+            }).catch(() => undefined);
+          }
         }
       }
     } catch (err) {
@@ -1161,6 +1179,16 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                       publicUrl: mount.app?.urlBinding
                         ? `https://${mount.app.urlBinding.domain}/`
                         : null,
+                      // Say when the URL above resolves but routes nowhere. The
+                      // four-surface diagnosis depends on surfaces disagreeing
+                      // out loud; a bare publicUrl here hid the one surface that
+                      // was actually broken (#487).
+                      ...(mount.app?.urlBinding?.notRouting
+                        ? {
+                            publicUrlRouting: false as const,
+                            publicUrlProblem: `Not currently routing: ${mount.app.urlBinding.notRouting.reason}. The last re-bind failed, so this address reaches the platform instead of the app. "hosting restart" re-runs the bind.`,
+                          }
+                        : {}),
                     }
                   : {}),
               });
