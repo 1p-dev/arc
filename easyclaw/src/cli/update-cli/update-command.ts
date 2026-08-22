@@ -757,7 +757,7 @@ export async function updateCommand(opts: UpdateCommandOptions): Promise<void> {
     } else if (switchToPackage) {
       actions.push(`Switch install mode from git to package manager (${mode})`);
     } else if (updateInstallKind === "git") {
-      actions.push(`Run git update flow on channel ${channel} (fetch/rebase/build/doctor)`);
+      actions.push(`Run git update flow on channel ${channel} (fetch/rebase/build)`);
     } else {
       actions.push(`Run global package manager update with spec ${packageInstallSpec ?? tag}`);
     }
@@ -765,7 +765,7 @@ export async function updateCommand(opts: UpdateCommandOptions): Promise<void> {
     actions.push("Refresh shell completion cache (if needed)");
     actions.push(
       shouldRestart
-        ? "Restart gateway service and run doctor checks"
+        ? "Restart gateway service"
         : "Skip restart (because --no-restart is set)",
     );
 

@@ -65,7 +65,7 @@ export function registerUpdateCli(program: Command) {
         .join("\n");
       return `
 ${theme.heading("What this does:")}
-  - Git checkouts: fetches, rebases, installs deps, builds, and runs doctor
+  - Git checkouts: fetches, rebases, installs deps, and builds
   - npm installs: updates via detected package manager
 
 ${theme.heading("Switch channels:")}
