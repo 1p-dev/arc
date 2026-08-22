@@ -239,17 +239,37 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
     changed = true;
   }
 
+  // A removal recorded in ANOTHER store must not outrank a credential this one
+  // already holds. A live row under that id can only be there because the
+  // account was reconnected after the removal -- every deliberate reconnect
+  // clears the tombstone as it writes the credential -- so the removal is
+  // superseded, and carrying it forward would delete a login the operator can
+  // see in the UI (#543). Canonical's OWN tombstones still govern its rows: a
+  // credential coexisting with them is corrupt state, repaired below.
   const sourceTombstones = isPlainObject(source.externalCliRemoved)
     ? source.externalCliRemoved
     : undefined;
+  const supersededTombstones = [];
   if (sourceTombstones) {
-    if (!isPlainObject(canonical.externalCliRemoved)) {
-      canonical.externalCliRemoved = clone(sourceTombstones);
-      changed = true;
-    } else {
-      const before = stableJson(canonical.externalCliRemoved);
-      mergeObjectMissing(canonical.externalCliRemoved, sourceTombstones);
-      changed ||= before !== stableJson(canonical.externalCliRemoved);
+    const carriedTombstones = {};
+    for (const [profileId, tombstone] of Object.entries(sourceTombstones)) {
+      if (canonical.profiles[profileId]) {
+        if (!Object.hasOwn(canonical.externalCliRemoved ?? {}, profileId)) {
+          supersededTombstones.push(profileId);
+        }
+        continue;
+      }
+      carriedTombstones[profileId] = tombstone;
+    }
+    if (Object.keys(carriedTombstones).length > 0) {
+      if (!isPlainObject(canonical.externalCliRemoved)) {
+        canonical.externalCliRemoved = clone(carriedTombstones);
+        changed = true;
+      } else {
+        const before = stableJson(canonical.externalCliRemoved);
+        mergeObjectMissing(canonical.externalCliRemoved, carriedTombstones);
+        changed ||= before !== stableJson(canonical.externalCliRemoved);
+      }
     }
   }
   const tombstonedProfileIds = externalCliRemovedProfileIds(canonical);
@@ -433,7 +453,7 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
   removeTombstonedProfileReferences(canonical, tombstonedProfileIds);
   changed = !sameValue(canonical, canonicalInput);
 
-  return { store: canonical, changed, collisions };
+  return { store: canonical, changed, collisions, supersededTombstones };
 }
 
 export function writeJsonFileAtomic(filePath, value) {
@@ -576,17 +596,17 @@ export function replacePathWithSymlink(linkPath, targetPath) {
 /** Merge one auth file into the canonical store, verify it, then symlink it. */
 export function centraliseAuthProfileFile(sourcePath, canonicalPath) {
   if (path.resolve(sourcePath) === path.resolve(canonicalPath)) {
-    return { status: "canonical", collisions: [] };
+    return { status: "canonical", collisions: [], supersededTombstones: [] };
   }
   const sourceStat = lstatOrNull(sourcePath);
   if (sourceStat?.isSymbolicLink() && pathsResolveTogether(sourcePath, canonicalPath)) {
-    return { status: "already-linked", collisions: [] };
+    return { status: "already-linked", collisions: [], supersededTombstones: [] };
   }
 
   const canonical = readAuthStore(canonicalPath);
   if (!sourceStat) {
     replaceWithSymlink(sourcePath, canonicalPath);
-    return { status: "linked", collisions: [] };
+    return { status: "linked", collisions: [], supersededTombstones: [] };
   }
   if (!sourceStat.isFile() && !sourceStat.isSymbolicLink()) {
     throw new Error(`${sourcePath} is not a regular auth profile file`);
@@ -612,6 +632,7 @@ export function centraliseAuthProfileFile(sourcePath, canonicalPath) {
         ? "relinked"
         : "linked",
     collisions: merged.collisions,
+    supersededTombstones: merged.supersededTombstones,
   };
 }
 

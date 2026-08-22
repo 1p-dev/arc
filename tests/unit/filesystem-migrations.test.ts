@@ -123,10 +123,40 @@ describe("auth profile store migration", () => {
     });
   });
 
-  it("lets a source tombstone remove a matching canonical profile and metadata", () => {
+  it("treats a source tombstone as superseded by a credential canonical already holds", () => {
+    // A live row under that id can only exist because the account was
+    // reconnected after the removal, so importing the stale copy's tombstone
+    // would delete a login the operator can see (#543).
     const profileId = "openai-codex:default";
     const canonical = authStore(
       { [profileId]: { type: "oauth", provider: "openai-codex", expires: 20 } },
+      {
+        order: { "openai-codex": [profileId] },
+        lastGood: { "openai-codex": profileId },
+        usageStats: { [profileId]: { lastUsed: 10 } },
+        accounts: { [profileId]: { accountId: "reconnected-account" } },
+      },
+    );
+    const source = authStore(
+      {},
+      {
+        externalCliRemoved: { [profileId]: { accountId: "reconnected-account", removedAt: 30 } },
+      },
+    );
+
+    const result = mergeAuthProfileStores(canonical, source);
+
+    expect(result.changed).toBe(false);
+    expect(result.supersededTombstones).toEqual([profileId]);
+    expect(result.store).toEqual(canonical);
+  });
+
+  it("lets a source tombstone clear metadata left behind by a removed credential", () => {
+    // Nothing live under the id, so the removal still governs: it is recorded
+    // and the references its credential left behind are swept.
+    const profileId = "openai-codex:default";
+    const canonical = authStore(
+      {},
       {
         order: { "openai-codex": [profileId] },
         lastGood: { "openai-codex": profileId },
@@ -135,7 +165,7 @@ describe("auth profile store migration", () => {
       },
     );
     const source = authStore(
-      {},
+      { [profileId]: { type: "oauth", provider: "openai-codex", expires: 20 } },
       {
         externalCliRemoved: { [profileId]: { accountId: "removed-account", removedAt: 30 } },
       },
@@ -144,6 +174,7 @@ describe("auth profile store migration", () => {
     const result = mergeAuthProfileStores(canonical, source);
 
     expect(result.changed).toBe(true);
+    expect(result.supersededTombstones).toEqual([]);
     expect(result.store).toEqual(
       authStore(
         {},
@@ -203,6 +234,63 @@ describe("auth profile store migration", () => {
         ),
       );
       expect(fs.lstatSync(sourcePath).isSymbolicLink()).toBe(true);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "keeps a reconnected credential when a stale copy still carries its removal (#543)",
+    () => {
+      // The lived shape: the operator removed an account, later reconnected it
+      // through the UI, and a per-agent store left behind by an older layout
+      // still holds the removal. The reconnect cleared the tombstone in the
+      // canonical store only, so boot must not import the stale one and delete
+      // the login the operator can see.
+      const root = temporaryRoot();
+      const canonicalPath = path.join(root, "canonical", "auth-profiles.json");
+      const sourcePath = path.join(root, "agents", "helena", "auth-profiles.json");
+      const profileId = "anthropic:5eed0001";
+      fs.mkdirSync(path.dirname(canonicalPath), { recursive: true });
+      fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
+      fs.writeFileSync(
+        canonicalPath,
+        JSON.stringify(
+          authStore(
+            { [profileId]: { type: "oauth", provider: "anthropic", expires: 900 } },
+            {
+              lastGood: { anthropic: profileId },
+              usageStats: { [profileId]: { lastUsed: 800 } },
+              accounts: { [profileId]: { accountId: "reconnected-account" } },
+            },
+          ),
+        ),
+        "utf8",
+      );
+      fs.writeFileSync(
+        sourcePath,
+        JSON.stringify(
+          authStore(
+            {},
+            {
+              externalCliRemoved: {
+                [profileId]: { accountId: "reconnected-account", removedAt: 100 },
+              },
+            },
+          ),
+        ),
+        "utf8",
+      );
+
+      // The boot sequence, in the order auth-profiles-link.ts runs it.
+      centraliseAuthProfileFile(sourcePath, canonicalPath);
+      reconcileCanonicalAuthProfileStore(canonicalPath);
+
+      const canonical = JSON.parse(fs.readFileSync(canonicalPath, "utf8"));
+      expect(canonical.profiles[profileId]).toMatchObject({ expires: 900 });
+      expect(canonical.accounts).toEqual({ [profileId]: { accountId: "reconnected-account" } });
+      expect(canonical.lastGood).toEqual({ anthropic: profileId });
+      // The superseded removal is not carried forward: keeping it would let the
+      // next reconciliation finish the job the merge no longer does.
+      expect(canonical.externalCliRemoved?.[profileId]).toBeUndefined();
     },
   );
 

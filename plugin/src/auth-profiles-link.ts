@@ -271,6 +271,15 @@ export function migrateAuthProfilesToSingleStore(
       const result = centraliseAuthProfileFile(filePath, target);
       if (result.status === "merged-and-linked") mergedStores++;
       collisions += result.collisions.length;
+      // Say which store held a removal we declined to import, and for what.
+      // Dropping it silently is how a credential goes missing without a trace
+      // (#543); the operator's own removal of a still-absent account is
+      // unaffected and stays enforced.
+      if (result.supersededTombstones.length > 0) {
+        log?.info(
+          `[auth-single-store] ${filePath} carried ${result.supersededTombstones.length} removal(s) superseded by a reconnected credential; kept the credential: ${result.supersededTombstones.join(", ")}`,
+        );
+      }
     } catch (err: unknown) {
       if (isMissingPathError(err)) continue;
       failedStores++;
