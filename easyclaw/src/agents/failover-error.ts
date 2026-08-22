@@ -1,4 +1,5 @@
 import { readErrorName } from "../infra/errors.js";
+import { isGatewayDrainingError } from "../process/command-queue.js";
 import {
   classifyFailoverReason,
   classifyFailoverReasonFromHttpStatus,
@@ -81,6 +82,10 @@ export function resolveFailoverStatus(reason: FailoverReason): number | undefine
       return 404;
     case "session_expired":
       return 410; // Gone - session no longer exists
+    case "gateway_restarting":
+      // Service Unavailable: the instance is coming back, so a caller should
+      // retry rather than treat this as a fault of its own request (#509).
+      return 503;
     default:
       return undefined;
   }
@@ -307,6 +312,19 @@ export function describeFailoverError(err: unknown): {
       status: err.status,
       code: err.code,
       retryAfterMs: err.retryAfterMs,
+    };
+  }
+  // A draining gateway is not a FailoverError and its message classifies as
+  // nothing, so it used to arrive at the HTTP layer with no reason and no
+  // status and be rendered "internal error: ..." at 500 -- a fault the caller
+  // would page on rather than a restart it should retry (#509). The reason
+  // vocabulary already exists (#542); this is the same fact reaching one more
+  // reader.
+  if (isGatewayDrainingError(err)) {
+    return {
+      message: getErrorMessage(err) || String(err),
+      reason: "gateway_restarting",
+      status: resolveFailoverStatus("gateway_restarting"),
     };
   }
   const message = getErrorMessage(err) || String(err);

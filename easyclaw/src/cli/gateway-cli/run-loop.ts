@@ -169,12 +169,28 @@ export async function runGatewayLoop(params: {
 
     void (async () => {
       try {
+        // Both paths reject new enqueues immediately, so work that arrives
+        // during the window gets an explicit restart error instead of being
+        // silently lost. A STOP additionally ends in-flight runs rather than
+        // waiting on them: a stop has a supervisor budget, httpServer.close()
+        // waits for the requests those runs are serving, and the force-exit
+        // timer then killed the process ~25s later -- which is why an
+        // in-flight caller received nothing at all and why "shutdown timed
+        // out; exiting without full cleanup" was the normal ending of any
+        // stop with a turn in flight (#509). Aborting unwinds each request
+        // through its own error path, where a draining gateway now reports
+        // 503 rather than a silence the caller cannot tell from an answer.
+        markGatewayDraining();
+        if (!isRestart) {
+          const stoppingRuns = getActiveEmbeddedRunCount();
+          if (stoppingRuns > 0) {
+            gatewayLog.info(`ending ${stoppingRuns} active embedded run(s) for shutdown`);
+            abortEmbeddedPiRun(undefined, { mode: "all" });
+          }
+        }
         // On restart, wait for in-flight agent turns to finish before
         // tearing down the server so buffered messages are delivered.
         if (isRestart) {
-          // Reject new enqueues immediately during the drain window so
-          // sessions get an explicit restart error instead of silent task loss.
-          markGatewayDraining();
           const activeTasks = getActiveTaskCount();
           const activeRuns = getActiveEmbeddedRunCount();
 

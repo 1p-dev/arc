@@ -6,6 +6,7 @@ import {
   resolveFailoverReasonFromError,
   resolveFailoverStatus,
 } from "./failover-error.js";
+import { GatewayDrainingError } from "../process/command-queue.js";
 
 // OpenAI 429 example shape: https://help.openai.com/en/articles/5955604-how-can-i-solve-429-too-many-requests-errors
 const OPENAI_RATE_LIMIT_MESSAGE =
@@ -43,6 +44,18 @@ const GROQ_SERVICE_UNAVAILABLE_MESSAGE =
   "503 Service Unavailable: The server is temporarily unable to handle the request due to overloading or maintenance.";
 
 describe("failover-error", () => {
+  it("describes a draining gateway as gateway_restarting at 503, not an internal error (#509)", () => {
+    const draining = new GatewayDrainingError();
+
+    const described = describeFailoverError(draining);
+
+    // Without this the caller reads "internal error: ..." at 500 and a
+    // well-behaved client cannot tell a restart from a fault worth paging on.
+    expect(described.reason).toBe("gateway_restarting");
+    expect(described.status).toBe(503);
+    expect(resolveFailoverStatus("gateway_restarting")).toBe(503);
+  });
+
   it("infers failover reason from HTTP status", () => {
     expect(resolveFailoverReasonFromError({ status: 402 })).toBe("billing");
     // Anthropic Claude Max plan surfaces rate limits as HTTP 402 (#30484)

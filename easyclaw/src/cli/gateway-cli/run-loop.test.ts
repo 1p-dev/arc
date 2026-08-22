@@ -210,6 +210,41 @@ describe("runGatewayLoop", () => {
     });
   });
 
+  it("tells in-flight work the gateway is stopping instead of holding the close open (#509)", async () => {
+    vi.clearAllMocks();
+    getActiveEmbeddedRunCount.mockReturnValueOnce(1);
+
+    await withIsolatedSignals(async ({ captureSignal }) => {
+      const { exited } = await createSignaledLoopHarness();
+      const sigterm = captureSignal("SIGTERM");
+
+      sigterm();
+
+      await expect(exited).resolves.toBe(0);
+      // Without these, an in-flight turn keeps running, httpServer.close()
+      // waits on its request, and the force-exit timer kills the process ~25s
+      // later -- the caller learns nothing and the stop is never clean.
+      expect(markGatewayDraining).toHaveBeenCalledTimes(1);
+      expect(abortEmbeddedPiRun).toHaveBeenCalledWith(undefined, { mode: "all" });
+    });
+  });
+
+  it("does not abort embedded runs on a stop with nothing in flight", async () => {
+    vi.clearAllMocks();
+    getActiveEmbeddedRunCount.mockReturnValue(0);
+
+    await withIsolatedSignals(async ({ captureSignal }) => {
+      const { exited } = await createSignaledLoopHarness();
+      const sigterm = captureSignal("SIGTERM");
+
+      sigterm();
+
+      await expect(exited).resolves.toBe(0);
+      expect(markGatewayDraining).toHaveBeenCalledTimes(1);
+      expect(abortEmbeddedPiRun).not.toHaveBeenCalled();
+    });
+  });
+
   it("restarts after SIGUSR1 even when drain times out, and resets lanes for the new iteration", async () => {
     vi.clearAllMocks();
 
