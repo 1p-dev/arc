@@ -83,6 +83,23 @@ agents_claimed_by_unit() {
 LANES=()
 add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"); }
 
+# NOT LANES, and deliberately so: three suites under tests/ are LIVE. They are
+# listed here because their absence is a decision, and an undocumented absence
+# is indistinguishable from an oversight -- which is how tests/agent went
+# uncollected long enough for nobody to have a baseline for it.
+#
+#   tests/agent        27 files. Needs a live gateway (OPENCLAW_URL,
+#                      OPENCLAW_TOKEN) plus SSH to the box (GATEWAY_SSH_*), and
+#                      sends REAL prompts to the LLM -- 1-5 minutes per test.
+#   tests/legacy/smoke 28 files. Needs LOCAL_GATEWAY and the same live harness;
+#                      calls tools directly, so it proves plumbing, not behaviour.
+#   tests/legacy/e2e    5 files. Needs OPENCLAW_WS_URL plus real third-party
+#                      accounts (TEST_EMAIL_ADDRESS, TEST_TELEGRAM_CHAT_ID).
+#
+# A red in the agent suite is not automatically a code regression: it asserts
+# which tools the model chose, so it can go red because the model chose
+# differently. Treat those as live findings, never as gate evidence.
+
 add_lane easyclaw-unit       easyclaw "pnpm test"
 add_lane easyclaw-gateway    easyclaw "pnpm test:gateway"
 add_lane easyclaw-channels   easyclaw "pnpm test:channels"
