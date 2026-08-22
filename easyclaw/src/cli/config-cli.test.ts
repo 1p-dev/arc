@@ -1336,10 +1336,11 @@ describe("config cli", () => {
       expect(written.gateway).toEqual(resolved.gateway);
       expect(written.tools?.profile).toBe("coding");
       expect(written.logging).toEqual(resolved.logging);
-      expect(mockWriteConfigFile.mock.calls[0]?.[1]).toEqual({
-        ...TEST_WRITE_OPTIONS,
-        unsetPaths: [["tools", "alsoAllow"]],
-      });
+      // #6070's subject is the CONTENT: runtime defaults must not leak and the
+      // caller's other keys must survive. The write options are asserted only
+      // to pin that the explicit read baseline is forwarded unchanged; the
+      // unset path no longer adds `unsetPaths` (#569).
+      expect(mockWriteConfigFile.mock.calls[0]?.[1]).toEqual(TEST_WRITE_OPTIONS);
     });
   });
 

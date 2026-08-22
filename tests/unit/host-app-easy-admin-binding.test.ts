@@ -164,7 +164,7 @@ describe("Easy Admin stable binding", () => {
     expect(binding).toMatchObject({ domain: "new.t.openclaw.app", kind: "allocated" });
   });
 
-  it("keeps a custom domain instead of falling back", async () => {
+  it("keeps a custom domain instead of falling back, and says it is not routing", async () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () => response([]),
       "POST /api/sidecar/bindings": () => response({ error: "nope" }, false, 400),
@@ -175,9 +175,136 @@ describe("Easy Admin stable binding", () => {
       kind: "custom" as const,
     };
 
-    await expect(ensureStableBinding(existing, 5173, fixture.client)).rejects.toThrow(
-      "Failed to create binding",
-    );
+    const binding = await ensureStableBinding(existing, 5173, fixture.client);
+
+    // #487: it used to throw here, and the caller logged a warning and carried
+    // on -- so the registry kept advertising a domain Easy Admin no longer
+    // routed and every surface reported healthy. The domain is still never
+    // renamed; what changed is that the failure is now stated instead of
+    // thrown away.
+    expect(binding.domain).toBe("app.acme.com");
+    expect(binding.kind).toBe("custom");
+    expect(binding.notRouting?.reason).toContain("Failed to create binding");
+    expect(typeof binding.notRouting?.since).toBe("number");
+  });
+
+  /**
+   * #487, the four cases below. A managed app served the provisioning page
+   * while every check said healthy: the re-point deletes before it creates, and
+   * when both the re-bind and the fallback failed the old binding was already
+   * gone. Nothing routed the domain and the registry still advertised it.
+   */
+  it("restores the old binding when re-bind and fallback both fail", async () => {
+    let creates = 0;
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([
+          { id: "old", port: 5173, domain: "abc.t.openclaw.app", isActive: true },
+        ]),
+      "POST /api/sidecar/bindings": () => {
+        creates += 1;
+        // The re-point is refused; putting the original back succeeds.
+        return creates === 1
+          ? response({ error: "cannot reuse domain" }, false, 400)
+          : response({ id: "restored", port: 5173, domain: "abc.t.openclaw.app", isActive: true });
+      },
+      "POST /api/sidecar/sites": () => response({ error: "unavailable" }, false, 500),
+      "DELETE /api/sidecar/bindings/old": () => response(undefined),
+    });
+    const existing = {
+      port: 5173,
+      domain: "abc.t.openclaw.app",
+      bindingId: "old",
+      kind: "allocated" as const,
+    };
+
+    const binding = await ensureStableBinding(existing, 5273, fixture.client);
+
+    // The operator's link works again, under the same name, on the old port.
+    expect(binding.domain).toBe("abc.t.openclaw.app");
+    expect(binding.port).toBe(5173);
+    expect(binding.notRouting).toBeUndefined();
+  });
+
+  it("keeps the domain and reports not-routing when even the restore fails", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([
+          { id: "old", port: 5173, domain: "abc.t.openclaw.app", isActive: true },
+        ]),
+      "POST /api/sidecar/bindings": () => response({ error: "cannot reuse domain" }, false, 400),
+      "POST /api/sidecar/sites": () => response({ error: "unavailable" }, false, 500),
+      "DELETE /api/sidecar/bindings/old": () => response(undefined),
+    });
+    const existing = {
+      port: 5173,
+      domain: "abc.t.openclaw.app",
+      bindingId: "old",
+      kind: "allocated" as const,
+    };
+
+    const binding = await ensureStableBinding(existing, 5273, fixture.client);
+
+    // The domain survives -- it is the operator's link and the next boot should
+    // reclaim it -- but nothing claims it is working.
+    expect(binding.domain).toBe("abc.t.openclaw.app");
+    expect(binding.notRouting?.reason).toContain("cannot reuse domain");
+  });
+
+  it("activates a binding that came back inactive", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([
+          { id: "old", port: 5173, domain: "abc.t.openclaw.app", isActive: true },
+        ]),
+      "POST /api/sidecar/bindings": () =>
+        response({ id: "fresh", port: 5273, domain: "abc.t.openclaw.app", isActive: false }),
+      "PUT /api/sidecar/bindings/fresh": () =>
+        response({ id: "fresh", port: 5273, domain: "abc.t.openclaw.app", isActive: true }),
+      "DELETE /api/sidecar/bindings/old": () => response(undefined),
+    });
+    const existing = {
+      port: 5173,
+      domain: "abc.t.openclaw.app",
+      bindingId: "old",
+      kind: "allocated" as const,
+    };
+
+    const binding = await ensureStableBinding(existing, 5273, fixture.client);
+
+    // The reuse pre-check has always demanded isActive; the create path did not,
+    // so a binding created inactive was recorded as a success while the URL
+    // served nothing.
+    expect(binding.notRouting).toBeUndefined();
+    // PUT, not PATCH: asserting the wire method is only possible because this
+    // harness drives a real EasyAdminClient. A stubbed client would accept any
+    // method the code chose to send.
+    expect(fixture.calls.some((call) => call.method === "PUT")).toBe(true);
+  });
+
+  it("reports not-routing when an inactive binding cannot be activated", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([
+          { id: "old", port: 5173, domain: "abc.t.openclaw.app", isActive: true },
+        ]),
+      "POST /api/sidecar/bindings": () =>
+        response({ id: "fresh", port: 5273, domain: "abc.t.openclaw.app", isActive: false }),
+      "PUT /api/sidecar/bindings/fresh": () => response({ error: "no" }, false, 500),
+      "DELETE /api/sidecar/bindings/old": () => response(undefined),
+    });
+    const existing = {
+      port: 5173,
+      domain: "abc.t.openclaw.app",
+      bindingId: "old",
+      kind: "allocated" as const,
+    };
+
+    const binding = await ensureStableBinding(existing, 5273, fixture.client);
+
+    // Registered, addressable, routing nothing -- the state the registry used
+    // to report as a working publicUrl.
+    expect(binding.notRouting?.reason).toContain("not active");
   });
 
   // #188: the plan counts SITES and a site is released by STOPPING it. Easy

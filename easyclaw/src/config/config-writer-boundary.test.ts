@@ -435,9 +435,13 @@ describe("production config writer boundary", () => {
 
     expect(source).toMatch(/readConfigFileSnapshotForWrite/u);
     expect(source).toMatch(/writeConfigFile\(next,\s*writeRead!\.writeOptions\)/u);
-    expect(source).toMatch(
-      /writeConfigFile\(next,\s*\{[\s\S]*?\.\.\.writeOptions,[\s\S]*?unsetPaths:\s*\[parsedPath\]/u,
-    );
+    // The property is that BOTH set and unset write through an explicit write
+    // snapshot rather than a raw write -- the shape of the options object is
+    // incidental to that. The unset path no longer passes `unsetPaths` (#569:
+    // it had already applied the removal itself, so the seam applied it twice,
+    // which is destructive for an array index), but it still writes through the
+    // snapshot's own writeOptions, which is what this guard exists to protect.
+    expect(source).toMatch(/writeConfigFile\(next,\s*writeOptions\)/u);
   });
 
   it("keeps the doctor legacy config copy strictly missing-only", async () => {
