@@ -344,6 +344,59 @@ describe("the explainer (ruling: give the cards an explainer)", () => {
   });
 });
 
+/**
+ * #546: a turn cut short by the instance used to return `finish_reason: "stop"`,
+ * so it read as though the model chose to stop. The server now records who
+ * actually ended it; the card's job is to not undo that by promising something
+ * equally untrue about what happens next.
+ */
+describe("a turn the instance took away", () => {
+  function interruption(data?: Record<string, unknown>) {
+    render(
+      <SystemNoticeCard
+        system={{ type: "gateway-restart", severity: "warn", ...(data ? { data } : {}) }}
+        text="The model stopped."
+      />,
+    );
+  }
+
+  // A restart returns on its own, so inviting a retry is honest.
+  it("invites a retry after a restart", () => {
+    interruption({ interruptedBy: "restart" });
+
+    expect(screen.getByText(/you can send again in a moment/)).toBeInTheDocument();
+  });
+
+  // A stop may not return until a human acts. This is the assertion that
+  // matters: the failure it catches is someone collapsing the branch back to
+  // one string, which would look like a tidy-up and would reintroduce a promise
+  // we cannot keep.
+  it("promises nothing about timing after a stop", () => {
+    interruption({ interruptedBy: "stop", deliveredChars: 42 });
+
+    expect(screen.getByText(/It will answer when the instance is running again/)).toBeInTheDocument();
+    expect(screen.queryByText(/send again in a moment/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/shortly/)).not.toBeInTheDocument();
+  });
+
+  // Entries already in transcripts, and the boot-recovery path, carry no
+  // `interruptedBy`. They keep the original wording rather than being
+  // retro-labelled with a cause nobody recorded.
+  it("keeps the original wording when nothing recorded the cause", () => {
+    interruption();
+
+    expect(screen.getByText(/the agent is aware of the situation/)).toBeInTheDocument();
+  });
+
+  // The server's model-facing text is replaced either way -- that is
+  // pre-existing behaviour and the branch must not have leaked it back.
+  it("never shows the model-facing text", () => {
+    interruption({ interruptedBy: "stop" });
+
+    expect(screen.queryByText("The model stopped.")).not.toBeInTheDocument();
+  });
+});
+
 describe("the terminal all-models-failed card explains itself too", () => {
   // {9a2}'s fixture verbatim. Terminal, so no row ever reads "served".
   const MODEL_FAILURE = {

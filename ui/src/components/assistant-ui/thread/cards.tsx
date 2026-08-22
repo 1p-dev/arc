@@ -986,8 +986,42 @@ function hasExplicitNoticeStrip(system: SystemNoticeMeta): boolean {
 const DISK_SAFEGUARD_NOTICE_TITLE = "Work stopped: disk space critically low";
 const DISK_SAFEGUARD_NOTICE_BODY =
   "Agent-owned work has stopped to protect the remaining disk space. Use one main agent to coordinate recovery; main chats remain available for that purpose. Other sessions can continue after the safeguard clears.";
+/**
+ * What the operator is told when the instance took the turn away.
+ *
+ * The server no longer claims the model chose to stop (#546), and the card must
+ * not undo that by claiming something equally untrue about what happens next.
+ * A RESTART is coming back on its own, so inviting a retry is honest. A STOP
+ * may not be — telling someone to send again shortly, when nothing returns
+ * until a human starts the instance, is the same defect one layer down.
+ *
+ * Both keep "the agent knows what happened": that was the reassurance the
+ * original single string carried, and it is true either way. Only the
+ * what-to-do-next half differs, which is the half that can lie.
+ */
+const GATEWAY_INTERRUPTION_NOTICE_TEXT = {
+  restart:
+    "The gateway restarted mid-response. The agent knows what happened, and you can send again in a moment.",
+  stop:
+    "The instance stopped mid-response, so this turn was cut short. The agent knows what happened. It will answer when the instance is running again.",
+} as const;
+
+/** Pre-#546 entries and the boot-recovery path carry no `interruptedBy`, and
+ *  they are already sitting in transcripts. They keep the original wording
+ *  rather than being retro-labelled with a cause nobody recorded. */
 const GATEWAY_RESTART_NOTICE_TEXT =
   "The gateway restarted mid-response, the agent is aware of the situation";
+
+function gatewayInterruptionText(data: Record<string, unknown> | undefined): string {
+  const interruptedBy = data?.interruptedBy;
+  // "restart" is reserved and not emitted yet -- only the abort path sets
+  // "stop" today. Kept because the distinction is the point of the field, and
+  // a branch that appears with its first emitter is worse than one waiting for
+  // it.
+  if (interruptedBy === "restart") return GATEWAY_INTERRUPTION_NOTICE_TEXT.restart;
+  if (interruptedBy === "stop") return GATEWAY_INTERRUPTION_NOTICE_TEXT.stop;
+  return GATEWAY_RESTART_NOTICE_TEXT;
+}
 
 type ModelFallbackNoticeParts = {
   /** The human line: what the router did. */
@@ -1773,7 +1807,9 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
     return (
       <SystemNoticeStrip
         severity={system.severity}
-        text={system.type === "gateway-restart" ? GATEWAY_RESTART_NOTICE_TEXT : text}
+        text={
+          system.type === "gateway-restart" ? gatewayInterruptionText(system.data) : text
+        }
       />
     );
   }
