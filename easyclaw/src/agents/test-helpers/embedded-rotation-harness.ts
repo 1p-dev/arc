@@ -15,9 +15,12 @@ import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { vi } from "vitest";
-import { buildMigratedRoutingTable } from "../routing/migrate.js";
-import { flushRouterCaches } from "../routing/router.js";
-import { closeRoutingStore, writeRoutingTable } from "../routing/store.js";
+import type { buildMigratedRoutingTable as BuildMigratedRoutingTable } from "../routing/migrate.js";
+import type { flushRouterCaches as FlushRouterCaches } from "../routing/router.js";
+import type {
+  closeRoutingStore as CloseRoutingStore,
+  writeRoutingTable as WriteRoutingTable,
+} from "../routing/store.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { AuthProfileFailureReason } from "../auth-profiles.js";
 import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
@@ -45,10 +48,46 @@ process.env.OPENCLAW_TEST_ROUTING_DB = ROTATION_TEST_ROUTING_DB;
  * tests can never write a developer's real routing.db), which is exactly why a
  * hermetic suite has to do it by hand.
  */
-function seedLegacyModelRouting(cfg: OpenClawConfig): OpenClawConfig {
-  closeRoutingStore();
-  flushRouterCaches();
-  writeRoutingTable(buildMigratedRoutingTable(cfg));
+/**
+ * The routing modules the RUNNER resolves through.
+ *
+ * `loadEmbeddedRunner` calls `vi.resetModules()`, so a static import at the top
+ * of this file is a DIFFERENT module instance from the one the runner gets --
+ * same file, same exported names, different objects and different caches. The
+ * sqlite file is shared through OPENCLAW_TEST_ROUTING_DB so the seeded rows do
+ * cross, but `flushRouterCaches()` and `closeRoutingStore()` reach only the
+ * instance that called them. Seeding through the pre-reset copy therefore wrote
+ * the rows and left the runner's compiled route cache untouched, which is why
+ * nine rotation tests saw no fallbacks however the fixture was written (#504).
+ *
+ * Proven rather than assumed: asserting
+ * `(await import(router)).flushRouterCaches === <static import>` after
+ * `loadEmbeddedRunner()` fails on Object.is -- two distinct functions.
+ *
+ * So these are captured AFTER the reset, from the same module registry the
+ * runner will import from.
+ */
+let runnerRouting: {
+  closeRoutingStore: typeof CloseRoutingStore;
+  writeRoutingTable: typeof WriteRoutingTable;
+  flushRouterCaches: typeof FlushRouterCaches;
+  buildMigratedRoutingTable: typeof BuildMigratedRoutingTable;
+} | null = null;
+
+export function seedLegacyModelRouting(cfg: OpenClawConfig): OpenClawConfig {
+  if (!runnerRouting) {
+    // Deliberately fatal rather than falling back to the static import: seeding
+    // through the wrong instance is silent and produces exactly the #504
+    // symptom -- rows present, runner blind to them. A loud failure here costs
+    // one confused minute; the silent version cost this suite nine red tests.
+    throw new Error(
+      "embedded-rotation-harness: call loadEmbeddedRunner() before makeConfig()/seeding -- " +
+        "the routing store must be seeded through the runner's own module instance",
+    );
+  }
+  runnerRouting.closeRoutingStore();
+  runnerRouting.flushRouterCaches();
+  runnerRouting.writeRoutingTable(runnerRouting.buildMigratedRoutingTable(cfg));
   return cfg;
 }
 
@@ -158,6 +197,19 @@ export async function loadEmbeddedRunner(): Promise<{
 }> {
   vi.resetModules();
   installRunEmbeddedMocks();
+  // Capture the routing modules from the POST-reset registry, so seeding and
+  // the runner share one instance (and one router cache). See seedLegacyModelRouting.
+  const [store, router, migrate] = await Promise.all([
+    import("../routing/store.js"),
+    import("../routing/router.js"),
+    import("../routing/migrate.js"),
+  ]);
+  runnerRouting = {
+    closeRoutingStore: store.closeRoutingStore,
+    writeRoutingTable: store.writeRoutingTable,
+    flushRouterCaches: router.flushRouterCaches,
+    buildMigratedRoutingTable: migrate.buildMigratedRoutingTable,
+  };
   const { runEmbeddedPiAgent } = await import("../pi-embedded-runner/run.js");
   const logger = await import("../../logging/logger.js");
   loadedRunner = runEmbeddedPiAgent;

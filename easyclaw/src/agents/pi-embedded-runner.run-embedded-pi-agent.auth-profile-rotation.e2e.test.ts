@@ -21,6 +21,7 @@ import {
   runAutoPinnedOpenAiTurn,
   runEmbeddedAttemptMock,
   runEmbeddedPiAgentInline,
+  seedLegacyModelRouting,
   sleepWithAbortMock,
   withAgentWorkspace,
   writeAuthStore,
@@ -59,11 +60,24 @@ afterEach(() => {
   resetLoggerFn();
 });
 
+// Seeded like makeConfig: the router reads chains from the routing store, not
+// from cfg, so an unseeded config declares an agent chain nothing can resolve.
+// Without this the agent-scope fallback predicate is false and the run throws a
+// raw Error instead of the FailoverError this test is about (#504).
 const makeAgentOverrideOnlyFallbackConfig = (agentId: string): OpenClawConfig =>
-  ({
+  seedLegacyModelRouting({
     agents: {
       defaults: {
         model: {
+          // Declares the primary but NOT any fallbacks, which is the shape this
+          // test is named for. Without a primary the migration falls back to
+          // legacyImplicitPrimary and heads the chain with the PLATFORM default
+          // (anthropic/claude-opus-4-8) -- a model this config never defines --
+          // so the run's own openai/mock-1 is absent from its chain and resolves
+          // zero fallbacks. Measured migrated chain before this line:
+          //   main: ["anthropic/claude-opus-4-8"]
+          //   agent-support: ["anthropic/claude-opus-4-8", "openai/mock-2"]
+          primary: "openai/mock-1",
           fallbacks: [],
         },
       },
@@ -96,7 +110,7 @@ const makeAgentOverrideOnlyFallbackConfig = (agentId: string): OpenClawConfig =>
         },
       },
     },
-  }) satisfies OpenClawConfig;
+  } satisfies OpenClawConfig);
 
 const copilotModelId = "gpt-4o";
 
