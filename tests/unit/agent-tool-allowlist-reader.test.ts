@@ -371,4 +371,21 @@ describe("ordinary-agent runtime-tool policy floor", () => {
     expect(isRetainedAgentToolPolicy(resolveTools("support"), "scout", false)).toBe(false);
     expect(isRetainedAgentToolPolicy({ allow: [] }, "scout", false)).toBe(false);
   });
+
+  it("never mistakes any group template's output for a hand-authored policy", () => {
+    // The #588 guard relies on an invariant about the templates: for a
+    // non-sandboxed agent, no template emits `profile: "minimal"` or a bare
+    // `allow` (support is the exception and is excluded by identity). A new or
+    // changed template that breaks this would make the sweep retain a RESOLVED
+    // policy for ever, which is the opposite mistake from #588. Walk every
+    // group so the author of such a template finds out here.
+    const groups = ["main", "coordinator", "coder", "worker", "support", "engram", "passthrough"] as const;
+    for (const group of groups) {
+      const resolved = resolveTools(group);
+      expect(
+        isRetainedAgentToolPolicy(resolved, "scout", false),
+        `template "${group}" resolves to a shape the sweep would retain as hand-authored`,
+      ).toBe(false);
+    }
+  });
 });

@@ -3,6 +3,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import {
+  OPERATOR_NOTIFY_TOOL_NAME,
+  TEAMMATE_TOOL_NAME,
+  TOOLS_LOAD_NAME,
+} from "../../easyclaw/src/agents/required-runtime-tools.js";
 import { resolveTools, type ToolGroup } from "../../plugin/src/agent-groups.js";
 import { listTools } from "../../plugin/src/tool-registry.js";
 import { listToolsets } from "../../plugin/src/toolsets.js";
@@ -381,6 +386,27 @@ describe("agent tool reachability inventory", () => {
       )
       .sort();
     expect(unreachable).toEqual([]);
+  });
+
+  it("keeps every required-runtime floor name a registered plugin tool", () => {
+    // The floor (tools_load, teammate, operator_notify) is a promise that no
+    // policy can remove these. A promise about a name nothing registers is
+    // worthless and invisible: the gateway would protect it, the plugin would
+    // keep it visible, and the model would find nothing to call. Renaming any
+    // of the three without updating both layers fails here, not in a chat.
+    // teammate is gateway-native (registered with source "openclaw"), the other
+    // two are plugin tools; both kinds are real, a name in neither is not.
+    const nativeNames = new Set(
+      listTools()
+        .filter((tool) => tool.source === "openclaw")
+        .map((tool) => tool.name),
+    );
+    for (const name of [TOOLS_LOAD_NAME, TEAMMATE_TOOL_NAME, OPERATOR_NOTIFY_TOOL_NAME]) {
+      expect(
+        registeredPluginTools.has(name) || nativeNames.has(name),
+        `${name} is promised by the floor but registered nowhere`,
+      ).toBe(true);
+    }
   });
 
   it("keeps deferred native policy names in manual discovery unless conditional or compatible", () => {
