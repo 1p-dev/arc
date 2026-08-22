@@ -487,6 +487,7 @@ export function noteGatewayInterruptedRun(params: {
         idempotencyKey: built.idempotencyKey,
       },
       mode: "after-active-run",
+      allowWhileDraining: true,
     });
   } catch (error) {
     logRestartNoticeFailure(
@@ -505,6 +506,13 @@ function logRestartNoticeFailure(sessionKey: string, error: string | undefined):
 function surfaceGatewayRestartEntry(params: {
   entry: AppendSystemEntryParams;
   mode: "before-dispatch" | "after-active-run";
+  /**
+   * For the notice that exists BECAUSE the gateway is draining. Without it the
+   * lane enqueue is rejected by the very shutdown it is reporting -- measured
+   * live on mai: "queued interrupted run notice" immediately followed by
+   * "failed to surface interrupted run: Gateway is draining for restart".
+   */
+  allowWhileDraining?: boolean;
 }): void {
   const entry = params.entry;
   if (params.mode === "before-dispatch") {
@@ -521,7 +529,13 @@ function surfaceGatewayRestartEntry(params: {
   // SessionManager. Opening the transcript here with a second writer can create
   // a second session header or fork the parent chain. Queue behind that run so
   // it fully releases transcript ownership before the notice is appended.
-  void appendSystemEntryInSessionLane(entry)
+  // Only the drain-reporting caller passes options: the boot path's call stays
+  // one-argument so its behaviour, and its shape on the wire to the lane, are
+  // untouched by this.
+  const appended = params.allowWhileDraining
+    ? appendSystemEntryInSessionLane(entry, { allowWhileDraining: true })
+    : appendSystemEntryInSessionLane(entry);
+  void appended
     .then((result) => {
       if (!result.ok) {
         logRestartNoticeFailure(entry.sessionKey, result.error);

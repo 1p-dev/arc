@@ -989,6 +989,30 @@ describe("gateway interruption notices from the abort path", () => {
     expect(keys[1]).toContain("run-two:gateway-restart:");
   });
 
+  it("writes through the drain it is reporting, not behind it", async () => {
+    // Measured live on mai and NOT catchable here without this assertion: the
+    // notice queues in the session lane, and the lane rejects new work while
+    // the gateway drains -- so the entry that exists BECAUSE of the stop was
+    // refused by the stop. The journal showed "queued interrupted run notice"
+    // immediately followed by "failed to surface interrupted run: Gateway is
+    // draining for restart; new tasks are not accepted".
+    //
+    // The suite mocks system-entry.js, so the enqueue never happens here and
+    // only the option can be checked. That is the whole point of asserting it.
+    noteGatewayInterruptedRun({
+      sessionKey: "agent:main:aa:drained",
+      runId: "run-drained",
+      interruptedBy: "stop",
+      deliveredChars: 3,
+    });
+    await Promise.resolve();
+
+    const options = systemEntryMocks.appendSystemEntryInSessionLane.mock.calls[0]?.[1] as
+      | { allowWhileDraining?: boolean }
+      | undefined;
+    expect(options?.allowWhileDraining).toBe(true);
+  });
+
   it("tells the model not to resume a turn nothing is going to continue", async () => {
     noteGatewayInterruptedRun({
       sessionKey: "agent:main:aa:stopped",

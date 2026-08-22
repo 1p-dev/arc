@@ -2,7 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { isModelPinRefusal, type ModelPinRefusal } from "../agents/model-selection.js";
+import {
+  isModelPinRefusal,
+  type ModelPinRefusal,
+} from "../agents/model-selection.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import { REFUSAL_STAYS_SENTENCE } from "../canon/displacement.js";
@@ -14,7 +17,10 @@ import {
   type SessionEntry,
 } from "../config/sessions.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
-import { formatModelFitRefusal, type ModelFitRefusal } from "../sessions/model-fit-check.js";
+import {
+  formatModelFitRefusal,
+  type ModelFitRefusal,
+} from "../sessions/model-fit-check.js";
 import {
   buildSystemEntryMessage,
   formatSystemEntryText,
@@ -80,7 +86,9 @@ export function transcriptHasIdempotencyKey(
         continue;
       }
       try {
-        const parsed = JSON.parse(trimmed) as { message?: { idempotencyKey?: unknown } };
+        const parsed = JSON.parse(trimmed) as {
+          message?: { idempotencyKey?: unknown };
+        };
         if (parsed?.message?.idempotencyKey === idempotencyKey) {
           return true;
         }
@@ -117,7 +125,10 @@ export type AppendSystemEntryParams = {
   forwardToModel?: boolean;
 };
 
-export type AppendSystemEntryToTranscriptParams = Omit<AppendSystemEntryParams, "sessionKey"> & {
+export type AppendSystemEntryToTranscriptParams = Omit<
+  AppendSystemEntryParams,
+  "sessionKey"
+> & {
   transcriptPath: string;
 };
 
@@ -139,7 +150,8 @@ function findSystemEntryByIdempotencyKey(
     const entry = entries[index];
     if (
       entry.type === "message" &&
-      (entry.message as { idempotencyKey?: unknown }).idempotencyKey === idempotencyKey
+      (entry.message as { idempotencyKey?: unknown }).idempotencyKey ===
+        idempotencyKey
     ) {
       return { id: entry.id };
     }
@@ -176,7 +188,9 @@ export function appendSystemEntryToSessionManager(
         ? { modelContextLimit: params.modelContextLimit }
         : {}),
       ...(params.data ? { data: params.data } : {}),
-      ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+      ...(params.idempotencyKey
+        ? { idempotencyKey: params.idempotencyKey }
+        : {}),
       ...(params.now !== undefined ? { now: params.now } : {}),
     });
     const appended = params.sessionManager.appendMessage(message);
@@ -207,7 +221,10 @@ export function appendSystemEntryToSessionManager(
       ...(typeof appended === "string" ? { messageId: appended } : {}),
     };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    };
   }
 }
 
@@ -259,7 +276,9 @@ export function appendSystemEntryToTranscript(
  * No-ops (returning ok:false) when the session has no resolvable transcript on
  * disk yet -- a stray system event should not fabricate an empty conversation.
  */
-export function appendSystemEntry(params: AppendSystemEntryParams): AppendSystemEntryResult {
+export function appendSystemEntry(
+  params: AppendSystemEntryParams,
+): AppendSystemEntryResult {
   const { storePath, entry } = loadSessionEntry(params.sessionKey);
   const sessionId = entry?.sessionId;
   if (!sessionId) {
@@ -305,49 +324,72 @@ export function appendSystemEntry(params: AppendSystemEntryParams): AppendSystem
  */
 export function appendSystemEntryInSessionLane(
   params: AppendSystemEntryParams,
-  options?: { beforeTranscriptWrite?: () => void | Promise<void> },
+  options?: {
+    beforeTranscriptWrite?: () => void | Promise<void>;
+    /**
+     * Write even though the gateway is draining. For the notices that exist
+     * BECAUSE of the drain: without it they queue behind the very shutdown
+     * they are reporting and are rejected, which is how #546's interruption
+     * notice was silently lost on its first live run.
+     */
+    allowWhileDraining?: boolean;
+  },
 ): Promise<AppendSystemEntryResult> {
-  return enqueueCommandInLane(resolveSessionLane(params.sessionKey), async () => {
-    if (!options?.beforeTranscriptWrite) {
-      return appendSystemEntry(params);
-    }
-    const { storePath, entry } = loadSessionEntry(params.sessionKey);
-    const sessionId = entry?.sessionId;
-    if (!sessionId) {
-      return { ok: false, error: "session id not resolved" };
-    }
-    let transcriptPath: string;
-    try {
-      transcriptPath = resolveSessionFilePath(
-        sessionId,
-        entry?.sessionFile ? { sessionFile: entry.sessionFile } : undefined,
-        storePath ? { sessionsDir: path.dirname(storePath) } : undefined,
-      );
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
-    }
-    const sessionLock = await acquireSessionWriteLock({ sessionFile: transcriptPath });
-    try {
-      await options.beforeTranscriptWrite();
-      return appendSystemEntryToTranscript({
-        transcriptPath,
-        type: params.type,
-        text: params.text,
-        ...(params.severity ? { severity: params.severity } : {}),
-        ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
-        ...(params.modelContextLimit !== undefined
-          ? { modelContextLimit: params.modelContextLimit }
-          : {}),
-        ...(params.data ? { data: params.data } : {}),
-        ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
-        ...(params.now !== undefined ? { now: params.now } : {}),
+  return enqueueCommandInLane(
+    resolveSessionLane(params.sessionKey),
+    async () => {
+      if (!options?.beforeTranscriptWrite) {
+        return appendSystemEntry(params);
+      }
+      const { storePath, entry } = loadSessionEntry(params.sessionKey);
+      const sessionId = entry?.sessionId;
+      if (!sessionId) {
+        return { ok: false, error: "session id not resolved" };
+      }
+      let transcriptPath: string;
+      try {
+        transcriptPath = resolveSessionFilePath(
+          sessionId,
+          entry?.sessionFile ? { sessionFile: entry.sessionFile } : undefined,
+          storePath ? { sessionsDir: path.dirname(storePath) } : undefined,
+        );
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+      const sessionLock = await acquireSessionWriteLock({
+        sessionFile: transcriptPath,
       });
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
-    } finally {
-      await sessionLock.release();
-    }
-  });
+      try {
+        await options.beforeTranscriptWrite();
+        return appendSystemEntryToTranscript({
+          transcriptPath,
+          type: params.type,
+          text: params.text,
+          ...(params.severity ? { severity: params.severity } : {}),
+          ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
+          ...(params.modelContextLimit !== undefined
+            ? { modelContextLimit: params.modelContextLimit }
+            : {}),
+          ...(params.data ? { data: params.data } : {}),
+          ...(params.idempotencyKey
+            ? { idempotencyKey: params.idempotencyKey }
+            : {}),
+          ...(params.now !== undefined ? { now: params.now } : {}),
+        });
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      } finally {
+        await sessionLock.release();
+      }
+    },
+    options?.allowWhileDraining ? { allowWhileDraining: true } : undefined,
+  );
 }
 
 /** Persist a context-fit refusal in transcript order before the caller allows
@@ -363,78 +405,97 @@ export function appendModelFitRefusalSystemEntry(params: {
   agentId?: string;
   beforeTranscriptWrite?: () => void | Promise<void>;
 }): Promise<AppendSystemEntryResult> {
-  return enqueueCommandInLane(resolveSessionLane(params.sessionKey), async () => {
-    const loaded = params.sessionEntry ? undefined : loadSessionEntry(params.sessionKey);
-    const storePath = params.storePath ?? loaded?.storePath;
-    const entry = params.sessionEntry ?? loaded?.entry;
-    const sessionId = entry?.sessionId;
-    if (!sessionId) {
-      return { ok: false, error: "session id not resolved" };
-    }
+  return enqueueCommandInLane(
+    resolveSessionLane(params.sessionKey),
+    async () => {
+      const loaded = params.sessionEntry
+        ? undefined
+        : loadSessionEntry(params.sessionKey);
+      const storePath = params.storePath ?? loaded?.storePath;
+      const entry = params.sessionEntry ?? loaded?.entry;
+      const sessionId = entry?.sessionId;
+      if (!sessionId) {
+        return { ok: false, error: "session id not resolved" };
+      }
 
-    let transcriptPath: string;
-    try {
-      const resolved = await resolveSessionTranscriptFile({
-        sessionId,
-        sessionKey: params.sessionKey,
-        sessionEntry: entry,
-        storePath,
-        agentId: params.agentId ?? resolveAgentIdFromSessionKey(params.sessionKey),
-      });
-      transcriptPath = resolved.sessionFile;
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
-    }
+      let transcriptPath: string;
+      try {
+        const resolved = await resolveSessionTranscriptFile({
+          sessionId,
+          sessionKey: params.sessionKey,
+          sessionEntry: entry,
+          storePath,
+          agentId:
+            params.agentId ?? resolveAgentIdFromSessionKey(params.sessionKey),
+        });
+        transcriptPath = resolved.sessionFile;
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
 
-    // Acquire inside the try: taking the lock can itself fail (an unwritable
-    // transcript directory, for one), and outside it that rejection escaped
-    // this function's error boundary entirely. The caller awaits this, so it
-    // threw past the UNAVAILABLE branch and skipped clearAcceptPending,
-    // leaving a marker that shows a phantom queued turn. Dispatch was still
-    // blocked either way; the caller just could not see why.
-    let sessionLock: Awaited<ReturnType<typeof acquireSessionWriteLock>> | undefined;
-    try {
-      sessionLock = await acquireSessionWriteLock({ sessionFile: transcriptPath });
-      await params.beforeTranscriptWrite?.();
-      await ensureSessionTranscriptHeader({
-        sessionFile: transcriptPath,
-        sessionId,
-        easySessionVersion: entry.easySessionVersion,
-      });
-      const refusal = params.refusal;
-      const text = isModelPinRefusal(refusal) ? refusal.message : formatModelFitRefusal(refusal);
-      // The explainer on a refused switch: the refusal sentence already says
-      // what and why with the remedy; canon adds what stays. No walk happened,
-      // so there is no trace.
-      const why = `${text} ${REFUSAL_STAYS_SENTENCE}`;
-      return appendSystemEntryToTranscript({
-        transcriptPath,
-        type: "model-refused",
-        text,
-        severity: "warn",
-        rollupKey: `model-refused:${refusal.candidate}`,
-        data:
-          refusal.kind === "PROVIDER_SWITCHED_OFF"
-            ? {
-                candidate: refusal.candidate,
-                provider: refusal.provider,
-                reason: "provider_disabled",
-                why,
-              }
-            : refusal.kind === "MODEL_IGNORED"
-              ? { candidate: refusal.candidate, reason: "model_ignored", why }
-              : {
+      // Acquire inside the try: taking the lock can itself fail (an unwritable
+      // transcript directory, for one), and outside it that rejection escaped
+      // this function's error boundary entirely. The caller awaits this, so it
+      // threw past the UNAVAILABLE branch and skipped clearAcceptPending,
+      // leaving a marker that shows a phantom queued turn. Dispatch was still
+      // blocked either way; the caller just could not see why.
+      let sessionLock:
+        Awaited<ReturnType<typeof acquireSessionWriteLock>> | undefined;
+      try {
+        sessionLock = await acquireSessionWriteLock({
+          sessionFile: transcriptPath,
+        });
+        await params.beforeTranscriptWrite?.();
+        await ensureSessionTranscriptHeader({
+          sessionFile: transcriptPath,
+          sessionId,
+          easySessionVersion: entry.easySessionVersion,
+        });
+        const refusal = params.refusal;
+        const text = isModelPinRefusal(refusal)
+          ? refusal.message
+          : formatModelFitRefusal(refusal);
+        // The explainer on a refused switch: the refusal sentence already says
+        // what and why with the remedy; canon adds what stays. No walk happened,
+        // so there is no trace.
+        const why = `${text} ${REFUSAL_STAYS_SENTENCE}`;
+        return appendSystemEntryToTranscript({
+          transcriptPath,
+          type: "model-refused",
+          text,
+          severity: "warn",
+          rollupKey: `model-refused:${refusal.candidate}`,
+          data:
+            refusal.kind === "PROVIDER_SWITCHED_OFF"
+              ? {
                   candidate: refusal.candidate,
-                  required: refusal.required,
-                  candidateContextWindow: refusal.candidateContextWindow,
+                  provider: refusal.provider,
+                  reason: "provider_disabled",
                   why,
-                },
-        ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
-      });
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
-    } finally {
-      await sessionLock?.release();
-    }
-  });
+                }
+              : refusal.kind === "MODEL_IGNORED"
+                ? { candidate: refusal.candidate, reason: "model_ignored", why }
+                : {
+                    candidate: refusal.candidate,
+                    required: refusal.required,
+                    candidateContextWindow: refusal.candidateContextWindow,
+                    why,
+                  },
+          ...(params.idempotencyKey
+            ? { idempotencyKey: params.idempotencyKey }
+            : {}),
+        });
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      } finally {
+        await sessionLock?.release();
+      }
+    },
+  );
 }
