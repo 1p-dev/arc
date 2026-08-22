@@ -633,10 +633,21 @@ export function createAgentEventHandler({
     sessionKey?: string;
     terminal: boolean;
   }) => {
+    // Clearing the active-run marker is SYNCHRONOUS. A stop or restart exits
+    // before a deferred callback runs, so a marker cleared there survives into
+    // the next boot, where the sweep reads it as an interrupted run: a turn
+    // that finished cleanly seconds before a stop is then reported as cut
+    // short, and the recovery text tells the model to resume work that is
+    // already done (#549). markRunActive is already synchronous a few hundred
+    // lines below, so this only restores the symmetry the marker needs.
+    //
+    // The session-lifecycle persistence stays deferred: keeping that off the
+    // event path is what the deferral was added for, and it is a bounded
+    // write rather than a marker the next boot reasons from.
+    if (params.terminal) {
+      markRunEnded({ runId: params.runId });
+    }
     setImmediate(() => {
-      if (params.terminal) {
-        markRunEnded({ runId: params.runId });
-      }
       if (params.sessionKey) {
         void persistGatewaySessionLifecycleEvent({
           sessionKey: params.sessionKey,

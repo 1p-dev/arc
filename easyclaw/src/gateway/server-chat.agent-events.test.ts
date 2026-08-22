@@ -11,10 +11,12 @@ import { markGatewayDraining, resetAllLanes } from "../process/command-queue.js"
 const persistGatewaySessionLifecycleEventMock = vi.fn();
 
 const noteGatewayInterruptedRunMock = vi.hoisted(() => vi.fn());
+const markRunEndedMock = vi.hoisted(() => vi.fn());
 
 vi.mock("./active-runs.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./active-runs.js")>()),
   noteGatewayInterruptedRun: noteGatewayInterruptedRunMock,
+  markRunEnded: markRunEndedMock,
 }));
 
 vi.mock("./session-lifecycle-state.js", async (importOriginal) => {
@@ -54,6 +56,7 @@ describe("agent event handler", () => {
   beforeEach(() => {
     resetAllLanes();
     noteGatewayInterruptedRunMock.mockClear();
+    markRunEndedMock.mockClear();
     originalAutoContinuationLookup = (globalThis as Record<string, unknown>)
       .__g1_peekAutoContinuationPending;
     originalAutoContinuationClear = (globalThis as Record<string, unknown>)
@@ -482,6 +485,27 @@ describe("agent event handler", () => {
     expect(noteGatewayInterruptedRunMock).toHaveBeenCalledWith(
       expect.objectContaining({ runId, interruptedBy: "stop", deliveredChars: 12 }),
     );
+  });
+
+  it("clears the active-run marker synchronously, so a stop cannot outrun it", () => {
+    // #549: a deferred clear does not run before the process exits, and the
+    // next boot's sweep then reads the surviving marker as an interrupted run
+    // -- reporting a turn that finished cleanly as cut short and telling the
+    // model to resume work already done. Asserted WITHOUT awaiting anything:
+    // if the call moves back behind a setImmediate this goes red.
+    const { handler } = createHarness();
+    const runId = "run-finished-cleanly";
+
+    handler({
+      runId,
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: "agent:main:main",
+      data: { phase: "end" },
+    });
+
+    expect(markRunEndedMock).toHaveBeenCalledWith({ runId });
   });
 
   it("labels a restart as a restart, not a stop", () => {
