@@ -53,6 +53,10 @@ oc_acpx_setup({ agent: "opencode" })
 
 Idempotently turns on the acpx runtime + `acp` config via the sanctioned writer (never
 hand-edit `openclaw.json`). **Read its `nextStep`** — it says exactly what's left.
+A first-time enable needs a gateway restart, which the gateway schedules itself and
+defers while runs are in flight (up to 5 minutes): `backendRegistered: false` means
+"written, waiting for that restart", and ACP spawns fail until it lands. Wait for it
+(re-run setup until `backendRegistered: true`) before telling the user it works.
 
 ### 3. Connect a provider — ASK PERMISSION FIRST
 
@@ -74,7 +78,10 @@ from the platform's provider slots — isolation is the contract.
 oc_acp_test({ agent: "opencode" })
 ```
 
-- **PASS** (a normal model reply) → done. Tell the user OpenCode is ready.
+- **PASS** (`ok: true`: a normal model reply AND `backendRegistered: true`) → done.
+  Tell the user OpenCode is ready.
+- **`backendRegistered: false`** → the login works but the gateway has not loaded the
+  ACP runtime yet (the restart from step 2 has not landed). Wait, then re-test. Not a pass.
 - **Auth error** → no valid provider login; redo step 3 and re-test.
 - **acpx not found / CLI missing** → go back to step 1/2 (the `nextStep` from
   `oc_acpx_setup` says which).
