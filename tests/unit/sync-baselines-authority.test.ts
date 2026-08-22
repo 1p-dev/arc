@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, markSyncBaselinesAuthoritative, setDbPathForTests } from "../../plugin/src/db.js";
 import { recordSyncBaseline } from "../../plugin/src/sync-baselines.js";
 import { pruneSyncOperations } from "../../plugin/src/sync-operations-retention.js";
 import { refreshSyncOperation, workspaceMountHasSuccessfulSync, workspaceSync } from "../../plugin/src/tools/workspace-sync.js";
@@ -259,5 +259,62 @@ describe("the log is disposable: pruning it cannot cause a re-baseline (#467 pha
     getDb().prepare("INSERT INTO meta (key, value) VALUES ('sync_baselines_backfill_v1', ?)").run(NOW);
     await pruneSyncOperations({ cap: 50, minAgeMs: 0 });
     expect(getDb().prepare("SELECT 1 AS hit FROM sync_operations WHERE id = 'ancient'").get()).toBeUndefined();
+  });
+});
+
+describe("the authority marker names the build by its commit (#467 phase 2)", () => {
+  const read = () => {
+    const row = getDb().prepare("SELECT value FROM meta WHERE key = 'sync_baselines_authoritative'").get() as { value?: string } | undefined;
+    return row?.value ? (JSON.parse(row.value) as Record<string, unknown>) : null;
+  };
+
+  it("is written at open, once the backfill marker exists, with a commit", () => {
+    // A fresh store runs the backfill (marker set) and then this, at open.
+    const marker = read();
+    expect(marker).not.toBeNull();
+    expect(typeof marker?.commit).toBe("string");
+    expect(String(marker?.commit)).not.toBe("");
+    expect(typeof marker?.at).toBe("string");
+  });
+
+  it("repairs a marker that names no build, and records what it replaced", () => {
+    // The shape the first version of this writer left on mai: the raw version
+    // accessor preserves the `0.0.0` dev sentinel on purpose, so the marker
+    // said "0.0.0" and named nothing. A forensic record that cannot name the
+    // build is #576's shape one level down. Repaired once, at the next open.
+    getDb()
+      .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('sync_baselines_authoritative', ?)")
+      .run(JSON.stringify({ at: "2026-08-22T20:27:13.796Z", build: "0.0.0" }));
+
+    markSyncBaselinesAuthoritative(getDb());
+
+    const marker = read();
+    expect(typeof marker?.commit).toBe("string");
+    expect(String(marker?.commit)).not.toBe("");
+    expect(marker?.build).toBeUndefined();
+    expect(String(marker?.repairedFrom)).toContain('"0.0.0"');
+  });
+
+  it("leaves a marker that carries a commit alone, whatever build wrote it", () => {
+    // Write-once is the property: the marker names the FIRST authoritative
+    // build, so a later build must not move it.
+    getDb()
+      .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('sync_baselines_authoritative', ?)")
+      .run(JSON.stringify({ at: "2026-08-22T00:00:00.000Z", version: "0.3.169", commit: "first1234" }));
+
+    markSyncBaselinesAuthoritative(getDb());
+
+    expect(read()?.commit).toBe("first1234");
+  });
+
+  it("treats an unparseable marker as naming nothing, and repairs it", () => {
+    getDb()
+      .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('sync_baselines_authoritative', ?)")
+      .run("not json");
+
+    markSyncBaselinesAuthoritative(getDb());
+
+    expect(typeof read()?.commit).toBe("string");
+    expect(read()?.repairedFrom).toBe("not json");
   });
 });
