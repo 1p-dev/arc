@@ -10,8 +10,9 @@
  * its own pid. The gateway's SIGUSR2 handler (openclaw run-loop.ts) clears the
  * in-memory core caches (auth-profile snapshots, model catalog, provider
  * runtime hooks, plugin manifest registry, model pricing, per-provider model
- * caches); the easy-models extension clears its on-disk curated-catalogue cache
- * on the same signal. No process re-exec, unlike the SIGUSR1 restart.
+ * caches). This plugin also listens: `boot/init.ts` re-runs the curated-models
+ * scrub on the same signal, which reconciles config rows rather than clearing a
+ * cache. No process re-exec, unlike the SIGUSR1 restart.
  *
  * This is the non-destructive recovery for "the picker/agent is using a stale
  * model or provider view": a retired model still listed, a refreshed token not
@@ -28,10 +29,15 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
  * (#581).
  *
  * It used to answer with a hardcoded list, which had drifted to three missing
- * and one wrong: the gateway clears `cli-credentials`, `image-model-discovery`
- * and `providers-store-open` too, and `easy-models-disk-catalog` is cleared by
- * that extension's own handler rather than by the gateway's. But the drift is
- * the symptom. The defect is that ANY list here is a prediction rather than a
+ * and one that named nothing at all: the gateway clears `cli-credentials`,
+ * `image-model-discovery` and `providers-store-open` too, while
+ * `easy-models-disk-catalog` appears in no code anywhere -- it was in the
+ * constant from the beginning (e7733fca6) and never corresponded to a cache.
+ * The easy-models extension has no SIGUSR2 handler and clears nothing. The
+ * second handler that does exist is in this plugin, `boot/init.ts`, and it
+ * re-runs the curated-models scrub -- reconciling config rows, logging
+ * `[scrub-curated-models]`, not clearing a cache. But the drift is the
+ * symptom. The defect is that ANY list here is a prediction rather than a
  * report, and would be even if someone corrected it today:
  *
  *   - `process.kill(self, "SIGUSR2")` delivers on a LATER TICK. When this

@@ -21,8 +21,11 @@ describe("models.flushCaches reports a request, not a guess", () => {
   const source = read("plugin/src/tools/model-cache-flush.ts");
 
   it("names no cache in what it returns", () => {
-    // The gateway's real list, for reference: any of these appearing as a
-    // returned value means a copy has been reintroduced.
+    // Names that must never appear in returned data. Nine are what the gateway
+    // really clears; `easy-models-disk-catalog` is in the list precisely because
+    // it names NOTHING -- it was in the old constant from the start (e7733fca6)
+    // and corresponds to no cache anywhere, so its reappearance means the
+    // constant came back rather than that someone consulted the gateway.
     const gatewayCaches = [
       "auth-profile-snapshots",
       "cli-credentials",
@@ -61,6 +64,43 @@ describe("models.flushCaches reports a request, not a guess", () => {
     // promised "the list of caches cleared" while returning a constant.
     expect(source).not.toContain("Returns the list of caches cleared");
     expect(source).toContain("model/provider caches flushed");
+  });
+});
+
+/**
+ * The behavioural half. The tests above read the file, so they survive nothing
+ * that moves the string; this one calls the tool and looks at what a caller
+ * actually receives.
+ */
+describe("the tool's return value names no cache", () => {
+  it("answers ok + requested, and nothing cache-shaped", async () => {
+    const { createFlushModelCachesTool } = await import(
+      "../../plugin/src/tools/model-cache-flush.js"
+    );
+    // The tool raises SIGUSR2 on this very process. Node's default action for
+    // SIGUSR2 starts the inspector, so register a listener first: with one
+    // attached the default is not taken, and the signal is a no-op here.
+    const swallow = () => {};
+    process.on("SIGUSR2", swallow);
+    try {
+      const result = (await createFlushModelCachesTool().execute("t1", {})) as Record<
+        string,
+        unknown
+      >;
+      expect(result.status).toBe("ok");
+      expect(result.flush).toBe("requested");
+      expect(result.signal).toBe("SIGUSR2");
+      expect("caches" in result).toBe(false);
+
+      // Nothing anywhere in the payload may look like a cache name -- a nested
+      // or renamed field would slip past a key check.
+      const payload = JSON.stringify(result);
+      for (const cache of ["auth-profile-snapshots", "model-catalog", "cli-credentials"]) {
+        expect(payload, `${cache} must not reach the caller`).not.toContain(cache);
+      }
+    } finally {
+      process.off("SIGUSR2", swallow);
+    }
   });
 });
 
