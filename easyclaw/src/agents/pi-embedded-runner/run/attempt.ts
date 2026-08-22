@@ -116,6 +116,7 @@ import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
 import { repairSessionFileIfNeeded } from "../../session-file-repair.js";
 import { guardSessionManager } from "../../session-tool-result-guard-wrapper.js";
 import {
+  dropFailedAssistantTurns,
   sanitizeToolUseResultPairing,
   stripTrailingAssistantPrefillTurns,
 } from "../../session-transcript-repair.js";
@@ -1186,7 +1187,14 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
     if (!Array.isArray(messages)) {
       return baseFn(model, context, options);
     }
-    const sanitized = sanitizeReplayToolCallInputs(messages as AgentMessage[], allowedToolNames);
+    // #510: a failed attempt leaves a partial generation in the transcript. It is
+    // kept there deliberately for diagnosis and for the UI, but it must never be
+    // replayed to the provider, where the model reads it as its own prior speech
+    // and continues from a generation it never finished. The trailing case was
+    // already stripped; one with a successful retry after it was not.
+    const withoutFailedTurns = dropFailedAssistantTurns(messages as AgentMessage[]);
+    const droppedFailedAssistantTurns = withoutFailedTurns !== messages;
+    const sanitized = sanitizeReplayToolCallInputs(withoutFailedTurns, allowedToolNames);
     let nextMessages = sanitized.messages;
     if (nextMessages !== messages) {
       nextMessages = sanitizeToolUseResultPairing(nextMessages, {
@@ -1195,7 +1203,11 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
       if (transcriptPolicy?.validateAnthropicTurns) {
         nextMessages = sanitizeAnthropicReplayToolResults(nextMessages);
       }
-      if (sanitized.droppedAssistantMessages > 0 || transcriptPolicy?.validateAnthropicTurns) {
+      if (
+        sanitized.droppedAssistantMessages > 0 ||
+        droppedFailedAssistantTurns ||
+        transcriptPolicy?.validateAnthropicTurns
+      ) {
         if (transcriptPolicy?.validateGeminiTurns) {
           nextMessages = validateGeminiTurns(nextMessages);
         }

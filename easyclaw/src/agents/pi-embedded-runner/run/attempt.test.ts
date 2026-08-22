@@ -1059,6 +1059,67 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
     expect(seenContext.messages).not.toBe(messages);
   });
 
+  it("excludes a failed partial from the outbound context on a later turn", async () => {
+    // #510: nothing here is malformed, so no other sanitizer fires. The failed
+    // partial would otherwise be replayed to the model as its own prior speech.
+    const messages = [
+      { role: "user", content: [{ type: "text", text: "question" }] },
+      { role: "assistant", stopReason: "error", content: [{ type: "text", text: "half an ans" }] },
+      { role: "assistant", stopReason: "endTurn", content: [{ type: "text", text: "answer" }] },
+      { role: "user", content: [{ type: "text", text: "follow-up" }] },
+    ];
+    const baseFn = vi.fn((_model, _context) =>
+      createFakeStream({ events: [], resultMessage: { role: "assistant", content: [] } }),
+    );
+
+    const wrapped = wrapStreamFnSanitizeMalformedToolCalls(baseFn as never, new Set(["read"]));
+    const stream = wrapped({} as never, { messages } as never, {} as never) as
+      | FakeWrappedStream
+      | Promise<FakeWrappedStream>;
+    await Promise.resolve(stream);
+
+    expect(baseFn).toHaveBeenCalledTimes(1);
+    const seenContext = baseFn.mock.calls[0]?.[1] as { messages: unknown[] };
+    const stopReasons = seenContext.messages.map(
+      (message) => (message as { stopReason?: unknown }).stopReason,
+    );
+    expect(stopReasons).not.toContain("error");
+    expect(seenContext.messages).toHaveLength(messages.length - 1);
+  });
+
+  it("drops a failed partial's tool result with it so no orphan reaches the provider", async () => {
+    const messages = [
+      {
+        role: "assistant",
+        stopReason: "error",
+        content: [{ type: "toolCall", id: "call_failed", name: "read", arguments: {} }],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "call_failed",
+        toolName: "read",
+        content: [{ type: "text", text: "file body" }],
+        isError: false,
+      },
+      { role: "user", content: [{ type: "text", text: "follow-up" }] },
+    ];
+    const baseFn = vi.fn((_model, _context) =>
+      createFakeStream({ events: [], resultMessage: { role: "assistant", content: [] } }),
+    );
+
+    const wrapped = wrapStreamFnSanitizeMalformedToolCalls(baseFn as never, new Set(["read"]));
+    const stream = wrapped({} as never, { messages } as never, {} as never) as
+      | FakeWrappedStream
+      | Promise<FakeWrappedStream>;
+    await Promise.resolve(stream);
+
+    const seenContext = baseFn.mock.calls[0]?.[1] as { messages: unknown[] };
+    const roles = seenContext.messages.map((message) => (message as { role?: unknown }).role);
+    expect(roles).not.toContain("assistant");
+    expect(roles).not.toContain("toolResult");
+    expect(roles).toContain("user");
+  });
+
   it("preserves outbound context when all assistant tool calls are valid", async () => {
     const messages = [
       {
@@ -1451,7 +1512,11 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
     expect(seenContext.messages).toEqual([]);
   });
 
-  it("preserves matching tool results for retained errored assistant turns", async () => {
+  // Superseded by #510: an errored assistant turn is no longer retained in the
+  // outbound context at all, so its matching tool result leaves with it. The
+  // invariant this case still guards is that a turn carrying a mix of valid and
+  // malformed tool calls leaves whole, with no half of the pair behind.
+  it("removes an errored assistant turn and its matching tool result together", async () => {
     const messages = [
       {
         role: "assistant",
@@ -1486,18 +1551,6 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
     expect(baseFn).toHaveBeenCalledTimes(1);
     const seenContext = baseFn.mock.calls[0]?.[1] as { messages: unknown[] };
     expect(seenContext.messages).toEqual([
-      {
-        role: "assistant",
-        stopReason: "error",
-        content: [{ type: "toolCall", id: "call_1", name: "read", arguments: {} }],
-      },
-      {
-        role: "toolResult",
-        toolCallId: "call_1",
-        toolName: "read",
-        content: [{ type: "text", text: "kept result" }],
-        isError: false,
-      },
       {
         role: "user",
         content: [{ type: "text", text: "retry" }],

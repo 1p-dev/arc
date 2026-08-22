@@ -331,6 +331,79 @@ export function stripTrailingAssistantPrefillTurns(messages: AgentMessage[]): Ag
   return end === messages.length ? messages : messages.slice(0, end);
 }
 
+/**
+ * The single owner of "this assistant turn failed". A provider error or an abort
+ * leaves a partial generation in the transcript; both are marked on the message
+ * itself, so no separate bookkeeping is needed to recognise one later.
+ */
+export function isFailedAssistantMessage(message: Record<string, unknown> | undefined): boolean {
+  return (
+    message?.role === "assistant" &&
+    (message.stopReason === "error" || message.stopReason === "aborted")
+  );
+}
+
+/**
+ * Remove failed assistant turns from an assembled provider payload, together with
+ * the tool results belonging to their tool_use ids (#510).
+ *
+ * A failed partial is kept in the durable transcript on purpose, for diagnosis and
+ * for the UI. It must not be replayed to the provider as the assistant's own prior
+ * speech: the model then reads a truncated generation it never completed as
+ * something it said, and continues from it. The trailing case was already handled;
+ * a failed turn with a successful generation after it was not, so it survived into
+ * every later request in the session.
+ *
+ * Removal walks the turn's span the same way the pairing repair does rather than
+ * filtering messages one by one, because a tool result left behind by its own
+ * tool_use is an orphan the provider rejects outright (#529).
+ */
+export function dropFailedAssistantTurns(messages: AgentMessage[]): AgentMessage[] {
+  const out: AgentMessage[] = [];
+  let changed = false;
+
+  for (let i = 0; i < messages.length; i += 1) {
+    const msg = messages[i];
+    if (!isFailedAssistantMessage(msg as unknown as Record<string, unknown> | undefined)) {
+      out.push(msg);
+      continue;
+    }
+
+    changed = true;
+    const assistant = msg as Extract<AgentMessage, { role: "assistant" }>;
+    const toolCallIds = new Set(extractToolCallsFromAssistant(assistant).map((call) => call.id));
+    if (toolCallIds.size === 0) {
+      continue;
+    }
+
+    // Everything up to the next assistant turn is this turn's span. Drop the tool
+    // results answering its tool calls; anything else there belongs to the
+    // conversation, not to the failed turn, and is kept.
+    let j = i + 1;
+    for (; j < messages.length; j += 1) {
+      const next = messages[j];
+      if (!next || typeof next !== "object") {
+        out.push(next);
+        continue;
+      }
+      const nextRole = (next as { role?: unknown }).role;
+      if (nextRole === "assistant") {
+        break;
+      }
+      if (nextRole === "toolResult") {
+        const id = extractToolResultId(next as Extract<AgentMessage, { role: "toolResult" }>);
+        if (id && toolCallIds.has(id)) {
+          continue;
+        }
+      }
+      out.push(next);
+    }
+    i = j - 1;
+  }
+
+  return changed ? out : messages;
+}
+
 export function sanitizeToolUseResultPairing(
   messages: AgentMessage[],
   options?: ToolUseResultPairingOptions,
@@ -460,8 +533,7 @@ export function repairToolUseResultPairing(
     // Aborted/errored assistant turns should never synthesize missing tool results, but
     // the replay sanitizer can still legitimately retain real tool results for surviving
     // tool calls in the same turn after malformed siblings are dropped.
-    const stopReason = (assistant as { stopReason?: string }).stopReason;
-    if (stopReason === "error" || stopReason === "aborted") {
+    if (isFailedAssistantMessage(assistant as unknown as Record<string, unknown>)) {
       out.push(msg);
       if (options?.preserveErroredAssistantResults) {
         for (const toolCall of toolCalls) {

@@ -1,6 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { describe, expect, it } from "vitest";
 import {
+  dropFailedAssistantTurns,
+  isFailedAssistantMessage,
   sanitizeToolCallInputs,
   sanitizeToolUseResultPairing,
   repairToolUseResultPairing,
@@ -538,5 +540,131 @@ describe("stripTrailingAssistantPrefillTurns", () => {
 
     const out = stripTrailingAssistantPrefillTurns(input);
     expect(out).toBe(input);
+  });
+});
+
+describe("dropFailedAssistantTurns", () => {
+  const toolCallIdsOf = (messages: AgentMessage[]): string[] =>
+    messages.flatMap((message) => {
+      const content = (message as { role?: unknown; content?: unknown }).content;
+      if ((message as { role?: unknown }).role !== "assistant" || !Array.isArray(content)) {
+        return [];
+      }
+      return content
+        .filter((block) => TOOL_CALL_BLOCK_TYPES.has(String((block as { type?: unknown }).type)))
+        .map((block) => String((block as { id?: unknown }).id));
+    });
+
+  const toolResultIdsOf = (messages: AgentMessage[]): string[] =>
+    messages
+      .filter((message) => (message as { role?: unknown }).role === "toolResult")
+      .map((message) => String((message as { toolCallId?: unknown }).toolCallId));
+
+  const failedTurnsIn = (messages: AgentMessage[]): AgentMessage[] =>
+    messages.filter((message) =>
+      isFailedAssistantMessage(message as unknown as Record<string, unknown>),
+    );
+
+  it("removes a failed partial that is not the last message", () => {
+    // The #510 witness: an attempt fails part-way, a retry answers, and the
+    // partial is left sitting in the middle of the transcript.
+    const input = castAgentMessages([
+      { role: "user", content: [{ type: "text", text: "question" }] },
+      {
+        role: "assistant",
+        stopReason: "error",
+        content: [{ type: "text", text: "half an ans" }],
+      },
+      { role: "assistant", stopReason: "endTurn", content: [{ type: "text", text: "answer" }] },
+      { role: "user", content: [{ type: "text", text: "follow-up" }] },
+    ]);
+
+    const result = dropFailedAssistantTurns(input);
+
+    expect(failedTurnsIn(result)).toHaveLength(0);
+    expect(result).toHaveLength(input.length - 1);
+    expect(result).toEqual(input.filter((_message, index) => index !== 1));
+  });
+
+  it("removes an aborted partial on the same rule as an errored one", () => {
+    const input = castAgentMessages([
+      { role: "assistant", stopReason: "aborted", content: [{ type: "text", text: "cut off" }] },
+      { role: "user", content: [{ type: "text", text: "again" }] },
+    ]);
+
+    expect(failedTurnsIn(dropFailedAssistantTurns(input))).toHaveLength(0);
+  });
+
+  it("removes a failed turn's tool results with it, leaving no orphan", () => {
+    // An orphaned tool_result is rejected outright by strict providers (#529),
+    // so the turn and the results answering its tool calls leave together.
+    const input = castAgentMessages([
+      {
+        role: "assistant",
+        stopReason: "error",
+        content: [{ type: "toolCall", id: "call_failed", name: "read", arguments: {} }],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "call_failed",
+        toolName: "read",
+        content: [{ type: "text", text: "file body" }],
+        isError: false,
+      },
+      {
+        role: "assistant",
+        stopReason: "toolUse",
+        content: [{ type: "toolCall", id: "call_ok", name: "read", arguments: {} }],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "call_ok",
+        toolName: "read",
+        content: [{ type: "text", text: "file body" }],
+        isError: false,
+      },
+    ]);
+
+    const result = dropFailedAssistantTurns(input);
+
+    expect(failedTurnsIn(result)).toHaveLength(0);
+    const callIds = toolCallIdsOf(result);
+    for (const resultId of toolResultIdsOf(result)) {
+      expect(callIds).toContain(resultId);
+    }
+    expect(toolResultIdsOf(result)).not.toContain("call_failed");
+    expect(toolResultIdsOf(result)).toContain("call_ok");
+  });
+
+  it("keeps conversation messages that sit inside a failed turn's span", () => {
+    const input = castAgentMessages([
+      {
+        role: "assistant",
+        stopReason: "error",
+        content: [{ type: "toolCall", id: "call_failed", name: "read", arguments: {} }],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "call_failed",
+        toolName: "read",
+        content: [{ type: "text", text: "file body" }],
+        isError: false,
+      },
+      { role: "user", content: [{ type: "text", text: "still here" }] },
+      { role: "assistant", stopReason: "endTurn", content: [{ type: "text", text: "answer" }] },
+    ]);
+
+    const result = dropFailedAssistantTurns(input);
+
+    expect(result).toEqual(input.filter((_message, index) => index !== 0 && index !== 1));
+  });
+
+  it("returns the same array when there is no failed turn to drop", () => {
+    const input = castAgentMessages([
+      { role: "user", content: [{ type: "text", text: "question" }] },
+      { role: "assistant", stopReason: "endTurn", content: [{ type: "text", text: "answer" }] },
+    ]);
+
+    expect(dropFailedAssistantTurns(input)).toBe(input);
   });
 });

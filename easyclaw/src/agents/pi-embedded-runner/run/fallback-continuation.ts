@@ -1,6 +1,7 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { isEngramAgentId } from "../../../engram/runtime-policy.js";
+import { isFailedAssistantMessage } from "../../session-transcript-repair.js";
 import {
   buildSystemEntryMessage,
   normalizeSystemEntryMeta,
@@ -16,13 +17,6 @@ function asMessageRecord(message: unknown): Record<string, unknown> | undefined 
   return message && typeof message === "object" && !Array.isArray(message)
     ? (message as Record<string, unknown>)
     : undefined;
-}
-
-function isFailedAssistantMessage(message: Record<string, unknown> | undefined): boolean {
-  return (
-    message?.role === "assistant" &&
-    (message.stopReason === "error" || message.stopReason === "aborted")
-  );
 }
 
 function isCompletedAssistantBoundary(message: Record<string, unknown> | undefined): boolean {
