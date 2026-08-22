@@ -2219,6 +2219,68 @@ describe("message-converter failed attempts (#510)", () => {
     expect(converted[0].metadata?.custom?.failedAttempt).toBeUndefined();
   });
 
+  // The shape above has usage on BOTH rows, which is not the shape that costs
+  // anything. On mai, of the content-less failed attempts followed by an answer,
+  // 2,614 carry `totalTokens: 0` (429 rate-limit rows, where there is nothing to
+  // preserve) and only 8 carry real tokens -- and in every one of those it is the
+  // FAILED row that holds them while the answer holds none. Session 23353e11 is
+  // the extreme: 300,254 tokens on the failure, 0 on the answer that replaced it.
+  // Those 300k exist in the footer only because the merge keeps `previous` when
+  // `next` has nothing, so that guard is what this pins. A test where both rows
+  // carry usage cannot see it.
+  it("keeps a failed attempt's tokens when the answer that replaced it carries none", () => {
+    const withoutUsageOnTheAnswer = convertToThreadMessages(
+      mapRawChatMessages([
+        {
+          role: "assistant",
+          content: [],
+          stopReason: "error",
+          usage: { input: 300_154, output: 100 },
+          __openclaw: { seq: 1 },
+        },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Lisbon." }],
+          stopReason: "stop",
+          __openclaw: { seq: 2 },
+        },
+      ]),
+    );
+
+    expect(withoutUsageOnTheAnswer).toHaveLength(1);
+    expect(withoutUsageOnTheAnswer[0].metadata?.custom?.usage).toMatchObject({
+      input: 300_154,
+      output: 100,
+    });
+
+    // And the same when the answer reports a usage object that is all zeros,
+    // which is the other way the wire spells "this row cost nothing".
+    const zeroUsageOnTheAnswer = convertToThreadMessages(
+      mapRawChatMessages([
+        {
+          role: "assistant",
+          content: [],
+          stopReason: "error",
+          usage: { input: 300_154, output: 100 },
+          __openclaw: { seq: 1 },
+        },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Lisbon." }],
+          stopReason: "stop",
+          usage: { input: 0, output: 0 },
+          __openclaw: { seq: 2 },
+        },
+      ]),
+    );
+
+    expect(zeroUsageOnTheAnswer[0].metadata?.custom?.usage).toMatchObject({
+      input: 300_154,
+      output: 100,
+    });
+    expect(zeroUsageOnTheAnswer[0].metadata?.custom?.failedAttempt).toBeUndefined();
+  });
+
   it("reads the marker off the wire and leaves an ordinary stop reason alone", () => {
     const mapped = mapRawChatMessages([
       { role: "assistant", content: [{ type: "text", text: "a" }], stopReason: "error" },
