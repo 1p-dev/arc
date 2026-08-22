@@ -1007,9 +1007,12 @@ describe("gateway interruption notices from the abort path", () => {
     });
     await Promise.resolve();
 
-    const options = systemEntryMocks.appendSystemEntryInSessionLane.mock.calls[0]?.[1] as
-      | { allowWhileDraining?: boolean }
-      | undefined;
+    const options = (
+      systemEntryMocks.appendSystemEntryInSessionLane.mock.calls[0] as unknown as [
+        unknown,
+        { allowWhileDraining?: boolean } | undefined,
+      ]
+    )?.[1];
     expect(options?.allowWhileDraining).toBe(true);
   });
 
