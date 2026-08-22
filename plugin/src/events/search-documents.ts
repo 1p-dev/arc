@@ -247,6 +247,8 @@ async function crawlWorkspaceFiles(root: string): Promise<Array<{
     modifiedAt: string;
     size: number;
   }> = [];
+  // Paths first, stats second: see the note above the sort below.
+  const candidates: Array<{ relativePath: string; name: string; abs: string }> = [];
   const stack = [root];
   let scanned = 0;
 
@@ -279,25 +281,55 @@ async function crawlWorkspaceFiles(root: string): Promise<Array<{
       if (!entry.isFile()) continue;
       if (!isTextFile(entry.name)) continue;
 
-      let stat: fs.Stats;
-      try {
-        stat = await fs.promises.stat(abs);
-      } catch {
-        continue; // file vanished between readdir and stat -- skip
-      }
-      const relativePath = path.relative(root, abs).replace(/\\/g, "/");
-      results.push({
-        relativePath,
+      candidates.push({
+        relativePath: path.relative(root, abs).replace(/\\/g, "/"),
         name: entry.name,
-        extension: path.extname(entry.name).replace(/^\./, "").toLowerCase(),
-        modifiedAt: stat.mtime.toISOString(),
-        // Carried for the scope fingerprint: mtime alone misses a same-second
-        // rewrite, and the stat is already paid for here.
-        size: stat.size,
+        abs,
       });
-
-      if (results.length >= MAX_WORKSPACE_FILES) return results;
     }
+  }
+
+  // Sort BEFORE truncating (#544). The cap used to be applied inside the walk,
+  // which made the retained set the first N in TRAVERSAL order -- an arbitrary
+  // prefix. Nothing guarantees that order: it happens to be stable for an
+  // unchanged directory on ext4, but that is an implementation detail rather
+  // than a contract, and it does not survive a different filesystem, a restore,
+  // or a rebuild of the tree. Worse, the search-indexer walks the same workspace
+  // with its own crawler, and the two must select the SAME files or they
+  // disagree about what a workspace contains -- the #522 failure in a different
+  // pair of producers. Sorting first makes membership a property of the tree.
+  //
+  // What this does NOT fix: the skip rate. The defect was filed on mai numbers
+  // (a capped workspace with rebuilds and no skips) that do not in fact
+  // discriminate -- below-cap workspaces never skipped either, because a
+  // workspace is only poked when something in it actually changed. Read the
+  // determinism argument above as the whole of the case.
+  //
+  // Only paths are collected during the walk, so the truncation is deterministic
+  // without paying a stat for every file in a huge tree: the cap still bounds the
+  // stats to MAX_WORKSPACE_FILES. The cost is holding the full path listing before
+  // truncating, which is strings rather than stats and is the price of a subset
+  // that is defined by the tree rather than by the walk.
+  candidates.sort((a, b) =>
+    a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0,
+  );
+
+  for (const candidate of candidates.slice(0, MAX_WORKSPACE_FILES)) {
+    let stat: fs.Stats;
+    try {
+      stat = await fs.promises.stat(candidate.abs);
+    } catch {
+      continue; // file vanished between readdir and stat -- skip
+    }
+    results.push({
+      relativePath: candidate.relativePath,
+      name: candidate.name,
+      extension: path.extname(candidate.name).replace(/^\./, "").toLowerCase(),
+      modifiedAt: stat.mtime.toISOString(),
+      // Carried for the scope fingerprint: mtime alone misses a same-second
+      // rewrite, and the stat is already paid for here.
+      size: stat.size,
+    });
   }
 
   return results;

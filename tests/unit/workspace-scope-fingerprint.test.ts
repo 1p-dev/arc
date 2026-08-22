@@ -126,4 +126,59 @@ describe("buildWorkspaceFileSearchScope", () => {
     // once and then stops re-clearing it every minute.
     expect(absent.fingerprint).toBe(missing.fingerprint);
   });
+
+  it("keeps the SAME files at the cap when the directory order changes", async () => {
+    // #544. The cap was applied inside the walk, so the retained set was the
+    // first N in traversal order -- an arbitrary prefix. Membership therefore
+    // depended on directory iteration order, which is not a property anything
+    // guarantees: it is stable for an unchanged directory on ext4, but it is not
+    // a contract, and it is not the same across filesystems, across a restore,
+    // or between this crawler and the indexer's, which must select the same
+    // files or the two disagree about what the workspace contains (#522).
+    //
+    // So the fixture forces the order to move rather than hoping it does. This
+    // is what "sort first, cap second" buys: membership defined by the tree, not
+    // by the order the walk happened to see it in.
+    const CAP = 5000;
+    for (let index = 0; index <= CAP; index += 1) {
+      writeFile(
+        `dir-${String(index % 50).padStart(2, "0")}/file-${String(index).padStart(5, "0")}.md`,
+        `body ${index}`,
+      );
+    }
+
+    const first = await buildWorkspaceFileSearchScope("ws-a");
+    // The cap is engaged, so the crawl is genuinely truncating.
+    expect(first.fileCount).toBe(CAP);
+
+    const readdir = fs.promises.readdir;
+    const spy = vi
+      .spyOn(fs.promises, "readdir")
+      .mockImplementation(async (target: never, options: never) => {
+        const entries = await (readdir as (...args: never[]) => Promise<unknown[]>)(target, options);
+        return entries.reverse() as never;
+      });
+    let reordered: Awaited<ReturnType<typeof buildWorkspaceFileSearchScope>>;
+    try {
+      reordered = await buildWorkspaceFileSearchScope("ws-a");
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(
+      reordered.fingerprint,
+      "the same tree read in a different directory order must yield the same files",
+    ).toBe(first.fingerprint);
+
+    // And the set is the lexicographically-first CAP, so both crawlers can agree
+    // on it without sharing a traversal.
+    const paths = first.documents().map((document) => document.workspace_path as string);
+    expect(paths).toHaveLength(CAP);
+    expect([...paths].sort()).toEqual(paths);
+    expect(paths[0]).toBe("dir-00/file-00000.md");
+    // Exactly one file is over the cap, and it is the lexicographically last --
+    // dir-49 holds the indices congruent to 49, so 04999 is the largest path.
+    expect(paths).not.toContain("dir-49/file-04999.md");
+    expect(paths.at(-1)).toBe("dir-49/file-04949.md");
+  });
 });

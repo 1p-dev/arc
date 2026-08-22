@@ -486,6 +486,9 @@ function crawlWorkspaceFiles(root: string): Array<{
     modifiedAt: string;
   }> = [];
 
+  // Paths first, stats second, so the cap can be applied to a sorted list.
+  const candidates: Array<{ relativePath: string; name: string; abs: string }> = [];
+
   const stack = [root];
   while (stack.length > 0) {
     const current = stack.pop();
@@ -500,16 +503,39 @@ function crawlWorkspaceFiles(root: string): Array<{
       }
       if (!entry.isFile()) continue;
       if (!isTextFile(entry.name)) continue;
-      const stat = fs.statSync(abs);
-      const relativePath = path.relative(root, abs).replace(/\\/g, "/");
-      results.push({
-        relativePath,
+      candidates.push({
+        relativePath: path.relative(root, abs).replace(/\\/g, "/"),
         name: entry.name,
-        extension: path.extname(entry.name).replace(/^\./, "").toLowerCase(),
-        modifiedAt: stat.mtime.toISOString(),
+        abs,
       });
-      if (results.length >= MAX_WORKSPACE_FILES) return results;
     }
+  }
+
+  // Sort BEFORE truncating, and by the same key the plugin uses (#544). The cap
+  // was applied inside the walk, so the retained set was the first N in
+  // traversal order -- an arbitrary prefix, and directory iteration order is not
+  // something anything promises to keep. This crawler and the plugin's must
+  // select the SAME files or the two producers disagree about what a workspace
+  // contains, which is the failure #522 was about in a different pair of
+  // producers. Two independent walks cannot be relied on to agree on an order;
+  // they can be relied on to agree on a sort.
+  candidates.sort((a, b) =>
+    a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0,
+  );
+
+  for (const candidate of candidates.slice(0, MAX_WORKSPACE_FILES)) {
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(candidate.abs);
+    } catch {
+      continue; // vanished between readdir and stat -- skip, as the plugin does
+    }
+    results.push({
+      relativePath: candidate.relativePath,
+      name: candidate.name,
+      extension: path.extname(candidate.name).replace(/^\./, "").toLowerCase(),
+      modifiedAt: stat.mtime.toISOString(),
+    });
   }
 
   return results;
