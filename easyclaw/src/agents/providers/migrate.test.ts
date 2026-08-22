@@ -63,14 +63,17 @@ describe("migrateProvidersStore", () => {
   });
 
   it("does not overwrite a provider an operator already added via the store", () => {
-    upsertProvider({
-      id: "vllm",
-      type: "vllm",
-      baseUrl: "http://operator-url",
-      api: "openai-completions",
-      enabled: true,
-      discovery: true,
-    });
+    upsertProvider(
+      {
+        id: "vllm",
+        type: "vllm",
+        baseUrl: "http://operator-url",
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+      },
+      "operator",
+    );
     migrateProvidersStore(
       cfgWith({ vllm: { baseUrl: "http://config-url", api: "openai-completions" } }),
     );

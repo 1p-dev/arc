@@ -217,7 +217,10 @@ describe("/model chat UX", () => {
     const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), "directive-provider-off-"));
     setProvidersDbPathForTests(path.join(dbDir, "providers.db"));
     try {
-      upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false });
+      upsertProvider(
+        { id: "anthropic", type: "anthropic", enabled: false, discovery: false },
+        "operator",
+      );
       const resolved = resolveModelSelectionForCommand({
         command: "/model anthropic/claude-opus-4-5",
         allowedModelKeys: new Set(["anthropic/claude-opus-4-5"]),

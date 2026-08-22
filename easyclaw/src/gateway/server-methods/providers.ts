@@ -334,19 +334,22 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     try {
       const discovery = parsed.value.discovery ?? false;
-      upsertProvider({
-        id: parsed.value.id,
-        type: parsed.value.type,
-        baseUrl: parsed.value.baseUrl,
-        api: parsed.value.api,
-        enabled: resolveUpsertEnabled({
-          requested: parsed.value.enabled,
-          existing: getProvider(parsed.value.id)?.enabled,
-        }),
-        discovery,
-        meta: parsed.value.meta,
-        position: parsed.value.position,
-      });
+      upsertProvider(
+        {
+          id: parsed.value.id,
+          type: parsed.value.type,
+          baseUrl: parsed.value.baseUrl,
+          api: parsed.value.api,
+          enabled: resolveUpsertEnabled({
+            requested: parsed.value.enabled,
+            existing: getProvider(parsed.value.id)?.enabled,
+          }),
+          discovery,
+          meta: parsed.value.meta,
+          position: parsed.value.position,
+        },
+        "operator",
+      );
       // A newly enabled discovery provider has no models in the cache yet, and
       // the background refresh is TTL-gated (up to 5 min), so the picker would
       // show it empty until the TTL lapsed. Kick an immediate refresh (bypasses
@@ -453,7 +456,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     const { id, enabled } = params as { id: string; enabled: boolean };
     try {
-      setProviderEnabled(id, enabled);
+      setProviderEnabled(id, enabled, "operator");
       emitCatalogChanged("providers.setEnabled");
       respond(true, { ok: true }, undefined);
     } catch (err) {
@@ -809,20 +812,23 @@ export const providersHandlers: GatewayRequestHandlers = {
       //    /models populate. Base URL / api fall back to KNOWN_PROVIDERS so a
       //    built-in connects from a captured ref alone. Explicit caller value wins.
       const discovery = parsed.value.discovery ?? (known ? !known.curated : true);
-      upsertProvider({
-        id: parsed.value.id,
-        type: parsed.value.type,
-        baseUrl: parsed.value.baseUrl ?? known?.baseUrl,
-        api: parsed.value.api ?? known?.api,
-        // Reconnecting never silently re-enables a switched-off provider.
-        enabled: resolveUpsertEnabled({
-          requested: parsed.value.enabled,
-          existing: getProvider(parsed.value.id)?.enabled,
-        }),
-        discovery,
-        meta: parsed.value.meta,
-        position: parsed.value.position,
-      });
+      upsertProvider(
+        {
+          id: parsed.value.id,
+          type: parsed.value.type,
+          baseUrl: parsed.value.baseUrl ?? known?.baseUrl,
+          api: parsed.value.api ?? known?.api,
+          // Reconnecting never silently re-enables a switched-off provider.
+          enabled: resolveUpsertEnabled({
+            requested: parsed.value.enabled,
+            existing: getProvider(parsed.value.id)?.enabled,
+          }),
+          discovery,
+          meta: parsed.value.meta,
+          position: parsed.value.position,
+        },
+        "connect",
+      );
       if (discovery) {
         void refreshProviderDiscovery().catch(() => {});
       }

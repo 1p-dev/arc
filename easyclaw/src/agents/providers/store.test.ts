@@ -34,16 +34,19 @@ describe("providers store", () => {
   });
 
   it("round-trips a full provider record (point read + list)", () => {
-    upsertProvider({
-      id: "cloud-ollama",
-      type: "cloud-ollama",
-      baseUrl: "https://ollama.com",
-      api: "ollama",
-      enabled: true,
-      discovery: false,
-      meta: { label: "Cloud Ollama" },
-      position: 0,
-    });
+    upsertProvider(
+      {
+        id: "cloud-ollama",
+        type: "cloud-ollama",
+        baseUrl: "https://ollama.com",
+        api: "ollama",
+        enabled: true,
+        discovery: false,
+        meta: { label: "Cloud Ollama" },
+        position: 0,
+      },
+      "operator",
+    );
 
     expect(getProvider("cloud-ollama")).toEqual({
       id: "cloud-ollama",
@@ -54,20 +57,29 @@ describe("providers store", () => {
       discovery: false,
       meta: { label: "Cloud Ollama" },
       position: 0,
+      // #507: every write records who made it and when.
+      updatedAt: expect.any(Number),
+      updatedBy: "operator",
     });
     expect(readProviders()).toHaveLength(1);
     expect(getProvider("missing")).toBeUndefined();
   });
 
   it("preserves booleans, omits empty optionals, and appends new providers last", () => {
-    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }); // pos 0
-    upsertProvider({
-      id: "vllm-local",
-      type: "vllm",
-      baseUrl: "http://127.0.0.1:8000",
-      enabled: true,
-      discovery: true,
-    }); // pos 1
+    upsertProvider(
+      { id: "anthropic", type: "anthropic", enabled: true, discovery: false },
+      "operator",
+    ); // pos 0
+    upsertProvider(
+      {
+        id: "vllm-local",
+        type: "vllm",
+        baseUrl: "http://127.0.0.1:8000",
+        enabled: true,
+        discovery: true,
+      },
+      "operator",
+    ); // pos 1
 
     const vllm = getProvider("vllm-local");
     expect(vllm?.discovery).toBe(true);
@@ -80,18 +92,21 @@ describe("providers store", () => {
   });
 
   it("upsert replaces an existing row", () => {
-    upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false });
-    upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false, position: 0 });
+    upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
+    upsertProvider(
+      { id: "openai", type: "openai", enabled: false, discovery: false, position: 0 },
+      "operator",
+    );
     expect(getProvider("openai")?.enabled).toBe(false);
     expect(countProviders()).toBe(1);
   });
 
   it("toggles enabled and reorders", () => {
-    upsertProvider({ id: "a", type: "openai", enabled: true, discovery: false });
-    upsertProvider({ id: "b", type: "anthropic", enabled: true, discovery: false });
-    upsertProvider({ id: "c", type: "google", enabled: true, discovery: false });
+    upsertProvider({ id: "a", type: "openai", enabled: true, discovery: false }, "operator");
+    upsertProvider({ id: "b", type: "anthropic", enabled: true, discovery: false }, "operator");
+    upsertProvider({ id: "c", type: "google", enabled: true, discovery: false }, "operator");
 
-    setProviderEnabled("b", false);
+    setProviderEnabled("b", false, "operator");
     expect(getProvider("b")?.enabled).toBe(false);
 
     setProviderOrder(["c", "a", "b"]);
@@ -99,7 +114,7 @@ describe("providers store", () => {
   });
 
   it("deletes a provider", () => {
-    upsertProvider({ id: "x", type: "openai", enabled: true, discovery: false });
+    upsertProvider({ id: "x", type: "openai", enabled: true, discovery: false }, "operator");
     expect(countProviders()).toBe(1);
     deleteProvider("x");
     expect(countProviders()).toBe(0);
@@ -108,10 +123,10 @@ describe("providers store", () => {
 
   it("bumps the revision on every mutation", () => {
     const r0 = providersStoreRevision();
-    upsertProvider({ id: "a", type: "openai", enabled: true, discovery: false });
+    upsertProvider({ id: "a", type: "openai", enabled: true, discovery: false }, "operator");
     const r1 = providersStoreRevision();
     expect(r1).toBeGreaterThan(r0);
-    setProviderEnabled("a", false);
+    setProviderEnabled("a", false, "operator");
     expect(providersStoreRevision()).toBeGreaterThan(r1);
   });
 

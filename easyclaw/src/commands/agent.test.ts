@@ -2637,7 +2637,7 @@ describe("agentCommand", () => {
 
     function switchOff(home: string, provider: "openai" | "anthropic", enabled: boolean) {
       setProvidersDbPathForTests(path.join(home, "providers.db"));
-      upsertProvider({ id: provider, type: provider, enabled, discovery: false });
+      upsertProvider({ id: provider, type: provider, enabled, discovery: false }, "operator");
     }
 
     afterEach(() => {
@@ -2792,8 +2792,14 @@ describe("agentCommand", () => {
         const store = path.join(home, "sessions.json");
         seedRoutingDefaultChain(["openai/gpt-4.1-mini", "anthropic/claude-opus-4-5"]);
         setProvidersDbPathForTests(path.join(home, "providers.db"));
-        upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false });
-        upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false });
+        upsertProvider(
+          { id: "openai", type: "openai", enabled: false, discovery: false },
+          "operator",
+        );
+        upsertProvider(
+          { id: "anthropic", type: "anthropic", enabled: true, discovery: false },
+          "operator",
+        );
         mockConfig(home, store, { models: { "anthropic/claude-opus-4-5": {} } });
 
         await runAgentWithSessionKey("agent:main:subagent:provider-off-default-silent");

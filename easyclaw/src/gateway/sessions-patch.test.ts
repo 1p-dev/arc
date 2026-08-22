@@ -344,7 +344,10 @@ describe("gateway sessions patch", () => {
     const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), "patch-provider-off-"));
     setProvidersDbPathForTests(path.join(dbDir, "providers.db"));
     try {
-      upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false });
+      upsertProvider(
+        { id: "openai", type: "openai", enabled: false, discovery: false },
+        "operator",
+      );
       const store: Record<string, SessionEntry> = {
         "agent:main:main": {
           sessionId: "sess",
@@ -372,7 +375,7 @@ describe("gateway sessions patch", () => {
       });
 
       // Switched back on: the same patch is accepted.
-      upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false });
+      upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
       const accepted = expectPatchOk(
         await runPatch({
           store,

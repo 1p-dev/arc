@@ -141,8 +141,11 @@ describe("the drop reason follows the intent ladder", () => {
   it("an ignored model on a switched-off provider reports provider_disabled; back on, operator_ignored", () => {
     writeRoutingTable({ default: { models: [IGNORED, SERVING] } });
     setModelIgnored(IGNORED, true);
-    upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false });
-    upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false });
+    upsertProvider(
+      { id: "anthropic", type: "anthropic", enabled: false, discovery: false },
+      "operator",
+    );
+    upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
     flushRouterCaches();
 
     const off = resolveRoute({ cfg: CFG, context: {} });
@@ -153,7 +156,10 @@ describe("the drop reason follows the intent ladder", () => {
     );
     expect(`${off.primary.provider}/${off.primary.model}`).toBe(SERVING);
 
-    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false });
+    upsertProvider(
+      { id: "anthropic", type: "anthropic", enabled: true, discovery: false },
+      "operator",
+    );
     flushRouterCaches();
     const on = resolveRoute({ cfg: CFG, context: {} });
     expect(on.dropped).toEqual(

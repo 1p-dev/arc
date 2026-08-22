@@ -187,7 +187,10 @@ describe("availability annotation (ruling 23 choosing surfaces)", () => {
   });
 
   it("provider arm (#488): enabled=false reports provider_disabled/operator and governs every other level", () => {
-    upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false });
+    upsertProvider(
+      { id: "anthropic", type: "anthropic", enabled: false, discovery: false },
+      "operator",
+    );
     const lookup = collectModelAvailabilityAnnotations({ agentDir, now: NOW });
     // The claim is simply true now: the router and the admission gates
     // enforce the same set this reads, so "provider off" IS the state.
@@ -211,7 +214,10 @@ describe("availability annotation (ruling 23 choosing surfaces)", () => {
 
     // Switched back on: the model ignore is the governing intent again, and
     // no flag rides along -- providerIntentOff is retired.
-    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false });
+    upsertProvider(
+      { id: "anthropic", type: "anthropic", enabled: true, discovery: false },
+      "operator",
+    );
     const reEnabled = collectModelAvailabilityAnnotations({ agentDir, now: NOW });
     expect(reEnabled("anthropic", "claude-opus-5")).toEqual({
       state: "unavailable",

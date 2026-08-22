@@ -25,7 +25,10 @@ const log = createSubsystemLogger("providers-store");
  * provider connection data.
  */
 
-const SCHEMA_VERSION = 1;
+// 2 adds updated_at / updated_by for #507. Bumping this is what makes the
+// ALTER TABLEs below run on an existing store: a migration whose version does
+// not move never executes and ships as a fix that does nothing.
+const SCHEMA_VERSION = 2;
 
 export interface ProviderRecord {
   id: string;
@@ -42,7 +45,29 @@ export interface ProviderRecord {
   /** Non-secret display/connection metadata (labels, default ctx, headers). */
   meta?: Record<string, unknown>;
   position: number;
+  /**
+   * When the row last changed, epoch ms. **NULL means "changed before this was
+   * recorded"** -- providers.db carried no timestamp until schema 2 (#507), and
+   * pre-existing rows are deliberately not backfilled: a made-up date would be
+   * a lie about an operator decision, which is exactly what this column exists
+   * to stop. Readers must treat undefined as unknown, not as "never changed".
+   */
+  updatedAt?: number;
+  /** Which path last wrote the row: `operator`, `seed`, `connect`, ... Same
+   *  NULL meaning as `updatedAt`. */
+  updatedBy?: string;
 }
+
+/**
+ * Who is writing a provider row. `enabled` is operator intent, and the store
+ * has TWO writers -- the operator's switch and `upsertProvider`, which the
+ * automatic seeder also calls and which overwrites `enabled` wholesale. An
+ * unattributed write from the automatic path is precisely the case "who
+ * switched this off" needs answered (#507), so the source is required rather
+ * than optional: a default would silently attribute the seeder to whatever the
+ * default said.
+ */
+export type ProviderWriteSource = "operator" | "seed" | "connect" | "migration" | "import";
 
 type StoreState = {
   db: DatabaseSync;
@@ -82,6 +107,16 @@ function providersDbPath(): string {
   return path.join(resolveStateDir(), "providers.db");
 }
 
+/** ALTER TABLE ... ADD COLUMN is not idempotent, and a fresh store already has
+ *  the column from CREATE TABLE, so adding it twice would throw on boot. */
+function addColumnIfMissing(db: DatabaseSync, table: string, column: string, decl: string): void {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (columns.some((c) => c.name === column)) {
+    return;
+  }
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
+}
+
 function migrate(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS providers (
@@ -92,7 +127,9 @@ function migrate(db: DatabaseSync): void {
       enabled   INTEGER NOT NULL DEFAULT 1,
       discovery INTEGER NOT NULL DEFAULT 0,
       meta_json TEXT,
-      position  INTEGER NOT NULL DEFAULT 0
+      position  INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER,
+      updated_by TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_providers_position ON providers(position);
     CREATE TABLE IF NOT EXISTS providers_settings (
@@ -104,6 +141,13 @@ function migrate(db: DatabaseSync): void {
     .prepare(`SELECT value_json FROM providers_settings WHERE key = 'schema_version'`)
     .get() as { value_json: string } | undefined;
   const current = row ? Number(JSON.parse(row.value_json)) : 0;
+  if (current < 2) {
+    // #507: the enabled bit was unattributable -- no timestamp, no source, no
+    // audit. Existing rows keep NULL in both, which honestly means "changed
+    // before we recorded this"; they are not backfilled.
+    addColumnIfMissing(db, "providers", "updated_at", "INTEGER");
+    addColumnIfMissing(db, "providers", "updated_by", "TEXT");
+  }
   if (current < SCHEMA_VERSION) {
     // Forward-only migrations land here as `if (current < N) { ... }` blocks.
     db.prepare(
@@ -186,6 +230,8 @@ type ProviderRow = {
   enabled: number;
   discovery: number;
   meta_json: string | null;
+  updated_at: number | null;
+  updated_by: string | null;
   position: number;
 };
 
@@ -199,6 +245,10 @@ function rowToRecord(row: ProviderRow): ProviderRecord {
     discovery: row.discovery !== 0,
     meta: parseMeta(row.meta_json),
     position: row.position,
+    // NULL stays undefined rather than becoming 0 or "unknown": the caller must
+    // be able to tell "changed before we recorded this" from a real value.
+    ...(row.updated_at === null ? {} : { updatedAt: row.updated_at }),
+    ...(row.updated_by === null ? {} : { updatedBy: row.updated_by }),
   };
 }
 
@@ -210,7 +260,7 @@ export function readProviders(): ProviderRecord[] {
   }
   const rows = s.db
     .prepare(
-      `SELECT id, type, base_url, api, enabled, discovery, meta_json, position
+      `SELECT id, type, base_url, api, enabled, discovery, meta_json, position, updated_at, updated_by
          FROM providers ORDER BY position, id`,
     )
     .all() as ProviderRow[];
@@ -225,7 +275,7 @@ export function getProvider(id: string): ProviderRecord | undefined {
   }
   const row = stmt(
     s,
-    `SELECT id, type, base_url, api, enabled, discovery, meta_json, position
+    `SELECT id, type, base_url, api, enabled, discovery, meta_json, position, updated_at, updated_by
        FROM providers WHERE id = ?`,
   ).get(id) as ProviderRow | undefined;
   return row ? rowToRecord(row) : undefined;
@@ -236,7 +286,8 @@ export function getProvider(id: string): ProviderRecord | undefined {
  * silently no-op. A new provider with no explicit position is appended last.
  */
 export function upsertProvider(
-  rec: Omit<ProviderRecord, "position"> & { position?: number },
+  rec: Omit<ProviderRecord, "position" | "updatedAt" | "updatedBy"> & { position?: number },
+  source: ProviderWriteSource,
 ): void {
   const s = open();
   if (!s) {
@@ -252,12 +303,14 @@ export function upsertProvider(
       // disable family). This upsert overwrites it wholesale, so every
       // AUTOMATIC caller must skip existing rows the way seedProvidersStore
       // does -- seed.operator-enabled-pin.test.ts is that contract's guard.
-      `INSERT INTO providers (id, type, base_url, api, enabled, discovery, meta_json, position)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO providers (id, type, base_url, api, enabled, discovery, meta_json, position,
+                              updated_at, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          type = excluded.type, base_url = excluded.base_url, api = excluded.api,
          enabled = excluded.enabled, discovery = excluded.discovery,
-         meta_json = excluded.meta_json, position = excluded.position`,
+         meta_json = excluded.meta_json, position = excluded.position,
+         updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
     )
     .run(
       rec.id,
@@ -268,6 +321,8 @@ export function upsertProvider(
       rec.discovery ? 1 : 0,
       rec.meta ? JSON.stringify(rec.meta) : null,
       position,
+      Date.now(),
+      source,
     );
   bump(s);
 }
@@ -290,12 +345,18 @@ export function deleteProvider(id: string): void {
   bump(s);
 }
 
-export function setProviderEnabled(id: string, enabled: boolean): void {
+export function setProviderEnabled(
+  id: string,
+  enabled: boolean,
+  source: ProviderWriteSource,
+): void {
   const s = open();
   if (!s) {
     throw new Error("providers store unavailable");
   }
-  s.db.prepare(`UPDATE providers SET enabled = ? WHERE id = ?`).run(enabled ? 1 : 0, id);
+  s.db
+    .prepare(`UPDATE providers SET enabled = ?, updated_at = ?, updated_by = ? WHERE id = ?`)
+    .run(enabled ? 1 : 0, Date.now(), source, id);
   bump(s);
 }
 

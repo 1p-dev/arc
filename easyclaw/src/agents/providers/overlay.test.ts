@@ -33,15 +33,18 @@ describe("applyProvidersOverlay", () => {
   });
 
   it("adds a store provider that the config lacks (connection only, no models)", () => {
-    upsertProvider({
-      id: "vllm-local",
-      type: "vllm",
-      baseUrl: "http://127.0.0.1:8000",
-      api: "openai-completions",
-      enabled: true,
-      discovery: true,
-      meta: { label: "vLLM" },
-    });
+    upsertProvider(
+      {
+        id: "vllm-local",
+        type: "vllm",
+        baseUrl: "http://127.0.0.1:8000",
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+        meta: { label: "vLLM" },
+      },
+      "operator",
+    );
     const cfg = cfgWith({ openai: { baseUrl: "https://api.openai.com/v1" } });
 
     const merged = applyProvidersOverlay(cfg);
@@ -59,13 +62,16 @@ describe("applyProvidersOverlay", () => {
   });
 
   it("lets the config win for a provider already defined there", () => {
-    upsertProvider({
-      id: "openai",
-      type: "openai",
-      baseUrl: "https://store-url.example",
-      enabled: true,
-      discovery: false,
-    });
+    upsertProvider(
+      {
+        id: "openai",
+        type: "openai",
+        baseUrl: "https://store-url.example",
+        enabled: true,
+        discovery: false,
+      },
+      "operator",
+    );
     const cfg = cfgWith({ openai: { baseUrl: "https://config-url.example" } });
 
     const merged = applyProvidersOverlay(cfg);
@@ -74,13 +80,16 @@ describe("applyProvidersOverlay", () => {
   });
 
   it("does not add a disabled store provider", () => {
-    upsertProvider({ id: "bedrock", type: "bedrock", enabled: false, discovery: false });
+    upsertProvider(
+      { id: "bedrock", type: "bedrock", enabled: false, discovery: false },
+      "operator",
+    );
     const merged = applyProvidersOverlay(cfgWith({}));
     expect(merged.models?.providers?.bedrock).toBeUndefined();
   });
 
   it("memoises by config identity + store revision", () => {
-    upsertProvider({ id: "a", type: "openai", enabled: true, discovery: false });
+    upsertProvider({ id: "a", type: "openai", enabled: true, discovery: false }, "operator");
     const cfg = cfgWith({});
 
     const first = applyProvidersOverlay(cfg);
@@ -88,7 +97,7 @@ describe("applyProvidersOverlay", () => {
     expect(second).toBe(first); // same revision -> memoised identity
 
     // A store mutation bumps the revision -> re-merge (new object, new provider).
-    upsertProvider({ id: "b", type: "anthropic", enabled: true, discovery: false });
+    upsertProvider({ id: "b", type: "anthropic", enabled: true, discovery: false }, "operator");
     const third = applyProvidersOverlay(cfg);
     expect(third).not.toBe(first);
     expect(third.models?.providers?.b).toBeDefined();

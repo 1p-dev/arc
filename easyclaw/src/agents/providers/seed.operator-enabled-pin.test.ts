@@ -41,15 +41,18 @@ describe("provider seeding vs the operator's enabled bit", () => {
   });
 
   it("never re-enables a provider the operator turned off", () => {
-    upsertProvider({
-      id: "vllm-local",
-      type: "vllm",
-      baseUrl: "http://127.0.0.1:8000",
-      api: "openai-completions",
-      enabled: true,
-      discovery: false,
-    });
-    setProviderEnabled("vllm-local", false);
+    upsertProvider(
+      {
+        id: "vllm-local",
+        type: "vllm",
+        baseUrl: "http://127.0.0.1:8000",
+        api: "openai-completions",
+        enabled: true,
+        discovery: false,
+      },
+      "operator",
+    );
+    setProviderEnabled("vllm-local", false, "operator");
 
     const result = seedProvidersStore(
       cfgWith({ "vllm-local": { baseUrl: "http://127.0.0.1:8000" } }),

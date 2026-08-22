@@ -57,7 +57,7 @@ function freshStore(): void {
 }
 
 function connectProvider(id: string): void {
-  upsertProvider({ id, type: id, enabled: true, discovery: false });
+  upsertProvider({ id, type: id, enabled: true, discovery: false }, "operator");
 }
 
 afterEach(() => {

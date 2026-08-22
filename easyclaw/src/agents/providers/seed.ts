@@ -181,7 +181,7 @@ export function seedProvidersStore(cfg: OpenClawConfig): SeedResult {
         skipped.push(record.id);
         continue;
       }
-      upsertProvider(record);
+      upsertProvider(record, "seed");
       seeded.push(record.id);
     } catch {
       // best-effort: one provider failing must not abort the rest of the seed
