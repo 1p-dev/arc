@@ -63,6 +63,22 @@ export function verifyChatTrashChildProofsAbsent(
   return { ok: unverifiedKeys.length === 0, unverifiedKeys };
 }
 
+/**
+ * A catalogue row carries no generation until a turn binds one: every chat is
+ * inserted blank (`recordExternalUserActivity`) and filled in later by
+ * `bindChatSessionIdentity`. A chat whose first turn never got that far keeps
+ * the blank, and blank is not a rival chat -- there is nothing at this key to
+ * protect, so a permanent delete of the captured generation is safe. Reading it
+ * as "the generation changed" refused the delete outright and printed the blank
+ * as a dangling value (#550).
+ */
+function boundGeneration(
+  catalogue: Pick<ChatRecord, "sessionKey" | "sessionId" | "agentId"> | null,
+): string | null {
+  const sessionId = catalogue?.sessionId?.trim();
+  return sessionId ? sessionId : null;
+}
+
 function mismatch(params: {
   code: PermanentChatDeletePlanError["code"];
   subject: string;
@@ -72,7 +88,11 @@ function mismatch(params: {
   return {
     ok: false,
     code: params.code,
-    message: `${params.subject} changed from ${params.expected} to ${params.actual}; permanent deletion was refused.`,
+    message:
+      `${params.subject} changed from ${params.expected} to ${params.actual || "(none)"}; ` +
+      "permanent deletion was refused. A newer chat now holds this key, and deleting the trashed " +
+      "version could take it with it. Delete the newer chat itself, or use \"Force delete broken " +
+      "chats\" in Trash to remove only the trashed version.",
     expected: params.expected,
     actual: params.actual,
   };
@@ -216,16 +236,17 @@ export function preparePermanentChatDelete(params: {
         actual: params.targetAgentId,
       });
     }
+    const boundCatalogueGeneration = boundGeneration(params.catalogue);
     if (
-      params.catalogue &&
-      params.catalogue.sessionId !== snapshot.currentSessionId &&
+      boundCatalogueGeneration &&
+      boundCatalogueGeneration !== snapshot.currentSessionId &&
       !params.forceTrashGeneration
     ) {
       return mismatch({
         code: "catalogue_session_id_mismatch",
         subject: "The current chat catalogue generation",
         expected: snapshot.currentSessionId,
-        actual: params.catalogue.sessionId,
+        actual: boundCatalogueGeneration,
       });
     }
     if (params.catalogue && params.catalogue.agentId !== snapshot.agentId) {
@@ -253,8 +274,8 @@ export function preparePermanentChatDelete(params: {
         preserveCurrentGeneration:
           (params.runtime?.sessionId !== undefined &&
             params.runtime.sessionId !== snapshot.currentSessionId) ||
-          (params.catalogue?.sessionId !== undefined &&
-            params.catalogue.sessionId !== snapshot.currentSessionId),
+          (boundCatalogueGeneration !== null &&
+            boundCatalogueGeneration !== snapshot.currentSessionId),
         snapshot,
       },
     };
@@ -268,12 +289,13 @@ export function preparePermanentChatDelete(params: {
       actual: params.runtime.sessionId,
     });
   }
-  if (params.catalogue && params.catalogue.sessionId !== requestedSessionId) {
+  const boundLegacyGeneration = boundGeneration(params.catalogue);
+  if (boundLegacyGeneration && boundLegacyGeneration !== requestedSessionId) {
     return mismatch({
       code: "catalogue_session_id_mismatch",
       subject: "The current chat catalogue generation",
       expected: requestedSessionId,
-      actual: params.catalogue.sessionId,
+      actual: boundLegacyGeneration,
     });
   }
   if (params.catalogue && params.catalogue.agentId !== params.targetAgentId) {

@@ -345,6 +345,23 @@ async function permanentlyDeleteTestChat(
   }
 }
 
+/**
+ * Why the cleanup failed, not just how many did. An AggregateError prints only
+ * its own message, so a caller saw "1 test chat cleanup operation(s) failed"
+ * and had to reach into the error to learn anything -- which is how a chat the
+ * gateway was refusing for a nameable reason read as an unexplained failure
+ * (#550). The reasons are folded into the summary, deepest first.
+ */
+function describeCleanupFailures(failures: readonly Error[]): string {
+  const reasons = failures.flatMap((failure) =>
+    failure instanceof AggregateError
+      ? failure.errors.map((inner) => (inner instanceof Error ? inner.message : String(inner)))
+      : [failure.message],
+  );
+  const unique = [...new Set(reasons.map((reason) => reason.trim()).filter(Boolean))];
+  return unique.length > 0 ? ` ${unique.join(" | ")}` : "";
+}
+
 export async function permanentlyDeleteTestChats(
   client: GatewayTestClient,
   sessionKeys: Iterable<string>,
@@ -359,7 +376,10 @@ export async function permanentlyDeleteTestChats(
     }
   }
   if (failures.length > 0) {
-    throw new AggregateError(failures, `${failures.length} test chat cleanup operation(s) failed.`);
+    throw new AggregateError(
+      failures,
+      `${failures.length} test chat cleanup operation(s) failed.${describeCleanupFailures(failures)}`,
+    );
   }
 }
 
@@ -963,7 +983,10 @@ export async function permanentlyDeleteTestChatsWithEmptyGenerationRecovery(
     }
   }
   if (failures.length > 0) {
-    throw new AggregateError(failures, `${failures.length} test chat cleanup operation(s) failed.`);
+    throw new AggregateError(
+      failures,
+      `${failures.length} test chat cleanup operation(s) failed.${describeCleanupFailures(failures)}`,
+    );
   }
   return { recoveredRootKeys };
 }

@@ -14,7 +14,7 @@ Trash holds deleted chats until they are restored or permanently removed. It fol
 
 **Hide is not deletion.** Hiding a chat removes only its sidebar row, leaves the chat live and searchable, and offers **Unhide** from the open chat's action menu. Only deleted chats appear here.
 
-Deleting a parent chat moves its complete linked child-chat tree with it. Restore and permanent deletion use the immutable generation captured when the chat entered Trash. A different newer generation at the same chat key is preserved and causes the old Trash action to refuse rather than overwrite or delete current work.
+Deleting a parent chat moves its complete linked child-chat tree with it. Restore and permanent deletion use the immutable generation captured when the chat entered Trash. A different newer generation at the same chat key is preserved and causes the old Trash action to refuse rather than overwrite or delete current work. A chat whose first turn never completed carries no generation at all; there is no current work to protect, so it deletes through the ordinary permanent delete.
 
 ## Acting on this page
 

@@ -114,6 +114,33 @@ describe("gateway chat catalogue", () => {
     });
   });
 
+  it("leaves a chat unbound until a turn binds its generation", () => {
+    // The state behind #550: an inbound message inserts the row blank, and only
+    // a turn that gets far enough binds a generation. A first turn that fails
+    // leaves the blank behind, which is a chat with no current generation
+    // rather than a corrupt one.
+    const sessionKey = "agent:main:aa:first-turn-failed";
+    recordExternalUserActivity({ sessionKey, agentId: "main" });
+
+    const unbound = getChatCatalogDb()
+      .prepare("SELECT sessionId FROM session_index WHERE sessionKey = ?")
+      .get(sessionKey) as { sessionId: string };
+    expect(unbound.sessionId).toBe("");
+
+    expect(
+      bindChatSessionIdentity({
+        sessionKey,
+        sessionId: "88888888-8888-4888-8888-888888888888",
+        agentId: "main",
+      }),
+    ).toBe("bound_blank");
+
+    const bound = getChatCatalogDb()
+      .prepare("SELECT sessionId FROM session_index WHERE sessionKey = ?")
+      .get(sessionKey) as { sessionId: string };
+    expect(bound.sessionId).toBe("88888888-8888-4888-8888-888888888888");
+  });
+
   it("records external-user activity on only the exact canonical session", () => {
     const targetKey = "agent:main:aa:target";
     const otherKey = "agent:main:aa:other";

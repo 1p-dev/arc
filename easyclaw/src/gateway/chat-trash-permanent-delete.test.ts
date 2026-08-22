@@ -166,6 +166,52 @@ describe("permanent chat deletion", () => {
     });
   });
 
+  it("deletes a chat whose first turn never bound a catalogue generation", () => {
+    // #550: every chat is inserted blank and bound by its first turn. A turn
+    // that fails leaves the blank, and blank is not a rival chat -- there is
+    // nothing at this key to protect, so the ordinary path must delete it
+    // rather than refuse a comparison it cannot make.
+    seedLineage();
+    const item = trashItem();
+
+    const result = preparePermanentChatDelete({
+      requestedSessionKey: SESSION_KEY,
+      requestedSessionId: CURRENT_ID,
+      targetAgentId: "main",
+      runtime: null,
+      catalogue: { sessionKey: SESSION_KEY, sessionId: "", agentId: "main" },
+      trash: item,
+      requireTrashItem: true,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("expected the unbound catalogue row to be deletable");
+    expect(result.plan.currentSessionId).toBe(CURRENT_ID);
+    expect(result.plan.preserveCurrentGeneration).toBe(false);
+  });
+
+  it("says what a real generation change means and what to do about it", () => {
+    seedLineage();
+    const item = trashItem();
+
+    const result = preparePermanentChatDelete({
+      requestedSessionKey: SESSION_KEY,
+      requestedSessionId: CURRENT_ID,
+      targetAgentId: "main",
+      runtime: null,
+      catalogue: { sessionKey: SESSION_KEY, sessionId: NEWER_ID, agentId: "main" },
+      trash: item,
+      requireTrashItem: true,
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error("expected the newer generation to be protected");
+    expect(result.message).toContain("A newer chat now holds this key");
+    expect(result.message).toContain("Force delete broken chats");
+    // The blank that used to render as a dangling "to ;" never reaches a reader.
+    expect(result.message).not.toMatch(/ to ;/);
+  });
+
   it("plans an explicit force delete against only the captured Trash generation", () => {
     seedLineage();
     const item = trashItem();
