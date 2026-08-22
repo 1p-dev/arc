@@ -158,3 +158,4 @@ Hot-reload friendly. New bindings take effect immediately for subsequent inbound
 - **`channel`** mismatched casing -- the schema lowercases for the ACP refinement, but for `type: "route"` casing must match the channel registration. Use the canonical lowercase id.
 - **Missing `agentId` in `agents.list[]`.** Validates fine. Runtime silently drops. Always verify the agent id exists.
 - **Forgetting `accountId` for multi-account channels.** A binding without `accountId` matches every account on that channel. Add `accountId` for per-identity scoping.
+- **Renaming a channel account id.** The account id is a segment of the session key (`agent:<agent>:<channel>:<account>:direct:<peer>`), so a new id gives every conversation on that account a new key and the old chats stop being what inbound traffic resolves to. A `type: "delivery"` binding is the explicit relink, and it only works while the old session still exists. Warn the operator before the rename, not after.

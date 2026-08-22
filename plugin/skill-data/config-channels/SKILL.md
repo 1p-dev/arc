@@ -270,6 +270,40 @@ gateway({ action: "config.patch", raw: "{\"channels\":{\"slack\":null}}",
 
 Removing an ACCOUNT inside a multi-account channel is different and `site_admin` handles it: `channels.<provider>.accounts` is a sub-map, so re-send it with `replace: true` and the account omitted. Full rules in `config-safety`.
 
+### Renaming an account id starts every conversation on it from scratch
+
+The account id is a segment of every session key on that account:
+
+```
+agent:<agent>:<channel>:<account>:direct:<peer>
+```
+
+Changing the key under `channels.<provider>.accounts`, or removing an account and
+re-adding it under a different id, therefore gives every conversation on it a new
+key. The old sessions are not deleted; they are simply no longer what inbound
+traffic resolves to. The person messaging sees an agent that has forgotten them.
+
+**Say this to the operator before you write, not after.** The remedy only works
+while the old session still exists, and the same piece of work often deletes the
+agent too -- `agents delete` moves its sessions to Trash, and then there is
+nothing left to pin. A warning afterwards is frequently a warning about something
+already unrecoverable.
+
+The operator supplies the link, because nothing records that a new account id is
+"the same bot" as an old one:
+
+```
+openclaw agents pin-delivery --session <old session key> --channel <channel> --to <peer> --account <new account id>
+```
+
+Ask them which conversation belongs to the new account rather than inferring it.
+A wrong guess hands one person another person's chat.
+
+Two neighbouring cases lose nothing, and are worth saying so the warning does not
+spread to them: re-adding an account under the SAME id continues its
+conversations, because removal never touches the session store and the key is
+unchanged; and a gateway upgrade changes no key segment at all.
+
 To merely stop a channel without deleting it, set `enabled: false` (except email, which is account-presence based -- see Failure modes).
 
 ## Restart impact
