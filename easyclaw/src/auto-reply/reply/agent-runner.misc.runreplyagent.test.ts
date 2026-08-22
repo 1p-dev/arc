@@ -2134,7 +2134,11 @@ describe("runReplyAgent terminal provider failure copy", () => {
       reason: "model_not_found" as const,
       status: 404,
       raw: '404 {"error":{"message":"unknown model id"}}',
-      expected: ["No working model is configured", "Settings → Models"],
+      // #529: a reason we can name must not collapse into the generic
+      // all-failed card. "No working model is configured" told the operator
+      // their configuration was empty when it in fact named a model the
+      // connected account cannot serve.
+      expected: ["The configured model is not available", "Settings → Models"],
     },
   ])(
     "returns safe $reason recovery guidance without raw diagnostics",
@@ -2208,11 +2212,15 @@ describe("runReplyAgent terminal provider failure copy", () => {
       });
 
       const payload = Array.isArray(result) ? result[0] : result;
+      // The leak guards are this test's subject, so they run FIRST. Behind the
+      // copy assertions they were unreachable for six hours after the #529 copy
+      // changed, and nobody could have noticed: the case failed on wording
+      // while the property it exists to protect went unchecked.
+      expect(payload?.text).not.toContain(raw);
+      expect(payload?.text).not.toContain("openclaw logs");
       for (const text of expected) {
         expect(payload?.text).toContain(text);
       }
-      expect(payload?.text).not.toContain(raw);
-      expect(payload?.text).not.toContain("openclaw logs");
       expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     },
   );
