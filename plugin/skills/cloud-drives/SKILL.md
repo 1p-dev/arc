@@ -115,6 +115,16 @@ doesn't fix), and warn the user it can take a long time on big folders.
 - `throttled` — the provider is rate-limiting; it retries by itself. Wait.
 - `baseline` — the two-way sync lost its baseline; it re-baselines
   automatically, or use `fullResync` if it keeps failing.
+
+A re-baseline is not an ordinary sync: it copies whatever is missing from
+either side to the other and deletes nothing. So while a folder is
+re-baselining, files the user deleted in one place come back from the other and
+the folder grows into a superset of both sides. History marks such a run
+`resync: true`, and a two-way folder that has never finished an ordinary sync
+carries `mirrorWarning` in status. That pair is the answer to "why did the files
+I deleted come back": nothing is lost, what they are looking at is out of date.
+Deletions start propagating again as soon as one ordinary two-way sync
+completes; `fullResync` re-baselines, so it does not fix this on its own.
 - `network` — provider unreachable; usually transient.
 
 When you explain any of this to the user, use plain language ("your Google

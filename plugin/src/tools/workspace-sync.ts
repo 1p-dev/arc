@@ -412,6 +412,7 @@ function rowToSyncOperation(row: Record<string, unknown>): SyncOperation {
     id: row.id as string,
     jobId: row.jobId as string,
     remoteId: row.remoteId as string,
+    resync: row.resync === 1 || row.resync === true,
     direction: row.direction as SyncDirection,
     status: row.status as SyncOperationStatus,
     startedAt: row.startedAt as string,
@@ -1330,9 +1331,9 @@ export async function workspaceSync(params: {
     const startedAt = toIsoNow();
 
     db.prepare(
-      `INSERT INTO sync_operations (id, jobId, remoteId, direction, status, startedAt)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(operationId, params.jobId, params.remoteId, params.direction, "running", startedAt);
+      `INSERT INTO sync_operations (id, jobId, remoteId, direction, status, startedAt, resync)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(operationId, params.jobId, params.remoteId, params.direction, "running", startedAt, firstBisync ? 1 : 0);
 
     try {
       const resolvedRemote = await resolveGoogleWorkspaceDriveFs(remote, cleanSub);
@@ -1404,9 +1405,9 @@ export async function workspaceSyncMount(params: {
   const startedAt = toIsoNow();
 
   db.prepare(
-    `INSERT INTO sync_operations (id, jobId, remoteId, mountId, direction, status, startedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(operationId, params.workspaceId, params.remoteId, params.mountId ?? null, params.direction, "running", startedAt);
+    `INSERT INTO sync_operations (id, jobId, remoteId, mountId, direction, status, startedAt, resync)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(operationId, params.workspaceId, params.remoteId, params.mountId ?? null, params.direction, "running", startedAt, params.resync ? 1 : 0);
 
   const { endpoint, payload } = buildRcloneTransferRequest({
     direction: params.direction,

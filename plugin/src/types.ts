@@ -105,7 +105,24 @@ export type WorkspaceMountPoint = {
     /** Failure classification ("collision" = benign duplicate-run skip, not a real failure). */
     errorKind?: string;
     bytesTransferred?: number;
+    /** The pass was a re-baseline, so it deleted nothing whatever it reports (#492). */
+    resync?: boolean;
   };
+  /**
+   * Set when this two-way mount has never established a baseline, so every
+   * pass re-baselines and deletions cannot propagate in either direction.
+   * The mirror keeps growing and each pass still reports success (#492).
+   */
+  mirrorWarning?: MountMirrorWarning;
+};
+
+/** A two-way mount whose recent passes were all re-baselines: additive, silently. */
+export type MountMirrorWarning = {
+  kind: "never_baselined";
+  /** Consecutive settled passes that re-baselined, newest first. */
+  resyncPasses: number;
+  /** Plain sentence for an operator or the customer's agent to repeat. */
+  message: string;
 };
 
 export type SyncDirection = "push" | "pull" | "bisync";
@@ -123,6 +140,12 @@ export type SyncOperation = {
   error?: string;
   bytesTransferred?: number;
   rcloneJobId?: number;
+  /**
+   * This pass ran as a re-baseline (`bisync --resync`), which copies files
+   * missing from either side to the other and deletes NOTHING. A run that
+   * succeeded with this set has not propagated any deletion (#492).
+   */
+  resync?: boolean;
 };
 
 export type TeamMember = {

@@ -255,7 +255,10 @@ export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext =
       "Cloud sync overview for a workspace: available storage providers (and whether each is configured on this server), " +
       "connected cloud accounts, sync daemon health, and every attached cloud folder with its last sync result. " +
       "Call this FIRST for any cloud-drive request — it tells you what is possible and what already exists. " +
-      "errorKind 'collision' on a mount means a benign skip (another sync of that folder was already running), not a real failure.",
+      "errorKind 'collision' on a mount means a benign skip (another sync of that folder was already running), not a real failure. " +
+      "A mount's mirrorWarning means that folder has never finished a normal two-way sync, so every pass re-baselines it: " +
+      "deletions do not propagate and the folder is a growing superset of both sides, not a mirror. Use it to answer " +
+      "\"why did the files I deleted come back\".",
     parameters: WorkspaceCloudStatusInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspace } = params as { workspace?: string };
@@ -302,7 +305,13 @@ export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext =
                       .filter(Boolean)
                       .join(" "),
                     errorKind: m.lastSync.errorKind,
+                    resync: m.lastSync.resync,
                   }
+                : undefined,
+              // The folder is a growing superset rather than a mirror: say so
+              // here, because every pass reports success (#492).
+              mirrorWarning: m.mirrorWarning
+                ? { kind: m.mirrorWarning.kind, resyncPasses: m.mirrorWarning.resyncPasses, message: m.mirrorWarning.message }
                 : undefined,
             };
           })),
@@ -666,7 +675,9 @@ export function createWorkspaceCloudHistoryTool(context: WorkspaceCallerContext 
     label: "Cloud Sync History",
     description:
       "Recent sync runs for one attached cloud folder: status, when, duration, bytes moved, and a client-friendly error " +
-      "line for failures. Use it to answer 'why isn't my folder syncing'. errorKind 'collision' means a benign skip " +
+      "line for failures. A run with resync: true was a re-baseline: it copies what is missing from either side and "
+      + "deletes nothing, so it propagated no deletion however successful it looks. "
+      + "Use it to answer 'why isn't my folder syncing'. errorKind 'collision' means a benign skip " +
       "(another sync was already running), not a real failure.",
     parameters: WorkspaceCloudHistoryInput,
     async execute(_id: string, params: Record<string, unknown>) {
@@ -686,7 +697,7 @@ export function createWorkspaceCloudHistoryTool(context: WorkspaceCallerContext 
         const cappedLimit = Math.min(Math.max(Number(limit) || 10, 1), 50);
         const rows = db
           .prepare(
-            "SELECT id, status, startedAt, completedAt, error, bytesTransferred FROM sync_operations WHERE mountId = ? ORDER BY startedAt DESC LIMIT ?",
+            "SELECT id, status, startedAt, completedAt, error, bytesTransferred, resync FROM sync_operations WHERE mountId = ? ORDER BY startedAt DESC LIMIT ?",
           )
           .all(mountId, cappedLimit) as Array<Record<string, unknown>>;
         const runs = rows.map((row) => {
@@ -702,6 +713,10 @@ export function createWorkspaceCloudHistoryTool(context: WorkspaceCallerContext 
             bytesTransferred: typeof row.bytesTransferred === "number" ? row.bytesTransferred : undefined,
             summary: friendlySyncStatus(row.status as string, (row.error as string) || undefined),
             errorKind: classified?.kind,
+            // A re-baseline copies what is missing from either side and deletes
+            // nothing, so this pass propagated no deletion whatever its status
+            // says (#492).
+            resync: row.resync === 1 || row.resync === true,
           };
         });
         return ok({ mountId, runs });

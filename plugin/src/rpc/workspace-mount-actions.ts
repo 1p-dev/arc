@@ -124,7 +124,7 @@ export function registerWorkspaceMountActionRpcs(api: any): void {
       const cappedLimit = Math.min(Math.max(Number(limit) || 10, 1), 50);
       const rows = db
         .prepare(
-          "SELECT id, status, startedAt, completedAt, error, bytesTransferred FROM sync_operations WHERE mountId = ? ORDER BY startedAt DESC LIMIT ?",
+          "SELECT id, status, startedAt, completedAt, error, bytesTransferred, resync FROM sync_operations WHERE mountId = ? ORDER BY startedAt DESC LIMIT ?",
         )
         .all(mountId, cappedLimit) as Array<Record<string, unknown>>;
       const runs = rows.map((row) => {
@@ -142,6 +142,9 @@ export function registerWorkspaceMountActionRpcs(api: any): void {
           friendlyError: classified?.message,
           errorKind: classified?.kind,
           detail: classified?.detail,
+          // A re-baseline deletes nothing, so this pass propagated no deletion
+          // however successful it looks (#492).
+          resync: row.resync === 1 || row.resync === true,
         };
       });
       respond(true, { runs });

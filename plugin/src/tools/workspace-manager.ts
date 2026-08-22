@@ -14,7 +14,7 @@ import {
   emitWorkspaceFilesUpdated,
   emitWorkspaceUpdated,
 } from "../events/publishers.js";
-import type { SyncDirection, Workspace, WorkspaceMountPoint } from "../types.js";
+import type { SyncDirection, SyncOperationStatus, Workspace, WorkspaceMountPoint } from "../types.js";
 import { resolveWorkspaceBase } from "../workspace.js";
 import {
   pollOperationToCompletion,
@@ -27,6 +27,7 @@ import {
 } from "./workspace-sync.js";
 import { enqueueSync } from "./workspace-sync-queue.js";
 import {
+  assessMountMirror,
   classifySyncError,
   cleanMountPath,
   describeMountConflict,
@@ -935,7 +936,12 @@ export async function workspaceMountList(workspaceId: string): Promise<Workspace
   const db = getDb();
   const rows = db.prepare("SELECT * FROM workspace_mount_points WHERE workspaceId = ? ORDER BY createdAt ASC").all(workspaceId) as Record<string, unknown>[];
   const lastSyncStmt = db.prepare(
-    "SELECT status, startedAt, completedAt, error, bytesTransferred FROM sync_operations WHERE mountId = ? ORDER BY startedAt DESC LIMIT 1",
+    "SELECT status, startedAt, completedAt, error, bytesTransferred, resync FROM sync_operations WHERE mountId = ? ORDER BY startedAt DESC LIMIT 1",
+  );
+  // Enough settled passes to tell "never baselined" from "first pass of a new
+  // pair", which is what assessMountMirror decides (#492).
+  const recentPassesStmt = db.prepare(
+    "SELECT status, resync FROM sync_operations WHERE mountId = ? ORDER BY startedAt DESC LIMIT 6",
   );
   return rows.map((row) => {
     const mount = rowToMountPoint(row);
@@ -950,8 +956,15 @@ export async function workspaceMountList(workspaceId: string): Promise<Workspace
         friendlyError: classified?.message,
         errorKind: classified?.kind,
         bytesTransferred: typeof op.bytesTransferred === "number" ? op.bytesTransferred : undefined,
+        resync: op.resync === 1 || op.resync === true,
       };
     }
+    const recentPasses = (recentPassesStmt.all(mount.id) as Record<string, unknown>[]).map((pass) => ({
+      status: pass.status as SyncOperationStatus,
+      resync: pass.resync === 1 || pass.resync === true,
+    }));
+    const mirrorWarning = assessMountMirror({ direction: mount.direction, recentPasses });
+    if (mirrorWarning) mount.mirrorWarning = mirrorWarning;
     return mount;
   });
 }

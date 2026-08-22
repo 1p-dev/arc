@@ -2,7 +2,10 @@
 // overlap/nesting detection between shares, scheduled-sync backoff, and
 // client-facing sync-error classification.
 // No I/O and no clock reads -- callers pass everything in, so the logic can be
-// exercised directly (the plugin has no test runner; keep this file dependency-free).
+// exercised directly (the plugin has no test runner; keep this file dependency-free
+// at RUNTIME -- the type-only import below is erased and adds no dependency).
+
+import type { MountMirrorWarning, SyncDirection, SyncOperationStatus } from "../types.js";
 
 // ---------------------------------------------------------------------------
 // Sync-error classification -- raw rclone output is operator/debug material;
@@ -141,6 +144,59 @@ export function classifySyncError(raw: string | undefined | null): ClassifiedSyn
     detail,
   };
 }
+
+/**
+ * Has this two-way mount ever established a baseline?
+ *
+ * A bisync pass that runs with `--resync` cannot delete anything: rclone's
+ * documented behaviour is to make both sides "a matching superset", copying
+ * files unique to either side to the other. The first pass of a pair legitimately
+ * re-baselines, and after it succeeds the pair syncs normally and deletions
+ * propagate. But a pass whose outcome is never confirmed -- a gateway restart
+ * with the row left running, or a poll past rclone's job-expiry window -- is
+ * recorded `unknown`, which establishes no baseline, so the NEXT pass
+ * re-baselines too. A mount stuck in that loop is additive for ever: every
+ * deletion on either side is undone by the next pass, every pass reports
+ * success, and the mirror only grows (#492).
+ *
+ * Pass the mount's recent settled passes, newest first. Returns the warning when
+ * every one of them re-baselined, which is exactly "this pair has never
+ * baselined"; returns null for a one-way mount, for a pair that has baselined,
+ * and while there is not yet enough history to tell.
+ */
+export function assessMountMirror(params: {
+  direction: SyncDirection;
+  /** Settled passes for this mount, newest first: `running` rows are not evidence. */
+  recentPasses: Array<{ status: SyncOperationStatus; resync?: boolean }>;
+  /** Passes that must all be re-baselines before we say so. */
+  minimumPasses?: number;
+}): MountMirrorWarning | null {
+  if (params.direction !== "bisync") return null;
+  const settled = params.recentPasses.filter((pass) => pass.status !== "running");
+  const minimum = params.minimumPasses ?? MIRROR_WARNING_MIN_PASSES;
+  if (settled.length < minimum) return null;
+  // A single successful ordinary pass means the pair is baselined and deletions
+  // are propagating; nothing to warn about however many re-baselines preceded it.
+  if (settled.some((pass) => pass.status === "done" && !pass.resync)) return null;
+  const resyncPasses = settled.filter((pass) => pass.resync).length;
+  if (resyncPasses < minimum) return null;
+  return {
+    kind: "never_baselined",
+    resyncPasses,
+    message:
+      "This two-way folder has never finished a normal sync, so every pass re-baselines it. "
+      + "A re-baseline copies files that are missing from either side and deletes nothing, "
+      + "so files deleted in one place keep coming back from the other and the folder only grows. "
+      + "Nothing is lost; what is shown is out of date.",
+  };
+}
+
+/**
+ * Settled passes that must all be re-baselines before the mirror warning is
+ * raised. Two: one re-baseline is the legitimate first pass of every new pair,
+ * and a second says the first one never established anything.
+ */
+const MIRROR_WARNING_MIN_PASSES = 2;
 
 export type MountPathInfo = {
   id: string;
