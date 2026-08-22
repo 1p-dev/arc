@@ -70,17 +70,9 @@ describe("vault policy: a run is judged by the Project it carries", () => {
 describe("vault policy", () => {
   it("requires an explicit scoped grant for ordinary-agent discovery and use", () => {
     expect(authorizeVaultAction([], "discover", context())).toBe(false);
-    expect(authorizeVaultAction([], "discover", context(), { itemProjectId: "project-a" })).toBe(
-      false,
+    expect(authorizeVaultAction([grant({ actions: ["discover"] })], "discover", context())).toBe(
+      true,
     );
-    expect(authorizeVaultAction([], "discover", context(), { itemProjectId: "project-b" })).toBe(
-      false,
-    );
-    expect(
-      authorizeVaultAction([grant({ actions: ["discover"] })], "discover", context(), {
-        itemProjectId: "project-b",
-      }),
-    ).toBe(true);
     expect(authorizeVaultAction([], "use", context())).toBe(false);
   });
 

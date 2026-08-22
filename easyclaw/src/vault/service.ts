@@ -921,7 +921,7 @@ export class VaultService {
     this.#requireAgentSurface(context);
     const item = await this.#itemOrDeny(itemId, context, "binding_available");
     const grants = this.#store.listGrants(item.id);
-    if (!authorizeVaultAction(grants, "discover", context, { itemProjectId: item.projectId })) {
+    if (!authorizeVaultAction(grants, "discover", context)) {
       this.#deny(context, "binding_available", undefined, "not_visible");
     }
     const bindings = this.#store
@@ -953,7 +953,7 @@ export class VaultService {
     const item = await this.#itemOrDeny(binding.itemId, context, "binding_available");
     const grants = this.#store.listGrants(item.id);
     if (
-      !authorizeVaultAction(grants, "discover", context, { itemProjectId: item.projectId }) ||
+      !authorizeVaultAction(grants, "discover", context) ||
       !authorizeVaultAction(grants, "use", context)
     ) {
       this.#deny(context, "binding_available", undefined, "not_visible");
@@ -978,7 +978,7 @@ export class VaultService {
     }
     const item = await this.#itemOrDeny(input.itemId, context, "use_request");
     const grants = this.#store.listGrants(item.id);
-    if (!authorizeVaultAction(grants, "discover", context, { itemProjectId: item.projectId })) {
+    if (!authorizeVaultAction(grants, "discover", context)) {
       this.#deny(context, "use_request", undefined, "not_visible");
     }
     if (!authorizeVaultAction(grants, "use", context)) {
@@ -1407,11 +1407,7 @@ export class VaultService {
         continue;
       }
       const grants = this.#store.listGrants(indexed.item.id);
-      if (
-        !authorizeVaultAction(grants, "discover", context, {
-          itemProjectId: indexed.item.projectId,
-        })
-      ) {
+      if (!authorizeVaultAction(grants, "discover", context)) {
         continue;
       }
       if (input.kind && indexed.item.metadata.kind !== input.kind) {
@@ -1501,7 +1497,7 @@ export class VaultService {
       this.#deny(context, "access_check_read", item.id, "kind_use_only");
     }
     const grants = this.#store.listGrants(item.id);
-    if (!authorizeVaultAction(grants, "discover", context, { itemProjectId: item.projectId })) {
+    if (!authorizeVaultAction(grants, "discover", context)) {
       this.#deny(context, `access_check_${input.mode}`, undefined, "not_visible");
     }
     const allowed = authorizeVaultAction(grants, input.mode, context);

@@ -4,7 +4,6 @@ import type { VaultAction, VaultAuthorizationContext, VaultGrant } from "./types
 
 type VaultPolicyOptions = {
   now?: number;
-  itemProjectId?: string;
 };
 
 export function vaultPrincipalMatches(
