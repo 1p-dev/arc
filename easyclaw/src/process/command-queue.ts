@@ -310,6 +310,18 @@ export function markGatewayDraining(): void {
   queueState.gatewayDraining = true;
 }
 
+/**
+ * Whether the gateway is draining for a stop or restart.
+ *
+ * The HTTP surfaces read this so a turn that ends during the window reports
+ * the restart rather than whatever the abort happened to look like: an
+ * in-flight run is torn down by an abort, not by a GatewayDrainingError, and
+ * a caller told "timeout" learns nothing it can act on (#509).
+ */
+export function isGatewayDraining(): boolean {
+  return queueState.gatewayDraining;
+}
+
 export function setCommandLaneConcurrency(lane: string, maxConcurrent: number) {
   const cleaned = normalizeLane(lane);
   const state = getLaneState(cleaned);

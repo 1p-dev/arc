@@ -8,6 +8,7 @@ import {
 } from "../agents/model-refused-error.js";
 import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/params.js";
 import { createDefaultDeps } from "../cli/deps.js";
+import { isGatewayDraining } from "../process/command-queue.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpChatCompletionsConfig } from "../config/types.gateway.js";
 import { emitAgentEvent, getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
@@ -89,6 +90,16 @@ function openAiErrorTypeForStatus(status: number): string {
 // when one is known so the client can retry appropriately, the real message so
 // the cause is visible, and the failover reason as `code`. Unknown errors still
 // fall back to 500/api_error.
+/**
+ * One sentence for both OpenAI-compatible surfaces (#509).
+ *
+ * Deliberately does not promise a return: this reason now covers a deliberate
+ * SIGTERM stop as well as a restart, and an instance being taken down is not
+ * coming back in a moment.
+ */
+export const GATEWAY_RESTARTING_MESSAGE =
+  "Gateway is stopping or restarting; this turn did not complete. If the instance is restarting it will accept work again shortly.";
+
 export function classifyOpenAiHttpError(err: unknown): {
   status: number;
   retryAfterSeconds?: number;
@@ -113,6 +124,33 @@ export function classifyOpenAiHttpError(err: unknown): {
   }
   const described = describeFailoverError(err);
   const status = described.status && described.status >= 400 ? described.status : 500;
+  // A stop or restart landing mid-turn tears the run down with an abort, so
+  // the proximate error says nothing about a restart and the caller is left
+  // guessing -- the shape #509 reported as an empty success. An explicit drain
+  // error is authoritative, and an otherwise-UNEXPLAINED failure during the
+  // drain window is a restart too, which is the abort case this exists for.
+  //
+  // Deliberately not any failure during the window, and keyed on the REASON
+  // rather than the 500 fallthrough: a classified error keeps its own reason
+  // even when it carries no status of its own. A provider 429 that happens to
+  // land mid-drain is still a rate limit, and relabelling it "restarting"
+  // sends the next person reading the client's log hunting the wrong cause --
+  // the whole point of this classifier being that a caller can tell one
+  // failure from another.
+  // Both checks sit after the refusal, which is thrown BEFORE dispatch and so
+  // can never be a drain artefact.
+  if (described.reason === "gateway_restarting" || (!described.reason && isGatewayDraining())) {
+    return {
+      status: 503,
+      body: {
+        error: {
+          message: GATEWAY_RESTARTING_MESSAGE,
+          type: openAiErrorTypeForStatus(503),
+          code: "gateway_restarting",
+        },
+      },
+    };
+  }
   const message = status === 500 ? `internal error: ${described.message}` : described.message;
   return {
     status,

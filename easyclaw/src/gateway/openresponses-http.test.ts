@@ -1110,3 +1110,52 @@ describe("refused model reporting", () => {
     expect(body.error?.code).toBe("model_not_available");
   });
 });
+
+/** #509 on this surface: a stop mid-turn reaches the caller as a restart. */
+describe("gateway restart reporting", () => {
+  async function resetDraining() {
+    const { resetAllLanes } = await import("../process/command-queue.js");
+    resetAllLanes();
+  }
+
+  async function failWith(err: Error) {
+    agentCommand.mockClear();
+    agentCommand.mockRejectedValueOnce(err);
+    const res = await postResponses(enabledPort, {
+      model: "openai-codex/gpt-5.6-luna",
+      input: "hi",
+    });
+    const body = (await res.json()) as { error?: { code?: string; message?: string } };
+    return { res, body };
+  }
+
+  it("answers 503 when the turn is refused because the gateway is draining", async () => {
+    await resetDraining();
+    const { GatewayDrainingError } = await import("../process/command-queue.js");
+    const { res, body } = await failWith(new GatewayDrainingError());
+
+    expect(res.status).toBe(503);
+    expect(body.error?.code).toBe("gateway_restarting");
+    expect(body.error?.message).not.toBe("internal error");
+  });
+
+  it("answers 503 for a turn that ends any other way while the gateway drains", async () => {
+    const { markGatewayDraining } = await import("../process/command-queue.js");
+    markGatewayDraining();
+    // The in-flight case: an abort tore the run down, so nothing in the error
+    // itself names a restart. The caller still needs to know it was one.
+    const { res, body } = await failWith(new Error("request was aborted"));
+
+    expect(res.status).toBe(503);
+    expect(body.error?.code).toBe("gateway_restarting");
+    await resetDraining();
+  });
+
+  it("leaves an ordinary failure as 500 when nothing is draining", async () => {
+    await resetDraining();
+    const { res, body } = await failWith(new Error("request was aborted"));
+
+    expect(res.status).toBe(500);
+    expect(body.error?.code).toBe("api_error");
+  });
+});

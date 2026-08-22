@@ -18,6 +18,8 @@ import {
   describeModelRefusalForHttp,
   isModelRefusedError,
 } from "../agents/model-refused-error.js";
+import { isGatewayDraining, isGatewayDrainingError } from "../process/command-queue.js";
+import { GATEWAY_RESTARTING_MESSAGE } from "./openai-http.js";
 import { logWarn } from "../logger.js";
 import { renderFileContextBlock } from "../media/file-context.js";
 import {
@@ -759,6 +761,17 @@ export async function handleOpenResponsesHttpRequest(
       // existing shape. `model` rather than the served label here on purpose --
       // nothing served, so there is nothing else to name.
       const refusal = isModelRefusedError(err) ? describeModelRefusalForHttp(err) : undefined;
+      // A stop or restart landing mid-turn tears the run down with an abort,
+      // so the proximate error says nothing about a restart and this surface
+      // collapsed it to "internal error" (#509). An explicit drain error is
+      // authoritative; the drain-window check is the same
+      // otherwise-unexplained rule the chat-completions classifier uses, and
+      // it happens to cover everything non-refusal here only because this
+      // surface classifies nothing else yet. If it gains real classification,
+      // this must move behind it, so a provider 429 mid-drain is not
+      // relabelled a restart. After the refusal on purpose: that is thrown
+      // before dispatch and can never be a drain artefact.
+      const draining = !refusal && (isGatewayDrainingError(err) || isGatewayDraining());
       const response = createResponseResource({
         id: responseId,
         model,
@@ -766,10 +779,12 @@ export async function handleOpenResponsesHttpRequest(
         output: [],
         error: refusal
           ? { code: refusal.code, message: refusal.message }
-          : { code: "api_error", message: "internal error" },
+          : draining
+            ? { code: "gateway_restarting", message: GATEWAY_RESTARTING_MESSAGE }
+            : { code: "api_error", message: "internal error" },
       });
       rememberResponseSession();
-      sendJson(res, refusal?.status ?? 500, response);
+      sendJson(res, refusal?.status ?? (draining ? 503 : 500), response);
     }
     return true;
   }

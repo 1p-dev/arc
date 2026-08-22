@@ -1263,3 +1263,77 @@ describe("refused model reporting", () => {
     expect(res.headers.get("retry-after")).toBeNull();
   });
 });
+
+/**
+ * #509: a stop landing mid-turn must reach the caller. A zero-byte body with a
+ * success exit is indistinguishable from "the request produced nothing", and
+ * an automated caller treats an empty success as an answer.
+ */
+describe("gateway restart reporting", () => {
+  async function resetDraining() {
+    const { resetAllLanes } = await import("../process/command-queue.js");
+    resetAllLanes();
+  }
+
+  async function failWith(err: Error) {
+    agentCommand.mockClear();
+    agentCommand.mockRejectedValueOnce(err);
+    const res = await postChatCompletions(enabledPort, {
+      model: "openai-codex/gpt-5.6-luna",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    const body = (await res.json()) as {
+      error?: { message?: string; type?: string; code?: string };
+    };
+    return { res, body };
+  }
+
+  it("answers 503 when the turn is refused because the gateway is draining", async () => {
+    await resetDraining();
+    const { GatewayDrainingError } = await import("../process/command-queue.js");
+    const { res, body } = await failWith(new GatewayDrainingError());
+
+    // 503 rather than 500: the instance is coming back, so a client should
+    // retry rather than page on a fault of its own request.
+    expect(res.status).toBe(503);
+    expect(body.error?.message).not.toContain("internal error");
+    expect(body.error?.message).toMatch(/stopping or restarting/i);
+  });
+
+  it("answers 503 for a turn that ends any other way while the gateway drains", async () => {
+    const { markGatewayDraining } = await import("../process/command-queue.js");
+    markGatewayDraining();
+    // The in-flight case: the run is torn down by an abort, so the proximate
+    // error says nothing about a restart. The cause the caller needs is the
+    // restart, and it is knowable.
+    const { res, body } = await failWith(new Error("request was aborted"));
+
+    expect(res.status).toBe(503);
+    expect(body.error?.message).toMatch(/stopping or restarting/i);
+    await resetDraining();
+  });
+
+  it("leaves an ordinary failure alone when nothing is draining", async () => {
+    await resetDraining();
+    const { res } = await failWith(new Error("request was aborted"));
+
+    expect(res.status).not.toBe(503);
+  });
+
+  it("keeps a classified provider failure's own reason during the drain window", async () => {
+    // The drain state explains an UNEXPLAINED failure, never one that already
+    // knows what it is. Relabelling a provider ceiling "restarting" barely
+    // changes what a client does -- both are retryable -- but it sends the
+    // next person reading its log hunting the wrong cause entirely.
+    const { markGatewayDraining } = await import("../process/command-queue.js");
+    const { FailoverError } = await import("../agents/failover-error.js");
+    markGatewayDraining();
+    const { res, body } = await failWith(
+      new FailoverError("Rate limit reached", { reason: "rate_limit", status: 429 }),
+    );
+
+    expect(res.status).toBe(429);
+    expect(body.error?.code).not.toBe("gateway_restarting");
+    await resetDraining();
+  });
+});
