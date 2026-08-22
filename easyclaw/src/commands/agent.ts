@@ -1,10 +1,11 @@
-// ✅ THIS is the live agent-run handler. The gateway `agent` RPC
-// (gateway/server-methods/agent.ts -> agentCommandFromIngress), the CLI
-// (cli/program/register.agent.ts), and HTTP ingress (openai-http /
-// openresponses-http) all run through here. Post-run behaviour for the UI /
-// homepage chat (model fallback promotion, dev toggles, etc.) belongs HERE.
-// ⚠️ src/agents/agent-command.ts is an ORPHANED near-duplicate of this file
-// (nothing imports it) -- do not be fooled into editing that one.
+// THIS is the live agent-run handler, and now the only one. The gateway
+// `agent` RPC (gateway/server-methods/agent.ts -> agentCommandFromIngress),
+// the CLI (cli/program/register.agent.ts), HTTP ingress (openai-http /
+// openresponses-http) and the plugin SDK (plugin-sdk/agent-command.runtime.ts)
+// all run through here. Post-run behaviour for the UI / homepage chat (model
+// fallback promotion, dev toggles, etc.) belongs HERE.
+// The orphaned near-duplicate that used to sit at src/agents/agent-command.ts
+// is gone; its history is under that path if you need it.
 // See engram: 2026-06-01-two-agent-command-implementations.
 import fs from "node:fs/promises";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";

@@ -34,10 +34,6 @@ const KNOWN_CALL_SITES: Record<string, { carriesImages: boolean; why: string }> 
     carriesImages: true,
     why: "The main chat turn. Passes opts.images into runAgentAttempt, and its prompt carries webchat workspace references.",
   },
-  "agents/agent-command.ts": {
-    carriesImages: true,
-    why: "The agent-command turn. Same opts.images and the same prompt-borne references.",
-  },
   "auto-reply/reply/agent-runner-execution.ts": {
     carriesImages: true,
     why: "The channel reply turn. Passes params.opts.images, and drops them on a resume precisely because the persisted turn already carries them.",
