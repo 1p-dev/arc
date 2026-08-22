@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../../config/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { emitStoreOpenFailure } from "../store-open-events.js";
 
 const log = createSubsystemLogger("providers-store");
 
@@ -177,9 +178,15 @@ function open(): StoreState | null {
     return state;
   } catch (err) {
     // Fail-open: provider connection degrades to whatever openclaw.json carries;
-    // the gateway must keep booting. A later flush retries.
+    // the gateway must keep booting.
     openFailed = true;
-    log.warn(`providers store unavailable: ${err instanceof Error ? err.message : String(err)}`);
+    const detail = err instanceof Error ? err.message : String(err);
+    log.warn(`providers store unavailable: ${detail}`);
+    // A warn in the middle of a boot is not a signal anyone sees, and the
+    // instance is now serving a provider list the operator did not choose
+    // (#558). `retries: false` is the honest value: resetProvidersStoreFailure
+    // exists but nothing calls it, so this lasts until the gateway restarts.
+    emitStoreOpenFailure({ store: "providers", error: detail, retries: false });
     return null;
   }
 }

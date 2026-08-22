@@ -11,6 +11,7 @@ import type {
 } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { emitStoreOpenFailure } from "../store-open-events.js";
 import { emitRouteEvent } from "./events.js";
 
 const log = createSubsystemLogger("model-router");
@@ -211,7 +212,12 @@ function open(): StoreState | null {
     // Fail-open: routing degrades to the platform default chain; the gateway
     // must keep booting. A later flush (oc_flush_model_caches) retries.
     openFailed = true;
-    log.warn(`routing store unavailable: ${err instanceof Error ? err.message : String(err)}`);
+    const detail = err instanceof Error ? err.message : String(err);
+    log.warn(`routing store unavailable: ${detail}`);
+    // The operator is now being served the platform default chain rather than
+    // the routing they configured, and a warn line is not how they find out
+    // (#558). This one genuinely recovers: flushRouterCaches resets it.
+    emitStoreOpenFailure({ store: "routing", error: detail, retries: true });
     return null;
   }
 }

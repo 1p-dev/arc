@@ -171,6 +171,7 @@ import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NodeRegistry } from "./node-registry.js";
 import { installProviderTerminalNotices } from "./provider-terminal-notices.js";
+import { installStoreFailureNotices } from "./store-failure-notices.js";
 import {
   installResourceDiskNotices,
   installResourceGovernorNotices,
@@ -1486,6 +1487,9 @@ async function startOwnedGatewayServer(
     ? null
     : installCredentialDegradationNotices();
   const providerTerminalUnsub = minimalTestGateway ? null : installProviderTerminalNotices();
+  // Subscribed before the first store read, so a store that fails to open on
+  // this boot has somewhere to say so (#558).
+  const storeFailureUnsub = minimalTestGateway ? null : installStoreFailureNotices();
   if (!minimalTestGateway) {
     // Eager skill-catalog init: validates every source signature against the
     // persisted snapshot at BOOT, so a deploy-changed tree bumps the session
@@ -2318,6 +2322,7 @@ async function startOwnedGatewayServer(
     resourceDiskUnsub,
     credentialDegradationUnsub,
     providerTerminalUnsub,
+    storeFailureUnsub,
     governorNoticesUnsub,
     governorPostureUnsub,
     transcriptUnsub,
