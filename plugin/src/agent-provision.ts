@@ -196,18 +196,37 @@ export function resolveAgentTools(
 }
 
 /** A deliberately hand-authored restricted policy that is not represented by
- * the named tool groups. Sandboxed agents are always pinned to Support. */
+ * the named tool groups. Sandboxed agents are always pinned to Support.
+ *
+ * Two shapes qualify, for the same reason: no group template emits them for a
+ * non-sandboxed agent, so the sweep finding one means an operator wrote it.
+ *
+ *  - `profile: "minimal"` -- not emitted by any template at all.
+ *  - a top-level `allow` with no `profile` -- an exclusive allowlist. The only
+ *    group that emits a bare `allow` is `support`, and resolveAgentTools reaches
+ *    it only when isSandbox; every other group emits `profile` + `alsoAllow`.
+ *
+ * The second was missing, and the sweep rewrote a hand-authored
+ * `{"tools":{"allow":["read"]}}` into a coding profile plus a 104-name
+ * alsoAllow 40 seconds after boot, which is how #339's live test came to be
+ * run against a policy nobody wrote (#588). An operator's exclusive allowlist
+ * is the most restrictive thing they can express; losing it silently at boot
+ * is the worst direction for that mistake to go.
+ */
 export function isRetainedAgentToolPolicy(
   tools: ResolvedToolConfig,
   agentId: string,
   isSandbox: boolean,
 ): boolean {
-  return (
-    tools.profile === "minimal" &&
-    !isSandbox &&
-    agentId !== "passthrough" &&
-    agentId !== ENGRAM_AGENT_ID
-  );
+  // `support` is the one template that emits a bare `allow`, and a non-sandboxed
+  // agent can be carrying one left over from when it WAS sandboxed. That is a
+  // resolved policy, not an authored one, so it stays sweepable; otherwise
+  // un-sandboxing an agent would strand it on the support surface for ever.
+  const isSupportResolved = sameResolvedConfig(tools, resolveTools("support"));
+  const handAuthored =
+    tools.profile === "minimal" ||
+    (!tools.profile && Array.isArray(tools.allow) && tools.allow.length > 0 && !isSupportResolved);
+  return handAuthored && !isSandbox && agentId !== "passthrough" && agentId !== ENGRAM_AGENT_ID;
 }
 
 /**

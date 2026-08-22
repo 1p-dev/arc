@@ -352,4 +352,23 @@ describe("ordinary-agent runtime-tool policy floor", () => {
     expect(isRetainedAgentToolPolicy(minimal, "engram", false)).toBe(false);
     expect(isRetainedAgentToolPolicy(resolveTools("worker"), "scout", false)).toBe(false);
   });
+
+  it("retains a hand-authored exclusive allowlist so the boot sweep cannot replace it", () => {
+    // #588: the sweep rewrote `{"tools":{"allow":["read"]}}` into a coding
+    // profile plus a 104-name alsoAllow 40 seconds after boot, and #339's live
+    // test then ran against a policy nobody wrote. An exclusive allowlist is
+    // the most restrictive thing an operator can express, and no group template
+    // emits that shape for a non-sandboxed agent.
+    const handAuthored = { allow: ["read"] };
+    expect(isRetainedAgentToolPolicy(handAuthored, "scout", false)).toBe(true);
+    // The carve-outs are unchanged: a sandboxed agent is still pinned to
+    // support, and the system roles are still resolved.
+    expect(isRetainedAgentToolPolicy(handAuthored, "scout", true)).toBe(false);
+    expect(isRetainedAgentToolPolicy(handAuthored, "passthrough", false)).toBe(false);
+    expect(isRetainedAgentToolPolicy(handAuthored, "engram", false)).toBe(false);
+    // And a resolved policy is still swept, including the exclusive-allow group
+    // whose shape is closest to the hand-authored one.
+    expect(isRetainedAgentToolPolicy(resolveTools("support"), "scout", false)).toBe(false);
+    expect(isRetainedAgentToolPolicy({ allow: [] }, "scout", false)).toBe(false);
+  });
 });
