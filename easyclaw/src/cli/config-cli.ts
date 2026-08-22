@@ -7,6 +7,7 @@ import {
   readConfigFileSnapshotForWrite,
   writeConfigFile,
 } from "../config/config.js";
+import { unsetConfigValueAtPath } from "../config/config-paths.js";
 import { formatConfigIssueLines, normalizeConfigIssues } from "../config/issue-format.js";
 import { CONFIG_PATH } from "../config/paths.js";
 import { isBlockedObjectKey } from "../config/prototype-keys.js";
@@ -261,54 +262,6 @@ function setAtPath(root: Record<string, unknown>, path: PathSegment[], value: un
     throw new Error(`Cannot set "${last}" (parent is not an object)`);
   }
   (current as Record<string, unknown>)[last] = value;
-}
-
-function unsetAtPath(root: Record<string, unknown>, path: PathSegment[]): boolean {
-  let current: unknown = root;
-  for (let i = 0; i < path.length - 1; i += 1) {
-    const segment = path[i];
-    if (!current || typeof current !== "object") {
-      return false;
-    }
-    if (Array.isArray(current)) {
-      if (!isIndexSegment(segment)) {
-        return false;
-      }
-      const index = Number.parseInt(segment, 10);
-      if (!Number.isFinite(index) || index < 0 || index >= current.length) {
-        return false;
-      }
-      current = current[index];
-      continue;
-    }
-    const record = current as Record<string, unknown>;
-    if (!hasOwnPathKey(record, segment)) {
-      return false;
-    }
-    current = record[segment];
-  }
-
-  const last = path[path.length - 1];
-  if (Array.isArray(current)) {
-    if (!isIndexSegment(last)) {
-      return false;
-    }
-    const index = Number.parseInt(last, 10);
-    if (!Number.isFinite(index) || index < 0 || index >= current.length) {
-      return false;
-    }
-    current.splice(index, 1);
-    return true;
-  }
-  if (!current || typeof current !== "object") {
-    return false;
-  }
-  const record = current as Record<string, unknown>;
-  if (!hasOwnPathKey(record, last)) {
-    return false;
-  }
-  delete record[last];
-  return true;
 }
 
 async function loadValidConfig(runtime: RuntimeEnv = defaultRuntime) {
@@ -1190,7 +1143,10 @@ export async function runConfigUnset(opts: { path: string; runtime?: RuntimeEnv 
     // instead of snapshot.config (runtime-merged with defaults).
     // This prevents runtime defaults from leaking into the written config file (issue #6070)
     const next = structuredClone(snapshot.resolved) as Record<string, unknown>;
-    const removed = unsetAtPath(next, parsedPath);
+    // One copy of the unset rule, shared with the chat directive and runtime
+    // overrides (#555): it prunes a parent this removal emptied, so an undo
+    // leaves the shape the paired set found.
+    const removed = unsetConfigValueAtPath(next, parsedPath);
     if (!removed) {
       runtime.error(danger(`Config path not found: ${opts.path}`));
       runtime.exit(1);

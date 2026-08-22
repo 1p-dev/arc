@@ -1343,6 +1343,60 @@ describe("config cli", () => {
     });
   });
 
+  /**
+   * #555. Undoing a `config set` has to leave the shape the set found, or an
+   * arm-then-undo drill cannot claim it restored anything. The CLI carried a
+   * private copy of the unset rule that removed the leaf and left the parent,
+   * and because that copy ran first on the clone, the shared implementation
+   * that does prune found nothing left to do.
+   */
+  describe("config unset - empty parents (#555)", () => {
+    it("removes a parent the paired set created, leaving no empty object", async () => {
+      const resolved: OpenClawConfig = {
+        gateway: { port: 18789 },
+        logging: { redactSensitive: "off" },
+      } as OpenClawConfig;
+      setSnapshot(resolved, withRuntimeDefaults(resolved));
+
+      await runConfigCommand(["config", "unset", "logging.redactSensitive"]);
+
+      const written = mockWriteConfigFile.mock.calls[0]?.[0];
+      expect(written).not.toHaveProperty("logging");
+      expect(written.gateway).toEqual(resolved.gateway);
+    });
+
+    it("keeps a parent that still has siblings", async () => {
+      const resolved: OpenClawConfig = {
+        logging: { level: "debug", redactSensitive: "off" },
+      } as OpenClawConfig;
+      setSnapshot(resolved, withRuntimeDefaults(resolved));
+
+      await runConfigCommand(["config", "unset", "logging.redactSensitive"]);
+
+      const written = mockWriteConfigFile.mock.calls[0]?.[0];
+      expect(written.logging).toEqual({ level: "debug" });
+    });
+
+    /**
+     * The regression the obvious fix would cause: the CLI's private copy is the
+     * only unset that handled numeric segments, so routing the CLI at the
+     * shared implementation without teaching it arrays would silently refuse
+     * this path.
+     */
+    it("still splices an array element by index", async () => {
+      const resolved: OpenClawConfig = {
+        tools: { profile: "coding", alsoAllow: ["agents_list", "agents_read"] },
+      } as OpenClawConfig;
+      setSnapshot(resolved, withRuntimeDefaults(resolved));
+
+      await runConfigCommand(["config", "unset", "tools.alsoAllow.0"]);
+
+      const written = mockWriteConfigFile.mock.calls[0]?.[0];
+      expect(written.tools?.alsoAllow).toEqual(["agents_read"]);
+      expect(written.tools?.profile).toBe("coding");
+    });
+  });
+
   describe("config file", () => {
     it("prints the active config file path", async () => {
       const resolved: OpenClawConfig = { gateway: { port: 18789 } };
