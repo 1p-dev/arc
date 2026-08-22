@@ -19,7 +19,10 @@ export type AvailableFallbackProvider = {
 
 export type TerminalModelFailureAction = {
   label: string;
-  path: "/admin/providers" | "/admin/models";
+  /** "/" is the chat itself: some failures are fixed by starting a new thread,
+   * not by visiting an admin page (#529). Mirrored in
+   * ui/src/lib/llm-error-classifier.ts -- keep the two in step. */
+  path: "/admin/providers" | "/admin/models" | "/";
 };
 
 export type TerminalModelFailurePresentation = {
@@ -148,11 +151,16 @@ export function resolveTerminalModelFailureReason(
     }
     return "overloaded";
   }
-  if (reasons.every((reason) => reason === "model_not_found")) {
-    return "model_not_found";
-  }
-  if (reasons.every((reason) => reason === "context_too_small")) {
-    return "context_too_small";
+  // THE RULE (#529, #542): a reason every attempt agrees on SURVIVES, whatever
+  // it is. The arms above stay because they MERGE genuinely different reasons
+  // into one truthful answer (session_expired and auth both mean reconnect);
+  // everything else was being discarded here and re-presented by the default
+  // branch as "No working model is configured", which sent operators to fix a
+  // chain that was never broken. A classifiable state must not degrade to
+  // unknown -- the same rule as e41387340, one aggregation level up.
+  const [first, ...rest] = reasons;
+  if (first && rest.every((reason) => reason === first)) {
+    return first;
   }
   return "unknown";
 }
@@ -330,6 +338,89 @@ export function presentTerminalModelFailure(params: {
     };
   }
 
+  if (reason === "format") {
+    return {
+      reason,
+      provider,
+      title: "The provider rejected this conversation",
+      // No provider hint here on purpose: a malformed turn is not a
+      // configuration fault, and naming a connected provider invites exactly
+      // the wrong fix (#542's "groq is connected" hint on an unrelated error).
+      message:
+        "A message in this thread is malformed, so the provider refused the request. Start a new chat, or remove the last turn and try again. Changing model or account will not help.",
+      action: { label: "Start a new chat", path: "/" },
+      attempts,
+      availableProviders,
+      trace,
+      why,
+      errors,
+      remedy,
+    };
+  }
+
+  if (reason === "no_usable_account") {
+    return {
+      reason,
+      provider,
+      title: providerIssue?.title ?? "No account can serve this model",
+      message: appendHint(
+        "Every account for this provider is switched off, cooling down, or needs reconnecting. Re-enable or reconnect one under Settings → Providers.",
+        hint,
+      ),
+      action: { label: "Review accounts", path: "/admin/providers" },
+      attempts,
+      availableProviders,
+      trace,
+      why,
+      errors,
+      remedy,
+    };
+  }
+
+  if (reason === "timeout") {
+    return {
+      reason,
+      provider,
+      title: "The provider did not respond in time",
+      message: appendHint(
+        "Every attempt timed out. This usually clears on its own; retry in a moment.",
+        hint,
+      ),
+      action: { label: "Review model routing", path: "/admin/models" },
+      attempts,
+      availableProviders,
+      trace,
+      why,
+      errors,
+      remedy,
+    };
+  }
+
+  if (reason === "model_not_found") {
+    return {
+      reason,
+      provider,
+      title: "The configured model is not available",
+      // The chain IS the thing to fix here, and an unused connected provider is
+      // genuinely useful to mention -- unlike on the reasons above, where the
+      // same hint sent a customer looking for a Groq account they never had.
+      message: appendHint(
+        "The provider does not offer this model on the connected account. Choose another model or update this agent's fallback chain under Settings → Models.",
+        hint,
+      ),
+      action: { label: "Review model routing", path: "/admin/models" },
+      attempts,
+      availableProviders,
+      trace,
+      why,
+      errors,
+      remedy,
+    };
+  }
+
+  // The default answers `unknown` and nothing else: every classifiable reason
+  // has an arm above, and the parity test in model-fallback-failure.test.ts
+  // keeps it that way as new reasons are added.
   return {
     reason,
     provider,

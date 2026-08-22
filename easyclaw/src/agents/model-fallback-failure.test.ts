@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { REASON_POLICY, type FailoverReason } from "../canon/reason-policy.js";
 import { describeFailoverError } from "./failover-error.js";
 import {
   createModelFallbackFailureError,
@@ -42,7 +43,7 @@ describe("presentTerminalModelFailure", () => {
     },
     {
       reason: "model_not_found" as const,
-      title: "No working model is configured",
+      title: "The configured model is not available",
       actionPath: "/admin/models",
     },
   ])("uses distinct $reason recovery copy", ({ reason, title, actionPath }) => {
@@ -60,6 +61,88 @@ describe("presentTerminalModelFailure", () => {
     expect(result.title).toBe(title);
     expect(result.action.path).toBe(actionPath);
     expect(result.message).not.toContain(`raw ${reason}`);
+  });
+
+  // #529 (ai.host.example.com, v0.3.167): the provider rejected the REQUEST -- a
+  // tool_result with no matching tool_use -- and the card told the operator to
+  // fix a model chain that was never broken. They added an account and
+  // refreshed auth chasing it. A malformed conversation is not a configuration
+  // fault and no chain edit or rotation can fix it.
+  it("names a rejected conversation instead of blaming the model chain", () => {
+    const result = presentTerminalModelFailure({
+      attempts: [
+        {
+          provider: "anthropic",
+          model: "claude-opus-5",
+          error:
+            "LLM request rejected: messages.68.content.5: unexpected tool_use_id found in tool_result blocks",
+          reason: "format",
+        },
+      ],
+      availableProviderIds: ["groq"],
+    });
+
+    expect(result.reason).toBe("format");
+    expect(result.title).not.toBe("No working model is configured");
+    // The remedy must not send anyone to the chain, the providers page, or a
+    // reconnect -- none of those touch a malformed turn.
+    expect(result.message).not.toContain("fallback chain");
+    expect(result.message).not.toContain("Reconnect");
+    // And it must not advertise an unrelated connected provider (#542's hint).
+    expect(result.message).not.toContain("groq");
+  });
+
+  // The same aggregation gap on the reason I added in e41387340: every account
+  // unusable is a KNOWN state, and it was arriving at the card as "unknown".
+  it("keeps a no-usable-account failure out of the configuration card", () => {
+    const result = presentTerminalModelFailure({
+      attempts: [
+        {
+          provider: "moonshot",
+          model: "kimi-k3",
+          error: "No available auth profile for moonshot (all in cooldown or unavailable).",
+          reason: "no_usable_account",
+        },
+      ],
+    });
+
+    expect(result.reason).toBe("no_usable_account");
+    expect(result.title).not.toBe("No working model is configured");
+    expect(result.message).not.toContain("fallback chain");
+  });
+
+  // A turn that timed out everywhere is not a configuration fault either.
+  it("keeps an all-timeouts failure out of the configuration card", () => {
+    const result = presentTerminalModelFailure({
+      attempts: [
+        { provider: "anthropic", model: "claude-opus-5", error: "timed out", reason: "timeout" },
+        { provider: "openai", model: "gpt-5.5", error: "timed out", reason: "timeout" },
+      ],
+    });
+
+    expect(result.reason).toBe("timeout");
+    expect(result.title).not.toBe("No working model is configured");
+  });
+
+  // THE PARITY GUARD ({90d}, 2026-08-22): once a unanimous reason survives
+  // aggregation, any canon reason WITHOUT a presenter arm renders through the
+  // default -- which is the defect being fixed, one level along. A new reason
+  // must not be able to fall through to the configuration card unnoticed, the
+  // way `no_usable_account` did after e41387340 added it.
+  it("gives every canon reason a presenter arm, so none falls through to the configuration card", () => {
+    const reasons = Object.keys(REASON_POLICY) as FailoverReason[];
+    // `unknown` IS the default: a genuinely unclassified failure is the one
+    // case the configuration card legitimately answers.
+    const classified = reasons.filter((reason) => reason !== "unknown");
+    expect(classified.length).toBeGreaterThan(5);
+    for (const reason of classified) {
+      const result = presentTerminalModelFailure({
+        attempts: [{ provider: "anthropic", model: "claude-opus-5", error: "boom", reason }],
+      });
+      expect(result.title, `${reason} falls through to the default card`).not.toBe(
+        "No working model is configured",
+      );
+    }
   });
 
   it("reports exhausted context capacity instead of a missing model configuration", () => {
