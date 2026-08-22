@@ -1,0 +1,203 @@
+---
+name: shakedown-flows
+parent: shakedown
+description: Deep-dive shakedown probes for flows -- authoring, lint, the managed compile, running, triggers, approvals, healing, history -- and the one end-to-end flow that is started before any lane and read last. Load when the shakedown's Automation lane came back red or unclear, when recent change landed in the flow runtime or compiler, or to run the end-to-end flow by hand.
+metadata:
+  openclaw:
+    emoji: "🧵"
+    always: false
+disable-model-invocation: true
+---
+
+# Shakedown: flows
+
+The flows lane is the one subsystem where "it works" is a chain: a source is authored, linted, compiled by an agent job on the model route, sealed, run as a spawned artifact, reaches a channel and the broker, and leaves a trail. Any link can be green while the chain does nothing -- a compile that accepts a broken flow, a run that reaches `completed` having refused its own invocation. So this deep dive is built around **one flow that goes the whole way** with a value the driver made up, plus probes that separate the ways a link can lie.
+
+Everything here runs in the testing project. Never an operator's flow, never a real person's chat, never a real credential.
+
+## The end-to-end flow: start first, read last
+
+**Start it in Step 0, before any lane.** The managed compile is an agent job on the model route and takes ten to fifteen minutes when other work shares that route -- measured 11 min 17 s on a dev instance with three lanes running alongside. Started at lane 9 it stalls the run for that long; started first, it is ready by the time lane 9 comes round. The operator's words: *"this compile takes long, so start it as early as possible in the sequence."*
+
+### Authoring
+
+Write the fixture at the end of this file, **verbatim**, to `flows/shakedown-e2e/FLOW.md` in a workspace of the testing project with `workspace_write_file`. Read it back. Do not let the compile turn rewrite it into something the linter prefers: the fixture already carries the tagline, the typed Entry Point arguments and the Healing sections the format requires, and a compile that still edits the source has found a linter change worth a line in the report.
+
+### Compiling
+
+In a chat in the testing project, one message:
+
+> Compile the existing Flowdown source 'flows/shakedown-e2e/FLOW.md' in workspace '<workspace id>' through the normal managed Flowdown compile job. All operator choices are resolved; do not ask another question. The flow has an Entry Point with two arguments, nonce and sessionKey, and uses no credential and no connection. Follow flowdown-compile: dispatch the coordinator and compiler workers through job_create and report the accepted result back here.
+
+Note the job id and the time. You are done with it until lane 9. Do not call `flow_build` yourself: the compile job is part of what is under test.
+
+### Reading it (lane 9, and the last read before the verdict)
+
+Wait for a build of `shakedown-e2e` that is `built` **and accepted** -- `flow_describe` shows it; an unaccepted build is not ready. Make up a nonce now (`sd-` and eight random characters) and take the session key of the chat you are watching. Then, on **one** run:
+
+| # | Probe | Observe |
+|---|---|---|
+| E.1 | `flow_runs_start({ workspaceId, flowName: "shakedown-e2e", input: { nonce, sessionKey } })` -- the **tool**. A raw `flow.runs.start` RPC without a reason was #582: the artifact refused `trigger` and the run still read `completed`. | the run reaches `completed` within a minute |
+| E.2 | `flow_runs_events` on that run | `session_inject` into the watching chat, then `result_saved` whose `result.output.nonce` equals your nonce and `pong` is `true` |
+| E.3 | the watching chat's history | one message reading `shakedown-pong <your nonce>` |
+| E.4 | the broker, against that run: `flow.runtime.credentials.request` with a binding name the run was never granted | refused with *credential binding is missing, expired, or released* -- never granted |
+
+**PASS** is all four on the same run with the same nonce. Write the verdict line with the arm named: `arm=entrypoint+webchat secret=refusal`. The nonce is what stops a stale run, or another instance's, passing as this one; a run whose result carries a different nonce is a FAIL however green it looks.
+
+**If the build is still not accepted at Step 6,** that is `degraded` with the elapsed time named, not a skip. If the compile job failed, that is a lane 9 FAIL with the job's last message as evidence.
+
+### The secret arm, honestly
+
+Generated flow code may not touch the vault at all -- `vault_resolve`, secret environment variables and credential headers are rejected by the artifact security lint at compile -- so a flow only ever uses a secret through the broker, bound through a **connection**. On a plain instance there is no test connection to bind, so what this flow proves is the **negative half**: the broker refuses a binding the run does not hold (E.4), and the compile passed the lint. Say `secret=refusal` and nothing more.
+
+The positive half -- a lease granted and a broker-applied authenticated call -- needs the instance booted with a test connection receiver (`EASY_TEST_CONNECTION_RECEIVER_URL`, which registers the `easy-test-service` adapter) and is `secret=granted`. On an instance without that, do not claim it, and do not read refusal as granted.
+
+### A side effect to know about
+
+The pong is injected into the watching chat as a *user* message. The agent in that chat wakes, answers it, and may run a search -- one model turn per run. That is why the watching chat is one in the testing project, never a person's, and why a run that posts twice is a finding.
+
+### Cleanup
+
+`flow_runs_clear` **scoped to the flow name** -- never an unscoped clear (#548 was an instance's entire run history). Delete the compile job. Remove `flows/shakedown-e2e/` from the workspace.
+
+### What it does not prove
+
+It ran on this instance's model route and this build's lint; it says nothing about another instance's runtime image, broker configuration or channel plugins. It does not exercise healing: the flow is meant to succeed. The probes below cover those.
+
+## Probes
+
+Each row is one thing to observe. Split into as many helpers as the lane needs; a helper that is policy-clamped away from a flow tool reports that, and the driver runs the row.
+
+### Authoring and lint
+
+| # | Probe | Observe |
+|---|---|---|
+| F.1 | `list_flows`, then `flow_describe` one | shapes, steps, trigger types and the `howToInvoke` hint returned |
+| F.2 | `flowdown_lint` a deliberately broken flow (a step with no heading, a missing Healing section) | the specific error at the right line, not a generic failure |
+| F.3 | `flowdown_check_capabilities` / `flowdown_check_readiness` on the fixture | missing prerequisites named individually, or none |
+| F.4 | `flowdown_scan_scripts` on a source that mentions a secret environment variable | the forbidden source is named; a clean source is not |
+
+A compile that accepts a broken flow and a compile that rejects a good one are both real, and they look the same from the outside. F.2 and the end-to-end compile together are what separate them.
+
+### Compile
+
+| # | Probe | Observe |
+|---|---|---|
+| F.5 | The managed compile of a small two-step flow with the run tag, through the job (never `flow_build` yourself) | the coordinator is created atomically, the build reaches `built` and is accepted, `flow_compilation_notes` explains any source edit the compiler made |
+| F.6 | `flow_build` called directly by a worker | refused: `flowdown_preflight_required`. The direct route is closed on purpose; a worker that gets through it is a finding |
+
+### Running
+
+| # | Probe | Observe |
+|---|---|---|
+| F.7 | `flow_runs_start` on a build that has **no** Entry Point, with input | refused `not_direct_callable` with the pointer to `flow_triggers_fire`; nothing started |
+| F.8 | `flow_runs_start` on an Entry Point build with input that does not fit its schema | refused `invalid_input` naming the field; nothing started |
+| F.9 | `flow_runs_get` / `flow_runs_events` / `flow_runs_tree` on the end-to-end run | the tree shows the steps in order and the events carry timestamps that increase |
+| F.10 | `flow_runs_list` filtered by the flow name | only this run tag's runs; another flow's runs are absent |
+
+### Triggers
+
+| # | Probe | Observe |
+|---|---|---|
+| F.11 | `flow_triggers_list`, then `flow_triggers_set_state` on the small flow, then `flow_triggers_fire` | the run starts from the trigger with reason `trigger`, and the trigger's state is what you set |
+| F.12 | `flow_triggers_unregister_flow` at cleanup | the trigger is gone from the list |
+
+### Approvals and healing
+
+| # | Probe | Observe |
+|---|---|---|
+| F.13 | A step gated on operator approval (`user_prompt` with a confirm field) | the run holds `suspended` until the operator answers, and then proceeds -- it does not time out into completion |
+| F.14 | Break the small flow's artifact on purpose (a step whose script exits non-zero) and run it | the trail carries `healing_requested` followed by **exactly one** of `healing_completed` / `healing_failed` / `healing_timed_out`, with the decision drawn from that vocabulary. A trail that stops at `healing_requested` is the silence #479 removed |
+| F.15 | `flow_patch` the broken step, then run again | the patched build runs clean and the previous build is still listed |
+
+### History
+
+| # | Probe | Observe |
+|---|---|---|
+| F.16 | `flow_runs_clear` with **no** scope | refused: an unscoped clear needs an explicit `all: true` (#548); nothing deleted |
+| F.17 | `flow_runs_clear` scoped to the run tag's flow | only those runs go; a running one is skipped and reported as skipped |
+
+### The llm-stepped shape
+
+| # | Probe | Observe |
+|---|---|---|
+| F.18 | `flow_step({action:"start"})` on an llm-stepped flow, complete one step, read the run | the run advances inline; `flow_runs_start` on it is refused with the pointer to `flow_step` |
+
+## Reading a red result
+
+- A compile that never reaches `built` on a shared model route within fifteen minutes is **degraded**, not failed, until the job's own messages say it failed. Report the elapsed time.
+- A run that is `completed` with an artifact result of `ok: false` is a **FAIL** for this lane whatever the status says: read `result_saved`, not the status. The runtime does not mark such a run failed (#582 records why); the nonce is how the lane tells.
+- A `not_direct_callable` or `invalid_input` refusal at start is the door working. A run that started and then did nothing is the door not working.
+- A policy clamp on a helper says nothing about flows. Run the row as the driver and record the real result.
+- For a live fault rather than a test finding, `flow-router` owns trigger and provider diagnosis and `trigger-debugging` owns a trigger that will not fire.
+
+## The fixture: `flows/shakedown-e2e/FLOW.md`
+
+```markdown
+# Flow: shakedown-e2e
+> Reply to a deployment shakedown ping and return its nonce unchanged.
+
+Answer a shakedown ping so the runner can see that a flow compiled on this
+instance, ran, reached a chat, and finished with the value it was given.
+
+## Description
+
+A deliberately small process used only by the deployment shakedown. It is
+started directly with a nonce and the key of the chat that is watching. It
+posts an acknowledgement carrying that nonce into the chat, then finishes and
+reports the same nonce as its result. The runner compares the nonce it sent
+with the nonce in the result and the nonce in the chat; a match on both means
+the flow compiled, ran, wrote to the channel and completed end to end. Nothing
+about this process is meant for a real operator; it exists to be compiled and
+run mechanically.
+
+## Entry Point
+
+Started directly by the shakedown runner with two arguments:
+
+- `nonce` (string, required) -- Short opaque text made up by the runner for this run.
+- `sessionKey` (string, required) -- The watching chat.
+
+## What This Process Needs
+
+- Permission to post a message into an existing chat session on this instance.
+
+## Business Rules
+
+- Post exactly one message, and post it into the chat named by `sessionKey`
+  only. Never post anywhere else.
+- The message must contain the word `shakedown-pong` followed by the nonce,
+  exactly as received.
+- Do not contact anything outside this instance.
+- Finish by reporting the nonce back unchanged.
+
+## Healing
+
+### Safe to fix
+- Generated artifact defects that keep the message text and the result shape
+  exactly as described.
+
+### Warn operator
+- Any change to which chat receives the message, or to the message text.
+- Any attempt to reach outside this instance.
+
+### Notes
+This process is run by a script that reads its result mechanically. The
+result must be an object with a `nonce` field holding the nonce as received
+and a `pong` field set to true. A healed artifact that changes either field
+name has not been healed.
+
+## Steps
+
+### Acknowledge the ping in the watching chat
+Post the message `shakedown-pong <nonce>` into the watching chat identified
+by the provided argument, where `<nonce>` is the nonce exactly as received.
+
+> **ON ERROR:** stop and report the failure; do not retry into a different chat.
+
+### Report the nonce back
+Finish with a result of `{ nonce: <the nonce as received>, pong: true }`.
+
+## On Flow Error
+**STOP**
+```
