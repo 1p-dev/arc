@@ -926,6 +926,55 @@ export function AgentRuntimeProvider({
     return cancelRun();
   }, [cancelRun, readOnly]);
 
+  // The restore below runs from callbacks the runtime itself owns, so it
+  // cannot close over `runtime` (declared after). A ref keeps one restore
+  // implementation for both callers rather than two that can drift.
+  const runtimeRef = useRef<ReturnType<typeof useExternalStoreRuntime> | null>(null);
+  /**
+   * Put a message back in the composer, text and files, so nothing a user
+   * typed or attached is lost when a send does not happen.
+   *
+   * Two callers: the settings-bounce path, which never sent; and an upload
+   * failure, where the send died before anything became a pending (#537 --
+   * offline, the message vanished and left an empty chat with only a toast).
+   *
+   * Restoring is not assumed to succeed. `addAttachment` rejects for a
+   * missing adapter or a rejected type, and an attachment whose File was
+   * stripped cannot be re-sent at all -- putting either back silently would
+   * look like it worked and fail later, which is the failure this whole
+   * surface keeps producing. Anything that cannot be restored is named.
+   */
+  const restoreDraftToComposer = useCallback(async (
+    text: string,
+    attachments: ReadonlyArray<{ file?: File; name?: string }> | undefined,
+  ): Promise<void> => {
+    runtimeRef.current?.thread.composer.setText(text);
+    const lost: string[] = [];
+    for (const attachment of attachments ?? []) {
+      const name = attachment.name ?? "An attachment";
+      // Hand over the real File. `addAttachment` stores a File intact via the
+      // adapter, but rebuilds anything else from a whitelist that drops
+      // `file`; the upload step filters on `att.file`, so a restored
+      // attachment without it is discarded with no error (#536).
+      if (!attachment.file) {
+        lost.push(name);
+        continue;
+      }
+      try {
+        await runtimeRef.current?.thread.composer.addAttachment(attachment.file);
+      } catch {
+        lost.push(name);
+      }
+    }
+    if (lost.length > 0) {
+      toast.error(
+        lost.length === 1
+          ? `"${lost[0]}" could not be put back in the draft. Attach it again before sending.`
+          : `${lost.length} attachments could not be put back in the draft. Attach them again before sending.`,
+      );
+    }
+  }, []);
+
   const runtime: ReturnType<typeof useExternalStoreRuntime> = useExternalStoreRuntime({
     // Cast: our ThreadMessageLike carries a custom audio part shape that we
     // render ourselves; see identityConvertMessage above.
@@ -941,28 +990,7 @@ export function AgentRuntimeProvider({
           .filter((part): part is { type: "text"; text: string } => part.type === "text")
           .map((part) => part.text)
           .join("\n");
-        runtime.thread.composer.setText(text);
-        for (const attachment of message.attachments ?? []) {
-          // Hand the composer the real File, not the attachment object (#536).
-          // `addAttachment` has two branches: a File goes through the adapter
-          // and is stored intact, while anything else is rebuilt from a
-          // whitelist of {id, type, name, contentType, content} -- which drops
-          // `file`. The upload step filters on `att.file`, so a restored
-          // attachment that lost it is discarded with no error and the retry
-          // sends without it. These attachments do carry a File: the ordinary
-          // send path below hands this same array to uploadComposerAttachments.
-          const file = (attachment as { file?: File }).file;
-          if (!file) {
-            // Refuse rather than degrade. Putting back an attachment that
-            // cannot be re-sent looks like it worked and fails silently at
-            // send, which is worse than saying so now.
-            toast.error(
-              `"${(attachment as { name?: string }).name ?? "An attachment"}" could not be restored to the draft. Attach it again before sending.`,
-            );
-            continue;
-          }
-          await runtime.thread.composer.addAttachment(file);
-        }
+        await restoreDraftToComposer(text, message.attachments);
         return;
       }
       const uploadAbort = new AbortController();
@@ -1065,6 +1093,12 @@ export function AgentRuntimeProvider({
         if (error instanceof Error && error.name === "AbortError") {
           return;
         }
+        // Put the message back before reporting (#537). The upload runs before
+        // anything becomes a pending send, so a failure here leaves no queue
+        // row to retry and nothing else restores the draft: without this the
+        // text and the files are simply gone, which is what an offline send
+        // did -- an empty chat and a toast.
+        await restoreDraftToComposer(rawText, message.attachments);
         toast.error(describeChatAttachmentUploadError(error));
         throw error;
       } finally {
@@ -1073,6 +1107,7 @@ export function AgentRuntimeProvider({
       }
     },
   });
+  runtimeRef.current = runtime;
   rejectedDraftRestoreRef.current = (text) => {
     const currentText = runtime.thread.composer.getState().text;
     const restoredText = currentText ? `${currentText}\n\n${text}` : text;

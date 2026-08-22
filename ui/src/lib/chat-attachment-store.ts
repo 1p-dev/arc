@@ -551,6 +551,17 @@ export function describeChatAttachmentUploadError(error: unknown): string {
   if (/^\s*(unauthorized|401|forbidden|403)\s*$/i.test(message) || /\b(401|403)\b\s*[:-]/.test(message)) {
     return "The model provider rejected the request (auth failed). Check your provider credentials in Settings → Providers, or try a different model.";
   }
+  // A dropped connection arrives as the fetch layer's own wording -- "Failed
+  // to fetch", "NetworkError when attempting to fetch resource", "Load
+  // failed" -- which reached a customer verbatim (#537). Say what happened and
+  // what to do, and mention the draft, because the message is put back there.
+  if (
+    /failed to fetch|networkerror|network request failed|load failed|err_internet_disconnected/i
+      .test(message)
+    || (typeof navigator !== "undefined" && navigator.onLine === false)
+  ) {
+    return "Could not upload the attachment -- the connection dropped. Your message is back in the draft; send it again when you are back online.";
+  }
   return message || "Failed to upload attachment.";
 }
 
