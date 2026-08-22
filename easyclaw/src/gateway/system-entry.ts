@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Agent } from "@earendil-works/pi-agent-core";
@@ -9,10 +10,13 @@ import { REFUSAL_STAYS_SENTENCE } from "../canon/displacement.js";
 import {
   ensureSessionTranscriptHeader,
   resolveAgentIdFromSessionKey,
+  resolveMainSessionKeyFromConfig,
   resolveSessionFilePath,
   resolveSessionTranscriptFile,
+  SessionStore,
   type SessionEntry,
 } from "../config/sessions.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import { formatModelFitRefusal, type ModelFitRefusal } from "../sessions/model-fit-check.js";
 import {
@@ -25,6 +29,8 @@ import {
 } from "../sessions/system-entry.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
 import { loadSessionEntry } from "./session-utils.js";
+
+const logSystemEntry = createSubsystemLogger("system-entry");
 
 /** Provenance stamped on system entries so readers never treat them as end-user input. */
 const SYSTEM_ENTRY_PROVENANCE = { kind: "internal_system" as const };
@@ -293,6 +299,71 @@ export function appendSystemEntry(params: AppendSystemEntryParams): AppendSystem
     ...(params.data ? { data: params.data } : {}),
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
     ...(params.now !== undefined ? { now: params.now } : {}),
+  });
+}
+
+/**
+ * Append a boot-time operator notice, creating the main session if this profile
+ * has never had one.
+ *
+ * The main session entry is created by its first turn, so a fresh install has
+ * none -- and a fresh install is exactly where a boot notice matters most: a
+ * new tenant whose channel credential fails to resolve at first start, or one
+ * the watchdog has just recycled. `appendSystemEntry` refuses in that state and
+ * the four installers each logged "session id not resolved" and carried on, so
+ * the operator opened their chat to an empty room (#469).
+ *
+ * Creation is scoped to the CONFIGURED MAIN SESSION and nothing else. A key
+ * that merely fails to resolve is left refused: a typo or a stale key must not
+ * conjure a new chat.
+ *
+ * This is a boot-time sibling rather than a change to `appendSystemEntry`,
+ * whose callers are synchronous, while every session-store write is async. It
+ * ENSURES and then DELEGATES: the entry write itself goes through
+ * `appendSystemEntry`, so there is one writer of system entries rather than a
+ * twin that drifts.
+ */
+export async function appendBootSystemEntry(
+  params: AppendSystemEntryParams,
+): Promise<AppendSystemEntryResult> {
+  try {
+    await ensureMainSessionForBootNotice(params.sessionKey);
+  } catch (error) {
+    // Fail open: a notice must never affect boot. The delegate below still
+    // refuses honestly if the session is genuinely absent.
+    logSystemEntry.warn(
+      `boot notice could not ensure the main session: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  return appendSystemEntry(params);
+}
+
+/**
+ * Give the configured main session a store entry and a transcript header when
+ * it has neither. No-op for every other key, and for a main session that
+ * already exists.
+ */
+async function ensureMainSessionForBootNotice(sessionKey: string): Promise<void> {
+  const { storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+  if (entry?.sessionId) {
+    return;
+  }
+  const mainKey = resolveMainSessionKeyFromConfig();
+  if (canonicalKey !== mainKey && sessionKey.trim() !== mainKey) {
+    return;
+  }
+  if (!storePath) {
+    return;
+  }
+  const sessionId = randomUUID();
+  const sessionsDir = path.dirname(storePath);
+  const sessionFile = path.join(sessionsDir, `${sessionId}.jsonl`);
+  await fs.promises.mkdir(sessionsDir, { recursive: true });
+  await ensureSessionTranscriptHeader({ sessionFile, sessionId });
+  await SessionStore.upsert(storePath, canonicalKey, {
+    sessionId,
+    sessionFile,
+    updatedAt: Date.now(),
   });
 }
 

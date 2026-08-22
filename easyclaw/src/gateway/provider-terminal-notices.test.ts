@@ -56,7 +56,7 @@ describe("provider terminal notices (#453)", () => {
   });
 
   it("writes one durable card per dead credential on the main session", () => {
-    const append = vi.fn((_entry: Record<string, unknown>) => ({ ok: true }) as const);
+    const append = vi.fn(async (_entry: Record<string, unknown>) => ({ ok: true }) as const);
     const uninstall = installProviderTerminalNotices({
       append: append as never,
       resolveSessionKey: () => "agent:main:main",
@@ -120,6 +120,9 @@ describe("provider terminal notices (#453)", () => {
   });
 
   it("stays quiet in the refresh path when the append fails", () => {
+    // Deliberately a SYNCHRONOUS throw, not a rejection: the contract is async
+    // now, and a dependency that throws before returning a promise is the case
+    // most likely to escape a .then() chain and reach the caller.
     const append = vi.fn(() => {
       throw new Error("transcript unavailable");
     });

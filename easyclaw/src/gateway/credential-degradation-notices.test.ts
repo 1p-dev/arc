@@ -75,7 +75,7 @@ describe("credential degradation notices (#442)", () => {
   });
 
   it("appends one connection-status card per consumer on the main session", () => {
-    const append = vi.fn((_params: Record<string, unknown>) => ({ ok: true }));
+    const append = vi.fn(async (_params: Record<string, unknown>) => ({ ok: true }));
     const unsub = installCredentialDegradationNotices({
       append: append as never,
       resolveSessionKey: () => "agent:main:main",
@@ -111,7 +111,7 @@ describe("credential degradation notices (#442)", () => {
       atMs: 42,
     });
     emitCredentialDegradation(startup as CredentialDegradationEvent); // nobody listening yet
-    const append = vi.fn(() => ({ ok: true }));
+    const append = vi.fn(async () => ({ ok: true }));
     installCredentialDegradationNotices({
       append: append as never,
       resolveSessionKey: () => "agent:main:main",

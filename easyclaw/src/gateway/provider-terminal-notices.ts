@@ -5,7 +5,7 @@ import {
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { PROVIDER_LABELS } from "../infra/provider-usage.shared.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { appendSystemEntry } from "./system-entry.js";
+import { appendBootSystemEntry, type appendSystemEntry } from "./system-entry.js";
 
 const log = createSubsystemLogger("agents/auth");
 
@@ -49,14 +49,14 @@ export function formatProviderTerminalNotice(event: OAuthTerminalCredentialEvent
  * Returns the unsubscribe disposer (credentialDegradationUnsub pattern).
  */
 export function installProviderTerminalNotices(deps?: {
-  append?: typeof appendSystemEntry;
+  append?: typeof appendBootSystemEntry;
   resolveSessionKey?: () => string;
 }): () => void {
-  const append = deps?.append ?? appendSystemEntry;
+  const append = deps?.append ?? appendBootSystemEntry;
   const resolveSessionKey = deps?.resolveSessionKey ?? resolveMainSessionKeyFromConfig;
   return onOAuthTerminalCredential((event) => {
     try {
-      const result = append({
+      void append({
         sessionKey: resolveSessionKey(),
         type: "connection-status",
         severity: "error",
@@ -73,10 +73,15 @@ export function installProviderTerminalNotices(deps?: {
           profileId: event.profileId,
           ...(event.code ? { code: event.code } : {}),
         },
-      });
-      if (!result.ok) {
-        log.warn(`provider terminal notice not written: ${result.error ?? "unknown"}`);
-      }
+      })
+        .then((result) => {
+          if (!result.ok) {
+            log.warn(`provider terminal notice not written: ${result.error ?? "unknown"}`);
+          }
+        })
+        .catch((err: unknown) => {
+          log.warn(`provider terminal notice not written: ${String(err)}`);
+        });
     } catch (err) {
       // Fail open: a notice failure must never affect the refresh path.
       log.warn(`provider terminal notice failed: ${String(err)}`);

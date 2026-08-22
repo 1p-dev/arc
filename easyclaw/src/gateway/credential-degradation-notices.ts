@@ -5,7 +5,7 @@ import {
   type CredentialDegradationEvent,
   type DegradedCredentialConsumer,
 } from "../secrets/degradation-events.js";
-import { appendSystemEntry } from "./system-entry.js";
+import { appendBootSystemEntry, type appendSystemEntry } from "./system-entry.js";
 
 const log = createSubsystemLogger("secrets");
 
@@ -107,42 +107,50 @@ export function formatCredentialDegradationNotice(
  * Returns the unsubscribe disposer (heartbeatUnsub pattern in server.impl.ts).
  */
 export function installCredentialDegradationNotices(deps?: {
-  append?: typeof appendSystemEntry;
+  append?: typeof appendBootSystemEntry;
   resolveSessionKey?: () => string;
 }): () => void {
-  const append = deps?.append ?? appendSystemEntry;
+  const append = deps?.append ?? appendBootSystemEntry;
   const resolveSessionKey = deps?.resolveSessionKey ?? resolveMainSessionKeyFromConfig;
   // replayStartup: the startup activation fires before this installer runs,
   // so the retained startup event is delivered here on subscribe.
-  return onCredentialDegradation((event) => {
-    for (const consumer of event.consumers) {
-      try {
-        const result = append({
-          sessionKey: resolveSessionKey(),
-          type: "connection-status",
-          severity: "error",
-          text: formatCredentialDegradationNotice(consumer, event.reason),
-          rollupKey: `credential:${consumer.path}`,
-          // Salted with the activation time: the main transcript outlives the
-          // process, so a path-only key would dedupe a NEW incident against a
-          // previous boot's card.
-          idempotencyKey: `credential-degraded:${event.atMs}:${consumer.path}`,
-          data: {
-            source: "credentials",
-            status: "failed",
-            provider: describeCredentialConsumer(consumer.path),
-            path: consumer.path,
-            code: consumer.code,
-            reason: event.reason,
-          },
-        });
-        if (!result.ok) {
-          log.warn(`credential degradation notice not written: ${result.error ?? "unknown"}`);
+  return onCredentialDegradation(
+    (event) => {
+      for (const consumer of event.consumers) {
+        try {
+          void append({
+            sessionKey: resolveSessionKey(),
+            type: "connection-status",
+            severity: "error",
+            text: formatCredentialDegradationNotice(consumer, event.reason),
+            rollupKey: `credential:${consumer.path}`,
+            // Salted with the activation time: the main transcript outlives the
+            // process, so a path-only key would dedupe a NEW incident against a
+            // previous boot's card.
+            idempotencyKey: `credential-degraded:${event.atMs}:${consumer.path}`,
+            data: {
+              source: "credentials",
+              status: "failed",
+              provider: describeCredentialConsumer(consumer.path),
+              path: consumer.path,
+              code: consumer.code,
+              reason: event.reason,
+            },
+          })
+            .then((result) => {
+              if (!result.ok) {
+                log.warn(`credential degradation notice not written: ${result.error ?? "unknown"}`);
+              }
+            })
+            .catch((err: unknown) => {
+              log.warn(`credential degradation notice not written: ${String(err)}`);
+            });
+        } catch (err) {
+          // Fail open: a notice failure must never affect secrets activation.
+          log.warn(`credential degradation notice failed: ${String(err)}`);
         }
-      } catch (err) {
-        // Fail open: a notice failure must never affect secrets activation.
-        log.warn(`credential degradation notice failed: ${String(err)}`);
       }
-    }
-  }, { replayStartup: true });
+    },
+    { replayStartup: true },
+  );
 }
