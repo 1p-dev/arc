@@ -309,6 +309,108 @@ describe("runGatewayLoop", () => {
     });
   });
 
+  it("replays a SIGUSR1 that lands while startup is in flight instead of re-draining a gateway that has no server (#539)", async () => {
+    vi.clearAllMocks();
+
+    await withIsolatedSignals(async ({ captureSignal }) => {
+      type StartServer = () => Promise<{
+        close: (opts: { reason: string; restartExpectedMs: number | null }) => Promise<void>;
+      }>;
+
+      const closeFirst = vi.fn(async () => {});
+      const closeSecond = vi.fn(async () => {});
+      const closeThird = vi.fn(async () => {});
+      const { runtime, exited } = createRuntimeWithExitSignal();
+
+      const start = vi.fn<StartServer>();
+      let resolveFirstStarted: (() => void) | null = null;
+      const startedFirst = new Promise<void>((resolve) => {
+        resolveFirstStarted = resolve;
+      });
+      start.mockImplementationOnce(async () => {
+        resolveFirstStarted?.();
+        return { close: closeFirst };
+      });
+
+      // The second start is held open so a restart signal can land mid-startup,
+      // which is the window that left a tenant rejecting every task for 33
+      // minutes: the iteration hook had cleared the draining flag, start() was
+      // still running, and the signal re-marked the queue with no iteration left
+      // to clear it.
+      // Held in an object: a plain `let` assigned inside the mock closure is
+      // narrowed to `null` at the outer call site by control-flow analysis.
+      const secondStart: { release: (() => void) | null } = { release: null };
+      let resolveSecondEntered: (() => void) | null = null;
+      const secondEntered = new Promise<void>((resolve) => {
+        resolveSecondEntered = resolve;
+      });
+      start.mockImplementationOnce(async () => {
+        resolveSecondEntered?.();
+        await new Promise<void>((resolve) => {
+          secondStart.release = resolve;
+        });
+        return { close: closeSecond };
+      });
+
+      let resolveThirdStarted: (() => void) | null = null;
+      const startedThird = new Promise<void>((resolve) => {
+        resolveThirdStarted = resolve;
+      });
+      start.mockImplementationOnce(async () => {
+        resolveThirdStarted?.();
+        return { close: closeThird };
+      });
+
+      const { runGatewayLoop } = await import("./run-loop.js");
+      void runGatewayLoop({
+        start: start as unknown as Parameters<typeof runGatewayLoop>[0]["start"],
+        runtime: runtime as unknown as Parameters<typeof runGatewayLoop>[0]["runtime"],
+      });
+
+      await startedFirst;
+      const sigusr1 = captureSignal("SIGUSR1");
+      const sigterm = captureSignal("SIGTERM");
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      // Restart #1: drains, closes the first server, enters the (held) second start.
+      sigusr1();
+      await secondEntered;
+      expect(markGatewayDraining).toHaveBeenCalledTimes(1);
+      expect(resetAllLanes).toHaveBeenCalledTimes(1);
+      expect(closeFirst).toHaveBeenCalledTimes(1);
+
+      // Restart #2 lands while start() is still in flight.
+      sigusr1();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      // Not acted on yet: no drain re-marked against a gateway that has no server.
+      expect(markGatewayDraining).toHaveBeenCalledTimes(1);
+      expect(closeSecond).not.toHaveBeenCalled();
+      expect(gatewayLog.info).toHaveBeenCalledWith(
+        "received SIGUSR1 during startup; restarting once startup completes",
+      );
+
+      // Startup completes: the queued restart runs against the server that just
+      // came up, so the draining flag is set and cleared by a real iteration.
+      secondStart.release?.();
+      await startedThird;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(closeSecond).toHaveBeenCalledWith({
+        reason: "gateway restarting",
+        restartExpectedMs: 1500,
+      });
+      expect(markGatewayDraining).toHaveBeenCalledTimes(2);
+      expect(resetAllLanes).toHaveBeenCalledTimes(2);
+      expect(start).toHaveBeenCalledTimes(3);
+
+      sigterm();
+      await expect(exited).resolves.toBe(0);
+      expect(closeThird).toHaveBeenCalledWith({
+        reason: "gateway stopping",
+        restartExpectedMs: null,
+      });
+    });
+  });
+
   it("routes external SIGUSR1 through the restart scheduler before draining", async () => {
     vi.clearAllMocks();
     consumeGatewaySigusr1RestartAuthorization.mockReturnValueOnce(false);
@@ -474,7 +576,9 @@ describe("runGatewayLoop", () => {
         const { GatewayLockError } = await import("../../infra/gateway-lock.js");
         const { exited, start } = await runRestartIntoStartupFailure(
           captureSignal,
-          new GatewayLockError("another gateway instance is already listening on ws://0.0.0.0:18789"),
+          new GatewayLockError(
+            "another gateway instance is already listening on ws://0.0.0.0:18789",
+          ),
         );
 
         await expect(exited).resolves.toBe(1);

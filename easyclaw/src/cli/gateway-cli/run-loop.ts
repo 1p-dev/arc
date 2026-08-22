@@ -56,6 +56,12 @@ export async function runGatewayLoop(params: {
   let server: Awaited<ReturnType<typeof startGatewayServer>> | null = null;
   let shuttingDown = false;
   let restartResolver: (() => void) | null = null;
+  // True while params.start() is in flight. A restart that lands in that window
+  // has no server to close and no loop iteration ahead of it, so it must wait
+  // for the start to finish rather than run the drain/close/restart sequence
+  // against a half-started gateway (#539).
+  let starting = false;
+  let restartRequestedDuringStart: string | null = null;
 
   const cleanupSignals = () => {
     process.removeListener("SIGTERM", onSigterm);
@@ -124,6 +130,21 @@ export async function runGatewayLoop(params: {
   const request = (action: GatewayRunSignalAction, signal: string) => {
     if (shuttingDown) {
       gatewayLog.info(`received ${signal} during shutdown; ignoring`);
+      return;
+    }
+    if (action === "restart" && starting) {
+      // #539: the previous restart's iteration hook has already cleared the
+      // command-queue draining flag and start() is still running. Acting now
+      // would re-mark the queue as draining, find no server to close, and hand
+      // the restart promise a resolver the loop is no longer waiting on -- the
+      // gateway then comes up listening but rejects every task until the next
+      // restart. Remember the request and replay it once start() returns.
+      if (restartRequestedDuringStart) {
+        gatewayLog.info(`received ${signal} during startup; restart already queued`);
+      } else {
+        restartRequestedDuringStart = signal;
+        gatewayLog.info(`received ${signal} during startup; restarting once startup completes`);
+      }
       return;
     }
     shuttingDown = true;
@@ -277,9 +298,11 @@ export async function runGatewayLoop(params: {
     while (true) {
       onIteration();
       try {
+        starting = true;
         server = await params.start();
         isFirstStart = false;
       } catch (err) {
+        starting = false;
         // On initial startup, let the error propagate so the outer handler
         // can report "Gateway failed to start" and exit non-zero. Only
         // swallow errors on subsequent in-process restarts to keep the
@@ -307,6 +330,24 @@ export async function runGatewayLoop(params: {
           `gateway startup failed: ${errMsg}. ` +
             `Process will stay alive; fix the issue and restart.${errStack}`,
         );
+      }
+      starting = false;
+      if (restartRequestedDuringStart) {
+        const queuedSignal = restartRequestedDuringStart;
+        restartRequestedDuringStart = null;
+        if (server) {
+          gatewayLog.info(
+            `startup complete; applying restart requested during startup (${queuedSignal})`,
+          );
+          // Runs the normal drain -> close -> iteration-hook sequence against the
+          // server that just came up, so the draining flag is cleared again by
+          // the next iteration like any other restart.
+          request("restart", queuedSignal);
+        } else {
+          gatewayLog.warn(
+            `startup failed; dropping restart requested during startup (${queuedSignal})`,
+          );
+        }
       }
       await new Promise<void>((resolve) => {
         restartResolver = resolve;
