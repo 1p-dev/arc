@@ -1,3 +1,17 @@
+/**
+ * Lives in the UNIT lane, and the name is load-bearing: do not restore the
+ * `.e2e` suffix. Nothing here is end-to-end. Every attempt is mocked, the only
+ * URLs are example.com and are never dialled, and there is no gateway, network
+ * or tenant. The suffix used to route it to vitest.e2e.config.ts, which only
+ * `test:e2e` invokes and nobody invokes, so it was collected by a lane that
+ * never ran.
+ *
+ * That is exactly how the sibling rotation suite rotted (#504): three separate
+ * policy decisions moved account behaviour underneath it while nothing ran it,
+ * and it was nine tests red before anyone noticed. This one was measured at the
+ * same time and was still green at 11 passed, so it is being moved BEFORE it
+ * rots rather than after.
+ */
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
