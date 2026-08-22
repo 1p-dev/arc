@@ -27,6 +27,7 @@ import { clearCliCredentialCaches } from "./cli-credentials.js";
 import { resetModelCatalogCache } from "./model-catalog.js";
 import { clearOpencodeZenModelCache } from "./opencode-zen-models.js";
 import { emitCatalogChanged } from "./providers/events.js";
+import { resetProvidersStoreFailure } from "./providers/store.js";
 
 export type ModelProviderCacheFlushResult = {
   cleared: string[];
@@ -61,6 +62,15 @@ export function flushModelProviderCaches(): ModelProviderCacheFlushResult {
   run("chutes-models", clearChutesModelCache);
   run("opencode-zen-models", clearOpencodeZenModelCache);
   run("image-model-discovery", clearImageModelDiscoveryCache);
+  // Not a cache: the providers store's fail-open latch (#561). One failed open
+  // -- a lock held for a second, a disk that recovered -- otherwise served
+  // provider data from openclaw.json for the life of the process, because
+  // `open()` returns early on the latch and nothing cleared it. Clearing it
+  // here is the providers half of what `flushRouterCaches` already does for
+  // routing, and it belongs in this list by this file's own definition: a
+  // latched-off store is the most complete way the gateway can serve a stale
+  // view of providers. The next read re-opens; nothing is opened eagerly.
+  run("providers-store-open", resetProvidersStoreFailure);
 
   // The model/provider lists the UI pickers read just changed -- tell connected
   // clients to refetch without a page reload. Covers the models.flushCaches RPC +

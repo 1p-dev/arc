@@ -18,8 +18,9 @@ export type StoreOpenFailureEvent = {
   error: string;
   /**
    * Whether the store retries on its own. `routing` is reset by
-   * `flushRouterCaches`, so it recovers without help; `providers` has no such
-   * caller, so it stays degraded until the gateway restarts. The notice has to
+   * `flushRouterCaches` and `providers` by `flushModelProviderCaches`, so both
+   * recover on the next flush. Until #561 the providers reset had no caller at
+   * all and this was `false` for it. The field stays, because the notice has to
    * say which, or it promises a recovery that never comes.
    */
   retries: boolean;

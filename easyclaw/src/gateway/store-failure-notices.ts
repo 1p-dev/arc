@@ -24,10 +24,14 @@ const PROCESS_START_MS = Math.floor(Date.now() - process.uptime() * 1000);
 
 export function formatStoreFailureNotice(event: StoreOpenFailureEvent): string {
   const recovery = event.retries
-    ? "It retries by itself on the next model-cache flush."
+    ? "It retries by itself on the next model or provider cache flush: connecting or removing a provider does one, and so does the flush-caches tool."
     : "It will keep serving that way until the gateway restarts.";
   if (event.store === "providers") {
     return (
+  // Since #561 both stores answer `true`, and both are cleared by the same
+  // events, so the sentence is shared. It stays a switch rather than a constant
+  // because a store that cannot recover must not be told it will: that was the
+  // providers answer until #561, and a third store could reintroduce it.
       "Provider connections are not being read from the provider store: it could not be opened " +
       `(${event.error}). Until then they are served from openclaw.json, so the provider list and ` +
       `its switches may not be the ones you set. ${recovery}`

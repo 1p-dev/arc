@@ -184,14 +184,19 @@ function open(): StoreState | null {
     log.warn(`providers store unavailable: ${detail}`);
     // A warn in the middle of a boot is not a signal anyone sees, and the
     // instance is now serving a provider list the operator did not choose
-    // (#558). `retries: false` is the honest value: resetProvidersStoreFailure
-    // exists but nothing calls it, so this lasts until the gateway restarts.
-    emitStoreOpenFailure({ store: "providers", error: detail, retries: false });
+    // (#558). `retries: true` since #561 wired resetProvidersStoreFailure into
+    // flushModelProviderCaches; before that it was false, and honestly so.
+    emitStoreOpenFailure({ store: "providers", error: detail, retries: true });
     return null;
   }
 }
 
-/** Allow a retry after a failed open (called from the cache-flush path). */
+/**
+ * Allow a retry after a failed open. Called from `flushModelProviderCaches`
+ * (#561), which is the provider-side equivalent of the `flushRouterCaches`
+ * call that clears the routing store's identical latch. It clears the latch
+ * only: the next read re-opens, so a still-broken store simply latches again.
+ */
 export function resetProvidersStoreFailure(): void {
   openFailed = false;
 }

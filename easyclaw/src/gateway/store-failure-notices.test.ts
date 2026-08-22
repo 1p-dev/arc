@@ -51,14 +51,24 @@ describe("store failure notices", () => {
   });
 
   it("promises recovery only where recovery happens", () => {
-    // routing is reset by flushRouterCaches; nothing calls the providers reset,
-    // so its notice must not imply the instance will fix itself.
-    expect(formatStoreFailureNotice({ store: "routing", error: "x", retries: true })).toContain(
-      "retries by itself",
-    );
-    const providers = formatStoreFailureNotice({ store: "providers", error: "x", retries: false });
-    expect(providers).toContain("until the gateway restarts");
-    expect(providers).not.toContain("retries by itself");
+    // This assertion was written the other way round two hours before #561:
+    // routing was reset by flushRouterCaches and nothing called the providers
+    // reset, so the providers notice had to say the instance would NOT fix
+    // itself. #561 wired the providers reset into flushModelProviderCaches, so
+    // the fact changed and the assertion follows it.
+    //
+    // What is being pinned is not which store answers which way. It is that the
+    // notice's promise tracks the `retries` flag rather than being decided by
+    // the store's name -- so a store that genuinely cannot recover is never
+    // told it will.
+    for (const store of ["routing", "providers"] as const) {
+      expect(formatStoreFailureNotice({ store, error: "x", retries: true })).toContain(
+        "retries by itself",
+      );
+      const stuck = formatStoreFailureNotice({ store, error: "x", retries: false });
+      expect(stuck).toContain("until the gateway restarts");
+      expect(stuck).not.toContain("retries by itself");
+    }
   });
 
   it("writes one notice per store per process, and a second store speaks for itself", async () => {
