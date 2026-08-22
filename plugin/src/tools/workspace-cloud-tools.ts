@@ -256,6 +256,8 @@ export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext =
       "connected cloud accounts, sync daemon health, and every attached cloud folder with its last sync result. " +
       "Call this FIRST for any cloud-drive request — it tells you what is possible and what already exists. " +
       "errorKind 'collision' on a mount means a benign skip (another sync of that folder was already running), not a real failure. " +
+      "errorKind 'mass_delete_guard' means the sync stopped itself because more than half the files on one side had gone and " +
+      "changed nothing — the guard working, not a breakage; syncing again lets an intended deletion through. " +
       "A mount's mirrorWarning means that folder has never finished a normal two-way sync, so every pass re-baselines it: " +
       "deletions do not propagate and the folder is a growing superset of both sides, not a mirror. Use it to answer " +
       "\"why did the files I deleted come back\".",
@@ -677,7 +679,8 @@ export function createWorkspaceCloudHistoryTool(context: WorkspaceCallerContext 
       "Recent sync runs for one attached cloud folder: status, when, duration, bytes moved, and a client-friendly error " +
       "line for failures. A run with resync: true was a re-baseline: it copies what is missing from either side and "
       + "deletes nothing, so it propagated no deletion however successful it looks. "
-      + "Use it to answer 'why isn't my folder syncing'. errorKind 'collision' means a benign skip " +
+      + "Use it to answer 'why isn't my folder syncing'. errorKind 'mass_delete_guard' means that run stopped on purpose "
+      + "because more than half the files on one side had gone, and changed nothing. errorKind 'collision' means a benign skip " +
       "(another sync was already running), not a real failure.",
     parameters: WorkspaceCloudHistoryInput,
     async execute(_id: string, params: Record<string, unknown>) {

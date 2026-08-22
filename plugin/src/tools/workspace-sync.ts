@@ -1211,8 +1211,14 @@ export function buildRcloneTransferRequest(input: {
     const opt = rcloneCliJobOptions();
     if (input.direction === "bisync") {
       opt["create-empty-src-dirs"] = true;
-      opt.force = true;
-      if (input.resync) opt.resync = true;
+      // `--force` bypasses rclone's mass-delete abort, so it is set ONLY on the
+      // re-baseline pass, which deletes nothing anyway. On an ordinary pass the
+      // 50% abort stands: it is the one guard between a stale baseline and an
+      // emptied folder (#557).
+      if (input.resync) {
+        opt.force = true;
+        opt.resync = true;
+      }
     }
     // `--exclude` repeats, so it cannot ride in the option map (one key, one
     // value) -- append the flags directly.
@@ -1238,8 +1244,11 @@ export function buildRcloneTransferRequest(input: {
     payload.path1 = input.localPath;
     payload.path2 = input.remotePath;
     payload.createEmptySrcDirs = true;
-    payload.force = true;
-    if (input.resync) payload.resync = true;
+    // See the note on the CLI path: force only where nothing is deleted (#557).
+    if (input.resync) {
+      payload.force = true;
+      payload.resync = true;
+    }
   } else if (input.direction === "push") {
     payload.srcFs = input.localPath;
     payload.dstFs = input.remotePath;

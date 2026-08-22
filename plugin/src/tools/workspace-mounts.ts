@@ -18,12 +18,50 @@ export type SyncErrorKind =
   | "permissions"
   /** Bisync lost/never had its baseline and needs --resync. */
   | "baseline"
+  /**
+   * rclone stopped an ordinary two-way pass because more than --max-delete
+   * percent of files had gone from one side. Nothing was changed; this is the
+   * guard working, not a failure (#557).
+   */
+  | "mass_delete_guard"
   | "auth"
   | "throttled"
   | "network"
   | "service"
   | "too_large"
   | "unknown";
+
+/**
+ * The only errors that mean "this pair has no usable baseline". Both readers of
+ * this fact use it: {@link classifySyncError}, which promises the operator an
+ * automatic re-baseline, and {@link syncErrorNeedsResync}, which is what makes
+ * that promise true. Matching them on one constant is what stops the sentence
+ * and the behaviour drifting apart.
+ *
+ * `bisync aborted` is deliberately NOT here: it is bisync's wording for every
+ * abort, including the mass-delete guard below (#557).
+ */
+const MISSING_BASELINE_RE = /--resync|cannot find prior|empty prior listing/i;
+
+/**
+ * rclone stopped an ordinary pass because more than `--max-delete` percent of
+ * files had gone from one side ("too many deletes (>50%, 12 of 20) on Path1 …",
+ * cmd/bisync/deltas.go). Matched loosely because the wording is not an API.
+ */
+const MASS_DELETE_GUARD_RE = /too many deletes|max.?delete/i;
+
+/**
+ * Does this failure mean the pair must be re-baselined?
+ *
+ * A mass-delete abort must answer NO however it is worded: re-running it with
+ * `--resync` would answer a refusal to delete half a folder by copying the
+ * missing files back, burying the very signal the guard exists to raise (#557).
+ */
+export function syncErrorNeedsResync(errMsg?: string | null): boolean {
+  if (!errMsg) return false;
+  if (MASS_DELETE_GUARD_RE.test(errMsg)) return false;
+  return MISSING_BASELINE_RE.test(errMsg);
+}
 
 export type ClassifiedSyncError = {
   kind: SyncErrorKind;
@@ -124,7 +162,30 @@ export function classifySyncError(raw: string | undefined | null): ClassifiedSyn
       detail,
     };
   }
-  if (/--resync|cannot find prior|bisync aborted|empty prior listing/.test(lower)) {
+  // Before the baseline matcher below, which would otherwise claim this on the
+  // shared "bisync aborted" wording and tell the operator it re-baselines
+  // itself. rclone's text is
+  // "too many deletes (>50%, 12 of 20) on Path1 <fs>. Run with --force if desired."
+  // (cmd/bisync/deltas.go, excessDeletes). Matched loosely because the wording
+  // is not an API; an abort we cannot recognise falls through to `unknown` with
+  // its raw text, which is honest, rather than to a wrong reassurance (#557).
+  if (MASS_DELETE_GUARD_RE.test(lower)) {
+    return {
+      kind: "mass_delete_guard",
+      message:
+        "Stopped on purpose — more than half the files on one side had gone, so nothing was changed. "
+        + "This is a safety check, not a failure. If the deletion was intended, sync again to let it through; "
+        + "if it was not, the other side still has the files.",
+      detail,
+    };
+  }
+  // The same phrases `needsResync` acts on (workspace-manager.ts), deliberately:
+  // this sentence promises an automatic re-baseline, so it must be claimed only
+  // where one actually follows. `bisync aborted` was here and is not, because it
+  // is bisync's wording for every abort -- including the mass-delete guard above,
+  // and anything upstream adds later. An abort we cannot place keeps its own text
+  // rather than a reassurance that no longer matches what happens (#557).
+  if (MISSING_BASELINE_RE.test(lower)) {
     return {
       kind: "baseline",
       message: "Needs a fresh baseline — the sync will re-baseline automatically, or use Full resync.",

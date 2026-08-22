@@ -115,6 +115,11 @@ doesn't fix), and warn the user it can take a long time on big folders.
 - `throttled` — the provider is rate-limiting; it retries by itself. Wait.
 - `baseline` — the two-way sync lost its baseline; it re-baselines
   automatically, or use `fullResync` if it keeps failing.
+- `mass_delete_guard` — the sync stopped itself because more than half the
+  files on one side had gone, and changed nothing. This is the guard working,
+  not a breakage: if the user meant to delete them, syncing again lets it
+  through; if they did not, the other side still holds everything. Say which
+  folder and how many files before they decide.
 
 A re-baseline is not an ordinary sync: it copies whatever is missing from
 either side to the other and deletes nothing. So while a folder is

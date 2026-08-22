@@ -29,6 +29,7 @@ import { enqueueSync } from "./workspace-sync-queue.js";
 import {
   assessMountMirror,
   classifySyncError,
+  syncErrorNeedsResync,
   cleanMountPath,
   describeMountConflict,
   findMountOverlaps,
@@ -1083,11 +1084,6 @@ export async function workspaceSyncAll(params: {
 
   if (mountRows.length === 0) return [];
 
-  const needsResync = (errMsg?: string): boolean => {
-    if (!errMsg) return false;
-    return errMsg.includes("--resync") || errMsg.includes("bisync aborted") || errMsg.includes("cannot find prior");
-  };
-
   const runMount = async (mount: WorkspaceMountPoint): Promise<WorkspaceSyncSummary> => {
     try {
       // A long bisync outlives the 5-minute completion poll below, so its
@@ -1130,7 +1126,7 @@ export async function workspaceSyncAll(params: {
       // Belt-and-braces: a steady-state bisync can still demand --resync after
       // a desync. If we didn't force it the first time and the failure looks
       // like a resync request, retry once.
-      if (!initialResync && status?.status === "failed" && needsResync(status.error)) {
+      if (!initialResync && status?.status === "failed" && syncErrorNeedsResync(status.error)) {
         ({ operationId } = await workspaceSyncMount({ ...syncParams, resync: true }));
         status = await pollOperationToCompletion(operationId);
       }
