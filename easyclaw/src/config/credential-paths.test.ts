@@ -50,6 +50,76 @@ describe("resolveCredentialLayout", () => {
     ]);
   });
 
+  /**
+   * #553. A run scoped with OPENCLAW_HOME had one path it could not move: the
+   * legacy credentials dir read `env.HOME` directly instead of going through
+   * the shared resolver, so `security audit --fix` under a scratch home
+   * chmodded credential files in the operator's real home.
+   *
+   * The two halves are asserted separately on purpose. Neither settles the
+   * other: a layout can name only in-scope paths for MUTATION while still
+   * resolving a READ outside the scope, and reading the wrong tree is a
+   * different failure from writing to it.
+   */
+  describe("OPENCLAW_HOME scoping (#553)", () => {
+    const scratch = path.resolve("/tmp/scratch-home");
+
+    it("resolves the legacy credentials READ inside the scoped home", () => {
+      const layout = resolveCredentialLayout({
+        env: { OPENCLAW_HOME: scratch, HOME: "/home/real" },
+      });
+
+      expect(layout.legacyHomeCredentialsDir).toBe(
+        path.join(scratch, ".openclaw", "credentials"),
+      );
+      expect(layout.legacyUserPromptCredentialsDir).toBe(
+        path.join(scratch, ".openclaw", "credentials", "user-prompt"),
+      );
+    });
+
+    it("names no MUTATION target outside the scoped home", () => {
+      const layout = resolveCredentialLayout({
+        env: { OPENCLAW_HOME: scratch, HOME: "/home/real" },
+      });
+
+      // allCredentialDirs is the list chmodCredentialsAndAgentState iterates
+      // and mutates; every entry has to sit under the scope the caller set.
+      for (const dir of layout.allCredentialDirs) {
+        expect(dir.startsWith(scratch)).toBe(true);
+      }
+      expect(layout.allCredentialDirs.some((dir) => dir.startsWith("/home/real"))).toBe(
+        false,
+      );
+    });
+
+    /**
+     * The explicit override is the seam callers use to point the layout
+     * somewhere deliberate, so it has to outrank the environment. Added after
+     * a mutation that dropped `params.legacyHomeDir` entirely survived the
+     * suite: nothing was asserting the parameter did anything.
+     */
+    it("lets an explicit legacyHomeDir outrank both OPENCLAW_HOME and HOME", () => {
+      const layout = resolveCredentialLayout({
+        env: { OPENCLAW_HOME: scratch, HOME: "/home/real" },
+        legacyHomeDir: "/explicit/root",
+      });
+
+      expect(layout.legacyHomeCredentialsDir).toBe(
+        path.resolve("/explicit/root/.openclaw/credentials"),
+      );
+    });
+
+    it("still resolves to the real home when nothing scopes the run", () => {
+      const layout = resolveCredentialLayout({
+        env: { HOME: "/home/real" },
+      });
+
+      expect(layout.legacyHomeCredentialsDir).toBe(
+        path.resolve("/home/real/.openclaw/credentials"),
+      );
+    });
+  });
+
   it("does not treat an empty HOME value as the working directory", () => {
     const layout = resolveCredentialLayout({
       env: { HOME: "", OPENCLAW_STATE_DIR: "/srv/easy/state" },
