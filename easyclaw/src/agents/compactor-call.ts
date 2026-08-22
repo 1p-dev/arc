@@ -100,6 +100,19 @@ export class CompactorEmptyResponseError extends Error {
   }
 }
 
+/**
+ * Hard request cap as a multiple of the soft checkpoint target. Ten, by
+ * operator decision (2026-08-22): a cut checkpoint is worth nothing and a long
+ * one is merely logged, so the cap is a safety bound, not a budget.
+ */
+export const CHECKPOINT_HARD_CAP_MULTIPLIER = 10;
+
+/**
+ * Window headroom left unclaimed between the estimated input and the cap,
+ * because the input figure is our estimate and the provider counts exactly.
+ */
+export const CHECKPOINT_HEADROOM_MARGIN_TOKENS = 5_000;
+
 export type EasyCompactorCallResult = {
   text: string;
   inputTokens: number;
@@ -186,12 +199,41 @@ export async function runEasyCompactorCall(params: {
   // smaller exactly when the source was large -- the opposite of useful. The
   // provider rejects an impossible combination itself, and a rejection is
   // recoverable where a silently truncated checkpoint is not.
+  //
+  // The allowance is the SOFT target the instructions hand the model, and the
+  // instructions say so: "preserve important history and continuation state
+  // rather than dropping it solely to meet the target." It used to be sent as
+  // the provider's HARD maxTokens as well -- we told the model to exceed the
+  // target rather than drop history, then cut it off for obeying. The cut
+  // reply lost its closing tag and the whole checkpoint was discarded as "no
+  // checkpoint" (150 s of Opus 5 on a 673k-char source, 2026-08-22, #579).
+  //
+  // So the hard cap carries generous headroom over the target, bounded by the
+  // two limits that are real: what the model can physically emit, and what
+  // the window has left after the input -- a provider rejects input plus
+  // max_tokens above the window UP FRONT as "prompt is too long", which reads
+  // as overflow here and would needlessly halve a source that fitted. The
+  // input figure is our estimate, so a margin is left unclaimed and the soft
+  // target is the floor: a pessimistic estimate can never make this ask for
+  // less than the old code did. The provider still decides what fits.
+  const softTargetTokens = // secret-scan-ok -- token target
+    params.checkpointOutputAllowanceTokens ?? DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS;
+  const estimatedInputTokens = // secret-scan-ok -- token estimate
+    params.request.estimatedFixedInputTokens + params.request.estimatedSourceInputTokens;
+  const windowHeadroomTokens = // secret-scan-ok -- token budget
+    params.contextWindowTokens - estimatedInputTokens - CHECKPOINT_HEADROOM_MARGIN_TOKENS;
+  // The model's physical ceiling bounds EVERYTHING, the floor included: a
+  // provider rejects max_tokens above what the model can emit outright, so a
+  // 10k floor on an 8k model would fail the request the old code got right.
   const requestOutputLimitTokens = Math.max(
     // secret-scan-ok -- provider output limit
     1,
     Math.min(
-      params.checkpointOutputAllowanceTokens ?? DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
       params.model.maxTokens ?? Number.MAX_SAFE_INTEGER,
+      Math.max(
+        softTargetTokens,
+        Math.min(softTargetTokens * CHECKPOINT_HARD_CAP_MULTIPLIER, windowHeadroomTokens),
+      ),
     ),
   );
   let response: AssistantMessage;

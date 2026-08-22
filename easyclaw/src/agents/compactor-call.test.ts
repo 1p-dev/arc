@@ -2,6 +2,8 @@ import type { AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import { curatedEffortSpec } from "../catalog/curated-models.js";
 import {
+  CHECKPOINT_HARD_CAP_MULTIPLIER,
+  CHECKPOINT_HEADROOM_MARGIN_TOKENS,
   type CompleteSimpleLike,
   SummaryRequestOverflowError,
   buildEasyCompactorRequest,
@@ -97,7 +99,9 @@ describe("runEasyCompactorCall", () => {
     // The ask used to be derived by subtracting our ESTIMATE of the source from
     // the window, which shrank the answer exactly when the source was large.
     // It is now just the target: no estimate reaches the output allowance.
-    expect(complete.mock.calls[0]?.[2]?.maxTokens).toBe(9_000);
+    // The allowance is the SOFT target; the ask is bounded by the model
+    // ceiling (40k here), not pinned to the target -- see #579.
+    expect(complete.mock.calls[0]?.[2]?.maxTokens).toBe(40_000);
   });
 
   it("sends an oversized request rather than refusing it on our own estimate", async () => {
@@ -261,5 +265,88 @@ describe("transient provider errors during a compactor call", () => {
       }),
     ).rejects.toBeInstanceOf(SummaryRequestOverflowError);
     expect(attempt).toBe(1);
+  });
+});
+
+describe("hard output cap versus soft target", () => {
+  // What the provider is asked for, given a model ceiling, a window, and an
+  // estimated input. The allowance itself stays the SOFT target the
+  // instructions hand the model.
+  const askedFor = async (params: {
+    modelMaxTokens: number;
+    contextWindowTokens: number;
+    sourceTokens: number;
+    allowance?: number;
+  }) => {
+    let seenMaxTokens: number | undefined;
+    const complete: CompleteSimpleLike = async (_model, _context, options) => {
+      seenMaxTokens = options?.maxTokens;
+      return response("ok");
+    };
+    await runEasyCompactorCall({
+      model: { ...model, maxTokens: params.modelMaxTokens } as typeof model,
+      request: buildEasyCompactorRequest({
+        systemInstruction: "summarise",
+        userEnvelope: "content",
+        estimatedFixedInputTokens: 100,
+        estimatedSourceInputTokens: params.sourceTokens,
+      }),
+      signal: new AbortController().signal,
+      contextWindowTokens: params.contextWindowTokens,
+      checkpointOutputAllowanceTokens: params.allowance ?? 10_000,
+      complete,
+    });
+    return seenMaxTokens;
+  };
+
+  it("gives the model generous headroom over the soft target", async () => {
+    // The production failure (#579): the instructions told Opus 5 the 10k
+    // figure was soft and to overshoot rather than drop history; sending that
+    // same 10k as the hard maxTokens cut it off for obeying. Opus 5 can emit
+    // 128k; on a 1M window with a 232k source the ask is now the full 10x.
+    expect(
+      await askedFor({
+        modelMaxTokens: 128_000,
+        contextWindowTokens: 1_000_000,
+        sourceTokens: 232_000,
+      }),
+    ).toBe(10_000 * CHECKPOINT_HARD_CAP_MULTIPLIER);
+  });
+
+  it("never asks for more than the model can physically emit", async () => {
+    expect(
+      await askedFor({
+        modelMaxTokens: 16_000,
+        contextWindowTokens: 1_000_000,
+        sourceTokens: 1_000,
+      }),
+    ).toBe(16_000);
+  });
+
+  it("never asks for more than the window has left after the input", async () => {
+    // A provider rejects input + max_tokens above the window UP FRONT as
+    // "prompt is too long", which classifies as overflow here and would
+    // needlessly halve a source that fitted. A 200k-window model with a 150k
+    // source must be asked for what is left, not for 100k.
+    const input = 100 + 150_000;
+    expect(
+      await askedFor({
+        modelMaxTokens: 128_000,
+        contextWindowTokens: 200_000,
+        sourceTokens: 150_000,
+      }),
+    ).toBe(200_000 - input - CHECKPOINT_HEADROOM_MARGIN_TOKENS);
+  });
+
+  it("floors at the soft target when the headroom estimate is pessimistic", async () => {
+    // Our input figure is an estimate. If it ever says there is no room, ask
+    // for exactly what the old code asked for and let the provider decide.
+    expect(
+      await askedFor({
+        modelMaxTokens: 128_000,
+        contextWindowTokens: 32_000,
+        sourceTokens: 31_000,
+      }),
+    ).toBe(10_000);
   });
 });
