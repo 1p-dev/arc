@@ -10,7 +10,6 @@ type ReasonCase = {
   reason: FailoverReason | null | undefined;
   allowCooldownProbe: boolean;
   useTransientProbeSlot: boolean;
-  preserveTransientProbeSlot: boolean;
 };
 
 const CASES: ReasonCase[] = [
@@ -18,73 +17,61 @@ const CASES: ReasonCase[] = [
     reason: "rate_limit",
     allowCooldownProbe: true,
     useTransientProbeSlot: true,
-    preserveTransientProbeSlot: false,
   },
   {
     reason: "overloaded",
     allowCooldownProbe: true,
     useTransientProbeSlot: true,
-    preserveTransientProbeSlot: false,
   },
   {
     reason: "billing",
     allowCooldownProbe: true,
     useTransientProbeSlot: false,
-    preserveTransientProbeSlot: false,
   },
   {
     reason: "unknown",
     allowCooldownProbe: true,
     useTransientProbeSlot: true,
-    preserveTransientProbeSlot: false,
   },
   {
     reason: "model_not_found",
     allowCooldownProbe: false,
     useTransientProbeSlot: false,
-    preserveTransientProbeSlot: true,
   },
   {
     reason: "format",
     allowCooldownProbe: false,
     useTransientProbeSlot: false,
-    preserveTransientProbeSlot: true,
   },
   {
     reason: "auth",
     allowCooldownProbe: false,
     useTransientProbeSlot: false,
-    preserveTransientProbeSlot: true,
   },
   {
     reason: "auth_permanent",
     allowCooldownProbe: false,
     useTransientProbeSlot: false,
-    preserveTransientProbeSlot: true,
   },
   {
     reason: "session_expired",
     allowCooldownProbe: false,
     useTransientProbeSlot: false,
-    preserveTransientProbeSlot: true,
   },
   {
     reason: "timeout",
     allowCooldownProbe: false,
     useTransientProbeSlot: false,
-    preserveTransientProbeSlot: false,
   },
   {
     reason: null,
     allowCooldownProbe: false,
     useTransientProbeSlot: false,
-    preserveTransientProbeSlot: false,
   },
   {
     reason: undefined,
     allowCooldownProbe: false,
     useTransientProbeSlot: false,
-    preserveTransientProbeSlot: false,
   },
 ];
 
@@ -95,8 +82,12 @@ describe("failover-policy", () => {
       expect(shouldUseTransientCooldownProbeSlot(testCase.reason)).toBe(
         testCase.useTransientProbeSlot,
       );
+      // Preserve is the exact negation of consume for any known reason, so it
+      // is asserted as that RELATIONSHIP rather than as a second list of
+      // values: a policy edit to the canon column must not need two edits here
+      // to stay consistent (#486, where the two lists had silently drifted).
       expect(shouldPreserveTransientCooldownProbeSlot(testCase.reason)).toBe(
-        testCase.preserveTransientProbeSlot,
+        testCase.reason != null && !shouldUseTransientCooldownProbeSlot(testCase.reason),
       );
     }
   });
