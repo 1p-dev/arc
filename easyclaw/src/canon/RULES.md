@@ -172,6 +172,28 @@ out to all accounts that could serve the model in the chain before quitting."
   on every account-benching reason (canon reason-policy `benchesProfile`),
   and the model layer leaves a provider only after that fan-out is exhausted.
 
+## Ruling 28: the walk stops when the instance is not accepting work
+
+A `GatewayDrainingError` — this instance is draining for a restart — is
+neither a model fault nor an account fault. It carries the reason
+`gateway_restarting`, whose policy row is all-false: nothing is benched,
+nothing is skipped, nothing is probed, because no account did anything wrong.
+
+The walk STOPS on it rather than trying the next model. That is consistent
+with ruling 27 rather than an exception to it: ruling 27 says every usable
+account is tried before the next model, and a draining gateway makes no
+account and no model usable. Walking the chain anyway only manufactures
+"All models failed (N)" for a condition that is not about models, which is
+exactly what a customer read as a broken configuration (#542).
+
+Detection is by error CLASS (`isGatewayDrainingError`, beside the class in
+`process/command-queue.ts`), never by matching the message text, and the card
+names no provider: nothing about this failure is about a provider, and naming
+one sent a customer looking for a Groq account they never had.
+
+Confirmed by {90d} on 2026-08-22 as a reading of ruling 27, and flagged to the
+operator as a confirmation they may overrule, ruling 27 being theirs.
+
 ## Agent tooling
 
 Agents get READ access to this state (the providers/models tools report the

@@ -13,6 +13,7 @@ import {
 import type { ModelCapabilityGrade } from "../config/types.models.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { isGatewayDrainingError } from "../process/command-queue.js";
 import {
   candidateModelFitsThread,
   formatContextFit,
@@ -1667,6 +1668,21 @@ export async function runWithModelFallback<T>(params: {
       // throw, rethrow it immediately rather than trying a different model
       // that may have a smaller context window and fail worse.
       const errMessage = err instanceof Error ? err.message : String(err);
+      // The instance is draining for a restart (#542). No other model and no
+      // other account can serve either, so walking the rest of the chain only
+      // manufactures "All models failed (N)" for a condition that is not about
+      // models at all. Record one truthful row and stop. Nothing benches: the
+      // reason's policy row is all-false.
+      if (isGatewayDrainingError(err)) {
+        lastError = err;
+        attempts.push({
+          provider: candidate.provider,
+          model: candidate.model,
+          error: errMessage,
+          reason: "gateway_restarting",
+        });
+        break;
+      }
       if (isLikelyContextOverflowError(errMessage)) {
         lastError = err;
         const overflowAttempt: FallbackAttempt = {

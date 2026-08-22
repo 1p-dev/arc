@@ -35,6 +35,7 @@ describe("canon reason policy derived views", () => {
   it("never benches a profile for provider-side or pre-flight reasons", () => {
     expect(reasonsPassing((reason) => !isBenchableFailureReason(reason))).toEqual([
       "context_too_small",
+      "gateway_restarting",
       "model_not_found",
       "no_usable_account",
       "overloaded",

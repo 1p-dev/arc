@@ -52,6 +52,10 @@ function systemEntryTypeForModelFailure(reason: FailoverReason): SystemEntryType
       return "timeout";
     case "context_too_small":
       return "context-overflow";
+    // #542: a drain is an instance-availability condition, not an API error.
+    // The type already exists; the reason simply never reached it before.
+    case "gateway_restarting":
+      return "gateway-restart";
     default:
       return "api-error";
   }
@@ -61,7 +65,9 @@ function severityForSystemError(type: SystemEntryType): SystemSeverity {
   return type === "rate-limit" ||
     type === "overloaded" ||
     type === "timeout" ||
-    type === "transport"
+    type === "transport" ||
+    // A restart is transient and self-clearing: warn, not error (#542).
+    type === "gateway-restart"
     ? "warn"
     : "error";
 }

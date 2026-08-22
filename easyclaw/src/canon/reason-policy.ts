@@ -37,6 +37,10 @@ export type FailoverReason =
    * switched off by the operator, standing-dead, or cooling with no recorded
    * cause (operator's mai card, 2026-08-21: this landed as `unknown`). */
   | "no_usable_account"
+  /** THIS INSTANCE is not accepting work: the gateway is draining for a
+   * restart (#542). Not a model fault and not an account fault -- no other
+   * model and no other account can serve either, so the walk stops here. */
+  | "gateway_restarting"
   | "unknown";
 
 /** The subset recordable on an auth profile's usage stats: everything except
@@ -45,7 +49,10 @@ export type FailoverReason =
  * it is never WRITTEN to a profile, but stays in this type so the resolver
  * that aggregates accounts can return it.) Owned here; auth-profiles/types.ts
  * re-exports it. */
-export type AuthProfileFailureReason = Exclude<FailoverReason, "context_too_small">;
+export type AuthProfileFailureReason = Exclude<
+  FailoverReason,
+  "context_too_small" | "gateway_restarting"
+>;
 
 export type ReasonPolicy = {
   /** THIS ACCOUNT cannot serve the request -- trying a sibling is worth a
@@ -158,6 +165,18 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
   // No account of the provider can serve: nothing to rotate to or bench, and
   // the provider's other models are skipped for the rest of the walk (the same
   // rule as auth). Recovery is the operator's (re-enable, reconnect) or time's.
+  // Nothing here is the account's fault or the provider's: the instance is
+  // restarting. Bench nothing, skip nothing, probe nothing -- and because no
+  // other model can serve either, the walk stops rather than burning the chain
+  // (which is what produced "All models failed (2)" on a drain, #542).
+  gateway_restarting: {
+    rotationWorthy: false,
+    benchesProfile: false,
+    persistentProviderSkip: false,
+    probeAllowed: false,
+    probeConsumesSlot: false,
+    oauthRefreshRescue: false,
+  },
   no_usable_account: {
     rotationWorthy: false,
     benchesProfile: false,

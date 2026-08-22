@@ -7,6 +7,7 @@ import type { OpenClawConfig } from "../config/config.js";
 import { onAgentEvent, resetAgentEventsForTest } from "../infra/agent-events.js";
 import type { AgentEventPayload } from "../infra/agent-events.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
+import { GatewayDrainingError } from "../process/command-queue.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import { AUTH_STORE_VERSION } from "./auth-profiles/constants.js";
@@ -104,6 +105,37 @@ describe("shouldFlagRouteCandidateUnavailable", () => {
 });
 
 describe("run-level fallback failure event", () => {
+  // #542 (tenant-2b3c4d5f, 0.3.168): while the gateway was draining for a
+  // restart, every candidate was rejected by the queue with GatewayDrainingError.
+  // That is not a FailoverError, so each attempt recorded `unknown`, the walk
+  // burned the whole chain ("All models failed (2)"), and the customer was shown
+  // "No working model is configured ... groq is connected" and asked whether
+  // they even had Groq.
+  it("stops the walk on a draining gateway instead of burning the chain", async () => {
+    const cfg = makeCfg({
+      agents: {
+        defaults: {
+          model: { primary: "anthropic/claude-opus-5", fallbacks: ["openai-codex/gpt-5.6-terra"] },
+        },
+      },
+    });
+    const run = vi.fn().mockRejectedValue(new GatewayDrainingError());
+
+    await expect(
+      runWithModelFallback({
+        cfg,
+        provider: "anthropic",
+        model: "claude-opus-5",
+        runId: "run-draining",
+        run,
+      }),
+    ).rejects.toMatchObject({ presentation: { reason: "gateway_restarting" } });
+
+    // The falsifying measurement: the SECOND model is never tried. Before the
+    // fix this was 2, and the card counted them as evidence of a broken chain.
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it("emits safe terminal copy with the raw multi-attempt summary in structured details", async () => {
     // Live hit 2026-07-10 (runId c872180e...): a region-gated primary was
     // reported to the chat/durable entry only as the fallback's quota error.

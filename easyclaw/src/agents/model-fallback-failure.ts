@@ -377,6 +377,25 @@ export function presentTerminalModelFailure(params: {
     };
   }
 
+  if (reason === "gateway_restarting") {
+    return {
+      reason,
+      // No provider named and no availableProviders hint: nothing about this
+      // failure is about a provider, and naming one is what made a customer
+      // ask whether they even had a Groq account (#542).
+      title: "The gateway is restarting",
+      message:
+        "This instance is restarting and is not accepting new work. Nothing is wrong with the model or the account. Send the message again in a moment.",
+      action: { label: "Back to the chat", path: "/" },
+      attempts,
+      availableProviders,
+      trace,
+      why,
+      errors,
+      remedy,
+    };
+  }
+
   if (reason === "timeout") {
     return {
       reason,

@@ -38,6 +38,23 @@ export class GatewayDrainingError extends Error {
   }
 }
 
+/**
+ * Recognise a drain rejection by CLASS, wherever it surfaces (#542).
+ *
+ * Checks `name` rather than `instanceof`: the shipped bundle is code-split, so
+ * a class identity is not reliable across chunks, and this error crosses from
+ * the queue into the model-fallback walk. One owner for the check so callers
+ * never string-match the message.
+ */
+export function isGatewayDrainingError(error: unknown): boolean {
+  return (
+    error instanceof GatewayDrainingError ||
+    (typeof error === "object" &&
+      error !== null &&
+      (error as { name?: unknown }).name === "GatewayDrainingError")
+  );
+}
+
 // Minimal in-process queue to serialize command executions.
 // Default lane ("main") preserves the existing behavior. Additional lanes allow
 // low-risk parallelism (e.g. cron jobs) without interleaving stdin / logs for

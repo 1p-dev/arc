@@ -145,6 +145,31 @@ describe("presentTerminalModelFailure", () => {
     }
   });
 
+  // #542: the card the customer actually read named a provider they had never
+  // heard of, because the default branch appends the availableProviders hint.
+  it("says the instance is restarting, and names no provider at all", () => {
+    const result = presentTerminalModelFailure({
+      attempts: [
+        {
+          provider: "anthropic",
+          model: "claude-opus-5",
+          error: "Gateway is draining for restart; new tasks are not accepted",
+          reason: "gateway_restarting",
+        },
+      ],
+      // The exact shape that produced "groq is connected but is not in this
+      // agent's model chain": a connected provider outside the chain.
+      availableProviderIds: ["groq"],
+    });
+
+    expect(result.reason).toBe("gateway_restarting");
+    expect(result.title).toBe("The gateway is restarting");
+    expect(result.message).not.toContain("groq");
+    expect(result.message).not.toContain("fallback chain");
+    expect(result.message).not.toContain("No working model");
+    expect(result.provider).toBeUndefined();
+  });
+
   it("reports exhausted context capacity instead of a missing model configuration", () => {
     const result = presentTerminalModelFailure({
       attempts: [
