@@ -37,6 +37,7 @@ import {
 
 const TOOLS_LOAD_NAME = "tools_load";
 const TEAMMATE_TOOL_NAME = "teammate";
+const OPERATOR_NOTIFY_TOOL_NAME = "operator_notify";
 
 /**
  * tools_load is the progressive-disclosure entry point. It can only load
@@ -55,6 +56,33 @@ export function requiresToolLoader(
     agentId !== "passthrough" &&
     !policy?.deny?.includes("*")
   );
+}
+
+/**
+ * operator_notify is the guaranteed one-way route to the operator: an agent
+ * restricted to a public or support surface is exactly the agent that needs an
+ * auditable way to raise impersonation or data-export requests (#339). An
+ * exclusive `allow` must therefore not remove it, the same way it cannot
+ * remove tools_load.
+ *
+ * The condition IS requiresToolLoader's: ordinary agent, not sandboxed (those
+ * carry it on the jail floor instead), not engram or passthrough, and no
+ * `deny: ["*"]`, which still yields a toolless agent. Expressed by delegation
+ * rather than repetition so the two cannot drift apart; if they ever need to
+ * differ, this is the seam to split.
+ *
+ * This is the layer that DECIDES. The gateway keeps the same rule in
+ * requiredRuntimeToolNames (easyclaw/src/agents/pi-tools.ts), but that one
+ * protects a tool from the gateway's own policy filter and cannot attach a
+ * tool this filter dropped -- which is why #339's first fix did not hold.
+ * tests/unit/required-runtime-tools-seam.test.ts fails if the two diverge.
+ */
+export function requiresOperatorNotifyTool(
+  agentId: string,
+  isSandbox: boolean,
+  policy: AgentToolPolicy | null = null,
+): boolean {
+  return requiresToolLoader(agentId, isSandbox, policy);
 }
 
 /** Profile-backed agents are trusted internal participants. An exclusive
@@ -226,7 +254,9 @@ export function resolveToolVisibility(
     isToolHardExcluded(name, { agentId, isSandbox });
   const isRequiredRuntimeTool = (name: string) =>
     (name === TOOLS_LOAD_NAME && requiresToolLoader(agentId, isSandbox, toolPolicy)) ||
-    (name === TEAMMATE_TOOL_NAME && requiresTeammateTool(agentId, isSandbox, toolPolicy));
+    (name === TEAMMATE_TOOL_NAME && requiresTeammateTool(agentId, isSandbox, toolPolicy)) ||
+    (name === OPERATOR_NOTIFY_TOOL_NAME &&
+      requiresOperatorNotifyTool(agentId, isSandbox, toolPolicy));
   const isAllowed = (name: string) =>
     !isHardExcludedVaultTool(name) &&
     (isRequiredRuntimeTool(name) || !allowlist || allowlist.has(name));

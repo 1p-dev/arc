@@ -17,6 +17,7 @@ import {
 import { getDefaultConfig } from "../../plugin/src/prompt-config.js";
 import { recordPluginTool } from "../../plugin/src/tool-registry.js";
 import {
+  requiresOperatorNotifyTool,
   requiresTeammateTool,
   requiresToolLoader,
   resolveToolVisibility,
@@ -55,6 +56,10 @@ describe("ordinary runtime-tool visibility floor", () => {
       name: "teammate",
       description: "Message another trusted Easy agent",
     });
+    recordPluginTool({
+      name: "operator_notify",
+      description: "Raise a one-way alert to the operator",
+    });
   });
 
   afterEach(() => {
@@ -73,6 +78,49 @@ describe("ordinary runtime-tool visibility floor", () => {
 
     expect(visibility.forceLoaded.map((tool) => tool.name)).toContain("tools_load");
     expect(visibility.forceLoaded.map((tool) => tool.name)).toContain("teammate");
+  });
+
+  it("keeps operator_notify visible under an exclusive allowlist that omits it", () => {
+    // #339: the agent most likely to need the operator route is the one held to
+    // a public/support surface, so an exclusive `allow` must not be able to
+    // remove it. This is the layer that decides -- the gateway's matching rule
+    // protects the name from its own filter but cannot attach what this filter
+    // dropped, which is why the first fix did not hold.
+    fs.writeFileSync(
+      process.env.OPENCLAW_CONFIG_PATH!,
+      JSON.stringify({
+        agents: { list: [{ id: "scout", tools: { allow: ["context_search"] } }] },
+      }),
+    );
+    __clearAllowlistCache();
+
+    const visibility = resolveToolVisibility(
+      getDefaultConfig("worker"),
+      "scout",
+      "agent:scout:subagent:a2a-notify",
+    );
+
+    const everyTier = [
+      ...visibility.forceLoaded,
+      ...visibility.hinted,
+      ...visibility.discoverable,
+    ].map((tool) => tool.name);
+    expect(everyTier).toContain("operator_notify");
+    // The allowlist still restricts everything it is supposed to: teammate is
+    // kept out of a public/support policy that did not ask for it.
+    expect(everyTier).not.toContain("teammate");
+  });
+
+  it("does not give operator_notify to a deny-all or sandboxed agent", () => {
+    // The carve-outs the gateway states: deny "*" still yields a toolless
+    // agent, and a sandboxed agent carries the tool on its jail floor instead.
+    expect(requiresOperatorNotifyTool("relay", false, { profile: "minimal", deny: ["*"] })).toBe(
+      false,
+    );
+    expect(requiresOperatorNotifyTool("relay", true, null)).toBe(false);
+    expect(requiresOperatorNotifyTool("passthrough", false, null)).toBe(false);
+    expect(requiresOperatorNotifyTool("engram", false, null)).toBe(false);
+    expect(requiresOperatorNotifyTool("relay", false, null)).toBe(true);
   });
 
   it("keeps a hard-excluded vault tool off every tier even when the policy allows it", () => {

@@ -302,6 +302,16 @@ function listCoreToolIdsForProfile(profile: ToolProfileId): string[] {
   );
 }
 
+/**
+ * Profiles grant CORE tools only. `listCoreToolIdsForProfile` reads
+ * CORE_TOOL_DEFINITIONS, so a plugin-registered tool -- operator_notify,
+ * teammate, tools_load, every oc_* surface -- can never be granted by naming a
+ * profile, however broad the profile sounds. A policy of `{profile: "coding"}`
+ * therefore yields NO plugin tools at all unless they are also listed in
+ * `alsoAllow`, or guaranteed by the visibility floor in
+ * plugin/src/tools-visibility.ts. This surprised #339 and is worth knowing
+ * before reading a resolved policy as the whole story.
+ */
 const CORE_TOOL_PROFILES: Record<ToolProfileId, ToolProfilePolicy> = {
   minimal: {
     allow: listCoreToolIdsForProfile("minimal"),
