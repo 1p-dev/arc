@@ -88,6 +88,7 @@ import {
   newId,
   saveRunResult,
 } from "./flowRegistry.js";
+import { openFlowRuntimeAgentSession } from "./flowRuntimeAgentSession.js";
 import { publishEvent } from "./runtime/eventBus.js";
 import {
   DEFAULT_PROJECT_ID,
@@ -3711,7 +3712,9 @@ export async function callAgent(api: OpenClawPluginApi, params: Record<string, u
         : numberParam(params.maxValidationAttempts, "maxValidationAttempts"),
     ),
   );
-  const sessionKey = `agent:${agentId}:flow-runtime:${run.id}:${callId}`;
+  // Binds the new session to the run's execution Project. Without it every
+  // session-keyed resolver downstream reads the Default Project instead.
+  const sessionKey = openFlowRuntimeAgentSession({ run, agentId, callId });
 
   appendRuntimeEvent(run.id, "agent_call_started", {
     callId,
@@ -4063,9 +4066,6 @@ function requiredString(value: unknown, name: string): string {
   return value;
 }
 
-function stringParam(value: unknown, fallback: string): string {
-  return typeof value === "string" && value.trim() ? value.trim() : fallback;
-}
 /**
  * Refuse a call carrying a key the method does not understand. For a
  * destructive method an ignored argument is the dangerous case: the caller
@@ -4087,6 +4087,9 @@ function rejectUnknownParams(
   );
 }
 
+function stringParam(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.trim() ? value.trim() : fallback;
+}
 
 function numberParam(value: unknown, name: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {

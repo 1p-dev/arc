@@ -28,6 +28,45 @@ const grant = (overrides: Partial<VaultGrant>): VaultGrant => ({
   ...overrides,
 });
 
+/**
+ * #530. A flow run's agent session is minted per call and, before the fix, was
+ * never assigned to the run's execution Project, so this context arrived
+ * carrying the Default Project. These two pin the boundary the fix moves and
+ * the boundary it must not move.
+ */
+describe("vault policy: a run is judged by the Project it carries", () => {
+  const projectGrant = grant({
+    principalType: "project",
+    principalId: "project-flow",
+    projectId: "project-flow",
+    actions: ["discover", "use"],
+  });
+
+  it("allows use when the caller carries the Project the item is shared to", () => {
+    expect(authorizeVaultAction([projectGrant], "use", context({ projectId: "project-flow" }))).toBe(
+      true,
+    );
+  });
+
+  it("still refuses use when the item is not shared to the Project the caller carries", () => {
+    // The half that shows binding the session widened nothing: a bound run is
+    // judged by its own Project, and a grant to some other Project still fails.
+    expect(authorizeVaultAction([projectGrant], "use", context({ projectId: "project-other" }))).toBe(
+      false,
+    );
+    expect(
+      authorizeVaultAction(
+        [projectGrant],
+        "use",
+        context({ projectId: "00000000-0000-0000-0000-000000000000" }),
+      ),
+    ).toBe(false);
+    expect(authorizeVaultAction([projectGrant], "use", context({ projectId: undefined }))).toBe(
+      false,
+    );
+  });
+});
+
 describe("vault policy", () => {
   it("requires an explicit scoped grant for ordinary-agent discovery and use", () => {
     expect(authorizeVaultAction([], "discover", context())).toBe(false);

@@ -17,6 +17,7 @@ import {
   type VaultUseBinding,
 } from "openclaw/plugin-sdk/vault";
 import { createVaultAgentContext } from "./vault-access.js";
+import { getProject } from "./projects.js";
 import { getVaultBrokerControl } from "./vault-broker-control.js";
 import { vaultAgentImportStore, type VaultAgentImportStore } from "./vault-capture.js";
 import { assertValidUserPromptCredentialName } from "./user-prompt-credentials.js";
@@ -203,6 +204,55 @@ export async function prepareVaultExecConnection(
   return { itemId: item.id, consumer: GOOGLE_WORKSPACE_CONSUMER };
 }
 
+export type DeniedVaultCommandRef = {
+  itemId: string;
+  /** The Project the item itself lives in, when the item was visible enough to say. */
+  projectId?: string;
+};
+
+export type VaultCommandDenialDeps = {
+  resolveProjectName?: (projectId: string) => string | undefined;
+};
+
+function defaultProjectName(projectId: string): string | undefined {
+  try {
+    return getProject(projectId)?.name ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Explain a command-grant denial in terms the agent can act on.
+ *
+ * The common cause is not a missing grant but a mismatch: a run judged to be in
+ * one Project asking for an item that lives in another, most often because the
+ * flow was built from a different Project than the one the items were shared
+ * to. Naming both sides is what lets the agent untangle that itself. Project
+ * names and item ids only, never item contents.
+ */
+export function buildVaultCommandDenialMessage(params: {
+  denied: readonly DeniedVaultCommandRef[];
+  callerProjectId?: string;
+  deps?: VaultCommandDenialDeps;
+}): string {
+  const name = params.deps?.resolveProjectName ?? defaultProjectName;
+  const describe = (projectId: string | undefined): string =>
+    projectId ? `"${name(projectId) ?? projectId}"` : "no Project";
+  const ids = params.denied.map((entry) => entry.itemId).join(", ");
+  const caller = `This run is judged to be in Project ${describe(params.callerProjectId)}.`;
+  const homes = params.denied
+    .filter((entry) => entry.projectId && entry.projectId !== params.callerProjectId)
+    .map((entry) => `${entry.itemId} is in Project ${describe(entry.projectId)}`);
+  const mismatch = homes.length > 0 ? ` ${homes.join("; ")}.` : "";
+  return (
+    `Vault command use is not granted for ${ids}. ${caller}${mismatch}` +
+    " Request durable access with oc_vault action=access_request, or ask Main to search all" +
+    " projects if the right item is not visible, then retry the same easy-vault command." +
+    " Load vault-router for help."
+  );
+}
+
 export async function prepareVaultExecReferenceUse(
   input: AgentExecVaultReferenceUseInput,
   dependencies: VaultExecUseDependencies = {},
@@ -222,7 +272,7 @@ export async function prepareVaultExecReferenceUse(
     purpose: COMMAND_PURPOSE,
   });
   const bindings: VaultUseBinding[] = [];
-  const deniedItemIds: string[] = [];
+  const denied: DeniedVaultCommandRef[] = [];
   for (const itemId of itemIds) {
     const access = await service
       .checkItemAccess(requestContext, { itemId, mode: "use" })
@@ -231,7 +281,7 @@ export async function prepareVaultExecReferenceUse(
         throw error;
       });
     if (!access?.allowed) {
-      deniedItemIds.push(itemId);
+      denied.push({ itemId, projectId: access?.item.projectId });
       continue;
     }
     const result = await service.requestUse(requestContext, {
@@ -240,9 +290,9 @@ export async function prepareVaultExecReferenceUse(
     });
     bindings.push(result.binding);
   }
-  if (deniedItemIds.length > 0) {
+  if (denied.length > 0) {
     throw new Error(
-      `Vault command use is not granted for ${deniedItemIds.join(", ")}. Request durable access with oc_vault action=access_request, or ask Main to search all projects if the right item is not visible, then retry the same easy-vault command. Load vault-router for help.`,
+      buildVaultCommandDenialMessage({ denied, callerProjectId: requestContext.projectId }),
     );
   }
 
