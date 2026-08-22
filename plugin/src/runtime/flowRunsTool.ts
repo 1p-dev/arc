@@ -170,16 +170,15 @@ export function createFlowRunsStartTool(driverSessionKey?: string) {
         );
       }
 
-      // Validate input against the build's declared schema.
-      if (build?.entryPointInputSchema) {
-        const validation = validateInputAgainstSchema(input, build.entryPointInputSchema);
-        if (!validation.ok) {
-          return err(
-            "invalid_input",
-            `input does not match the flow's entryPoint schema: ${validation.errors.join("; ")}. ` +
-              `Use flow_describe({workspaceId, flowName}) to see the schema and the exampleCall hint.`,
-          );
-        }
+      // The same rule the flow.runs.start RPC applies (#582): one derivation,
+      // so the two starters cannot drift apart again. The tool is direct by
+      // definition, so for a build this only ever validates the input.
+      const invocation = resolveStartInvocation({ build, input, explicitReason: "direct" });
+      if (!invocation.ok) {
+        return err(
+          invocation.code,
+          `${invocation.message}. Use flow_describe({workspaceId, flowName}) to see the schema and the exampleCall hint.`,
+        );
       }
 
       try {
@@ -195,7 +194,7 @@ export function createFlowRunsStartTool(driverSessionKey?: string) {
           buildId: build?.id,
           sourceHash: build?.sourceHash,
           triggeredBy: { kind: "manual", ref: "agent.flow_runs_start" },
-          invocationReason: "direct",
+          invocationReason: invocation.reason,
         });
         return ok({
           run: {
@@ -293,7 +292,55 @@ async function startConductorRun(args: {
 // before spawning the artifact. The artifact itself can do deeper
 // validation via flowdown/runtime/js/helpers.mjs validateEntryPointInput
 // if needed.
-function validateInputAgainstSchema(
+/**
+ * Which `EASY_INVOCATION_REASON` a start should carry, and whether it may
+ * start at all. ONE rule for both starters -- the `flow_runs_start` tool and
+ * the `flow.runs.start` RPC -- because they drifted (#582): the tool passed
+ * "direct" and the RPC passed nothing, so an Entry Point flow started from the
+ * UI or a script ran as "trigger", its artifact refused with
+ * UNSUPPORTED_REASON in a warn-level log, and the run read `completed`.
+ *
+ *   build with an Entry Point schema  -> "direct", input validated here;
+ *   build without one                 -> "trigger" (the only branch the
+ *                                        artifact has), refused if input was
+ *                                        supplied, since it would be dropped;
+ *   ad-hoc artifact, no build         -> the caller's explicit reason, else
+ *                                        "trigger" (smoke and probe shapes).
+ */
+export function resolveStartInvocation(params: {
+  build: { entryPointInputSchema?: Record<string, unknown> | null } | null | undefined;
+  input: Record<string, unknown>;
+  explicitReason?: unknown;
+}): { ok: true; reason: "direct" | "trigger" } | { ok: false; code: string; message: string } {
+  const explicit =
+    params.explicitReason === "direct" || params.explicitReason === "trigger" ? params.explicitReason : null;
+  if (!params.build) return { ok: true, reason: explicit ?? "trigger" };
+  const schema = params.build.entryPointInputSchema ?? null;
+  if (schema) {
+    const validation = validateInputAgainstSchema(params.input, schema);
+    if (!validation.ok) {
+      return {
+        ok: false,
+        code: "invalid_input",
+        message: `input does not match the flow's entryPoint schema: ${validation.errors.join("; ")}`,
+      };
+    }
+    return { ok: true, reason: "direct" };
+  }
+  if (Object.keys(params.input).length > 0) {
+    return {
+      ok: false,
+      code: "not_direct_callable",
+      message:
+        "input was supplied but the flow's source has no '## Entry Point' section, so the artifact has no direct branch and the input would be dropped. Fire it via its trigger, or add an Entry Point and recompile.",
+    };
+  }
+  // A caller cannot talk a trigger-only artifact into a direct branch it does
+  // not have: that is the green-but-did-nothing shape this exists to remove.
+  return { ok: true, reason: "trigger" };
+}
+
+export function validateInputAgainstSchema(
   input: Record<string, unknown>,
   schema: Record<string, unknown>,
 ): { ok: true } | { ok: false; errors: string[] } {

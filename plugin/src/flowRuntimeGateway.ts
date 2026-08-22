@@ -53,6 +53,7 @@ import {
   type FlowArtifactSpec,
   type FlowVaultBindingDefinition,
 } from "./flowArtifactRunner.js";
+import { resolveStartInvocation } from "./runtime/flowRunsTool.js";
 import { askOperator, cancelOperatorRequest, type Urgency } from "./operatorChannel.js";
 import {
   claimConversationForRun,
@@ -378,13 +379,23 @@ export function createFlowRuntimeHandlers(
         `artifact is required because no successful build exists for ${workspaceId}/${flowName}`,
       );
     }
+    // #582: this handler passed no invocationReason, so an Entry Point flow
+    // started from the UI or a script ran as "trigger", its artifact refused
+    // with UNSUPPORTED_REASON, and the run read `completed`. The reason is
+    // now derived by the same rule the flow_runs_start tool uses, and a start
+    // that cannot be honoured is refused HERE, loudly, rather than accepted
+    // and quietly done nothing with.
+    const input = isPlainObject(params.input) ? params.input : {};
+    const invocation = resolveStartInvocation({ build, input, explicitReason: params.invocationReason });
+    if (!invocation.ok) throw new Error(`${invocation.code}: ${invocation.message}`);
     const run = await startArtifactRun({
       workspaceId,
       flowName,
       projectId: typeof params.projectId === "string" ? params.projectId : undefined,
       artifact: (params.artifact ?? build?.artifact) as any,
       shape: build?.shape,
-      input: isPlainObject(params.input) ? params.input : {},
+      input,
+      invocationReason: invocation.reason,
       agentId: typeof params.agentId === "string" ? params.agentId : undefined,
       flowPath: typeof params.flowPath === "string" ? params.flowPath : build?.flowPath,
       parentRunId: typeof params.parentRunId === "string" ? params.parentRunId : null,
