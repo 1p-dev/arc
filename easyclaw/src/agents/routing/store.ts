@@ -219,6 +219,18 @@ function open(): StoreState | null {
     const file = routingDbPath();
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const db = new sqlite.DatabaseSync(file);
+    // Wait for a lock rather than failing on it (#563). Every statement in
+    // migrate() is a write, so any other connection holding one -- an
+    // in-process restart overlapping the old process's last writes, a CLI
+    // command against a running gateway, a backup tool -- otherwise threw
+    // SQLITE_BUSY on the spot, and the fail-open catch turned a lock held for
+    // a moment into a surface degraded for the life of the process.
+    //
+    // Set BEFORE journal_mode: it is per-connection and applies only to
+    // statements that follow it, and the WAL pragma is itself a write on a
+    // database that is not already in WAL. 5000 matches the value the sessions,
+    // usage and easy-db stores already use.
+    db.exec("PRAGMA busy_timeout = 5000;");
     db.exec("PRAGMA journal_mode = WAL;");
     migrate(db);
     state = { db, revision: 1, statements: new Map() };
