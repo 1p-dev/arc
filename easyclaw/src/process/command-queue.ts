@@ -75,6 +75,21 @@ type QueueEntry = {
 export type EnqueueCommandOptions = {
   warnAfterMs?: number;
   /**
+   * Run this task even while the gateway is draining for a restart (#542).
+   *
+   * For work that EXISTS BECAUSE of the drain: recording the failure the drain
+   * itself caused. During the tenant-2b3c4d5f incident the failure row could
+   * not be written at all, because persisting it queued behind the same drain
+   * that produced it -- so the one moment the record matters most is the one
+   * moment it was guaranteed to be lost.
+   *
+   * Serialisation is unchanged: the task still goes through its lane, so
+   * session writes stay ordered. Only the drain rejection is bypassed, and
+   * only for callers that opt in. Never use this for new user work; that is
+   * what the drain is for.
+   */
+  allowWhileDraining?: boolean;
+  /**
    * Retrospective wait report, UNCHANGED semantics: fires at dequeue when the
    * wait exceeded warnAfterMs -- i.e. only once the wait is already over.
    */
@@ -307,7 +322,7 @@ export function enqueueCommandInLane<T>(
   task: () => Promise<T>,
   opts?: EnqueueCommandOptions,
 ): Promise<T> {
-  if (queueState.gatewayDraining) {
+  if (queueState.gatewayDraining && !opts?.allowWhileDraining) {
     return Promise.reject(new GatewayDrainingError());
   }
   const cleaned = normalizeLane(lane);

@@ -270,24 +270,31 @@ export function persistChatRequestFailureInSessionLane(
   if (!admitted.ok) {
     return Promise.resolve(admitted);
   }
-  return enqueueCommandInLane(resolveSessionLane(admitted.identity.sessionKey), async () => {
-    const sessionReady = await materializeAdmittedChatFailureGeneration(admitted);
-    if (!sessionReady.ok) {
-      return sessionReady;
-    }
-    const bound = ensureAndBindSessionGeneration(admitted.identity, {
-      requireCatalogueRow: admitted.requireCatalogueRow,
-    });
-    if (!bound.ok) {
-      if (admitted.createGeneration) {
-        await SessionStore.deleteIfSessionId(
-          admitted.identity.storePath,
-          admitted.identity.sessionKey,
-          admitted.identity.sessionId,
-        );
+  // Recording a failure must not queue behind a drain: during a restart the
+  // failure being recorded is very often the drain itself (#542), and that is
+  // exactly when the operator needs the row. Lane serialisation is unchanged.
+  return enqueueCommandInLane(
+    resolveSessionLane(admitted.identity.sessionKey),
+    async () => {
+      const sessionReady = await materializeAdmittedChatFailureGeneration(admitted);
+      if (!sessionReady.ok) {
+        return sessionReady;
       }
-      return bound;
-    }
-    return persistChatRequestFailureToTranscript(params, admitted.identity.transcriptPath);
-  });
+      const bound = ensureAndBindSessionGeneration(admitted.identity, {
+        requireCatalogueRow: admitted.requireCatalogueRow,
+      });
+      if (!bound.ok) {
+        if (admitted.createGeneration) {
+          await SessionStore.deleteIfSessionId(
+            admitted.identity.storePath,
+            admitted.identity.sessionKey,
+            admitted.identity.sessionId,
+          );
+        }
+        return bound;
+      }
+      return persistChatRequestFailureToTranscript(params, admitted.identity.transcriptPath);
+    },
+    { allowWhileDraining: true },
+  );
 }

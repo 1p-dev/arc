@@ -81,6 +81,21 @@ describe("command queue", () => {
     diagnosticMocks.diag.error.mockClear();
   });
 
+  // #542: during the tenant-2b3c4d5f drain the failure row could not be written
+  // at all, because persisting it queued behind the same drain that produced
+  // it -- the one moment the record matters most was the one moment it was
+  // guaranteed to be lost.
+  it("lets opted-in work run while draining, and still rejects everything else", async () => {
+    markGatewayDraining();
+
+    await expect(enqueueCommandInLane("session:test", async () => "ran")).rejects.toBeInstanceOf(
+      GatewayDrainingError,
+    );
+    await expect(
+      enqueueCommandInLane("session:test", async () => "ran", { allowWhileDraining: true }),
+    ).resolves.toBe("ran");
+  });
+
   it("resetAllLanes is safe when no lanes have been created", () => {
     expect(getActiveTaskCount()).toBe(0);
     expect(() => resetAllLanes()).not.toThrow();
