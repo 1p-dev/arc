@@ -834,7 +834,7 @@ describe("runGatewayUpdate", () => {
     expect(result.status).toBe("ok");
     expect(getUiBuildCount()).toBe(2);
     expect(await pathExists(uiIndexPath)).toBe(true);
-    expect(result.steps.some((step) => step.name === "ui:build (post-doctor repair)")).toBe(true);
+    expect(result.steps.some((step) => step.name === "ui:build (repair)")).toBe(true);
   });
 
   it("fails when UI assets are still missing after the repair build", async () => {

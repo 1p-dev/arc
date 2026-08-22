@@ -22,7 +22,7 @@ const STEP_LABELS: Record<string, string> = {
   "deps install": "Installing dependencies",
   build: "Building",
   "ui:build": "Building UI assets",
-  "ui:build (post-doctor repair)": "Restoring missing UI assets",
+  "ui:build (repair)": "Restoring missing UI assets",
   "ui assets verify": "Validating UI assets",
   "git rev-parse HEAD (after)": "Verifying update",
   "global update": "Updating via package manager",

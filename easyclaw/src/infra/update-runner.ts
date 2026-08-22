@@ -888,7 +888,7 @@ export async function runGatewayUpdate(opts: UpdateRunnerOptions = {}): Promise<
       const started = Date.now();
       const repairResult = await runCommand(repairArgv, { cwd: gitRoot, timeoutMs });
       const repairStep: UpdateStepResult = {
-        name: "ui:build (post-doctor repair)",
+        name: "ui:build (repair)",
         command: repairArgv.join(" "),
         cwd: gitRoot,
         durationMs: Date.now() - started,
