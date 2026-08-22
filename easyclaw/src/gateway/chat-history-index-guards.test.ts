@@ -167,6 +167,57 @@ describe("chat history index guards", () => {
     expect(meta).toMatchObject({ dropped: 1 });
   });
 
+  it("resumes the walk after a restart, instead of re-sweeping the head and never the tail", async () => {
+    // #554. The sweep walks 16 rows a pass by `sessionId` cursor, so crossing a
+    // tenant-sized table takes hours. The cursor used to live only in the
+    // process, so every restart sent it back to the lowest `sessionId`: a box
+    // that restarts more often than a full cycle swept the head repeatedly and
+    // the tail not once. `sessionId` order has nothing to do with age, so the
+    // rows that never got looked at were an arbitrary slice, not the oldest.
+    //
+    // The restart is modelled by discarding the in-memory runtime cache, which
+    // is precisely what a process restart does to it: the database survives, the
+    // memory does not. It is not a real process restart, and that limit is
+    // recorded on the issue rather than papered over here.
+    writeTranscript(1);
+    const gone = path.join(tmpDir, "gone.jsonl");
+    const insert = getEasyDb().prepare(
+      `INSERT INTO chat_history_index
+         (sessionId, transcriptPath, schemaVersion, fileSize, mtimeMs, itemCount, updatedAt)
+       VALUES (?, ?, 1, 3, 0, 0, ?)`,
+    );
+    // The one orphan sits at position 35 of 40, past the first two batches, so
+    // only a walk that carries its place across a restart ever reaches it.
+    for (let index = 1; index <= 40; index += 1) {
+      insert.run(
+        `row-${String(index).padStart(3, "0")}`,
+        index === 35 ? gone : transcriptPath,
+        "2026-08-22T00:00:00.000Z",
+      );
+    }
+
+    const restart = () => {
+      delete (globalThis as { __easyGatewayMessageOffsetRuntimeCache?: unknown })
+        .__easyGatewayMessageOffsetRuntimeCache;
+    };
+
+    // Three passes covers 40 rows at 16 a pass, with a restart before each.
+    for (let pass = 0; pass < 3; pass += 1) {
+      restart();
+      await pruneMissingChatHistoryIndexesForTests();
+    }
+
+    expect(
+      indexedRowCount("chat_history_index", "row-035"),
+      "a restart before every pass must not stop the walk reaching row 35",
+    ).toBe(0);
+    // And it removed only the orphan: the other 39 point at a file that exists.
+    const remaining = getEasyDb()
+      .prepare("SELECT COUNT(*) AS count FROM chat_history_index")
+      .get() as { count: number };
+    expect(Number(remaining.count)).toBe(39);
+  });
+
   it("keeps the row when the transcript cannot be READ, rather than assuming it is gone", async () => {
     // `existsSync` reported "absent" for a permission error, an unreadable mount
     // and a genuinely deleted file alike, so the sweep could drop a live index

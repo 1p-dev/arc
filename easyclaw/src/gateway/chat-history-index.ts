@@ -109,6 +109,19 @@ const ORPHAN_SWEEP_BATCH_SIZE = 16;
 const ORPHAN_SWEEP_INTERVAL_MS = 60 * 1000;
 /** Enough ids to recognise what went, without turning one line into a list. */
 const ORPHAN_SWEEP_LOG_SAMPLE = 5;
+// Where the last slice stopped. In `easy_meta` rather than in memory: the walk
+// takes ~304 passes to cross a tenant-sized table, which at one pass per 67s is
+// hours, and a cursor that lives only in the process starts again from the
+// lowest sessionId on every boot. A box that restarts more often than a full
+// cycle then sweeps the head of the table repeatedly and the tail never (#554).
+// `sessionId` order has nothing to do with age, so that is not "old rows wait
+// longer", it is an arbitrary slice getting all the attention.
+//
+// No migration: `easy_meta` is the existing key-value table, and the compaction
+// report repair sweep next door already persists its own cursor there the same
+// way. Two sweeps in one package should not disagree about whether a position
+// is worth keeping.
+const ORPHAN_SWEEP_CURSOR_META_KEY = "chat_history_orphan_sweep_cursor";
 
 const log = createSubsystemLogger("gateway/chat-history-index");
 const LOCATOR_CATCHUP_BATCH_SIZE = 16;
@@ -195,7 +208,6 @@ interface MessageOffsetRuntimeCache {
   nextOrphanSweepAt?: number;
   /** Guards against a timer firing while a slow async sweep is still walking. */
   orphanSweepInFlight?: boolean;
-  orphanSweepCursorSessionId?: string;
 }
 
 export type SessionLocatorState = "unindexed" | "indexing" | "ready" | "stale" | "failed";
@@ -1533,6 +1545,31 @@ export function dropIndexBestEffort(sessionId: string | undefined): void {
  * a gateway lifecycle method. Existing transcript paths are deliberately kept:
  * a retained file may still be reachable through another session store.
  */
+function readOrphanSweepCursor(): string {
+  try {
+    const row = getEasyDb()
+      .prepare("SELECT value FROM easy_meta WHERE key = ?")
+      .get(ORPHAN_SWEEP_CURSOR_META_KEY) as { value?: unknown } | undefined;
+    return typeof row?.value === "string" ? row.value : "";
+  } catch {
+    return "";
+  }
+}
+
+function writeOrphanSweepCursor(cursor: string): void {
+  try {
+    getEasyDb()
+      .prepare(
+        `INSERT INTO easy_meta (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(ORPHAN_SWEEP_CURSOR_META_KEY, cursor);
+  } catch {
+    // Losing the position repeats one 16-row slice. It is not correctness, and
+    // it must not take the sweep down with it.
+  }
+}
+
 async function pruneMissingIndexesBestEffort(force = false): Promise<void> {
   const state = runtimeCache();
   const now = Date.now();
@@ -1546,7 +1583,7 @@ async function pruneMissingIndexesBestEffort(force = false): Promise<void> {
 
   try {
     const db = getEasyDb();
-    const cursor = state.orphanSweepCursorSessionId ?? "";
+    const cursor = readOrphanSweepCursor();
     const selectBatch = (afterSessionId: string) =>
       db
         .prepare(
@@ -1560,14 +1597,16 @@ async function pruneMissingIndexesBestEffort(force = false): Promise<void> {
 
     let rows = selectBatch(cursor);
     if (rows.length === 0 && cursor) {
-      state.orphanSweepCursorSessionId = undefined;
+      writeOrphanSweepCursor("");
       rows = selectBatch("");
     }
     if (rows.length === 0) return;
 
     const last = rows.at(-1);
-    state.orphanSweepCursorSessionId =
-      rows.length < ORPHAN_SWEEP_BATCH_SIZE ? undefined : last?.sessionId;
+    // A short batch is the end of the table, so the next slice starts over.
+    writeOrphanSweepCursor(
+      rows.length < ORPHAN_SWEEP_BATCH_SIZE ? "" : (last?.sessionId ?? ""),
+    );
     const dropped: string[] = [];
     let uncertain = 0;
     for (const row of rows) {
