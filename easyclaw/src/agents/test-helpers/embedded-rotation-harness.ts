@@ -15,12 +15,42 @@ import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { vi } from "vitest";
+import { buildMigratedRoutingTable } from "../routing/migrate.js";
+import { flushRouterCaches } from "../routing/router.js";
+import { closeRoutingStore, writeRoutingTable } from "../routing/store.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { AuthProfileFailureReason } from "../auth-profiles.js";
 import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
 
 // The rotation suites exercise the per-agent store file, not the single store.
 process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
+// The router resolves through a routing STORE, and a hermetic suite gets an
+// empty in-memory one unless it says otherwise -- so every fixture chain these
+// suites declared was invisible and `resolveRoute` returned no fallbacks
+// (#504). `setRoutingDbPathForTests` only reaches one module instance and
+// these suites run behind a mock graph, so the store is pointed at a temp file
+// through the environment, which every instance shares. Same reason and same
+// shape as the reply-directive harness.
+export const ROTATION_TEST_ROUTING_DB = path.join(
+  os.tmpdir(),
+  `openclaw-rotation-routing-${process.pid}-${Date.now()}.db`,
+);
+process.env.OPENCLAW_TEST_ROUTING_DB = ROTATION_TEST_ROUTING_DB;
+
+/**
+ * Replay the boot-time legacy-to-store migration for one fixture config.
+ *
+ * Only the gateway may migrate (migrate.ts is deliberately not lazy, so unit
+ * tests can never write a developer's real routing.db), which is exactly why a
+ * hermetic suite has to do it by hand.
+ */
+function seedLegacyModelRouting(cfg: OpenClawConfig): OpenClawConfig {
+  closeRoutingStore();
+  flushRouterCaches();
+  writeRoutingTable(buildMigratedRoutingTable(cfg));
+  return cfg;
+}
 
 export const runEmbeddedAttemptMock =
   vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
@@ -211,12 +241,23 @@ export const makeAttempt = (
   ...overrides,
 });
 
-/** One openai provider with one mock model; optional fallbacks. */
+/**
+ * One openai provider with one mock model; optional fallbacks.
+ *
+ * Declares `primary` as well as `fallbacks`. The legacy resolver took the
+ * primary from the run's own `model` argument, so the fixtures never needed
+ * one; the migration does, and without it `legacyImplicitPrimary` heads the
+ * chain with the platform default (`anthropic/claude-opus-4-8`) because openai
+ * is not a legacy implicit-safe provider -- a model this config does not
+ * define (#504). Seeds the migrated chain into the store as a side effect, so
+ * every existing call site keeps working unchanged.
+ */
 export const makeConfig = (opts?: { fallbacks?: string[]; apiKey?: string }): OpenClawConfig =>
-  ({
+  seedLegacyModelRouting({
     agents: {
       defaults: {
         model: {
+          primary: "openai/mock-1",
           fallbacks: opts?.fallbacks ?? [],
         },
       },
@@ -241,7 +282,7 @@ export const makeConfig = (opts?: { fallbacks?: string[]; apiKey?: string }): Op
         },
       },
     },
-  }) satisfies OpenClawConfig;
+  } satisfies OpenClawConfig);
 
 export type HarnessUsageStats = Record<
   string,
