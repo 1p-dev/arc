@@ -331,6 +331,10 @@ describe("gateway server cron", () => {
         sessionTarget: "isolated",
         wakeMode: "next-sentry",
         payload: { kind: "agentTurn", message: "hello", model: "opus" },
+        // These fixtures exist to exercise patch merging, not delivery. A task
+        // that names no destination is refused at creation (#482), so they say
+        // "nowhere" explicitly rather than leaving it unstated.
+        delivery: { mode: "none" },
       });
       expect(mergeRes.ok).toBe(true);
       const mergeJobIdValue = (mergeRes.payload as { id?: unknown } | null)?.id;
@@ -344,6 +348,7 @@ describe("gateway server cron", () => {
         sessionTarget: "isolated",
         wakeMode: "next-sentry",
         payload: { kind: "agentTurn", message: "hello", timeoutSeconds: 0 },
+        delivery: { mode: "none" },
       });
       expect(noTimeoutRes.ok).toBe(true);
       const noTimeoutPayload = noTimeoutRes.payload as
