@@ -9,6 +9,7 @@ import {
 import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/params.js";
 import { createDefaultDeps } from "../cli/deps.js";
 import { GatewayDrainingError, isGatewayDraining } from "../process/command-queue.js";
+import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpChatCompletionsConfig } from "../config/types.gateway.js";
 import { emitAgentEvent, getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
@@ -1013,10 +1014,24 @@ export async function handleOpenAiHttpRequest(
       // produced and the reason is known, so say it. Partial output is left
       // alone deliberately: discarding text the caller can use would be a
       // worse trade, and how to mark it is a wire-contract question.
-      if (!agentResponseTextOrEmpty(result) && isGatewayDraining()) {
+      if (!content && isGatewayDraining()) {
         const classified = classifyOpenAiHttpError(new GatewayDrainingError());
         sendJson(res, classified.status, classified.body);
         return true;
+      }
+
+      // Cut short AFTER producing something: the 200 and the partial text
+      // stand, so the wire response cannot carry the truth without breaking
+      // the contract. Record it in the transcript instead (#546) -- the agent
+      // sees on its next turn that the instance took the turn away rather than
+      // the model choosing to stop, and how much the user already has.
+      if (content && isGatewayDraining()) {
+        noteGatewayInterruptedRun({
+          sessionKey,
+          runId,
+          interruptedBy: "stop",
+          deliveredChars: content.length,
+        });
       }
 
       sendJson(res, 200, {

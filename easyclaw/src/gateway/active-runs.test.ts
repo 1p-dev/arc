@@ -14,6 +14,7 @@ vi.mock("./system-entry.js", () => systemEntryMocks);
 
 import {
   countActiveAgentsForInstance,
+  noteGatewayInterruptedRun,
   isGatewayRestartRecoveryRunSuperseded,
   markRunActive,
   markRunEnded,
@@ -906,5 +907,102 @@ describe("gateway restart notices", () => {
       }),
     );
     finishRegistration?.();
+  });
+});
+
+/**
+ * #546: a turn a stop cut short keeps its 200 and its partial text, so the
+ * truth has to live in the transcript. Same entry type and same key shape as
+ * the boot sweep -- one builder, two triggers.
+ */
+describe("gateway interruption notices from the abort path", () => {
+  type LaneEntry = {
+    sessionKey?: string;
+    type?: string;
+    severity?: string;
+    rollupKey?: string;
+    text?: string;
+    idempotencyKey?: string;
+    data?: Record<string, unknown>;
+  };
+
+  const laneEntries = (): LaneEntry[] =>
+    systemEntryMocks.appendSystemEntryInSessionLane.mock.calls.map(
+      (call) => (call as unknown as [LaneEntry])[0],
+    );
+
+  beforeEach(() => {
+    systemEntryMocks.appendSystemEntry.mockClear();
+    systemEntryMocks.appendSystemEntryInSessionLane.mockClear();
+  });
+
+  it("records what the instance did and how much the user already has", async () => {
+    noteGatewayInterruptedRun({
+      sessionKey: "agent:main:aa:cut-short",
+      runId: "chatcmpl-abc",
+      interruptedBy: "stop",
+      deliveredChars: 42,
+      interruptedAt: 1_700_000_000_000,
+    });
+    await Promise.resolve();
+
+    expect(systemEntryMocks.appendSystemEntryInSessionLane).toHaveBeenCalledTimes(1);
+    const entry = laneEntries()[0];
+    expect(entry).toMatchObject({
+      sessionKey: "agent:main:aa:cut-short",
+      type: "gateway-restart",
+      severity: "warn",
+      rollupKey: "gateway-restart",
+    });
+    expect(entry?.data).toMatchObject({
+      runId: "chatcmpl-abc",
+      interruptedAt: 1_700_000_000_000,
+      restartCount: 1,
+      rootRunId: "chatcmpl-abc",
+      interruptedBy: "stop",
+      deliveredChars: 42,
+    });
+  });
+
+  it("keys each interrupted session separately so one stop cards them all", async () => {
+    noteGatewayInterruptedRun({
+      sessionKey: "agent:main:aa:one",
+      runId: "run-one",
+      interruptedBy: "stop",
+      deliveredChars: 1,
+    });
+    noteGatewayInterruptedRun({
+      sessionKey: "agent:main:aa:two",
+      runId: "run-two",
+      interruptedBy: "stop",
+      deliveredChars: 1,
+    });
+    await Promise.resolve();
+
+    // The hazard {9a2} caught: the key is
+    // `${rootRunId}:gateway-restart:${restartId}` and restartId is the same
+    // instance for both, so an absent or shared rootRunId would dedupe every
+    // interrupted session into one card and only the first would be told.
+    const keys = laneEntries().map((entry) => entry?.idempotencyKey);
+    expect(new Set(keys).size).toBe(2);
+    expect(keys[0]).toContain("run-one:gateway-restart:");
+    expect(keys[1]).toContain("run-two:gateway-restart:");
+  });
+
+  it("tells the model not to resume a turn nothing is going to continue", async () => {
+    noteGatewayInterruptedRun({
+      sessionKey: "agent:main:aa:stopped",
+      runId: "run-stopped",
+      interruptedBy: "stop",
+      deliveredChars: 0,
+    });
+    await Promise.resolve();
+
+    // A stop is not a recovery: the restart copy tells the model to resume from
+    // where it left off, which would have it act on a continuation that is not
+    // coming until the instance is running again.
+    const text = laneEntries()[0]?.text ?? "";
+    expect(text).toContain("stopped");
+    expect(text).not.toContain("Resume the interrupted task");
   });
 });

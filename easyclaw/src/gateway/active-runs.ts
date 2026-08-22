@@ -307,7 +307,24 @@ function writeActiveRuns(runs: ActiveRun[]): void {
 }
 
 /** One canonical model-facing input for both automatic and lazy recovery. */
-function buildGatewayRestartText(restartCount: number): string {
+function buildGatewayRestartText(
+  restartCount: number,
+  interruptedBy?: GatewayInterruptionCause,
+): string {
+  // A deliberate stop is not a recovery: nothing is resuming this turn until
+  // the instance is running again, so telling the model to "resume from where
+  // it left off" would have it act on a continuation that never comes (#546).
+  if (interruptedBy === "stop") {
+    return (
+      "The instance was stopped while this conversation was mid-response, so the turn was " +
+      "cut short. This is not a fault of the request or the model. Do NOT assume the " +
+      "unfinished work continued: before acting, review the message before this notice and " +
+      "verify the state of any files, tool calls, or external actions that may have been " +
+      "interrupted part-way. Anything already sent to the user is in the conversation above " +
+      "-- do not repeat it verbatim. Wait for the user's next instruction rather than " +
+      "resuming automatically."
+    );
+  }
   if (restartCount >= RESTART_LOOP_WARNING_AT) {
     return (
       `The gateway has restarted ${restartCount} times while this conversation was ` +
@@ -339,16 +356,43 @@ function buildGatewayRestartText(restartCount: number): string {
   );
 }
 
-function buildGatewayRestartInput(marker: ActiveRun): {
+/**
+ * How the instance ended the turn. A restart is coming back on its own; a stop
+ * may not be until a human acts, and the two deserve different things said to
+ * the user (#546). Absent on entries written before this existed and on the
+ * boot-recovery path, where the answer is always "restart" by construction.
+ */
+export type GatewayInterruptionCause = "stop" | "restart";
+
+export type GatewayInterruptionFacts = {
+  runId: string;
+  interruptedAt: number;
+  restartId: string;
+  restartCount: number;
+  rootRunId: string;
+  interruptedBy?: GatewayInterruptionCause;
+  /**
+   * Characters of the answer the caller already RECEIVED, not the count
+   * generated: the point is what the user can already see, so the agent does
+   * not repeat it verbatim on the next turn.
+   */
+  deliveredChars?: number;
+};
+
+/**
+ * The one builder for this entry. Two triggers reach it -- the boot recovery
+ * sweep and the abort path that knows a stop cut a turn short -- and they must
+ * produce the same shape under the same idempotency key, so a marker surviving
+ * a crash dedupes against an entry already written instead of carding the
+ * session twice (the drift {9a2} named on #524/#529).
+ */
+export function buildGatewayInterruptionInput(facts: GatewayInterruptionFacts): {
   idempotencyKey: string;
   input: SessionSystemInput;
   consumeOnClaim: true;
 } {
-  const previousRecovery = gatewayRestartRecoveryMetadata(marker);
-  const restartId = marker.instanceId;
-  const restartCount = previousRecovery.restartCount + 1;
   return {
-    idempotencyKey: gatewayRestartIdempotencyKey(previousRecovery.rootRunId, restartId),
+    idempotencyKey: gatewayRestartIdempotencyKey(facts.rootRunId, facts.restartId),
     consumeOnClaim: true,
     input: {
       kind: "system",
@@ -356,17 +400,34 @@ function buildGatewayRestartInput(marker: ActiveRun): {
       severity: "warn",
       // Model-facing recovery guidance. The UI deliberately replaces this with
       // concise operator copy in the typed gateway-restart notice card.
-      text: buildGatewayRestartText(restartCount),
+      text: buildGatewayRestartText(facts.restartCount, facts.interruptedBy),
       rollupKey: "gateway-restart",
       data: {
-        runId: marker.runId,
-        interruptedAt: marker.startedAt,
-        restartId,
-        restartCount,
-        rootRunId: previousRecovery.rootRunId,
+        runId: facts.runId,
+        interruptedAt: facts.interruptedAt,
+        restartId: facts.restartId,
+        restartCount: facts.restartCount,
+        rootRunId: facts.rootRunId,
+        ...(facts.interruptedBy ? { interruptedBy: facts.interruptedBy } : {}),
+        ...(facts.deliveredChars !== undefined ? { deliveredChars: facts.deliveredChars } : {}),
       },
     },
   };
+}
+
+function buildGatewayRestartInput(marker: ActiveRun): {
+  idempotencyKey: string;
+  input: SessionSystemInput;
+  consumeOnClaim: true;
+} {
+  const previousRecovery = gatewayRestartRecoveryMetadata(marker);
+  return buildGatewayInterruptionInput({
+    runId: marker.runId,
+    interruptedAt: marker.startedAt,
+    restartId: marker.instanceId,
+    restartCount: previousRecovery.restartCount + 1,
+    rootRunId: previousRecovery.rootRunId,
+  });
 }
 
 function buildGatewayRestartEntry(sessionKey: string, marker: ActiveRun): AppendSystemEntryParams {
@@ -380,6 +441,59 @@ function buildGatewayRestartEntry(sessionKey: string, marker: ActiveRun): Append
     ...(recovery.input.data ? { data: recovery.input.data } : {}),
     idempotencyKey: recovery.idempotencyKey,
   };
+}
+
+/**
+ * Record that a stop or restart cut this turn short, from the abort side.
+ *
+ * The boot sweep cannot serve this case: a `systemctl stop` may never boot
+ * again, so an interruption with no next boot would go unrecorded, and
+ * `deliveredChars` is unknowable from a stale marker anyway. Both triggers
+ * build through {@link buildGatewayInterruptionInput} under the same
+ * idempotency key, so a marker that survives and is swept later dedupes
+ * against this entry rather than carding the session twice.
+ *
+ * Best-effort by construction: the caller has already been answered, and a
+ * transcript write must never turn a served response into a failure.
+ */
+export function noteGatewayInterruptedRun(params: {
+  sessionKey: string;
+  runId: string;
+  interruptedBy: GatewayInterruptionCause;
+  deliveredChars: number;
+  interruptedAt?: number;
+}): void {
+  try {
+    const built = buildGatewayInterruptionInput({
+      runId: params.runId,
+      interruptedAt: params.interruptedAt ?? Date.now(),
+      restartId: CURRENT_INSTANCE_ID,
+      // Not a resumed run: this turn is the root of its own chain, and the
+      // rootRunId must be present or the idempotency key collapses to one
+      // shared by every session the same stop interrupted.
+      restartCount: 1,
+      rootRunId: params.runId,
+      interruptedBy: params.interruptedBy,
+      deliveredChars: params.deliveredChars,
+    });
+    surfaceGatewayRestartEntry({
+      entry: {
+        sessionKey: params.sessionKey,
+        type: built.input.type,
+        text: built.input.text,
+        ...(built.input.severity ? { severity: built.input.severity } : {}),
+        ...(built.input.rollupKey ? { rollupKey: built.input.rollupKey } : {}),
+        ...(built.input.data ? { data: built.input.data } : {}),
+        idempotencyKey: built.idempotencyKey,
+      },
+      mode: "after-active-run",
+    });
+  } catch (error) {
+    logRestartNoticeFailure(
+      params.sessionKey,
+      error instanceof Error ? error.message : String(error),
+    );
+  }
 }
 
 function logRestartNoticeFailure(sessionKey: string, error: string | undefined): void {

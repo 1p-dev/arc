@@ -20,6 +20,7 @@ import {
 } from "../agents/model-refused-error.js";
 import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
 import { isGatewayDraining, isGatewayDrainingError } from "../process/command-queue.js";
+import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { GATEWAY_RESTARTING_MESSAGE } from "./openai-http.js";
 import { logWarn } from "../logger.js";
 import { renderFileContextBlock } from "../media/file-context.js";
@@ -766,6 +767,17 @@ export async function handleOpenResponsesHttpRequest(
           }),
         );
         return true;
+      }
+
+      // Cut short AFTER producing something: the 200 and the partial text
+      // stand, so the truth goes to the transcript rather than the wire (#546).
+      if (producedText && isGatewayDraining()) {
+        noteGatewayInterruptedRun({
+          sessionKey,
+          runId: responseId,
+          interruptedBy: "stop",
+          deliveredChars: producedText.length,
+        });
       }
 
       // #545: no fabricated sentence. Empty content plus a reason field, so a

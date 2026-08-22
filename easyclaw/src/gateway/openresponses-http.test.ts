@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { HISTORY_CONTEXT_MARKER } from "../auto-reply/reply/history.js";
 import { CURRENT_MESSAGE_MARKER } from "../auto-reply/reply/mentions.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
@@ -1168,8 +1168,12 @@ describe("gateway restart reporting", () => {
     await resetDraining();
   });
 
-  it("keeps a partial answer when a stop cuts the turn short", async () => {
+  it("keeps a partial answer when a stop cuts the turn short, and records it", async () => {
+    // Same contract as the chat-completions surface: the body is untouched and
+    // the truth goes to the transcript (#546). Asserted here too so the two
+    // surfaces cannot drift apart the way they had before #533.
     const { markGatewayDraining } = await import("../process/command-queue.js");
+    const spy = vi.spyOn(await import("./system-entry.js"), "appendSystemEntryInSessionLane");
     markGatewayDraining();
     agentCommand.mockClear();
     agentCommand.mockResolvedValueOnce({ payloads: [{ text: "half an answer" }] });
@@ -1177,9 +1181,16 @@ describe("gateway restart reporting", () => {
       model: "openai-codex/gpt-5.6-luna",
       input: "hi",
     });
+    const body = (await res.json()) as { status?: string; error?: unknown };
 
     expect(res.status).toBe(200);
-    expect(JSON.stringify(await res.json())).toContain("half an answer");
+    expect(JSON.stringify(body)).toContain("half an answer");
+    expect(body.error).toBeUndefined();
+    expect(spy).toHaveBeenCalled();
+    const entry = spy.mock.calls[0]?.[0] as { type?: string; data?: Record<string, unknown> };
+    expect(entry?.type).toBe("gateway-restart");
+    expect(entry?.data).toMatchObject({ interruptedBy: "stop", deliveredChars: 14 });
+    spy.mockRestore();
     await resetDraining();
   });
 

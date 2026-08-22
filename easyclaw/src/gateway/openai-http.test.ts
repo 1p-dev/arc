@@ -1346,6 +1346,56 @@ describe("gateway restart reporting", () => {
     await resetDraining();
   });
 
+  it("records the interruption in the transcript without touching the response body", async () => {
+    // #546: the API stays on the standard contract; the truth goes to the
+    // transcript. This asserts BOTH halves, because the value of the entry
+    // depends on the body not changing to carry it.
+    const { markGatewayDraining } = await import("../process/command-queue.js");
+    const spy = vi.spyOn(
+      await import("./system-entry.js"),
+      "appendSystemEntryInSessionLane",
+    );
+    markGatewayDraining();
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({ payloads: [{ text: "half an answer" }] });
+    const res = await postChatCompletions(enabledPort, {
+      model: "openai-codex/gpt-5.6-luna",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    const body = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+      error?: unknown;
+    };
+
+    expect(res.status).toBe(200);
+    expect(body.choices?.[0]?.message?.content).toBe("half an answer");
+    expect(body.error).toBeUndefined();
+    expect(spy).toHaveBeenCalled();
+    const entry = spy.mock.calls[0]?.[0] as { type?: string; data?: Record<string, unknown> };
+    expect(entry?.type).toBe("gateway-restart");
+    expect(entry?.data).toMatchObject({ interruptedBy: "stop", deliveredChars: 14 });
+    spy.mockRestore();
+    await resetDraining();
+  });
+
+  it("writes no interruption entry when nothing is draining", async () => {
+    await resetDraining();
+    const spy = vi.spyOn(
+      await import("./system-entry.js"),
+      "appendSystemEntryInSessionLane",
+    );
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({ payloads: [{ text: "a whole answer" }] });
+    const res = await postChatCompletions(enabledPort, {
+      model: "openai-codex/gpt-5.6-luna",
+      messages: [{ role: "user", content: "hi" }],
+    });
+
+    expect(res.status).toBe(200);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
   it("keeps a partial answer when a stop cuts the turn short", async () => {
     // Deliberately NOT 503: discarding text the caller can use is the worse
     // trade. How to mark a cut-short turn is a wire-contract question, raised
