@@ -6,8 +6,16 @@ import {
   type AgentRunContext,
 } from "../infra/agent-events.js";
 import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
+import { markGatewayDraining, resetAllLanes } from "../process/command-queue.js";
 
 const persistGatewaySessionLifecycleEventMock = vi.fn();
+
+const noteGatewayInterruptedRunMock = vi.hoisted(() => vi.fn());
+
+vi.mock("./active-runs.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./active-runs.js")>()),
+  noteGatewayInterruptedRun: noteGatewayInterruptedRunMock,
+}));
 
 vi.mock("./session-lifecycle-state.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./session-lifecycle-state.js")>();
@@ -44,6 +52,8 @@ describe("agent event handler", () => {
   let originalAutoContinuationClear: unknown;
 
   beforeEach(() => {
+    resetAllLanes();
+    noteGatewayInterruptedRunMock.mockClear();
     originalAutoContinuationLookup = (globalThis as Record<string, unknown>)
       .__g1_peekAutoContinuationPending;
     originalAutoContinuationClear = (globalThis as Record<string, unknown>)
@@ -443,6 +453,53 @@ describe("agent event handler", () => {
     });
 
     expect(onTeamChatTerminalFailure).toHaveBeenCalledWith({ runId, outcome, runContext });
+  });
+
+  it("records a gateway stop that took the turn away, with what the client saw", () => {
+    // #546: `aborted` alone reads identically to the user pressing stop, so
+    // the agent's next turn cannot tell them apart. Written SYNCHRONOUSLY on
+    // this branch on purpose: deferLifecycleDurability runs in setImmediate
+    // and a shutdown outruns it -- measured, markRunEnded is deferred the same
+    // way and did not run for an interrupted run, leaving its marker stale.
+    const { chatRunState, handler } = createHarness();
+    const runId = "run-stopped-mid-answer";
+    chatRunState.abortedRuns.set(runId, Date.now());
+    // What the client actually received, not what was accumulated.
+    chatRunState.deltaLastBroadcastLen.set(runId, 12);
+    chatRunState.buffers.set(runId, "much longer accumulated text");
+    markGatewayDraining();
+
+    handler({
+      runId,
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: "agent:main:main",
+      data: { phase: "end", aborted: true, stopReason: "aborted" },
+    });
+
+    expect(noteGatewayInterruptedRunMock).toHaveBeenCalledTimes(1);
+    expect(noteGatewayInterruptedRunMock).toHaveBeenCalledWith(
+      expect.objectContaining({ runId, interruptedBy: "stop", deliveredChars: 12 }),
+    );
+  });
+
+  it("records nothing for a run the user aborted while the gateway is healthy", () => {
+    const { chatRunState, handler } = createHarness();
+    const runId = "run-user-stopped";
+    chatRunState.abortedRuns.set(runId, Date.now());
+    chatRunState.deltaLastBroadcastLen.set(runId, 5);
+
+    handler({
+      runId,
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: "agent:main:main",
+      data: { phase: "end", aborted: true, stopReason: "aborted" },
+    });
+
+    expect(noteGatewayInterruptedRunMock).not.toHaveBeenCalled();
   });
 
   it("reports a structured embedded timeout without a gateway abort marker", () => {

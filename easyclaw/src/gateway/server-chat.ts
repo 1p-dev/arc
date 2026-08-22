@@ -13,6 +13,7 @@ import {
 import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getQueuedCommandCount } from "../process/command-queue.js";
+import { isGatewayDraining } from "../process/command-queue.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import {
@@ -21,7 +22,7 @@ import {
 } from "../sessions/team-chat.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { clearAcceptPending, peekAcceptPending } from "./accept-pending.js";
-import { markRunActive, markRunEnded } from "./active-runs.js";
+import { markRunActive, markRunEnded, noteGatewayInterruptedRun } from "./active-runs.js";
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "./auto-continuation.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
@@ -1141,6 +1142,31 @@ export function createAgentEventHandler({
           );
         }
       } else if (isAborted && (lifecyclePhase === "end" || lifecyclePhase === "error")) {
+        // A stop or restart took this turn away; the model did not choose to
+        // end it. Record that in the transcript so the agent's next turn can
+        // tell the two apart -- `aborted` alone reads identically to the user
+        // pressing stop (#546).
+        //
+        // Synchronously, and here rather than in deferLifecycleDurability:
+        // that runs inside setImmediate, and a shutdown outruns the callback.
+        // Measured -- markRunEnded is deferred the same way and did NOT run
+        // for an interrupted run on 2026-08-22, which is why its marker was
+        // still stale at the next boot. An entry written there would be lost
+        // in exactly the case it exists for.
+        //
+        // deltaLastBroadcastLen, not buffers.length: the buffer is the merged
+        // accumulated text, while this is what was actually broadcast, and
+        // this branch does NOT flush before deleting (the finalise path does).
+        // So on an aborted run the buffer can hold a chunk the client never
+        // received -- "delivered" has to mean delivered.
+        if (sessionKey && isGatewayDraining()) {
+          noteGatewayInterruptedRun({
+            sessionKey,
+            runId: clientRunId,
+            interruptedBy: "stop",
+            deliveredChars: chatRunState.deltaLastBroadcastLen.get(clientRunId) ?? 0,
+          });
+        }
         chatRunState.abortedRuns.delete(clientRunId);
         chatRunState.abortedRuns.delete(evt.runId);
         chatRunState.buffers.delete(clientRunId);
