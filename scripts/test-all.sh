@@ -87,10 +87,31 @@ add_lane easyclaw-unit       easyclaw "pnpm test"
 add_lane easyclaw-gateway    easyclaw "pnpm test:gateway"
 add_lane easyclaw-channels   easyclaw "pnpm test:channels"
 add_lane easyclaw-extensions easyclaw "pnpm test:extensions"
-# The four directories with no owning lane. src/line has no package script at
-# all (browser/auto-reply/commands do), so all four are named explicitly here
-# rather than relying on scripts that only partly exist.
-add_lane easyclaw-rest       easyclaw "pnpm vitest run --config vitest.config.ts src/auto-reply src/browser src/commands src/line"
+# The directories with no owning lane, ONE PATH PER LANE. These four used to
+# share a single `easyclaw-rest` lane, and that bundle hid the exact failure
+# this script exists to catch: the zero-collection guard is per LANE, so four
+# paths behind one name cannot show ONE path emptying. When the doctor tree was
+# deleted (100 files under src/commands, 2026-08-22) the bundled lane would
+# still have reported ~190 files and read as healthy. Not hypothetical either
+# -- src/line contributes 0 today and the bundle reported fine regardless, so
+# the guard had already failed silently once. Do NOT re-bundle these for
+# tidiness; the repetition is the point.
+add_lane easyclaw-auto-reply easyclaw "pnpm vitest run --config vitest.config.ts src/auto-reply"
+add_lane easyclaw-browser    easyclaw "pnpm vitest run --config vitest.config.ts src/browser"
+add_lane easyclaw-commands   easyclaw "pnpm vitest run --config vitest.config.ts src/commands"
+# src/line has no test files today. The lane is present ANYWAY, and that is a
+# deliberate reversal: an earlier version added it conditionally, which is the
+# vanishing behaviour this split exists to remove, wearing a conditional. A
+# directory that gains a test and later loses it would appear and then silently
+# drop out of the table -- and "never had tests" and "used to have tests" would
+# read identically, when the second is the case worth catching.
+#
+# --passWithNoTests so collecting nothing is a REPORTED state rather than an
+# exit 1 (measured: bare vitest exits 1 on a path matching nothing). The
+# summariser turns it into ZERO-COLLECTION, which is neither a pass nor a
+# crash, and the verdict names it. A permanently red row would just teach
+# everyone to stop reading the output.
+add_lane easyclaw-line       easyclaw "pnpm vitest run --config vitest.config.ts --passWithNoTests src/line"
 if ! ( cd "$ROOT/easyclaw" && agents_claimed_by_unit ); then
   add_lane easyclaw-agents   easyclaw "pnpm vitest run --config vitest.config.ts src/agents"
 fi
@@ -240,7 +261,10 @@ def _rows(label):
 fl = _rows("Test Files")
 ts = _rows("Tests")
 if not fl and not ts:
-    print("NO-SUMMARY")
+    # Collecting nothing and printing nothing are different failures. A lane
+    # whose path matched no files says so explicitly; only a lane that produced
+    # no parseable summary at all is NO-SUMMARY.
+    print("ZERO-COLLECTION" if re.search(r"No test files found", t, re.I) else "NO-SUMMARY")
 else:
     fp = sum(int(b) for _, b in fl if b); ff = sum(int(a) for a, _ in fl if a)
     tp = sum(int(b) for _, b in ts if b); tf = sum(int(a) for a, _ in ts if a)
@@ -292,6 +316,7 @@ PY
   echo "================ test-all summary ================"
   printf '%-20s %-5s %s\n' LANE EXIT COUNTS
   local failed=0
+  local zerocoll=""
   for r in "${results[@]}"; do
     IFS=$'\t' read -r n rc s <<<"$r"
     printf '%-20s %-5s %s\n' "$n" "$rc" "$s"
@@ -307,6 +332,12 @@ PY
         # success.
         [ "$rc" != "0" ] && failed=1
         [ "$s" = "NO-SUMMARY" ] && failed=1
+        # Not a failure -- a lane can legitimately have no tests yet -- but it
+        # is NOT "clean" either, and the verdict must not say so. Collected in
+        # full and named below, because the first version of this printed
+        # "all lanes clean" over a lane that had collected nothing, which is the
+        # same silent pass the per-lane split was built to remove.
+        [ "$s" = "ZERO-COLLECTION" ] && zerocoll="${zerocoll:+$zerocoll }$n"
         ;;
     esac
   done
@@ -356,6 +387,10 @@ PY
     echo "RESULT: PARTIAL -- lanes that RAN are clean; lanes after ${stopped_early} were skipped and are UNKNOWN"
     return 4
   fi
+  if [ -n "$zerocoll" ]; then
+    echo "RESULT: lanes clean, but COLLECTED NOTHING: ${zerocoll} -- a path matching no test files is a coverage gap, not a pass"
+    return 0
+  fi
   echo "RESULT: all lanes clean"
   return 0
 }
@@ -380,8 +415,23 @@ if [ "$USE_LOCK" = "1" ]; then
   export TEST_ALL_OUT="$OUT"
   # Invoked through `bash` rather than executed directly, so the exec bit stops
   # being load-bearing at all.
-  exec bash "$LOCK" run test-runner "test-all: full local suite" -- bash "${BASH_SOURCE[0]}" --no-lock \
-    $([ "$WITH_E2E" = "1" ] && echo --with-e2e)
+  # EVERY flag must survive the re-exec. This used to forward only --no-lock and
+  # --with-e2e, so --lanes=, --skip= and --gate were silently DROPPED whenever
+  # the lock was taken -- which is the normal path. Two consequences, both
+  # observed: `--lanes=easyclaw-browser` quietly ran the entire suite, and
+  # `--gate` lost its dirty-tree refusal, so the guard was off exactly when it
+  # mattered. A flag that is accepted and then discarded is worse than one that
+  # is rejected.
+  fwd=(--no-lock)
+  [ "$WITH_E2E" = "1" ] && fwd+=(--with-e2e)
+  [ "$GATE" = "1" ] && fwd+=(--gate)
+  [ -n "$ONLY_LANES" ] && fwd+=("--lanes=$ONLY_LANES")
+  [ -n "$SKIP_LANES" ] && fwd+=("--skip=$SKIP_LANES")
+  LOCK_DESC="test-all: full local suite"
+  [ -n "$ONLY_LANES" ] && LOCK_DESC="test-all: lanes=$ONLY_LANES"
+  [ -n "$SKIP_LANES" ] && LOCK_DESC="$LOCK_DESC skip=$SKIP_LANES"
+  [ "$GATE" = "1" ] && LOCK_DESC="$LOCK_DESC (gate)"
+  exec bash "$LOCK" run test-runner "$LOCK_DESC" -- bash "${BASH_SOURCE[0]}" "${fwd[@]}"
   # Reached only if exec itself failed to replace this process. Never fall
   # through to run_all from here: that is the bug this block exists to close.
   echo "test-all: REFUSING to run: could not exec the lock helper at $LOCK" >&2
