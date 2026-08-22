@@ -275,7 +275,25 @@ export interface ClearRunsParams {
   status?: FlowRunStatus | FlowRunStatus[];
   /** Only clear terminal runs whose completedAt (fallback startedAt) is older than now - olderThanMs. */
   olderThanMs?: number;
+  /**
+   * Explicit opt-in to clear EVERY terminal run on the instance. Required when
+   * no other scope is given: an unscoped clear used to be the silent default,
+   * and one unscoped call deleted 1,109 runs of history on mai (#548). Never
+   * inferred; a caller that means "everything" says so.
+   */
+  all?: boolean;
 }
+
+/** The scoping arguments `clearRuns` understands, in the order a message should name them. */
+export const CLEAR_RUNS_SCOPES = ["workspaceId", "flowName", "status", "olderThanMs"] as const;
+
+/**
+ * The refusal an unscoped clear gets. Exported so the RPC handler and the
+ * agent tool say the same sentence, and so a test can pin it.
+ */
+export const CLEAR_RUNS_UNSCOPED_MESSAGE =
+  "flow.runs.clear: no scope given. Pass workspaceId, flowName, status or olderThanMs to say which terminal runs to clear, " +
+  "or all: true to clear every terminal run on this instance. Nothing was deleted.";
 
 export interface ClearRunsResult {
   /** flow_runs rows deleted. */
@@ -295,6 +313,17 @@ export interface ClearRunsResult {
  * tool both call it.
  */
 export function clearRuns(params: ClearRunsParams = {}): ClearRunsResult {
+  // Scope first, before touching the database: with no scope and no explicit
+  // `all`, refuse. "Clear everything" is a valid request, but only when it is
+  // the request that was made (#548).
+  const scoped =
+    Boolean(params.workspaceId) ||
+    Boolean(params.flowName) ||
+    params.status != null ||
+    (typeof params.olderThanMs === "number" && Number.isFinite(params.olderThanMs));
+  if (!scoped && params.all !== true) {
+    throw new Error(CLEAR_RUNS_UNSCOPED_MESSAGE);
+  }
   const db = getDb();
   const nt = NON_TERMINAL_RUN_STATUSES as readonly string[];
   const ntPlaceholders = nt.map(() => "?").join(",");

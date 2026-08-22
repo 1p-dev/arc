@@ -3,7 +3,7 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { DEFAULT_PROJECT_ID, setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
-import { createRun, clearRuns, listRuns, listEvents } from "../../plugin/src/flowRegistry.js";
+import { createRun, clearRuns, listRuns, listEvents, CLEAR_RUNS_UNSCOPED_MESSAGE } from "../../plugin/src/flowRegistry.js";
 
 // #81: clearRuns deletes TERMINAL flow runs (+ their events/waits) only, never
 // non-terminal ones. Single source of truth behind flow.runs.clear + flow_runs_clear.
@@ -112,5 +112,35 @@ describe("clearRuns (#81)", () => {
     const res = clearRuns({ workspaceId: "main" });
     expect(res.deleted).toBe(1);
     expect(ids()).toEqual([other]);
+  });
+
+  // #548: an unscoped clear used to be the silent default and deleted every
+  // terminal run on mai. Now "everything" is only what happens when it is asked
+  // for in so many words.
+  it("refuses an unscoped clear and deletes nothing (#548)", () => {
+    const a = makeRun({ status: "completed", workspaceId: "main" });
+    const b = makeRun({ status: "failed", workspaceId: "other" });
+    expect(() => clearRuns({})).toThrow(CLEAR_RUNS_UNSCOPED_MESSAGE);
+    expect(() => clearRuns()).toThrow(/no scope given/);
+    expect(() => clearRuns({ all: false })).toThrow(/all: true/);
+    expect(ids()).toEqual([a, b].sort());
+  });
+
+  it("clears every terminal run across workspaces only with an explicit all: true, keeping live runs (#548)", () => {
+    makeRun({ status: "completed", workspaceId: "main" });
+    makeRun({ status: "failed", workspaceId: "other" });
+    const live = makeRun({ status: "running", workspaceId: "other" });
+    const res = clearRuns({ all: true });
+    expect(res.deleted).toBe(2);
+    expect(res.skipped).toBe(1);
+    expect(ids()).toEqual([live]);
+  });
+
+  it("treats a status filter alone as a scope (#548)", () => {
+    makeRun({ status: "failed" });
+    const keep = makeRun({ status: "completed" });
+    const res = clearRuns({ status: "failed" });
+    expect(res.deleted).toBe(1);
+    expect(ids()).toEqual([keep]);
   });
 });

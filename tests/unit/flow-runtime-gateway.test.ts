@@ -5,7 +5,7 @@ import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { createProject, linkEntity } from "../../plugin/src/projects.js";
-import { createRun, getRun, listEvents } from "../../plugin/src/flowRegistry.js";
+import { createRun, getRun, listEvents, listRuns } from "../../plugin/src/flowRegistry.js";
 import {
   collectFlowArtifactSecurityFindings,
   registerFlowRuntimeGateway,
@@ -973,5 +973,80 @@ describe("validateJsonSchema", () => {
 
     expect(validateJsonSchema({ label: {}, items: [{ score: 3 }], choice: "yes" }, schema).valid)
       .toBe(false);
+  });
+});
+
+// #548: flow.runs.clear is destructive, so it is strict about its arguments. A
+// probe that passed `{ runId }` -- a key the method never understood -- had the
+// key ignored and the call fall through to the unscoped default, which deleted
+// 1,109 runs of history on mai. The RPC now refuses what it does not understand
+// and never clears everything unless told to in so many words.
+describe("flow.runs.clear argument contract (#548)", () => {
+  function terminalRun(workspaceId = "ws_test"): ReturnType<typeof createRun> {
+    const run = createRun({
+      flowName: "clear-test",
+      flowPath: "/tmp/clear-test/FLOW.md",
+      inputs: {},
+      triggeredBy: { kind: "manual", ref: "test" },
+      agentId: "main",
+      sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
+      workspaceId,
+      projectId: "project_test",
+    });
+    getDb().prepare("UPDATE flow_runs SET status = 'completed', completedAt = ? WHERE id = ?").run(new Date().toISOString(), run.id);
+    return run;
+  }
+  const remainingIds = () => listRuns({ limit: 500 }).map((r) => r.id).sort();
+
+  it("refuses an unrecognised scoping argument, names the accepted ones, and deletes nothing", async () => {
+    const run = terminalRun();
+    const api = makeApi();
+    const response = await api.call("flow.runs.clear", { runId: run.id });
+    expect(response.ok).toBe(false);
+    const message = String((response.payload as { message?: string })?.message ?? "");
+    expect(message).toContain("unrecognised argument runId");
+    expect(message).toContain("workspaceId, flowName, status, olderThanMs, all");
+    expect(message).toContain("all: true");
+    expect(message).toContain("Nothing was deleted");
+    expect(remainingIds()).toEqual([run.id]);
+  });
+
+  it("refuses an unknown key even beside a valid scope (fail closed)", async () => {
+    const run = terminalRun();
+    const api = makeApi();
+    const response = await api.call("flow.runs.clear", { workspaceId: run.workspaceId, runIds: [run.id] });
+    expect(response.ok).toBe(false);
+    expect(String((response.payload as { message?: string })?.message)).toContain("unrecognised argument runIds");
+    expect(remainingIds()).toEqual([run.id]);
+  });
+
+  it("refuses a call with no scope and no explicit all, and deletes nothing", async () => {
+    const run = terminalRun();
+    const api = makeApi();
+    const response = await api.call("flow.runs.clear", {});
+    expect(response.ok).toBe(false);
+    expect(String((response.payload as { message?: string })?.message)).toMatch(/no scope given.*all: true.*Nothing was deleted/);
+    expect(remainingIds()).toEqual([run.id]);
+  });
+
+  it("clears everything terminal only with all: true", async () => {
+    const a = terminalRun("ws_a");
+    const b = terminalRun("ws_b");
+    const live = createTestRun();
+    const api = makeApi();
+    const response = await api.call("flow.runs.clear", { all: true });
+    expect(response).toMatchObject({ ok: true, payload: { deleted: 2, skipped: 1 } });
+    expect(remainingIds()).toEqual([live.id]);
+    expect([a.id, b.id].every((id) => !remainingIds().includes(id))).toBe(true);
+  });
+
+  it("clears only the named scope", async () => {
+    const a = terminalRun("ws_a");
+    const b = terminalRun("ws_b");
+    const api = makeApi();
+    const response = await api.call("flow.runs.clear", { workspaceId: "ws_a" });
+    expect(response).toMatchObject({ ok: true, payload: { deleted: 1 } });
+    expect(remainingIds()).toEqual([b.id]);
+    expect(remainingIds()).not.toContain(a.id);
   });
 });

@@ -79,6 +79,7 @@ import {
 import {
   appendRuntimeEvent,
   applyTransition,
+  CLEAR_RUNS_SCOPES,
   clearRuns,
   countRuns,
   getRun,
@@ -445,15 +446,26 @@ export function createFlowRuntimeHandlers(
 
   // Clear terminal run history (#81). Deletes flow_runs + their flow_events /
   // flow_run_waits in one transaction; never touches non-terminal runs.
-  handlers.set("flow.runs.clear", async (params) =>
-    clearRuns({
+  //
+  // Destructive, so it is strict about its arguments (#548): a key it does not
+  // understand is refused with the accepted scopes named -- it used to be
+  // ignored, and `{ runId }` (a natural thing to pass) fell through to the
+  // unscoped default and deleted every terminal run on mai. An unscoped clear
+  // now needs an explicit `all: true`; `clearRuns` itself enforces that so the
+  // agent tool and any other caller get the same refusal.
+  handlers.set("flow.runs.clear", async (params) => {
+    rejectUnknownParams("flow.runs.clear", params, [...CLEAR_RUNS_SCOPES, "all"], {
+      hint: "to clear every terminal run on this instance pass all: true. Nothing was deleted.",
+    });
+    return clearRuns({
       workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
       flowName: typeof params.flowName === "string" ? params.flowName : undefined,
       status: parseRunStatusFilter(params.status),
       olderThanMs:
         params.olderThanMs == null ? undefined : numberParam(params.olderThanMs, "olderThanMs"),
-    }),
-  );
+      all: params.all === true,
+    });
+  });
 
   handlers.set("flow.conversation-locks.list", async () => ({
     locks: listConversationLocks(),
@@ -4054,6 +4066,27 @@ function requiredString(value: unknown, name: string): string {
 function stringParam(value: unknown, fallback: string): string {
   return typeof value === "string" && value.trim() ? value.trim() : fallback;
 }
+/**
+ * Refuse a call carrying a key the method does not understand. For a
+ * destructive method an ignored argument is the dangerous case: the caller
+ * believes it scoped the call and the method did something wider. The message
+ * names the accepted keys and, through `hint`, what the caller probably
+ * wanted, per the inform-the-agent rule.
+ */
+function rejectUnknownParams(
+  method: string,
+  params: Record<string, unknown>,
+  accepted: readonly string[],
+  options: { hint?: string } = {},
+): void {
+  const unknown = Object.keys(params).filter((key) => !accepted.includes(key));
+  if (unknown.length === 0) return;
+  throw new Error(
+    `${method}: unrecognised argument${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")}. ` +
+      `Accepted: ${accepted.join(", ")}.${options.hint ? ` ${options.hint}` : ""}`,
+  );
+}
+
 
 function numberParam(value: unknown, name: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
