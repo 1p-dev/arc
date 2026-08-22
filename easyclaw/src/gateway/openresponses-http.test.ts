@@ -1071,3 +1071,42 @@ describe("served-model reporting", () => {
     expect(body.model).toBe("openai-codex/gpt-5.6-luna");
   });
 });
+
+/** #533 on this surface: same refusal, same statuses, no 500. */
+describe("refused model reporting", () => {
+  it("answers an unknown model with 404 model_not_found rather than 500", async () => {
+    const { ModelRefusedError } = await import("../agents/model-refused-error.js");
+    agentCommand.mockClear();
+    agentCommand.mockRejectedValueOnce(
+      new ModelRefusedError({
+        message: `Model override "anthropic/nope" is not allowed for agent "main".`,
+        refusal: "not_in_catalog",
+        requestedModel: "anthropic/nope",
+        agentId: "main",
+      }),
+    );
+    const res = await postResponses(enabledPort, { model: "anthropic/nope", input: "hi" });
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as { error?: { code?: string; message?: string } };
+    expect(body.error?.code).toBe("model_not_found");
+    expect(body.error?.message).toContain("/v1/models");
+    expect(body.error?.message).not.toBe("internal error");
+  });
+
+  it("answers a closed model with 403 model_not_available", async () => {
+    const { ModelRefusedError } = await import("../agents/model-refused-error.js");
+    agentCommand.mockClear();
+    agentCommand.mockRejectedValueOnce(
+      new ModelRefusedError({
+        message: `Model override "anthropic/nope" is not allowed for agent "main".`,
+        refusal: "not_allowed",
+        requestedModel: "anthropic/nope",
+        agentId: "main",
+      }),
+    );
+    const res = await postResponses(enabledPort, { model: "anthropic/nope", input: "hi" });
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as { error?: { code?: string } };
+    expect(body.error?.code).toBe("model_not_available");
+  });
+});

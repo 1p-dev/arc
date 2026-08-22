@@ -1211,3 +1211,55 @@ describe("served-model reporting while streaming", () => {
     expect(new Set(models)).toEqual(new Set(["openai-codex/gpt-5.6-luna"]));
   });
 });
+
+/**
+ * #533: an inadmissible model must read as the caller's error, not ours.
+ * These assert the STATUS above all: a client retries 5xx and does not retry
+ * 4xx, so the old 500 turned a typo into a retry storm.
+ */
+describe("refused model reporting", () => {
+  async function refuse(refusal: "not_in_catalog" | "not_allowed") {
+    const { ModelRefusedError } = await import("../agents/model-refused-error.js");
+    agentCommand.mockClear();
+    agentCommand.mockRejectedValueOnce(
+      new ModelRefusedError({
+        message: `Model override "anthropic/nope" is not allowed for agent "main".`,
+        refusal,
+        requestedModel: "anthropic/nope",
+        agentId: "main",
+      }),
+    );
+    const res = await postChatCompletions(enabledPort, {
+      model: "anthropic/nope",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    const body = (await res.json()) as { error?: { message?: string; type?: string; code?: string } };
+    return { res, body };
+  }
+
+  it("answers an unknown model with 404 model_not_found", async () => {
+    const { res, body } = await refuse("not_in_catalog");
+    expect(res.status).toBe(404);
+    expect(body.error?.code).toBe("model_not_found");
+    // `not_found_error`, not OpenAI's literal `invalid_request_error` for this
+    // case: openAiErrorTypeForStatus is the single owner of status -> type and
+    // is what clients key retry/backoff on, and forking it for one code would
+    // change every other 404 this surface can produce. The status and the code
+    // are what carry the fix; the type is deliberately left to the table.
+    expect(body.error?.type).toBe("not_found_error");
+    expect(body.error?.message).toContain("/v1/models");
+    expect(body.error?.message).not.toContain("internal error");
+  });
+
+  it("answers a closed model with 403 model_not_available", async () => {
+    const { res, body } = await refuse("not_allowed");
+    expect(res.status).toBe(403);
+    expect(body.error?.code).toBe("model_not_available");
+    expect(body.error?.message).toContain("retrying");
+  });
+
+  it("sends no Retry-After: retrying a refusal changes nothing", async () => {
+    const { res } = await refuse("not_in_catalog");
+    expect(res.headers.get("retry-after")).toBeNull();
+  });
+});

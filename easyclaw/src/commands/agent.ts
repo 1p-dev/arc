@@ -33,6 +33,7 @@ function ttTag(key: string | undefined): string {
 }
 
 import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
+import { ModelRefusedError } from "../agents/model-refused-error.js";
 import {
   listAgentIds,
   resolveAgentDir,
@@ -1759,27 +1760,31 @@ async function agentCommandInternalAdmitted(
         inCatalog: isCatalogModel ?? false,
         allowCatalogModelOverride: opts.allowCatalogModelOverride === true,
       });
-      if (explicitRefusal === "provider_switched_off") {
-        // Operator intent, calm tone, and the remedy by name.
-        throw new Error(
-          formatProviderSwitchedOffRefusal(
-            sanitizeForLog(explicitRef.provider),
-            sanitizeForLog(explicitRef.model),
-          ),
-        );
-      }
-      if (explicitRefusal === "model_ignored") {
-        throw new Error(
-          formatModelIgnoredRefusal(
-            sanitizeForLog(explicitRef.provider),
-            sanitizeForLog(explicitRef.model),
-          ),
-        );
-      }
+      // A refusal carries its reason out of the selection layer rather than
+      // becoming a bare Error: consumers that have to answer "whose fault is
+      // this" were guessing, and the HTTP surfaces guessed 500 -- our fault,
+      // retry -- for what is a client error nobody should retry (#533).
       if (explicitRefusal) {
-        throw new Error(
-          `Model override "${sanitizeForLog(explicitRef.provider)}/${sanitizeForLog(explicitRef.model)}" is not allowed for agent "${sessionAgentId}".`,
-        );
+        const requestedModel = `${sanitizeForLog(explicitRef.provider)}/${sanitizeForLog(explicitRef.model)}`;
+        const message =
+          explicitRefusal === "provider_switched_off"
+            ? // Operator intent, calm tone, and the remedy by name.
+              formatProviderSwitchedOffRefusal(
+                sanitizeForLog(explicitRef.provider),
+                sanitizeForLog(explicitRef.model),
+              )
+            : explicitRefusal === "model_ignored"
+              ? formatModelIgnoredRefusal(
+                  sanitizeForLog(explicitRef.provider),
+                  sanitizeForLog(explicitRef.model),
+                )
+              : `Model override "${requestedModel}" is not allowed for agent "${sessionAgentId}".`;
+        throw new ModelRefusedError({
+          message,
+          refusal: explicitRefusal,
+          requestedModel,
+          agentId: sessionAgentId,
+        });
       }
       provider = explicitRef.provider;
       model = explicitRef.model;

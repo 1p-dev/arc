@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ImageContent } from "../agents/command/types.js";
 import { describeFailoverError } from "../agents/failover-error.js";
+import {
+  describeModelRefusalForHttp,
+  isModelRefusedError,
+} from "../agents/model-refused-error.js";
 import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/params.js";
 import { createDefaultDeps } from "../cli/deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
@@ -90,6 +94,23 @@ export function classifyOpenAiHttpError(err: unknown): {
   retryAfterSeconds?: number;
   body: { error: { message: string; type: string; code?: string } };
 } {
+  // A model refusal is a client error and must never read as 5xx: a
+  // well-behaved client retries 5xx with backoff, so a typo in a model id used
+  // to earn a retry storm instead of an immediate rejection (#533). Checked
+  // before describeFailoverError, which has no way to recognize it.
+  if (isModelRefusedError(err)) {
+    const refusal = describeModelRefusalForHttp(err);
+    return {
+      status: refusal.status,
+      body: {
+        error: {
+          message: refusal.message,
+          type: openAiErrorTypeForStatus(refusal.status),
+          code: refusal.code,
+        },
+      },
+    };
+  }
   const described = describeFailoverError(err);
   const status = described.status && described.status >= 400 ? described.status : 500;
   const message = status === 500 ? `internal error: ${described.message}` : described.message;

@@ -14,6 +14,10 @@ import { createDefaultDeps } from "../cli/deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpResponsesConfig } from "../config/types.gateway.js";
 import { emitAgentEvent, getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
+import {
+  describeModelRefusalForHttp,
+  isModelRefusedError,
+} from "../agents/model-refused-error.js";
 import { logWarn } from "../logger.js";
 import { renderFileContextBlock } from "../media/file-context.js";
 import {
@@ -750,15 +754,22 @@ export async function handleOpenResponsesHttpRequest(
       sendJson(res, 200, response);
     } catch (err) {
       logWarn(`openresponses: non-stream response failed: ${String(err)}`);
+      // A model refusal is the caller's error, not ours: answering 500 tells a
+      // client to retry a typo forever (#533). Everything else keeps the
+      // existing shape. `model` rather than the served label here on purpose --
+      // nothing served, so there is nothing else to name.
+      const refusal = isModelRefusedError(err) ? describeModelRefusalForHttp(err) : undefined;
       const response = createResponseResource({
         id: responseId,
         model,
         status: "failed",
         output: [],
-        error: { code: "api_error", message: "internal error" },
+        error: refusal
+          ? { code: refusal.code, message: refusal.message }
+          : { code: "api_error", message: "internal error" },
       });
       rememberResponseSession();
-      sendJson(res, 500, response);
+      sendJson(res, refusal?.status ?? 500, response);
     }
     return true;
   }
