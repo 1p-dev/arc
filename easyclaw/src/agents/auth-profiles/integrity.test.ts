@@ -252,6 +252,54 @@ describe("auth profile store reference integrity", () => {
     ).resolves.toEqual({ status: "store_unavailable" });
   });
 
+  it("writes a removal tombstone only for a profile that was actually there", async () => {
+    fs.writeFileSync(
+      authPath,
+      JSON.stringify({
+        version: 1,
+        profiles: {
+          "anthropic:live": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "live-access",
+            refresh: "live-refresh",
+            expires: 2_000_000_000_000,
+            accountId: "account-live",
+            email: "live@example.test",
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    // A removal that finds nothing must leave nothing behind, so a reader can
+    // treat a tombstone as proof the account was connected -- never as a
+    // record of an add the store refused.
+    await expect(
+      deleteAuthProfile({ profileId: "anthropic:never-connected", agentDir }),
+    ).resolves.toEqual({ status: "not_found" });
+    await expect(
+      deleteAuthProfilesForProvider({ provider: "openai-codex", agentDir }),
+    ).resolves.toEqual({ status: "updated", removedProfiles: [] });
+    expect(readJson(authPath).externalCliRemoved).toBeUndefined();
+
+    // Removing the live row does write one, carrying that account's identity.
+    await expect(
+      deleteAuthProfile({ profileId: "anthropic:live", agentDir }),
+    ).resolves.toMatchObject({ status: "deleted" });
+
+    const tombstones = readJson(authPath).externalCliRemoved as Record<
+      string,
+      { accountId?: string; email?: string; removedAt?: unknown }
+    >;
+    expect(Object.keys(tombstones)).toEqual(["anthropic:live"]);
+    expect(tombstones["anthropic:live"]).toMatchObject({
+      accountId: "account-live",
+      email: "live@example.test",
+    });
+    expect(typeof tombstones["anthropic:live"].removedAt).toBe("number");
+  });
+
   it("fails provider-wide removal closed when the auth store is unavailable", async () => {
     fs.writeFileSync(authPath, "{ not valid json", "utf8");
     const before = fs.readFileSync(authPath, "utf8");

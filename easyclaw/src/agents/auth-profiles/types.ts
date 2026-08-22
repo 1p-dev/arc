@@ -94,8 +94,18 @@ export type ProfileUsageStats = {
   oauthRefreshFailure?: OAuthRefreshFailureState;
 };
 
-/** Identity of a credential the operator explicitly removed; see
- *  {@link AuthProfileStore.externalCliRemoved}. */
+/**
+ * Identity of a credential the operator explicitly removed; see
+ * {@link AuthProfileStore.externalCliRemoved}.
+ *
+ * An entry is written ONLY when a live row was deleted from `profiles`: every
+ * writer guards on the credential being there first, and a removal that finds
+ * nothing writes nothing. So a tombstone is proof that the account WAS
+ * connected and was then removed at `removedAt`. It is never a record of an
+ * add the store refused -- reading it that way turned an operator's own
+ * removal into a phantom writer defect (#528). Pinned by integrity.test.ts,
+ * "writes a removal tombstone only for a profile that was actually there".
+ */
 export type RemovedProfileTombstone = {
   accountId?: string;
   userId?: string;
