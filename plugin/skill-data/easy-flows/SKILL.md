@@ -95,7 +95,7 @@ Every run lives in `/manage/flows`:
 Detail at `/manage/flows/:runId`:
 
 - **Live visualiser** of the flow on the left. The currently-active step flashes.
-- **Right rail** with run metadata, source/build traceability, inputs, progress, saved result, and a reverse-chronological event log.
+- **Right rail** with run metadata, source/build traceability, inputs, progress, saved result, and a reverse-chronological event log. When runtime healing was involved the log says what it DID and how it ended, not only that it was asked — a run whose healing repaired the build and one whose healing died moments after handover no longer leave the same trail.
 - **Clickable events and step rows** pan the visualiser to the affected card — the user can watch the run move through the graph.
 - **Live updates** as the run progresses; no refresh needed.
 
