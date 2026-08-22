@@ -90,7 +90,8 @@ warning in the logs -- so replace any you find with the numeric id.
 chats are allowed (keyed by the negative chat id, or `"*"`), `groupPolicy` plus
 `groupAllowFrom` say which senders are. `groupAllowFrom` falls back to
 `allowFrom` when unset. Never put a group chat id in `groupAllowFrom` -- negative
-ids belong under `groups`, and non-numeric entries are silently ignored.
+ids belong under `groups`, and non-numeric entries are ignored, each with one
+warning in the logs.
 `groupPolicy: "disabled"` keeps a new bot out of groups entirely, which is the
 right posture until someone decides otherwise.
 
