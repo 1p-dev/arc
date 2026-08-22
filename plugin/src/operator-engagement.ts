@@ -125,7 +125,25 @@ function isAbortTranscriptLine(parsed: unknown): boolean {
   const record = parsed as Record<string, unknown>;
   if (record.type === "custom" && record.customType === "openclaw:prompt-error") {
     const data = record.data;
-    return Boolean(data && typeof data === "object" && (data as Record<string, unknown>).error === "aborted");
+    if (!data || typeof data !== "object") return false;
+    const fields = data as Record<string, unknown>;
+    if (fields.error !== "aborted") return false;
+    // "aborted" alone does not say who. A gateway takedown writes the same
+    // word as the operator pressing stop, and reading it as the operator made
+    // a deploy restart pause an orchestrated job with "Operator interrupted
+    // task X" against someone who did nothing (#547).
+    //
+    // `abortReason` attributes it positively, from the vocabulary in
+    // easyclaw's abort-reason module. Only the two operator reasons count.
+    // Anything else -- a takedown, a timeout, a superseded run, or an honest
+    // "unknown" -- is not the operator's, and an older record with no
+    // abortReason keeps the previous meaning so nothing reclassifies
+    // retroactively.
+    const abortReason = fields.abortReason;
+    if (typeof abortReason === "string") {
+      return abortReason === "user_stop" || abortReason === "stop_command";
+    }
+    return true;
   }
   const msg = messageFromTranscriptLine(parsed);
   if (!msg || msg.role !== "toolResult") return false;

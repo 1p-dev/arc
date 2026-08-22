@@ -4049,6 +4049,25 @@ export async function runEmbeddedAttempt(
 
         if (promptError && promptErrorSource === "prompt" && !compactionOccurredThisAttempt) {
           try {
+            // The error a takedown leaves is the word "aborted", byte-identical
+            // to the operator pressing stop. `operator-engagement.ts` matches
+            // exactly that shape, so a deploy restart mid-task made the
+            // orchestrator pause the job with "Operator interrupted task X"
+            // against an operator who did nothing (#547).
+            //
+            // Attributed POSITIVELY from the abort-reason vocabulary rather
+            // than inferred from a missing gateway cause. Inferring would read
+            // "no cause recorded" as "the operator did it", and a cause is
+            // exactly what is missing on any path that never marked one --
+            // SIGTERM was such a path until ae9f1635c. `readAbortReason`
+            // already defaults to "unknown", which is honest, so an
+            // unattributed abort now says so instead of naming someone.
+            // From the SIGNAL, which is where the cause is actually set, and
+            // the same source line 4260 already trusts. The thrown error is a
+            // provider abort object that may not chain back to it, so reading
+            // the error would return "unknown" for a genuine user stop too --
+            // which would break the case this predicate exists to catch.
+            const abortReason = readAbortReason(runAbortController.signal.reason);
             sessionManager.appendCustomEntry("openclaw:prompt-error", {
               timestamp: Date.now(),
               runId: params.runId,
@@ -4057,6 +4076,7 @@ export async function runEmbeddedAttempt(
               model: params.modelId,
               api: params.model.api,
               error: describeUnknownError(promptError),
+              abortReason,
             });
           } catch (entryErr) {
             log.warn(`failed to persist prompt error entry: ${String(entryErr)}`);

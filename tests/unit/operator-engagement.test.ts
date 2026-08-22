@@ -85,6 +85,70 @@ describe("operator engagement index", () => {
     expect(lastOperatorMessageMs(sessionKey)).toBeNull();
   });
 
+  it("keys on reasons that exist in easyclaw's abort vocabulary (#547)", async () => {
+    // The reader hardcodes two strings from easyclaw's AbortReason union, which
+    // is a copy across the package boundary. If a rename lands there and not
+    // here, this predicate stops recognising a real operator stop and says
+    // nothing about it: the orchestrator would simply resume through
+    // interruptions. isAbortReason is the vocabulary's own guard.
+    const { isAbortReason } = await import("../../easyclaw/src/agents/abort-reason.js");
+
+    expect(isAbortReason("user_stop")).toBe(true);
+    expect(isAbortReason("stop_command")).toBe(true);
+  });
+
+  it("does not blame the operator for a gateway takedown (#547)", () => {
+    // A takedown writes the same `error: "aborted"` as a user stop. Reading it
+    // as the operator made a deploy restart mid-task pause an orchestrated job
+    // with "Operator interrupted task X" against someone who did nothing.
+    const operatorTs = "2026-06-09T17:00:00.000Z";
+    const abortTs = "2026-06-09T17:01:00.000Z";
+    setLastExternalUserAt(operatorTs);
+    writeSession([
+      {
+        type: "custom",
+        customType: "openclaw:prompt-error",
+        timestamp: abortTs,
+        data: { error: "aborted", abortReason: "unknown" },
+      },
+    ]);
+
+    expect(wasSessionInterruptedByOperator(sessionKey)).toBe(false);
+  });
+
+  it("still counts a genuine user stop, which is what this predicate is for", () => {
+    // The direction that must not regress: attributing positively is only safe
+    // if the operator case is actually attributed.
+    const operatorTs = "2026-06-09T17:00:00.000Z";
+    const abortTs = "2026-06-09T17:01:00.000Z";
+    setLastExternalUserAt(operatorTs);
+    writeSession([
+      {
+        type: "custom",
+        customType: "openclaw:prompt-error",
+        timestamp: abortTs,
+        data: { error: "aborted", abortReason: "user_stop" },
+      },
+    ]);
+
+    expect(wasSessionInterruptedByOperator(sessionKey)).toBe(true);
+  });
+
+  it("counts a /stop text command as the operator too", () => {
+    const abortTs = "2026-06-09T17:01:00.000Z";
+    setLastExternalUserAt("2026-06-09T17:00:00.000Z");
+    writeSession([
+      {
+        type: "custom",
+        customType: "openclaw:prompt-error",
+        timestamp: abortTs,
+        data: { error: "aborted", abortReason: "stop_command" },
+      },
+    ]);
+
+    expect(wasSessionInterruptedByOperator(sessionKey)).toBe(true);
+  });
+
   it("treats an abort after the latest operator message as an interrupt pause", () => {
     const operatorTs = "2026-06-09T17:00:00.000Z";
     const abortTs = "2026-06-09T17:01:00.000Z";
