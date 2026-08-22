@@ -29,6 +29,8 @@ function makeRun(flow: ParsedFlow, currentStepIndex: number) {
     stepAttempts: {},
     status: "running" as const,
     startedAt: new Date().toISOString(),
+    turn: 0,
+    stepShows: {},
   };
 }
 

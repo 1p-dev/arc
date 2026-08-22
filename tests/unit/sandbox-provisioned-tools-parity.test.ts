@@ -12,7 +12,12 @@ import { resolveAgentTools } from "../../plugin/src/agent-provision.js";
  * So assert the materialisation, not just the source of it.
  */
 describe("a provisioned sandboxed agent gets exactly the jail floor", () => {
-  const provision = () => resolveAgentTools("probe-agent", "support", false, true);
+  // "support" is a tool GROUP, not a role -- AgentRole is worker | coordinator
+  // | engram | passthrough. It typechecked as nothing because the isSandbox
+  // branch returns before any role check and pins the group itself, so this
+  // was passing a value the product cannot produce into a parameter this path
+  // never reads. Pass a real role; the sandbox pin is what is under test.
+  const provision = () => resolveAgentTools("probe-agent", "worker", false, true);
 
   it("allows the floor and nothing beyond it", () => {
     const jail = provision().sandbox?.tools?.allow ?? [];
@@ -48,7 +53,10 @@ describe("a provisioned sandboxed agent gets exactly the jail floor", () => {
   it("gives a NON-sandboxed agent a different, wider surface", () => {
     // Guard the guard: if `isSandbox` stopped being honoured, every assertion
     // above would still pass against whatever both branches returned.
-    const ordinary = resolveAgentTools("probe-agent", "support", false, false);
+    // Same role as the sandboxed call above, so the only difference between
+    // them is `isSandbox`. That is what makes this a guard on the pin rather
+    // than on the role.
+    const ordinary = resolveAgentTools("probe-agent", "worker", false, false);
     expect(ordinary.sandbox?.tools?.allow ?? []).not.toEqual([...SANDBOX_BUILTINS].toSorted());
   });
 });

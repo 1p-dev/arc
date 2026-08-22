@@ -34,6 +34,8 @@ beforeEach(() => {
   setDbPathForTests(nodePath.join(tmpDir, "orchestration.db"));
   setChatCatalogDbPathForTests(nodePath.join(tmpDir, "easy.db"));
   vi.mocked(loadSessionMeta).mockResolvedValue({
+    sessionId: "sid",
+    updatedAt: 1_787_000_000_000,
     model: "claude-opus-4-8",
     modelProvider: "anthropic",
     contextTokens: 1_000_000,
@@ -251,6 +253,7 @@ describe("getSessionContextUsage resolved compaction policy", () => {
       lastTurnPromptTokens: 20_000,
     });
     vi.mocked(loadSessionMeta).mockResolvedValueOnce({
+      updatedAt: 1_787_000_000_000,
       sessionId: "sid",
       model: "fake-32k",
       modelProvider: "dev",
@@ -285,6 +288,7 @@ describe("getSessionContextUsage resolved compaction policy", () => {
       lastTurnPromptTokens: 100_000,
     });
     vi.mocked(loadSessionMeta).mockResolvedValueOnce({
+      updatedAt: 1_787_000_000_000,
       sessionId: "sid",
       model: "wide-model",
       modelProvider: "dev",
@@ -333,6 +337,7 @@ describe("getSessionContextUsage resolved compaction policy", () => {
       lastTurnPromptTokens: 20_000,
     });
     vi.mocked(loadSessionMeta).mockResolvedValueOnce({
+      updatedAt: 1_787_000_000_000,
       sessionId: "sid",
       model: "claude-opus-4-8",
       modelProvider: "anthropic",
@@ -362,6 +367,7 @@ describe("getSessionContextUsage resolved compaction policy", () => {
       lastTurnPromptTokens: 150_711,
     });
     vi.mocked(loadSessionMeta).mockResolvedValueOnce({
+      updatedAt: 1_787_000_000_000,
       sessionId: "sid",
       contextTokens: 200_000,
     });

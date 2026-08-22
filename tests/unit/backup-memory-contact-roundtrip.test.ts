@@ -110,6 +110,11 @@ beforeEach(() => {
     sleep: { threshold_files: 7, threshold_minutes: 45, enabled: true },
     memory_write_skill: "memory-style-research",
     zones: null,
+    // Required since Memory Spaces gained an owner: memory-space-provider
+    // branches on `space_kind === "agent" && owner_agent_id`, so a fixture
+    // without them silently exercises only the shared-space path.
+    space_kind: "shared",
+    owner_agent_id: null,
   });
 
   const now = new Date().toISOString();

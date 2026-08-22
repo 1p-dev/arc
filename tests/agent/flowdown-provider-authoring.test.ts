@@ -16,7 +16,7 @@ import {
   expectToolNotCalled,
 } from "openclaw-test";
 import type { Trace } from "openclaw-test";
-import { getOrCreateSharedSmokeWorkspace } from "../helpers/shared-workspace";
+import { getOrCreateSharedSmokeWorkspace } from "../helpers/shared-workspace.js";
 import { testPrompt } from "../helpers/test-prompt.js";
 
 let ctx: TestContext;

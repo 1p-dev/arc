@@ -7,20 +7,20 @@ vi.mock("../../plugin/src/conversation-modes.js", () => ({
   shouldUseSpeakBackMode: () => false,
   SPEAK_BACK_TOOL: "speak_back",
 }));
-import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider";
+import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,
   getVaultService,
   setVaultRuntimeOptionsForTests,
-} from "../../easyclaw/src/vault/runtime";
-import { invalidateSandboxCache } from "../../plugin/src/agent-sandbox";
-import { getEffectiveToolsConfig } from "../../plugin/src/prompt-config";
-import { recordPluginTool } from "../../plugin/src/tool-registry";
-import { createOcVaultManageTool } from "../../plugin/src/tools/oc-vault-manage";
-import { createOcVaultTool } from "../../plugin/src/tools/oc-vault";
-import { resolveToolVisibility } from "../../plugin/src/tools-visibility";
-import { createVaultAgentContext, createVaultOperatorContext } from "../../plugin/src/vault-access";
-import { vaultClear, vaultInvalidate, vaultResolve, vaultStore } from "../../plugin/src/vault";
+} from "../../easyclaw/src/vault/runtime.js";
+import { invalidateSandboxCache } from "../../plugin/src/agent-sandbox.js";
+import { getEffectiveToolsConfig } from "../../plugin/src/prompt-config.js";
+import { recordPluginTool } from "../../plugin/src/tool-registry.js";
+import { createOcVaultManageTool } from "../../plugin/src/tools/oc-vault-manage.js";
+import { createOcVaultTool } from "../../plugin/src/tools/oc-vault.js";
+import { resolveToolVisibility } from "../../plugin/src/tools-visibility.js";
+import { createVaultAgentContext, createVaultOperatorContext } from "../../plugin/src/vault-access.js";
+import { vaultClear, vaultInvalidate, vaultResolve, vaultStore } from "../../plugin/src/vault.js";
 
 type ToolResult = {
   content: Array<{ type: string; text: string }>;

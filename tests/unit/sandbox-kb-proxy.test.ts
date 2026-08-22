@@ -26,8 +26,8 @@ import {
   listFilesUnderRoot,
   readFileWindow,
   resolveFileUnderRoot,
-} from "../../plugin/src/tools/sandbox-memory-search";
-import type { MemorySystemRow } from "../../plugin/src/memory-systems";
+} from "../../plugin/src/tools/sandbox-memory-search.js";
+import type { MemorySystemRow } from "../../plugin/src/memory-systems.js";
 
 let base: string;
 let root: string;

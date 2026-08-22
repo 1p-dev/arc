@@ -19,19 +19,19 @@ import {
   resolveTools,
   sameResolvedConfig,
   type ToolGroup,
-} from "../../plugin/src/agent-groups";
+} from "../../plugin/src/agent-groups.js";
 import {
   allowlistFromConfig,
   classifyNotFoundFromAllowlist,
-} from "../../plugin/src/agent-tool-allowlist";
+} from "../../plugin/src/agent-tool-allowlist.js";
 import {
   getDefaultForceLoadedTools,
   TOOLS_DISCOVERY_KERNEL,
-} from "../../plugin/src/prompt-config";
+} from "../../plugin/src/prompt-config.js";
 import {
   ensureOrdinaryAgentRuntimeTools,
   isRetainedAgentToolPolicy,
-} from "../../plugin/src/agent-provision";
+} from "../../plugin/src/agent-provision.js";
 
 const COORD_ONLY = ["task_spawn_worker", "task_approve_plan", "task_reject_plan", "job_request_input"];
 

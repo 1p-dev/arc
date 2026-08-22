@@ -13,14 +13,14 @@ import {
   readAgentToolAllowlist,
   readAgentToolAllowlistSync,
   readAgentToolPolicySync,
-} from "../../plugin/src/agent-tool-allowlist";
-import { getDefaultConfig } from "../../plugin/src/prompt-config";
-import { recordPluginTool } from "../../plugin/src/tool-registry";
+} from "../../plugin/src/agent-tool-allowlist.js";
+import { getDefaultConfig } from "../../plugin/src/prompt-config.js";
+import { recordPluginTool } from "../../plugin/src/tool-registry.js";
 import {
   requiresTeammateTool,
   requiresToolLoader,
   resolveToolVisibility,
-} from "../../plugin/src/tools-visibility";
+} from "../../plugin/src/tools-visibility.js";
 
 describe("ordinary runtime-tool visibility floor", () => {
   let directory: string;

@@ -19,14 +19,14 @@
  */
 import { describe, it, expect } from "vitest";
 import { ENGRAM_NATIVE_TOOL_NAMES } from "../../easyclaw/src/engram/runtime-policy.js";
-import { resolveTools } from "../../plugin/src/agent-groups";
+import { resolveTools } from "../../plugin/src/agent-groups.js";
 import {
   MAIN_EXTRA_TOOLS,
   COORDINATOR_TOOLS,
   WORKER_TOOLS,
   SUPPORT_TOOLS,
   SANDBOX_BUILTINS,
-} from "../../plugin/src/agent-groups-access";
+} from "../../plugin/src/agent-groups-access.js";
 import {
   TOOLS_COMMUNICATION,
   TOOLS_ANY_ACTIVE,
@@ -44,9 +44,9 @@ import {
   TOOLS_MANAGEMENT,
   TOOLS_FLOW_RUN_INSPECT,
   TOOLS_DYNAMIC_AUTHORING,
-} from "../../plugin/src/agent-tool-groups";
-import { getTool } from "../../plugin/src/tool-registry";
-import { getToolset } from "../../plugin/src/toolsets";
+} from "../../plugin/src/agent-tool-groups.js";
+import { getTool } from "../../plugin/src/tool-registry.js";
+import { getToolset } from "../../plugin/src/toolsets.js";
 
 // The four verbs that must live only in TOOLS_COORDINATOR_ONLY and
 // flow only into COORDINATOR_TOOLS. Listed here so the test is

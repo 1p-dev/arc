@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   channelEventMatches,
   normaliseMessageReceivedEvent,
-} from "../../plugin/src/flowTriggerRuntime";
+} from "../../plugin/src/flowTriggerRuntime.js";
 
 // Regression for #140: an inbound WhatsApp message never fired a Flowdown
 // `channel.message` trigger even though the same trigger fired for Telegram.

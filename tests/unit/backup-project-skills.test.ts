@@ -154,6 +154,10 @@ describe("project skill backup schema v6", () => {
       sleep: { threshold_files: 10, threshold_minutes: 60, enabled: true },
       memory_write_skill: skillName,
       zones: null,
+      // See the note in backup-memory-contact-roundtrip: without these the
+      // fixture only ever exercises the shared-space path.
+      space_kind: "shared",
+      owner_agent_id: null,
     });
     const now = new Date().toISOString();
     getDb().prepare(

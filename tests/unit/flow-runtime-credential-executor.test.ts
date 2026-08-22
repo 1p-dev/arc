@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { executeFlowRuntimeCredentialRequest } from "../../plugin/src/flow-runtime-credential-executor";
+import { executeFlowRuntimeCredentialRequest } from "../../plugin/src/flow-runtime-credential-executor.js";
 
 function input(overrides: Record<string, unknown> = {}) {
   return {

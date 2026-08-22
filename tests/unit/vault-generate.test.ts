@@ -4,7 +4,7 @@ import {
   VAULT_GENERATE_FORMATS,
   generateVaultSecretValue,
   parseVaultGenerateSpec,
-} from "../../plugin/src/vault-generate";
+} from "../../plugin/src/vault-generate.js";
 
 const CHARSET_PATTERNS = {
   hex: /^[0-9a-f]+$/,

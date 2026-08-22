@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveTools } from "../../plugin/src/agent-groups";
-import { getDefaultForceLoadedTools } from "../../plugin/src/prompt-config";
+import { resolveTools } from "../../plugin/src/agent-groups.js";
+import { getDefaultForceLoadedTools } from "../../plugin/src/prompt-config.js";
 
 describe("oc_context_usage dispatchability", () => {
   it("keeps the tool loadable for every ordinary active role policy", () => {

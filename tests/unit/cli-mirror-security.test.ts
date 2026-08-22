@@ -27,7 +27,7 @@ vi.mock("openclaw/plugin-sdk/gateway-runtime", () => ({
   revokeLocalRuntimeGatewayCapability: runtimeMocks.revokeCapability,
 }));
 
-import { createCliMirrorTool } from "../../plugin/src/tools/cli-mirror";
+import { createCliMirrorTool } from "../../plugin/src/tools/cli-mirror.js";
 
 function fakeChild() {
   const child = new EventEmitter() as EventEmitter & {

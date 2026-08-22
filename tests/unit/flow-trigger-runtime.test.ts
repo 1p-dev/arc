@@ -99,7 +99,8 @@ function makeApi() {
     async call(method: string, params: Record<string, unknown> = {}) {
       const handler = handlers.get(method);
       if (!handler) throw new Error(`missing handler: ${method}`);
-      let response: { ok: boolean; payload?: any } | null = null;
+      type CallResponse = { ok: boolean; payload?: any };
+      let response: CallResponse | null = null;
       await handler({
         params,
         respond(ok: boolean, payload?: unknown) {
@@ -107,7 +108,12 @@ function makeApi() {
         },
       });
       if (!response) throw new Error("handler did not respond");
-      return response;
+      // `respond` is called from inside the handler, which TS's control flow
+      // cannot see, so it still believes `response` is null here and narrows
+      // the post-guard type to `never`. Every property read on the result then
+      // errored -- 87 of them across these four files. The cast restores the
+      // shape the guard has already proved.
+      return response as CallResponse;
     },
     async emit(name: string, event: unknown, context?: unknown) {
       for (const hook of hooks.get(name) ?? []) {
