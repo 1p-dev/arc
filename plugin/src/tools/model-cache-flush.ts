@@ -16,27 +16,48 @@
  * This is the non-destructive recovery for "the picker/agent is using a stale
  * model or provider view": a retired model still listed, a refreshed token not
  * picked up, a catalogue edit not visible, a provider that won't go away.
+ *
+ * What was actually cleared is in the gateway's log, not in this response --
+ * see the note on `triggerFlush` for why this surface cannot honestly say.
  */
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
-/** Caches dropped by a flush — reported back so callers can show what happened. */
-const FLUSHED_CACHES = [
-  "auth-profile-snapshots",
-  "model-catalog",
-  "provider-runtime-hooks",
-  "plugin-manifest-registry",
-  "model-pricing",
-  "chutes-models",
-  "opencode-zen-models",
-  "easy-models-disk-catalog",
-] as const;
-
-function triggerFlush(): { signal: "SIGUSR2"; caches: string[] } {
-  // Raise SIGUSR2 on our own process; the gateway + easy-models handlers run
-  // synchronously inside the same process and clear their respective caches.
+/**
+ * This reports that a flush was REQUESTED and deliberately names no caches
+ * (#581).
+ *
+ * It used to answer with a hardcoded list, which had drifted to three missing
+ * and one wrong: the gateway clears `cli-credentials`, `image-model-discovery`
+ * and `providers-store-open` too, and `easy-models-disk-catalog` is cleared by
+ * that extension's own handler rather than by the gateway's. But the drift is
+ * the symptom. The defect is that ANY list here is a prediction rather than a
+ * report, and would be even if someone corrected it today:
+ *
+ *   - `process.kill(self, "SIGUSR2")` delivers on a LATER TICK. When this
+ *     function returns, nothing has been cleared yet, so a list describes what
+ *     is expected to happen, not what happened.
+ *   - The signal fans out to independent handlers -- the gateway's core caches
+ *     and the easy-models disk catalogue -- so no single caller sees the union.
+ *   - Each cache is cleared under its own try/catch, so a flush can partially
+ *     fail; the gateway's result carries `failed` alongside `cleared`, and a
+ *     constant cannot express that at all.
+ *
+ * The gateway already logs the truth, from the flush's own return value:
+ * `model/provider caches flushed (cleared: ...; failed: ...)`. That log is the
+ * authoritative record, and pointing at it beats restating a guess.
+ *
+ * Do not "improve" this by reinstating a list from
+ * `agents/model-provider-cache.ts`. A copy of that list is a second place to
+ * drift, and it would still be answering before the work had happened.
+ */
+function triggerFlush(): { signal: "SIGUSR2"; flush: "requested" } {
+  // Raise SIGUSR2 on our own process; the gateway and easy-models handlers each
+  // clear their own caches when the signal is delivered.
   process.kill(process.pid, "SIGUSR2");
-  return { signal: "SIGUSR2", caches: [...FLUSHED_CACHES] };
+  // Named `flush` rather than `status`: the agent-tool envelope below has its
+  // own `status: "ok"`, and a spread would have silently overwritten it.
+  return { signal: "SIGUSR2", flush: "requested" };
 }
 
 /** Register the `models.flushCaches` gateway RPC (UI / SDK callers). */
@@ -63,7 +84,7 @@ export function createFlushModelCachesTool() {
     name: "oc_flush_model_caches",
     label: "Flush Model & Provider Caches",
     description:
-      "Flush every in-process model/provider cache without restarting the gateway: auth-profile snapshots, the model catalog, provider runtime hooks, the plugin manifest registry, model pricing, the per-provider model caches, and the curated-catalogue disk cache. Use when the live model/provider view is stale and the on-disk truth is already correct: a retired or removed model still showing in the picker, a just-refreshed token not taking effect, a catalogue/config edit not visible, or a provider that won't disconnect. It re-reads everything from disk on the next request. It does NOT change any config, credential, or catalogue — it only drops caches; if the underlying config is wrong, fix that first (this won't invent models that aren't there). Returns the list of caches cleared.",
+      "Flush every in-process model/provider cache without restarting the gateway: auth-profile snapshots, the model catalog, provider runtime hooks, the plugin manifest registry, model pricing, the per-provider model caches, and the curated-catalogue disk cache. Use when the live model/provider view is stale and the on-disk truth is already correct: a retired or removed model still showing in the picker, a just-refreshed token not taking effect, a catalogue/config edit not visible, or a provider that won't disconnect. It re-reads everything from disk on the next request. It does NOT change any config, credential, or catalogue — it only drops caches; if the underlying config is wrong, fix that first (this won't invent models that aren't there). Returns that the flush was requested; the signal is handled on the next tick, so read the gateway log line `model/provider caches flushed (cleared: ...)` for what was actually dropped.",
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>) {
       try {
