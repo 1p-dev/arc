@@ -8,7 +8,6 @@ const EASYCLAW_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const REPO_ROOT = path.resolve(EASYCLAW_ROOT, "..");
 const NON_PRODUCTION_CODE_FILES = new Set([
   path.join(EASYCLAW_ROOT, "scripts", "zai-fallback-repro.ts"),
-  path.join(EASYCLAW_ROOT, "src", "commands", "doctor-config-flow.test-utils.ts"),
   path.join(EASYCLAW_ROOT, "src", "config", "test-helpers.ts"),
   path.join(EASYCLAW_ROOT, "src", "gateway", "test-helpers.e2e.ts"),
   path.join(EASYCLAW_ROOT, "src", "gateway", "test-helpers.mocks.ts"),

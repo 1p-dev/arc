@@ -16,7 +16,6 @@ const programMocks = vi.hoisted(() => {
     runChannelLogin: vi.fn(),
     runChannelLogout: vi.fn(),
     runTui: vi.fn(),
-    loadAndMaybeMigrateDoctorConfig: vi.fn(),
     ensureConfigReady: vi.fn(),
     ensurePluginRegistryLoaded: vi.fn(),
     runtime: {
@@ -40,8 +39,6 @@ export const callGateway = programMocks.callGateway as AnyMock;
 export const runChannelLogin = programMocks.runChannelLogin as AnyMock;
 export const runChannelLogout = programMocks.runChannelLogout as AnyMock;
 export const runTui = programMocks.runTui as AnyMock;
-export const loadAndMaybeMigrateDoctorConfig =
-  programMocks.loadAndMaybeMigrateDoctorConfig as AnyMock;
 export const ensureConfigReady = programMocks.ensureConfigReady as AnyMock;
 export const ensurePluginRegistryLoaded = programMocks.ensurePluginRegistryLoaded as AnyMock;
 
@@ -98,9 +95,6 @@ vi.mock("../gateway/call.js", () => ({
 vi.mock("./deps.js", () => ({ createDefaultDeps: () => ({}) }));
 vi.mock("./plugin-registry.js", () => ({
   ensurePluginRegistryLoaded: programMocks.ensurePluginRegistryLoaded,
-}));
-vi.mock("../commands/doctor-config-flow.js", () => ({
-  loadAndMaybeMigrateDoctorConfig: programMocks.loadAndMaybeMigrateDoctorConfig,
 }));
 vi.mock("./program/config-guard.js", () => ({
   ensureConfigReady: programMocks.ensureConfigReady,
