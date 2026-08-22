@@ -171,6 +171,38 @@ describe("gateway agent create transaction", () => {
     });
   });
 
+  it("leaves the agent directory count unchanged when the create's write fails", async () => {
+    // The test that would have caught the live failure, and the reason it is
+    // here rather than beside the mocked ones: a mocked fs can only say which
+    // `rm` was called. It cannot see that `mkdir(recursive)` created a PARENT
+    // that nothing removes. Four green unit tests missed exactly that, and mai
+    // went 78 -> 79 on the first refused create (#572).
+    await withTempAgentConfig(async ({ root, configPath }) => {
+      const agentsDir = path.join(root, "agents");
+      await fs.mkdir(agentsDir, { recursive: true });
+      const before = (await fs.readdir(agentsDir)).length;
+      // Make the config write fail for real: replace the file with a directory
+      // after the handler has loaded it, so the atomic replace cannot land.
+      loadConfigHook.afterLoad = () => {
+        try {
+          fsSync.rmSync(configPath, { force: true });
+          fsSync.mkdirSync(configPath, { recursive: true });
+        } catch {
+          // already a directory from a previous load
+        }
+      };
+
+      const { promise } = callCreate({
+        name: "Work",
+        workspace: path.join(root, "workspace-work"),
+      });
+      await Promise.resolve(promise).catch(() => undefined);
+
+      // The assertion the box makes, not the one the mock makes.
+      expect((await fs.readdir(agentsDir)).length).toBe(before);
+    });
+  });
+
   it("re-derives against the config that won the root CAS, losing neither", async () => {
     await withTempAgentConfig(async ({ root, configPath }) => {
       writeAgentDeletionTombstone("work");

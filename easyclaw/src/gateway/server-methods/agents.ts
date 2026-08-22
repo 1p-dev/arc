@@ -129,6 +129,19 @@ async function pathExists(target: string): Promise<boolean> {
   }
 }
 
+/**
+ * Remove a directory only if it is empty. Used for a parent that
+ * `mkdir(..., {recursive:true})` created on our behalf: if anything else has
+ * since put something in it, leaving it is the correct outcome.
+ */
+async function removeIfEmpty(target: string): Promise<void> {
+  try {
+    await fs.rmdir(target);
+  } catch {
+    // Not empty, not there, or not ours to remove.
+  }
+}
+
 /** Best effort: a failed cleanup must not turn a refused create into a throw. */
 async function removeIfPresent(target: string): Promise<void> {
   try {
@@ -630,12 +643,30 @@ export const agentsHandlers: GatewayRequestHandlers = {
     // filesystem as it found it (#572). Only what THIS call created is removed:
     // `workspace` may point at a folder the operator already had, and deleting
     // that on a lost race would be far worse than the orphan it fixes.
+    // The transcripts path resolves to `<state>/agents/<id>/sessions`, and
+    // `mkdir(..., {recursive:true})` creates the PARENT too -- so removing only
+    // the leaf leaves `<id>` behind, which is the very directory the count is
+    // of. Caught on mai at 78 -> 79 with four green unit tests behind it: every
+    // one asserted a call I made rather than the state I claimed (#572).
+    //
+    // The parent is taken from the path we actually created rather than from a
+    // second resolver, so the two cannot disagree, and it is removed with
+    // `rmdir` rather than a recursive delete: that succeeds only if it is
+    // empty, which is the whole safety argument. If anything else has put a
+    // file there in the meantime, it stays.
     const transcriptsDir = resolveSessionTranscriptsDirForAgent(agentId);
+    const agentHomeDir = path.dirname(transcriptsDir);
+    const agentHomeExisted = await pathExists(agentHomeDir);
     const workspaceExisted = await pathExists(workspaceDir);
-    const transcriptsExisted = await pathExists(transcriptsDir);
 
     await ensureAgentWorkspace({ dir: workspaceDir, ensureBootstrapFiles: !skipBootstrap });
     await fs.mkdir(transcriptsDir, { recursive: true });
+
+    const undoDirectories = async () => {
+      await removeIfPresent(transcriptsDir);
+      if (!agentHomeExisted) await removeIfEmpty(agentHomeDir);
+      if (!workspaceExisted) await removeIfPresent(workspaceDir);
+    };
 
     // One retry on a lost race, and it RE-DERIVES rather than re-writing (#572).
     // Writing the same computed config a second time would overwrite whatever
@@ -646,8 +677,9 @@ export const agentsHandlers: GatewayRequestHandlers = {
     // Once, not a loop: on a box being written continuously a loop would spin,
     // and two losses running is real contention the caller should be told about
     // rather than have hidden.
-    if (
-      !(await writeAgentConfigOrRespond(nextConfig, { agentFileReviveIds: [agentId] }, respond, {
+    let written = false;
+    try {
+      written = await writeAgentConfigOrRespond(nextConfig, { agentFileReviveIds: [agentId] }, respond, {
         rebuild: () => {
           cfg = loadConfig();
           if (findAgentEntryIndex(listAgentEntries(cfg), agentId) >= 0) return null;
@@ -660,13 +692,18 @@ export const agentsHandlers: GatewayRequestHandlers = {
           });
           return applyAgentConfig(rebuilt, { agentId, agentDir: resolveAgentDir(rebuilt, agentId) });
         },
-      }))
-    ) {
+      });
+    } catch (error) {
+      // Any failed write, not only a refusal: a thrown one (a bad disk, an
+      // unwritable config path) left the same litter and took the same fix.
+      await undoDirectories();
+      throw error;
+    }
+    if (!written) {
       // The directories go first on purpose -- a failure creating them must not
       // leave a config entry pointing at nothing -- so the fix for the other
       // direction is to undo, not to reorder.
-      if (!transcriptsExisted) await removeIfPresent(transcriptsDir);
-      if (!workspaceExisted) await removeIfPresent(workspaceDir);
+      await undoDirectories();
       return;
     }
 
