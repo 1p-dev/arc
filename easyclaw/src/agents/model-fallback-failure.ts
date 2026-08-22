@@ -378,14 +378,28 @@ export function presentTerminalModelFailure(params: {
   }
 
   if (reason === "gateway_restarting") {
+    // A restart is coming back; a stop may not, so the card must not promise a
+    // return it cannot make (#546, and {f1d}'s SIGTERM work in #509 is what
+    // made a stop able to reach this card at all). The cause travels on the
+    // attempt from the queue, so this stays a pure function of its input.
+    const drainCause = attempts.find((attempt) => attempt.drainCause)?.drainCause;
+    const title =
+      drainCause === "stop"
+        ? "The gateway is shutting down"
+        : drainCause === "restart"
+          ? "The gateway is restarting"
+          : "The gateway is not accepting new work";
+    const closing =
+      drainCause === "restart"
+        ? "Send the message again in a moment."
+        : "It will answer when the instance is running again.";
     return {
       reason,
       // No provider named and no availableProviders hint: nothing about this
       // failure is about a provider, and naming one is what made a customer
       // ask whether they even had a Groq account (#542).
-      title: "The gateway is restarting",
-      message:
-        "This instance is restarting and is not accepting new work. Nothing is wrong with the model or the account. Send the message again in a moment.",
+      title,
+      message: `This instance is not accepting new work. Nothing is wrong with the model or the account. ${closing}`,
       action: { label: "Back to the chat", path: "/" },
       attempts,
       availableProviders,

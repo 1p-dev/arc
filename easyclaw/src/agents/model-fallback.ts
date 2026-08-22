@@ -13,7 +13,7 @@ import {
 import type { ModelCapabilityGrade } from "../config/types.models.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { isGatewayDrainingError } from "../process/command-queue.js";
+import { getGatewayDrainCause, isGatewayDrainingError } from "../process/command-queue.js";
 import {
   candidateModelFitsThread,
   formatContextFit,
@@ -1675,11 +1675,13 @@ export async function runWithModelFallback<T>(params: {
       // reason's policy row is all-false.
       if (isGatewayDrainingError(err)) {
         lastError = err;
+        const drainCause = getGatewayDrainCause();
         attempts.push({
           provider: candidate.provider,
           model: candidate.model,
           error: errMessage,
           reason: "gateway_restarting",
+          ...(drainCause ? { drainCause } : {}),
         });
         break;
       }

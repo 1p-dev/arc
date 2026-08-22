@@ -180,7 +180,7 @@ export async function runGatewayLoop(params: {
         // stop with a turn in flight (#509). Aborting unwinds each request
         // through its own error path, where a draining gateway now reports
         // 503 rather than a silence the caller cannot tell from an answer.
-        markGatewayDraining();
+        markGatewayDraining(isRestart ? "restart" : "stop");
         if (!isRestart) {
           const stoppingRuns = getActiveEmbeddedRunCount();
           if (stoppingRuns > 0) {

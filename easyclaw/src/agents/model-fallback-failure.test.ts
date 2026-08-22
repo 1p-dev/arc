@@ -163,11 +163,49 @@ describe("presentTerminalModelFailure", () => {
     });
 
     expect(result.reason).toBe("gateway_restarting");
-    expect(result.title).toBe("The gateway is restarting");
+    // No cause recorded: neither promise nor deny a return.
+    expect(result.title).toBe("The gateway is not accepting new work");
+    expect(result.message).toContain("running again");
     expect(result.message).not.toContain("groq");
     expect(result.message).not.toContain("fallback chain");
     expect(result.message).not.toContain("No working model");
     expect(result.provider).toBeUndefined();
+  });
+
+  // #546: a restart is coming back and a stop may not, so the card says the
+  // true thing for each rather than hedging one string across both. A stop can
+  // reach this card at all only because #509 made SIGTERM drain.
+  it.each([
+    {
+      drainCause: "restart" as const,
+      title: "The gateway is restarting",
+      closing: "Send the message again in a moment.",
+      forbidden: "running again",
+    },
+    {
+      drainCause: "stop" as const,
+      title: "The gateway is shutting down",
+      closing: "It will answer when the instance is running again.",
+      forbidden: "again in a moment",
+    },
+  ])("says the true thing for a $drainCause", ({ drainCause, title, closing, forbidden }) => {
+    const result = presentTerminalModelFailure({
+      attempts: [
+        {
+          provider: "anthropic",
+          model: "claude-opus-5",
+          error: "Gateway is draining for restart; new tasks are not accepted",
+          reason: "gateway_restarting",
+          drainCause,
+        },
+      ],
+      availableProviderIds: ["groq"],
+    });
+
+    expect(result.title).toBe(title);
+    expect(result.message).toContain(closing);
+    expect(result.message).not.toContain(forbidden);
+    expect(result.message).not.toContain("groq");
   });
 
   it("reports exhausted context capacity instead of a missing model configuration", () => {

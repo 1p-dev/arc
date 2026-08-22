@@ -145,6 +145,7 @@ type LaneWidthGovernor = (
 
 const queueState = resolveGlobalSingleton(COMMAND_QUEUE_STATE_KEY, () => ({
   gatewayDraining: false,
+  gatewayDrainCause: undefined as GatewayDrainCause | undefined,
   lanes: new Map<string, LaneState>(),
   nextTaskId: 1,
   laneWidthGovernor: null as LaneWidthGovernor | null,
@@ -306,8 +307,19 @@ function drainLane(lane: string) {
  * Mark gateway as draining for restart so new enqueues fail fast with
  * `GatewayDrainingError` instead of being silently killed on shutdown.
  */
-export function markGatewayDraining(): void {
+/** Why the gateway stopped accepting work: a restart is coming back, a stop
+ * may not. Customer-facing copy differs on exactly that (#546), so the cause
+ * travels with the condition instead of being guessed at the surface. */
+export type GatewayDrainCause = "stop" | "restart";
+
+export function markGatewayDraining(cause: GatewayDrainCause = "restart"): void {
   queueState.gatewayDraining = true;
+  queueState.gatewayDrainCause = cause;
+}
+
+/** The recorded cause, or undefined when the gateway is not draining. */
+export function getGatewayDrainCause(): GatewayDrainCause | undefined {
+  return queueState.gatewayDraining ? queueState.gatewayDrainCause : undefined;
 }
 
 /**
