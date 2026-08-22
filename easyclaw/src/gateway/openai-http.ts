@@ -1197,6 +1197,16 @@ export async function handleOpenAiHttpRequest(
   // and the label has to follow the producer. A run that has recorded no
   // dispatch reads as absent and falls back to the requested id, which is the
   // behavior that shipped before this.
+  //
+  // RESOLVING PER CHUNK IS REQUIRED, NOT INCIDENTAL, and it reads like a hot
+  // path that wants memoising -- it was proposed once on those grounds. It
+  // cannot be hoisted to one label per stream: a continuation runs under a
+  // different runId, and a mid-stream fallback means chunks before and after it
+  // were produced by different models, which is the case #489 exists for. The
+  // test at openai-http.test.ts "labels each chunk with the dispatch producing
+  // it, and follows a mid-stream switch" pins exactly that, so a memoising
+  // "optimisation" reddens it. The cost being defended is a Map.get plus a pure
+  // string build.
   const chunkModel = (forRunId: string) =>
     resolveActiveModelLabel({
       requested: model,
