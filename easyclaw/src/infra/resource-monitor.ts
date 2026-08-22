@@ -163,6 +163,13 @@ export interface ResourceSnapshot {
    * a 10s cadence is not a quiet system; it is a blind one.
    */
   observedIntervalMs?: number;
+  /**
+   * Present while the tracker is treating a starved sampler as pressure
+   * (#575), so a reader of this marker can tell an `elevated` state that came
+   * from bytes apart from one that came from the sampler not running. Absent
+   * means not starved, and absent on older markers means unknown.
+   */
+  samplerStarved?: true;
   cgroupMode: string;
   memory: {
     currentBytes: number;
@@ -340,6 +347,8 @@ const DISK_SAMPLE_TIMEOUT_MS = 30_000;
 
 /** Re-sample aggressively after the disk reaches critical capacity. */
 const DISK_EMERGENCY_SAMPLE_INTERVAL_MS = 2_000;
+/** A tick slower than its own cadence must not reschedule itself at zero. */
+const MIN_SCHEDULE_DELAY_MS = 250;
 
 export function resolveResourcesConfig(cfg?: OpenClawConfig): ResolvedResourcesConfig {
   const raw = (cfg as { resources?: Record<string, unknown> } | undefined)?.resources ?? {};
@@ -653,6 +662,14 @@ export function startResourceMonitor(opts: {
   /** When the previous tick ran, so a sample can report the gap it actually
    * observed rather than the one it was scheduled at (#570). */
   let lastTickAtMs: number | null = null;
+  /**
+   * When the current tick STARTED, for the scheduler only (#575). Distinct from
+   * `lastTickAtMs` on purpose: that one is stamped after a tick completes so a
+   * thrown tick leaves a visible gap (#570); this one is stamped at entry so a
+   * thrown tick still fires the next one on cadence. Conflating them would make
+   * starvation either invisible or self-inflicted.
+   */
+  let tickStartedAtMs: number | null = null;
   let tickCount = 0;
   let lastDisk: DiskSnapshot | null = null;
   let recentPressurePeak: RecentPressurePeak | null = null;
@@ -1072,8 +1089,9 @@ export function startResourceMonitor(opts: {
   sharedState.requestDiskRefresh = refreshDisk;
 
   const tick = async () => {
+    tickStartedAtMs = Date.now();
     try {
-      const atMs = Date.now();
+      const atMs = tickStartedAtMs;
       const memory = reader.readMemory() ?? CgroupReader.devFallbackMemory();
       const cpuRaw = reader.readCpu();
 
@@ -1106,7 +1124,24 @@ export function startResourceMonitor(opts: {
         usedBytes: memory.workingSetBytes,
         limitBytes: memory.limitBytes,
         psi: reader.readMemoryPressure(),
+        // The sampler's own cadence and the gap it actually observed (#575):
+        // a starved sampler is treated as one level of pressure by the tracker.
+        sampleIntervalMs: resolved.sampleSeconds * 1000,
+        ...(lastTickAtMs === null ? {} : { observedIntervalMs: atMs - lastTickAtMs }),
       });
+      // One line per EPISODE, not per tick, at WARN on entry so "is this
+      // triggering continually" is answerable from the journal by counting
+      // lines (#575). Recovery at INFO so the pairs are visible without
+      // inflating that count.
+      if (update.starvation.entered) {
+        log.warn(
+          `sampler starved: gap ${Math.round((update.starvation.gapMs ?? 0) / 1000)}s on a ${resolved.sampleSeconds}s cadence; treating as pressure, posture now ${update.state}`,
+        );
+      } else if (update.starvation.recovered) {
+        log.info(
+          `sampler recovered: ${resolved.sampleSeconds}s cadence restored; starvation pressure released, posture now ${update.state}`,
+        );
+      }
       const cpuUpdate = cpuTracker.update({ atMs, throttledPercent });
       recentPressurePeak = updateRecentPressurePeak({
         current: recentPressurePeak,
@@ -1138,6 +1173,7 @@ export function startResourceMonitor(opts: {
         state: update.state,
         sampleIntervalMs: resolved.sampleSeconds * 1000,
         ...(lastTickAtMs === null ? {} : { observedIntervalMs: atMs - lastTickAtMs }),
+        ...(update.starvation.active ? { samplerStarved: true as const } : {}),
         // Stamped from THIS tick so the next one reports a real gap. Set here
         // rather than at tick entry: a tick that throws must not make the next
         // gap look normal by pretending this one completed.
@@ -1309,9 +1345,19 @@ export function startResourceMonitor(opts: {
       return;
     }
     const diskUrgent = sharedState.diskSafeguard.active || diskTracker.current === "critical";
-    const delayMs = diskUrgent
+    const cadenceMs = diskUrgent
       ? Math.min(resolved.sampleSeconds * 1000, DISK_EMERGENCY_SAMPLE_INTERVAL_MS)
       : resolved.sampleSeconds * 1000;
+    // FIXED INTERVAL, measured from when the last tick STARTED, not from when
+    // it finished (#575). Scheduled from completion, the cadence was "interval
+    // plus however long the tick took", and every slow tick compounded into
+    // the next gap -- so under exactly the GC thrash a runaway climb produces,
+    // the sampler fell further behind the more it was needed, and a gap read
+    // by #570 measured our own backlog as much as the box. Anchoring to the
+    // start keeps the cadence honest; the floor stops a tick slower than its
+    // own cadence from turning into a busy loop.
+    const elapsedMs = tickStartedAtMs === null ? 0 : Math.max(0, Date.now() - tickStartedAtMs);
+    const delayMs = Math.max(MIN_SCHEDULE_DELAY_MS, cadenceMs - elapsedMs);
     timer = setTimeout(() => {
       timer = null;
       void tick().finally(() => schedule(generation));

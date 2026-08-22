@@ -30,6 +30,8 @@ The same monitor drives a small gauge chip in the top bar on every page (colour 
 - **high** -- getting tight; heavy new background work is best deferred.
 - **critical** -- close to the limit; if it keeps climbing the machine may restart itself and interrupt running work. The state can also jump early when memory is climbing fast, before the numbers look bad.
 
+The state also steps up one level when Easy's own memory gauge stops keeping up -- a reading from a gauge that has gone quiet is treated as a warning, not as calm, because the gauge falls behind in exactly the conditions it exists to catch. It steps back down once the gauge has been on time for a while, and will not step up again for a couple of minutes after that, so a flickering gauge cannot keep tripping it. When this happens the monitor logs one line saying so; the page does not show a separate indicator.
+
 Readings update every few seconds by themselves. If the page says the reading is stale, the monitor has not reported recently -- treat the numbers as unknown rather than reassuring.
 
 ## The low-disk safeguard

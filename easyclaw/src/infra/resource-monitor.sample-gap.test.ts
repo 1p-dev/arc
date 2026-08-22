@@ -62,6 +62,38 @@ function readerFailingOnCall(failOn: number): CgroupReader {
   } as unknown as CgroupReader;
 }
 
+/** A healthy container whose memory read deliberately takes `costMs`. */
+function slowReader(costMs: number): CgroupReader {
+  let usageUsec = 0;
+  const spin = (ms: number) => {
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      /* hold the loop, the way a GC pause or a heavy tick would */
+    }
+  };
+  return {
+    cgroupMode: "v2",
+    readMemory: () => {
+      spin(costMs);
+      return {
+        currentBytes: HALF_GIB,
+        workingSetBytes: HALF_GIB,
+        limitBytes: 4 * GIB,
+        anonBytes: null,
+        fileBytes: null,
+        peakBytes: null,
+        oomKillCount: null,
+      };
+    },
+    readMemoryPressure: () => null,
+    readCpu: () => {
+      usageUsec += 100_000;
+      return { usageUsec, throttledUsec: 0, cpuLimit: 4 };
+    },
+    listProcesses: () => [],
+  } as unknown as CgroupReader;
+}
+
 async function makeStateDir(): Promise<string> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "sample-gap-monitor-"));
   tempDirs.push(dir);
@@ -97,13 +129,15 @@ afterEach(async () => {
 describe("observed sample interval (#570)", () => {
   /**
    * Measured as a RATIO within one run, not against an absolute threshold.
-   * The interval is counted from tick COMPLETION, so the ordinary gap is the
-   * cadence plus however long a tick costs -- 2027ms for a 1s cadence on this
-   * box. An absolute bound therefore measures tick duration, not the stamp
-   * point: an earlier version of this test used 1800ms, which sat BELOW the
-   * ordinary gap, so its control could never pass and its falsifier passed
-   * trivially. The ratio is immune to that because both terms carry the same
-   * tick cost.
+   *
+   * An earlier version used an absolute 1800ms bound and proved nothing: its
+   * control could never pass and its falsifier passed on every tick. The
+   * explanation recorded at the time -- "the ordinary gap is the cadence plus
+   * tick cost, 2027ms for a 1s cadence" -- was a false mechanism under a true
+   * number. `sampleSeconds` is CLAMPED to a minimum of 2, so `sampleSeconds: 1`
+   * has always meant a 2000ms cadence; the 2027 was that cadence plus ~27ms of
+   * tick cost, not 1000 plus 1027. The ratio never depended on which it was,
+   * which is why the test was right for a wrong reason and is kept.
    */
   it("a failed tick shows up as a doubled gap, not a normal one", async () => {
     const stateDir = await makeStateDir();
@@ -130,5 +164,50 @@ describe("observed sample interval (#570)", () => {
     // Stamped at tick entry, the failed tick would mark itself present and every
     // gap would be one cadence: the starvation would erase its own evidence.
     expect(worst).toBeGreaterThanOrEqual(ordinary * 1.8);
+  });
+});
+
+/**
+ * #575, the scheduler. The tick used to be rescheduled from `.finally()`, so
+ * the cadence was "interval plus however long the tick took" and every slow
+ * tick compounded into the next gap. Now the next fire is computed from when
+ * this tick STARTED, so a tick's own cost no longer stretches the cadence --
+ * which is what makes a measured gap mean the box rather than our backlog.
+ */
+describe("fixed-interval scheduling (#575)", () => {
+  it("a slow tick does not stretch the cadence by its own cost", async () => {
+    const stateDir = await makeStateDir();
+    setResourceDbPathForTests(path.join(stateDir, "history.db"));
+
+    // `sampleSeconds` is clamped to a minimum of 2, so this is a 2000ms
+    // cadence and says so. Each tick costs ~600ms of it. Scheduled from
+    // completion the gap would be ~2600ms; scheduled from start it stays at
+    // 2000ms, measured on this box at exactly 2000, 2000, 2000, 2001, 2001.
+    running = startResourceMonitor({
+      cfg: { resources: { sampleSeconds: 2, disk: { enabled: false } } } as never,
+      reader: slowReader(600),
+      markerPath: path.join(stateDir, "last-pressure.json"),
+    });
+
+    // Keyed on the tick's own timestamp, NOT on the gap value: a fixed-interval
+    // scheduler produces IDENTICAL gaps by design, and a dedupe on the value
+    // silently drops them -- the first version of this test collected one gap
+    // and timed out.
+    const gapsByTick = new Map<number, number>();
+    await waitFor(() => {
+      const snap = getResourceMonitorSnapshot();
+      if (snap && typeof snap.observedIntervalMs === "number") {
+        gapsByTick.set(snap.atMs, snap.observedIntervalMs);
+      }
+      return gapsByTick.size >= 3;
+    }, 15_000);
+
+    const gaps = [...gapsByTick.values()];
+    expect(gaps.length).toBeGreaterThanOrEqual(3);
+    // The midpoint between the two schedulers' predictions, as a median so one
+    // hiccup on a loaded box cannot decide it.
+    const sorted = [...gaps].sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    expect(median).toBeLessThan(2_300);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PressureTracker } from "./resource-pressure.js";
+import { PRESSURE_LEVELS, PressureTracker } from "./resource-pressure.js";
 
 const GIB = 1024 ** 3;
 const LIMIT = 4 * GIB;
@@ -226,5 +226,168 @@ describe("PressureTracker PSI guard", () => {
     });
     expect(result.state).toBe("high");
     expect(result.psiEscalated).toBe(true);
+  });
+});
+
+/**
+ * #575: a sampler that has stopped sampling is treated as one level of
+ * pressure, with hysteresis shaped by the operator's constraint -- "we don't
+ * want this triggered continually". Every sequence below is driven at a 10s
+ * cadence; a gap of 40s is starved (over 3x), 10s is on time.
+ */
+describe("starvation arm (#575)", () => {
+  const CADENCE = 10_000;
+  const STARVED = 40_000;
+  const ON_TIME = 10_000;
+
+  /** Feed ticks with explicit gaps at a calm byte level. */
+  function drive(tracker: PressureTracker, gaps: number[], limitBytes: number | null = LIMIT) {
+    const out: Array<ReturnType<PressureTracker["update"]>> = [];
+    let atMs = 0;
+    for (const gap of gaps) {
+      atMs += gap;
+      out.push(
+        tracker.update({
+          atMs,
+          usedBytes: 0.3 * GIB,
+          limitBytes,
+          sampleIntervalMs: CADENCE,
+          observedIntervalMs: gap,
+        }),
+      );
+    }
+    return out;
+  }
+
+  function tickAt(tracker: PressureTracker, atMs: number, gap: number) {
+    return tracker.update({
+      atMs,
+      usedBytes: 0.3 * GIB,
+      limitBytes: LIMIT,
+      sampleIntervalMs: CADENCE,
+      observedIntervalMs: gap,
+    });
+  }
+
+  /**
+   * The LIMITED shape -- a real memory.max, which is what mai and every k8s
+   * tenant have. Bytes set the base level; starvation adds exactly one. Here
+   * "not continually" is bounded by the hysteresis and cooldown below, not by
+   * the ladder's shape: if bytes were already at high, starvation would make
+   * critical. The structural guarantee (ok -> elevated, under safe-mode's bar)
+   * belongs to the no-limit case in the next test.
+   */
+  it("with a limit and calm bytes, two starved ticks escalate one level, not two", () => {
+    const tracker = new PressureTracker();
+    const out = drive(tracker, [ON_TIME, STARVED, STARVED]);
+
+    // One starved tick is ordinary scheduling; the second is the loop not
+    // running.
+    expect(out[1].state).toBe("ok");
+    expect(out[2].state).toBe("elevated");
+    expect(out[2].starvation).toMatchObject({ active: true, entered: true, gapMs: STARVED });
+    // One level from "ok" is "elevated". Two would be "high"; halt is "critical".
+    expect(PRESSURE_LEVELS.indexOf(out[2].state)).toBe(PRESSURE_LEVELS.indexOf("ok") + 1);
+  });
+
+  it("with a limit and bytes already high, starvation adds one level to that", () => {
+    const tracker = new PressureTracker();
+    let atMs = 0;
+    const high = (gap: number) => {
+      atMs += gap;
+      return tracker.update({
+        atMs,
+        usedBytes: 0.87 * LIMIT,
+        limitBytes: LIMIT,
+        sampleIntervalMs: CADENCE,
+        observedIntervalMs: gap,
+      });
+    };
+    high(ON_TIME);
+    expect(tracker.current).toBe("high");
+    high(STARVED);
+    const out = high(STARVED);
+    // Bytes say high; a starved sampler on top of that is critical. This is
+    // the case where the ladder alone does NOT keep it below safe-mode's bar,
+    // so the hysteresis tests are the ones that bound it.
+    expect(out.state).toBe("critical");
+  });
+
+  it("works on a box with no memory limit, where a fraction cannot", () => {
+    const tracker = new PressureTracker();
+    const out = drive(tracker, [ON_TIME, STARVED, STARVED], null);
+
+    // Bare metal fails open to "ok" for bytes; starvation needs no denominator.
+    expect(out[2].state).toBe("elevated");
+    expect(out[2].fraction).toBeNull();
+  });
+
+  /**
+   * The operator's constraint as a falsifier. A burst escalates once; strict
+   * alternation afterwards must produce NOTHING (it never reaches two starved
+   * in a row, nor four on-time in a row); sustained health then recovers
+   * exactly once. One escalation, one recovery, no train. Any implementation
+   * that reacts per tick fails this.
+   */
+  it("flapping produces one escalation and one recovery, not a train", () => {
+    const tracker = new PressureTracker();
+    const sequence = [
+      ON_TIME, STARVED, STARVED,
+      ON_TIME, STARVED, ON_TIME, STARVED, ON_TIME, STARVED, ON_TIME, STARVED,
+      ON_TIME, ON_TIME, ON_TIME, ON_TIME,
+    ];
+    const out = drive(tracker, sequence);
+
+    expect(out.filter((u) => u.starvation.entered).length).toBe(1);
+    expect(out.filter((u) => u.starvation.recovered).length).toBe(1);
+    // And during the alternation it stayed escalated throughout rather than
+    // flickering between levels.
+    const duringAlternation = out.slice(3, 11).map((u) => u.state);
+    expect(new Set(duringAlternation)).toEqual(new Set(["elevated"]));
+  });
+
+  it("recovery needs four consecutive on-time samples, not three", () => {
+    const tracker = new PressureTracker();
+    const out = drive(tracker, [ON_TIME, STARVED, STARVED, ON_TIME, ON_TIME, ON_TIME, ON_TIME]);
+
+    // Three good samples: still escalated. The fourth releases it.
+    expect(out[5].state).toBe("elevated");
+    expect(out[5].starvation.recovered).toBe(false);
+    expect(out[6].starvation.recovered).toBe(true);
+    expect(out[6].state).toBe("ok");
+  });
+
+  it("a second burst inside the cooldown does not re-escalate; after it, it does", () => {
+    const tracker = new PressureTracker();
+    let atMs = 0;
+    const step = (gap: number) => {
+      atMs += gap;
+      return tickAt(tracker, atMs, gap);
+    };
+    // Enter, then recover -- the cooldown starts at the recovery tick.
+    for (const gap of [ON_TIME, STARVED, STARVED, ON_TIME, ON_TIME, ON_TIME, ON_TIME]) step(gap);
+    // Second burst, immediately: inside the 120s cooldown.
+    step(STARVED);
+    const inside = step(STARVED);
+    expect(inside.starvation.entered).toBe(false);
+    expect(inside.state).toBe("ok");
+
+    // Walk well past the cooldown on time, then burst again.
+    for (let i = 0; i < 14; i += 1) step(ON_TIME);
+    step(STARVED);
+    const after = step(STARVED);
+    expect(after.starvation.entered).toBe(true);
+    expect(after.state).toBe("elevated");
+  });
+
+  it("stays inert when no cadence is supplied, like PSI when unpublished", () => {
+    const tracker = new PressureTracker();
+    let atMs = 0;
+    for (let i = 0; i < 4; i += 1) {
+      atMs += STARVED;
+      const u = tracker.update({ atMs, usedBytes: 0.3 * GIB, limitBytes: LIMIT });
+      expect(u.state).toBe("ok");
+      expect(u.starvation.active).toBe(false);
+    }
   });
 });

@@ -43,6 +43,33 @@ const SLOPE_PROJECTION_MS = 300_000;
 const SLOPE_MIN_POINTS = 4;
 
 /**
+ * How far past its own cadence a sample has to be before the GAP, rather than
+ * the reading, is the fact worth acting on. Three ticks: one late tick is
+ * ordinary scheduling, three is the loop not running. Exported because the
+ * safe-mode classifier reports on the same fact and must not hold its own copy.
+ */
+export const STARVED_SAMPLER_FACTOR = 3;
+/** Consecutive starved ticks before the governor treats starvation as pressure. */
+const STARVATION_ENTER_TICKS = 2;
+/**
+ * Consecutive on-time ticks before starvation is considered over. Reuses
+ * SLOPE_MIN_POINTS deliberately: it already means "how many samples before
+ * this file trusts the sampler's series", which is the same question as "has
+ * the sampler come back". Entering takes 2, leaving takes 4 -- leaving a state
+ * is harder than entering it, as with EXIT_MARGIN.
+ */
+const STARVATION_RECOVER_TICKS = SLOPE_MIN_POINTS;
+/**
+ * After a recovery, a fresh starvation cannot re-escalate for this long. The
+ * operator's constraint ("we don't want this triggered continually") is
+ * enforced here: a sampler that oscillates produces one escalation and one
+ * recovery per window, not a train. SLOPE_WINDOW_MS is the file's existing
+ * notion of "the span over which a series is trusted", so it is reused rather
+ * than introducing a second window.
+ */
+const STARVATION_REENTRY_COOLDOWN_MS = SLOPE_WINDOW_MS;
+
+/**
  * Slope escalation only engages once usage is already near the first real
  * threshold (operator preference: notifications belong close to 75%+, never
  * from a half-empty container). A near-empty container ramping fast (gateway
@@ -82,6 +109,13 @@ export interface PressureInput {
   limitBytes: number | null;
   /** PSI stall averages; null/absent when unavailable (fail-open, no effect). */
   psi?: MemoryPsiInput | null;
+  /**
+   * The sampler's own cadence and the gap it actually observed since the last
+   * tick (#575). Absent on the first tick or from callers with no cadence; the
+   * starvation arm then stays inert, like PSI when it is unavailable.
+   */
+  sampleIntervalMs?: number;
+  observedIntervalMs?: number;
 }
 
 export interface PressureUpdate {
@@ -96,6 +130,18 @@ export interface PressureUpdate {
   slopeEscalated: boolean;
   /** True when the state was bumped one level by the PSI stall guard. */
   psiEscalated: boolean;
+  /**
+   * The starvation arm (#575). `active` while the bump is applied; `entered`
+   * and `recovered` are true only on the tick of the transition, so a caller
+   * logging them produces one line per episode rather than one per tick.
+   */
+  starvation: {
+    active: boolean;
+    entered: boolean;
+    recovered: boolean;
+    /** The gap that was observed this tick, when one was supplied. */
+    gapMs: number | null;
+  };
 }
 
 export function pressureLevelIndex(state: PressureState): number {
@@ -159,6 +205,12 @@ export class PressureTracker {
   private state: PressureState = "ok";
   private points: Array<{ atMs: number; usedBytes: number }> = [];
   private readonly thresholds: PressureThresholds;
+  // Starvation hysteresis (#575). Lives beside the byte-level state so the two
+  // anti-flap rules cannot drift apart in separate modules.
+  private starvedRun = 0;
+  private healthyRun = 0;
+  private starvationActive = false;
+  private starvationCooldownUntilMs = 0;
 
   constructor(thresholds: Partial<PressureThresholds> = {}) {
     this.thresholds = { ...DEFAULT_PRESSURE_THRESHOLDS, ...thresholds };
@@ -179,6 +231,13 @@ export class PressureTracker {
     const fraction =
       input.limitBytes && input.limitBytes > 0 ? input.usedBytes / input.limitBytes : null;
 
+    // Starvation is decided BEFORE the no-limit early return below: it is a
+    // fact about time, not bytes, so it needs no denominator and applies on a
+    // bare-metal box exactly as in a limited container -- the same reason
+    // #490 lets the kernel's kill counter attribute a restart where a fraction
+    // cannot.
+    const starvation = this.updateStarvation(input);
+
     let projectedMsToLimit: number | null = null;
     if (input.limitBytes && input.limitBytes > 0) {
       const slope = estimateSlope(this.points);
@@ -189,8 +248,12 @@ export class PressureTracker {
     }
 
     if (fraction === null) {
-      // Nothing to measure against: fail open to "ok".
-      this.state = "ok";
+      // Nothing to measure bytes against: fail open to "ok" -- unless the
+      // sampler itself has stopped sampling, which is one level of pressure on
+      // any box. Never more than one: a bump from "ok" lands on "elevated",
+      // below the safe-mode classifier's high/critical bar, so starvation alone
+      // raises the governor's posture and cannot put a boot into safe mode.
+      this.state = starvation.active ? PRESSURE_LEVELS[1] : "ok";
       return {
         state: this.state,
         previous,
@@ -199,6 +262,7 @@ export class PressureTracker {
         projectedMsToLimit,
         slopeEscalated: false,
         psiEscalated: false,
+        starvation,
       };
     }
 
@@ -221,6 +285,13 @@ export class PressureTracker {
       target = PRESSURE_LEVELS[levelIndex(target) + 1];
       psiEscalated = true;
     }
+    // A sampler that has stopped sampling is not reporting calm, it is not
+    // reporting. Treat that as one level of pressure on the SAME ladder the
+    // slope and PSI bumps use -- one place decides a level, and there is no
+    // route from here straight to halt.
+    if (starvation.active && levelIndex(target) < PRESSURE_LEVELS.length - 1) {
+      target = PRESSURE_LEVELS[levelIndex(target) + 1];
+    }
 
     if (levelIndex(target) > levelIndex(this.state)) {
       // Escalation is immediate.
@@ -229,7 +300,7 @@ export class PressureTracker {
       // De-escalation: one level per sample, only past the exit margin, and
       // never while PSI still reports a reclaim stall.
       const exitBelow = entryThreshold(this.state, this.thresholds) - EXIT_MARGIN;
-      if (fraction < exitBelow && !psiElevated) {
+      if (fraction < exitBelow && !psiElevated && !starvation.active) {
         this.state = PRESSURE_LEVELS[levelIndex(this.state) - 1];
       }
     }
@@ -242,6 +313,52 @@ export class PressureTracker {
       projectedMsToLimit,
       slopeEscalated,
       psiEscalated,
+      starvation,
     };
+  }
+
+  /**
+   * The starvation verdict with its hysteresis. Enter after
+   * STARVATION_ENTER_TICKS consecutive starved ticks; leave after
+   * STARVATION_RECOVER_TICKS consecutive on-time ones; and after leaving,
+   * refuse to re-enter for STARVATION_REENTRY_COOLDOWN_MS. A sampler that
+   * alternates starved and healthy every other tick therefore never reaches
+   * the enter count and never reaches the recover count -- it produces
+   * nothing, which is the point: the operator's constraint is "not
+   * continually", and flapping is the shape that would violate it.
+   */
+  private updateStarvation(input: PressureInput): PressureUpdate["starvation"] {
+    const expected = input.sampleIntervalMs;
+    const observed = input.observedIntervalMs;
+    const measurable =
+      typeof expected === "number" && expected > 0 && typeof observed === "number";
+    if (!measurable) {
+      // No cadence, or the first tick of a run: the arm is inert, exactly as
+      // PSI is inert when the kernel does not publish it.
+      return { active: this.starvationActive, entered: false, recovered: false, gapMs: null };
+    }
+    const starved = observed > expected * STARVED_SAMPLER_FACTOR;
+    if (starved) {
+      this.starvedRun += 1;
+      this.healthyRun = 0;
+    } else {
+      this.healthyRun += 1;
+      this.starvedRun = 0;
+    }
+
+    let entered = false;
+    let recovered = false;
+    if (!this.starvationActive) {
+      const inCooldown = input.atMs < this.starvationCooldownUntilMs;
+      if (this.starvedRun >= STARVATION_ENTER_TICKS && !inCooldown) {
+        this.starvationActive = true;
+        entered = true;
+      }
+    } else if (this.healthyRun >= STARVATION_RECOVER_TICKS) {
+      this.starvationActive = false;
+      this.starvationCooldownUntilMs = input.atMs + STARVATION_REENTRY_COOLDOWN_MS;
+      recovered = true;
+    }
+    return { active: this.starvationActive, entered, recovered, gapMs: observed };
   }
 }

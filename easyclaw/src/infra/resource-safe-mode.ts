@@ -6,6 +6,7 @@ import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { PRESSURE_MARKER_FILENAME, type ResourceSnapshot } from "./resource-monitor.js";
+import { STARVED_SAMPLER_FACTOR } from "./resource-pressure.js";
 import { recordResourceEvent } from "./resource-store.js";
 
 const log = createSubsystemLogger("resource-safe-mode");
@@ -67,10 +68,7 @@ const BREAKER_WINDOW_MS = 60 * 60 * 1000;
 const AMNESTY_LOCK_UPTIME_MS = 60 * 60 * 1000;
 /** Marker must be recent for its state to count as live evidence. */
 const AMNESTY_MARKER_FRESH_MS = 5 * 60 * 1000;
-/** How far past its own cadence a sample has to be before the gap, rather than
- * the reading, is the thing worth reporting. Three ticks: one late tick is
- * ordinary scheduling, three is the loop not running. */
-const STARVED_SAMPLER_FACTOR = 3;
+
 /** Re-evaluate at most this often; the check reads the marker from disk. */
 const AMNESTY_CHECK_INTERVAL_MS = 60 * 1000;
 
