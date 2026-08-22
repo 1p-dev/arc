@@ -10,6 +10,8 @@ import { AlertTriangle, ChevronDown, ChevronRight, Pencil, Play, RefreshCw, Shie
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
+import { EntryPointInputDialog } from "./EntryPointInputDialog";
+import { readEntryPointFields, type EntryPointField } from "./entry-point-input";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -47,6 +49,12 @@ type FlowBuildSummary = {
     cwd?: string;
   };
   compileReport?: unknown;
+  /** The build's declared Entry Point parameters. Already returned by
+   *  `flow.builds.list` (plugin/src/flowBuildRegistry.ts `rowToBuild`) and
+   *  never read here until #583 -- the schema was arriving in this component's
+   *  own `latestBuilds` map all along. Null or absent means no Entry Point,
+   *  which is what keeps the one-click Run for the flows that have none. */
+  entryPointInputSchema?: Record<string, unknown> | null;
   status: "built" | "failed";
   createdAt: string;
 };
@@ -218,6 +226,11 @@ function ResolvedFlowLibraryTable({ onCountChange }: FlowLibraryTableProps) {
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const [latestBuilds, setLatestBuilds] = useState<Map<string, FlowBuildSummary>>(new Map());
   const [killConfirm, setKillConfirm] = useState(false);
+  // Set when a flow's build declares Entry Point inputs: Run asks for them
+  // rather than sending `input: {}` and being refused by #582's gate (#583).
+  const [inputPrompt, setInputPrompt] = useState<
+    { flow: FlowSummary; fields: EntryPointField[]; refusal: string | null } | null
+  >(null);
   const [showDisabled, setShowDisabled] = useState(false);
   const deepLinkedOnce = useRef(false);
 
@@ -438,6 +451,52 @@ function ResolvedFlowLibraryTable({ onCountChange }: FlowLibraryTableProps) {
 
   const openFlowEditor = useCallback((f: FlowSummary) => openFlowChat(f), [openFlowChat]);
 
+  /** The start itself. `fromPrompt` decides where a refusal goes: a toast
+   *  dismisses itself and takes the only actionable text with it, and that
+   *  text names the fields the operator has to fix. */
+  const startRun = useCallback(async (
+    f: FlowSummary,
+    input: Record<string, unknown>,
+    fromPrompt: boolean,
+  ) => {
+    const id = `run:${flowKey(f)}`;
+    markBusy(id, true);
+    try {
+      const res = await gw.request("flow.runs.start", {
+        workspaceId: f.workspaceId,
+        flowName: f.name,
+        input,
+        agentId: "main",
+        triggeredBy: { kind: "manual", ref: "flow-library-run" },
+      });
+      if (!res.ok) {
+        const message = errorMessage(res.error);
+        if (fromPrompt) {
+          setInputPrompt((prev) => (prev ? { ...prev, refusal: message ?? "The run was refused." } : prev));
+          return;
+        }
+        toast.error(message ?? "No accepted build found for this flow");
+        return;
+      }
+      const payload = res.payload as { run?: { id?: string } } | undefined;
+      const runId = payload?.run?.id;
+      setInputPrompt(null);
+      toast.success("Flow run started");
+      void refresh();
+      void refreshBuilds();
+      if (runId) navigate(`/manage/flows/${runId}`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to start flow run";
+      if (fromPrompt) {
+        setInputPrompt((prev) => (prev ? { ...prev, refusal: message } : prev));
+        return;
+      }
+      toast.error(message);
+    } finally {
+      markBusy(id, false);
+    }
+  }, [gw, markBusy, navigate, refresh, refreshBuilds]);
+
   const onRunLatestBuild = useCallback(async (f: FlowSummary) => {
     // llm-stepped flows have no compiled artifact and no spawned run
     // path -- they run inline inside a chat session via flow_step. Open
@@ -449,32 +508,18 @@ function ResolvedFlowLibraryTable({ onCountChange }: FlowLibraryTableProps) {
       openFlowChat(f, { autoStart: true });
       return;
     }
-    const id = `run:${flowKey(f)}`;
-    markBusy(id, true);
-    try {
-      const res = await gw.request("flow.runs.start", {
-        workspaceId: f.workspaceId,
-        flowName: f.name,
-        input: {},
-        agentId: "main",
-        triggeredBy: { kind: "manual", ref: "flow-library-run" },
-      });
-      if (!res.ok) {
-        toast.error(errorMessage(res.error) ?? "No accepted build found for this flow");
-        return;
-      }
-      const payload = res.payload as { run?: { id?: string } } | undefined;
-      const runId = payload?.run?.id;
-      toast.success("Flow run started");
-      void refresh();
-      void refreshBuilds();
-      if (runId) navigate(`/manage/flows/${runId}`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to start flow run");
-    } finally {
-      markBusy(id, false);
+    // A build with declared Entry Point inputs is asked for, not guessed at:
+    // `input: {}` is what #582 refuses, and before #582 it produced a green run
+    // that did nothing. A build with none keeps the one click it always had.
+    const fields = readEntryPointFields(
+      latestBuilds.get(`${f.workspaceId}::${f.name}`)?.entryPointInputSchema,
+    );
+    if (fields) {
+      setInputPrompt({ flow: f, fields, refusal: null });
+      return;
     }
-  }, [gw, markBusy, navigate, openFlowChat, refresh, refreshBuilds]);
+    await startRun(f, {}, false);
+  }, [latestBuilds, openFlowChat, startRun]);
 
   // Bubble count up for the page title without mutating parent state during
   // render.
@@ -633,6 +678,18 @@ function ResolvedFlowLibraryTable({ onCountChange }: FlowLibraryTableProps) {
             </div>
           )}
         </div>
+      )}
+
+      {inputPrompt && (
+        <EntryPointInputDialog
+          open
+          flowName={inputPrompt.flow.name}
+          fields={inputPrompt.fields}
+          busy={busyIds.has(`run:${flowKey(inputPrompt.flow)}`)}
+          refusal={inputPrompt.refusal}
+          onCancel={() => setInputPrompt(null)}
+          onSubmit={(input) => void startRun(inputPrompt.flow, input, true)}
+        />
       )}
 
       <AlertDialog open={killConfirm} onOpenChange={setKillConfirm}>
