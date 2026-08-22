@@ -144,6 +144,16 @@ add_lane easyclaw-line       easyclaw "pnpm vitest run --config vitest.config.ts
 if ! ( cd "$ROOT/easyclaw" && agents_claimed_by_unit ); then
   add_lane easyclaw-agents   easyclaw "pnpm vitest run --config vitest.config.ts src/agents"
 fi
+# BUILD LANES. A build is not a test and prints no counts: its EXIT CODE is the
+# whole verdict. They exist because #584 got through everything else -- an import
+# via an alias that vitest and tsconfig resolve and vite does NOT. ui tests were
+# green, tc-ui was clean, and `vite build` (which is what the deploy runs) failed
+# with "Failed to resolve import". Every lane the gate had could only ever agree
+# with the two resolvers that were wrong.
+#
+# Whatever the deploy runs and the tests do not is the gap; these close it.
+add_lane ui-build            ui                   "npm run build"
+add_lane plugin-build        plugin               "npm run build"
 add_lane ui                  ui                   "npm test"
 add_lane plugin              plugin               "npm test"
 add_lane tests-unit          tests                "npm run test:unit"
@@ -263,6 +273,22 @@ run_all() {
     # Counts come from the raw log, summed across every summary a lane prints
     # (easyclaw's runner emits one per sub-lane; reading only the last reports
     # a single small sub-lane as the whole lane).
+    # A build lane prints no test summary, so running it through the summariser
+    # would report NO-SUMMARY -- which this script correctly treats as a
+    # failure. The exit code IS the verdict here, so say so rather than
+    # inventing counts or teaching NO-SUMMARY to mean two different things.
+    case "$name" in
+      *-build)
+        if [ "$rc" = "0" ]; then
+          echo "=== ${name} exit=${rc} build ok ==="
+          results+=("${name}"$'\t'"${rc}"$'\t'"build ok")
+        else
+          echo "=== ${name} exit=${rc} BUILD FAILED ==="
+          results+=("${name}"$'\t'"${rc}"$'\t'"BUILD FAILED")
+        fi
+        continue
+        ;;
+    esac
     local summary
     summary=$(python3 - "$OUT/$name.log" <<'PY'
 import re, sys
