@@ -36,6 +36,28 @@ export interface ContainerMemory {
   anonBytes: number | null;
   /** Reclaimable file cache from memory.stat; null when unreadable. */
   fileBytes: number | null;
+  /**
+   * The kernel's own high-water mark for this cgroup (v2 `memory.peak`, v1
+   * `memory.max_usage_in_bytes`); null when the kernel does not publish it
+   * (memory.peak needs 5.19+).
+   *
+   * Read because `currentBytes` alone cannot answer the question #490 asks of
+   * it. Our sampler is a self-rescheduling main-loop timer, so a spike between
+   * two ticks is invisible to it -- and the event loop stalls hardest during
+   * exactly the runaway climb that matters, widening the gap when resolution
+   * is most needed. The kernel is watching continuously and for free.
+   */
+  peakBytes: number | null;
+  /**
+   * Kills the kernel has performed in this cgroup (v2 `memory.events`
+   * oom_kill, v1 `memory.oom_control`); null when unpublished.
+   *
+   * Definitive rather than inferred: a non-zero count is the kernel stating
+   * that it killed something here, with no threshold, sample or heuristic in
+   * between. Note it counts kills of any process in the cgroup, so a killed
+   * CHILD raises it without the gateway itself having died.
+   */
+  oomKillCount: number | null;
 }
 
 /** PSI memory stall averages from <cgroup>/memory.pressure (v2 only). */
@@ -174,12 +196,18 @@ export class CgroupReader {
       const statRaw = readText(path.join(this.v2Dir, "memory.stat"));
       const stat = statRaw ? parseStatFile(statRaw) : null;
       const fileBytes = stat?.get("file") ?? null;
+      const eventsRaw = readText(path.join(this.v2Dir, "memory.events"));
+      const events = eventsRaw ? parseStatFile(eventsRaw) : null;
       return {
         currentBytes: current,
         workingSetBytes: Math.max(0, current - (fileBytes ?? 0)),
         limitBytes,
         anonBytes: stat?.get("anon") ?? null,
         fileBytes,
+        peakBytes: readNumber(path.join(this.v2Dir, "memory.peak")),
+        // `?? null` and not `?? 0`: an absent file means the kernel did not
+        // say, which must never be recorded as "never killed".
+        oomKillCount: events?.get("oom_kill") ?? null,
       };
     }
     if (this.mode === "v1") {
@@ -199,6 +227,14 @@ export class CgroupReader {
         limitBytes,
         anonBytes: stat?.get("total_rss") ?? null,
         fileBytes,
+        peakBytes: readNumber(path.join(base, "memory.max_usage_in_bytes")),
+        // v1 publishes the counter inside memory.oom_control, same key/value
+        // shape; older kernels omit the key entirely, hence null not 0.
+        oomKillCount:
+          (() => {
+            const raw = readText(path.join(base, "memory.oom_control"));
+            return raw ? (parseStatFile(raw).get("oom_kill") ?? null) : null;
+          })(),
       };
     }
     return null;
@@ -375,6 +411,12 @@ export class CgroupReader {
       limitBytes: os.totalmem(),
       anonBytes: null,
       fileBytes: null,
+      // No cgroup, so no kernel high-water mark and no kill counter. Null,
+      // never 0: this host cannot answer, which is not the same as answering
+      // "never grew" and "never killed" -- and the safe-mode classifier
+      // already refuses to treat a non-cgroup marker as OOM evidence.
+      peakBytes: null,
+      oomKillCount: null,
     };
   }
 }

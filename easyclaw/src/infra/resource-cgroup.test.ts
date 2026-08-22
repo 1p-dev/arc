@@ -75,6 +75,40 @@ describe("CgroupReader v2", () => {
     expect(mem?.fileBytes).toBe(1228 * MIB);
   });
 
+  /**
+   * #490. Both markers preceding an unexplained restart read healthy (0.493,
+   * 0.268), and nothing retained could say whether those were the whole story
+   * or merely the last completed 10 s sample before a spike. The kernel knows
+   * exactly, continuously, and without depending on our sampler landing:
+   * memory.peak is the lifetime high-water mark and memory.events oom_kill
+   * counts kills in this cgroup. Read them, so the next restart is
+   * attributable instead of "unknown".
+   */
+  it("reads the kernel's exact peak and oom_kill counter, which no sample can miss", () => {
+    const MIB = 1024 ** 2;
+    const reader = v2Fixture();
+    write("cgroup/memory.current", `${2020 * MIB}\n`);
+    write("cgroup/memory.max", `${4096 * MIB}\n`);
+    // The shape of the defect: current sits at a healthy 0.493 while the
+    // kernel records a peak of 0.96 and a kill that already happened.
+    write("cgroup/memory.peak", `${3932 * MIB}\n`);
+    write("cgroup/memory.events", "low 0\nhigh 12\nmax 340\noom 3\noom_kill 1\n");
+    const mem = reader.readMemory();
+    expect(mem?.currentBytes).toBe(2020 * MIB);
+    expect(mem?.peakBytes).toBe(3932 * MIB);
+    expect(mem?.oomKillCount).toBe(1);
+  });
+
+  it("leaves peak and oom_kill null when the kernel does not publish them", () => {
+    const reader = v2Fixture();
+    // memory.peak needs kernel 5.19+; absence must not be read as zero, which
+    // would assert "never grew" and "never killed" on the strength of a
+    // missing file.
+    const mem = reader.readMemory();
+    expect(mem?.peakBytes).toBeNull();
+    expect(mem?.oomKillCount).toBeNull();
+  });
+
   it("fails soft to current when memory.stat is missing or lacks the file key", () => {
     const reader = v2Fixture();
     write("cgroup/memory.stat", "anon 805306368\ninactive_file 134217728\n");

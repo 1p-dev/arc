@@ -163,6 +163,21 @@ export interface ResourceSnapshot {
     anonBytes?: number | null;
     /** Reclaimable file cache; the honest counterweight to workingSetBytes. */
     fileBytes?: number | null;
+    /**
+     * The kernel's high-water mark and its own kill counter (#490). Carried on
+     * the snapshot because the snapshot IS the marker: `writeMarker` persists
+     * it every tick, so these are what the NEXT boot gets to read after a
+     * container replacement, when the previous life's cgroup is gone.
+     *
+     * `currentBytes` cannot serve that purpose. It is the value at the last
+     * completed tick, so a restart preceded by a spike between ticks is
+     * indistinguishable from one preceded by nothing -- which is precisely
+     * why two restarts on a customer instance could only be classified
+     * "unknown". Optional, like the pair above: older markers lack them and
+     * absent means unknown, never zero.
+     */
+    peakBytes?: number | null;
+    oomKillCount?: number | null;
   };
   cpu: {
     percent: number | null;
@@ -1114,6 +1129,8 @@ export function startResourceMonitor(opts: {
           fraction: update.fraction,
           anonBytes: memory.anonBytes,
           fileBytes: memory.fileBytes,
+          peakBytes: memory.peakBytes,
+          oomKillCount: memory.oomKillCount,
         },
         cpu: { percent: cpuPercent, throttledPercent, cpuLimit, state: cpuUpdate.state },
         activity: {
