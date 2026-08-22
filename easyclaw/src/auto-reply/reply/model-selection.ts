@@ -636,9 +636,13 @@ export function resolveContextTokens(params: {
   agentCfg: NonNullable<NonNullable<OpenClawConfig["agents"]>["defaults"]> | undefined;
   model: string;
 }): number {
-  return (
-    params.agentCfg?.contextTokens ??
-    lookupContextTokens(params.model, { allowAsyncLoad: false }) ??
-    DEFAULT_CONTEXT_TOKENS
-  );
+  // `agents.defaults.contextTokens` is a CAP, as its own declaration says and
+  // as the runner applies it (`resolveContextWindowInfo`: only when smaller).
+  // This read used to take it as an override -- config first, unconditionally
+  // -- so a 372k model on an instance that set the cap to 1M recorded a 1M
+  // window, and the context gauge divided by it (#573, the third defect).
+  const window =
+    lookupContextTokens(params.model, { allowAsyncLoad: false }) ?? DEFAULT_CONTEXT_TOKENS;
+  const cap = params.agentCfg?.contextTokens;
+  return typeof cap === "number" && cap > 0 && cap < window ? cap : window;
 }

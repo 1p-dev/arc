@@ -206,20 +206,15 @@ function resolveContextTokensForModel(params: {
   allowAsyncLoad?: boolean;
 }): number | undefined {
   void params.allowAsyncLoad;
-  if (typeof params.contextTokensOverride === "number" && params.contextTokensOverride > 0) {
-    return params.contextTokensOverride;
-  }
+  // Same field, same rule as resolveContextTokens: the config value is a cap
+  // on the model's window, never a substitute for it (#573).
+  let window: number | undefined;
   if (params.provider && params.model) {
-    const configuredWindow = resolveConfiguredProviderContextWindow(
-      params.cfg,
-      params.provider,
-      params.model,
-    );
-    if (configuredWindow !== undefined) {
-      return configuredWindow;
-    }
+    window = resolveConfiguredProviderContextWindow(params.cfg, params.provider, params.model);
   }
-  return params.fallbackContextTokens ?? DEFAULT_CONTEXT_TOKENS;
+  window ??= params.fallbackContextTokens ?? DEFAULT_CONTEXT_TOKENS;
+  const cap = params.contextTokensOverride;
+  return typeof cap === "number" && cap > 0 && cap < window ? cap : window;
 }
 
 export const statusSummaryRuntime = {
