@@ -24,8 +24,7 @@
 
     "paths": {
       "@/*": ["./src/*"],
-      "@flowdown/*": ["../flowdown/lib/*"],
-      "@flowdown-runtime/*": ["../flowdown/runtime/js/*"]
+      "@flowdown/*": ["../flowdown/lib/*"]
     }
   },
   "include": [

@@ -14,7 +14,14 @@
  * Kept free of React so the coercion can be tested without rendering.
  */
 
-import { checkEntryPointInput } from "@flowdown-runtime/entry-point-schema.mjs";
+// A RELATIVE path, not an alias. An alias whose key looks like a bare package
+// specifier ("@flowdown-runtime/...") is treated as a DEPENDENCY by vite's
+// dev-time optimizeDeps scanner, which fails with "imported but could not be
+// resolved" even when `resolve.alias` is correct and `vite build` succeeds --
+// which is exactly how #584 broke the operator's dev server while the build,
+// vitest and tsc were all green. This is the same relative form
+// plugin/src/runtime/flowRunsTool.ts uses to reach flowdown/lib/types.js.
+import { checkEntryPointInput } from "../../../../flowdown/runtime/js/entry-point-schema.mjs";
 
 export type EntryPointFieldType = "string" | "number" | "integer" | "boolean";
 

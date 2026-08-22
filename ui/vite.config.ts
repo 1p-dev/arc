@@ -180,10 +180,6 @@ export default defineConfig(({ mode }) => ({
     alias: {
       "@": path.resolve(__dirname, "./src"),
       "@flowdown": path.resolve(__dirname, "../flowdown/lib"),
-      // The shared Entry Point rule (#584). Plain .mjs because the artifact
-      // runtime is run by node and cannot import TypeScript, so this is the
-      // only form the RPC, the artifact and this UI can all share.
-      "@flowdown-runtime": path.resolve(__dirname, "../flowdown/runtime/js"),
       events: path.resolve(__dirname, "./src/shims/events.ts"),
       "lodash/cloneDeep": path.resolve(__dirname, "./src/shims/lodash-cloneDeep.ts"),
     },
