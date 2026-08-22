@@ -44,8 +44,11 @@ export {
   type OAuthDiagnosticEventName,
   type OAuthDiagnosticFields,
 } from "../agents/auth-profiles/oauth-debug-log.js";
-export { resolveProviderCapacity } from "../agents/auth-profiles/availability.js";
-export type { ProviderCapacity } from "../agents/auth-profiles/availability.js";
+export {
+  resolveChainCapacity,
+  resolveProviderCapacity,
+} from "../agents/auth-profiles/availability.js";
+export type { ChainCapacity, ProviderCapacity } from "../agents/auth-profiles/availability.js";
 export type {
   DeleteAuthProfileResult,
   DeletedAuthProfile,

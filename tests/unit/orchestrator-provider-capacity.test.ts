@@ -9,10 +9,20 @@ import { getJob, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.
 import type { Job, Run } from "../../plugin/src/types.js";
 
 // What the provider-capacity gate sees. `null` = capacity available.
-const capacity = { hold: null as { retryAt: number | null } | null };
+const capacity = {
+  hold: null as { retryAt: number | null } | null,
+  // The chain-scoped answer (#505), asked only after `hold` says available and
+  // only once a resume has already been spent.
+  chainHold: null as { retryAt: number | null; chain: string[] } | null,
+  chainAsked: 0,
+};
 
 vi.mock("../../plugin/src/provider-capacity.js", () => ({
   providerCapacityHold: async () => capacity.hold,
+  chainCapacityHold: async () => {
+    capacity.chainAsked += 1;
+    return capacity.chainHold;
+  },
 }));
 
 const JOB_ID = "job-provider-capacity";
@@ -76,6 +86,8 @@ beforeEach(async () => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "orchestrator-provider-capacity-"));
   setDbPathForTests(path.join(tmpDir, "test.db"));
   capacity.hold = null;
+  capacity.chainHold = null;
+  capacity.chainAsked = 0;
   await saveJob(makeJob());
   await saveRuns(JOB_ID, [makeRun()]);
   await saveTasks(JOB_ID, []);
@@ -166,5 +178,91 @@ describe("resumeJob provider-capacity hold", () => {
     const stored = await getJob(JOB_ID);
     expect(stored?.orchestrator?.resumeAttempts).toBe(1);
     expect(stored?.orchestrator?.waitingOnProviderUntil).toBeUndefined();
+  });
+});
+
+// #505. The instance-wide question above is the reported loop: every model in
+// the coordinator's chain is cooled down, one free account on an unrelated
+// provider makes it report available, and the next resume dies on its first
+// model call. The gate now asks about the chain the turn would walk -- but only
+// after the cheap question said yes, and only once a resume has been spent.
+describe("resumeJob chain-scoped capacity hold (#505)", () => {
+  const CHAIN = ["anthropic/claude-opus-5", "anthropic/claude-sonnet-5"];
+
+  it("holds on the chain when the instance says available and an attempt is already spent", async () => {
+    // The incident shape: instance-wide available (a Groq account is free),
+    // the all-Anthropic chain exhausted, and one resume already burned.
+    capacity.hold = null;
+    const retryAt = Date.now() + 15 * 60_000;
+    capacity.chainHold = { retryAt, chain: CHAIN };
+    await saveJob(makeJob({ orchestrator: { needsResume: true, resumeAttempts: 1 } }));
+    const subagentRun = vi.fn(async () => ({ runId: "unused" }));
+    const log = makeLogger();
+
+    const job = (await getJob(JOB_ID)) as Job;
+    const resumed = await resumeJob(job, subagentRun, log);
+
+    expect(resumed).toBe(false);
+    expect(subagentRun).not.toHaveBeenCalled();
+    const stored = await getJob(JOB_ID);
+    // Bounded: the wait is the chain's own soonest expiry, written where
+    // job_status reads it, and no further attempt was spent on the dead chain.
+    expect(stored?.orchestrator?.waitingOnProviderUntil).toBe(new Date(retryAt).toISOString());
+    expect(stored?.orchestrator?.resumeAttempts).toBe(1);
+    // Recorded: the trail names the scope and the chain, so forensics can tell
+    // this hold from the instance-wide one.
+    const held = (log.info as ReturnType<typeof vi.fn>).mock.calls.find(
+      (c) => (c[0] as { evt?: string })?.evt === "resume-held-by-chain-capacity",
+    );
+    expect(held).toBeDefined();
+    expect(held?.[0]).toMatchObject({ scope: "chain", chain: CHAIN.join(",") });
+  });
+
+  it("does not ask the chain question on the first resume", async () => {
+    // The cost is paid once per reset, never on the first attempt.
+    capacity.hold = null;
+    capacity.chainHold = { retryAt: Date.now() + 15 * 60_000, chain: CHAIN };
+    await saveJob(makeJob({ orchestrator: { needsResume: true, resumeAttempts: 0 } }));
+
+    const job = (await getJob(JOB_ID)) as Job;
+    await resumeJob(job, vi.fn(async () => ({ runId: "unused" })), makeLogger());
+
+    expect(capacity.chainAsked).toBe(0);
+  });
+
+  it("does not ask the chain question when the instance-wide hold already answered", async () => {
+    capacity.hold = { retryAt: Date.now() + 20 * 60_000 };
+    capacity.chainHold = { retryAt: Date.now() + 15 * 60_000, chain: CHAIN };
+    await saveJob(makeJob({ orchestrator: { needsResume: true, resumeAttempts: 2 } }));
+
+    const job = (await getJob(JOB_ID)) as Job;
+    await resumeJob(job, vi.fn(async () => ({ runId: "unused" })), makeLogger());
+
+    expect(capacity.chainAsked).toBe(0);
+  });
+
+  it("never waits for ever: a chain with no window falls through to the budget and says so", async () => {
+    // Every account on the chain is unusable for a reason waiting will not fix
+    // (disabled, dead). "held for ever" must never be the reading, so the gate
+    // records the hold with no retryAt, names the next step, and does NOT
+    // return early -- the existing budget-and-escalate path runs.
+    capacity.hold = null;
+    capacity.chainHold = { retryAt: null, chain: CHAIN };
+    await saveJob(makeJob({ orchestrator: { needsResume: true, resumeAttempts: 1 } }));
+    const subagentRun = vi.fn(async () => ({ runId: "unused" }));
+    const log = makeLogger();
+
+    const job = (await getJob(JOB_ID)) as Job;
+    await resumeJob(job, subagentRun, log);
+
+    const held = (log.info as ReturnType<typeof vi.fn>).mock.calls.find(
+      (c) => (c[0] as { evt?: string })?.evt === "resume-held-by-chain-capacity",
+    );
+    expect(held?.[0]).toMatchObject({ scope: "chain", retryAt: "none", next: "budget-and-escalate" });
+    // Not a wait: nothing was written as a wait, and the resume proceeded into
+    // the budget path (an attempt is spent) rather than parking the job.
+    const stored = await getJob(JOB_ID);
+    expect(stored?.orchestrator?.waitingOnProviderUntil).toBeUndefined();
+    expect(stored?.orchestrator?.resumeAttempts ?? 0).toBeGreaterThan(1);
   });
 });

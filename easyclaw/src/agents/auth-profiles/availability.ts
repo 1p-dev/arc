@@ -1,3 +1,5 @@
+import { isAccountUsable, resolveAccountAvailability } from "../../canon/availability.js";
+import { normalizeProviderIdForAuth } from "../provider-id.js";
 import type { AuthProfileStore } from "./types.js";
 import { getSoonestCooldownExpiry, isProfileInCooldown } from "./usage.js";
 
@@ -28,6 +30,16 @@ export type ProviderCapacity =
  *
  * An empty store reports `available`. No profiles means no cooldown evidence,
  * and a caller must not read "nothing is configured" as "wait for capacity".
+ *
+ * The one exception is the orchestrator's RESUME gate, and it is deliberately
+ * not folded in here. After a job has already burned a recovery attempt on
+ * capacity, the coarse answer is the reported loop: every model in the worker's
+ * chain cooled down, one free account on an unrelated provider, and this reports
+ * `available`, so the coordinator is re-dispatched into the same dead chain and
+ * burns the next attempt (#505). That gate asks `resolveChainCapacity` below,
+ * which is scoped to the chain the turn would actually walk. It costs config
+ * plus model resolution, which is why it runs once per resume tick and only
+ * after this cheap question has said yes -- never per dispatch.
  */
 export function resolveProviderCapacity(params: {
   store: AuthProfileStore;
@@ -49,4 +61,73 @@ export function resolveProviderCapacity(params: {
     // future window is a wait instruction.
     retryAt: soonest !== null && Number.isFinite(soonest) && soonest > now ? soonest : null,
   };
+}
+
+/**
+ * Can any account on any model in THIS chain serve a turn right now, and if
+ * not, when does the first one come back?
+ *
+ * Scoped to the chain, not the instance, and answered by canon's per-account
+ * verdict directly. Note what that does and does not buy: since 007dab4a3 the
+ * older predicates (`isProfileInCooldown`) are themselves wrappers over the
+ * same verdict, so this is not a stricter answer than they would give -- an
+ * operator-disabled or terminally dead account (ruling 27) reads as unusable
+ * either way. Calling canon here rather than the wrapper is about ownership:
+ * this is the job layer's first direct canon consumer (#505 part 2), and a
+ * reader should not have to unwrap a legacy name to find the verdict.
+ *
+ * `retryAt` is the soonest `until` across every unusable account in the chain,
+ * or null when none carries a window at all. That second shape means every
+ * account in the chain is unusable for a reason waiting will not fix, and a
+ * caller must route it to the budget-and-escalate path rather than wait.
+ *
+ * A chain with no configured profiles for any of its providers reports
+ * `available`, for the same reason the instance-wide question does: absence of
+ * evidence is not a cooldown.
+ */
+export type ChainCapacity =
+  | { status: "available" }
+  | { status: "exhausted"; retryAt: number | null; chain: string[] };
+
+export function resolveChainCapacity(params: {
+  store: AuthProfileStore;
+  /** "provider/model" strings, primary first, as `resolveRunModelChain` returns. */
+  chain: readonly string[];
+  now?: number;
+}): ChainCapacity {
+  const now = params.now ?? Date.now();
+  const providers = new Set<string>();
+  for (const ref of params.chain) {
+    const slash = ref.indexOf("/");
+    const provider = slash > 0 ? ref.slice(0, slash) : ref;
+    if (provider.trim()) {
+      providers.add(normalizeProviderIdForAuth(provider.trim()));
+    }
+  }
+  let sawProfile = false;
+  let soonest: number | null = null;
+  for (const [profileId, cred] of Object.entries(params.store.profiles ?? {})) {
+    if (!providers.has(normalizeProviderIdForAuth(cred.provider))) {
+      continue;
+    }
+    sawProfile = true;
+    const verdict = resolveAccountAvailability({
+      stats: params.store.usageStats?.[profileId],
+      provider: cred.provider,
+      profileId,
+      operatorDisable: params.store.operatorDisabled?.[profileId],
+      now,
+    });
+    if (isAccountUsable(verdict)) {
+      return { status: "available" };
+    }
+    const until = "until" in verdict ? verdict.until : undefined;
+    if (typeof until === "number" && Number.isFinite(until) && until > now) {
+      soonest = soonest === null ? until : Math.min(soonest, until);
+    }
+  }
+  if (!sawProfile) {
+    return { status: "available" };
+  }
+  return { status: "exhausted", retryAt: soonest, chain: [...params.chain] };
 }

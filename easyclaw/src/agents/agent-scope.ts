@@ -266,6 +266,42 @@ export function resolveRunModelFallbacksOverride(params: {
   return route.fallbacks;
 }
 
+/**
+ * The full model chain a run would walk, primary first, as "provider/model"
+ * strings. The same resolution as `resolveRunModelFallbacksOverride` -- the
+ * routing context is derived from the session key exactly as live dispatch
+ * derives it -- so a caller asking "can this chain serve a turn?" is asking
+ * about the chain the turn would actually use, not a reconstruction of it.
+ *
+ * Added for the orchestrator's chain-scoped capacity question (#505): a job
+ * whose whole chain is cooled down must be held on its OWN chain, not on
+ * whether some unrelated provider on the instance still has a free account.
+ */
+export function resolveRunModelChain(params: {
+  cfg: OpenClawConfig | undefined;
+  agentId?: string | null;
+  sessionKey?: string | null;
+}): string[] {
+  if (!params.cfg) {
+    return [];
+  }
+  const derived = deriveRoutingContextFromSessionKey(params.sessionKey ?? undefined);
+  const route = resolveRoute({
+    cfg: params.cfg,
+    context: {
+      ...derived,
+      agentId: resolveFallbackAgentId({ agentId: params.agentId, sessionKey: params.sessionKey }),
+      sessionId: params.sessionKey ?? undefined,
+    },
+  });
+  const primary =
+    route.primary.provider && route.primary.model
+      ? `${route.primary.provider}/${route.primary.model}`
+      : null;
+  const chain = primary ? [primary, ...route.fallbacks] : [...route.fallbacks];
+  return [...new Set(chain)];
+}
+
 export function hasConfiguredModelFallbacks(params: {
   cfg: OpenClawConfig | undefined;
   agentId?: string | null;

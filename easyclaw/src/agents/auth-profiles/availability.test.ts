@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "./types.js";
-import { resolveProviderCapacity } from "./availability.js";
+import { resolveChainCapacity, resolveProviderCapacity } from "./availability.js";
 
 const NOW = 1_700_000_000_000;
 
@@ -72,5 +72,72 @@ describe("resolveProviderCapacity", () => {
     expect(resolveProviderCapacity({ store: makeStore({}), now: NOW })).toEqual({
       status: "available",
     });
+  });
+});
+
+// #505. The chain-scoped question the resume gate asks after a capacity
+// failure. Scoped to the chain the turn would walk, answered by canon.
+describe("resolveChainCapacity", () => {
+  const CHAIN = ["anthropic/claude-opus-5", "anthropic/claude-sonnet-5"];
+
+  it("reports exhausted for the incident shape the instance-wide question lets through", () => {
+    // Every Anthropic account cooled, one Groq account free. Instance-wide says
+    // available -- that is the reported loop. The chain says otherwise.
+    const store = makeStore({
+      "anthropic:a": { provider: "anthropic", cooledUntil: NOW + 15 * 60_000 },
+      "anthropic:b": { provider: "anthropic", cooledUntil: NOW + 40 * 60_000 },
+      "groq:default": { provider: "groq" },
+    });
+
+    expect(resolveProviderCapacity({ store, now: NOW })).toEqual({ status: "available" });
+    expect(resolveChainCapacity({ store, chain: CHAIN, now: NOW })).toEqual({
+      status: "exhausted",
+      retryAt: NOW + 15 * 60_000,
+      chain: CHAIN,
+    });
+  });
+
+  it("reports available when any account on any model in the chain is usable", () => {
+    const store = makeStore({
+      "anthropic:a": { provider: "anthropic", cooledUntil: NOW + 15 * 60_000 },
+      "anthropic:b": { provider: "anthropic" },
+    });
+
+    expect(resolveChainCapacity({ store, chain: CHAIN, now: NOW })).toEqual({ status: "available" });
+  });
+
+  it("an operator-disabled chain is exhausted with no window", () => {
+    // An operator disable carries no cooldown window, so there is no `until`
+    // anywhere and retryAt is null -- which the gate must read as "escalate",
+    // never as "wait". (Not a canon-versus-legacy distinction: the legacy
+    // predicate has been a canon wrapper since 007dab4a3 and answers the same.)
+    const store = makeStore({
+      "anthropic:a": { provider: "anthropic" },
+    });
+    store.operatorDisabled = { "anthropic:a": { setAt: NOW - 1_000 } };
+
+    expect(resolveChainCapacity({ store, chain: CHAIN, now: NOW })).toEqual({
+      status: "exhausted",
+      retryAt: null,
+      chain: CHAIN,
+    });
+  });
+
+  it("reports available for a chain whose providers have no profiles at all", () => {
+    // Absence of evidence is not a cooldown, same as the instance-wide rule.
+    const store = makeStore({ "groq:default": { provider: "groq" } });
+
+    expect(resolveChainCapacity({ store, chain: CHAIN, now: NOW })).toEqual({ status: "available" });
+  });
+
+  it("ignores a window that has already passed when choosing retryAt", () => {
+    const store = makeStore({
+      "anthropic:a": { provider: "anthropic", cooledUntil: NOW - 1 },
+      "anthropic:b": { provider: "anthropic", cooledUntil: NOW + 5 * 60_000 },
+    });
+    // The first account's window has lapsed, so canon calls it available and
+    // the chain is not exhausted at all. This pins that a stale window is not
+    // read as a reason to hold.
+    expect(resolveChainCapacity({ store, chain: CHAIN, now: NOW })).toEqual({ status: "available" });
   });
 });

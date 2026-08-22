@@ -15,7 +15,13 @@
  * resumes it naturally.
  */
 
-import { loadAuthProfileStore, resolveProviderCapacity } from "openclaw/plugin-sdk/provider-auth";
+import { resolveRunModelChain } from "openclaw/plugin-sdk/agent-runtime";
+import { loadConfig } from "openclaw/plugin-sdk/config-runtime";
+import {
+  loadAuthProfileStore,
+  resolveChainCapacity,
+  resolveProviderCapacity,
+} from "openclaw/plugin-sdk/provider-auth";
 
 /**
  * How long a capacity answer is reused. The orchestrator tick sweeps every
@@ -68,6 +74,64 @@ export async function providerCapacityHold(now?: number): Promise<ProviderCapaci
       return null;
     }
     return { retryAt: cached.retryAt };
+  } catch {
+    return null;
+  }
+}
+
+export type ChainCapacityHold = {
+  /** Soonest cooldown expiry across the chain (ms epoch), or null: see below. */
+  retryAt: number | null;
+  /** The chain that was judged, "provider/model", primary first. */
+  chain: string[];
+};
+
+/**
+ * The chain-scoped question, asked at the resume gate only (#505).
+ *
+ * `providerCapacityHold` above is the cheap pre-check and stays instance-wide on
+ * purpose. Its failure mode is the reported loop: every model in the worker's
+ * chain cooled down, one free account on an unrelated provider, so it reports
+ * `available` and the coordinator is re-dispatched into the same dead chain,
+ * burning the next recovery attempt. This asks about the chain the turn would
+ * actually walk -- resolved by the same routing the turn uses, not rebuilt --
+ * and is answered by canon's per-account verdict, so an operator-disabled or
+ * terminally dead account reads as unusable, not merely an account inside a
+ * cooldown window.
+ *
+ * It costs config plus model resolution, so the caller runs it once per resume
+ * tick and only after a previous attempt has already failed; it is never on the
+ * per-dispatch path.
+ *
+ * `retryAt: null` with a hold means every account in the chain is unusable for
+ * a reason waiting will not fix. The caller must NOT wait on that: it falls
+ * through to the budget-and-escalate path, and the trail says so.
+ *
+ * Fails OPEN on any error, for the same reason as `providerCapacityHold`: a
+ * gate that cannot answer must not be why a job stops.
+ */
+export async function chainCapacityHold(params: {
+  agentId: string;
+  sessionKey?: string | null;
+  now?: number;
+}): Promise<ChainCapacityHold | null> {
+  const ts = params.now ?? Date.now();
+  try {
+    const cfg = loadConfig();
+    const chain = resolveRunModelChain({
+      cfg,
+      agentId: params.agentId,
+      sessionKey: params.sessionKey ?? null,
+    });
+    if (chain.length === 0) {
+      return null;
+    }
+    const store = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+    const capacity = resolveChainCapacity({ store, chain, now: ts });
+    if (capacity.status !== "exhausted") {
+      return null;
+    }
+    return { retryAt: capacity.retryAt, chain: capacity.chain };
   } catch {
     return null;
   }

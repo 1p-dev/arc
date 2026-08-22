@@ -607,7 +607,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
       const retryAtIso = chainHold.retryAt === null ? null : new Date(chainHold.retryAt).toISOString();
       log.info(
         {
-          evt: "resume-held-by-chain-capacity-MUTATED",
+          evt: "resume-held-by-chain-capacity",
           scope: "chain",
           job: job.id,
           chain: chainHold.chain.join(","),
