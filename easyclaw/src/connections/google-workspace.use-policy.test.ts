@@ -64,7 +64,11 @@ describe("google workspace use policy", () => {
     // The vault normalizer's own bound must admit it: the broker's contract
     // ceiling and the gateway's MAX_REQUEST_BYTES move in lockstep, and a
     // policy above either is refused at whichever side is lower.
-    expect(normalizeVaultUsePolicy(policy).maxRequestBytes).toBe(256 * 1024 * 1024);
+    const normalized = normalizeVaultUsePolicy(policy);
+    if (normalized.protocol !== "http") {
+      throw new Error(`expected an HTTP policy, got ${normalized.protocol}`);
+    }
+    expect(normalized.maxRequestBytes).toBe(256 * 1024 * 1024);
   });
 
   it("refuses a request ceiling above the broker contract", () => {

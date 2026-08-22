@@ -310,6 +310,13 @@ func (p *CompatibilityProxy) serveRequest(writer responseWriter, request *http.R
 			http.Error(writer, "request too large", http.StatusRequestEntityTooLarge)
 			return
 		}
+		if code, _ := PublicError(err); code == "request_stalled" {
+			// The streamed body stopped making progress for longer than the
+			// request timeout; the upstream was cancelled. 408 is the status
+			// for "you stopped sending", and the text is what the caller sees.
+			http.Error(writer, "upload stalled: no request body bytes for "+strconv.FormatInt(defaultTimeout/1000, 10)+"s", http.StatusRequestTimeout)
+			return
+		}
 		p.recordDenialError(request.Method, target, err)
 		p.writePublicError(writer, err)
 		return

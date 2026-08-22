@@ -111,7 +111,7 @@ gws <service> <resource> [sub-resource] <method> [flags]
 | `--page-limit <N>` | Max pages when using --page-all (default: 10) |
 | `--page-delay <MS>` | Delay between pages in ms (default: 100) |
 
-A single `--upload` request through an Easy connection carries up to 256 MiB. Above that the request is refused: gws sends the body in one request whatever `uploadType` says, and a chunked resumable upload through a connection is not supported today.
+A single `--upload` request through an Easy connection carries up to 256 MiB; above that the proxy answers `413 request too large` before sending anything. gws sends the body in one request whatever `uploadType` says, and a chunked resumable upload through a connection is not supported today. The upload itself is not on a clock: it is bounded by progress, so a body that stops arriving for 30 s is cut off with `408 upload stalled`, and once the body is sent Google has 30 s to start answering.
 
 ## Security rules
 

@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agency-agent/easy/native/easy-vault/internal/contract"
@@ -24,22 +26,172 @@ var errRedirectDenied = errors.New("redirect denied by vault policy")
 // grows past the policy cap. The upstream request is aborted when it fires.
 var errRequestTooLarge = errors.New("request body exceeds the vault policy limit")
 
-// cappedReader bounds a streamed body by a running count (#578). It never
-// holds more than the caller's read buffer, and once the count passes the cap
-// it fails the read, which makes Go's transport abort the upstream request.
+// errRequestStalled is raised when a streamed body stops making progress for
+// longer than the idle bound. The upstream request is aborted when it fires.
+var errRequestStalled = errors.New("request body stalled")
+
+// streamClocks are the two bounded clocks of a streamed request (#578).
+//
+// A buffered body fits the cap in memory and is short by construction, so one
+// wall-clock deadline covers its whole exchange. A streamed body is on the
+// client's uplink, and a wall clock over the upload would turn the raised cap
+// into a bandwidth requirement (256 MiB in 30 s is 72 Mbit/s). The old code
+// never had that clock over the upload either: it read the body whole BEFORE
+// the deadline started. So the upload is bounded by PROGRESS instead:
+//
+//  1. idle: every read of the body that returns bytes re-arms a timer of the
+//     request's timeout; if it fires, the body has stalled, the request
+//     context is cancelled (which aborts the upstream) and the caller answers
+//     request_stalled. A trickling client cannot hold the binding's slot for
+//     ever: it must deliver at least one byte per timeout.
+//  2. response: once the last body byte has been handed to the transport, or
+//     the upstream answered early, the same timeout is armed once as a wall
+//     clock over what is left: first-byte wait and the response read. The
+//     transport's ResponseHeaderTimeout bounds the first-byte wait as well.
+//
+// Dial and TLS handshake keep their own bounds (the dialer's 10 s and
+// TLSHandshakeTimeout), and destination resolution is bounded separately by
+// the caller, so no phase of a streamed request is unbounded.
+type streamClocks struct {
+	timeout  time.Duration
+	cancel   context.CancelFunc
+	idle     *time.Timer
+	stalled  atomic.Bool
+	armOnce  sync.Once
+	response *time.Timer
+	mu       sync.Mutex
+	done     bool
+}
+
+func newStreamClocks(timeout time.Duration, cancel context.CancelFunc) *streamClocks {
+	c := &streamClocks{timeout: timeout, cancel: cancel}
+	c.idle = time.AfterFunc(timeout, func() {
+		c.stalled.Store(true)
+		c.cancel()
+	})
+	return c
+}
+
+// progress re-arms the idle clock; called on every body read that returned bytes.
+func (c *streamClocks) progress() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.done {
+		c.idle.Reset(c.timeout)
+	}
+}
+
+// bodyDone stops the idle clock and starts the response clock. Idempotent;
+// called when the body reaches EOF or errors, and again after client.Do
+// returns, so an early upstream answer is covered too.
+func (c *streamClocks) bodyDone() {
+	c.mu.Lock()
+	c.done = true
+	c.idle.Stop()
+	c.mu.Unlock()
+	c.armOnce.Do(func() { c.response = time.AfterFunc(c.timeout, c.cancel) })
+}
+
+func (c *streamClocks) stop() {
+	c.bodyDone()
+	if c.response != nil {
+		c.response.Stop()
+	}
+}
+
+// cappedReader bounds a streamed body by a running count (#578) and keeps the
+// read UNBLOCKABLE. Go's transport, when a request is cancelled, waits for its
+// write goroutine to finish, and that goroutine is inside this Read; a client
+// that has stopped sending would otherwise pin the request (and the binding's
+// only slot) until its socket happened to die. So the blocking read runs in a
+// pump goroutine that owns its buffers, and Read selects between the next
+// chunk and the context. The pump ends when the client body ends or the
+// context is cancelled; a pump blocked in the client's read ends when the
+// proxy closes that connection after the request.
+type bodyChunk struct {
+	data []byte
+	err  error
+}
+
 type cappedReader struct {
-	reader io.Reader
-	limit  int64
-	count  int64
+	reader  io.Reader
+	limit   int64
+	count   int64
+	clocks  *streamClocks
+	ctx     context.Context
+	chunks  chan bodyChunk
+	pending []byte
+	final   error
+}
+
+const bodyChunkSize = 64 * 1024
+
+func (c *cappedReader) pump() {
+	defer close(c.chunks)
+	for {
+		buf := make([]byte, bodyChunkSize)
+		n, err := c.reader.Read(buf)
+		select {
+		case c.chunks <- bodyChunk{data: buf[:n], err: err}:
+		case <-c.ctx.Done():
+			return
+		}
+		if err != nil {
+			return
+		}
+	}
 }
 
 func (c *cappedReader) Read(buf []byte) (int, error) {
-	n, err := c.reader.Read(buf)
+	if c.chunks == nil {
+		c.chunks = make(chan bodyChunk, 1)
+		go c.pump()
+	}
+	for len(c.pending) == 0 {
+		if c.final != nil {
+			c.clocks.bodyDone()
+			return 0, c.final
+		}
+		select {
+		case chunk, ok := <-c.chunks:
+			if !ok {
+				// The pump left without a final chunk: only the context can
+				// do that.
+				c.final = c.ctx.Err()
+				if c.final == nil {
+					c.final = io.ErrUnexpectedEOF
+				}
+				continue
+			}
+			c.pending = chunk.data
+			c.final = chunk.err
+		case <-c.ctx.Done():
+			c.clocks.bodyDone()
+			if c.clocks.stalled.Load() {
+				return 0, errRequestStalled
+			}
+			return 0, c.ctx.Err()
+		}
+	}
+	n := copy(buf, c.pending)
+	c.pending = c.pending[n:]
 	c.count += int64(n)
+	c.clocks.progress()
 	if c.count > c.limit {
+		c.clocks.bodyDone()
 		return n, errRequestTooLarge
 	}
-	return n, err
+	return n, nil
+}
+
+// requestContext bounds a request by its shape: one wall-clock deadline for a
+// buffered body, a cancellable context driven by streamClocks for a streamed
+// one. Destination resolution is bounded separately by the caller.
+func requestContext(ctx context.Context, request Request, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if request.streamed() {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, timeout)
 }
 
 var redactionMarker = []byte("[redacted]")
@@ -89,12 +241,15 @@ func (e *Executor) Execute(
 	if err != nil {
 		return Response{}, err
 	}
-	requestContext, cancel := context.WithTimeout(ctx, time.Duration(validated.timeout)*time.Millisecond)
-	defer cancel()
-	addresses, err := resolveDestination(requestContext, e.resolver, binding.Policy)
+	timeout := time.Duration(validated.timeout) * time.Millisecond
+	resolveContext, cancelResolve := context.WithTimeout(ctx, timeout)
+	addresses, err := resolveDestination(resolveContext, e.resolver, binding.Policy)
+	cancelResolve()
 	if err != nil {
 		return Response{}, err
 	}
+	requestContext, cancel := requestContext(ctx, request, timeout)
+	defer cancel()
 	var response Response
 	err = secret.Use(func(secretBytes []byte) error {
 		var performError error
@@ -123,12 +278,15 @@ func (e *Executor) ExecutePublic(
 	if err != nil {
 		return Response{}, err
 	}
-	requestContext, cancel := context.WithTimeout(ctx, time.Duration(validated.timeout)*time.Millisecond)
-	defer cancel()
-	addresses, err := resolveDestination(requestContext, e.resolver, public.Policy)
+	timeout := time.Duration(validated.timeout) * time.Millisecond
+	resolveContext, cancelResolve := context.WithTimeout(ctx, timeout)
+	addresses, err := resolveDestination(resolveContext, e.resolver, public.Policy)
+	cancelResolve()
 	if err != nil {
 		return Response{}, err
 	}
+	requestContext, cancel := requestContext(ctx, request, timeout)
+	defer cancel()
 	return e.perform(requestContext, public, validated, request, addresses, nil)
 }
 
@@ -201,11 +359,19 @@ func (e *Executor) perform(
 
 	var upstreamBody io.Reader
 	var contentLength int64
+	var clocks *streamClocks
+	timeout := time.Duration(validated.timeout) * time.Millisecond
 	if request.streamed() {
 		// Stream with a running count (#578). A whole-body buffer capped this
 		// lane at 16 MiB and rejected a customer's Drive uploads; the body now
-		// passes through without ever being held whole.
-		upstreamBody = &cappedReader{reader: request.BodyStream, limit: binding.Policy.MaxRequestBytes}
+		// passes through without ever being held whole. The upload is bounded
+		// by progress, not by a wall clock: see streamClocks.
+		var cancel context.CancelFunc
+		requestContext, cancel = context.WithCancel(requestContext)
+		defer cancel()
+		clocks = newStreamClocks(timeout, cancel)
+		defer clocks.stop()
+		upstreamBody = &cappedReader{reader: request.BodyStream, limit: binding.Policy.MaxRequestBytes, clocks: clocks, ctx: requestContext}
 		contentLength = request.BodyLength
 	} else {
 		upstreamBody = bytes.NewReader(body)
@@ -218,11 +384,17 @@ func (e *Executor) perform(
 	upstream.Header = headers
 	upstream.ContentLength = contentLength
 
-	transport := e.transport(binding, addresses, time.Duration(validated.timeout)*time.Millisecond)
+	transport := e.transport(binding, addresses, timeout)
 	defer transport.CloseIdleConnections()
+	clientTimeout := timeout
+	if clocks != nil {
+		// The stream clocks own the deadline; a wall clock here would put the
+		// upload back on it.
+		clientTimeout = 0
+	}
 	client := &http.Client{
 		Transport: transport,
-		Timeout:   time.Duration(validated.timeout) * time.Millisecond,
+		Timeout:   clientTimeout,
 		CheckRedirect: func(next *http.Request, previous []*http.Request) error {
 			// A streamed body has already been consumed and cannot be replayed
 			// on a redirect, whatever the policy allows. Refuse rather than
@@ -243,6 +415,11 @@ func (e *Executor) perform(
 		},
 	}
 	result, err := client.Do(upstream)
+	if clocks != nil {
+		// Whether the body completed, the upstream answered early, or the
+		// request failed, the remainder is on the response clock.
+		clocks.bodyDone()
+	}
 	if err != nil {
 		if errors.Is(err, errRedirectDenied) {
 			return Response{}, safeError("redirect_denied", "the upstream redirect is not allowed")
@@ -251,6 +428,12 @@ func (e *Executor) perform(
 			// The running count tripped mid-stream: the upstream request was
 			// aborted by the failed read, so nothing partial was committed.
 			return Response{}, safeError("request_too_large", "the HTTP request body exceeds its limit")
+		}
+		if clocks != nil && clocks.stalled.Load() {
+			// The idle clock fired: the client stopped sending. The upstream
+			// request was cancelled with the context, so nothing partial was
+			// committed.
+			return Response{}, safeError("request_stalled", "the HTTP request body stalled")
 		}
 		return Response{}, safeError("upstream_failed", "the upstream HTTP request failed")
 	}
