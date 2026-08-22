@@ -1072,6 +1072,85 @@ describe("served-model reporting", () => {
   });
 });
 
+/**
+ * #562. The surface accepted a `model` and never sent it to selection: it was
+ * read for an `agent:<id>` prefix and otherwise dropped, so a caller asking for
+ * a real, served model got the default agent's model instead, with a 200 and no
+ * signal. Live evidence from {b8e} on mai: `anthropic/claude-fable-5` asked for
+ * explicitly, `openai-codex/gpt-5.6-terra` served.
+ *
+ * The seam these tests can reach is what the HTTP layer HANDS the run, which is
+ * exactly where the defect was -- the run was never told. What the run then does
+ * with an override is model-selection's own tested behaviour.
+ */
+describe("requested model reaches the run (#562)", () => {
+  const runOptions = () =>
+    (agentCommand.mock.calls[0] as unknown[] | undefined)?.[0] as
+      | { provider?: string; model?: string; sessionKey?: string }
+      | undefined;
+
+  it("hands a provider-qualified model to the run", async () => {
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({ payloads: [{ text: "hello" }] } as never);
+    const res = await postResponses(enabledPort, {
+      model: "anthropic/claude-fable-5",
+      input: "hi",
+    });
+    expect(res.status).toBe(200);
+    expect(runOptions()?.provider).toBe("anthropic");
+    expect(runOptions()?.model).toBe("claude-fable-5");
+  });
+
+  it("leaves an agent selector an agent selector, colon or slash", async () => {
+    // The gate. `resolveAgentIdFromModel` accepts `openclaw[:/]<agent>`, so the
+    // SLASH form names an agent while looking exactly like a qualified override
+    // to anything that just splits on "/". Reading the shape without asking what
+    // it means would route agent beta to a provider called "openclaw".
+    for (const requested of ["openclaw:beta", "openclaw/beta"]) {
+      agentCommand.mockClear();
+      agentCommand.mockResolvedValueOnce({ payloads: [{ text: "hello" }] } as never);
+      const res = await postResponses(enabledPort, { model: requested, input: "hi" });
+      expect(res.status, requested).toBe(200);
+      expect(runOptions()?.sessionKey ?? "", requested).toMatch(/^agent:beta:/);
+      expect(runOptions()?.provider, requested).toBeUndefined();
+      expect(runOptions()?.model, requested).toBeUndefined();
+    }
+  });
+
+  it("leaves an unqualified name falling through, as it always has", async () => {
+    // The compatibility edge of #562, and the reason the change is narrow. A
+    // caller sending `gpt-4` names no provider, so it is not an override, does
+    // not reach selection, and still gets the default agent and a 200. Were it
+    // treated as a model, every integrator sending a bare OpenAI model name
+    // against an instance without it in catalogue would move from a working
+    // answer to a 404.
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({ payloads: [{ text: "hello" }] } as never);
+    const res = await postResponses(enabledPort, { model: "gpt-4", input: "hi" });
+    expect(res.status).toBe(200);
+    expect(runOptions()?.provider).toBeUndefined();
+    expect(runOptions()?.model).toBeUndefined();
+  });
+
+  it("answers as the model that was asked for, end to end", async () => {
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({
+      payloads: [{ text: "hello" }],
+      meta: { agentMeta: { provider: "anthropic", model: "claude-fable-5" } },
+    } as never);
+    const res = await postResponses(enabledPort, {
+      model: "anthropic/claude-fable-5",
+      input: "hi",
+    });
+    expect(res.status).toBe(200);
+    // Asked for, handed over, and reported back as itself. Before #562 this same
+    // request reached the run with no model at all.
+    expect(runOptions()?.model).toBe("claude-fable-5");
+    const body = (await res.json()) as { model?: string };
+    expect(body.model).toBe("anthropic/claude-fable-5");
+  });
+});
+
 /** #533 on this surface: same refusal, same statuses, no 500. */
 describe("refused model reporting", () => {
   it("answers an unknown model with 404 model_not_found rather than 500", async () => {

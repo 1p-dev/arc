@@ -64,6 +64,41 @@ export function resolveAgentIdFromModel(model: string | undefined): string | und
   return normalizeAgentId(agentId);
 }
 
+/**
+ * The `provider/model` a caller asked for, when that is what they wrote.
+ *
+ * One derivation for both OpenAI-compatible surfaces. `/v1/chat/completions`
+ * grew its own inline version and `/v1/responses` never had one, which is how
+ * that surface came to accept a `model` field and drop it: a caller asking for
+ * a real, served model got the default agent's model instead, with a 200 and no
+ * signal (#562).
+ *
+ * An agent selector wins, and that is the whole reason this is a function rather
+ * than a slash split at each call site. `resolveAgentIdFromModel` accepts
+ * `openclaw:beta` AND `openclaw/beta`, so the slash form names an AGENT while
+ * looking exactly like a qualified model to anything that only reads the shape.
+ * Splitting first would route agent beta to a provider called "openclaw".
+ *
+ * A bare name with no slash is not an override either. `gpt-4` names no provider,
+ * so it keeps falling through to the default agent as it always has, which is
+ * what stops this change reaching callers who send an unqualified model.
+ */
+export function resolveQualifiedModelOverride(
+  model: string | undefined,
+): { provider: string; model: string } | undefined {
+  const raw = model?.trim();
+  if (!raw || resolveAgentIdFromModel(raw)) {
+    return undefined;
+  }
+  const slash = raw.indexOf("/");
+  if (slash <= 0) {
+    return undefined;
+  }
+  const provider = raw.slice(0, slash).trim();
+  const qualified = raw.slice(slash + 1).trim();
+  return provider && qualified ? { provider, model: qualified } : undefined;
+}
+
 export function resolveAgentIdForRequest(params: {
   req: IncomingMessage;
   model: string | undefined;

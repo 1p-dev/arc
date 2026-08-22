@@ -43,7 +43,11 @@ import type { ResolvedGatewayAuth } from "./auth.js";
 import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
-import { getHeader, resolveGatewayRequestContext } from "./http-utils.js";
+import {
+  getHeader,
+  resolveGatewayRequestContext,
+  resolveQualifiedModelOverride,
+} from "./http-utils.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
 import {
   CreateResponseBodySchema,
@@ -404,6 +408,9 @@ async function runResponsesAgentCommand(params: {
   sessionKey: string;
   runId: string;
   messageChannel: string;
+  /** The provider/model the caller asked for, when they named one (#562). */
+  provider: string | undefined;
+  modelOverride: string | undefined;
   deps: ReturnType<typeof createDefaultDeps>;
 }) {
   return agentCommandFromIngress(
@@ -421,6 +428,13 @@ async function runResponsesAgentCommand(params: {
       // HTTP API callers are authenticated operator clients for this gateway context.
       senderIsOwner: true,
       allowModelOverride: true,
+      // #562: the field was read for an `agent:<id>` prefix and otherwise
+      // dropped, so allowModelOverride held a door open that nothing came
+      // through. A model the caller names now reaches selection, which is also
+      // what makes an unknown or closed one answer 404/403 rather than 200.
+      provider: params.provider,
+      model: params.modelOverride,
+      allowCatalogModelOverride: Boolean(params.modelOverride),
       allowPassthroughSession: true,
       // API input is data, even when it happens to look like a slash command.
       parseInlineDirectives: false,
@@ -471,6 +485,8 @@ export async function handleOpenResponsesHttpRequest(
   const payload: CreateResponseBody = parseResult.data;
   const stream = Boolean(payload.stream);
   const model = payload.model;
+  // #562. Undefined when the caller addressed an agent or sent a bare name.
+  const requestedOverride = resolveQualifiedModelOverride(model);
   const user = payload.user;
 
   // Extract images + files from input (Phase 2)
@@ -682,6 +698,8 @@ export async function handleOpenResponsesHttpRequest(
         sessionKey,
         runId: responseId,
         messageChannel,
+        provider: requestedOverride?.provider,
+        modelOverride: requestedOverride?.model,
         deps,
       });
 
@@ -1004,6 +1022,8 @@ export async function handleOpenResponsesHttpRequest(
         sessionKey,
         runId: responseId,
         messageChannel,
+        provider: requestedOverride?.provider,
+        modelOverride: requestedOverride?.model,
         deps,
       });
 

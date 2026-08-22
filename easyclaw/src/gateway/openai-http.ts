@@ -40,7 +40,12 @@ import { recordClientUsage } from "./client-usage-store.js";
 import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
-import { FALLBACK_AGENT_ID, getHeader, resolveGatewayRequestContext } from "./http-utils.js";
+import {
+  FALLBACK_AGENT_ID,
+  getHeader,
+  resolveGatewayRequestContext,
+  resolveQualifiedModelOverride,
+} from "./http-utils.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
 import {
   LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
@@ -440,12 +445,15 @@ export function resolveOpenAiRequestExecutionContext(params: {
 } {
   const capability = params.localRuntimeCapability;
   const legacyProxyModel = params.requestedModel ? isProxyModel(params.requestedModel) : false;
-  const qualifiedSlash = params.requestedModel?.indexOf("/") ?? -1;
-  const qualifiedProvider =
-    qualifiedSlash > 0 ? params.requestedModel?.slice(0, qualifiedSlash).trim() : undefined;
-  const qualifiedModel =
-    qualifiedSlash > 0 ? params.requestedModel?.slice(qualifiedSlash + 1).trim() : undefined;
-  const qualifiedOverride = Boolean(!legacyProxyModel && qualifiedProvider && qualifiedModel);
+  // #562: one derivation, shared with /v1/responses. The bare slash split this
+  // replaces also mis-read `openclaw/beta`, which names an AGENT, as provider
+  // "openclaw" model "beta".
+  const qualified = legacyProxyModel
+    ? undefined
+    : resolveQualifiedModelOverride(params.requestedModel);
+  const qualifiedProvider = qualified?.provider;
+  const qualifiedModel = qualified?.model;
+  const qualifiedOverride = Boolean(qualified);
   const requestedProxyMode = legacyProxyModel;
   const model =
     capability && !requestedProxyMode
