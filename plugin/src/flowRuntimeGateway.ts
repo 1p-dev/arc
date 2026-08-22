@@ -32,6 +32,7 @@ import { DEFAULT_FLOW_SHAPE, type FlowRun, type FlowShape } from "../../flowdown
 import { parseFlow } from "../../flowdown/lib/parser.js";
 import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
+import { extractLastAssistantText } from "./subagent-messages.js";
 import {
   startFlowRuntimeLocalBridge,
   type FlowRuntimeMethodHandler,
@@ -4105,32 +4106,6 @@ Return ONLY valid JSON matching this JSON Schema. Do not wrap the JSON in markdo
 
 Schema:
 ${JSON.stringify(params.responseFormat.schema, null, 2)}${retry}`;
-}
-
-function extractLastAssistantText(messages: unknown[]): string {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i] as Record<string, unknown> | undefined;
-    if (!msg || msg.role !== "assistant") continue;
-    const text = extractContentText(msg.content);
-    if (text.trim()) return text.trim();
-  }
-  return "";
-}
-
-function extractContentText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  const parts: string[] = [];
-  for (const part of content) {
-    if (typeof part === "string") {
-      parts.push(part);
-      continue;
-    }
-    if (!part || typeof part !== "object") continue;
-    const obj = part as Record<string, unknown>;
-    if (typeof obj.text === "string") parts.push(obj.text);
-  }
-  return parts.join("\n");
 }
 
 function parseJsonFromText(

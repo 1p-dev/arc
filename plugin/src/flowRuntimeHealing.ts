@@ -7,6 +7,7 @@ import {
   newId,
 } from "./flowRegistry.js";
 import { getFlowBuild, type FlowBuild } from "./flowBuildRegistry.js";
+import { extractLastAssistantText } from "./subagent-messages.js";
 import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
@@ -20,8 +21,46 @@ export interface RequestFlowRunHealingParams {
   payload?: Record<string, unknown>;
 }
 
+/**
+ * How long the outcome observer waits for the healing subagent before it
+ * records that it stopped waiting. A healing analysis is a handful of tool
+ * calls (25 s on mai), but a slow model or a queued lane can take minutes;
+ * past this the trail says `healing_timed_out` -- outcome unknown -- rather
+ * than guessing. The observer is off the caller's path, so the length costs
+ * the flow nothing; what it costs is one open loopback socket per healing run
+ * on installs without the in-process subagent runtime.
+ */
+export const HEALING_OUTCOME_TIMEOUT_MS = 15 * 60_000;
+
+/** The vocabulary the healing prompt asks the subagent to answer with. */
+export const HEALING_DECISIONS = [
+  "no_change",
+  "fix_artifact",
+  "fix_flow_source",
+  "notify_operator",
+  "unsafe_to_fix",
+] as const;
+export type HealingDecision = (typeof HEALING_DECISIONS)[number];
+
+/** Characters of the subagent's conclusion carried on the outcome event. */
+const HEALING_SUMMARY_MAX_CHARS = 600;
+
+type SubagentBackend = ReturnType<typeof createPluginSubagentBackend>;
+
 const healingRequests = new Set<string>();
 
+/**
+ * Ask the healing subagent to analyse a failed run, and record on the run's
+ * trail both that it was asked and -- once it settles -- what it did (#479).
+ *
+ * Returns as soon as the work is handed over. The artifact runner awaits this
+ * on its failure path, and a healing analysis can take minutes, so the outcome
+ * is observed detached: `healing_completed` / `healing_failed` /
+ * `healing_timed_out` land on the trail later, from {@link observeHealingOutcome}.
+ * If the gateway restarts while the observer is waiting, the observer dies with
+ * it and the trail keeps `healing_requested` with no successor -- exactly the
+ * pre-#479 shape, and the one reading that still means "unknown".
+ */
 export async function requestFlowRunHealing(
   api: OpenClawPluginApi,
   params: RequestFlowRunHealingParams,
@@ -70,16 +109,34 @@ export async function requestFlowRunHealing(
       deliver: false,
       idempotencyKey: `flow-healing:${run.id}:${event.id}:${newId()}`,
     };
-    let backend = createPluginSubagentBackend(api);
+    let backend: SubagentBackend = createPluginSubagentBackend(api);
+    let started: { runId: string };
     try {
-      await backend.run(request);
+      started = await backend.run(request);
     } catch (err) {
-      if (!shouldFallbackToLoopbackSubagent(err)) throw err;
-      backend = await createLoopbackGatewaySubagentBackend();
-      await backend.run(request);
-    } finally {
+      if (!shouldFallbackToLoopbackSubagent(err)) {
+        await backend.close().catch(() => undefined);
+        throw err;
+      }
       await backend.close().catch(() => undefined);
+      backend = await createLoopbackGatewaySubagentBackend();
+      try {
+        started = await backend.run(request);
+      } catch (fallbackErr) {
+        await backend.close().catch(() => undefined);
+        throw fallbackErr;
+      }
     }
+
+    // Handed over. From here the backend belongs to the observer, which closes
+    // it when the outcome has been recorded.
+    void observeHealingOutcome(api, {
+      backend,
+      runId: run.id,
+      agentRunId: started.runId,
+      sessionKey: request.sessionKey,
+      reason: params.reason,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     try {
@@ -91,6 +148,104 @@ export async function requestFlowRunHealing(
       api.logger?.warn?.(`[flow-runtime] failed to record healing request failure: ${message}`);
     }
   }
+}
+
+/**
+ * Wait for the healing subagent to settle and record the outcome on the run's
+ * trail. Exactly one of `healing_completed`, `healing_failed` or
+ * `healing_timed_out` follows a successful `healing_requested`:
+ *
+ * - completed: the run finished; the event carries the decision the subagent
+ *   stated (from the prompt's own vocabulary; null when it did not state one --
+ *   never invented) and the head of its conclusion.
+ * - failed: the run died after handover (the canary case: a dead model profile
+ *   228 ms in), or observing it threw; the event carries the error.
+ * - timed_out: we stopped waiting after {@link HEALING_OUTCOME_TIMEOUT_MS}. The
+ *   subagent may still finish; the trail says so rather than calling it failed.
+ */
+async function observeHealingOutcome(
+  api: OpenClawPluginApi,
+  params: {
+    backend: SubagentBackend;
+    runId: string;
+    agentRunId: string;
+    sessionKey: string;
+    reason: string;
+  },
+): Promise<void> {
+  const startedAt = Date.now();
+  const base = {
+    reason: params.reason,
+    agentRunId: params.agentRunId,
+    sessionKey: params.sessionKey,
+  };
+  try {
+    const waited = await params.backend.waitForRun({
+      runId: params.agentRunId,
+      timeoutMs: HEALING_OUTCOME_TIMEOUT_MS,
+    });
+    if (waited.status === "timeout") {
+      appendRuntimeEvent(params.runId, "healing_timed_out", {
+        ...base,
+        timeoutMs: HEALING_OUTCOME_TIMEOUT_MS,
+      }, "healing");
+      return;
+    }
+    if (waited.status === "error") {
+      appendRuntimeEvent(params.runId, "healing_failed", {
+        ...base,
+        error: waited.error || "healing run failed",
+        durationMs: Date.now() - startedAt,
+      }, "healing");
+      return;
+    }
+    const { messages } = await params.backend.getSessionMessages({
+      sessionKey: params.sessionKey,
+      limit: 30,
+    });
+    const text = extractLastAssistantText(messages);
+    appendRuntimeEvent(params.runId, "healing_completed", {
+      ...base,
+      decision: parseHealingDecision(text),
+      summary: summariseHealingText(text),
+      durationMs: Date.now() - startedAt,
+    }, "healing");
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    try {
+      appendRuntimeEvent(params.runId, "healing_failed", {
+        ...base,
+        error: message,
+        stage: "observe",
+        durationMs: Date.now() - startedAt,
+      }, "healing");
+    } catch {
+      api.logger?.warn?.(`[flow-runtime] failed to record healing outcome for ${params.runId}: ${message}`);
+    }
+  } finally {
+    await params.backend.close().catch(() => undefined);
+  }
+}
+
+/**
+ * The decision the subagent stated, if it stated one. Matches the prompt's
+ * "decision: <value>" line leniently (markdown emphasis, a dash, an equals
+ * sign) but only ever returns a value from {@link HEALING_DECISIONS}.
+ */
+export function parseHealingDecision(text: string): HealingDecision | null {
+  const match = /\bdecision\b[^a-z_]{0,12}(no_change|fix_artifact|fix_flow_source|notify_operator|unsafe_to_fix)\b/i.exec(text);
+  if (!match) return null;
+  const value = match[1].toLowerCase();
+  return (HEALING_DECISIONS as readonly string[]).includes(value) ? (value as HealingDecision) : null;
+}
+
+/** The head of the subagent's conclusion, whitespace-collapsed, or null for an empty reply. */
+export function summariseHealingText(text: string): string | null {
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  if (!collapsed) return null;
+  return collapsed.length > HEALING_SUMMARY_MAX_CHARS
+    ? `${collapsed.slice(0, HEALING_SUMMARY_MAX_CHARS - 1)}…`
+    : collapsed;
 }
 
 function buildHealingPrompt(params: {

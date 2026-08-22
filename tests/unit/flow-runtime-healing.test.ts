@@ -1,0 +1,228 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import * as nodeFs from "node:fs";
+import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
+import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { createRun, listEvents } from "../../plugin/src/flowRegistry.js";
+import { requestFlowRunHealing } from "../../plugin/src/flowRuntimeHealing.js";
+
+// #479: a flow run's trail recorded that healing was REQUESTED and never what it
+// DID. Two live runs with opposite outcomes (one healed in 25s, one died 228ms
+// after handover on a dead model profile) left identical trails. The subagent
+// backend already exposes waitForRun and getSessionMessages; healing just never
+// used the runId it got back. These tests pin the outcome events, and -- the
+// part that matters for the callers -- that the request still returns as soon
+// as the work is handed over, with the outcome observed detached.
+
+let tmpDir: string;
+
+beforeEach(() => {
+  tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-runtime-healing-"));
+  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
+});
+
+afterEach(() => {
+  closeDb();
+  closeEasyDb();
+  setDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  try {
+    nodeFs.rmSync(tmpDir, { recursive: true, force: true });
+  } catch {
+    /* best effort */
+  }
+});
+
+function createTestRun() {
+  return createRun({
+    flowName: "healing-test",
+    flowPath: "/tmp/healing-test/FLOW.md",
+    inputs: {},
+    triggeredBy: { kind: "manual", ref: "test" },
+    agentId: "main",
+    sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
+    workspaceId: "ws_test",
+    projectId: "project_test",
+  });
+}
+
+type WaitResult = { status: "ok" | "error" | "timeout"; error?: string; waitExpired?: boolean };
+
+/** A fake plugin api whose subagent runtime the test steers per case. */
+function makeApi(options: {
+  wait?: () => Promise<WaitResult>;
+  assistantText?: string | null;
+  runThrows?: Error;
+} = {}) {
+  const runs: Array<Record<string, unknown>> = [];
+  const waits: Array<Record<string, unknown>> = [];
+  const api = {
+    logger: { warn: () => {}, info: () => {} },
+    runtime: {
+      subagent: {
+        run: async (request: Record<string, unknown>) => {
+          if (options.runThrows) throw options.runThrows;
+          runs.push(request);
+          return { runId: `agent_run_${runs.length}` };
+        },
+        waitForRun: async (params: Record<string, unknown>) => {
+          waits.push(params);
+          return options.wait ? await options.wait() : { status: "ok" as const };
+        },
+        getSessionMessages: async () => ({
+          messages: options.assistantText
+            ? [
+                { role: "user", content: [{ type: "text", text: "Flowdown runtime healing analysis requested." }] },
+                { role: "assistant", content: [{ type: "text", text: options.assistantText }] },
+              ]
+            : [],
+        }),
+      },
+    },
+  };
+  return { api, runs, waits };
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function waitFor(condition: () => boolean, label: string, timeoutMs = 3000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${label}`);
+    await sleep(5);
+  }
+}
+
+function kinds(runId: string): string[] {
+  return listEvents({ runId }).map((event) => event.kind);
+}
+
+function payloadOf(runId: string, kind: string): Record<string, unknown> {
+  const event = listEvents({ runId }).find((e) => e.kind === kind);
+  if (!event) throw new Error(`no ${kind} event`);
+  return (event.payload ?? {}) as Record<string, unknown>;
+}
+
+describe("flow run healing outcome (#479)", () => {
+  it("records what healing concluded once the subagent settles", async () => {
+    const run = createTestRun();
+    const { api, runs, waits } = makeApi({
+      assistantText: [
+        "Analysis complete.",
+        "- decision: no_change",
+        "- reason: the error was an expected validation failure already handled by the flow",
+        "- proposed next action: none",
+      ].join("\n"),
+    });
+
+    await requestFlowRunHealing(api as never, { runId: run.id, reason: "runtime_error_log", error: "boom" });
+    await waitFor(() => kinds(run.id).includes("healing_completed"), "healing_completed");
+
+    expect(kinds(run.id)).toEqual(["healing_requested", "healing_completed"]);
+    const payload = payloadOf(run.id, "healing_completed");
+    expect(payload).toMatchObject({ decision: "no_change", agentRunId: "agent_run_1", reason: "runtime_error_log" });
+    expect(String(payload.summary)).toContain("expected validation failure");
+    expect(typeof payload.durationMs).toBe("number");
+    // The wait targeted the run that was actually started, on the healing session.
+    expect(runs[0]).toMatchObject({ sessionKey: `flow-healing:${run.id}` });
+    expect(waits[0]).toMatchObject({ runId: "agent_run_1" });
+  });
+
+  it("records that healing failed, and why, when the subagent run dies after handover", async () => {
+    // The canary case from the issue: submission succeeded, the run died 228ms
+    // later on a dead model profile, and the trail said nothing.
+    const run = createTestRun();
+    const { api } = makeApi({
+      wait: async () => ({
+        status: "error",
+        error: "FailoverError: OAuth token refresh for openai-codex is temporarily delayed. Retry after 1236 seconds.",
+      }),
+    });
+
+    await requestFlowRunHealing(api as never, { runId: run.id, reason: "runtime_error_log", error: "boom" });
+    await waitFor(() => kinds(run.id).includes("healing_failed"), "healing_failed");
+
+    expect(kinds(run.id)).toEqual(["healing_requested", "healing_failed"]);
+    const payload = payloadOf(run.id, "healing_failed");
+    expect(String(payload.error)).toContain("FailoverError");
+    expect(payload).toMatchObject({ agentRunId: "agent_run_1", reason: "runtime_error_log" });
+  });
+
+  it("records that it stopped waiting when the healing run outlives the wait, rather than calling it failed", async () => {
+    const run = createTestRun();
+    const { api } = makeApi({ wait: async () => ({ status: "timeout", waitExpired: true }) });
+
+    await requestFlowRunHealing(api as never, { runId: run.id, reason: "artifact_failed" });
+    await waitFor(() => kinds(run.id).includes("healing_timed_out"), "healing_timed_out");
+
+    expect(kinds(run.id)).toEqual(["healing_requested", "healing_timed_out"]);
+    const payload = payloadOf(run.id, "healing_timed_out");
+    expect(payload).toMatchObject({ agentRunId: "agent_run_1" });
+    expect(typeof payload.timeoutMs).toBe("number");
+    expect(kinds(run.id)).not.toContain("healing_failed");
+  });
+
+  it("does not invent a decision the subagent never gave", async () => {
+    const run = createTestRun();
+    const { api } = makeApi({ assistantText: "I looked at the run and the artifact exited with code 2 because of a typo in the SQL." });
+
+    await requestFlowRunHealing(api as never, { runId: run.id, reason: "artifact_failed" });
+    await waitFor(() => kinds(run.id).includes("healing_completed"), "healing_completed");
+
+    const payload = payloadOf(run.id, "healing_completed");
+    expect(payload.decision).toBeNull();
+    expect(String(payload.summary)).toContain("typo in the SQL");
+  });
+
+  it("returns to the caller as soon as the request is accepted; the outcome is observed detached", async () => {
+    // The artifact runner awaits onRuntimeError on its failure path. Waiting for
+    // the healing subagent inline would block the run's terminal transition for
+    // as long as the analysis takes, so the wait must not be on the caller's path.
+    const run = createTestRun();
+    let release: (value: WaitResult) => void = () => {};
+    const gate = new Promise<WaitResult>((resolve) => {
+      release = resolve;
+    });
+    const { api, waits } = makeApi({ wait: () => gate, assistantText: "decision: fix_artifact\nreason: generated code defect" });
+
+    const returned = await Promise.race([
+      requestFlowRunHealing(api as never, { runId: run.id, reason: "artifact_error", error: "spawn ENOENT" }).then(() => "returned"),
+      sleep(1500).then(() => "still waiting"),
+    ]);
+    expect(returned).toBe("returned");
+    await waitFor(() => waits.length === 1, "the observer to start waiting");
+    expect(kinds(run.id)).toEqual(["healing_requested"]);
+
+    release({ status: "ok" });
+    await waitFor(() => kinds(run.id).includes("healing_completed"), "healing_completed after release");
+    expect(payloadOf(run.id, "healing_completed")).toMatchObject({ decision: "fix_artifact" });
+  });
+
+  it("still records only healing_request_failed when the submission itself throws", async () => {
+    const run = createTestRun();
+    const { api, waits } = makeApi({ runThrows: new Error("subagent runtime unavailable: no agent configured") });
+
+    await requestFlowRunHealing(api as never, { runId: run.id, reason: "runtime_error_log", error: "boom" });
+    await sleep(100);
+
+    expect(kinds(run.id)).toEqual(["healing_requested", "healing_request_failed"]);
+    expect(String(payloadOf(run.id, "healing_request_failed").error)).toContain("no agent configured");
+    expect(waits).toHaveLength(0);
+  });
+
+  it("records a failure of the observation itself as a healing failure, not silence", async () => {
+    const run = createTestRun();
+    const { api } = makeApi({
+      wait: async () => {
+        throw new Error("Gateway agent.wait returned unexpected status: undefined");
+      },
+    });
+
+    await requestFlowRunHealing(api as never, { runId: run.id, reason: "runtime_error_log" });
+    await waitFor(() => kinds(run.id).includes("healing_failed"), "healing_failed");
+
+    expect(String(payloadOf(run.id, "healing_failed").error)).toContain("unexpected status");
+  });
+});

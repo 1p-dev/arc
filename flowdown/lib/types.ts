@@ -454,6 +454,13 @@ export type FlowEventKind =
   | "artifact_stop_requested"
   | "healing_requested"
   | "healing_request_failed"
+  // What healing DID, recorded when the healing subagent settles (#479). Before
+  // these, a run that healed and a run whose healing died a second after
+  // handover left identical trails. `healing_timed_out` means the observer
+  // stopped waiting -- outcome unknown -- not that healing failed.
+  | "healing_completed"
+  | "healing_failed"
+  | "healing_timed_out"
   | "dispatch_failed"
   // Flow Runtime v4 event kinds. The v4 surface logs richer per-run
   // history (status text, progress, domain events, await registrations,

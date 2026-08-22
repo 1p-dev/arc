@@ -119,6 +119,9 @@ const EVENT_KIND_COLOUR: Record<string, string> = {
   artifact_failed:    "text-rose-600",
   healing_requested:  "text-[hsl(var(--status-warn))]",
   healing_request_failed: "text-rose-600",
+  healing_completed:  "text-[hsl(var(--status-done))]",
+  healing_failed:     "text-rose-600",
+  healing_timed_out:  "text-[hsl(var(--status-warn))]",
 };
 
 export default function FlowRunDetail() {
@@ -606,6 +609,21 @@ function summariseEventPayload(event: FlowEvent): string {
     const reason = typeof p.reason === "string" ? p.reason : "";
     const error = typeof p.error === "string" ? p.error : "";
     return [reason, error].filter(Boolean).join(" · ");
+  }
+  // What healing did (#479): its stated decision and the head of its conclusion,
+  // the error it died with, or that we stopped waiting and the outcome is unknown.
+  if (event.kind === "healing_completed") {
+    const decision = typeof p.decision === "string" ? p.decision : "no decision stated";
+    const summary = typeof p.summary === "string" ? p.summary : "";
+    return [decision, summary].filter(Boolean).join(" · ");
+  }
+  if (event.kind === "healing_failed") {
+    const error = typeof p.error === "string" ? p.error : "healing run failed";
+    return error;
+  }
+  if (event.kind === "healing_timed_out") {
+    const minutes = typeof p.timeoutMs === "number" ? Math.round(p.timeoutMs / 60_000) : null;
+    return minutes == null ? "no outcome before the wait expired" : `no outcome within ${minutes} min; outcome unknown`;
   }
   if (event.kind.startsWith("artifact_")) {
     const code = typeof p.code === "number" ? `exit ${p.code}` : "";
