@@ -74,6 +74,25 @@ function configuredAccountIds(channelConfig: unknown): Set<string> | undefined {
 }
 
 /**
+ * Whether any channel names accounts at all.
+ *
+ * A config-only precondition, so the caller can skip reading the session store
+ * entirely. Nothing here can be detected without a configured `accounts` map --
+ * a single-account instance has none, every key on it carries the synthetic
+ * `default`, and every one of them is correctly ignored. Checking first turns
+ * the common case from "read every agent's session store and find nothing" into
+ * a few property reads.
+ */
+export function anyChannelNamesAccounts(channels: unknown): boolean {
+  if (!channels || typeof channels !== "object") {
+    return false;
+  }
+  return Object.values(channels as Record<string, unknown>).some(
+    (channelConfig) => configuredAccountIds(channelConfig) !== undefined,
+  );
+}
+
+/**
  * Which of these session keys name an account their channel no longer has.
  *
  * Deliberately silent in three cases, each of which would otherwise be noise

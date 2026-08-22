@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  anyChannelNamesAccounts,
   findOrphanedAccountSessions,
   formatOrphanedAccountSessionsNote,
   parseDirectAccountSessionKey,
@@ -198,5 +199,26 @@ describe("formatOrphanedAccountSessionsNote", () => {
     expect(note).toContain("Trash");
     // Fact, not fault: removing an account on purpose is legitimate.
     expect(note).toContain("on purpose");
+  });
+});
+
+describe("anyChannelNamesAccounts", () => {
+  it("is the cheap precondition that keeps a healthy instance off the disk", () => {
+    // False here means the scan never opens a session store, which is the
+    // common case: nothing is detectable without a configured accounts map.
+    expect(anyChannelNamesAccounts({ telegram: { accounts: { a: {} } } })).toBe(true);
+    expect(anyChannelNamesAccounts({ telegram: { accounts: [{ id: "a" }] } })).toBe(true);
+    for (const none of [
+      undefined,
+      null,
+      "nope",
+      {},
+      { telegram: { token: "x" } },
+      { telegram: { accounts: {} } },
+      { telegram: { accounts: [] } },
+      { telegram: { accounts: "not-a-map" } },
+    ]) {
+      expect(anyChannelNamesAccounts(none), JSON.stringify(none)).toBe(false);
+    }
   });
 });

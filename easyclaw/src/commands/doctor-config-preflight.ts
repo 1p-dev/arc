@@ -11,6 +11,8 @@ import { readConfigFileSnapshot } from "../config/config.js";
 import { formatConfigIssueLines } from "../config/issue-format.js";
 import { note } from "../terminal/note.js";
 import { resolveHomeDir } from "../utils.js";
+import { scanOrphanedAccountSessions } from "../config/sessions/orphaned-account-scan.js";
+import { formatOrphanedAccountSessionsNote } from "../routing/orphaned-account-sessions.js";
 import { noteIncludeConfinementWarning } from "./doctor-config-analysis.js";
 
 async function maybeMigrateLegacyConfig(): Promise<string[]> {
@@ -105,6 +107,21 @@ export async function runDoctorConfigPreflight(
   const warnings = snapshot.warnings ?? [];
   if (warnings.length > 0) {
     note(formatConfigIssueLines(warnings, "-").join("\n"), "Config warnings");
+  }
+
+  // #566. Reported here because this is the only live path an operator crosses
+  // after hand-editing config: there is no rename operation to hook, so the
+  // earliest moment anything can notice is the next command they run. Wrapped
+  // because a warning is never worth failing a command over.
+  try {
+    const orphanedNote = formatOrphanedAccountSessionsNote(
+      await scanOrphanedAccountSessions({ channels: snapshot.config?.channels }),
+    );
+    if (orphanedNote) {
+      note(orphanedNote, "Channel accounts");
+    }
+  } catch {
+    // Detection is best-effort; a command must still run.
   }
 
   return {
