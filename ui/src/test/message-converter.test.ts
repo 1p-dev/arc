@@ -2121,3 +2121,119 @@ describe("message-converter model-change account metadata", () => {
     });
   });
 });
+
+describe("message-converter failed attempts (#510)", () => {
+  // The witness from the issue: one question, three attempts on the same model,
+  // the first two dying mid-stream after they had already produced text. All
+  // three are assistant rows and all three are consecutive.
+  const overloadedRun = () =>
+    mapRawChatMessages([
+      { role: "user", content: "what's the capital of Portugal?", __openclaw: { seq: 1 } },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Lisbon. But an important caveat for your comp" }],
+        model: "kimi-k3",
+        provider: "moonshot",
+        stopReason: "error",
+        __openclaw: { seq: 2 },
+      },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Lisbon. But for your comparison, this doesn" }],
+        model: "kimi-k3",
+        provider: "moonshot",
+        stopReason: "error",
+        __openclaw: { seq: 3 },
+      },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Lisbon is the capital of Portugal." }],
+        model: "kimi-k3",
+        provider: "moonshot",
+        stopReason: "stop",
+        __openclaw: { seq: 4 },
+      },
+    ]);
+
+  it("keeps a failed attempt's partial out of the answer that replaced it", () => {
+    const converted = convertToThreadMessages(overloadedRun());
+
+    // Three separate bubbles, not one. Merged, the reader saw the same answer
+    // twice in slightly different words with nothing marking either copy.
+    expect(converted.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "assistant",
+      "assistant",
+    ]);
+    expect(converted[1].metadata?.custom?.failedAttempt).toEqual({ reason: "error" });
+    expect(converted[2].metadata?.custom?.failedAttempt).toEqual({ reason: "error" });
+    // The direction that matters most: the surviving answer is NOT marked, or
+    // the banner would sit over the only authoritative copy on screen.
+    expect(converted[3].metadata?.custom?.failedAttempt).toBeUndefined();
+  });
+
+  it("marks an aborted partial by its own reason, not as an error", () => {
+    const converted = convertToThreadMessages(
+      mapRawChatMessages([
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Starting on the migration" }],
+          stopReason: "aborted",
+          __openclaw: { seq: 1 },
+        },
+      ]),
+    );
+
+    expect(converted[0].metadata?.custom?.failedAttempt).toEqual({ reason: "aborted" });
+  });
+
+  it("still folds a failed attempt that produced nothing, and keeps its usage", () => {
+    // ~90% of failed assistant rows are this: a provider 429 or 401 that landed
+    // before a single token. They render nothing, so holding them apart would
+    // drop them at the converter's empty-message check and lose real spend from
+    // the footer in exchange for nothing on screen.
+    const converted = convertToThreadMessages(
+      mapRawChatMessages([
+        {
+          role: "assistant",
+          content: [],
+          stopReason: "error",
+          usage: { input: 900, output: 0 },
+          __openclaw: { seq: 1 },
+        },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Lisbon." }],
+          stopReason: "stop",
+          usage: { input: 900, output: 40 },
+          __openclaw: { seq: 2 },
+        },
+      ]),
+    );
+
+    expect(converted).toHaveLength(1);
+    expect(converted[0].metadata?.custom?.usage).toMatchObject({ input: 1800, output: 40 });
+    // The marker must not ride `...prev` onto the merged row: nothing that
+    // failed is visible in it.
+    expect(converted[0].metadata?.custom?.failedAttempt).toBeUndefined();
+  });
+
+  it("reads the marker off the wire and leaves an ordinary stop reason alone", () => {
+    const mapped = mapRawChatMessages([
+      { role: "assistant", content: [{ type: "text", text: "a" }], stopReason: "error" },
+      { role: "assistant", content: [{ type: "text", text: "b" }], stopReason: "aborted" },
+      { role: "assistant", content: [{ type: "text", text: "c" }], stopReason: "stop" },
+      { role: "assistant", content: [{ type: "text", text: "d" }], stopReason: "toolCall" },
+      { role: "assistant", content: [{ type: "text", text: "e" }] },
+    ]);
+
+    expect(mapped.map((message) => message.failedAttempt)).toEqual([
+      { reason: "error" },
+      { reason: "aborted" },
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+});

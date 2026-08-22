@@ -108,6 +108,19 @@ export type RawChatMessage = {
   /** Version-gated cumulative usage emitted only for supported new sessions. */
   usageAccounting?: AssistantUsageAccounting;
   /**
+   * Set when this assistant message is the output of an attempt that did not
+   * finish: the provider errored mid-generation (`stopReason: "error"`) or the
+   * turn was aborted (`stopReason: "aborted"`).
+   *
+   * The partial is kept in the durable transcript deliberately, for diagnosis
+   * and for this surface, so the reader has to be able to see that it is the
+   * fragment of a failed attempt and not an answer. Without that, a retry's
+   * answer sits beside the fragment it replaced -- the same question answered
+   * twice in slightly different words, with nothing saying which is
+   * authoritative (#510).
+   */
+  failedAttempt?: { reason: "error" | "aborted" };
+  /**
    * Transcript sequence number(s) from `__openclaw.seq`.
    * Single value for unmerged messages; multiple when tool-result pairing or
    * consecutive-assistant merging collapses several raw messages into one.
@@ -575,6 +588,21 @@ function parseTeamChatModelText(text: string): { text: string; record: UiTeamCha
  * builders and useChatSync (poll + load-older) all go through it so they
  * can't diverge.
  */
+/**
+ * The wire marker for "this attempt did not finish".
+ *
+ * Mirrors `isFailedAssistantMessage` in
+ * `easyclaw/src/agents/session-transcript-repair.ts`, which is the gateway-side
+ * owner of the same judgement and the one that keeps these turns out of the
+ * provider payload. The two must agree on which turns count as failed: if this
+ * side is narrower, a partial the model never sees still reads as an answer
+ * here. No new field was needed for it -- `stopReason` was already on the
+ * stored message and survives both history readers and the sanitiser unchanged.
+ */
+function readFailedAttempt(stopReason: unknown): RawChatMessage["failedAttempt"] {
+  return stopReason === "error" || stopReason === "aborted" ? { reason: stopReason } : undefined;
+}
+
 export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessage[] {
   const messages: RawChatMessage[] = [];
   // Seqs of hidden/skipped messages awaiting fold onto the next rendered entry,
@@ -707,6 +735,8 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       }
       entry.usage = readAssistantUsage(msg.usage);
       entry.usageAccounting = readUsageLedger(ocMeta?.usageLedger);
+      const failedAttempt = readFailedAttempt(msg.stopReason);
+      if (failedAttempt) entry.failedAttempt = failedAttempt;
     }
 
     // Preserve EasyClaw toolResult metadata for pairing
@@ -1633,6 +1663,7 @@ function convertMessage(
   if (msg.model) custom.model = msg.model;
   if (msg.usage) custom.usage = msg.usage;
   if (msg.usageAccounting) custom.usageAccounting = msg.usageAccounting;
+  if (msg.failedAttempt) custom.failedAttempt = msg.failedAttempt;
   if (msg.teamChat) custom.teamChat = msg.teamChat;
   addTranscriptMetadata(custom, msg);
   if (convertedTimeline?.length) custom.timelineAfter = convertedTimeline;
@@ -2275,6 +2306,35 @@ function hasScheduledToolsLoad(message: RawChatMessage): boolean {
  * stores each API turn as a separate message, but in the UI we want one
  * cohesive assistant bubble that contains all text and tool calls together.
  */
+/**
+ * Whether an assistant row puts anything on screen, decided by the same
+ * `convertContentBlocks` the renderer uses, so the merge cannot disagree with
+ * the converter about which rows are visible. `convertMessage` normalises a
+ * string body to a single text block before converting, and so does this.
+ */
+function assistantRendersContent(msg: RawChatMessage): boolean {
+  const blocks: ChatContentBlock[] =
+    typeof msg.content === "string" ? [{ type: "text", text: msg.content }] : msg.content;
+  return convertContentBlocks(blocks).length > 0;
+}
+
+/**
+ * A failed attempt's partial is not another API turn of the same reply -- it is
+ * a discarded generation the retry replaced. Merging it into the successful
+ * bubble is what put the same answer on screen twice in slightly different
+ * words, with nothing marking either copy (#510).
+ *
+ * Only a fragment that RENDERS is held apart. The overwhelming majority of
+ * failed rows carry no content at all -- a provider 429 or 401 that landed
+ * before a single token, ~90% of them on the box this was measured on -- and
+ * splitting those out would drop them at the converter's empty-message check,
+ * losing their real token usage from the footer and putting nothing on screen
+ * in exchange.
+ */
+function isRenderedFailedAttempt(msg: RawChatMessage): boolean {
+  return msg.failedAttempt !== undefined && assistantRendersContent(msg);
+}
+
 function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[] {
   const result: RawChatMessage[] = [];
 
@@ -2290,6 +2350,13 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
       continue;
     }
 
+    // Neither direction: a fragment must not absorb the answer that replaced
+    // it, and must not be absorbed by it.
+    if (isRenderedFailedAttempt(msg) || isRenderedFailedAttempt(prev)) {
+      result.push(msg);
+      continue;
+    }
+
     // Merge msg into prev -- normalise both to content block arrays
     const prevBlocks: ChatContentBlock[] =
       typeof prev.content === "string" ? [{ type: "text", text: prev.content }] : [...prev.content];
@@ -2299,6 +2366,11 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
     result[result.length - 1] = {
       ...prev,
       content: [...prevBlocks, ...msgBlocks],
+      // Cleared, not inherited. `...prev` would carry a marker forward onto a
+      // row that no longer is one: the only failed rows that reach a merge are
+      // the content-less ones, so nothing failed is on screen in the result and
+      // marking it would put the banner over a successful answer.
+      failedAttempt: undefined,
       // Keep the latest timestamp/model identity, but aggregate provider usage
       // across every model call folded into this one cohesive assistant reply.
       createdAt: msg.createdAt ?? prev.createdAt,

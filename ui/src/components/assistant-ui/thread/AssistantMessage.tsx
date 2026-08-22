@@ -2,6 +2,7 @@
 // tool-call segments and renders each, with thinking + artifact indicators.
 
 import { Fragment, memo, useContext, useMemo, useState } from "react";
+import { AlertTriangle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import {
@@ -265,6 +266,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const msgUsageAccounting = customMeta?.usageAccounting as
     | AssistantMessageUsageAccounting
     | undefined;
+  const failedAttempt = customMeta?.failedAttempt as { reason?: "error" | "aborted" } | undefined;
 
   const lastSegment = visibleSegments[visibleSegments.length - 1];
   const lastActivityHasRunningPart =
@@ -422,7 +424,26 @@ export const AssistantMessage = memo(function AssistantMessage() {
             {senderDisplayName}
           </button>
         </div>
-        <div className="text-foreground pb-3 text-base">
+        {failedAttempt && (
+          // Above the body, never in the footer: the footer is a fixed-height
+          // box the thread's bottom-pinning depends on, and this line has to
+          // be read BEFORE the text it qualifies, not after it.
+          <div
+            role="note"
+            className="mb-2 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs text-muted-foreground"
+          >
+            <AlertTriangle className="mt-px size-3.5 shrink-0 text-amber-600 dark:text-amber-500" aria-hidden />
+            <span>
+              <span className="font-semibold text-foreground">
+                {failedAttempt.reason === "aborted" ? "Stopped attempt" : "Failed attempt"}
+              </span>{" "}
+              {failedAttempt.reason === "aborted"
+                ? "-- this generation was cut short, so what follows is the fragment it had produced rather than a finished answer."
+                : "-- the model errored partway through, so what follows is the fragment it had produced rather than a finished answer."}
+            </span>
+          </div>
+        )}
+        <div className={`text-foreground pb-3 text-base${failedAttempt ? " opacity-70" : ""}`}>
           {visibleSegments.map((seg) => (
             // One malformed card must not take the chat down with it. Card args
             // are unvalidated model output off a persisted tool call, so a render
