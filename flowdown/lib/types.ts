@@ -445,6 +445,12 @@ export type FlowEventKind =
   | "agent_call_started"
   | "agent_call_completed"
   | "agent_call_failed"
+  // The run could not be bound to its execution Project when this agent call
+  // opened its session, so every resolver that re-derives a Project from the
+  // session key falls back to the Default one for it (#530). Recorded rather
+  // than thrown: a Project deleted after the flow was accepted must not turn
+  // into a failed run.
+  | "agent_session_project_unbound"
   | "session_inject"
   | "artifact_started"
   | "artifact_stdout"
