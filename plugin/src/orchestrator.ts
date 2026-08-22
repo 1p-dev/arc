@@ -16,6 +16,7 @@ import {
   updateRun,
 } from "./registry.js";
 import { withJobLock } from "./job-mutex.js";
+import { resolveJobOperatorSession } from "./job-operator-address.js";
 import { ensureJobWorkspace, makeCoordinationSessionKey, transcriptAgeMs } from "./coordination-context.js";
 import { buildJobResumePrompt } from "./job-prompt.js";
 import { pollRunningSyncOperations } from "./tools/workspace-sync.js";
@@ -276,8 +277,9 @@ async function alertOperator(job: Job, message: string): Promise<void> {
 }
 
 /**
- * Bubble a "Needs attention" notification into the job's originating
- * chat session (`job.createdBySession`). Mirrors the `job_request_input`
+ * Bubble a "Needs attention" notification into the chat the job is currently
+ * talking to (`resolveJobOperatorSession`: whoever last resumed or answered it,
+ * else the chat it was created in). Mirrors the `job_request_input`
  * pattern: same `[[e:job-needs-input]]` marker (so the UI's existing
  * JobNeedsInputCard renders it, `SYNTHETIC_USER_MESSAGE_PREFIXES`
  * already includes it, and main's prompt-skill already knows it). Uses
@@ -297,7 +299,7 @@ async function bubbleAttentionToCaller(
   opts: { headline: string; reason: string; recommendedActions: string[] },
   log: TaggedLogger,
 ): Promise<boolean> {
-  const callingSession = job.createdBySession;
+  const callingSession = resolveJobOperatorSession(job);
   if (!subagentRun) {
     log.warn({ evt: "attention-bubble-no-subagent-run", job: job.id }, "subagent runtime not wired");
     return false;
@@ -836,7 +838,7 @@ async function reapZombieRuns(
     // can't be resumed, so the next tick's auto-complete is what closes
     // the job; the operator's choice is to either let it close or
     // recreate from chat.
-    const callingSession = job.createdBySession;
+    const callingSession = resolveJobOperatorSession(job);
     if (subagentRun && callingSession) {
       const body =
         `[[e:job-needs-input]] {"jobId":"${job.id}"}\n\n` +
@@ -1565,7 +1567,7 @@ async function deliverCompletedJobTurn(
       job.updatedAt = new Date().toISOString();
       await saveJob(job);
       log.info(
-        { evt: "job-completion-turn-queued", job: job.id, session: job.createdBySession },
+        { evt: "job-completion-turn-queued", job: job.id, session: resolveJobOperatorSession(job) },
         job.title,
       );
     } else if (result === "abandoned") {
@@ -1575,14 +1577,14 @@ async function deliverCompletedJobTurn(
         {
           evt: "job-completion-turn-abandoned",
           job: job.id,
-          session: job.createdBySession,
+          session: resolveJobOperatorSession(job),
           reason: job.orchestrator?.notifyAbandonedReason,
         },
         "originating chat no longer exists; abandoning the completion callback (logged once)",
       );
     } else if (result === "retry") {
       log.warn(
-        { evt: "job-completion-turn-dropped", job: job.id, session: job.createdBySession },
+        { evt: "job-completion-turn-dropped", job: job.id, session: resolveJobOperatorSession(job) },
         "durable session-input queue dropped the completion callback; retrying next tick",
       );
     }
@@ -1591,7 +1593,7 @@ async function deliverCompletedJobTurn(
       {
         evt: "job-completion-turn-failed",
         job: job.id,
-        session: job.createdBySession,
+        session: resolveJobOperatorSession(job),
       },
       error instanceof Error ? error.message : String(error),
     );
@@ -1635,7 +1637,7 @@ async function deliverCancelledJobTurn(
       job.updatedAt = new Date().toISOString();
       await saveJob(job);
       log.info(
-        { evt: "job-cancellation-turn-queued", job: job.id, session: job.createdBySession },
+        { evt: "job-cancellation-turn-queued", job: job.id, session: resolveJobOperatorSession(job) },
         job.title,
       );
     } else if (result === "abandoned") {
@@ -1645,14 +1647,14 @@ async function deliverCancelledJobTurn(
         {
           evt: "job-cancellation-turn-abandoned",
           job: job.id,
-          session: job.createdBySession,
+          session: resolveJobOperatorSession(job),
           reason: job.orchestrator?.notifyAbandonedReason,
         },
         "originating chat no longer exists; abandoning the cancellation callback (logged once)",
       );
     } else if (result === "retry") {
       log.warn(
-        { evt: "job-cancellation-turn-dropped", job: job.id, session: job.createdBySession },
+        { evt: "job-cancellation-turn-dropped", job: job.id, session: resolveJobOperatorSession(job) },
         "durable session-input queue dropped the cancellation callback; retrying next tick",
       );
     }
@@ -1661,7 +1663,7 @@ async function deliverCancelledJobTurn(
       {
         evt: "job-cancellation-turn-failed",
         job: job.id,
-        session: job.createdBySession,
+        session: resolveJobOperatorSession(job),
       },
       error instanceof Error ? error.message : String(error),
     );
@@ -1700,7 +1702,7 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
           for (const job of jobs) {
             if (
               job.status === "completed" &&
-              job.createdBySession &&
+              resolveJobOperatorSession(job) &&
               !job.orchestrator?.completionNotifiedAt &&
               !job.orchestrator?.completionNotifyAbandonedAt &&
               deps.sessionInputDeliver
@@ -1710,7 +1712,7 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
 
             if (
               job.status === "cancelled" &&
-              job.createdBySession &&
+              resolveJobOperatorSession(job) &&
               !job.orchestrator?.cancellationNotifiedAt &&
               !job.orchestrator?.cancellationNotifyAbandonedAt &&
               deps.sessionInputDeliver

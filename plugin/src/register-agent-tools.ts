@@ -233,7 +233,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     ),
   );
   api.registerTool((_ctx: any) => createJobListTool());
-  api.registerTool((_ctx: any) =>
+  api.registerTool((ctx: any) =>
     createJobResumeTool(async (jobId: string) => {
       // Same funnel as the orchestrator timer and the job.healthCheck RPC, so
       // the resume cap, load governor and provider-capacity holds all still
@@ -241,7 +241,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
       const job = await getJob(jobId);
       if (!job) return false;
       return await resumeJob(job, (p) => api.runtime.subagent.run(p), createTaggedLogger(api.logger, "job-resume"));
-    }),
+    }, ctx.sessionKey),
   );
   api.registerTool((_ctx: any) => createJobStatusTool());
   api.registerTool((_ctx: any) => createJobWorkspaceRepairTool());

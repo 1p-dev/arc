@@ -1,4 +1,5 @@
 import type { Job } from "./types.js";
+import { resolveJobOperatorSession } from "./job-operator-address.js";
 
 export type SessionInputDeliver = (params: {
   sessionKey: string;
@@ -104,10 +105,11 @@ function lifecycleKey(prefix: string, job: Job): string {
 }
 
 export function buildJobCompletionTurn(job: Job, summary: string) {
-  if (!job.createdBySession) return null;
+  const operatorSession = resolveJobOperatorSession(job);
+  if (!operatorSession) return null;
   const jobPath = `/jobs/${job.id}`;
   return {
-    sessionKey: job.createdBySession,
+    sessionKey: operatorSession,
     idempotencyKey: lifecycleKey("job-completion", job),
     input: {
       kind: "system" as const,
@@ -178,10 +180,11 @@ export async function queueJobCompletionTurn(params: {
 }
 
 export function buildJobCancellationTurn(job: Job, reason: string) {
-  if (!job.createdBySession) return null;
+  const operatorSession = resolveJobOperatorSession(job);
+  if (!operatorSession) return null;
   const jobPath = `/jobs/${job.id}`;
   return {
-    sessionKey: job.createdBySession,
+    sessionKey: operatorSession,
     idempotencyKey: lifecycleKey("job-cancelled", job),
     input: {
       kind: "system" as const,

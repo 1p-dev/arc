@@ -23,6 +23,8 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
+import { resolveJobOperatorSession } from "../job-operator-address.js";
+
 import { withJobLock } from "../job-mutex.js";
 import {
   getJob,
@@ -139,7 +141,7 @@ export function createJobRequestInputTool(
           verifiedEmergentEvidence = verification.evidence;
         }
 
-        const callingSession = job.createdBySession || undefined;
+        const callingSession = resolveJobOperatorSession(job);
         job.orchestrator = {
           ...job.orchestrator,
           pendingReview: {
@@ -328,6 +330,13 @@ export function createJobProvideInputTool(
           `Apply this decision, resolve the dependency it unblocks, and continue the compile:\n\n` +
           `Question(s): ${pending.questions.join(" | ")}\n` +
           `Operator's answer: ${answer}${workflowRefreshReason}`;
+        // The chat that answers is the chat that is now steering this job:
+        // its later questions and callbacks belong here, not wherever the job
+        // was first created (#525).
+        const answeringSession = callerContext.sessionKey?.trim();
+        if (answeringSession) {
+          job.operatorSession = answeringSession;
+        }
         job.orchestrator = {
           ...job.orchestrator,
           pendingReview: undefined,

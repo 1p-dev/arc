@@ -29,7 +29,17 @@ const JobResumeInput = {
  */
 export type ResumeDispatcher = (jobId: string) => Promise<boolean>;
 
-export function createJobResumeTool(dispatchResume?: ResumeDispatcher) {
+export function createJobResumeTool(
+  dispatchResume?: ResumeDispatcher,
+  /**
+   * The chat asking for the resume. A resume is an operator picking the job
+   * back up, so from here on this is the chat the job talks to -- its later
+   * questions and callbacks follow the current objective rather than the one
+   * the job was created under (#525). Absent for callers with no chat behind
+   * them; the orchestrator's own timer resume never comes through this tool.
+   */
+  callerSessionKey?: string,
+) {
   return {
     name: "job_resume",
     label: "Resume Job",
@@ -100,6 +110,10 @@ export function createJobResumeTool(dispatchResume?: ResumeDispatcher) {
         needsOperatorAt: undefined,
         needsOperatorReason: undefined,
       };
+      const resumingSession = callerSessionKey?.trim();
+      if (resumingSession) {
+        job.operatorSession = resumingSession;
+      }
       const priorStatus = job.status;
       job.status = "active";
       job.updatedAt = now;

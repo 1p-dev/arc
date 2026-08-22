@@ -442,8 +442,23 @@ export type Job = {
   runs: string[];
   /** Agent that requested this job's creation. */
   createdByAgent?: string;
-  /** Session key of the conversation where this job was created. */
+  /**
+   * Session key of the conversation where this job was created. Provenance:
+   * written once at creation and never moved, which is what the audit trail
+   * and the job-visibility validation rule depend on. For "where do I talk to
+   * the operator about this job", read {@link Job.operatorSession} through
+   * `resolveJobOperatorSession` instead.
+   */
   createdBySession?: string;
+  /**
+   * Session key of the chat that most recently took operator action on this
+   * job -- resumed it, or answered its pending-review question. The address the
+   * platform writes back to, so a job picked up in a newer chat stops asking
+   * the chat it was born in (#525). Set only by those operator-facing tools;
+   * the orchestrator's own timer resume leaves it alone, because nobody is
+   * behind it.
+   */
+  operatorSession?: string;
   /** Living plan document that can evolve as runs complete. */
   plan?: string;
   /** Last update timestamp for the living plan. */
