@@ -428,6 +428,11 @@ export async function readUsageStats(agentDir: string) {
         cooldownUntil?: number;
         disabledUntil?: number;
         disabledReason?: AuthProfileFailureReason;
+        // The store writes this whenever a reason benches an account, so tests
+        // asserting WHICH failure was recorded need it. It was missing from
+        // this cast, which made a true assertion about the file's contents a
+        // type error.
+        failureCounts?: Partial<Record<AuthProfileFailureReason, number>>;
         oauthRefreshFailure?: { kind?: string };
       }
     >;
