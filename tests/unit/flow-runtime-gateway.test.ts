@@ -56,6 +56,7 @@ describe("accepted build trigger staging", () => {
 
 let tmpDb: string;
 let tmpArtifactRoot: string;
+let testProjectId: string;
 
 beforeEach(() => {
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-runtime-gateway-"));
@@ -64,6 +65,10 @@ beforeEach(() => {
   setFlowBuildArtifactRootForTests(tmpArtifactRoot);
   setDbPathForTests(tmpDb);
   setEasyDbPathForTests(nodePath.join(dir, "easy.db"));
+  // A run always names a Project that exists: resolveRunProjectId validates it
+  // against the store at run start. Create a real one so these fixtures match a
+  // real tenant rather than a dangling id.
+  testProjectId = createProject({ name: "Runtime Test" }).id;
 });
 
 afterEach(() => {
@@ -91,7 +96,7 @@ function createTestRun() {
     agentId: "main",
     sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
     workspaceId: "ws_test",
-    projectId: "project_test",
+    projectId: testProjectId,
   });
 }
 
@@ -596,7 +601,7 @@ describe("flow runtime gateway", () => {
       agentId: "main",
       sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
       workspaceId: "ws_test",
-      projectId: "project_test",
+      projectId: testProjectId,
       artifactSnapshot: {
         command: "node",
         env: buildAcceptanceAgentFixtureEnvironment({
@@ -650,7 +655,7 @@ describe("flow runtime gateway", () => {
       agentId: "main",
       sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
       workspaceId: "ws_test",
-      projectId: "project_test",
+      projectId: testProjectId,
       artifactSnapshot: {
         command: "node",
         env: buildAcceptanceAgentFixtureEnvironment({ required: true, tape: [] }),
@@ -692,7 +697,7 @@ describe("flow runtime gateway", () => {
       agentId: "main",
       sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
       workspaceId: "ws_test",
-      projectId: "project_test",
+      projectId: testProjectId,
       artifactSnapshot: {
         command: "node",
         env: buildAcceptanceAgentFixtureEnvironment({ required: false, tape: [] }),
@@ -991,7 +996,7 @@ describe("flow.runs.clear argument contract (#548)", () => {
       agentId: "main",
       sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
       workspaceId,
-      projectId: "project_test",
+      projectId: testProjectId,
     });
     getDb().prepare("UPDATE flow_runs SET status = 'completed', completedAt = ? WHERE id = ?").run(new Date().toISOString(), run.id);
     return run;

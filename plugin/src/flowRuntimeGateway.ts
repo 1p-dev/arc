@@ -3714,7 +3714,16 @@ export async function callAgent(api: OpenClawPluginApi, params: Record<string, u
   );
   // Binds the new session to the run's execution Project. Without it every
   // session-keyed resolver downstream reads the Default Project instead.
-  const sessionKey = openFlowRuntimeAgentSession({ run, agentId, callId });
+  const sessionKey = openFlowRuntimeAgentSession({
+    run,
+    agentId,
+    callId,
+    deps: {
+      onUnbound: ({ projectId, reason }) => {
+        appendRuntimeEvent(run.id, "agent_session_project_unbound", { callId, projectId, reason });
+      },
+    },
+  });
 
   appendRuntimeEvent(run.id, "agent_call_started", {
     callId,

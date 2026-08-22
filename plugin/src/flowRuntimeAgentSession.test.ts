@@ -53,6 +53,32 @@ describe("openFlowRuntimeAgentSession", () => {
     expect(setSessionProjectId.mock.calls.map(([key]) => key)).toEqual([first, second]);
   });
 
+  it("still returns a usable session when the Project cannot be assigned", () => {
+    // The regression this guards: a Project deleted after the flow was accepted
+    // made the assignment throw project_not_found out of the first agent call,
+    // turning a stale Project into a failed run. Binding is an improvement to
+    // how the run is judged, never a precondition for running.
+    const setSessionProjectId = vi.fn(() => {
+      throw new Error("project_not_found");
+    });
+    const onUnbound = vi.fn();
+
+    const sessionKey = openFlowRuntimeAgentSession({
+      run,
+      agentId: "main",
+      callId: "call_1",
+      deps: { setSessionProjectId, onUnbound },
+    });
+
+    expect(sessionKey).toContain("flow-runtime");
+    expect(onUnbound).toHaveBeenCalledTimes(1);
+    expect(onUnbound.mock.calls[0]![0]).toMatchObject({
+      sessionKey,
+      projectId: run.projectId,
+      reason: "project_not_found",
+    });
+  });
+
   it("writes nothing when the run carries no execution Project", () => {
     // Legacy builds have no sealed Project. Writing one here would invent an
     // authority the run was never accepted for; leaving it unbound keeps the

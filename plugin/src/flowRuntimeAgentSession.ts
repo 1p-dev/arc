@@ -7,6 +7,8 @@ export type FlowRuntimeAgentSessionRun = {
 
 export type FlowRuntimeAgentSessionDeps = {
   setSessionProjectId?: (sessionKey: string, projectId: string) => void;
+  /** Called when the Project could not be assigned, so the run can say why. */
+  onUnbound?: (info: { sessionKey: string; projectId: string; reason: string }) => void;
 };
 
 /**
@@ -33,7 +35,21 @@ export function openFlowRuntimeAgentSession(params: {
   const sessionKey = `agent:${params.agentId}:flow-runtime:${params.run.id}:${params.callId}`;
   const projectId = params.run.projectId?.trim();
   if (projectId) {
-    (params.deps?.setSessionProjectId ?? setSessionProjectId)(sessionKey, projectId);
+    try {
+      (params.deps?.setSessionProjectId ?? setSessionProjectId)(sessionKey, projectId);
+    } catch (error) {
+      // A Project can be deleted after the flow was accepted, and a suspended
+      // run resumed later is not re-checked against it. Assigning is an
+      // improvement to how the run is judged, never a precondition for running
+      // at all, so a failure here leaves the session unbound and the resolvers
+      // fall back exactly as they did before. Aborting the run instead would
+      // turn a stale Project into an outage.
+      params.deps?.onUnbound?.({
+        sessionKey,
+        projectId,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
   return sessionKey;
 }
