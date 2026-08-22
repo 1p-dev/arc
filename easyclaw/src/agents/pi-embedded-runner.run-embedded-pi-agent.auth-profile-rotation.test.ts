@@ -722,7 +722,13 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       runId: "run:overloaded-rotation",
     });
     expect(typeof usageStats["openai:p2"]?.lastUsed).toBe("number");
-    expect(typeof usageStats["openai:p1"]?.cooldownUntil).toBe("number");
+    // p1 rotates away but is NOT benched. `overloaded` is a provider-side
+    // signal, and canon reason-policy.ts:117 sets benchesProfile:false for it,
+    // with the rationale on the column itself (:63): a provider saying it is
+    // busy says nothing bad about THIS account, so cooling it would burn a
+    // healthy account on the provider's weather. Asserted as absence, because
+    // before fa424afb2 this wrote a cooldown and the suite still expects one.
+    expect(usageStats["openai:p1"]?.cooldownUntil).toBeUndefined();
     expect(computeBackoffMock).toHaveBeenCalledTimes(1);
     expect(computeBackoffMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -775,6 +781,12 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       rawErrorPreview: expect.stringContaining('"request_id":"sha256:'),
     });
 
+    // The rotation is logged, but NO failure state is recorded against p1.
+    // canon reason-policy.ts:117 gives `overloaded` benchesProfile:false, so
+    // there is deliberately nothing to write: the account did not fail, the
+    // provider was busy. This asserted the opposite before fa424afb2, which is
+    // the whole reason it is pinned here rather than deleted -- the absence is
+    // the ruling, and a later change that starts benching again should fail.
     const stateRecord = records.find(
       (record) =>
         record["2"] === "auth profile failure state updated" &&
@@ -783,13 +795,7 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
         (record["1"] as Record<string, unknown>).profileId === safeProfileId,
     );
 
-    expect(stateRecord).toBeDefined();
-    expect((stateRecord as Record<string, unknown>)["1"]).toMatchObject({
-      event: "auth_profile_failure_state_updated",
-      runId: "run:overloaded-logging",
-      profileId: safeProfileId,
-      reason: "overloaded",
-    });
+    expect(stateRecord).toBeUndefined();
   });
 
   it("rotates for overloaded prompt failures across auto-pinned profiles", async () => {
@@ -799,7 +805,13 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       runId: "run:overloaded-prompt-rotation",
     });
     expect(typeof usageStats["openai:p2"]?.lastUsed).toBe("number");
-    expect(typeof usageStats["openai:p1"]?.cooldownUntil).toBe("number");
+    // p1 rotates away but is NOT benched. `overloaded` is a provider-side
+    // signal, and canon reason-policy.ts:117 sets benchesProfile:false for it,
+    // with the rationale on the column itself (:63): a provider saying it is
+    // busy says nothing bad about THIS account, so cooling it would burn a
+    // healthy account on the provider's weather. Asserted as absence, because
+    // before fa424afb2 this wrote a cooldown and the suite still expects one.
+    expect(usageStats["openai:p1"]?.cooldownUntil).toBeUndefined();
     expect(computeBackoffMock).toHaveBeenCalledTimes(1);
     expect(computeBackoffMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -933,17 +945,28 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     });
   });
 
-  it("honors user-pinned profiles even when in cooldown", async () => {
-    const { usageStats } = await runTurnWithCooldownSeed({
+  // Was "honors user-pinned profiles even when in cooldown". 62a9a37b7 closed
+  // that as the order.ts preferred-to-front leak: select.ts:95 no longer passes
+  // the pin to the ordering primitive, so "a cooled pin can never jump ahead of
+  // a healthy account". The pin is not ignored -- the selection records
+  // yieldedFromPin so the runner can tell the operator it moved -- but the turn
+  // runs on the healthy account.
+  it("yields a cooled user pin to a healthy account and leaves the pin untouched", async () => {
+    const { usageStats, now } = await runTurnWithCooldownSeed({
       sessionKey: "agent:test:user-cooldown",
       runId: "run:user-cooldown",
       authProfileId: "openai:p1",
       authProfileIdSource: "user",
     });
 
-    expect(usageStats["openai:p1"]?.cooldownUntil).toBeUndefined();
-    expect(usageStats["openai:p1"]?.lastUsed).not.toBe(1);
-    expect(usageStats["openai:p2"]?.lastUsed).toBe(2);
+    // p1 is passed over entirely: its seeded cooldown stands to the millisecond
+    // and its lastUsed never moves off the seed.
+    expect(usageStats["openai:p1"]?.cooldownUntil).toBe(now + 60 * 60 * 1000);
+    expect(usageStats["openai:p1"]?.lastUsed).toBe(1);
+
+    // p2 ran the turn, so its lastUsed moves off ITS seed of 2.
+    expect(typeof usageStats["openai:p2"]?.lastUsed).toBe("number");
+    expect(usageStats["openai:p2"]?.lastUsed).not.toBe(2);
   });
 
   it("isolates an explicit account probe while bypassing that account's active disable", async () => {
@@ -1358,6 +1381,17 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
   it("uses the active erroring model in billing failover errors", async () => {
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       await writeAuthStore(agentDir);
+      // TWO queued errors, because ruling 27 makes the walk try every account
+      // that could serve the model before it leaves the provider: "it's meant
+      // to fan out to all accounts that could serve the model in the chain
+      // before quitting". billing is rotation-worthy, so p1's failure sends the
+      // turn to p2 rather than ending it. This queued one and asserted a single
+      // call, which was the pre-ruling-27 shape.
+      mockSingleErrorAttempt({
+        errorMessage: "insufficient credits",
+        provider: "openai",
+        model: "mock-rotated",
+      });
       mockSingleErrorAttempt({
         errorMessage: "insufficient credits",
         provider: "openai",
@@ -1393,7 +1427,15 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       });
       expect(thrown).toBeInstanceOf(Error);
       expect((thrown as Error).message).toContain("openai (mock-rotated) returned a billing error");
-      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(1);
+
+      // The fan-out itself, asserted rather than implied by the count alone:
+      // both accounts were tried and both carry the billing verdict.
+      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(2);
+      const usageStats = await readUsageStats(agentDir);
+      expect(usageStats["openai:p1"]?.failureCounts?.billing).toBe(1);
+      expect(usageStats["openai:p2"]?.failureCounts?.billing).toBe(1);
+      expect(usageStats["openai:p1"]?.disabledReason).toBe("billing");
+      expect(usageStats["openai:p2"]?.disabledReason).toBe("billing");
     });
   });
 
