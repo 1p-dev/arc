@@ -98,6 +98,13 @@ export interface SafeModeStatus {
   /** Non-locked holds decay on their own (fail open); null while locked. */
   expiresAtMs: number | null;
   probableOomBootsInWindow: number;
+  /**
+   * Why the boot could not be attributed, when it could not (#490). Present
+   * only for an unattributed boot, and it names the counter that was missing:
+   * "unknown" with no reason is the silence, "unknown because memory.events was
+   * unreadable and memory.max said max" is something an operator can act on.
+   */
+  unknownReason?: string;
   prevMarker: {
     atMs: number;
     state: string;
@@ -279,9 +286,43 @@ export function evaluateBootSafeMode(opts?: {
     const markerPressured = liveMarkerPressured || peakPressured;
     // Dev laptops (no cgroup: the reader falls back to process RSS vs total
     // RAM) must never boot into safe mode.
-    const realCgroup = marker?.cgroupMode === "v1" || marker?.cgroupMode === "v2";
-    const probableOom =
-      !sentinel && Boolean(markerFresh && pressureFresh && markerPressured && realCgroup);
+    const inCgroup = marker?.cgroupMode === "v1" || marker?.cgroupMode === "v2";
+    // TWO QUESTIONS, NOT ONE (#490). Being in a cgroup does not mean pressure is
+    // measurable: a bare-metal install sits in a cgroup whose `memory.max` reads
+    // "max", so `limitBytes` is null and a fraction has no denominator. "93% of
+    // unlimited" is not a sentence. The old single `realCgroup` gate answered
+    // both with one boolean, which is why the bare-metal case was never
+    // distinguished. Separating them is the fix; do not merge them again.
+    const canMeasurePressure =
+      inCgroup && typeof marker?.memory?.limitBytes === "number" && marker.memory.limitBytes > 0;
+
+    // The kernel's own kill counter. A FACT, not an inference: it needs no
+    // limit and no denominator, it counts kills the kernel actually performed
+    // in this cgroup, and it survives the process that died. Where it is
+    // readable and non-zero the cause is attributable in BOTH environments.
+    const oomKills = marker?.memory?.oomKillCount;
+    const kernelSaysKilled = typeof oomKills === "number" && oomKills > 0;
+
+    // Sampled pressure is only admissible where a limit exists to be a
+    // fraction of.
+    const sampledPressure = canMeasurePressure && markerFresh && pressureFresh && markerPressured;
+    const probableOom = !sentinel && (kernelSaysKilled || Boolean(sampledPressure));
+
+    // Why we could not say, when we could not. "unknown" with no reason is the
+    // silence this whole issue is about; naming the counter that was missing is
+    // a diagnosis someone can act on.
+    const unknownReason = ((): string | null => {
+      if (sentinel || probableOom) return null;
+      if (!marker) return "no pressure marker from the previous run";
+      if (!inCgroup) return `no cgroup (cgroupMode=${marker.cgroupMode ?? "unknown"}), so container memory is not measurable`;
+      if (typeof oomKills !== "number" && !canMeasurePressure) {
+        return "memory.events oom_kill unreadable and memory.max reported no limit, so neither a kill count nor a usable fraction was available";
+      }
+      if (typeof oomKills !== "number") return "memory.events oom_kill unreadable";
+      if (!canMeasurePressure) return "memory.max reported no limit, so a pressure fraction has no denominator";
+      if (!markerFresh) return "the pressure marker was too old to attribute to this boot";
+      return "the kernel reported no kills and sampled pressure never reached high";
+    })();
 
     const responsibleCommands = Array.from(
       new Map(
@@ -332,6 +373,7 @@ export function evaluateBootSafeMode(opts?: {
       sinceMs: active ? nowMs : null,
       expiresAtMs: active && lock === null ? nowMs + resolved.holdMinutes * 60_000 : null,
       probableOomBootsInWindow: oomBootsInWindow,
+      ...(unknownReason ? { unknownReason } : {}),
       prevMarker: marker
         ? {
             atMs: marker.atMs,
@@ -382,6 +424,10 @@ export function evaluateBootSafeMode(opts?: {
       recordResourceEvent("boot-classified", {
         bootId,
         cause: sentinel ? "clean" : probableOom ? "probable-oom" : "unknown",
+        // What the classification rested on, so a later reader can tell an
+        // attributed restart from a guessed one (#490).
+        attributedBy: kernelSaysKilled ? "kernel-oom-kill" : sampledPressure ? "sampled-pressure" : null,
+        ...(unknownReason ? { unknownReason } : {}),
         safeMode: active,
         locked: status.locked,
         oomBootsInWindow,

@@ -167,6 +167,121 @@ describe("boot classification", () => {
     expect(evaluateBootSafeMode({ nowMs: now, stateDir }).active).toBe(false);
   });
 
+  /**
+   * #490. Two restarts were classified `unknown` while our samples read 0.493
+   * and 0.268, because classification rested entirely on sampled fractions --
+   * and the sampler is a main-loop timer that starves during exactly the climb
+   * it must catch. The kernel's own counters survive the process that died.
+   */
+  describe("kernel counters (#490)", () => {
+    it("attributes a restart from the kernel's kill counter, whatever the samples read", () => {
+      const now = Date.now();
+      // The incident's shape: a calm-looking last sample, and a kill the
+      // kernel recorded regardless.
+      writeMarker("ok", now - 30_000, {
+        memory: {
+          currentBytes: 2.02 * GIB,
+          workingSetBytes: 2.0 * GIB,
+          limitBytes: 4 * GIB,
+          fraction: 0.493,
+          oomKillCount: 1,
+        },
+      });
+
+      expect(evaluateBootSafeMode({ nowMs: now, stateDir }).active).toBe(true);
+    });
+
+    it("does not attribute when the kernel recorded no kills and pressure stayed calm", () => {
+      const now = Date.now();
+      writeMarker("ok", now - 30_000, {
+        memory: {
+          currentBytes: 2.02 * GIB,
+          workingSetBytes: 2.0 * GIB,
+          limitBytes: 4 * GIB,
+          fraction: 0.493,
+          oomKillCount: 0,
+        },
+      });
+
+      expect(evaluateBootSafeMode({ nowMs: now, stateDir }).active).toBe(false);
+    });
+
+    /**
+     * Bare metal: in a cgroup, but `memory.max` reads "max" so there is no
+     * denominator. The old gate asked only "are we in a cgroup" and would have
+     * treated this as measurable. A fraction here would be invented.
+     */
+    it("does not invent pressure on a cgroup with no memory limit", () => {
+      const now = Date.now();
+      writeMarker("critical", now - 30_000, {
+        memory: {
+          currentBytes: 9 * GIB,
+          workingSetBytes: 9 * GIB,
+          limitBytes: null,
+          fraction: null,
+        },
+      });
+
+      expect(evaluateBootSafeMode({ nowMs: now, stateDir }).active).toBe(false);
+    });
+
+    it("names the missing counter when it cannot attribute at all", () => {
+      const now = Date.now();
+      // Neither signal: no kill count, and no limit to be a fraction of.
+      writeMarker("ok", now - 30_000, {
+        memory: {
+          currentBytes: 9 * GIB,
+          workingSetBytes: 9 * GIB,
+          limitBytes: null,
+          fraction: null,
+        },
+      });
+
+      const status = evaluateBootSafeMode({ nowMs: now, stateDir });
+
+      expect(status.active).toBe(false);
+      // The assertion is NOT that it says "unknown" -- it is that it says WHICH
+      // counter was missing. A reason someone can act on, not a shrug.
+      expect(status.unknownReason).toContain("oom_kill");
+      expect(status.unknownReason).toContain("memory.max");
+    });
+
+    it("names only the limit when the kill counter was readable", () => {
+      const now = Date.now();
+      writeMarker("ok", now - 30_000, {
+        memory: {
+          currentBytes: 9 * GIB,
+          workingSetBytes: 9 * GIB,
+          limitBytes: null,
+          fraction: null,
+          oomKillCount: 0,
+        },
+      });
+
+      const status = evaluateBootSafeMode({ nowMs: now, stateDir });
+
+      expect(status.unknownReason).toContain("no limit");
+      expect(status.unknownReason).not.toContain("unreadable");
+    });
+
+    it("still attributes on a limitless cgroup when the kernel reports a kill", () => {
+      const now = Date.now();
+      // The counter needs no denominator, so bare metal is not blind -- it is
+      // blind only to fractions.
+      writeMarker("ok", now - 30_000, {
+        memory: {
+          currentBytes: 9 * GIB,
+          workingSetBytes: 9 * GIB,
+          limitBytes: null,
+          fraction: null,
+          oomKillCount: 2,
+        },
+      });
+
+      expect(evaluateBootSafeMode({ nowMs: now, stateDir }).active).toBe(true);
+    });
+  });
+
   it("ignores a stale sentinel that a fresh pressured marker post-dates", () => {
     const now = Date.now();
     // Sentinel from a clean stop 30 minutes ago; the process demonstrably
