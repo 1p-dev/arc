@@ -1,4 +1,9 @@
-import { onStoreOpenFailure, type StoreOpenFailureEvent } from "../agents/store-open-events.js";
+import {
+  onStoreOpenFailure,
+  onStoreSchemaUnknown,
+  type StoreOpenFailureEvent,
+  type StoreSchemaUnknownEvent,
+} from "../agents/store-open-events.js";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { appendBootSystemEntry } from "./system-entry.js";
@@ -23,15 +28,15 @@ const log = createSubsystemLogger("gateway/store-notices");
 const PROCESS_START_MS = Math.floor(Date.now() - process.uptime() * 1000);
 
 export function formatStoreFailureNotice(event: StoreOpenFailureEvent): string {
+  // Since #561 both stores answer `true`, and both are cleared by the same
+  // events, so the sentence is shared. It stays a switch rather than a constant
+  // because a store that cannot recover must not be told it will: that was the
+  // providers answer until #561, and a third store could reintroduce it.
   const recovery = event.retries
     ? "It retries by itself on the next model or provider cache flush: connecting or removing a provider does one, and so does the flush-caches tool."
     : "It will keep serving that way until the gateway restarts.";
   if (event.store === "providers") {
     return (
-  // Since #561 both stores answer `true`, and both are cleared by the same
-  // events, so the sentence is shared. It stays a switch rather than a constant
-  // because a store that cannot recover must not be told it will: that was the
-  // providers answer until #561, and a third store could reintroduce it.
       "Provider connections are not being read from the provider store: it could not be opened " +
       `(${event.error}). Until then they are served from openclaw.json, so the provider list and ` +
       `its switches may not be the ones you set. ${recovery}`
@@ -41,6 +46,26 @@ export function formatStoreFailureNotice(event: StoreOpenFailureEvent): string {
     "Model routing is not being read from the routing store: it could not be opened " +
     `(${event.error}). Until then turns follow the platform default chain rather than the routing ` +
     `you configured, including any model you have ignored. ${recovery}`
+  );
+}
+
+export function formatStoreSchemaUnknownNotice(event: StoreSchemaUnknownEvent): string {
+  // Deliberately NOT the failed-open wording. That store fell back to something
+  // the notice names; this one opened and is being read. Saying it fell back
+  // would be false about the only part the operator can see.
+  const what = event.readable
+    ? `it records schema version ${event.recorded}, and this build knows ${event.expected}`
+    : `its recorded schema version (${event.recorded ?? "absent"}) is not a number this build can read`;
+  const subject =
+    event.store === "providers"
+      ? "The provider store was written by a build this one does not match"
+      : "The routing store was written by a build this one does not match";
+  return (
+    `${subject}: ${what}. It is being read anyway, so provider switches and ` +
+    "routing you set through a newer build may not mean the same thing here, and a " +
+    "setting can read as absent rather than as itself. Nothing has been changed or " +
+    "migrated. Check the installed build is the one you intended before relying on " +
+    "what this instance shows."
   );
 }
 
@@ -56,7 +81,36 @@ export function installStoreFailureNotices(deps?: {
   const append = deps?.append ?? appendBootSystemEntry;
   const resolveSessionKey = deps?.resolveSessionKey ?? resolveMainSessionKeyFromConfig;
   const processStart = deps?.now ? deps.now() : PROCESS_START_MS;
-  return onStoreOpenFailure((event) => {
+  const unsubSchema = onStoreSchemaUnknown((event) => {
+    try {
+      void append({
+        sessionKey: resolveSessionKey(),
+        type: "system-notice",
+        severity: "error",
+        text: formatStoreSchemaUnknownNotice(event),
+        rollupKey: `store-schema:${event.store}`,
+        idempotencyKey: `store-schema-unknown:${event.store}:${processStart}`,
+        data: {
+          source: "store-schema",
+          store: event.store,
+          recorded: event.recorded,
+          expected: event.expected,
+          readable: event.readable,
+        },
+      })
+        .then((result) => {
+          if (!result.ok) {
+            log.warn(`${event.store} schema notice not written: ${result.error ?? "unknown"}`);
+          }
+        })
+        .catch((err: unknown) => {
+          log.warn(`${event.store} schema notice not written: ${String(err)}`);
+        });
+    } catch (err) {
+      log.warn(`${event.store} schema notice failed: ${String(err)}`);
+    }
+  });
+  const unsubOpen = onStoreOpenFailure((event) => {
     try {
       void append({
         sessionKey: resolveSessionKey(),
@@ -87,4 +141,8 @@ export function installStoreFailureNotices(deps?: {
       log.warn(`${event.store} store notice failed: ${String(err)}`);
     }
   });
+  return () => {
+    unsubOpen();
+    unsubSchema();
+  };
 }

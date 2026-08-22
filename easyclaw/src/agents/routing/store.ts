@@ -11,7 +11,7 @@ import type {
 } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
-import { emitStoreOpenFailure } from "../store-open-events.js";
+import { emitStoreOpenFailure, emitStoreSchemaUnknown } from "../store-open-events.js";
 import { emitRouteEvent } from "./events.js";
 
 const log = createSubsystemLogger("model-router");
@@ -182,6 +182,21 @@ function migrate(db: DatabaseSync): void {
     .prepare(`SELECT value_json FROM routing_settings WHERE key = 'schema_version'`)
     .get() as { value_json: string } | undefined;
   const current = row ? Number(JSON.parse(row.value_json)) : 0;
+  if (!Number.isFinite(current) || current > SCHEMA_VERSION) {
+    // Every migration block below is `current < N`, so a version at or above the
+    // newest one skips them all and `migrate()` returns normally. The store then
+    // opens and is read against a schema this build does not know (#560). That is
+    // unreachable through a normal release -- deploys go forward and migrations
+    // are one-way -- but a hand-installed build, a misdelivered artefact or a
+    // volume restored from a later one all produce it, and the failure notice
+    // cannot speak because there is no failure to catch.
+    emitStoreSchemaUnknown({
+      store: "routing",
+      recorded: row?.value_json ?? null,
+      expected: SCHEMA_VERSION,
+      readable: Number.isFinite(current),
+    });
+  }
   if (current < SCHEMA_VERSION) {
     // Forward-only migrations land here as `if (current < N) { ... }` blocks.
     collapseDoubledModelKeys(db);
