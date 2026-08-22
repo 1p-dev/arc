@@ -984,8 +984,18 @@ async function remoteFetch(url: string, method = "GET", emitBody = false): Promi
       `node -e "eval(Buffer.from('${encoded}','base64').toString('utf8'))"`,
       45_000,
     );
-  } catch {
-    throw new Error("The mai loopback receiver request failed");
+  } catch (cause) {
+    // Carry the cause. This used to be `catch { throw new Error(...) }`, and
+    // the message it threw names a CONCLUSION -- that the receiver could not
+    // be reached -- while discarding what actually happened. A shakedown run
+    // hit it three times and could not tell an ssh timeout from a non-2xx
+    // from the receiver being down, because all three arrive here identically.
+    // The url and method are in the message for the same reason: the failure
+    // is unattributable without them.
+    throw new Error(
+      `The mai loopback receiver request failed (${method} ${url}): ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause },
+    );
   }
 }
 

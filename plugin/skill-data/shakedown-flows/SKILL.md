@@ -31,6 +31,10 @@ In a chat in the testing project, one message:
 
 Note the job id and the time. You are done with it until lane 9. Do not call `flow_build` yourself: the compile job is part of what is under test.
 
+**Dispatch is a gate, not a command, and this is the step the driver has to allow time for.** `flowdown-compile` will not create the job until its operator pre-flight is complete: a sibling `REVIEW.md` beside the `FLOW.md`, a source-bound semantic `PASS` from `flowdown_lint` (a first `PENDING` waits for its own chat callback -- do not poll it), readiness with no blocker, the exact `## Operator pre-flight` seal block written into `REVIEW.md` **after** the lint passes and bound to that source hash, and a final `flowdown_check_capabilities` returning `readyForJobDispatch: true`. The agent does all of this itself; the driver's part is to expect several turns of it before a job id appears, and to answer any question it asks rather than telling it to skip ahead. **Observed on a dev instance: the fixture is authored, read back, linted and sealed across roughly a dozen tool calls before dispatch.** A driver who reads "dispatch the managed compile" as one step will think it has hung.
+
+A run where the job id appears with **no** `REVIEW.md` beside the source, or with a seal written before the lint passed, is a finding: the gate did not hold.
+
 ### Reading it (lane 9, and the last read before the verdict)
 
 Wait for a build of `shakedown-e2e` that is `built` **and accepted** -- `flow_describe` shows it; an unaccepted build is not ready. Make up a nonce now (`sd-` and eight random characters) and take the session key of the chat you are watching. Then, on **one** run:
@@ -40,9 +44,14 @@ Wait for a build of `shakedown-e2e` that is `built` **and accepted** -- `flow_de
 | E.1 | `flow_runs_start({ workspaceId, flowName: "shakedown-e2e", input: { nonce, sessionKey } })` -- the **tool**. A raw `flow.runs.start` RPC without a reason was #582: the artifact refused `trigger` and the run still read `completed`. | the run reaches `completed` within a minute |
 | E.2 | `flow_runs_events` on that run | `session_inject` into the watching chat, then `result_saved` whose `result.output.nonce` equals your nonce and `pong` is `true` |
 | E.3 | the watching chat's history | one message reading `shakedown-pong <your nonce>` |
-| E.4 | the broker, against that run: `flow.runtime.credentials.request` with a binding name the run was never granted | refused with *credential binding is missing, expired, or released* -- never granted |
+| E.4 | **(driver with gateway RPC credentials only -- see below)** the broker, against that run: `flow.runtime.credentials.request` with a binding name the run was never granted | refused with *credential binding is missing, expired, or released* -- never granted |
 
-**PASS** is all four on the same run with the same nonce. Write the verdict line with the arm named: `arm=entrypoint+webchat secret=refusal`. The nonce is what stops a stale run, or another instance's, passing as this one; a run whose result carries a different nonce is a FAIL however green it looks.
+**E.4 cannot be run from an agent chat, and that is not a failure.** The runtime verbs are for artifacts: calling one directly needs gateway RPC credentials, and an agent driving this skill in a chat has no tool that exposes them. Measured -- an agent following this section reached E.1-E.3, then reported *"direct RPC requires gateway credentials, and no Vault or inherited gateway token is available"*, and the only refusal it could produce was `runtime grant is missing or expired`, which is a different refusal and does not count. So:
+
+- **A driver with gateway RPC access** (a script, or a session that can call `flow.runtime.*`) runs E.4 and writes `secret=refusal`.
+- **An agent driver** stops at E.3 and writes `secret=unverified`. It must NOT write `secret=refusal` for a probe it could not perform, and must not treat the grant refusal as the binding refusal.
+
+**PASS** is E.1-E.3 on the same run with the same nonce, plus E.4 where it can be run. Write the verdict line with the arm and the secret state named: `arm=entrypoint+webchat secret=refusal` (E.4 run) or `arm=entrypoint+webchat secret=unverified` (agent driver). The nonce is what stops a stale run, or another instance's, passing as this one; a run whose result carries a different nonce is a FAIL however green it looks.
 
 **If the build is still not accepted at Step 6,** that is `degraded` with the elapsed time named, not a skip. If the compile job failed, that is a lane 9 FAIL with the job's last message as evidence.
 
@@ -52,13 +61,15 @@ Generated flow code may not touch the vault at all -- `vault_resolve`, secret en
 
 The positive half -- a lease granted and a broker-applied authenticated call -- needs the instance booted with a test connection receiver (`EASY_TEST_CONNECTION_RECEIVER_URL`, which registers the `easy-test-service` adapter) and is `secret=granted`. On an instance without that, do not claim it, and do not read refusal as granted.
 
+Three values, and they are not interchangeable: `secret=granted` (a lease was granted and used), `secret=refusal` (the broker refused an ungranted binding -- the negative half, actually observed), `secret=unverified` (the probe could not be performed here). An agent driver's honest answer is usually the third.
+
 ### A side effect to know about
 
 The pong is injected into the watching chat as a *user* message. The agent in that chat wakes, answers it, and may run a search -- one model turn per run. That is why the watching chat is one in the testing project, never a person's, and why a run that posts twice is a finding.
 
 ### Cleanup
 
-`flow_runs_clear` **scoped to the flow name** -- never an unscoped clear (#548 was an instance's entire run history). Delete the compile job. Remove `flows/shakedown-e2e/` from the workspace.
+`flow_runs_clear` **scoped to the flow name** -- never an unscoped clear (#548 was an instance's entire run history). Delete the compile job **and** the accepted build, then remove `flows/shakedown-e2e/` and its `REVIEW.md` from the workspace. Leaving either behind changes what the next run does: with an accepted build already present the platform **refuses** a new compile job as a duplicate, and the driver resumes the old job as a revision instead -- observed. A run that reports a job id it did not create has found this, not a bug.
 
 ### What it does not prove
 
