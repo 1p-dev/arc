@@ -221,8 +221,11 @@ describe("compaction against the test harness", () => {
 
       // It reduced, and it reduced BELOW the trigger -- a compaction that
       // leaves the thread above its own trigger compacts again on the next
-      // turn, which is the loop this assertion exists to catch.
+      // turn, which is the loop this assertion exists to catch. The trigger is
+      // optional on the usage shape, and `n < undefined` is false, so assert
+      // its presence first or an absent trigger reads as "stayed too big".
       const usage = await contextUsage(sessionKey);
+      expect(typeof usage.compactionTriggerTokens).toBe("number");
       expect(usage.effective).toBeLessThan(usage.compactionTriggerTokens);
       expect(await reports(sessionKey)).toHaveLength(1);
 
