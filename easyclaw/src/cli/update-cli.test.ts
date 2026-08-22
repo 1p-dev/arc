@@ -121,10 +121,6 @@ vi.mock("./update-cli/restart-helper.js", () => ({
   runRestartScript: (...args: unknown[]) => runRestartScript(...args),
 }));
 
-// Mock doctor (heavy module; should not run in unit tests)
-vi.mock("../commands/doctor.js", () => ({
-  doctorCommand: vi.fn(),
-}));
 // Mock the daemon-cli module
 vi.mock("./daemon-cli.js", () => ({
   runDaemonInstall: mockedRunDaemonInstall,
@@ -143,7 +139,6 @@ const { checkUpdateStatus, fetchNpmTagVersion, resolveNpmChannelTag } =
   await import("../infra/update-check.js");
 const { runCommandWithTimeout } = await import("../process/exec.js");
 const { runDaemonRestart, runDaemonInstall } = await import("./daemon-cli.js");
-const { doctorCommand } = await import("../commands/doctor.js");
 const { defaultRuntime } = await import("../runtime.js");
 const { updateCommand, updateStatusCommand, updateWizardCommand } = await import("./update-cli.js");
 const { resolveGitInstallDir } = await import("./update-cli/shared.js");
@@ -371,7 +366,6 @@ describe("update-cli", () => {
     });
     vi.mocked(runDaemonInstall).mockResolvedValue(undefined);
     vi.mocked(runDaemonRestart).mockResolvedValue(true);
-    vi.mocked(doctorCommand).mockResolvedValue(undefined);
     confirm.mockResolvedValue(false);
     select.mockResolvedValue("stable");
     vi.mocked(runGatewayUpdate).mockResolvedValue(makeOkUpdateResult());
@@ -994,6 +988,32 @@ describe("update-cli", () => {
     testCase.assertExtra();
   });
 
+  // 002d343cf disconnected doctor from the update flow. This was asserted on a
+  // doctor mock, which only ever proved the mock went uncalled -- a claim that
+  // stays true when the module vanishes for any reason, so it would have gone on
+  // passing while meaning nothing. Asserting on the imports states the
+  // disconnection itself: it survives the deletion of commands/doctor.ts and
+  // fails if someone wires it back.
+  it("the update flow imports nothing from commands/doctor.js", async () => {
+    const flowDir = path.join(import.meta.dirname, "update-cli");
+    const flowFiles = [
+      path.join(import.meta.dirname, "update-cli.ts"),
+      ...(await fs.readdir(flowDir))
+        .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+        .map((name) => path.join(flowDir, name)),
+    ];
+    // Guards the guard: a wrong directory would make every check below vacuous.
+    expect(flowFiles.length).toBeGreaterThan(1);
+
+    // `commands/doctor.js` and nothing else. update-command.ts imports
+    // `commands/doctor-completion.js`, a different module that outlives the
+    // doctor command and is meant to stay.
+    const doctorImport = /["'][^"']*commands\/doctor\.js["']/;
+    for (const file of flowFiles) {
+      expect(doctorImport.test(await fs.readFile(file, "utf8")), file).toBe(false);
+    }
+  });
+
   // 002d343cf removed the post-restart doctor run from the update flow. The
   // flow must finish on its own and leave no update-in-progress flag behind
   // (that flag only ever existed to mark the doctor sub-step).
@@ -1007,7 +1027,6 @@ describe("update-cli", () => {
 
         await updateCommand({});
 
-        expect(doctorCommand).not.toHaveBeenCalled();
         expect(process.env.OPENCLAW_UPDATE_IN_PROGRESS).toBeUndefined();
 
         const logLines = vi.mocked(defaultRuntime.log).mock.calls.map((call) => String(call[0]));
