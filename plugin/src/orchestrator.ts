@@ -22,7 +22,7 @@ import { buildJobResumePrompt } from "./job-prompt.js";
 import { pollRunningSyncOperations } from "./tools/workspace-sync.js";
 import { createTaggedLogger, type TaggedLogger } from "./log.js";
 import { resolveMaxResumeAttempts, resumeBudgetExhausted, classifyTerminal, clearOperatorAttention } from "./job-safety.js";
-import { providerCapacityHold } from "./provider-capacity.js";
+import { chainCapacityHold, providerCapacityHold } from "./provider-capacity.js";
 import { governorCheck, governorHoldsRecovery } from "./resource-governor.js";
 import {
   ENGAGEMENT_WINDOW_MS,
@@ -582,6 +582,58 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
       });
     }
     return false;
+  }
+
+  // Chain-scoped capacity, asked only after the cheap question said yes and
+  // only once a resume has already been spent (#505). The instance-wide check
+  // above is the reported loop: every model in the coordinator's chain cooled
+  // down, one free account on an unrelated provider, so it reports available
+  // and the next attempt dies on its first model call. This resolves the chain
+  // the turn would actually walk and asks canon about each account on it.
+  //
+  // Two outcomes, both written to the trail so forensics can find them:
+  //  - a bounded hold (retryAt set): wait exactly as the instance-wide hold
+  //    does, with the same waitingOnProviderUntil so job_status reads the wait;
+  //  - no window at all (retryAt null): every account in the chain is unusable
+  //    for a reason waiting will not fix. Do NOT wait. Fall through to the
+  //    budget-and-escalate path below; "held for ever" must never be the
+  //    reading of this event.
+  if ((job.orchestrator?.resumeAttempts ?? 0) > 0) {
+    const chainHold = await chainCapacityHold({
+      agentId: job.team.coordinator.agentId,
+      sessionKey: job.team.coordinator.sessionKey ?? null,
+    });
+    if (chainHold) {
+      const retryAtIso = chainHold.retryAt === null ? null : new Date(chainHold.retryAt).toISOString();
+      log.info(
+        {
+          evt: "resume-held-by-chain-capacity-MUTATED",
+          scope: "chain",
+          job: job.id,
+          chain: chainHold.chain.join(","),
+          retryAt: retryAtIso ?? "none",
+          ...(retryAtIso
+            ? { waitMin: String(Math.max(1, Math.round((chainHold.retryAt! - Date.now()) / 60_000))) }
+            : { next: "budget-and-escalate" }),
+        },
+        retryAtIso
+          ? "every account on this job's model chain is unusable: resume deferred until the chain's soonest cooldown expires"
+          : "every account on this job's model chain is unusable and none carries a window: not waiting, escalating through the resume budget",
+      );
+      if (retryAtIso) {
+        if (job.orchestrator?.waitingOnProviderUntil !== retryAtIso) {
+          await withJobLock(job.id, async () => {
+            const latest = await getJob(job.id);
+            if (!latest || latest.status !== "active") return;
+            latest.orchestrator = { ...latest.orchestrator, waitingOnProviderUntil: retryAtIso };
+            latest.updatedAt = new Date().toISOString();
+            await saveJob(latest);
+            syncJobSnapshot(job, latest);
+          });
+        }
+        return false;
+      }
+    }
   }
 
   // Authoritative per-job resume cap (#29). Every resume path funnels through
@@ -1296,14 +1348,44 @@ export async function checkJob(
       if (run.status !== "active") continue;
       if (tasks.some((task) => task.runId === run.id)) continue;
       const ageMs = now - new Date(run.createdAt).getTime();
-      if (!Number.isFinite(ageMs) || ageMs < TASKLESS_RUN_GRACE_MS) continue;
+      if (!Number.isFinite(ageMs)) continue;
+
+      // A transcript written recently means the coordinator is mid-turn.
+      // Planning writes to the transcript on every tool call while the task
+      // board stays empty, so this is the signal that separates "thinking"
+      // from "stopped". A null age is the zombie reaper's case, not ours.
+      const tAge = run.coordinatorSessionKey ? transcriptAgeMs(run.coordinatorSessionKey) : null;
+
+      // The grace exists because planning looks exactly like a stall from out
+      // here. It does not need serving once the coordinator is KNOWN to have
+      // stopped (#568): a run interrupted at its first turn otherwise reads
+      // `active` with no tasks and nothing on its trail for fifteen minutes.
+      //
+      // `tAge <= ageMs` is not belt-and-braces. The coordinator session key
+      // carries the run id, so a transcript on it belongs to THIS run and
+      // cannot predate it; a reading that says otherwise is not evidence of a
+      // stall and must not be treated as one.
+      const coordinatorSilent = tAge !== null && tAge >= WORKER_LIVENESS_MS && tAge <= ageMs;
+      if (ageMs < TASKLESS_RUN_GRACE_MS && !coordinatorSilent) continue;
+
+      // A job waiting on provider capacity is not a job whose coordinator
+      // died. The holds live in `resumeJob`, which runs AFTER this branch has
+      // armed `needsResume`, so they cannot stop the watchdog firing -- only
+      // refuse to spend it. Without this the operator gets a notice saying the
+      // coordinator stopped whilst the job is merely queued.
+      const waitingUntil = job.orchestrator?.waitingOnProviderUntil;
+      if (waitingUntil) {
+        const waitingUntilMs = new Date(waitingUntil).getTime();
+        if (Number.isFinite(waitingUntilMs) && waitingUntilMs > now) {
+          log.infoDedup(
+            { evt: "taskless-run-capacity-hold", job: job.id, run: run.id, sig: run.id },
+            `Job is waiting on provider capacity until ${waitingUntil}; deferring taskless-run recovery.`,
+          );
+          continue;
+        }
+      }
 
       if (run.coordinatorSessionKey) {
-        // A transcript written recently means the coordinator is mid-turn.
-        // Planning writes to the transcript on every tool call while the task
-        // board stays empty, so this is the signal that separates "thinking"
-        // from "stopped". A null age is the zombie reaper's case, not ours.
-        const tAge = transcriptAgeMs(run.coordinatorSessionKey);
         if (tAge !== null && tAge < WORKER_LIVENESS_MS) {
           log.infoDedup(
             { evt: "taskless-run-coordinator-alive", job: job.id, run: run.id, sig: run.id },
@@ -1336,6 +1418,39 @@ export async function checkJob(
         "so the job parks visibly for review. Asking through any other channel " +
         "leaves the job looking active whilst nothing runs.";
       resumeTrigger = { kind: "taskless-active-run", runId: run.id };
+
+      // Say on the job's own record that this happened (#568). The reason above
+      // reaches the coordinator as a resume prompt, which survives nowhere the
+      // operator reads: before this, a run interrupted at its first turn left
+      // `lastResumedAt` and `resumeAttempts` and a log line, and the trail began
+      // with the task created fifteen minutes late and no explanation of the gap.
+      //
+      // A message rather than an activity, because every activity carries a
+      // taskId (`buildActivity`, `TaskActivity.taskId`) and this case is defined
+      // by having no task; a run id in that slot would put a row on the trail
+      // that belongs to no task. Messages are job-scoped and are the surface the
+      // operator already reads for run and job completion.
+      //
+      // Once per run, not once per tick: `needsResume` is a local initialised to
+      // false each pass rather than seeded from the persisted flag, so a job
+      // armed but not yet resumed -- held for capacity, or waiting on the
+      // dispatch -- re-enters this branch every poll.
+      const msgs = await listMessages(job.id);
+      const subject = `Auto-resumed: run ${run.id} had no tasks`;
+      if (!msgs.some((message) => message.subject === subject)) {
+        msgs.push({
+          id: randomUUID(),
+          jobId: job.id,
+          fromAgentId: AGENT,
+          toAgentId: job.team.coordinator.agentId,
+          subject,
+          body: `${resumeReason}\n\nThe orchestrator resumed the coordinator after ${ageMin}m without a first task.`,
+          sentAt: new Date().toISOString(),
+          readBy: [],
+        });
+        await saveMessages(job.id, msgs);
+      }
+
       log.infoDedup(
         { evt: "taskless-active-run", job: job.id, run: run.id, ageMin: String(ageMin), sig: run.id },
         "active run has produced no tasks; coordinator must dispatch or escalate",

@@ -6,7 +6,7 @@ import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import type { TaggedLogger } from "../../plugin/src/log.js";
 import { checkJob } from "../../plugin/src/orchestrator.js";
 import { resumeTriggerStillApplies } from "../../plugin/src/orchestrator-reconciliation.js";
-import { getJob, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
+import { getJob, listMessages, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
 import type { Job, Run, Task } from "../../plugin/src/types.js";
 
 // The coordinator's transcript decides whether the orchestrator believes a
@@ -303,5 +303,112 @@ describe("taskless active run watchdog (#315)", () => {
         idleThresholdMs: 2 * 60_000,
       }),
     ).toBe(true);
+  });
+
+  // #568. Both of these are about the fifteen minutes, from opposite ends: one
+  // shortens them when the coordinator is already known to have stopped, the
+  // other makes them legible afterwards. The reported case was a gateway
+  // restart killing a coordinator on its first planning turn; the job read
+  // `active` with no tasks, no activities and an empty orchestrator record for
+  // fifteen minutes, then recovered with nothing on the trail to say it had.
+  it("fires once the coordinator's transcript is stale past the liveness threshold, without waiting out the full grace", async () => {
+    // Inside the 15-minute grace, and the coordinator has been silent for
+    // longer than a turn takes. The session key carries the run id, so a
+    // transcript this stale belongs to THIS run and is proof it stopped.
+    transcript.ageMs = 6 * 60_000;
+    const job = makeJob();
+    await saveJob(job);
+    await saveRuns(JOB_ID, [makeRun({ createdAt: minutesAgo(8) })]);
+    await saveTasks(JOB_ID, []);
+
+    await checkJob(job, makeLogger(), vi.fn(async () => ({ runId: "unused" })));
+
+    const stored = await getJob(JOB_ID);
+    expect(stored?.orchestrator?.needsResume).toBe(true);
+    expect(stored?.orchestrator?.needsResumeReason).toMatch(/still has no tasks/);
+  });
+
+  it("ignores a transcript older than the run itself, because it cannot belong to it", async () => {
+    // The guard on the clause above. A transcript predating its own run is an
+    // impossible reading -- the session key is run-scoped, so the coordinator
+    // cannot have written before the run existed -- and it must not be treated
+    // as evidence the run has stalled.
+    transcript.ageMs = 30 * 60_000;
+    const job = makeJob();
+    await saveJob(job);
+    await saveRuns(JOB_ID, [makeRun({ createdAt: minutesAgo(5) })]);
+    await saveTasks(JOB_ID, []);
+
+    await checkJob(job, makeLogger(), vi.fn(async () => ({ runId: "unused" })));
+
+    expect((await getJob(JOB_ID))?.orchestrator?.needsResume).not.toBe(true);
+  });
+
+  it("stands down whilst the job is waiting on provider capacity, rather than calling it dead", async () => {
+    // The operator's question, answered in code. The capacity holds live in
+    // resumeJob, which runs AFTER this branch has armed needsResume, so the
+    // hold cannot stop the watchdog firing -- it can only refuse to spend it.
+    // Without this gate a job queued for capacity gets a message saying its
+    // coordinator stopped, when it is merely waiting.
+    transcript.ageMs = 6 * 60_000;
+    const job = makeJob({
+      orchestrator: { waitingOnProviderUntil: new Date(Date.now() + 10 * 60_000).toISOString() },
+    });
+    await saveJob(job);
+    await saveRuns(JOB_ID, [makeRun({ createdAt: minutesAgo(8) })]);
+    await saveTasks(JOB_ID, []);
+
+    await checkJob(job, makeLogger(), vi.fn(async () => ({ runId: "unused" })));
+
+    const stored = await getJob(JOB_ID);
+    expect(stored?.orchestrator?.needsResume).not.toBe(true);
+    expect(await listMessages(JOB_ID)).toHaveLength(0);
+  });
+
+  it("writes the notice once per run, not once per tick", async () => {
+    // needsResume is a local initialised to false on every tick, not seeded
+    // from the persisted flag, so an armed-but-unresumed job re-enters this
+    // branch every 30 seconds. Setting a flag twice is idempotent; appending a
+    // message twice is a trail that spams for as long as the resume is held.
+    const job = makeJob();
+    await saveJob(job);
+    await saveRuns(JOB_ID, [makeRun()]);
+    await saveTasks(JOB_ID, []);
+
+    await checkJob(job, makeLogger(), vi.fn(async () => ({ runId: "unused" })));
+
+    // Disarm between passes, because `checkJob` returns early whilst a resume
+    // is armed (orchestrator.ts:965-967) and would otherwise never re-enter the
+    // branch -- which would make this test pass whether or not the notice
+    // de-duplicates. This models the real cycle: a resume that produces no task
+    // is reconciled away and the watchdog arms again on a later tick.
+    const armed = (await getJob(JOB_ID)) ?? job;
+    armed.orchestrator = { ...armed.orchestrator, needsResume: false };
+    await saveJob(armed);
+
+    await checkJob(armed, makeLogger(), vi.fn(async () => ({ runId: "unused" })));
+
+    const notices = (await listMessages(JOB_ID)).filter((m) => m.subject.includes(RUN_ID));
+    expect(notices).toHaveLength(1);
+  });
+
+  it("says on the job's own record that it resumed a taskless run, and why", async () => {
+    // The half the issue was actually about. The reason reaches the
+    // coordinator as a resume prompt, which survives nowhere the operator
+    // reads, so before this the only trace of a fifteen-minute stall and its
+    // recovery was two internal fields and a log line.
+    const job = makeJob();
+    await saveJob(job);
+    await saveRuns(JOB_ID, [makeRun()]);
+    await saveTasks(JOB_ID, []);
+
+    await checkJob(job, makeLogger(), vi.fn(async () => ({ runId: "unused" })));
+
+    const messages = await listMessages(JOB_ID);
+    const notice = messages.find((message) => message.subject.includes(RUN_ID));
+    expect(notice).toBeDefined();
+    expect(notice?.toAgentId).toBe("coordinator");
+    expect(notice?.body).toMatch(/still has no tasks/);
+    expect(notice?.body).toMatch(/job_request_input/);
   });
 });
