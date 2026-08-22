@@ -177,6 +177,56 @@ describe("ContextUsageIndicator", () => {
     expect(within(tooltip).queryByText(/372k/)).not.toBeInTheDocument();
   });
 
+  it("does not carry one chat's gauge into the next when the session changes", () => {
+    // The operator's report: "I see the old compaction gauge when I go to new
+    // chat". The handoff used to be captured once at mount, and the indicator is
+    // not remounted on a session change, so the previous chat's percentage kept
+    // painting while the new session's usage loaded — and it outlived
+    // finishSidebarNavigation() clearing the dataset it came from.
+    document.documentElement.dataset.sidebarChatControlsPreserved = "true";
+    document.documentElement.dataset.sidebarChatContextPercentage = "62.5";
+    state.contextUsage = null;
+
+    const { rerender } = render(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:first-thread"
+        onCompactRequest={vi.fn()}
+      />,
+    );
+    expect(document.querySelector("[data-composer-context-handoff]")).toBeInTheDocument();
+
+    // The navigation completes and the handoff is cleared, exactly as it is in
+    // the app; then the session changes with its own usage not yet loaded.
+    finishSidebarNavigation();
+    rerender(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:second-thread"
+        onCompactRequest={vi.fn()}
+      />,
+    );
+
+    expect(document.querySelector("[data-composer-context-handoff]")).not.toBeInTheDocument();
+  });
+
+  it("ignores a handoff the navigation did not ask to preserve", () => {
+    // `preserve` is the flag the handoff already carried and this component
+    // ignored: a percentage left in the dataset without it must not paint.
+    document.documentElement.dataset.sidebarChatContextPercentage = "62.5";
+    state.contextUsage = null;
+
+    render(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:unpreserved"
+        onCompactRequest={vi.fn()}
+      />,
+    );
+
+    expect(document.querySelector("[data-composer-context-handoff]")).not.toBeInTheDocument();
+  });
+
   it("holds the previous gauge steady until the next chat usage replaces it", () => {
     document.documentElement.dataset.sidebarChatControlsPreserved = "true";
     document.documentElement.dataset.sidebarChatContextPercentage = "62.5";

@@ -24,7 +24,7 @@
  * details, so the existing percentage descriptions remain the fallback.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useSingleModelLookup, splitModelRef, useSessionContextUsage } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 // Plain Dialog, not AlertDialog: AlertDialog deliberately suppresses
@@ -305,9 +305,25 @@ export function ContextUsageIndicator({
   onConfirmOpenChange?: (open: boolean) => void;
 }) {
   const [internalConfirmOpen, setInternalConfirmOpen] = useState(false);
-  const [handoffContextPercentage] = useState(
-    () => getSidebarChatControlsHandoff().contextPercentage,
-  );
+  // Re-read per session, and only when the navigation asked for it.
+  //
+  // This used to be `useState(() => …)`: a mount-time snapshot with no setter.
+  // The indicator is NOT remounted when the session changes, so that value
+  // outlived the navigation that set it — `finishSidebarNavigation` deletes the
+  // dataset attribute, but the captured number stayed — and every later
+  // navigation painted the FIRST chat's gauge while the new session's usage was
+  // still loading. Going to a new chat showed the previous chat's percentage,
+  // which is what the operator reported.
+  //
+  // Keying on `sessionKey` scopes it to the navigation it belongs to, and
+  // honouring `preserve` respects the flag the handoff already carried and this
+  // component ignored. When neither holds, the gauge shows nothing until this
+  // session's own payload arrives, rather than another session's number.
+  const handoffContextPercentage = useMemo(() => {
+    const handoff = getSidebarChatControlsHandoff();
+    return handoff.preserve ? handoff.contextPercentage : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionKey]);
   const confirmOpen = controlledOpen ?? internalConfirmOpen;
   const setConfirmOpen = useCallback(
     (next: boolean) => {

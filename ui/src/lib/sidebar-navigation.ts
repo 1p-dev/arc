@@ -147,6 +147,22 @@ export function getSidebarChatControlsHandoff(
   };
 }
 
+/**
+ * Drop ONLY the context-percentage half of the handoff.
+ *
+ * `beginSidebarNavigation` copies the outgoing chat's gauge into the dataset so
+ * the indicator holds steady instead of flashing empty while the next chat's
+ * usage loads. That is right for chat -> chat, where a real number replaces it.
+ * It is wrong for a NEW chat, which has no usage coming, so the carried number
+ * would simply sit there showing the previous conversation's percentage.
+ *
+ * The model and effort labels are deliberately left alone: they are still a
+ * truthful preview of what the new chat will use.
+ */
+export function clearSidebarChatContextHandoff(doc: Document = document): void {
+  delete doc.documentElement.dataset.sidebarChatContextPercentage;
+}
+
 export function finishSidebarNavigation(doc: Document = document): void {
   delete doc.documentElement.dataset.sidebarChatNavigationPending;
   delete doc.documentElement.dataset.sidebarPageNavigationPending;

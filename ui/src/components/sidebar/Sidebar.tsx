@@ -26,7 +26,7 @@ import { chatTitleOrDefault } from "@/components/session-helpers";
 import { useProject } from "@/contexts/ProjectContext";
 import { listAllTrashedChats, permanentlyDeleteChat, trashSubtreeRoots } from "@/lib/chat-trash";
 import { describeTrashFailures, errorMessage, showPersistentTrashError, type TrashOperationFailure } from "@/lib/trash-notifications";
-import { afterNextPaint, beginSidebarChatNavigation, beginSidebarPageNavigation, finishSidebarNavigation } from "@/lib/sidebar-navigation";
+import { afterNextPaint, beginSidebarChatNavigation, beginSidebarPageNavigation, clearSidebarChatContextHandoff, finishSidebarNavigation } from "@/lib/sidebar-navigation";
 
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
@@ -465,6 +465,10 @@ export default function Sidebar({
           scopedAgentId ? `/chat/${scopedAgentId}` : "/",
           "chat",
           () => {
+            // A new chat has no usage coming, so the gauge the navigation just
+            // carried over would never be replaced -- it would sit there showing
+            // the previous conversation's percentage.
+            clearSidebarChatContextHandoff();
             resetChat(scopedAgentId ?? undefined);
             collapseMenus();
           },
