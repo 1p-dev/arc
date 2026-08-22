@@ -50,6 +50,34 @@ export function isModelRefusedError(err: unknown): err is ModelRefusedError {
  * a model that exists but is closed to this caller is a configuration
  * question. Collapsing them would tell an integrator to check their spelling
  * when the spelling was fine.
+ *
+ * THIS ENDPOINT HAS NO MODEL LISTING, and the message says so rather than
+ * pointing somewhere (#567). Do not "improve" it by adding `GET /v1/models`
+ * back: that is the obvious sentence, both of the people who worked on this
+ * reached for it, and it is wrong. This gateway does not serve that route on any
+ * host. The sole models route is the protocol proxy's, registered once in
+ * `gateway/protocol-proxy-endpoints.ts` and matched in `protocol-proxy-http.ts`;
+ * the direct OpenAI-compatible surface is POST-only and single-path
+ * -- `/v1/chat/completions` and `/v1/responses` -- with no sibling listing.
+ *
+ * So a DIRECT caller has no listing to be sent to, and any sentence implying one
+ * is false however it is phrased. What such a caller can actually do is address
+ * an agent, or ask the operator, and that is what they are told; the proxy
+ * listing is named as what it is, a different surface, rather than as their
+ * remedy.
+ *
+ * The failure that exposed it is the expensive kind. A missing route falls
+ * through to the web app, which answers **200 with HTML**, so a client that
+ * checks the status and then parses JSON fails on a success response rather than
+ * on a 404 it could handle.
+ *
+ * Two plausible-sounding fixes do not work, recorded because both were proposed.
+ * Deriving the path from the request yields `/v1/models` again, since a caller
+ * who reached `POST /v1/responses` already has base `/v1`. Naming both paths and
+ * letting the caller choose is worse than it sounds, because one of the two is
+ * not a route at all. Whether the direct surface SHOULD serve `GET /v1/models`
+ * beside its POSTs, which is the OpenAI shape a caller expects, is a separate
+ * question and a bigger one than the wording.
  */
 export type ModelRefusalHttpShape = {
   status: number;
@@ -66,8 +94,9 @@ export function describeModelRefusalForHttp(err: ModelRefusedError): ModelRefusa
       code: "model_not_found",
       message:
         `The model \`${model}\` is not available on this instance. ` +
-        "Call `GET /v1/models` for the models this endpoint serves, or address an agent " +
-        "directly with `agent:<id>` and let routing choose the model.",
+        "Address an agent directly with `agent:<id>` and let routing choose the model, " +
+        "or ask the operator which models this instance serves. This endpoint has no " +
+        "model listing; the proxy surface exposes one at `GET /proxy/openai/v1/models`.",
     };
   }
   // not_allowed / provider_switched_off / model_ignored: the model is real, but
@@ -79,7 +108,8 @@ export function describeModelRefusalForHttp(err: ModelRefusedError): ModelRefusa
     code: "model_not_available",
     message:
       `${err.message} The model exists but is not available${forAgent} right now, so retrying ` +
-      "will not help. Call `GET /v1/models` for what this endpoint currently serves, or " +
-      "address an agent with `agent:<id>` and let routing choose.",
+      "will not help. Address an agent with `agent:<id>` and let routing choose, or ask " +
+      "the operator to open this model. This endpoint has no model listing; the proxy " +
+      "surface exposes one at `GET /proxy/openai/v1/models`.",
   };
 }
