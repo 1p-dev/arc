@@ -92,6 +92,7 @@ A compile that accepts a broken flow and a compile that rejects a good one are b
 |---|---|---|
 | F.7 | `flow_runs_start` on a build that has **no** Entry Point, with input | refused `not_direct_callable` with the pointer to `flow_triggers_fire`; nothing started |
 | F.8 | `flow_runs_start` on an Entry Point build with input that does not fit its schema | refused `invalid_input` naming the field; nothing started |
+| F.8b | `flow_runs_start` on an Entry Point build whose schema declares an `enum`, `minimum` or `minLength`, with a value outside it | refused `invalid_input` naming the field and the constraint; nothing started (#584). Works on a build compiled BEFORE #584 too, and that is the probe worth running: the artifact carries a vendored copy of the rule that only updates when it is rebuilt, so for every older build the gate is the only thing enforcing the constraint. Before #584 nothing enforced it at either end, and a typo in a branch-selecting enum was a flow that silently did nothing -- #582's shape, one layer in |
 | F.9 | `flow_runs_get` / `flow_runs_events` / `flow_runs_tree` on the end-to-end run | the tree shows the steps in order and the events carry timestamps that increase |
 | F.10 | `flow_runs_list` filtered by the flow name | only this run tag's runs; another flow's runs are absent |
 
@@ -128,6 +129,7 @@ A compile that accepts a broken flow and a compile that rejects a good one are b
 - A compile that never reaches `built` on a shared model route within fifteen minutes is **degraded**, not failed, until the job's own messages say it failed. Report the elapsed time.
 - A run that is `completed` with an artifact result of `ok: false` is a **FAIL** for this lane whatever the status says: read `result_saved`, not the status. The runtime does not mark such a run failed (#582 records why); the nonce is how the lane tells.
 - A `not_direct_callable` or `invalid_input` refusal at start is the door working. A run that started and then did nothing is the door not working.
+- A start refused for a constraint the schema declares (`enum`, `minimum`, `minLength`) is the door working too, even where the field's description says the same thing in English: the description is for a person, the constraint is for the gate (#584).
 - A policy clamp on a helper says nothing about flows. Run the row as the driver and record the real result.
 - For a live fault rather than a test finding, `flow-router` owns trigger and provider diagnosis and `trigger-debugging` owns a trigger that will not fire.
 
