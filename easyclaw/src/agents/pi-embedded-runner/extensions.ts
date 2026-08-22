@@ -72,6 +72,9 @@ export function buildEmbeddedExtensionFactories(params: {
   agentDir?: string;
   workspaceDir?: string;
   authProfileId?: string;
+  /** Compactor correlation identity; see CompactionSafeguardRuntimeValue. */
+  sessionKey?: string;
+  runId?: string;
 }): ExtensionFactory[] {
   const factories: ExtensionFactory[] = [];
   const compactionMode = resolveCompactionMode(params.cfg);
@@ -99,6 +102,8 @@ export function buildEmbeddedExtensionFactories(params: {
       agentDir: params.agentDir,
       workspaceDir: params.workspaceDir,
       authProfileId: params.authProfileId,
+      sessionKey: params.sessionKey,
+      runId: params.runId,
       recentTurnsPreserve: compactionCfg?.recentTurnsPreserve,
       checkpointOutputAllowanceTokens: compactionCfg?.checkpointOutputAllowanceTokens,
       reportOutputAllowanceTokens: compactionCfg?.reportOutputAllowanceTokens,

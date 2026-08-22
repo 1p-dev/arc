@@ -2,6 +2,13 @@ import * as http from "node:http";
 import type { Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  EASY_COMPACTION_PURPOSE_MARKER,
+  EASY_COMPACTION_REQUEST_OPEN_TAG,
+  decodeEasyCompactionResponse,
+  renderProvisionalCompactionEntryMarker,
+  validateCheckpointStructure,
+} from "../compaction-prompt.js";
 import { wrapStreamFnRepairMalformedToolCallArguments } from "../pi-embedded-runner/run/attempt.js";
 import { TEST_HARNESS_MODELS, TEST_HARNESS_PROVIDER_ID, testHarnessBaseUrl } from "./catalog.js";
 import { buildTestHarnessProviderConfig } from "./registry.js";
@@ -11,7 +18,7 @@ import {
   parseTestHarnessCommand,
   type TestHarnessServerHandle,
 } from "./server.js";
-import { createTestHarnessContextWrapper } from "./stream-wrapper.js";
+import { createTestHarnessContextWrapper, testHarnessContextHeaders } from "./stream-wrapper.js";
 
 describe("test harness scenario controls", () => {
   it("accepts turns as an alias and claims the ordered steps once", () => {
@@ -154,6 +161,21 @@ describe("test harness catalogue and request context", () => {
 
     wrapped({ provider: "anthropic" } as any, {} as any, undefined);
     expect(underlying.mock.calls[1][2]).toBeUndefined();
+  });
+
+  // The compactor dispatches outside the agent's stream function, so it takes
+  // the bare header set; these are what it merges into its own request.
+  it("exposes the correlation headers on their own for paths outside the stream function", () => {
+    expect(
+      testHarnessContextHeaders(
+        { provider: TEST_HARNESS_PROVIDER_ID },
+        { sessionKey: "agent:test:session", runId: "run-123" },
+      ),
+    ).toEqual({ "x-easy-harness-session": "agent:test:session", "x-easy-harness-run": "run-123" });
+    expect(
+      testHarnessContextHeaders({ provider: TEST_HARNESS_PROVIDER_ID }, { runId: "run-123" }),
+    ).toEqual({ "x-easy-harness-run": "run-123" });
+    expect(testHarnessContextHeaders({ provider: "anthropic" }, { runId: "run-123" })).toEqual({});
   });
 });
 
@@ -704,5 +726,286 @@ describe("test harness HTTP provider", () => {
         }),
       ]),
     );
+  });
+
+  // The output cap. A harness that ignored max_tokens could not exercise the
+  // path where a provider cuts a finished reply short -- the path that
+  // discarded real compaction work in agency-agent#579 while the fixtures
+  // stayed green because they never truncated anything.
+  describe("output cap", () => {
+    const longReply = Array.from({ length: 40 }, (_, i) => `word${i}`).join(" ");
+
+    it.each([
+      {
+        name: "OpenAI Chat Completions",
+        path: "/v1/chat/completions",
+        body: (cap: number) => ({
+          model: "chat-128k",
+          max_completion_tokens: cap,
+          messages: [{ role: "user", content: longReply }],
+        }),
+        readText: (body: any) => body.choices[0].message.content as string,
+        readStop: (body: any) => body.choices[0].finish_reason as string,
+        readOutputTokens: (body: any) => body.usage.completion_tokens as number,
+        cut: "length",
+        whole: "stop",
+      },
+      {
+        name: "OpenAI Responses",
+        path: "/v1/responses",
+        body: (cap: number) => ({
+          model: "responses-128k",
+          stream: false,
+          max_output_tokens: cap,
+          input: [{ role: "user", content: [{ type: "input_text", text: longReply }] }],
+        }),
+        readText: (body: any) => body.output[0].content[0].text as string,
+        readStop: (body: any) =>
+          body.status === "incomplete" ? `incomplete:${body.incomplete_details.reason}` : body.status,
+        readOutputTokens: (body: any) => body.usage.output_tokens as number,
+        cut: "incomplete:max_output_tokens",
+        whole: "completed",
+      },
+      {
+        name: "Anthropic Messages",
+        path: "/v1/messages",
+        body: (cap: number) => ({
+          model: "anthropic-128k",
+          stream: false,
+          max_tokens: cap,
+          messages: [{ role: "user", content: longReply }],
+        }),
+        readText: (body: any) => body.content[0].text as string,
+        readStop: (body: any) => body.stop_reason as string,
+        readOutputTokens: (body: any) => body.usage.output_tokens as number,
+        cut: "max_tokens",
+        whole: "end_turn",
+      },
+    ])(
+      "cuts the reply at the cap and says so on $name",
+      async ({ path, body, readText, readStop, readOutputTokens, cut, whole }) => {
+        const { origin } = await start();
+        const cap = 5;
+        const cutResponse = await post(`${origin}${path}`, body(cap), "session:cap");
+        expect(cutResponse.status).toBe(200);
+        const cutBody = await cutResponse.json();
+        // The kept text is exactly the first `cap` tokens at the harness's own
+        // four-characters-per-token estimate, so a test can predict it.
+        expect(readText(cutBody)).toBe(longReply.slice(0, cap * 4));
+        expect(readStop(cutBody)).toBe(cut);
+        expect(readOutputTokens(cutBody)).toBe(cap);
+
+        const wholeResponse = await post(`${origin}${path}`, body(10_000), "session:cap");
+        const wholeBody = await wholeResponse.json();
+        expect(readText(wholeBody)).toBe(longReply);
+        expect(readStop(wholeBody)).toBe(whole);
+
+        const captures = (await (await fetch(`${origin}/control/requests/session%3Acap`)).json())
+          .requests as any[];
+        expect(captures.map((c) => [c.outputCap, c.outputTruncated])).toEqual([
+          [cap, true],
+          [10_000, false],
+        ]);
+      },
+    );
+
+    it.each([
+      ["chat-128k", "openai-completions"],
+      ["responses-128k", "openai-responses"],
+      ["anthropic-128k", "anthropic-messages"],
+    ] as const)("reaches pi as stopReason length through the %s adapter", async (modelId, api) => {
+      const { handle, port } = await start();
+      handle.state.setScenario(
+        "pi-cap",
+        parseTestHarnessScenario({ steps: [{ type: "text", text: longReply }] }),
+      );
+      const row = TEST_HARNESS_MODELS.find((entry) => entry.id === modelId)!;
+      const model: Model<any> = {
+        id: row.id,
+        name: row.name,
+        api: row.api,
+        provider: TEST_HARNESS_PROVIDER_ID,
+        baseUrl: testHarnessBaseUrl(row.api, port),
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: row.contextWindow,
+        maxTokens: row.maxTokens, // secret-scan-ok: model output limit
+        compat: row.compat,
+      };
+      // Responses refuses caps under 16, and pi raises them there; stay above it.
+      const cap = 20;
+      const result = await streamSimple(
+        model,
+        { messages: [{ role: "user", content: "normal prompt", timestamp: Date.now() }] },
+        { apiKey: "test", maxTokens: cap, headers: { "x-easy-harness-session": "pi-cap" } }, // secret-scan-ok: output cap
+      ).result();
+      expect(result.stopReason).toBe("length");
+      expect(result.content).toEqual([
+        expect.objectContaining({ type: "text", text: longReply.slice(0, cap * 4) }),
+      ]);
+      expect(`${api}:${result.usage.output}`).toBe(`${api}:${cap}`);
+    });
+  });
+
+  // Compaction. The harness answers an Easy compaction request with a
+  // checkpoint the gateway's own decoder and validator accept, by default and
+  // without a posted scenario, so any harness model is a compaction fixture.
+  describe("compaction requests", () => {
+    const nonce = "abcd1234";
+    const marker = (entryId: string, turnNo: number) =>
+      renderProvisionalCompactionEntryMarker({
+        entryId,
+        turnNo,
+        timestamp: "2026-08-22T10:00:00Z",
+        nonce,
+      });
+    const envelope = [
+      EASY_COMPACTION_REQUEST_OPEN_TAG,
+      "<previous-summary></previous-summary>",
+      "<conversation>",
+      `${marker("entry-first", 1)} USER: first ask`,
+      "AGENT: first answer",
+      `${marker("entry-last", 2)} USER: second ask`,
+      "</conversation>",
+      "<continuity-hints></continuity-hints>",
+      "</easy-compaction-request>",
+    ].join("\n");
+    const compactionChat = (extra: Record<string, unknown> = {}) => ({
+      model: "chat-128k",
+      messages: [
+        { role: "system", content: `${EASY_COMPACTION_PURPOSE_MARKER}\n\nSummarise.` },
+        { role: "user", content: envelope },
+      ],
+      ...extra,
+    });
+
+    it("answers an unscripted compaction request with a checkpoint the gateway accepts", async () => {
+      const { origin } = await start();
+      const response = await post(`${origin}/v1/chat/completions`, compactionChat(), "session:cp");
+      expect(response.status).toBe(200);
+      const text = (await response.json()).choices[0].message.content as string;
+
+      const decoded = decodeEasyCompactionResponse(text).checkpoint;
+      expect(decoded.ok).toBe(true);
+      if (!decoded.ok) return;
+      const structure = validateCheckpointStructure(decoded.text, { expectedNonce: nonce });
+      expect(structure.reasons).toEqual([]);
+      // Every bullet cites the source's first and last markers, in the exact
+      // shape the validator parses; no marker is ever copied into the text.
+      expect(text).toContain('{"fromEntryId":"entry-first","toEntryId":"entry-last"}');
+      expect(text).not.toContain("<easy-entry");
+
+      const captures = (await (await fetch(`${origin}/control/requests/session%3Acp`)).json())
+        .requests as any[];
+      expect(captures[0].compactionRequest).toBe(true);
+    });
+
+    it("recognises the request on every wire, and only with both halves present", async () => {
+      const { origin } = await start();
+      const responses = await post(`${origin}/v1/responses`, {
+        model: "responses-128k",
+        stream: false,
+        instructions: `${EASY_COMPACTION_PURPOSE_MARKER}\n\nSummarise.`,
+        input: [{ role: "user", content: [{ type: "input_text", text: envelope }] }],
+      });
+      expect((await responses.json()).output[0].content[0].text).toContain("<easy-checkpoint>");
+
+      const anthropic = await post(`${origin}/v1/messages`, {
+        model: "anthropic-128k",
+        stream: false,
+        system: [{ type: "text", text: `${EASY_COMPACTION_PURPOSE_MARKER}\n\nSummarise.` }],
+        messages: [{ role: "user", content: envelope }],
+      });
+      expect((await anthropic.json()).content[0].text).toContain("<easy-checkpoint>");
+
+      // The envelope quoted in an ORDINARY turn, with no purpose marker in the
+      // system instruction, is echoed like any other user text.
+      const quoted = await post(`${origin}/v1/chat/completions`, {
+        model: "chat-128k",
+        messages: [{ role: "user", content: envelope }],
+      });
+      expect((await quoted.json()).choices[0].message.content).not.toContain("<easy-checkpoint>");
+    });
+
+    it("reproduces a finished checkpoint cut by the cap, and the shapes the decoder rejects", async () => {
+      const { origin } = await start();
+      await putScenario(origin, "session:shapes", [
+        { type: "checkpoint", padTokens: 4_000 },
+        { type: "checkpoint", shape: "unclosed" },
+        { type: "checkpoint", shape: "untagged" },
+        { type: "checkpoint", padTokens: 4_000 },
+      ]);
+      const read = async (extra: Record<string, unknown> = {}) =>
+        (await (await post(`${origin}/v1/chat/completions`, compactionChat(extra), "session:shapes")).json())
+          .choices[0] as { message: { content: string }; finish_reason: string };
+
+      // agency-agent#579: the model finished, the cap cut it, and the close
+      // tag was in the part that never arrived.
+      const cut = await read({ max_tokens: 1_000 });
+      expect(cut.finish_reason).toBe("length");
+      expect(cut.message.content).toContain("<easy-checkpoint>");
+      expect(cut.message.content).not.toContain("</easy-checkpoint>");
+      expect(decodeEasyCompactionResponse(cut.message.content).checkpoint).toEqual({
+        ok: false,
+        reason: "missing",
+      });
+
+      const unclosed = await read();
+      expect(unclosed.finish_reason).toBe("stop");
+      expect(decodeEasyCompactionResponse(unclosed.message.content).checkpoint.ok).toBe(false);
+
+      const untagged = await read();
+      expect(untagged.message.content).not.toContain("<easy-checkpoint>");
+      expect(untagged.message.content).toContain("## Goal");
+
+      // The same padded checkpoint under a generous cap arrives whole.
+      const whole = await read({ max_tokens: 100_000 });
+      expect(whole.finish_reason).toBe("stop");
+      expect(decodeEasyCompactionResponse(whole.message.content).checkpoint.ok).toBe(true);
+      expect(Math.ceil(whole.message.content.length / 4)).toBeGreaterThan(4_000);
+    });
+
+    it("claims from the compaction-only scenario key, which ordinary turns never touch", async () => {
+      const { origin } = await start();
+      // Scripted for the compactor alone. An agent turn on the same session
+      // must not consume it, or a test could not script the compaction without
+      // knowing exactly which turn triggers it.
+      await putScenario(origin, "session:split#compaction", [
+        { type: "checkpoint", shape: "untagged" },
+      ]);
+      await putScenario(origin, "session:split", [{ type: "text", text: "ordinary turn" }]);
+
+      const ordinary = await post(
+        `${origin}/v1/chat/completions`,
+        { model: "chat-128k", messages: [{ role: "user", content: "hello" }] },
+        "session:split",
+      );
+      expect((await ordinary.json()).choices[0].message.content).toBe("ordinary turn");
+
+      const compaction = await post(
+        `${origin}/v1/chat/completions`,
+        compactionChat(),
+        "session:split",
+      );
+      const text = (await compaction.json()).choices[0].message.content as string;
+      expect(text).not.toContain("<easy-checkpoint>");
+      expect(text).toContain("## Goal");
+
+      // The compaction-only scenario is now spent, so the next compaction
+      // request falls through to the built-in default.
+      const next = await post(`${origin}/v1/chat/completions`, compactionChat(), "session:split");
+      expect((await next.json()).choices[0].message.content).toContain("<easy-checkpoint>");
+    });
+
+    it("rejects a checkpoint step with an unknown shape", () => {
+      expect(() =>
+        parseTestHarnessScenario({ steps: [{ type: "checkpoint", shape: "mangled" }] }),
+      ).toThrow('"valid", "unclosed" or "untagged"');
+      expect(
+        parseTestHarnessScenario({ steps: [{ type: "checkpoint", padTokens: 10, delayMs: 5 }] })
+          .steps[0],
+      ).toEqual({ type: "checkpoint", padTokens: 10, delayMs: 5 });
+    });
   });
 });

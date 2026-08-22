@@ -44,7 +44,31 @@ export type TestHarnessStep =
   | { type: "fail"; status?: number; mode?: string; message?: string }
   | { type: "cooldown"; minutes: number; message?: string }
   | { type: "disconnect"; delayMs?: number; afterChunks?: number }
-  | (TimedStep & { type: "stall"; durationMs: number; text?: string });
+  | (TimedStep & { type: "stall"; durationMs: number; text?: string })
+  | (TimedStep & {
+      /**
+       * Answer an Easy compaction request with a checkpoint built from the
+       * request itself: the canonical headings, every bullet citing the first
+       * and last entry markers the source carries. It is also what an
+       * unscripted compaction request gets, so any harness model is a working
+       * compaction fixture without a posted scenario.
+       */
+      type: "checkpoint";
+      /**
+       * `valid` is the well-formed artefact. `unclosed` drops the closing tag,
+       * the way a model that stopped early leaves it. `untagged` returns the
+       * body with no tags at all. The shapes the decoder rejects are here so a
+       * test can prove it rejects them without a real model misbehaving.
+       */
+      shape?: "valid" | "unclosed" | "untagged";
+      /**
+       * Filler to grow the checkpoint to roughly this many tokens. Combined
+       * with a request cap the harness honours, this reproduces the finished
+       * checkpoint that came back cut mid-sentence (agency-agent#579) without
+       * a model in the loop.
+       */
+      padTokens?: number;
+    });
 
 export interface TestHarnessScenario {
   steps: TestHarnessStep[];
@@ -69,10 +93,16 @@ export interface TestHarnessCapture {
   estimatedInputTokens: number;
   /** Advertised model window resolved by the harness, when the model exists. */
   contextWindow?: number;
+  /** The caller's output cap, when the request carried one. */
+  outputCap?: number;
+  /** Whether the harness recognised an Easy-managed compaction request. */
+  compactionRequest?: boolean;
   /** HTTP status written by the harness after the response path completed. */
   responseStatus?: number;
   /** Stable provider error code when the selected response path defines one. */
   responseCode?: string;
+  /** Whether the reply was cut at `outputCap`; absent until a reply path ran. */
+  outputTruncated?: boolean;
 }
 
 export interface ClaimedTestHarnessStep {
@@ -98,6 +128,8 @@ const MAX_STEPS = 100;
 const MAX_CAPTURES_PER_KEY = 100;
 const MAX_DELAY_MS = 60_000;
 const MAX_COOLDOWN_MINUTES = 24 * 60;
+/** Enough to overrun any compactor cap in the catalogue; bounded so a scenario cannot ask for gigabytes. */
+const MAX_CHECKPOINT_PAD_TOKENS = 200_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -221,6 +253,24 @@ function normalizeStep(value: unknown, index: number): TestHarnessStep {
         ...(typeof value.text === "string" ? { text: value.text } : {}),
         ...timed,
       };
+    case "checkpoint": {
+      if (
+        value.shape !== undefined &&
+        value.shape !== "valid" &&
+        value.shape !== "unclosed" &&
+        value.shape !== "untagged"
+      ) {
+        throw new Error(`steps[${index}].shape must be "valid", "unclosed" or "untagged"`);
+      }
+      return {
+        type,
+        ...(value.shape === undefined ? {} : { shape: value.shape }),
+        ...(value.padTokens === undefined
+          ? {}
+          : { padTokens: Math.min(finiteInteger(value.padTokens), MAX_CHECKPOINT_PAD_TOKENS) }),
+        ...timed,
+      };
+    }
     default:
       throw new Error(`steps[${index}].type is not supported: ${type}`);
   }

@@ -1,4 +1,10 @@
 import * as http from "node:http";
+import {
+  EASY_COMPACTION_CHECKPOINT_HEADINGS,
+  EASY_COMPACTION_PURPOSE_MARKER,
+  EASY_COMPACTION_REQUEST_OPEN_TAG,
+  parseProvisionalCompactionEntryMarkers,
+} from "../compaction-prompt.js";
 import { testHarnessContextWindow } from "./catalog.js";
 import {
   TestHarnessState,
@@ -23,6 +29,21 @@ interface ResolvedUsage {
   cacheWriteTokens: number;
 }
 
+/**
+ * What one text-bearing step actually sends, settled once per request.
+ *
+ * The text is cut at the request's output cap when there is one, and
+ * `truncated` says so; every wire then reports the cut the way its real
+ * provider does (`finish_reason: "length"`, `status: "incomplete"`,
+ * `stop_reason: "max_tokens"`), which pi maps to `stopReason: "length"`.
+ * Settling it here, rather than in each body builder, keeps the usage count,
+ * the streamed chunks and the stop reason describing the same text.
+ */
+interface ResolvedOutput extends ResolvedUsage {
+  text: string;
+  truncated: boolean;
+}
+
 interface WireRequest {
   body: Record<string, unknown>;
   rawBody: string;
@@ -30,6 +51,17 @@ interface WireRequest {
   modelId: string;
   stream: boolean;
   userText: string;
+  /** The system instruction, wherever this wire carries it. */
+  systemText: string;
+  /**
+   * The caller's output cap, in whichever field this wire carries it.
+   *
+   * Honoured, not merely recorded. A harness that returned the whole reply
+   * regardless of the cap could not exercise the path where a provider cuts a
+   * finished answer short -- which is exactly the path that discarded real
+   * compaction work in agency-agent#579 while every fixture stayed green.
+   */
+  maxOutputTokens?: number;
 }
 
 interface RequestContext {
@@ -154,6 +186,27 @@ function lastResponsesUserText(input: unknown): string {
   return lastRoleText(input, "user");
 }
 
+/** Every text under `role` in a message list, oldest first, joined. */
+function allRoleText(items: unknown, roles: readonly string[]): string {
+  if (!Array.isArray(items)) return "";
+  return items
+    .filter((item): item is Record<string, unknown> => isRecord(item))
+    .filter((item) => typeof item.role === "string" && roles.includes(item.role))
+    .map((item) => textFromContent(item.content))
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** A positive integer cap from whichever field the wire uses, else absent. */
+function outputCap(...values: unknown[]): number | undefined {
+  for (const value of values) {
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+      return Math.floor(value);
+    }
+  }
+  return undefined;
+}
+
 function parseWireRequest(pathname: string, rawBody: string): WireRequest {
   const body = parseJsonObject(rawBody);
   const modelId = typeof body.model === "string" ? body.model.trim() : "";
@@ -165,6 +218,10 @@ function parseWireRequest(pathname: string, rawBody: string): WireRequest {
       modelId,
       stream: body.stream === true,
       userText: lastRoleText(body.messages, "user"),
+      systemText: allRoleText(body.messages, ["system", "developer"]),
+      // pi picks the field per provider compat; a real OpenAI endpoint accepts
+      // either, so the harness reads both rather than caring which pi chose.
+      maxOutputTokens: outputCap(body.max_completion_tokens, body.max_tokens),
     };
   }
   if (pathname === "/v1/responses") {
@@ -175,6 +232,13 @@ function parseWireRequest(pathname: string, rawBody: string): WireRequest {
       modelId,
       stream: body.stream !== false,
       userText: lastResponsesUserText(body.input),
+      systemText: [
+        typeof body.instructions === "string" ? body.instructions : "",
+        allRoleText(body.input, ["system", "developer"]),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+      maxOutputTokens: outputCap(body.max_output_tokens),
     };
   }
   return {
@@ -184,6 +248,8 @@ function parseWireRequest(pathname: string, rawBody: string): WireRequest {
     modelId,
     stream: body.stream !== false,
     userText: lastRoleText(body.messages, "user"),
+    systemText: textFromContent(body.system),
+    maxOutputTokens: outputCap(body.max_tokens),
   };
 }
 
@@ -315,16 +381,102 @@ export function parseTestHarnessCommand(text: string): TestHarnessStep | undefin
   return commandStep(text);
 }
 
+/**
+ * An Easy-managed compaction request, on any wire.
+ *
+ * Both halves are required: the purpose marker sits in the system instruction
+ * and the envelope in the user text, so quoted user content alone cannot make
+ * an ordinary turn look like a compactor call.
+ */
+function isCompactionRequest(wire: WireRequest): boolean {
+  return (
+    wire.systemText.includes(EASY_COMPACTION_PURPOSE_MARKER) &&
+    wire.userText.includes(EASY_COMPACTION_REQUEST_OPEN_TAG)
+  );
+}
+
+/**
+ * The scenario key a COMPACTION request claims from, ahead of the session's
+ * own. A test scripts the compactor without having to know, or control, which
+ * agent turn happens to trigger it.
+ */
+export function compactionScenarioId(id: string | undefined): string | undefined {
+  return id ? `${id}#compaction` : undefined;
+}
+
 function defaultStep(wire: WireRequest): TestHarnessStep {
+  if (isCompactionRequest(wire)) return { type: "checkpoint" };
   return { type: "text", text: wire.userText || "Test harness response." };
 }
 
+const CHARS_PER_TOKEN = 4;
+
 function estimateTokens(value: unknown): number {
-  return Math.ceil(JSON.stringify(value ?? []).length / 4);
+  return Math.ceil(JSON.stringify(value ?? []).length / CHARS_PER_TOKEN);
 }
 
-function outputText(step: TestHarnessStep): string {
+const CHECKPOINT_OPEN_TAG = "<easy-checkpoint>";
+const CHECKPOINT_CLOSE_TAG = "</easy-checkpoint>";
+const CHECKPOINT_PAD_LINE =
+  "- Harness filler retained so the checkpoint reaches the requested size; it carries no state.";
+
+/**
+ * A checkpoint the gateway's decoder accepts, built from the request itself.
+ *
+ * Every bullet cites the first and last entry markers the source carries, in
+ * the exact `{fromEntryId, toEntryId}` shape the validator parses; a source
+ * with no markers (a divided chunk inside one agent lane) gets no citations,
+ * which is what the instructions tell a real model to do there. The headings
+ * are the canonical eight, each once. The text says plainly that it is a
+ * mechanics fixture: nothing here summarises the conversation.
+ */
+function buildCheckpoint(
+  wire: WireRequest,
+  step: Extract<TestHarnessStep, { type: "checkpoint" }>,
+): string {
+  const markers = parseProvisionalCompactionEntryMarkers(wire.userText);
+  const first = markers[0]?.entryId;
+  const last = markers.at(-1)?.entryId;
+  const cite = first && last ? ` ${JSON.stringify({ fromEntryId: first, toEntryId: last })}` : "";
+  // One bullet per canonical heading, in the gateway's own order. The filler,
+  // when asked for, sits under "## Critical context" so the cap cuts INSIDE a
+  // finished artefact rather than before its structure is complete.
+  const bullets: Record<(typeof EASY_COMPACTION_CHECKPOINT_HEADINGS)[number], string> = {
+    "## Goal": "Prove the Easy-managed compaction path against the test harness provider.",
+    "## Progress":
+      "The harness recognised an internal compactor request and answered it with this checkpoint.",
+    "## Decisions":
+      "This output is a mechanics fixture, not a semantic summary of the source conversation.",
+    "## Constraints/Rules": "Do not use this output to assess handoff quality.",
+    "## Pending user asks": "None inferred because the harness does not read source meaning.",
+    "## Next steps": "Decode and validate this checkpoint, then continue the runtime test.",
+    "## Critical context": "Context-window enforcement ran before the response shape was selected.",
+    "## Exact identifiers": "Source marker ids appear only in citations.",
+  };
+  const padTokens = step.padTokens ?? 0;
+  const padLines = padTokens > 0 ? Math.ceil(padTokens / Math.ceil((CHECKPOINT_PAD_LINE.length + cite.length + 1) / CHARS_PER_TOKEN)) : 0;
+  const lines: string[] = [];
+  for (const heading of EASY_COMPACTION_CHECKPOINT_HEADINGS) {
+    if (lines.length > 0) lines.push("");
+    lines.push(heading, `- ${bullets[heading]}${cite}`);
+    if (heading === "## Critical context") {
+      for (let index = 0; index < padLines; index += 1) lines.push(`${CHECKPOINT_PAD_LINE}${cite}`);
+    }
+  }
+  const body = lines.join("\n");
+  switch (step.shape ?? "valid") {
+    case "untagged":
+      return body;
+    case "unclosed":
+      return `${CHECKPOINT_OPEN_TAG}\n${body}`;
+    default:
+      return `${CHECKPOINT_OPEN_TAG}\n${body}\n${CHECKPOINT_CLOSE_TAG}`;
+  }
+}
+
+function outputText(wire: WireRequest, step: TestHarnessStep): string {
   if (step.type === "text") return step.text;
+  if (step.type === "checkpoint") return buildCheckpoint(wire, step);
   if (step.type === "stall")
     return step.text ?? `Harness stall completed after ${step.durationMs}ms.`;
   if (step.type === "refusal") return step.explanation ?? DEFAULT_REFUSAL;
@@ -334,15 +486,27 @@ function outputText(step: TestHarnessStep): string {
   return "";
 }
 
-function resolveUsage(
+/** Steps whose reply is prose the cap can cut; calls and refusals are never cut. */
+function isTextStep(step: TestHarnessStep): boolean {
+  return step.type === "text" || step.type === "checkpoint" || step.type === "stall";
+}
+
+function resolveOutput(
   declared: TestHarnessUsage | undefined,
   wire: WireRequest,
   step: TestHarnessStep,
-): ResolvedUsage {
-  const output = outputText(step);
+): ResolvedOutput {
+  const full = outputText(wire, step);
+  const cap = wire.maxOutputTokens;
+  // Cut by the same estimate the harness reports as usage, so a test can
+  // predict the cut from the cap alone: the kept text is the first cap tokens.
+  const truncated = cap !== undefined && isTextStep(step) && full.length > cap * CHARS_PER_TOKEN;
+  const text = truncated ? full.slice(0, cap * CHARS_PER_TOKEN) : full;
   return {
+    text,
+    truncated,
     inputTokens: declared?.inputTokens ?? estimateTokens(wire.body), // secret-scan-ok: usage count
-    outputTokens: declared?.outputTokens ?? Math.ceil(output.length / 4), // secret-scan-ok: usage count
+    outputTokens: declared?.outputTokens ?? Math.ceil(text.length / CHARS_PER_TOKEN), // secret-scan-ok: usage count
     cacheReadTokens: declared?.cacheReadTokens ?? 0, // secret-scan-ok: usage count
     cacheWriteTokens: declared?.cacheWriteTokens ?? 0, // secret-scan-ok: usage count
   };
@@ -362,9 +526,8 @@ function chunkDelay(step: TestHarnessStep): number {
   return "chunkDelayMs" in step ? (step.chunkDelayMs ?? 0) : 0;
 }
 
-function textChunks(step: TestHarnessStep): string[] {
-  const text = outputText(step);
-  return chunkDelay(step) > 0 ? text.split(/(\s+)/).filter(Boolean) : [text];
+function textChunks(step: TestHarnessStep, output: ResolvedOutput): string[] {
+  return chunkDelay(step) > 0 ? output.text.split(/(\s+)/).filter(Boolean) : [output.text];
 }
 
 async function wait(ms: number, res: http.ServerResponse): Promise<boolean> {
@@ -429,7 +592,7 @@ async function streamChat(
   res: http.ServerResponse,
   wire: WireRequest,
   step: TestHarnessStep,
-  usage: ResolvedUsage,
+  output: ResolvedOutput,
 ): Promise<void> {
   const id = randomId("chatcmpl");
   const base = {
@@ -439,7 +602,7 @@ async function streamChat(
     model: wire.modelId,
   };
   const frame = (choices: unknown[], includeUsage = false) =>
-    writeData(res, { ...base, choices, ...(includeUsage ? { usage: chatUsage(usage) } : {}) });
+    writeData(res, { ...base, choices, ...(includeUsage ? { usage: chatUsage(output) } : {}) });
 
   beginSse(res);
   if (!(await wait(stepDelay(step), res))) return;
@@ -471,28 +634,28 @@ async function streamChat(
     frame([
       {
         index: 0,
-        delta: { role: "assistant", refusal: outputText(step) },
+        delta: { role: "assistant", refusal: output.text },
         finish_reason: "content_filter",
       },
     ]);
   } else {
     frame([{ index: 0, delta: { role: "assistant" }, finish_reason: null }]);
-    const chunks = textChunks(step);
+    const chunks = textChunks(step, output);
     for (let index = 0; index < chunks.length; index += 1) {
       if (index > 0 && !(await wait(chunkDelay(step), res))) return;
       const chunk = chunks[index];
       frame([{ index: 0, delta: { content: chunk }, finish_reason: null }]);
     }
-    frame([{ index: 0, delta: {}, finish_reason: "stop" }]);
+    frame([{ index: 0, delta: {}, finish_reason: output.truncated ? "length" : "stop" }]);
   }
   frame([], true);
   res.write("data: [DONE]\n\n");
   res.end();
 }
 
-function chatBody(wire: WireRequest, step: TestHarnessStep, usage: ResolvedUsage): unknown {
+function chatBody(wire: WireRequest, step: TestHarnessStep, output: ResolvedOutput): unknown {
   let message: Record<string, unknown>;
-  let finishReason = "stop";
+  let finishReason = output.truncated ? "length" : "stop";
   if (step.type === "tool_call" || step.type === "malformed_tool_call") {
     message = {
       role: "assistant",
@@ -507,10 +670,10 @@ function chatBody(wire: WireRequest, step: TestHarnessStep, usage: ResolvedUsage
     };
     finishReason = "tool_calls";
   } else if (step.type === "refusal") {
-    message = { role: "assistant", content: null, refusal: outputText(step) };
+    message = { role: "assistant", content: null, refusal: output.text };
     finishReason = "content_filter";
   } else {
-    message = { role: "assistant", content: outputText(step) };
+    message = { role: "assistant", content: output.text };
   }
   return {
     id: randomId("chatcmpl"),
@@ -518,7 +681,7 @@ function chatBody(wire: WireRequest, step: TestHarnessStep, usage: ResolvedUsage
     created: Math.floor(Date.now() / 1000),
     model: wire.modelId,
     choices: [{ index: 0, message, finish_reason: finishReason }],
-    usage: chatUsage(usage),
+    usage: chatUsage(output),
   };
 }
 
@@ -534,17 +697,32 @@ function responsesUsage(usage: ResolvedUsage) {
   };
 }
 
-function responsesCompleted(usage: ResolvedUsage) {
+/**
+ * The terminal Responses event. A reply the cap cut arrives as
+ * `response.incomplete` with `max_output_tokens` as the reason, which is what
+ * the real API sends and what pi maps to `stopReason: "length"`.
+ */
+function responsesTerminal(output: ResolvedOutput) {
+  if (output.truncated) {
+    return {
+      type: "response.incomplete",
+      response: {
+        status: "incomplete",
+        incomplete_details: { reason: "max_output_tokens" },
+        usage: responsesUsage(output),
+      },
+    };
+  }
   return {
     type: "response.completed",
-    response: { status: "completed", usage: responsesUsage(usage) },
+    response: { status: "completed", usage: responsesUsage(output) },
   };
 }
 
 async function streamResponses(
   res: http.ServerResponse,
   step: TestHarnessStep,
-  usage: ResolvedUsage,
+  output: ResolvedOutput,
 ): Promise<void> {
   beginSse(res);
   if (!(await wait(stepDelay(step), res))) return;
@@ -601,7 +779,7 @@ async function streamResponses(
     });
   } else if (step.type === "refusal") {
     const itemId = randomId("msg");
-    const content = [{ type: "refusal", refusal: outputText(step) }];
+    const content = [{ type: "refusal", refusal: output.text }];
     writeData(res, {
       type: "response.output_item.added",
       item: { type: "message", id: itemId, role: "assistant", content: [], status: "in_progress" },
@@ -626,7 +804,7 @@ async function streamResponses(
       content_index: contentIndex,
       part: { type: "output_text", text: "", annotations: [] },
     });
-    const chunks = textChunks(step);
+    const chunks = textChunks(step, output);
     for (let index = 0; index < chunks.length; index += 1) {
       if (index > 0 && !(await wait(chunkDelay(step), res))) return;
       writeData(res, {
@@ -638,7 +816,7 @@ async function streamResponses(
         logprobs: [],
       });
     }
-    const text = outputText(step);
+    const text = output.text;
     const part = { type: "output_text", text, annotations: [] };
     writeData(res, {
       type: "response.output_text.done",
@@ -663,17 +841,17 @@ async function streamResponses(
         id: itemId,
         role: "assistant",
         content: [part],
-        status: "completed",
+        status: output.truncated ? "incomplete" : "completed",
       },
     });
   }
-  writeData(res, responsesCompleted(usage));
+  writeData(res, responsesTerminal(output));
   res.write("data: [DONE]\n\n");
   res.end();
 }
 
-function responsesBody(step: TestHarnessStep, usage: ResolvedUsage): unknown {
-  const output =
+function responsesBody(step: TestHarnessStep, output: ResolvedOutput): unknown {
+  const items =
     step.type === "tool_call" || step.type === "malformed_tool_call"
       ? [
           {
@@ -689,19 +867,20 @@ function responsesBody(step: TestHarnessStep, usage: ResolvedUsage): unknown {
             type: "message",
             id: randomId("msg"),
             role: "assistant",
-            status: "completed",
+            status: output.truncated ? "incomplete" : "completed",
             content:
               step.type === "refusal"
-                ? [{ type: "refusal", refusal: outputText(step) }]
-                : [{ type: "output_text", text: outputText(step), annotations: [] }],
+                ? [{ type: "refusal", refusal: output.text }]
+                : [{ type: "output_text", text: output.text, annotations: [] }],
           },
         ];
   return {
     id: randomId("resp"),
     object: "response",
-    status: "completed",
-    output,
-    usage: responsesUsage(usage),
+    status: output.truncated ? "incomplete" : "completed",
+    ...(output.truncated ? { incomplete_details: { reason: "max_output_tokens" } } : {}),
+    output: items,
+    usage: responsesUsage(output),
   };
 }
 
@@ -730,8 +909,9 @@ async function streamAnthropic(
   res: http.ServerResponse,
   wire: WireRequest,
   step: TestHarnessStep,
-  usage: ResolvedUsage,
+  output: ResolvedOutput,
 ): Promise<void> {
+  const usage = output;
   beginSse(res);
   if (!(await wait(stepDelay(step), res))) return;
   writeAnthropicEvent(res, "message_start", anthropicStart(wire, usage));
@@ -804,7 +984,7 @@ async function streamAnthropic(
       index: 0,
       content_block: { type: "text", text: "" },
     });
-    const chunks = textChunks(step);
+    const chunks = textChunks(step, output);
     for (let index = 0; index < chunks.length; index += 1) {
       if (index > 0 && !(await wait(chunkDelay(step), res))) return;
       writeAnthropicEvent(res, "content_block_delta", {
@@ -816,7 +996,7 @@ async function streamAnthropic(
     writeAnthropicEvent(res, "content_block_stop", { type: "content_block_stop", index: 0 });
     writeAnthropicEvent(res, "message_delta", {
       type: "message_delta",
-      delta: { stop_reason: "end_turn", stop_sequence: null },
+      delta: { stop_reason: output.truncated ? "max_tokens" : "end_turn", stop_sequence: null },
       usage: { output_tokens: usage.outputTokens }, // secret-scan-ok: protocol usage count
     });
   }
@@ -824,26 +1004,26 @@ async function streamAnthropic(
   res.end();
 }
 
-function anthropicBody(wire: WireRequest, step: TestHarnessStep, usage: ResolvedUsage): unknown {
-  const content =
-    step.type === "tool_call" || step.type === "malformed_tool_call"
-      ? [
-          {
-            type: "tool_use",
-            id: step.id ?? randomId("toolu"),
-            name: step.name,
-            input: step.arguments ?? {},
-          },
-        ]
-      : [{ type: "text", text: outputText(step) }];
+function anthropicBody(wire: WireRequest, step: TestHarnessStep, output: ResolvedOutput): unknown {
+  const usage = output;
+  const isCall = step.type === "tool_call" || step.type === "malformed_tool_call";
+  const content = isCall
+    ? [
+        {
+          type: "tool_use",
+          id: step.id ?? randomId("toolu"),
+          name: step.name,
+          input: step.arguments ?? {},
+        },
+      ]
+    : [{ type: "text", text: output.text }];
   return {
     id: randomId("msg"),
     type: "message",
     role: "assistant",
     model: wire.modelId,
     content,
-    stop_reason:
-      step.type === "tool_call" || step.type === "malformed_tool_call" ? "tool_use" : "end_turn",
+    stop_reason: isCall ? "tool_use" : output.truncated ? "max_tokens" : "end_turn",
     stop_sequence: null,
     usage: {
       input_tokens: usage.inputTokens, // secret-scan-ok: protocol usage count
@@ -929,6 +1109,7 @@ async function respondToWireRequest(
   step: TestHarnessStep,
   estimatedInputTokens: number,
   contextWindow: number | undefined,
+  capture: Pick<TestHarnessCapture, "outputTruncated">,
 ): Promise<string | undefined> {
   if (step.type === "fail") {
     const failure = failureFromValue(step.status ?? step.mode, step.message);
@@ -952,27 +1133,28 @@ async function respondToWireRequest(
     );
     return "context_window_exceeded";
   }
-  const usage = resolveUsage(stepUsage(step), wire, step);
+  const output = resolveOutput(stepUsage(step), wire, step);
+  capture.outputTruncated = output.truncated;
   if (wire.protocol === "openai-chat") {
-    if (wire.stream || step.type === "disconnect") await streamChat(res, wire, step, usage);
+    if (wire.stream || step.type === "disconnect") await streamChat(res, wire, step, output);
     else {
       if (!(await wait(stepDelay(step), res))) return;
-      responseJson(res, 200, chatBody(wire, step, usage));
+      responseJson(res, 200, chatBody(wire, step, output));
     }
     return;
   }
   if (wire.protocol === "openai-responses") {
-    if (wire.stream || step.type === "disconnect") await streamResponses(res, step, usage);
+    if (wire.stream || step.type === "disconnect") await streamResponses(res, step, output);
     else {
       if (!(await wait(stepDelay(step), res))) return;
-      responseJson(res, 200, responsesBody(step, usage));
+      responseJson(res, 200, responsesBody(step, output));
     }
     return;
   }
-  if (wire.stream || step.type === "disconnect") await streamAnthropic(res, wire, step, usage);
+  if (wire.stream || step.type === "disconnect") await streamAnthropic(res, wire, step, output);
   else {
     if (!(await wait(stepDelay(step), res))) return;
-    responseJson(res, 200, anthropicBody(wire, step, usage));
+    responseJson(res, 200, anthropicBody(wire, step, output));
   }
 }
 
@@ -1095,7 +1277,20 @@ async function handleWire(
   const context = requestContext(req);
   const estimatedInputTokens = estimateTokens(wire.body); // secret-scan-ok -- deterministic token estimate
   const contextWindow = testHarnessContextWindow(wire.modelId);
-  const candidates = [context.explicitScenarioId, context.sessionId, context.runId, "default"];
+  // A compaction request looks first for a scenario posted against the
+  // compaction-only key, so a test can script what the COMPACTOR gets without
+  // knowing which turn triggers it. Ordinary turns never claim from that key
+  // and fall through to the session, run and default scenarios as before.
+  const compactionCandidates = isCompactionRequest(wire)
+    ? [compactionScenarioId(context.sessionId), compactionScenarioId(context.runId)]
+    : [];
+  const candidates = [
+    context.explicitScenarioId,
+    ...compactionCandidates,
+    context.sessionId,
+    context.runId,
+    "default",
+  ];
   let cooldown = state.getActiveCooldown(candidates);
   const claimed: ClaimedTestHarnessStep | undefined = cooldown
     ? undefined
@@ -1122,6 +1317,8 @@ async function handleWire(
     scenarioStep: claimed?.index,
     estimatedInputTokens,
     contextWindow,
+    ...(wire.maxOutputTokens === undefined ? {} : { outputCap: wire.maxOutputTokens }),
+    compactionRequest: isCompactionRequest(wire),
   };
   state.recordCapture(capture, [
     context.explicitScenarioId,
@@ -1147,6 +1344,7 @@ async function handleWire(
     step,
     estimatedInputTokens,
     contextWindow,
+    capture,
   );
   capture.responseStatus = res.statusCode;
 }

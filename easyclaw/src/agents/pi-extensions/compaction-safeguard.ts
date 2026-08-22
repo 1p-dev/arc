@@ -56,9 +56,31 @@ import {
   composeSplitTurnInstructions,
   resolveCompactionInstructions,
 } from "./compaction-instructions.js";
-import { getCompactionSafeguardRuntime } from "./compaction-safeguard-runtime.js";
+import {
+  getCompactionSafeguardRuntime,
+  type CompactionSafeguardRuntimeValue,
+} from "./compaction-safeguard-runtime.js";
+import { testHarnessContextHeaders } from "../test-harness/stream-wrapper.js";
 
 const log = createSubsystemLogger("compaction-safeguard");
+
+/**
+ * The compactor's request headers, plus the test harness correlation headers
+ * when the model is the harness. For every real provider the harness headers
+ * are empty and the binding's headers go through untouched -- including
+ * staying `undefined` -- so no live request changes shape.
+ */
+function withTestHarnessContext(
+  headers: Record<string, string> | undefined,
+  model: { provider: string },
+  runtime: Pick<CompactionSafeguardRuntimeValue, "sessionKey" | "runId"> | undefined,
+): Record<string, string> | undefined {
+  const harness = testHarnessContextHeaders(model, {
+    sessionKey: runtime?.sessionKey,
+    runId: runtime?.runId,
+  });
+  return Object.keys(harness).length === 0 ? headers : { ...headers, ...harness };
+}
 
 // Track session managers that have already logged the missing-model warning to avoid log spam.
 const missedModelWarningSessions = new WeakSet<object>();
@@ -1264,7 +1286,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
             messages: summaryMessages,
             model: binding.baseUrl ? { ...model, baseUrl: binding.baseUrl } : model,
             apiKey: binding.apiKey ?? apiKey, // secret-scan-ok -- rotated credential for this attempt
-            headers: binding.headers,
+            headers: withTestHarnessContext(binding.headers, model, runtime),
             signal,
             ...compactorOutputAllowances,
             contextWindow: contextWindowTokens,

@@ -43,6 +43,16 @@ export type CompactionSafeguardRuntimeValue = {
   workspaceDir?: string;
   /** The active candidate's account. A preference, never a lock. */
   authProfileId?: string;
+  /**
+   * The session and run this compaction belongs to.
+   *
+   * The runner stamps these on every agent request as the test harness
+   * provider's correlation headers; the compactor dispatches directly and so
+   * needs them handed over, or a harness scenario posted for the session can
+   * script the agent's turns but never the compaction they trigger.
+   */
+  sessionKey?: string;
+  runId?: string;
   recentTurnsPreserve?: number;
   qualityGuardEnabled?: boolean;
   qualityGuardMaxRetries?: number;
