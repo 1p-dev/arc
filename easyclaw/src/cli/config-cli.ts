@@ -1152,7 +1152,18 @@ export async function runConfigUnset(opts: { path: string; runtime?: RuntimeEnv 
       runtime.exit(1);
       return;
     }
-    await writeConfigFile(next, { ...writeOptions, unsetPaths: [parsedPath] });
+    // NOT `unsetPaths` as well (#569). The removal is already applied to `next`
+    // above; the seam would apply it a SECOND time to the same object. For an
+    // object key that is a harmless no-op, which is why it survived for so
+    // long -- for an array index it is not idempotent, because `.0` means
+    // "whatever is at position 0 now", so a two-element list lost both.
+    //
+    // `unsetPaths` is for callers that do NOT pre-apply and hand the seam an
+    // unmodified config (see plugin fold-endpoint-credentials). Establishing
+    // that it is not load-bearing here: `restoreEnvRefsFromMap` runs before it
+    // and only transforms values that exist -- it iterates Object.entries and
+    // never adds keys, so it cannot reintroduce a removed one.
+    await writeConfigFile(next, writeOptions);
     runtime.log(info(`Removed ${opts.path}. Restart the gateway to apply.`));
   } catch (err) {
     runtime.error(danger(String(err)));

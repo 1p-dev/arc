@@ -91,6 +91,51 @@ describe("config cli integration", () => {
     snapshotGate.mockReset().mockResolvedValue(undefined);
   });
 
+  /**
+   * #569. The CLI applied the removal to its own clone AND handed the same path
+   * to the write seam as `unsetPaths`, so the seam applied it a second time.
+   * For an object key that is a harmless no-op, which is why it went unseen for
+   * so long. For an array index it is not idempotent: `.0` means "whatever is
+   * at position 0 NOW", so both elements went.
+   *
+   * This has to assert against the PERSISTED file. The unit suite's array guard
+   * passes against the broken code because it mocks `writeConfigFile` and reads
+   * the argument -- the second application happens inside the mock, where no
+   * assertion on the argument can see it. A falsifier that observes the call
+   * cannot see a defect that lives in the callee.
+   */
+  it("unset of an array index removes only that element, in the persisted file", async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-config-cli-array-"));
+    const configPath = path.join(tempDir, "openclaw.json");
+    const envSnapshot = captureEnv(["OPENCLAW_CONFIG_PATH", "OPENCLAW_TEST_FAST"]);
+    try {
+      fs.writeFileSync(
+        configPath,
+        '{"tools":{"profile":"coding","alsoAllow":["alpha","beta"]}}\n',
+        "utf8",
+      );
+      process.env.OPENCLAW_CONFIG_PATH = configPath;
+      process.env.OPENCLAW_TEST_FAST = "1";
+      clearConfigCache();
+      clearRuntimeConfigSnapshot();
+      const runtime = createTestRuntime();
+
+      await runConfigUnset({ path: "tools.alsoAllow.0", runtime: runtime.runtime });
+
+      const persisted = JSON5.parse(fs.readFileSync(configPath, "utf8"));
+      // The survivor must be the SECOND element: a single-element array cannot
+      // tell one splice from two, and neither can an object key.
+      expect(persisted.tools?.alsoAllow).toEqual(["beta"]);
+      expect(persisted.tools?.profile).toBe("coding");
+      expect(runtime.errors).toEqual([]);
+    } finally {
+      envSnapshot.restore();
+      clearConfigCache();
+      clearRuntimeConfigSnapshot();
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
   it.each(["set", "unset"] as const)(
     "%s writes a legacy no-meta config through its explicit read baseline",
     async (operation) => {
