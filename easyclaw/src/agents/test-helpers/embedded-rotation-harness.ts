@@ -11,6 +11,7 @@
  */
 
 import fs from "node:fs/promises";
+import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
@@ -35,10 +36,15 @@ process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
 // these suites run behind a mock graph, so the store is pointed at a temp file
 // through the environment, which every instance shares. Same reason and same
 // shape as the reply-directive harness.
-export const ROTATION_TEST_ROUTING_DB = path.join(
-  os.tmpdir(),
-  `openclaw-rotation-routing-${process.pid}-${Date.now()}.db`,
-);
+// The DIRECTORY carries the per-process uniqueness, not the filename. An
+// interpolated name under a shared tmpdir is what src/security/temp-path-guard
+// forbids (it walks runtime source under src/, and test-helpers is runtime
+// source to it -- which is why the hermetic suites stayed green while the guard
+// went red). mkdtemp gives uniqueness the guard is satisfied by, and it is what
+// the reply-directive harness was already doing, so the sentence above becomes
+// true rather than needing a rewrite.
+const ROTATION_TEST_DIR = mkdtempSync(path.join(os.tmpdir(), "openclaw-rotation-routing-"));
+export const ROTATION_TEST_ROUTING_DB = path.join(ROTATION_TEST_DIR, "routing.db");
 process.env.OPENCLAW_TEST_ROUTING_DB = ROTATION_TEST_ROUTING_DB;
 
 /**
