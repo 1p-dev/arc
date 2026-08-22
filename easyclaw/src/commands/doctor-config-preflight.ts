@@ -1,3 +1,9 @@
+/**
+ * Config preflight for the invalid-config startup path. Named doctor-* but NOT part
+ * of the doctor command, which was disabled in 002d343cf: this outlives the
+ * disablement. Imported dynamically by cli/program/config-guard.ts, which runs it
+ * before commands that may mutate state. Do not delete it with the doctor tree.
+ */
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { OpenClawConfig } from "../config/config.js";

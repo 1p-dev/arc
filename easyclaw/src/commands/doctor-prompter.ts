@@ -1,3 +1,9 @@
+/**
+ * Interactive prompt helpers. Named doctor-* but NOT part of the doctor command,
+ * which was disabled in 002d343cf: this outlives the disablement as a dependency of
+ * doctor-completion.ts, its only remaining importer. Do not delete it with the
+ * doctor tree.
+ */
 import { confirm, select } from "@clack/prompts";
 import type { RuntimeEnv } from "../runtime.js";
 import { stylePromptHint, stylePromptMessage } from "../terminal/prompt-style.js";

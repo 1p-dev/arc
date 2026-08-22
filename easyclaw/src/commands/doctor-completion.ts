@@ -1,3 +1,9 @@
+/**
+ * Shell completion install, cache and refresh. Named doctor-* but NOT part of the
+ * doctor command, which was disabled in 002d343cf: this outlives the disablement.
+ * Importers: wizard/setup.completion.ts, cli/update-cli/update-command.ts,
+ * scripts/test-shell-completion.ts. Do not delete it with the doctor tree.
+ */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { resolveCliName } from "../cli/cli-name.js";

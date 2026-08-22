@@ -1,3 +1,12 @@
+/**
+ * Config schema analysis, including stripUnknownConfigKeys. Named doctor-* but NOT
+ * part of the doctor command, which was disabled in 002d343cf: this outlives the
+ * disablement. Importers: doctor-config-preflight.ts, and scripts/
+ * strip-unknown-config-keys.ts behind `pnpm config:strip-unknown` -- the narrow
+ * repair 002d343cf deliberately KEPT as a script when it disabled the command, so
+ * deleting this by filename would destroy the one behaviour that was preserved on
+ * purpose. Do not delete it with the doctor tree.
+ */
 import path from "node:path";
 import type { ZodIssue } from "zod";
 import type { OpenClawConfig } from "../config/config.js";
