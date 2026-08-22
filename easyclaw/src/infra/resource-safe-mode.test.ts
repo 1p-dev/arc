@@ -264,6 +264,52 @@ describe("boot classification", () => {
       expect(status.unknownReason).not.toContain("unreadable");
     });
 
+    /**
+     * #570. A calm fraction from a sampler that had stopped sampling is not
+     * evidence of calm. Before this, a starved sampler and a quiet system
+     * produced identical records.
+     */
+    it("says the sampler starved rather than reporting the low reading as calm", () => {
+      const now = Date.now();
+      writeMarker("ok", now - 30_000, {
+        sampleIntervalMs: 10_000,
+        observedIntervalMs: 94_000,
+        memory: {
+          currentBytes: 2.02 * GIB,
+          workingSetBytes: 2.0 * GIB,
+          limitBytes: 4 * GIB,
+          fraction: 0.493,
+          oomKillCount: 0,
+        },
+      });
+
+      const status = evaluateBootSafeMode({ nowMs: now, stateDir });
+
+      expect(status.unknownReason).toContain("starved");
+      expect(status.unknownReason).toContain("94s");
+      expect(status.unknownReason).toContain("10s");
+    });
+
+    it("does not cry starvation over one late tick", () => {
+      const now = Date.now();
+      writeMarker("ok", now - 30_000, {
+        sampleIntervalMs: 10_000,
+        // Late, but within ordinary scheduling jitter.
+        observedIntervalMs: 14_000,
+        memory: {
+          currentBytes: 2.02 * GIB,
+          workingSetBytes: 2.0 * GIB,
+          limitBytes: 4 * GIB,
+          fraction: 0.493,
+          oomKillCount: 0,
+        },
+      });
+
+      const status = evaluateBootSafeMode({ nowMs: now, stateDir });
+
+      expect(status.unknownReason).not.toContain("starved");
+    });
+
     it("still attributes on a limitless cgroup when the kernel reports a kill", () => {
       const now = Date.now();
       // The counter needs no denominator, so bare metal is not blind -- it is

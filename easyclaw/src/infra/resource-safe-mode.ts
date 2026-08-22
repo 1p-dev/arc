@@ -67,6 +67,10 @@ const BREAKER_WINDOW_MS = 60 * 60 * 1000;
 const AMNESTY_LOCK_UPTIME_MS = 60 * 60 * 1000;
 /** Marker must be recent for its state to count as live evidence. */
 const AMNESTY_MARKER_FRESH_MS = 5 * 60 * 1000;
+/** How far past its own cadence a sample has to be before the gap, rather than
+ * the reading, is the thing worth reporting. Three ticks: one late tick is
+ * ordinary scheduling, three is the loop not running. */
+const STARVED_SAMPLER_FACTOR = 3;
 /** Re-evaluate at most this often; the check reads the marker from disk. */
 const AMNESTY_CHECK_INTERVAL_MS = 60 * 1000;
 
@@ -321,6 +325,19 @@ export function evaluateBootSafeMode(opts?: {
       if (typeof oomKills !== "number") return "memory.events oom_kill unreadable";
       if (!canMeasurePressure) return "memory.max reported no limit, so a pressure fraction has no denominator";
       if (!markerFresh) return "the pressure marker was too old to attribute to this boot";
+      // A calm-looking fraction from a sampler that had stopped sampling is not
+      // evidence of calm (#570). The marker carries both halves; say which one
+      // this is rather than reporting the fraction as though it were watched.
+      const expected = marker.sampleIntervalMs;
+      const observed = marker.observedIntervalMs;
+      if (
+        typeof expected === "number" &&
+        expected > 0 &&
+        typeof observed === "number" &&
+        observed > expected * STARVED_SAMPLER_FACTOR
+      ) {
+        return `the sampler had starved: last gap ${Math.round(observed / 1000)}s on a ${Math.round(expected / 1000)}s cadence, so a low reading means unwatched, not calm`;
+      }
       return "the kernel reported no kills and sampled pressure never reached high";
     })();
 

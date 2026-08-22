@@ -150,6 +150,19 @@ export interface ResourceSnapshot {
   atMs: number;
   state: PressureState;
   sampleIntervalMs: number;
+  /**
+   * Actual gap since the previous tick, against the `sampleIntervalMs` this
+   * sample was scheduled at (#570). Absent on the first tick of a run and on
+   * markers written by older gateways.
+   *
+   * The two together are the only way to tell a CALM system from a STARVED
+   * sampler. The tick is a setTimeout rescheduled from `.finally()`, so it runs
+   * on the loop it is measuring and the gap widens under exactly the GC thrash
+   * of a runaway climb -- the sampler loses resolution in proportion to the
+   * severity of the event it exists to catch. A low fraction with a 94s gap on
+   * a 10s cadence is not a quiet system; it is a blind one.
+   */
+  observedIntervalMs?: number;
   cgroupMode: string;
   memory: {
     currentBytes: number;
@@ -637,6 +650,9 @@ export function startResourceMonitor(opts: {
   let consecutiveFailures = 0;
   let lastCpu: { atMs: number; usageUsec: number; throttledUsec: number } | null = null;
   let lastMaintainMs = 0;
+  /** When the previous tick ran, so a sample can report the gap it actually
+   * observed rather than the one it was scheduled at (#570). */
+  let lastTickAtMs: number | null = null;
   let tickCount = 0;
   let lastDisk: DiskSnapshot | null = null;
   let recentPressurePeak: RecentPressurePeak | null = null;
@@ -1121,6 +1137,10 @@ export function startResourceMonitor(opts: {
         atMs,
         state: update.state,
         sampleIntervalMs: resolved.sampleSeconds * 1000,
+        ...(lastTickAtMs === null ? {} : { observedIntervalMs: atMs - lastTickAtMs }),
+        // Stamped from THIS tick so the next one reports a real gap. Set here
+        // rather than at tick entry: a tick that throws must not make the next
+        // gap look normal by pretending this one completed.
         cgroupMode: reader.cgroupMode,
         memory: {
           currentBytes: memory.currentBytes,
@@ -1237,6 +1257,7 @@ export function startResourceMonitor(opts: {
       }
 
       await writeMarker(snapshot);
+      lastTickAtMs = atMs;
 
       if (atMs - lastMaintainMs >= MAINTENANCE_INTERVAL_MS) {
         lastMaintainMs = atMs;
