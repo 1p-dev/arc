@@ -467,7 +467,7 @@ describe("agent event handler", () => {
     // What the client actually received, not what was accumulated.
     chatRunState.deltaLastBroadcastLen.set(runId, 12);
     chatRunState.buffers.set(runId, "much longer accumulated text");
-    markGatewayDraining();
+    markGatewayDraining("stop");
 
     handler({
       runId,
@@ -481,6 +481,31 @@ describe("agent event handler", () => {
     expect(noteGatewayInterruptedRunMock).toHaveBeenCalledTimes(1);
     expect(noteGatewayInterruptedRunMock).toHaveBeenCalledWith(
       expect.objectContaining({ runId, interruptedBy: "stop", deliveredChars: 12 }),
+    );
+  });
+
+  it("labels a restart as a restart, not a stop", () => {
+    // site_admin restart reaches this same branch, and a restart is coming
+    // back while a stop may not -- the user-facing copy differs on exactly
+    // that. Hardcoding "stop" mislabelled every restart-interrupted turn, and
+    // the live pass would have written the wrong one.
+    const { chatRunState, handler } = createHarness();
+    const runId = "run-restarted-mid-answer";
+    chatRunState.abortedRuns.set(runId, Date.now());
+    chatRunState.deltaLastBroadcastLen.set(runId, 7);
+    markGatewayDraining("restart");
+
+    handler({
+      runId,
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: "agent:main:main",
+      data: { phase: "end", aborted: true, stopReason: "aborted" },
+    });
+
+    expect(noteGatewayInterruptedRunMock).toHaveBeenCalledWith(
+      expect.objectContaining({ interruptedBy: "restart", deliveredChars: 7 }),
     );
   });
 

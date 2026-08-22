@@ -9,19 +9,12 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ImageContent } from "../agents/command/types.js";
+import { describeModelRefusalForHttp, isModelRefusedError } from "../agents/model-refused-error.js";
 import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/params.js";
 import { createDefaultDeps } from "../cli/deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpResponsesConfig } from "../config/types.gateway.js";
 import { emitAgentEvent, getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
-import {
-  describeModelRefusalForHttp,
-  isModelRefusedError,
-} from "../agents/model-refused-error.js";
-import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
-import { isGatewayDraining, isGatewayDrainingError } from "../process/command-queue.js";
-import { noteGatewayInterruptedRun } from "./active-runs.js";
-import { GATEWAY_RESTARTING_MESSAGE } from "./openai-http.js";
 import { logWarn } from "../logger.js";
 import { renderFileContextBlock } from "../media/file-context.js";
 import {
@@ -37,14 +30,20 @@ import {
   type InputImageLimits,
   type InputImageSource,
 } from "../media/input-files.js";
+import {
+  getGatewayDrainCause,
+  isGatewayDraining,
+  isGatewayDrainingError,
+} from "../process/command-queue.js";
 import { defaultRuntime } from "../runtime.js";
+import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
+import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { getHeader, resolveGatewayRequestContext } from "./http-utils.js";
-import { resolveActiveModelLabel, resolveServedModelLabel } from "./served-model-label.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
 import {
   CreateResponseBodySchema,
@@ -54,7 +53,9 @@ import {
   type StreamingEvent,
   type Usage,
 } from "./open-responses.schema.js";
+import { GATEWAY_RESTARTING_MESSAGE } from "./openai-http.js";
 import { buildAgentPrompt } from "./openresponses-prompt.js";
+import { resolveActiveModelLabel, resolveServedModelLabel } from "./served-model-label.js";
 
 type OpenResponsesHttpOptions = {
   auth: ResolvedGatewayAuth;
@@ -771,11 +772,12 @@ export async function handleOpenResponsesHttpRequest(
 
       // Cut short AFTER producing something: the 200 and the partial text
       // stand, so the truth goes to the transcript rather than the wire (#546).
-      if (producedText && isGatewayDraining()) {
+      const drainCause = getGatewayDrainCause();
+      if (producedText && drainCause) {
         noteGatewayInterruptedRun({
           sessionKey,
           runId: responseId,
-          interruptedBy: "stop",
+          interruptedBy: drainCause,
           deliveredChars: producedText.length,
         });
       }
@@ -899,8 +901,7 @@ export async function handleOpenResponsesHttpRequest(
       output: [completedItem],
       usage,
       emptyReason:
-        streamEmptyReason ??
-        (finalizeRequested.text.trim().length === 0 ? "no_output" : undefined),
+        streamEmptyReason ?? (finalizeRequested.text.trim().length === 0 ? "no_output" : undefined),
     });
 
     rememberResponseSession();

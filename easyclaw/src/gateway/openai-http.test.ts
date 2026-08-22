@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { HISTORY_CONTEXT_MARKER } from "../auto-reply/reply/history.js";
 import { CURRENT_MESSAGE_MARKER } from "../auto-reply/reply/mentions.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
@@ -683,9 +683,7 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
   // 429 the client can back off on, with the wait attached.
   it("answers an exhausted provider with 429 and a Retry-After", async () => {
     const port = enabledPort;
-    const { createModelFallbackFailureError } = await import(
-      "../agents/model-fallback-failure.js"
-    );
+    const { createModelFallbackFailureError } = await import("../agents/model-fallback-failure.js");
     agentCommand.mockClear();
     agentCommand.mockRejectedValueOnce(
       createModelFallbackFailureError({
@@ -719,9 +717,7 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
 
   it("omits Retry-After when no cooldown window is known", async () => {
     const port = enabledPort;
-    const { createModelFallbackFailureError } = await import(
-      "../agents/model-fallback-failure.js"
-    );
+    const { createModelFallbackFailureError } = await import("../agents/model-fallback-failure.js");
     agentCommand.mockClear();
     agentCommand.mockRejectedValueOnce(
       createModelFallbackFailureError({
@@ -1147,9 +1143,8 @@ describe("served-model reporting while streaming", () => {
   }
 
   it("labels each chunk with the dispatch producing it, and follows a mid-stream switch", async () => {
-    const { registerAgentRunContext, getAgentRunContext, clearAgentRunContext } = await import(
-      "../infra/agent-events.js"
-    );
+    const { registerAgentRunContext, getAgentRunContext, clearAgentRunContext } =
+      await import("../infra/agent-events.js");
     let runId = "";
     agentCommand.mockClear();
     agentCommand.mockImplementationOnce((async (opts: unknown) => {
@@ -1236,7 +1231,9 @@ describe("refused model reporting", () => {
       model: "anthropic/nope",
       messages: [{ role: "user", content: "hi" }],
     });
-    const body = (await res.json()) as { error?: { message?: string; type?: string; code?: string } };
+    const body = (await res.json()) as {
+      error?: { message?: string; type?: string; code?: string };
+    };
     return { res, body };
   }
 
@@ -1273,6 +1270,13 @@ describe("refused model reporting", () => {
  * an automated caller treats an empty success as an answer.
  */
 describe("gateway restart reporting", () => {
+  // Unconditional: a test that fails before its own cleanup would otherwise
+  // leave the gateway draining and break the next one for the wrong reason.
+  afterEach(async () => {
+    const { resetAllLanes } = await import("../process/command-queue.js");
+    resetAllLanes();
+  });
+
   async function resetDraining() {
     const { resetAllLanes } = await import("../process/command-queue.js");
     resetAllLanes();
@@ -1305,7 +1309,7 @@ describe("gateway restart reporting", () => {
 
   it("answers 503 for a turn that ends any other way while the gateway drains", async () => {
     const { markGatewayDraining } = await import("../process/command-queue.js");
-    markGatewayDraining();
+    markGatewayDraining("stop");
     // The in-flight case: the run is torn down by an abort, so the proximate
     // error says nothing about a restart. The cause the caller needs is the
     // restart, and it is knowable.
@@ -1328,7 +1332,7 @@ describe("gateway restart reporting", () => {
     // like a completed turn with nothing in it, and the placeholder used to go
     // out as the assistant's answer with finish_reason "stop" (#509).
     const { markGatewayDraining } = await import("../process/command-queue.js");
-    markGatewayDraining();
+    markGatewayDraining("stop");
     agentCommand.mockClear();
     agentCommand.mockResolvedValueOnce({ payloads: [] });
     const res = await postChatCompletions(enabledPort, {
@@ -1351,11 +1355,8 @@ describe("gateway restart reporting", () => {
     // transcript. This asserts BOTH halves, because the value of the entry
     // depends on the body not changing to carry it.
     const { markGatewayDraining } = await import("../process/command-queue.js");
-    const spy = vi.spyOn(
-      await import("./system-entry.js"),
-      "appendSystemEntryInSessionLane",
-    );
-    markGatewayDraining();
+    const spy = vi.spyOn(await import("./system-entry.js"), "appendSystemEntryInSessionLane");
+    markGatewayDraining("stop");
     agentCommand.mockClear();
     agentCommand.mockResolvedValueOnce({ payloads: [{ text: "half an answer" }] });
     const res = await postChatCompletions(enabledPort, {
@@ -1380,10 +1381,7 @@ describe("gateway restart reporting", () => {
 
   it("writes no interruption entry when nothing is draining", async () => {
     await resetDraining();
-    const spy = vi.spyOn(
-      await import("./system-entry.js"),
-      "appendSystemEntryInSessionLane",
-    );
+    const spy = vi.spyOn(await import("./system-entry.js"), "appendSystemEntryInSessionLane");
     agentCommand.mockClear();
     agentCommand.mockResolvedValueOnce({ payloads: [{ text: "a whole answer" }] });
     const res = await postChatCompletions(enabledPort, {
@@ -1401,7 +1399,7 @@ describe("gateway restart reporting", () => {
     // trade. How to mark a cut-short turn is a wire-contract question, raised
     // separately rather than decided here.
     const { markGatewayDraining } = await import("../process/command-queue.js");
-    markGatewayDraining();
+    markGatewayDraining("stop");
     agentCommand.mockClear();
     agentCommand.mockResolvedValueOnce({ payloads: [{ text: "half an answer" }] });
     const res = await postChatCompletions(enabledPort, {
@@ -1442,7 +1440,7 @@ describe("gateway restart reporting", () => {
     // next person reading its log hunting the wrong cause entirely.
     const { markGatewayDraining } = await import("../process/command-queue.js");
     const { FailoverError } = await import("../agents/failover-error.js");
-    markGatewayDraining();
+    markGatewayDraining("stop");
     const { res, body } = await failWith(
       new FailoverError("Rate limit reached", { reason: "rate_limit", status: 429 }),
     );

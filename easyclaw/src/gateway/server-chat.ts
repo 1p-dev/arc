@@ -13,7 +13,7 @@ import {
 import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getQueuedCommandCount } from "../process/command-queue.js";
-import { isGatewayDraining } from "../process/command-queue.js";
+import { getGatewayDrainCause } from "../process/command-queue.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import {
@@ -1159,11 +1159,16 @@ export function createAgentEventHandler({
         // this branch does NOT flush before deleting (the finalise path does).
         // So on an aborted run the buffer can hold a chunk the client never
         // received -- "delivered" has to mean delivered.
-        if (sessionKey && isGatewayDraining()) {
+        // The cause travels with the drain rather than being guessed here: a
+        // restart is coming back and a stop may not, and site_admin restart
+        // reaches this same branch. Hardcoding "stop" mislabelled every
+        // restart-interrupted turn.
+        const drainCause = getGatewayDrainCause();
+        if (sessionKey && drainCause) {
           noteGatewayInterruptedRun({
             sessionKey,
             runId: clientRunId,
-            interruptedBy: "stop",
+            interruptedBy: drainCause,
             deliveredChars: chatRunState.deltaLastBroadcastLen.get(clientRunId) ?? 0,
           });
         }

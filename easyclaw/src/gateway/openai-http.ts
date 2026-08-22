@@ -2,14 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ImageContent } from "../agents/command/types.js";
 import { describeFailoverError } from "../agents/failover-error.js";
-import {
-  describeModelRefusalForHttp,
-  isModelRefusedError,
-} from "../agents/model-refused-error.js";
+import { describeModelRefusalForHttp, isModelRefusedError } from "../agents/model-refused-error.js";
 import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/params.js";
 import { createDefaultDeps } from "../cli/deps.js";
-import { GatewayDrainingError, isGatewayDraining } from "../process/command-queue.js";
-import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpChatCompletionsConfig } from "../config/types.gateway.js";
 import { emitAgentEvent, getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
@@ -25,8 +20,14 @@ import {
   type InputImageLimits,
   type InputImageSource,
 } from "../media/input-files.js";
+import {
+  GatewayDrainingError,
+  getGatewayDrainCause,
+  isGatewayDraining,
+} from "../process/command-queue.js";
 import { buildAgentMainSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
+import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js";
 import {
   buildAgentMessageFromConversationEntries,
@@ -36,17 +37,17 @@ import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import { peekAutoContinuationPending } from "./auto-continuation.js";
 import { recordClientUsage } from "./client-usage-store.js";
+import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { FALLBACK_AGENT_ID, getHeader, resolveGatewayRequestContext } from "./http-utils.js";
-import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
-import { resolveActiveModelLabel, resolveServedModelLabel } from "./served-model-label.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
 import {
   LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
   type LocalRuntimeGatewayCapabilityMetadata,
 } from "./local-runtime-capability.js";
 import { reportImplicitPassthroughModelFailure } from "./passthrough-model-alert.js";
+import { resolveActiveModelLabel, resolveServedModelLabel } from "./served-model-label.js";
 
 type OpenAiHttpOptions = {
   auth: ResolvedGatewayAuth;
@@ -1025,11 +1026,12 @@ export async function handleOpenAiHttpRequest(
       // the contract. Record it in the transcript instead (#546) -- the agent
       // sees on its next turn that the instance took the turn away rather than
       // the model choosing to stop, and how much the user already has.
-      if (content && isGatewayDraining()) {
+      const drainCause = getGatewayDrainCause();
+      if (content && drainCause) {
         noteGatewayInterruptedRun({
           sessionKey,
           runId,
-          interruptedBy: "stop",
+          interruptedBy: drainCause,
           deliveredChars: content.length,
         });
       }
@@ -1277,7 +1279,11 @@ export async function handleOpenAiHttpRequest(
       if (proxyMode) {
         const proxy = resolveProxyResult(result);
         if (proxy.toolCalls.length > 0) {
-          writeAssistantToolCallsChunk(res, { runId, model: chunkModel(runId), toolCalls: proxy.toolCalls });
+          writeAssistantToolCallsChunk(res, {
+            runId,
+            model: chunkModel(runId),
+            toolCalls: proxy.toolCalls,
+          });
         } else {
           if (!wroteRole) {
             wroteRole = true;

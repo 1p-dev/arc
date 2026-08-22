@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { HISTORY_CONTEXT_MARKER } from "../auto-reply/reply/history.js";
 import { CURRENT_MESSAGE_MARKER } from "../auto-reply/reply/mentions.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
@@ -1113,6 +1113,13 @@ describe("refused model reporting", () => {
 
 /** #509 on this surface: a stop mid-turn reaches the caller as a restart. */
 describe("gateway restart reporting", () => {
+  // Unconditional: a test that fails before its own cleanup would otherwise
+  // leave the gateway draining and break the next one for the wrong reason.
+  afterEach(async () => {
+    const { resetAllLanes } = await import("../process/command-queue.js");
+    resetAllLanes();
+  });
+
   async function resetDraining() {
     const { resetAllLanes } = await import("../process/command-queue.js");
     resetAllLanes();
@@ -1141,7 +1148,7 @@ describe("gateway restart reporting", () => {
 
   it("answers 503 for a turn that ends any other way while the gateway drains", async () => {
     const { markGatewayDraining } = await import("../process/command-queue.js");
-    markGatewayDraining();
+    markGatewayDraining("stop");
     // The in-flight case: an abort tore the run down, so nothing in the error
     // itself names a restart. The caller still needs to know it was one.
     const { res, body } = await failWith(new Error("request was aborted"));
@@ -1153,7 +1160,7 @@ describe("gateway restart reporting", () => {
 
   it("answers 503 rather than a placeholder when a stop empties the turn", async () => {
     const { markGatewayDraining } = await import("../process/command-queue.js");
-    markGatewayDraining();
+    markGatewayDraining("stop");
     agentCommand.mockClear();
     agentCommand.mockResolvedValueOnce({ payloads: [] });
     const res = await postResponses(enabledPort, {
@@ -1174,7 +1181,7 @@ describe("gateway restart reporting", () => {
     // surfaces cannot drift apart the way they had before #533.
     const { markGatewayDraining } = await import("../process/command-queue.js");
     const spy = vi.spyOn(await import("./system-entry.js"), "appendSystemEntryInSessionLane");
-    markGatewayDraining();
+    markGatewayDraining("stop");
     agentCommand.mockClear();
     agentCommand.mockResolvedValueOnce({ payloads: [{ text: "half an answer" }] });
     const res = await postResponses(enabledPort, {
