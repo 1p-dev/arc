@@ -25,6 +25,40 @@
  * There is deliberately no value for "failed": a failure throws and is
  * classified into an HTTP error, and a drain answers 503 `gateway_restarting`
  * (#509). This field is only for a turn that SUCCEEDED and was empty.
+ *
+ * `tool_only` IS RESERVED AND RARELY EMITTED, and both obvious "fixes" for that
+ * are harmful in opposite directions (#565). Read this before changing either
+ * side.
+ *
+ * Nobody has produced a request that yields it. Wherever the run meta carries
+ * tool calls the surfaces return real `tool_calls` and suppress this field,
+ * which is correct: a turn ending on tool calls is not an empty turn. And
+ * `stopReason` and `pendingToolCalls` are filled from the same
+ * `attempt.clientToolCall` ternary in pi-embedded-runner/run.ts, so they cannot
+ * disagree.
+ *
+ * The ternary's final fallback looked like a way round that -- it passes the
+ * embedded runtime's own stop reason through, and the meta field is typed
+ * `string` rather than a union, so a runtime reporting the literal `tool_calls`
+ * would produce the combination the shared ternary rules out. It cannot. That
+ * fallback's source is pi-ai's `AssistantMessage.stopReason`, a CLOSED union
+ * whose word for this is `toolUse`, and the shipped runtime translates the
+ * literal away rather than emitting it:
+ *
+ *   case "function_call":
+ *   case "tool_calls":   return { stopReason: "toolUse" };   // openai-completions.js
+ *   case "tool_calls":   return "toolUse";                   // mistral-conversations.js
+ *
+ * Those are the evidence, in shipped JavaScript rather than a `.d.ts`, because a
+ * declaration is a claim. So the value is not currently emitted on any surface,
+ * and nobody should spend a live instance trying to produce one.
+ *
+ * Do not drop the value to tidy the vocabulary: if the runtime can emit it, a
+ * genuine empty tool turn then degrades to `no_output`, which is a smaller lie
+ * than the fabricated sentence #545 removed but the same kind of lie. Do not
+ * remove the suppression to make the value appear either: that attaches an
+ * empty-turn reason to a response carrying tool calls, which is the thing the
+ * suppression exists to prevent.
  */
 
 export const EMPTY_TURN_REASONS = ["interrupted", "tool_only", "no_output"] as const;

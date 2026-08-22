@@ -85,6 +85,7 @@ import {
   fallbackDropsToolSupport,
   fallbackToolSupportErrorMessage,
 } from "../fallback-tool-support.js";
+import { passthroughStopReason } from "./runtime-stop-reason.js";
 import { detectMalformedToolCall } from "../malformed-tool-call.js";
 import {
   applyLocalNoAuthHeaderOverride,
@@ -2812,7 +2813,7 @@ export async function runEmbeddedPiAgent(
                           ? "tool_calls"
                           : attempt.yieldDetected
                             ? "end_turn"
-                            : (lastAssistant?.stopReason as string | undefined),
+                            : passthroughStopReason(lastAssistant?.stopReason),
                     pendingToolCalls: attempt.clientToolCall
                       ? [
                           {

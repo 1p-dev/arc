@@ -1481,12 +1481,36 @@ describe("empty-turn reporting", () => {
     expect(body.choices?.[0]?.finish_reason).toBe("stop");
   });
 
-  it("distinguishes a tool-only turn from a silent one", async () => {
-    const { body } = await emptyTurnBody({
+  // #565. This used to assert `tool_only` here by mocking a meta carrying tool
+  // calls onto a NON-proxy request, which that path cannot receive: nothing
+  // fills `pendingToolCalls` without a client tool call, and where the meta does
+  // carry them the surface returns real `tool_calls` instead. So it proved the
+  // resolver, which empty-turn.test.ts already covers, and not the surface.
+  //
+  // The property that actually holds is the opposite one, and it is the one a
+  // careless fix breaks: a turn ending on tool calls is NOT an empty turn, so it
+  // comes back as tool calls and carries no empty reason at all.
+  it("calls a tool-call turn tool calls, and gives it no empty reason", async () => {
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({
       payloads: [],
-      meta: { stopReason: "tool_calls", pendingToolCalls: [{ id: "t1", name: "read" }] },
+      meta: { stopReason: "tool_calls", pendingToolCalls: [{ id: "t1", name: "read", arguments: "{}" }] },
+    } as never);
+    const res = await postChatCompletions(enabledPort, {
+      model: "openai/proxy",
+      messages: [{ role: "user", content: "hi" }],
     });
-    expect(body.easy_empty_reason).toBe("tool_only");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      easy_empty_reason?: string;
+      choices?: Array<{
+        message?: { tool_calls?: Array<{ id?: string }> };
+        finish_reason?: string;
+      }>;
+    };
+    expect(body.choices?.[0]?.message?.tool_calls).toHaveLength(1);
+    expect(body.choices?.[0]?.finish_reason).toBe("tool_calls");
+    expect("easy_empty_reason" in body).toBe(false);
   });
 
   it("leaves an ordinary answer byte-for-byte unchanged", async () => {
