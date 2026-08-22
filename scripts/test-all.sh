@@ -100,7 +100,19 @@ add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"); }
 # which tools the model chose, so it can go red because the model chose
 # differently. Treat those as live findings, never as gate evidence.
 
-add_lane easyclaw-unit       easyclaw "pnpm test"
+# --reporter=verbose so a lane that gets slower can be diagnosed FROM ITS LOG.
+# unit-fast went 992s -> 1582s (+59%) between the 2026-08-22 gates on +1.5% more
+# tests and neither log could name the file, because the default reporter prints
+# a per-file duration only for FAILING files -- a green run printed none at all.
+#
+# --slowTestThreshold was the obvious fix and it is a NO-OP here: measured at
+# --slowTestThreshold=1 (every test qualifies) it printed nothing, because
+# test-parallel adds --silent=passed-only, and setting
+# OPENCLAW_TEST_SHOW_PASSED_LOGS=1 to lift that did not restore it either.
+# --reporter=verbose does work, verified: one line per test with its duration,
+# which sorts into the answer. Costs ~12k lines in the unit log; the log is a
+# file, and not being able to name a 10-minute regression cost a whole run.
+add_lane easyclaw-unit       easyclaw "pnpm test -- --reporter=verbose"
 add_lane easyclaw-gateway    easyclaw "pnpm test:gateway"
 add_lane easyclaw-channels   easyclaw "pnpm test:channels"
 add_lane easyclaw-extensions easyclaw "pnpm test:extensions"
@@ -286,7 +298,19 @@ else:
     fp = sum(int(b) for _, b in fl if b); ff = sum(int(a) for a, _ in fl if a)
     tp = sum(int(b) for _, b in ts if b); tf = sum(int(a) for a, _ in ts if a)
     zero = len(re.findall(r"\(0 test\)", t))
-    print(f"files {fp}/{ff}f tests {tp}/{tf}f" + (f" ZERO-TEST:{zero}" if zero else ""))
+    # SUB-LANES, and TRUNCATED when one of them failed. test-parallel returns
+    # early on a non-zero sub-lane (scripts/test-parallel.mjs, `if (code !== 0)
+    # return code`), so the sub-lanes after it are never scheduled -- and the
+    # lane's file and test counts then describe only the part that ran. Gate 1
+    # on 2026-08-22 reported `files 1327/3f tests 11874/3f` from ONE sub-lane of
+    # fifteen, and nothing in the line said so. The count is printed every run
+    # so a drop from 15 to 1 is visible even without knowing the expected total,
+    # which the log cannot state after an early return.
+    failed_sub = len(re.findall(r"^\[test-parallel\] done .* code=[1-9]", t, re.M))
+    extra = f" SUB-LANES:{sublanes}" if sublanes else ""
+    if failed_sub:
+        extra += " TRUNCATED"
+    print(f"files {fp}/{ff}f tests {tp}/{tf}f" + (f" ZERO-TEST:{zero}" if zero else "") + extra)
 PY
 )
     echo "=== ${name} exit=${rc} ${summary} ==="
@@ -334,6 +358,7 @@ PY
   printf '%-20s %-5s %s\n' LANE EXIT COUNTS
   local failed=0
   local zerocoll=""
+  local truncated=""
   for r in "${results[@]}"; do
     IFS=$'\t' read -r n rc s <<<"$r"
     printf '%-20s %-5s %s\n' "$n" "$rc" "$s"
@@ -355,6 +380,11 @@ PY
         # "all lanes clean" over a lane that had collected nothing, which is the
         # same silent pass the per-lane split was built to remove.
         [ "$s" = "ZERO-COLLECTION" ] && zerocoll="${zerocoll:+$zerocoll }$n"
+        # A truncated lane measured less than it looks like it measured. It is
+        # its own state beside ZERO-COLLECTION and NO-SUMMARY: usually the lane
+        # is already red (the sub-lane that failed is why it stopped), but the
+        # verdict must never call a short lane clean.
+        case "$s" in *TRUNCATED*) truncated="${truncated:+$truncated }$n" ;; esac
         ;;
     esac
   done
@@ -403,6 +433,10 @@ PY
   if [ -n "${stopped_early:-}" ]; then
     echo "RESULT: PARTIAL -- lanes that RAN are clean; lanes after ${stopped_early} were skipped and are UNKNOWN"
     return 4
+  fi
+  if [ -n "$truncated" ]; then
+    echo "RESULT: NOT CLEAN -- TRUNCATED lanes measured only part of themselves: ${truncated} (a sub-lane failed, so the rest were never scheduled)"
+    return 1
   fi
   if [ -n "$zerocoll" ]; then
     echo "RESULT: lanes clean, but COLLECTED NOTHING: ${zerocoll} -- a path matching no test files is a coverage gap, not a pass"
