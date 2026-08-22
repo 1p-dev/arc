@@ -151,13 +151,11 @@ describe("buildWorkspaceFileSearchScope", () => {
     // The cap is engaged, so the crawl is genuinely truncating.
     expect(first.fileCount).toBe(CAP);
 
-    const readdir = fs.promises.readdir;
+    const readdir = fs.promises.readdir as (...args: unknown[]) => Promise<unknown[]>;
+    const reversed = async (...args: unknown[]) => (await readdir(...args)).reverse();
     const spy = vi
       .spyOn(fs.promises, "readdir")
-      .mockImplementation(async (target: never, options: never) => {
-        const entries = await (readdir as (...args: never[]) => Promise<unknown[]>)(target, options);
-        return entries.reverse() as never;
-      });
+      .mockImplementation(reversed as unknown as typeof fs.promises.readdir);
     let reordered: Awaited<ReturnType<typeof buildWorkspaceFileSearchScope>>;
     try {
       reordered = await buildWorkspaceFileSearchScope("ws-a");
