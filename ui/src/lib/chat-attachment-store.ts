@@ -577,6 +577,45 @@ export async function buildSignedWorkspaceFileUrl(
   return gateway.signedUrl(u.toString());
 }
 
+/**
+ * Which attachments belong in a turn's `<chat-attachments>` manifest.
+ *
+ * "Uploaded" is the test, and `workspaceId` + `path` is what establishes it:
+ * only an uploaded attachment has a reference the agent can open. Origin is
+ * NOT the test. Filtering on `origin === "voice-recorder"` is what made a voice
+ * note ship a manifest listing only its recording while the draft's files sat
+ * uploaded in the workspace, unmentioned (#536) -- and nothing errored, because
+ * the attachments array still carried them.
+ *
+ * `origin` is preserved or omitted rather than defaulted: it is the literal
+ * "voice-recorder" in every declaration, and each consumer tests for exactly
+ * that and treats anything else as absent, which is what a text-path
+ * attachment carries today.
+ */
+export function buildAttachmentManifestRefs(
+  attachments: ReadonlyArray<{
+    workspaceId?: string;
+    path?: string;
+    fileName?: string;
+    mimeType: string;
+    size?: number;
+    origin?: "voice-recorder";
+  }>,
+): ChatAttachmentRef[] {
+  return attachments
+    .filter((attachment) => attachment.workspaceId && attachment.path)
+    .map((attachment) => ({
+      workspaceId: attachment.workspaceId!,
+      path: attachment.path!,
+      fileName:
+        attachment.fileName
+        ?? (attachment.origin === "voice-recorder" ? "recording.webm" : "attachment"),
+      mimeType: attachment.mimeType,
+      size: attachment.size ?? 0,
+      ...(attachment.origin === "voice-recorder" ? { origin: attachment.origin } : {}),
+    }));
+}
+
 export function appendAttachmentManifest(
   text: string,
   refs: readonly ChatAttachmentRef[],

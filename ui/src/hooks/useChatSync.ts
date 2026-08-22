@@ -43,6 +43,7 @@ import type { TransformAssistantText } from "@/components/assistant-ui/AgentRunt
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import {
   appendAttachmentManifest,
+  buildAttachmentManifestRefs,
   buildSignedWorkspaceFileUrl,
   extractAttachmentManifest,
   uploadChatAttachment,
@@ -5601,24 +5602,17 @@ export function useChatSync(
       completedJobIds.push(jobId);
     }
 
-    const voiceRefs: ChatAttachmentRef[] = preparedAttachments
-      .filter((attachment) =>
-        attachment.origin === "voice-recorder" &&
-        attachment.workspaceId &&
-        attachment.path,
-      )
-      .map((attachment) => ({
-        workspaceId: attachment.workspaceId!,
-        path: attachment.path!,
-        fileName: attachment.fileName ?? "recording.webm",
-        mimeType: attachment.mimeType,
-        size: attachment.size ?? 0,
-        origin: "voice-recorder",
-      }));
+    // Every uploaded attachment, not just the recording (#536). The rule and
+    // the reason live with appendAttachmentManifest, which consumes this.
+    const manifestRefs = buildAttachmentManifestRefs(preparedAttachments);
     const baseText = extractAttachmentManifest(pending.text).text;
     const prepared: PendingSend = {
       ...pending,
-      text: appendAttachmentManifest(baseText, voiceRefs),
+      // The strip above is deliberate and stays: prepareVoiceMediaPending is
+      // re-entrant (the send path and the retry sweep both call it), so
+      // rebuilding from a stripped base is what stops manifests accumulating.
+      // Widening the refs makes that rebuild lossless instead of lossy.
+      text: appendAttachmentManifest(baseText, manifestRefs),
       attachments: preparedAttachments,
     };
     const current = pendingSendsRef.current.find((candidate) => candidate.id === pending.id);
