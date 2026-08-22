@@ -36,6 +36,7 @@ import { getAgentVoiceConfig, setAgentVoiceConfig } from "./voice-config.js";
 import { ensureAuthProfileSymlink, isAuthSingleStore } from "./auth-profiles-link.js";
 import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "./agent-groups.js";
 import { getAgentToolConfig } from "./agent-tool-config.js";
+import { getTaggedLogger } from "./log.js";
 import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
 import { isActiveSandboxMode } from "./agent-sandbox.js";
 import { BUILTIN_PROFILES, type AgentProfile } from "./agent-registry.js";
@@ -96,12 +97,47 @@ export const WORKER_PLUGIN_TOOLS = (() => {
  * set on every boot, broadening its surface to things like
  * workspace_delete / oc_sessions_spawn.
  */
+const KNOWN_AGENT_ROLES: ReadonlySet<string> = new Set<AgentRole>([
+  "worker",
+  "coordinator",
+  "engram",
+  "passthrough",
+]);
+
+/**
+ * Agents whose unrecognised role has already been logged this process. One
+ * line per agent, not per call: tool resolution runs on every boot sweep and
+ * every `agent.tools.set`, and a misconfigured agent must not flood the
+ * journal with the same sentence (#574, operator: "log it when it happens").
+ */
+const warnedUnknownRoles = new Set<string>();
+
+/** @internal -- tests only. */
+export function _resetUnknownRoleWarningsForTests(): void {
+  warnedUnknownRoles.clear();
+}
+
 function defaultGroupForRole(role: AgentRole, isDefault: boolean, isSandbox: boolean, agentId?: string): ToolGroup {
   if (isSandbox) return "support";
   if (isDefault) return "main";
   if (agentId === "engram") return "engram";
   if (role === "coordinator") return "coordinator";
   if (role === "passthrough") return "passthrough";
+  // Anything else lands on worker. A role the type does not admit can still
+  // arrive at runtime -- from a stored config written by an older build, or a
+  // caller passing a tool-group name where a role belongs -- and it used to
+  // be treated as worker in silence. The fallback stays, by ruling; it now
+  // says so once.
+  if (!KNOWN_AGENT_ROLES.has(role as string)) {
+    const key = agentId ?? "<no agent id>";
+    if (!warnedUnknownRoles.has(key)) {
+      warnedUnknownRoles.add(key);
+      getTaggedLogger("agent-provision").warn(
+        { evt: "unknown-agent-role", agent: key, role: String(role), resolvedAs: "worker" },
+        "role is not a known AgentRole (worker, coordinator, engram, passthrough); resolving its tools as worker",
+      );
+    }
+  }
   return "worker";
 }
 
