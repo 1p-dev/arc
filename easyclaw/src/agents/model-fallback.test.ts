@@ -1803,6 +1803,71 @@ describe("runWithModelFallback", () => {
         allowTransientCooldownProbe: true,
       });
     });
+
+    // #486 -- the behaviour the fix actually CHANGED, which until now was
+    // pinned only in the abstract. Canon's `billing` row says a billing probe
+    // does not consume the provider's one slot; the literal that ran said it
+    // did, and the literal was the one in force. So before 6c515c91c this walk
+    // stopped at Sonnet and left for Groq, having spent the probe on a failure
+    // canon had already ruled non-consuming.
+    //
+    // The cooldown reason and the probe FAILURE reason are different axes and
+    // the test needs both: the cooldown is `rate_limit`, which consumes, so the
+    // same-provider skip (model-fallback.ts:1390) is armed and would fire --
+    // while the probe fails `billing`, which does not, so the slot survives and
+    // the skip has nothing to fire on. Cooling down on billing instead would
+    // prove nothing: that skip short-circuits on the COOLDOWN reason before the
+    // slot is ever consulted, and the test would pass with the fix reverted.
+    it("does not consume the transient probe slot when the probe fails on billing (#486)", async () => {
+      const { dir } = await makeAuthStoreWithCooldown("anthropic", "rate_limit");
+      const cfg = makeCfg({
+        agents: {
+          defaults: {
+            model: {
+              primary: "anthropic/claude-opus-4-6",
+              fallbacks: [
+                "anthropic/claude-sonnet-4-5",
+                "anthropic/claude-haiku-3-5",
+                "groq/llama-3.3-70b-versatile",
+              ],
+            },
+          },
+        },
+      });
+
+      // A real 400 insufficient_quota body, so `billing` is reached through the
+      // classifier the way a live failure reaches it, not asserted by hand.
+      const run = vi
+        .fn()
+        .mockRejectedValueOnce(
+          Object.assign(new Error(INSUFFICIENT_QUOTA_PAYLOAD), { status: 400 }),
+        )
+        .mockResolvedValueOnce("haiku success");
+
+      const result = await runWithModelFallback({
+        cfg,
+        provider: "anthropic",
+        model: "claude-opus-4-6",
+        run,
+        agentDir: dir,
+      });
+
+      // The SECOND same-provider candidate is reached. With the slot spent this
+      // is "groq success" instead, still after two calls -- so the call count
+      // alone does not tell the two apart, and the identity of call 2 is the
+      // whole assertion.
+      expect(result.result).toBe("haiku success");
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(run).toHaveBeenNthCalledWith(1, "anthropic", "claude-sonnet-4-5", {
+        allowTransientCooldownProbe: true,
+      });
+      expect(run).toHaveBeenNthCalledWith(2, "anthropic", "claude-haiku-3-5", {
+        allowTransientCooldownProbe: true,
+      });
+      // And the failure that bought nothing is still recorded as billing, so a
+      // trace says why the slot was spared rather than leaving it unexplained.
+      expect(result.attempts.some((attempt) => attempt.reason === "billing")).toBe(true);
+    });
   });
 });
 
