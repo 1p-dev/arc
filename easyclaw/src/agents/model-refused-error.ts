@@ -51,20 +51,21 @@ export function isModelRefusedError(err: unknown): err is ModelRefusedError {
  * question. Collapsing them would tell an integrator to check their spelling
  * when the spelling was fine.
  *
- * THIS ENDPOINT HAS NO MODEL LISTING, and the message says so rather than
- * pointing somewhere (#567). Do not "improve" it by adding `GET /v1/models`
- * back: that is the obvious sentence, both of the people who worked on this
- * reached for it, and it is wrong. This gateway does not serve that route on any
- * host. The sole models route is the protocol proxy's, registered once in
- * `gateway/protocol-proxy-endpoints.ts` and matched in `protocol-proxy-http.ts`;
- * the direct OpenAI-compatible surface is POST-only and single-path
- * -- `/v1/chat/completions` and `/v1/responses` -- with no sibling listing.
+ * The listing named here is `GET /v1/models` on this same surface, and it must
+ * stay in step with `gateway/openai-models-http.ts` (#571).
  *
- * So a DIRECT caller has no listing to be sent to, and any sentence implying one
- * is false however it is phrased. What such a caller can actually do is address
- * an agent, or ask the operator, and that is what they are told; the proxy
- * listing is named as what it is, a different surface, rather than as their
- * remedy.
+ * Worth the history, because the obvious edit here has been wrong once already.
+ * This message named `GET /v1/models` when that route did NOT exist, on any host
+ * -- the direct surface was POST-only and the only listing was the protocol
+ * proxy's. A missing route falls through to the web app, which answers 200 with
+ * HTML, so a client checking the status and parsing JSON failed on a success
+ * response (#567). The message was corrected to say the surface had no listing;
+ * the operator then ruled the route should exist, and building it made the
+ * original sentence true rather than merely plausible.
+ *
+ * So the rule is not "name the path" or "do not name the path". It is that this
+ * sentence and the route are one fact in two places: if the route is ever
+ * removed or moved, this message is part of that change.
  *
  * The failure that exposed it is the expensive kind. A missing route falls
  * through to the web app, which answers **200 with HTML**, so a client that
@@ -94,9 +95,8 @@ export function describeModelRefusalForHttp(err: ModelRefusedError): ModelRefusa
       code: "model_not_found",
       message:
         `The model \`${model}\` is not available on this instance. ` +
-        "Address an agent directly with `agent:<id>` and let routing choose the model, " +
-        "or ask the operator which models this instance serves. This endpoint has no " +
-        "model listing; the proxy surface exposes one at `GET /proxy/openai/v1/models`.",
+        "List what it serves with `GET /v1/models`, or address an agent directly with " +
+        "`agent:<id>` and let routing choose the model.",
     };
   }
   // not_allowed / provider_switched_off / model_ignored: the model is real, but
@@ -108,8 +108,7 @@ export function describeModelRefusalForHttp(err: ModelRefusedError): ModelRefusa
     code: "model_not_available",
     message:
       `${err.message} The model exists but is not available${forAgent} right now, so retrying ` +
-      "will not help. Address an agent with `agent:<id>` and let routing choose, or ask " +
-      "the operator to open this model. This endpoint has no model listing; the proxy " +
-      "surface exposes one at `GET /proxy/openai/v1/models`.",
+      "will not help. List what this endpoint serves with `GET /v1/models`, or address " +
+      "an agent with `agent:<id>` and let routing choose.",
   };
 }

@@ -93,6 +93,7 @@ Keys (all `.strict()`): `enabled`, `basePath` (URL prefix like `/openclaw`), `ro
 
 ```
 gateway.http.endpoints.chatCompletions.enabled  -- OpenAI-compatible /v1/chat/completions endpoint (default: false)
+                                                   also serves GET /v1/models; either this or the responses endpoint being on is enough
 gateway.http.endpoints.chatCompletions.maxBodyBytes (default: 20MB)
 gateway.http.endpoints.chatCompletions.maxImageParts (default: 8)
 gateway.http.endpoints.chatCompletions.maxTotalImageBytes (default: 20MB)

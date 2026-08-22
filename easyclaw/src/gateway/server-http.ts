@@ -78,6 +78,7 @@ import {
 } from "./local-runtime-capability.js";
 import { resolveRequestClientIp } from "./net.js";
 import { handleOpenAiHttpRequest } from "./openai-http.js";
+import { handleOpenAiModelsHttpRequest } from "./openai-models-http.js";
 import { handleOpenResponsesHttpRequest } from "./openresponses-http.js";
 import { handleProtocolProxyHttpRequest } from "./protocol-proxy-http.js";
 import { DEDUPE_MAX, DEDUPE_TTL_MS } from "./server-constants.js";
@@ -1218,6 +1219,22 @@ export function createGatewayHttpServer(opts: {
             handleOpenAiHttpRequest(req, res, {
               auth: resolvedAuth,
               config: openAiChatCompletionsConfig,
+              trustedProxies,
+              allowRealIpFallback,
+              rateLimiter,
+            }),
+        });
+      }
+      // #571. The listing belongs to whichever POST surface is on: a caller of
+      // either one needs to know what it may send, and gating it on chat
+      // completions alone would leave a responses-only instance without it.
+      if (openAiChatCompletionsEnabled || openResponsesEnabled) {
+        requestStages.push({
+          name: "openai-models",
+          run: () =>
+            handleOpenAiModelsHttpRequest(req, res, {
+              auth: resolvedAuth,
+              cfg: configSnapshot,
               trustedProxies,
               allowRealIpFallback,
               rateLimiter,

@@ -54,24 +54,18 @@ describe("describeModelRefusalForHttp", () => {
     expect(notFound.message).toContain("anthropic/nope");
     expect(notFound.message).toContain("agent:<id>");
 
-    // #567. The message used to name `GET /v1/models`, which this gateway does
-    // not serve on any host: the only models route is the protocol proxy's, and
-    // the direct surface is POST-only. A missing route falls through to the web
-    // app and answers 200 with HTML, so a client checking status and parsing
-    // JSON fails on a SUCCESS response rather than on a 404 it could handle.
-    expect(notFound.message).toContain("`GET /proxy/openai/v1/models`");
-    // Says plainly that this surface has none, rather than implying one exists.
-    expect(notFound.message).toContain("no model listing");
-    // Asserted as an absence because the correct path CONTAINS the wrong one:
-    // `toContain("/v1/models")` passes either way and can never tell them apart.
-    expect(notFound.message).not.toContain("GET /v1/models");
+    // #571. The route this names now exists on this surface, so the message and
+    // `gateway/openai-models-http.ts` are one fact in two places. It named it
+    // once when it did NOT exist (#567), which is why the pairing is asserted
+    // rather than assumed: a client that follows this sentence must arrive
+    // somewhere real.
+    expect(notFound.message).toContain("`GET /v1/models`");
 
     const closed = describeModelRefusalForHttp(refusal("not_allowed"));
     // Keeps the refusal's own sentence, then adds the remedy.
     expect(closed.message).toContain("is not allowed for agent");
     expect(closed.message).toContain("retrying");
-    expect(closed.message).toContain("`GET /proxy/openai/v1/models`");
-    expect(closed.message).not.toContain("GET /v1/models");
+    expect(closed.message).toContain("`GET /v1/models`");
     expect(closed.message).toContain("`main`");
   });
 

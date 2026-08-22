@@ -141,7 +141,7 @@ The endpoint serves every model in Easy's runtime catalogue for which the tenant
 
 Pi owns the provider transport behind the OpenAI-compatible wire format, including Anthropic Messages, OpenAI Responses and Codex Responses. Provider errors are returned through the OpenAI-compatible response.
 
-The older `/v1/chat/completions` route uses the same completion engine with gateway authentication. The scoped `/proxy/openai/v1` route is the recommended external-app surface.
+The older `/v1/chat/completions` route uses the same completion engine with gateway authentication, and has its own listing at `GET /v1/models` behind that same token. The two listings answer different questions: the scoped `/proxy/openai/v1/models` route reports what an `ek_` key may reach, while `/v1/models` reports what the direct surface admits, so do not treat one as a substitute for the other. The scoped `/proxy/openai/v1` route is the recommended external-app surface.
 
 ## Which skill owns what
 
