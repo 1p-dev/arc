@@ -254,23 +254,45 @@ func (p *CompatibilityProxy) serveRequest(writer responseWriter, request *http.R
 		http.Error(writer, "destination denied", http.StatusForbidden)
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(request.Body, p.policy.MaxRequestBytes+1))
-	if err != nil || int64(len(body)) > p.policy.MaxRequestBytes {
-		clear(body)
-		http.Error(writer, "request too large", http.StatusRequestEntityTooLarge)
-		return
-	}
-	defer clear(body)
 	headers := compatibilityRequestHeaders(request.Header)
-	if public := p.publicTargetFor(canonicalHost, target); public != nil {
-		p.servePublicRequest(writer, request, target, headers, body, public)
-		return
-	}
-	prepared, err := prepareCompatibilityRequest(p.policy, p.marker, Request{Method: request.Method, URL: target.String(), Headers: headers, Body: body, TimeoutMs: defaultTimeout})
-	if err != nil {
-		p.recordDenialError(request.Method, target, err)
-		p.writePublicError(writer, err)
-		return
+	// Two body shapes (#578). The public lane and the json-pointer injection
+	// must see the whole body (the latter rewrites it), so they keep the
+	// bounded buffer. Every other injection only touches headers or the URL,
+	// and that body STREAMS: it is never held whole, a declared length over
+	// the cap is refused by validateRequest before a byte is forwarded, and a
+	// body that grows past the cap mid-stream aborts the upstream request.
+	// Both answer 413 below. This lane used to buffer everything under a
+	// 16 MiB cap, which rejected every Drive upload above that size; the cap
+	// was structural, not a regression.
+	public := p.publicTargetFor(canonicalHost, target)
+	mustBuffer := public != nil || p.policy.Injection.Type == contract.HTTPInjectionJSONPointer
+	var prepared Request
+	if mustBuffer {
+		body, err := io.ReadAll(io.LimitReader(request.Body, p.policy.MaxRequestBytes+1))
+		if err != nil || int64(len(body)) > p.policy.MaxRequestBytes {
+			clear(body)
+			http.Error(writer, "request too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		defer clear(body)
+		if public != nil {
+			p.servePublicRequest(writer, request, target, headers, body, public)
+			return
+		}
+		prepared, err = prepareCompatibilityRequest(p.policy, p.marker, Request{Method: request.Method, URL: target.String(), Headers: headers, Body: body, TimeoutMs: defaultTimeout})
+		if err != nil {
+			p.recordDenialError(request.Method, target, err)
+			p.writePublicError(writer, err)
+			return
+		}
+	} else {
+		var err error
+		prepared, err = prepareCompatibilityRequest(p.policy, p.marker, Request{Method: request.Method, URL: target.String(), Headers: headers, BodyStream: request.Body, BodyLength: request.ContentLength, TimeoutMs: defaultTimeout})
+		if err != nil {
+			p.recordDenialError(request.Method, target, err)
+			p.writePublicError(writer, err)
+			return
+		}
 	}
 	secret, err := p.authorize(request.Context())
 	if err != nil {
@@ -280,6 +302,14 @@ func (p *CompatibilityProxy) serveRequest(writer responseWriter, request *http.R
 	defer secret.Destroy()
 	response, err := p.executor.Execute(request.Context(), contract.UseBinding{Policy: p.policy, Limits: contract.UseLimits{MaxConcurrentRequests: 1}}, prepared, secret)
 	if err != nil {
+		if code, _ := PublicError(err); code == "request_too_large" {
+			// Either the declared length was over the cap (refused before a
+			// byte was forwarded) or the running count tripped mid-stream
+			// (upstream aborted). Keep the exact wording the buffered path
+			// used, so nothing that matches on it changes.
+			http.Error(writer, "request too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		p.recordDenialError(request.Method, target, err)
 		p.writePublicError(writer, err)
 		return

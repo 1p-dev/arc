@@ -12,8 +12,14 @@ import (
 )
 
 const (
-	MaxPolicyBytes              = 64 * 1024
-	MaxRequestBytes             = 16 * 1024 * 1024
+	MaxPolicyBytes = 64 * 1024
+	// 256 MiB (#578). While the compatibility proxy buffered the whole body in
+	// memory this was a memory budget and 16 MiB was the right size for one. The
+	// body now streams, so this is a policy ceiling, sized for the single-request
+	// and multipart uploads the gws CLI sends to Drive; above it the documented
+	// path is uploadType=resumable. The structured lane still frames its body
+	// over the control protocol and keeps its own per-frame accounting.
+	MaxRequestBytes             = 256 * 1024 * 1024
 	MaxResponseBytes            = 64 * 1024 * 1024
 	MaxRequests                 = 1_000_000
 	MaxRequestsPerMinute        = 100_000

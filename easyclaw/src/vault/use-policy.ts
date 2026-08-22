@@ -13,7 +13,11 @@ import {
 } from "./types.js";
 
 const MAX_POLICY_BYTES = 64 * 1024;
-const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
+// Mirrors the broker contract's MaxRequestBytes (native/easy-vault/internal/
+// contract/types.go) and must move with it: a policy above the broker's
+// ceiling is rejected there, and one above this bound is rejected here, so
+// the two disagreeing is a refusal at whichever side is lower (#578).
+const MAX_REQUEST_BYTES = 256 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 const MAX_USE_REQUESTS = 1_000_000;
 const MAX_USE_REQUESTS_PER_MINUTE = 100_000;

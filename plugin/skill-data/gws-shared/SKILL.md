@@ -111,6 +111,8 @@ gws <service> <resource> [sub-resource] <method> [flags]
 | `--page-limit <N>` | Max pages when using --page-all (default: 10) |
 | `--page-delay <MS>` | Delay between pages in ms (default: 100) |
 
+A single `--upload` request through an Easy connection carries up to 256 MiB; above that, use Google's `uploadType=resumable` flow, which sends the file in parts.
+
 ## Security rules
 
 - Never output OAuth material, tokens, binding IDs or vault capabilities.

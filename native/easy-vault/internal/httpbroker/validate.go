@@ -2,6 +2,7 @@ package httpbroker
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/netip"
 	"net/url"
@@ -44,12 +45,25 @@ var (
 )
 
 type Request struct {
-	Method    string
-	URL       string
-	Headers   []contract.Header
-	Body      []byte
-	TimeoutMs int64
+	Method  string
+	URL     string
+	Headers []contract.Header
+	// Body is the whole request body, for callers that have it: the structured
+	// lane, the public discovery lane and any injection that must rewrite the
+	// body (json-pointer). Leave nil to stream instead.
+	Body []byte
+	// BodyStream, when set, is forwarded to the upstream without ever being
+	// held whole (#578). BodyLength is the declared Content-Length, or -1 when
+	// unknown, in which case the upstream request is sent chunked. The caller
+	// is responsible for bounding the stream; the broker enforces the policy
+	// cap on the declared length here and on the running count in perform.
+	BodyStream io.Reader
+	BodyLength int64
+	TimeoutMs  int64
 }
+
+// streamed reports whether the request body is forwarded as a stream.
+func (r Request) streamed() bool { return r.BodyStream != nil }
 
 type validatedRequest struct {
 	method  string
@@ -75,11 +89,19 @@ func validateRequest(policy contract.HTTPPolicy, request Request, bodyBytes int6
 	if err != nil {
 		return validatedRequest{}, err
 	}
-	if bodyBytes < 0 || bodyBytes > policy.MaxRequestBytes {
-		return validatedRequest{}, safeError("request_too_large", "the HTTP request body exceeds its limit")
-	}
-	if int64(len(request.Body)) != bodyBytes {
-		return validatedRequest{}, safeError("request_invalid", "the HTTP request body length is invalid")
+	if request.streamed() {
+		// A declared length over the cap is refused before a byte is forwarded.
+		// An unknown length (-1, chunked) is admitted and bounded as it flows.
+		if bodyBytes > policy.MaxRequestBytes {
+			return validatedRequest{}, safeError("request_too_large", "the HTTP request body exceeds its limit")
+		}
+	} else {
+		if bodyBytes < 0 || bodyBytes > policy.MaxRequestBytes {
+			return validatedRequest{}, safeError("request_too_large", "the HTTP request body exceeds its limit")
+		}
+		if int64(len(request.Body)) != bodyBytes {
+			return validatedRequest{}, safeError("request_invalid", "the HTTP request body length is invalid")
+		}
 	}
 	if err := validateHeaders(policy, request.Headers, target); err != nil {
 		return validatedRequest{}, err
