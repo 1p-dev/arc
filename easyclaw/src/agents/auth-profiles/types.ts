@@ -74,6 +74,25 @@ export type OAuthRefreshFailureState = {
 
 /** Per-profile usage statistics for round-robin and cooldown tracking */
 export type ProfileUsageStats = {
+  /**
+   * When this profile last SERVED a turn. Written by the rotation bookkeeping
+   * and read by `resolveAuthProfileOrder` to round-robin oldest-first.
+   *
+   * NOT a liveness signal, and it is the instrument most likely to be misread
+   * as one, because it sits in the same file as the profiles (#514, found on
+   * mai 2026-08-20). An OAuth bundle can refresh without serving and serve
+   * without refreshing, so this field and the vault item's `updated_at` — which
+   * moves when credential MATERIAL is written, i.e. on every token refresh —
+   * can rank the same accounts in opposite orders. They did: the profile
+   * this field called six hours stale was the most actively refreshing
+   * credential on the instance, and was nearly disabled as idle on the strength
+   * of it.
+   *
+   * Neither field answers "is this credential live" alone. Ask what you
+   * actually need: "which account served most recently" is this field; "which
+   * credential was most recently written" is the vault record; "is anything
+   * using it right now" is neither, and needs the live session state.
+   */
   lastUsed?: number;
   cooldownUntil?: number;
   disabledUntil?: number;
