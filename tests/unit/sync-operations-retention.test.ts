@@ -2,19 +2,15 @@
 //
 // The table had no retention and grew at a fixed 1,440 rows/day (one row per
 // mounted workspace per minute from the periodic poll), reaching 48,492 rows on
-// mai. The obvious fix -- a flat cap or an age cutoff, exactly what bounds
-// domain_events in the same maintenance pass -- is WRONG here and loses user
-// data, because two call sites treat the existence of an old `done` row as a
-// permanent "this pair is baselined" sentinel:
+// mai. #463 bounded it per group, but had to keep one `done` row per pair alive
+// forever because two call sites read that row's existence as "this pair is
+// baselined" (the #467 defect).
 //
-//   - firstBisync, keyed (jobId, remoteId)
-//   - workspaceMountHasSuccessfulSync, keyed mountId
-//
-// Drop a sentinel and the next bisync runs with --resync, imposing rclone's
-// path1-wins conflict resolution on a live mount.
-//
-// The trap tests below are the ones that matter: they fail if anyone later
-// replaces the per-group predicate with an age cutoff.
+// #467 phase 2 moved that fact into `sync_baselines`, so this table is now a
+// plain log and the floor applies ONLY while the durable table is unseeded.
+// The readers' behaviour across a prune is pinned in
+// sync-baselines-authority.test.ts; what remains here is the log's own
+// retention shape.
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
@@ -22,7 +18,6 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
 import { pruneSyncOperations } from "../../plugin/src/sync-operations-retention.js";
-import { workspaceMountHasSuccessfulSync } from "../../plugin/src/tools/workspace-sync.js";
 
 let tmpDir: string;
 
@@ -82,65 +77,40 @@ function rowExists(id: string): boolean {
   return Boolean(getDb().prepare("SELECT 1 AS hit FROM sync_operations WHERE id = ?").get(id));
 }
 
-/**
- * firstBisync is computed inline in runWorkspaceSync and is not exported, so it
- * is pinned here by its exact query. If that query changes, this must change
- * with it -- that is the point.
- */
-function hasCompletedBisyncForPair(jobId: string, remoteId: string): boolean {
-  return Boolean(
-    getDb()
-      .prepare(
-        "SELECT 1 FROM sync_operations WHERE jobId = ? AND remoteId = ? AND direction = 'bisync' AND status = 'done' LIMIT 1",
-      )
-      .get(jobId, remoteId),
-  );
-}
-
 describe("pruneSyncOperations", () => {
-  it("keeps an idle mount's baseline sentinel however old it is (the trap)", async () => {
-    // One ancient successful baseline, then a long tail of newer failures. An
-    // age cutoff or a flat "keep newest N" deletes the baseline, and the next
-    // bisync silently re-runs with --resync.
+  it("drops an ancient done row like any other once sync_baselines is seeded (the old trap, inverted)", async () => {
+    // Before #467 phase 2 this test asserted the opposite: that the ancient
+    // `done` row SURVIVED, because two readers inferred the pair's baseline
+    // from its existence. That fact lives in sync_baselines now, so the row
+    // is ordinary history and the cap applies to it.
     insertOp({ id: "baseline", status: "done", startedAt: daysAgo(400) });
     for (let i = 0; i < 60; i += 1) {
       insertOp({ id: `fail-${i}`, status: "failed", startedAt: daysAgo(100 - i) });
     }
-    expect(workspaceMountHasSuccessfulSync("mount-1")).toBe(true);
-    expect(hasCompletedBisyncForPair("job-1", "remote-1")).toBe(true);
+
+    const deleted = await pruneSyncOperations({ cap: 50 });
+
+    expect(deleted).toBeGreaterThan(0);
+    expect(rowExists("baseline")).toBe(false);
+  });
+
+  it("keeps the old floor while sync_baselines has not been seeded from the log", async () => {
+    // A failed backfill leaves the marker unset and retries at the next open.
+    // Until it succeeds, the rows it needs must not be pruned out from under
+    // it -- the ordering risk #467 named, as a condition rather than a hope.
+    getDb().prepare("DELETE FROM meta WHERE key = 'sync_baselines_backfill_v1'").run();
+    insertOp({ id: "baseline", status: "done", startedAt: daysAgo(400) });
+    insertOp({ id: "pair-baseline", mountId: null, jobId: "job-A", remoteId: "remote-A", status: "done", startedAt: daysAgo(400) });
+    for (let i = 0; i < 60; i += 1) {
+      insertOp({ id: `fail-${i}`, status: "failed", startedAt: daysAgo(100 - i) });
+      insertOp({ id: `pair-fail-${i}`, mountId: null, jobId: "job-A", remoteId: "remote-A", status: "failed", startedAt: daysAgo(100 - i) });
+    }
 
     const deleted = await pruneSyncOperations({ cap: 50 });
 
     expect(deleted).toBeGreaterThan(0);
     expect(rowExists("baseline")).toBe(true);
-    // Both sentinel readers must answer exactly as they did before the prune.
-    expect(workspaceMountHasSuccessfulSync("mount-1")).toBe(true);
-    expect(hasCompletedBisyncForPair("job-1", "remote-1")).toBe(true);
-  });
-
-  it("keeps the job-path pair sentinel for rows carrying no mountId", async () => {
-    // Job-path rows are inserted without a mountId. They must group by their
-    // sync pair rather than collapsing into one bucket keyed on NULL.
-    insertOp({ id: "pair-baseline", mountId: null, jobId: "job-A", remoteId: "remote-A", status: "done", startedAt: daysAgo(400) });
-    for (let i = 0; i < 60; i += 1) {
-      insertOp({
-        id: `pair-fail-${i}`,
-        mountId: null,
-        jobId: "job-A",
-        remoteId: "remote-A",
-        status: "failed",
-        startedAt: daysAgo(100 - i),
-      });
-    }
-    insertOp({ id: "other-pair", mountId: null, jobId: "job-B", remoteId: "remote-B", status: "done", startedAt: daysAgo(300) });
-
-    await pruneSyncOperations({ cap: 50 });
-
     expect(rowExists("pair-baseline")).toBe(true);
-    expect(hasCompletedBisyncForPair("job-A", "remote-A")).toBe(true);
-    // A small group must not be pruned just because a large sibling group was.
-    expect(rowExists("other-pair")).toBe(true);
-    expect(hasCompletedBisyncForPair("job-B", "remote-B")).toBe(true);
   });
 
   it("bounds a group to the cap and keeps the newest rows", async () => {

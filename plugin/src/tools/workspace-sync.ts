@@ -8,7 +8,6 @@ import {
   hasSyncBaselineForPair,
   forgetSyncStateForRemote,
   recordSyncBaseline,
-  shadowCompareBaseline,
 } from "../sync-baselines.js";
 import { getJob } from "../registry.js";
 import { OAUTH_PROVIDERS } from "../types.js";
@@ -1315,25 +1314,14 @@ export async function workspaceSync(params: {
   // treats filtered paths as out of scope rather than as deletions. Forcing a
   // resync would have imposed resync's own path1-wins conflict resolution on
   // every existing mount, which is a real risk taken against an imagined one.
-  // #467 phase 1: the legacy log probe still decides this. shadowCompareBaseline
-  // returns the legacy answer unchanged and only logs when sync_baselines
-  // disagrees, so live data can prove the new table complete before phase 2
-  // switches the reader over.
+  // #467 phase 2: sync_baselines is the record. The log row it used to be
+  // inferred from is disposable now, and a missing row here is only the FIRST
+  // of two absences a re-baseline needs -- rclone's own listing is asked next
+  // (#559). A database error throws rather than answering "not baselined":
+  // false is the direction that leads to a resync.
   let firstBisync = false;
   if (params.direction === "bisync") {
-    const legacyBaselined = Boolean(
-      db
-        .prepare(
-          "SELECT 1 FROM sync_operations WHERE jobId = ? AND remoteId = ? AND direction = 'bisync' AND status = 'done' LIMIT 1",
-        )
-        .get(params.jobId, params.remoteId),
-    );
-    firstBisync = !shadowCompareBaseline(
-      "firstBisync",
-      { jobId: params.jobId, remoteId: params.remoteId },
-      legacyBaselined,
-      hasSyncBaselineForPair(params.jobId, params.remoteId, "bisync"),
-    );
+    firstBisync = !hasSyncBaselineForPair(params.jobId, params.remoteId, "bisync");
   }
 
   const submit = async (): Promise<{ operationId: string }> => {
@@ -1518,19 +1506,10 @@ export async function rcloneHasBisyncBaseline(params: {
 }
 
 export function workspaceMountHasSuccessfulSync(mountId: string): boolean {
-  const db = getDb();
-  const row = db
-    .prepare(
-      "SELECT 1 AS hit FROM sync_operations WHERE mountId = ? AND status = 'done' LIMIT 1",
-    )
-    .get(mountId) as { hit?: number } | undefined;
-  // #467 phase 1: shadow only -- the legacy answer is what is returned.
-  return shadowCompareBaseline(
-    "workspaceMountHasSuccessfulSync",
-    { mountId },
-    Boolean(row?.hit),
-    hasSyncBaselineForMount(mountId),
-  );
+  // #467 phase 2: answered from sync_baselines, not from whether a `done` log
+  // row happens to have survived retention. Throws on a database error -- see
+  // sync-baselines.ts for why false must come from a genuinely absent row.
+  return hasSyncBaselineForMount(mountId);
 }
 
 export async function workspaceSyncStatus(params: { operationId: string }): Promise<SyncOperation | null> {
@@ -1625,10 +1604,9 @@ export async function refreshSyncOperation(
       operation.id,
     );
     if (success) {
-      // #467 phase 1: record the baseline explicitly, alongside the log row that
-      // currently implies it. This is the ONLY place a sync_operations row
-      // becomes 'done', so it is the only place a baseline is established.
-      // Nothing reads this yet -- the probes below still answer from the log.
+      // #467: this is the ONLY place a sync_operations row becomes 'done'
+      // (verified: the other status writers set 'failed' or 'unknown'), so it is
+      // the only place a baseline is established. Both resync deciders read it.
       recordSyncBaseline({
         jobId: operation.jobId,
         remoteId: operation.remoteId,

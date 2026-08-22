@@ -130,6 +130,11 @@ carries `mirrorWarning` in status. That pair is the answer to "why did the files
 I deleted come back": nothing is lost, what they are looking at is out of date.
 Deletions start propagating again as soon as one ordinary two-way sync
 completes; `fullResync` re-baselines, so it does not fix this on its own.
+Do not infer from history alone whether a folder WILL re-baseline: the
+baseline is recorded separately from the sync history, and history is trimmed
+over time, so a folder whose history shows no successful sync may still be
+baselined and will sync normally. Read `lastSync.resync` on the run that
+actually happened rather than predicting one.
 - `network` — provider unreachable; usually transient.
 
 When you explain any of this to the user, use plain language ("your Google

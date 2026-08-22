@@ -23,7 +23,6 @@ import {
   hasSyncBaselineForMount,
   hasSyncBaselineForPair,
   recordSyncBaseline,
-  shadowCompareBaseline,
   syncBaselineKey,
 } from "../../plugin/src/sync-baselines.js";
 
@@ -207,24 +206,6 @@ describe("sync baselines", () => {
     recordSyncBaseline({ jobId: "j", remoteId: "r1", direction: "bisync", baselinedAt: "2026-08-01T00:00:00.000Z" });
     recordSyncBaseline({ jobId: "j", remoteId: "r2", direction: "bisync", baselinedAt: "2026-08-01T00:00:00.000Z" });
     expect(countBaselines()).toBe(2);
-  });
-
-  it("returns the legacy answer from the shadow comparison and logs a disagreement", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    expect(shadowCompareBaseline("scope", { id: 1 }, true, true)).toBe(true);
-    expect(shadowCompareBaseline("scope", { id: 2 }, false, false)).toBe(false);
-    expect(warn).not.toHaveBeenCalled();
-
-    // The dangerous direction: the log vouches for a pair the table does not.
-    expect(shadowCompareBaseline("scope", { id: 3 }, true, false)).toBe(true);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]?.[0])).toContain("would-force-resync");
-
-    // The benign direction, once retention ages a log row out from under a
-    // baseline this table has kept.
-    expect(shadowCompareBaseline("scope", { id: 4 }, false, true)).toBe(false);
-    expect(String(warn.mock.calls[1]?.[0])).toContain("benign");
   });
 
   it("forgets a mount's baseline and its log together on detach", async () => {

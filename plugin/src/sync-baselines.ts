@@ -3,32 +3,45 @@ import { getDb, sqlParams } from "./db.js";
 /**
  * Durable "this sync pair has been baselined" state (#467).
  *
- * ## Why this table exists
+ * ## What this table is
  *
- * Two callers decide whether the next bisync runs with `--resync`, and both
- * currently answer by probing whether an old row still EXISTS in the
- * `sync_operations` log:
+ * THE record of whether a sync pair has a baseline. Two callers decide whether
+ * the next bisync runs with `--resync`, and both answer from here:
  *
- *   - `firstBisync` (tools/workspace-sync.ts), keyed (jobId, remoteId)
+ *   - `firstBisync` (tools/workspace-sync.ts), keyed (jobId, remoteId, direction)
  *   - `workspaceMountHasSuccessfulSync` (tools/workspace-sync.ts), keyed mountId
  *
- * That makes a disposable, high-churn log row load-bearing state. It is why
- * retention on that table needs a never-delete floor (sync-operations-retention.ts)
- * rather than a plain age cutoff: dropping the wrong row silently re-baselines a
- * live mount and imposes rclone's path1-wins conflict resolution on real files.
+ * They used to answer by probing whether an old row still EXISTED in the
+ * `sync_operations` log, which made a disposable, high-churn log row
+ * load-bearing state and forced a never-delete floor onto that table's
+ * retention (#463). Phase 1 of #467 wrote this table alongside the log and
+ * compared the two on every read, live, for ten days with no disagreement.
+ * Phase 2 made it the authority: the log is now honestly age-prunable and the
+ * floor is gone (sync-operations-retention.ts).
  *
- * This table holds that fact explicitly. Once both readers move onto it, the log
- * becomes honestly age-prunable and the floor can go.
+ * ## Why our own record is still needed when rclone can be asked
  *
- * ## Phase 1 (this change): shadow only, no behaviour change
+ * #556/#559 ask rclone whether it holds a prior listing for the pair before
+ * re-baselining. That probe is the RESCUE, not the record, and the two are
+ * deliberately asymmetric:
  *
- * The table is written and backfilled, and the existing readers are UNCHANGED --
- * they still answer from `sync_operations` and merely log when this table
- * disagrees. The failure mode being guarded against is silent and delayed: a
- * backfill that misses a pair breaks nothing at deploy, it breaks on that pair's
- * NEXT sync, and idle mounts are both the likeliest to be missed and the slowest
- * to show it. So live data gets to prove the table is complete before anything
- * trusts it.
+ *   - this table says baselined  -> no resync, rclone is not asked;
+ *   - this table says not        -> ask rclone; rclone says yes -> no resync.
+ *
+ * So a re-baseline needs BOTH to be absent. Resync is the dangerous operation
+ * (it imposes rclone's path1-wins conflict resolution on live files), and the
+ * probe is fail-safe TOWARDS "not baselined" -- any rc error answers no. Making
+ * rclone the sole authority would therefore let a transient rc failure
+ * re-baseline a live pair. Two independent absences is the property.
+ *
+ * That is also why the readers below THROW on a database error rather than
+ * answering false: "not baselined" is the direction that leads to a resync, and
+ * a database that cannot be read is not a state in which to decide one. A
+ * failed read fails the sync, loudly, and moves nothing.
+ *
+ * The write is best-effort (it must never fail the sync that produced it). A
+ * dropped write costs one probe on the next pass, which rclone's own listing
+ * answers; it cannot cost a needless resync.
  */
 
 /**
@@ -62,7 +75,8 @@ export function syncBaselineKey(params: {
 /**
  * Record that this pair has completed a sync successfully. Idempotent: a later
  * success just moves `baselinedAt` forward. Best-effort -- a baseline write must
- * never fail the sync that produced it.
+ * never fail the sync that produced it, and a dropped write is rescued by the
+ * rclone probe on the next pass (see the header), so it cannot cause a resync.
  */
 export function recordSyncBaseline(params: {
   jobId: string;
@@ -93,55 +107,31 @@ export function recordSyncBaseline(params: {
   }
 }
 
-/** Does any baseline exist for this job+remote in this direction? Mirrors `firstBisync`. */
+/**
+ * Does a baseline exist for this job+remote in this direction? Answers
+ * `firstBisync` on the job path.
+ *
+ * Throws on a database error. See the header: false is the direction that
+ * leads to a resync, and it must come from a row that is genuinely absent.
+ */
 export function hasSyncBaselineForPair(jobId: string, remoteId: string, direction: string): boolean {
-  try {
-    return Boolean(
-      getDb()
-        .prepare(
-          "SELECT 1 AS hit FROM sync_baselines WHERE jobId = ? AND remoteId = ? AND direction = ? LIMIT 1",
-        )
-        .get(jobId, remoteId, direction),
-    );
-  } catch {
-    return false;
-  }
-}
-
-/** Does a baseline exist for this mount? Mirrors `workspaceMountHasSuccessfulSync`. */
-export function hasSyncBaselineForMount(mountId: string): boolean {
-  try {
-    return Boolean(
-      getDb().prepare("SELECT 1 AS hit FROM sync_baselines WHERE mountId = ? LIMIT 1").get(mountId),
-    );
-  } catch {
-    return false;
-  }
+  return Boolean(
+    getDb()
+      .prepare(
+        "SELECT 1 AS hit FROM sync_baselines WHERE jobId = ? AND remoteId = ? AND direction = ? LIMIT 1",
+      )
+      .get(jobId, remoteId, direction),
+  );
 }
 
 /**
- * Phase-1 shadow check. Compares the legacy answer with this table's and logs a
- * disagreement. **Always returns the legacy answer** -- this changes nothing.
- *
- * A `legacy=true, baseline=false` disagreement is the dangerous direction: it
- * means the backfill missed a pair the log still vouches for, and switching the
- * readers over in phase 2 would force a resync on it. The reverse
- * (`legacy=false, baseline=true`) is benign and expected once retention ages a
- * log row out from under a baseline this table has kept.
+ * Does a baseline exist for this mount? Answers `workspaceMountHasSuccessfulSync`.
+ * Throws on a database error, for the reason above.
  */
-export function shadowCompareBaseline(
-  scope: string,
-  identity: Record<string, unknown>,
-  legacy: boolean,
-  baseline: boolean,
-): boolean {
-  if (legacy !== baseline) {
-    console.warn(
-      `[sync-baselines] shadow disagreement scope=${scope} legacy=${legacy} baseline=${baseline} `
-        + `severity=${legacy && !baseline ? "would-force-resync" : "benign"} ${JSON.stringify(identity)}`,
-    );
-  }
-  return legacy;
+export function hasSyncBaselineForMount(mountId: string): boolean {
+  return Boolean(
+    getDb().prepare("SELECT 1 AS hit FROM sync_baselines WHERE mountId = ? LIMIT 1").get(mountId),
+  );
 }
 
 /**
@@ -154,10 +144,9 @@ export function shadowCompareBaseline(
  * 1. Without this the tables accumulate orphans forever. Re-attaching generates a
  *    fresh mountId/remoteId, so nothing ever reads the old rows again, and mai
  *    had 13 mounts' worth of history against a single live mount.
- * 2. `sync_baselines` and `sync_operations` MUST be cleared together. While the
- *    phase-1 shadow comparison is running, clearing one and not the other reads
- *    as a `would-force-resync` disagreement -- a false alarm in the exact signal
- *    that is supposed to tell us whether the new table is trustworthy.
+ * 2. `sync_baselines` is the authority for "do not resync this pair". A baseline
+ *    that outlives its mount is a stale claim waiting for an id to be reused,
+ *    and the only safe lifetime for that claim is the mount's own.
  *
  * Deleting is also the safe direction on its own merits: a disconnection gap
  * invalidates rclone's stored listing state for the pair, so if an id ever were

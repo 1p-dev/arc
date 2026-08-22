@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bisyncSessionName } from "../../plugin/src/tools/workspace-mounts.js";
 import { rcloneHasBisyncBaseline, workspaceSync, workspaceSyncMount } from "../../plugin/src/tools/workspace-sync.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { recordSyncBaseline } from "../../plugin/src/sync-baselines.js";
 
 // #556. Our own answer to "has this pair baselined?" is "is there a `done` row",
 // and a pass whose outcome was never read leaves none — so a pair that HAS
@@ -78,6 +79,19 @@ function mockRclone(handlers: {
     if (url.endsWith("/operations/stat")) {
       handlers.onStat?.(body);
       return handlers.stat?.(body) ?? new Response(JSON.stringify({ item: null }), { status: 200 });
+    }
+    // The submit answers with a job id, and the job/status poll that follows
+    // answers FINISHED. `workspaceSync` resolves on submit but its queued task
+    // goes on to pollOperationToCompletion, which sleeps 2s between polls: an
+    // unfinished answer leaves a timer that fires after afterEach has closed
+    // this test's database, against the NEXT test's ("database is not open",
+    // seen as a flake) -- or, after the last test, against the real default
+    // path. Finishing the job here ends the poll inside the test that started it.
+    if (url.endsWith("/job/status")) {
+      return new Response(JSON.stringify({ finished: true, success: true, error: "", output: { error: false, result: "" } }), { status: 200 });
+    }
+    if (url.endsWith("/core/stats")) {
+      return new Response(JSON.stringify({ lastError: "" }), { status: 200 });
     }
     return new Response(JSON.stringify({ jobid: 7 }), { status: 200 });
   });
@@ -237,13 +251,11 @@ describe("the job path asks the same question (#559)", () => {
   });
 
   it("leaves an already-baselined pair alone without asking rclone at all", async () => {
-    // A `done` row means the legacy answer is already "baselined", so there is
-    // no inferred re-baseline to rescue and no probe to run.
+    // A sync_baselines row is the record (#467 phase 2), so there is no
+    // inferred re-baseline to rescue and no probe to run. A `done` log row
+    // alone would NOT do this any more -- see sync-baselines-authority.test.ts.
     let statCalls = 0;
-    getDb().prepare(
-      `INSERT INTO sync_operations (id, jobId, remoteId, direction, status, startedAt, resync)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run("op-old", "job-1", "remote-1", "bisync", "done", NOW, 1);
+    recordSyncBaseline({ jobId: "job-1", remoteId: "remote-1", direction: "bisync", baselinedAt: NOW });
     mockRclone({ stat: found, onStat: () => { statCalls += 1; } });
 
     const { operationId } = await sync();
