@@ -1,10 +1,8 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { Command } from "commander";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const doctorCommand = vi.fn();
-// Doctor is disabled: register.maintenance.ts must not pull the implementation
-// module in at all. The factory records whether anything imported it.
-let doctorModuleLoaded = false;
 const dashboardCommand = vi.fn();
 const resetCommand = vi.fn();
 const uninstallCommand = vi.fn();
@@ -14,11 +12,6 @@ const runtime = {
   error: vi.fn(),
   exit: vi.fn(),
 };
-
-vi.mock("../../commands/doctor.js", () => {
-  doctorModuleLoaded = true;
-  return { doctorCommand };
-});
 
 vi.mock("../../commands/dashboard.js", () => ({
   dashboardCommand,
@@ -37,7 +30,6 @@ vi.mock("../../runtime.js", () => ({
 }));
 
 const mockedModuleIds = [
-  "../../commands/doctor.js",
   "../../commands/dashboard.js",
   "../../commands/reset.js",
   "../../commands/uninstall.js",
@@ -77,10 +69,21 @@ describe("registerMaintenanceCommands doctor action", () => {
     expect(runtime.log).toHaveBeenCalledWith(
       expect.stringContaining("openclaw doctor is disabled"),
     );
-    expect(doctorCommand).not.toHaveBeenCalled();
-    expect(doctorModuleLoaded).toBe(false);
     expect(runtime.error).not.toHaveBeenCalled();
     expect(runtime.exit).not.toHaveBeenCalled();
+  });
+
+  // The implementation module is deleted, so "the mock was never loaded" can no
+  // longer be asserted: there is nothing left to load, and the check would pass
+  // for the wrong reason. The guarantee that still means something is that the
+  // registration does not reference the implementation at all, which is what
+  // keeps this a tombstone rather than a re-wiring waiting to happen.
+  it("does not import the doctor implementation", async () => {
+    const source = await fs.readFile(
+      path.join(import.meta.dirname, "register.maintenance.ts"),
+      "utf8",
+    );
+    expect(source).not.toMatch(/["'][^"']*commands\/doctor\.js["']/);
   });
 
   it("no longer exposes the repair flags doctor used to take", () => {
