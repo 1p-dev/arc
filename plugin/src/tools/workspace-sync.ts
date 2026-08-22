@@ -1348,11 +1348,23 @@ export async function workspaceSync(params: {
     try {
       const resolvedRemote = await resolveGoogleWorkspaceDriveFs(remote, cleanSub);
       const remotePath = resolvedRemote.fs;
+      // Our records say this pair has never baselined, but a pass whose outcome
+      // we could not read leaves exactly that trace, so ask rclone before
+      // re-baselining -- the same probe and the same fail-safe as the mount path
+      // (#559, finishing #556). `firstBisync` here is always inferred: this path
+      // has no operator-forced re-baseline to protect.
+      let effectiveResync = Boolean(firstBisync);
+      if (effectiveResync && await rcloneHasBisyncBaseline({ localPath, remoteFsPath: remotePath })) {
+        effectiveResync = false;
+        // The row was written before the remote was resolved; keep it honest
+        // about what was actually submitted (the flag #492 added).
+        db.prepare("UPDATE sync_operations SET resync = 0 WHERE id = ?").run(operationId);
+      }
       const { endpoint, payload } = buildRcloneTransferRequest({
         direction: params.direction,
         localPath,
         remotePath,
-        resync: Boolean(firstBisync),
+        resync: effectiveResync,
         memoryOnlyConfig: resolvedRemote.memoryOnlyConfig,
       });
       const rc = await rcloneRc<Record<string, unknown>>(endpoint, payload, {

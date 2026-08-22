@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bisyncSessionName } from "../../plugin/src/tools/workspace-mounts.js";
-import { rcloneHasBisyncBaseline, workspaceSyncMount } from "../../plugin/src/tools/workspace-sync.js";
+import { rcloneHasBisyncBaseline, workspaceSync, workspaceSyncMount } from "../../plugin/src/tools/workspace-sync.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 
 // #556. Our own answer to "has this pair baselined?" is "is there a `done` row",
@@ -172,5 +172,82 @@ describe("the probe only ever removes a needless re-baseline (#556)", () => {
     mockRclone({ stat: found });
     const { operationId } = await submit(false);
     expect(rowResync(operationId)).toBe(1);
+  });
+});
+
+describe("the job path asks the same question (#559)", () => {
+  // #556 fixed the mount path; `workspaceSync` (the job path) had the identical
+  // defect and was left with it. Its `firstBisync` is always inferred -- this
+  // path has no operator-forced re-baseline -- so the probe always applies.
+  let root: string;
+  const NOW = "2026-08-22T10:00:00.000Z";
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), "easy-jobpath-probe-"));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    const db = getDb();
+    db.prepare(
+      `INSERT INTO jobs (id, title, description, createdAt, updatedAt, workspaces)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run("job-1", "Job", "desc", NOW, NOW, JSON.stringify([{ provider: "local", uri: "/workspace/job-1" }]));
+    db.prepare(
+      `INSERT INTO workspace_remotes (id, remoteName, provider, connectionRefId, connectionProjectId, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run("remote-1", "drive", "gdrive", null, "project-1", NOW);
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    closeDb();
+    setDbPathForTests(null);
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
+  });
+
+  const sync = () => workspaceSync({
+    jobId: "job-1",
+    remoteId: "remote-1",
+    direction: "bisync",
+    subPath: "knowledge",
+  });
+  const rowResync = (operationId: string) =>
+    (getDb().prepare("SELECT resync FROM sync_operations WHERE id = ?").get(operationId) as Record<string, unknown>).resync;
+
+  it("does not re-baseline a pair rclone already holds a listing for", async () => {
+    // No `done` row exists, so the legacy answer is "never baselined" -- the
+    // state a reaped outcome leaves behind, and the one that used to re-baseline
+    // this pair for ever.
+    mockRclone({ stat: found });
+    const { operationId } = await sync();
+    // The row records what was actually submitted, not what was first inferred.
+    expect(rowResync(operationId)).toBe(0);
+  });
+
+  it("still re-baselines when rclone has no listing either", async () => {
+    mockRclone({});
+    const { operationId } = await sync();
+    expect(rowResync(operationId)).toBe(1);
+  });
+
+  it("degrades to re-baselining when rclone cannot answer", async () => {
+    // Same fail-safe as the mount path: an unanswerable probe gives the answer
+    // we gave before asking, never a confident "already baselined".
+    mockRclone({ paths: () => new Response("nope", { status: 500 }) });
+    const { operationId } = await sync();
+    expect(rowResync(operationId)).toBe(1);
+  });
+
+  it("leaves an already-baselined pair alone without asking rclone at all", async () => {
+    // A `done` row means the legacy answer is already "baselined", so there is
+    // no inferred re-baseline to rescue and no probe to run.
+    let statCalls = 0;
+    getDb().prepare(
+      `INSERT INTO sync_operations (id, jobId, remoteId, direction, status, startedAt, resync)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run("op-old", "job-1", "remote-1", "bisync", "done", NOW, 1);
+    mockRclone({ stat: found, onStat: () => { statCalls += 1; } });
+
+    const { operationId } = await sync();
+    expect(rowResync(operationId)).toBe(0);
+    expect(statCalls).toBe(0);
   });
 });
