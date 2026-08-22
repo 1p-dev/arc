@@ -37,7 +37,7 @@ export function createRunId(): string {
 export function beginRun(params: {
   db: Database;
   runId: string;
-  runType: "full" | "incremental" | "scope" | "replace";
+  runType: "full" | "incremental" | "scope" | "replace" | "patch";
   source: SearchRunSource;
 }): void {
   const startedAt = new Date().toISOString();
@@ -276,6 +276,39 @@ export function loadScopeDocumentStates(
   );
 }
 
+/**
+ * Stored states for a handful of named documents, for a partial payload whose
+ * contract is "compare the documents you were given against their stored state".
+ * Loading the whole scope would be O(scope) work for an O(change) request, which
+ * is the shape #535 exists to remove.
+ */
+export function loadDocumentStatesByIds(
+  db: Database,
+  docIds: string[],
+): Map<string, { stalenessKey?: string; contentHash?: string }> {
+  const states = new Map<string, { stalenessKey?: string; contentHash?: string }>();
+  const CHUNK = 500;
+  for (let start = 0; start < docIds.length; start += CHUNK) {
+    const chunk = docIds.slice(start, start + CHUNK);
+    const rows = db.prepare(
+      `SELECT doc_id, staleness_key, content_hash FROM search_documents WHERE doc_id IN (${chunk.map(() => "?").join(",")})`,
+    ).all(...chunk);
+    for (const row of rows) {
+      states.set(String(row.doc_id), {
+        stalenessKey: row.staleness_key != null ? String(row.staleness_key) : undefined,
+        contentHash: row.content_hash != null ? String(row.content_hash) : undefined,
+      });
+    }
+  }
+  return states;
+}
+
+/** Rows currently held for one scope: what a partial writer compares against its own view. */
+export function countScopeDocuments(db: Database, scopeKey: string): number {
+  const row = db.prepare("SELECT COUNT(*) AS n FROM search_documents WHERE scope_key = ?").get(scopeKey);
+  return Number(row?.n ?? 0);
+}
+
 export function loadScopeTypeDocumentStates(
   db: Database,
   scopeKey: string,
@@ -479,20 +512,47 @@ export async function deleteStaleDocumentRows(params: {
   return staleIds;
 }
 
+/**
+ * Delete exactly the named documents, and only where they belong to `scopeKey`.
+ * This is the delete half of the partial verb (`/ingest/patch`): a payload that
+ * arrives over HTTP with the API key speaks for ITS scope, so an id that lives in
+ * another scope is not its to remove, and absence from the payload means nothing.
+ * Returns the number of rows actually deleted.
+ */
+export async function deleteScopeDocumentIds(params: {
+  db: Database;
+  scopeKey: string;
+  docIds: string[];
+}): Promise<number> {
+  return await deleteDocumentIdsInBatches({
+    db: params.db,
+    docIds: params.docIds,
+    label: "patch",
+    scopeKey: params.scopeKey,
+  });
+}
+
 async function deleteDocumentIdsInBatches(params: {
   db: Database;
   docIds: string[];
   label?: string;
-}): Promise<void> {
-  if (params.docIds.length === 0) return;
-  const stmt = params.db.prepare("DELETE FROM search_documents WHERE doc_id = ?");
+  /** When set, a row is deleted only if it also sits in this scope. */
+  scopeKey?: string;
+}): Promise<number> {
+  if (params.docIds.length === 0) return 0;
+  const stmt = params.scopeKey === undefined
+    ? params.db.prepare("DELETE FROM search_documents WHERE doc_id = ?")
+    : params.db.prepare("DELETE FROM search_documents WHERE doc_id = ? AND scope_key = ?");
+  let deleted = 0;
   for (let start = 0; start < params.docIds.length;) {
     let end = start;
     const batchStartedAt = performance.now();
     params.db.exec("BEGIN");
     try {
       for (; end < params.docIds.length; end++) {
-        stmt.run(params.docIds[end]);
+        deleted += params.scopeKey === undefined
+          ? stmt.run(params.docIds[end]).changes
+          : stmt.run(params.docIds[end], params.scopeKey).changes;
         const processed = end - start + 1;
         if (processed >= MAX_DELETE_BATCH_SIZE) {
           end += 1;
@@ -520,6 +580,7 @@ async function deleteDocumentIdsInBatches(params: {
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
   }
+  return deleted;
 }
 
 export async function deleteScopeRows(params: {

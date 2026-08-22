@@ -233,19 +233,38 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
   const WORKSPACE_DEBOUNCE_MS = readPositiveIntEnv("SEARCH_INDEXER_WORKSPACE_DEBOUNCE_MS", 10_000);
   const pendingWorkspaces = new Map<string, PendingWorkspaceReindex>();
 
-  // Fingerprint of the document set last shipped per workspace scope. Bounded
-  // by the number of workspaces, and cleared when a scope is deleted or when a
-  // full reindex invalidates what the indexer holds.
-  const shippedFingerprints = new Map<string, string>();
-  let fingerprintGeneration = fullReindexGeneration();
+  // What the indexer holds for each workspace scope, as far as this process has
+  // shipped it and the indexer has acknowledged: the whole-scope fingerprint (the
+  // cheap "nothing changed" check), the workspace-level fingerprint (name, slug,
+  // description reach every document body, so a change there re-ships the whole
+  // scope), and the per-file fingerprints a later crawl is diffed against to find
+  // exactly which files moved (#535). Bounded by the number of workspaces and the
+  // crawl cap: at most 5,000 entries of a path plus a short "size:mtime" string
+  // per workspace, under 1 MB for a capped workspace and a few MB for a tenant
+  // with many large ones. Cleared when a scope is deleted or when a full reindex
+  // invalidates what the indexer holds. Lost on restart by design: the first
+  // flush after boot is a whole-scope replace, which is one of the three ways a
+  // drifted scope is re-asserted (see flushWorkspaceReindex).
+  type ShippedWorkspaceScope = {
+    fingerprint: string;
+    metaFingerprint: string;
+    files: Map<string, string>;
+  };
+  const shippedScopes = new Map<string, ShippedWorkspaceScope>();
+  // A scope-count disagreement is warned once per workspace per process; the
+  // timing line records every re-assert, so a persistent disagreement stays
+  // visible without becoming a line per flush.
+  const driftWarned = new Set<string>();
+  let shippedGeneration = fullReindexGeneration();
 
-  function forgetStaleFingerprints(): void {
+  function forgetShippedScopesAfterFullReindex(): void {
     const current = fullReindexGeneration();
-    if (current === fingerprintGeneration) return;
+    if (current === shippedGeneration) return;
     // A full reindex rebuilds the indexer's side from scratch, so what we last
     // shipped is no longer evidence of what it holds.
-    fingerprintGeneration = current;
-    shippedFingerprints.clear();
+    shippedGeneration = current;
+    shippedScopes.clear();
+    driftWarned.clear();
   }
 
   function maybeDeletePendingWorkspace(workspaceId: string): void {
@@ -276,40 +295,91 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     }
 
     state.dirty = false;
-    forgetStaleFingerprints();
-    // Timed in two halves deliberately. The crawl runs on EVERY event, including
-    // the ones the fingerprint then skips, so it is the floor no scope-level
-    // change can remove. The build-and-ship half is the part a per-file delta
-    // would remove (#535). Deciding whether that is worth building needs the two
-    // separated -- a single total cannot tell you which half you would be buying.
+    forgetShippedScopesAfterFullReindex();
+    // Timed in halves deliberately. The crawl runs on EVERY event, including the
+    // ones the fingerprint then skips, so it is the floor no scope-level change
+    // can remove. Build-and-ship is the half the per-file patch shrinks (#535):
+    // it now scales with what changed, not with the workspace. The line keeps
+    // the prefix the before-picture was measured with and appends what went on
+    // the wire and what the indexer did with it.
     const crawlStartedAt = Date.now();
     const run = bootTime(`search:ws-docs:${workspaceId}`, () => buildWorkspaceFileSearchScope(workspaceId))
       .then(async (scope) => {
         const crawlMs = Date.now() - crawlStartedAt;
+        const scopeKey = `workspace_files:${workspaceId}`;
+        const shipped = shippedScopes.get(workspaceId);
         // The crawl is what produced the fingerprint, so it has already run.
-        // What is skipped here is the expensive half: building a document per
-        // file, serialising them, posting them, and the indexer's own compare
-        // and write. A scheduled sync emits workspace.files.updated once a
-        // minute whether or not it moved a file, which is how an idle tenant
-        // came to rebuild 1,513 documents for zero upserts, 1,440 times a day.
-        if (shippedFingerprints.get(workspaceId) === scope.fingerprint) {
+        // What is skipped here is the expensive half: building documents,
+        // serialising them, posting them, and the indexer's own compare and
+        // write. A scheduled sync emits workspace.files.updated once a minute
+        // whether or not it moved a file, which is how an idle tenant came to
+        // rebuild 1,513 documents for zero upserts, 1,440 times a day.
+        if (shipped?.fingerprint === scope.fingerprint) {
           logger?.info?.(`[events] search-indexer: workspace ${workspaceId} unchanged (${scope.fileCount} files); skipped rebuild (crawl ${crawlMs}ms)`);
           return;
         }
         logger?.info?.(`[events] search-indexer: rebuilding workspace ${workspaceId} (${scope.fileCount} files)`);
+
+        // Whole-scope replace whenever this process cannot vouch for what the
+        // indexer holds: nothing shipped yet (boot, or a full-reindex generation
+        // bump cleared it), or a workspace-level field changed and every document
+        // body moved with it. Otherwise post exactly the files that moved, with
+        // the vanished ones as explicit deletes -- /ingest/replace cannot take a
+        // partial payload because absence is its deletion signal; /ingest/patch
+        // is the verb where absence means nothing.
+        const whole = !shipped || shipped.metaFingerprint !== scope.metaFingerprint;
         const buildStartedAt = Date.now();
-        const documents = scope.documents();
+        const upserts = whole
+          ? scope.documents()
+          : scope.documentsFor(changedPaths(shipped.files, scope.files));
+        const deletes = whole ? [] : vanishedPaths(shipped.files, scope.files).map(scope.documentId);
         const buildMs = Date.now() - buildStartedAt;
         const shipStartedAt = Date.now();
-        await replaceScope(config, `workspace_files:${workspaceId}`, documents);
+        const outcome = whole
+          ? await replaceScope(config, scopeKey, upserts)
+          : await patchScope(config, scopeKey, upserts, deletes);
         const shipMs = Date.now() - shipStartedAt;
         logger?.info?.(
           `[events] search-indexer: rebuilt workspace ${workspaceId} (${scope.fileCount} files) ` +
-            `crawl ${crawlMs}ms build ${buildMs}ms ship ${shipMs}ms`,
+            `crawl ${crawlMs}ms build ${buildMs}ms ship ${shipMs}ms ` +
+            `upserts ${upserts.length} deletes ${deletes.length} bytes ${outcome.bytes} mode ${whole ? "full" : "patch"} ` +
+            `(indexer upserted ${outcome.indexed ?? "?"} deleted ${outcome.deleted ?? "?"})`,
         );
-        // Recorded only after the replace lands. A failed post must re-send
-        // next pass rather than skip on the strength of what it meant to ship.
-        shippedFingerprints.set(workspaceId, scope.fingerprint);
+
+        // Drift check. A patch cannot vouch for the rows it did not carry, so the
+        // indexer reports how many it holds for the scope afterwards and we compare
+        // that with the crawl. A disagreement means the indexer's copy has drifted
+        // (a lost row, a race with its own reconcile) and the scope is re-asserted
+        // whole NOW rather than waiting for the indexer's hourly reconcile to heal
+        // it. Not applied when the crawl hit its cap: the set is then a prefix of
+        // the tree, and two crawlers agreeing on the prefix is a coincidence of
+        // traversal order, not a contract (#544).
+        if (!whole && !scope.capped && typeof outcome.scopeCount === "number" && outcome.scopeCount !== scope.fileCount) {
+          if (!driftWarned.has(workspaceId)) {
+            driftWarned.add(workspaceId);
+            logger?.warn?.(
+              `[events] search-indexer: workspace ${workspaceId} scope count drift: indexer holds ${outcome.scopeCount} documents, ` +
+                `crawl found ${scope.fileCount}; re-asserting the whole scope now (warned once per workspace per process; ` +
+                `each re-assert is on the "re-asserted workspace" line)`,
+            );
+          }
+          const reassertStartedAt = Date.now();
+          const all = scope.documents();
+          const reasserted = await replaceScope(config, scopeKey, all);
+          logger?.info?.(
+            `[events] search-indexer: re-asserted workspace ${workspaceId} (${scope.fileCount} files) ` +
+              `ship ${Date.now() - reassertStartedAt}ms bytes ${reasserted.bytes} mode full (drift) ` +
+              `(indexer upserted ${reasserted.indexed ?? "?"} deleted ${reasserted.deleted ?? "?"})`,
+          );
+        }
+
+        // Recorded only after the post lands. A failed post must re-send next
+        // pass rather than skip on the strength of what it meant to ship.
+        shippedScopes.set(workspaceId, {
+          fingerprint: scope.fingerprint,
+          metaFingerprint: scope.metaFingerprint,
+          files: scope.files,
+        });
       })
       .catch((err) => {
         logger?.warn?.(`[events] search indexer workspace reindex failed for ${workspaceId}: ${err instanceof Error ? err.message : String(err)}`);
@@ -376,7 +446,8 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
           await replaceScope(config, `workspace_files:${event.entityId}`, []);
           // A workspace id can be reused by a restore; without this the
           // recreated scope would match its old fingerprint and never ship.
-          shippedFingerprints.delete(event.entityId);
+          shippedScopes.delete(event.entityId);
+          driftWarned.delete(event.entityId);
           return;
         case "session_index.updated": {
           const sessionKey = event.entityId;
@@ -432,6 +503,24 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
   };
 }
 
+/** Paths whose per-file fingerprint is new or different from what was shipped. */
+function changedPaths(shipped: Map<string, string>, current: Map<string, string>): string[] {
+  const out: string[] = [];
+  for (const [relativePath, fingerprint] of current) {
+    if (shipped.get(relativePath) !== fingerprint) out.push(relativePath);
+  }
+  return out;
+}
+
+/** Paths that were shipped and are no longer in the crawl. */
+function vanishedPaths(shipped: Map<string, string>, current: Map<string, string>): string[] {
+  const out: string[] = [];
+  for (const relativePath of shipped.keys()) {
+    if (!current.has(relativePath)) out.push(relativePath);
+  }
+  return out;
+}
+
 function resolveConfig(): SearchIndexerConfig {
   return {
     url: process.env.SEARCH_INDEXER_URL?.trim() || undefined,
@@ -445,10 +534,55 @@ async function reindexScope(config: SearchIndexerConfig, body: { scope: string; 
   await requestJson(endpoint, body, config.apiKey, "POST", WRITE_REQUEST_TIMEOUT_MS);
 }
 
-async function replaceScope(config: SearchIndexerConfig, scopeKey: string, documents: unknown[]): Promise<void> {
-  if (!config.url) return;
-  const endpoint = new URL("/ingest/replace", config.url);
-  await requestJson(endpoint, { scopeKey, documents }, config.apiKey, "POST", WRITE_REQUEST_TIMEOUT_MS);
+/** What an ingest post did, plus what it cost on the wire. */
+type IngestOutcome = {
+  indexed?: number;
+  deleted?: number;
+  /** Rows the indexer holds for the scope after applying; patch only. */
+  scopeCount?: number;
+  /** Serialised request body, for the timing line. */
+  bytes: number;
+};
+
+type IngestResponse = { ok?: boolean; indexed?: number; deleted?: number; scopeCount?: number };
+
+async function postIngest(config: SearchIndexerConfig, pathname: string, body: unknown): Promise<IngestOutcome> {
+  if (!config.url) return { bytes: 0 };
+  const endpoint = new URL(pathname, config.url);
+  const payload = JSON.stringify(body);
+  const response = await requestSerialized<IngestResponse>(endpoint, payload, config.apiKey, "POST", WRITE_REQUEST_TIMEOUT_MS);
+  return {
+    indexed: typeof response?.indexed === "number" ? response.indexed : undefined,
+    deleted: typeof response?.deleted === "number" ? response.deleted : undefined,
+    scopeCount: typeof response?.scopeCount === "number" ? response.scopeCount : undefined,
+    bytes: Buffer.byteLength(payload),
+  };
+}
+
+/** Re-assert a whole scope: the indexer upserts what changed and deletes what is absent. */
+async function replaceScope(config: SearchIndexerConfig, scopeKey: string, documents: unknown[]): Promise<IngestOutcome> {
+  return await postIngest(config, "/ingest/replace", { scopeKey, documents });
+}
+
+/**
+ * Apply a partial change to a scope: upsert these, delete those, touch nothing
+ * else (#535). An indexer older than the verb answers 404; there is deliberately
+ * no fallback to a whole-scope replace -- components deploy together and a mixed
+ * instance is a deploy to fix, not a state to support -- but the error says what
+ * covers the gap, because the indexer's own hourly reconcile re-crawls every
+ * workspace from disk and keeps the index current until it is updated.
+ */
+async function patchScope(config: SearchIndexerConfig, scopeKey: string, upserts: unknown[], deletes: string[]): Promise<IngestOutcome> {
+  try {
+    return await postIngest(config, "/ingest/patch", { scopeKey, upserts, deletes });
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("search_indexer_http_404")) {
+      throw new Error(
+        "indexer does not support /ingest/patch (older image); its hourly reconcile keeps this workspace current until it is updated, and this pass will be retried",
+      );
+    }
+    throw error;
+  }
 }
 
 export async function getSearchIndexerStatus(): Promise<SearchIndexerStatusResult> {
@@ -606,7 +740,18 @@ async function requestJson<T>(
   timeoutMs = READ_REQUEST_TIMEOUT_MS,
   signal?: AbortSignal,
 ): Promise<T> {
-  const payload = body === undefined ? "" : JSON.stringify(body);
+  return await requestSerialized<T>(url, body === undefined ? "" : JSON.stringify(body), apiKey, method, timeoutMs, signal);
+}
+
+/** The transport: a body already serialised, so a caller can know what it sent without stringifying twice. */
+async function requestSerialized<T>(
+  url: URL,
+  payload: string,
+  apiKey?: string,
+  method: "GET" | "POST" = "POST",
+  timeoutMs = READ_REQUEST_TIMEOUT_MS,
+  signal?: AbortSignal,
+): Promise<T> {
   const client = url.protocol === "https:" ? https : http;
 
   if (signal?.aborted) {

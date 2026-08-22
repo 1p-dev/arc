@@ -15,6 +15,7 @@ const RUN_TYPE_LABELS: Record<string, string> = {
   full: "Full rebuild",
   scope: "Scope",
   replace: "Replace",
+  patch: "Patch",
   incremental: "Incremental",
 };
 

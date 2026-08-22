@@ -90,9 +90,31 @@ const ABSENT_WORKSPACE_FINGERPRINT = "absent";
 export type WorkspaceFileScope = {
   /** Changes if and only if the documents this crawl would produce change. */
   fingerprint: string;
+  /**
+   * Covers the workspace-level fields every document body carries (name, slug,
+   * description). When this moves, every document in the scope moves with it,
+   * so the caller re-ships the whole scope rather than computing a per-file delta.
+   */
+  metaFingerprint: string;
   fileCount: number;
+  /**
+   * True when the crawl stopped at MAX_WORKSPACE_FILES. The set is then a prefix
+   * of the tree, not the tree, and a count comparison against another crawler
+   * is only as good as the two agreeing on the prefix (#535, #544).
+   */
+  capped: boolean;
+  /**
+   * Per-file fingerprint (size + mtime) keyed by relative path: the state a later
+   * crawl is diffed against to find exactly which files moved. Kept by the caller
+   * between crawls; at most MAX_WORKSPACE_FILES short strings per workspace.
+   */
+  files: Map<string, string>;
   /** Deferred: a caller whose fingerprint already matches never pays for this. */
   documents: () => SearchDocument[];
+  /** Documents for a subset of paths, in the order given; paths the crawl did not see are skipped. */
+  documentsFor: (relativePaths: Iterable<string>) => SearchDocument[];
+  /** The id a document for this path carries -- what an explicit delete names. */
+  documentId: (relativePath: string) => string;
 };
 
 /**
@@ -112,10 +134,16 @@ export type WorkspaceFileScope = {
  * workspace without touching a file still forces the rebuild it needs.
  */
 export async function buildWorkspaceFileSearchScope(workspaceId: string): Promise<WorkspaceFileScope> {
+  const documentId = (relativePath: string): string => truncateId(`workspace_file:${workspaceId}:${relativePath}`);
   const absent: WorkspaceFileScope = {
     fingerprint: ABSENT_WORKSPACE_FINGERPRINT,
+    metaFingerprint: ABSENT_WORKSPACE_FINGERPRINT,
     fileCount: 0,
+    capped: false,
+    files: new Map(),
     documents: () => [],
+    documentsFor: () => [],
+    documentId,
   };
 
   const workspace = await workspaceGet(workspaceId);
@@ -128,33 +156,51 @@ export async function buildWorkspaceFileSearchScope(workspaceId: string): Promis
   // iteration and is not stable between runs. Sort before hashing or an
   // unchanged tree would fingerprint differently each pass.
   const ordered = [...entries].sort((a, b) => (a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0));
+  const metaLine = `${workspace.name ?? ""}\u0000${workspace.slug ?? ""}\u0000${workspace.description ?? ""}\n`;
   const hash = crypto.createHash("sha256");
-  hash.update(`${workspace.name ?? ""}\u0000${workspace.slug ?? ""}\u0000${workspace.description ?? ""}\n`);
+  hash.update(metaLine);
+  const files = new Map<string, string>();
   for (const entry of ordered) {
     hash.update(`${entry.relativePath}\u0000${entry.size}\u0000${entry.modifiedAt}\n`);
+    // Size AND mtime: mtime alone misses a same-second rewrite of equal length.
+    files.set(entry.relativePath, `${entry.size}:${entry.modifiedAt}`);
   }
+  const byPath = new Map(entries.map((entry) => [entry.relativePath, entry] as const));
+
+  const toDocument = (entry: (typeof entries)[number]): SearchDocument => ({
+    id: documentId(entry.relativePath),
+    type: "workspace_file",
+    source_id: truncateId(`${workspaceId}:${entry.relativePath}`),
+    title: entry.name,
+    body: [
+      entry.relativePath,
+      workspace.name,
+      workspace.slug,
+      workspace.description,
+    ].filter(Boolean).join("\n"),
+    scope_key: `workspace_files:${workspaceId}`,
+    updated_at: entry.modifiedAt,
+    workspace_id: workspaceId,
+    workspace_path: entry.relativePath,
+    tags: compactTags(["workspace_file", entry.extension || "noext"]),
+  });
 
   return {
     fingerprint: hash.digest("hex"),
+    metaFingerprint: crypto.createHash("sha256").update(metaLine).digest("hex"),
     fileCount: entries.length,
-    documents: () =>
-      entries.map((entry) => ({
-        id: truncateId(`workspace_file:${workspaceId}:${entry.relativePath}`),
-        type: "workspace_file",
-        source_id: truncateId(`${workspaceId}:${entry.relativePath}`),
-        title: entry.name,
-        body: [
-          entry.relativePath,
-          workspace.name,
-          workspace.slug,
-          workspace.description,
-        ].filter(Boolean).join("\n"),
-        scope_key: `workspace_files:${workspaceId}`,
-        updated_at: entry.modifiedAt,
-        workspace_id: workspaceId,
-        workspace_path: entry.relativePath,
-        tags: compactTags(["workspace_file", entry.extension || "noext"]),
-      })),
+    capped: entries.length >= MAX_WORKSPACE_FILES,
+    files,
+    documents: () => entries.map(toDocument),
+    documentsFor: (relativePaths) => {
+      const out: SearchDocument[] = [];
+      for (const relativePath of relativePaths) {
+        const entry = byPath.get(relativePath);
+        if (entry) out.push(toDocument(entry));
+      }
+      return out;
+    },
+    documentId,
   };
 }
 

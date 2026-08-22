@@ -36,13 +36,16 @@ import {
   beginRun,
   classifyDocumentsToUpsert,
   completeRun,
+  countScopeDocuments,
   createRunId,
   deleteDocumentsByType,
+  deleteScopeDocumentIds,
   deleteScopeRows,
   deleteStaleDocumentRows,
   deleteSyncCursor,
   hashDocument,
   listDistinctScopeKeys,
+  loadDocumentStatesByIds,
   loadScopeDocumentStates,
   recordRunProgress,
   upsertDocumentRows,
@@ -513,6 +516,14 @@ export function createServer(params: {
         await applyScope(scopeKey, docs, counters, live, force, reportProgress);
       }
       // Workspace files: streamed one workspace at a time.
+      //
+      // Since #535 this pass is load-bearing for workspace CORRECTNESS, not just
+      // freshness. The plugin ships per-file patches (/ingest/patch), which cannot
+      // vouch for the rows they do not carry, and relies on this hourly re-crawl of
+      // every workspace from disk -- same documents as the plugin builds, applied
+      // with stale delete and an orphan-scope sweep -- to heal whatever a patch
+      // protocol can miss (a delete racing this very pass, a lost row). Nobody
+      // lengthens the reconcile interval to save cost without replacing that net.
       for (const { scopeKey, documents } of iterateWorkspaceScopes(params.config.pluginDbPath, params.config.workspaceBasePath)) {
         await applyScope(scopeKey, documents, counters, live, force, reportProgress);
       }
@@ -782,6 +793,76 @@ export function createServer(params: {
         });
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: true, scopeKey, indexed: documentsToUpsert.length, deleted: staleIds.length }));
+      } catch (error) {
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+      }
+      return;
+    }
+
+    // The partial verb (#535). /ingest/replace treats absence from the payload as
+    // the deletion signal, so it can only ever carry a WHOLE scope: one changed file
+    // in a 2,350-file workspace re-shipped all 2,350 documents to upsert one. Here
+    // absence means nothing -- upserts are applied, deletes are explicit and scoped,
+    // and the rest of the scope is left exactly as it was. No stale sweep, no orphan
+    // sweep: a partial payload cannot vouch for what it does not carry. Do NOT route
+    // this through deleteStaleDocumentRows when tidying "duplicate" code; that is
+    // the whole difference between the two verbs, and the ingest-delta test's
+    // intact-siblings assertion is the line that goes red.
+    //
+    // The response carries the scope's row count after applying, which the sender
+    // compares against its own crawl: a disagreement is the cheap signal that the
+    // indexer's copy has drifted and the whole scope should be re-asserted.
+    if (req.method === "POST" && url.pathname === "/ingest/patch") {
+      if (!isAuthorized(req, params.config)) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "unauthorized" }));
+        return;
+      }
+      try {
+        const body = await readJsonBody(req) as { scopeKey?: string; upserts?: SearchDocument[]; deletes?: string[] };
+        const scopeKey = typeof body.scopeKey === "string" ? body.scopeKey.trim() : "";
+        if (!scopeKey) {
+          res.writeHead(400, { "content-type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "scopeKey required" }));
+          return;
+        }
+        const upserts = normalizeDocuments(Array.isArray(body.upserts) ? body.upserts : []);
+        // Delete ids go through the same normalisation as stored ids, or a workspace
+        // path id (which is hashed on the way in) would never match its row.
+        const deletes = (Array.isArray(body.deletes) ? body.deletes : [])
+          .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+          .map((id) => normalizeDocumentId(id.trim()));
+
+        const runId = createRunId();
+        beginRun({ db: params.db, runId, runType: "patch", source: "replace" });
+
+        for (const doc of upserts) {
+          doc.scope_key = scopeKey;
+        }
+
+        // Compare the documents we were given against THEIR stored state, not the
+        // whole scope's: O(change), not O(scope). A re-sent unchanged document costs
+        // nothing, so a conservative sender can over-send safely.
+        const existingStates = loadDocumentStatesByIds(params.db, upserts.map((doc) => doc.id));
+        const { documentsToUpsert } = classifyDocumentsToUpsert({ documents: upserts, existingStates });
+        const deleted = await deleteScopeDocumentIds({ db: params.db, scopeKey, docIds: deletes });
+        if (documentsToUpsert.length > 0) {
+          if (scopeKey.startsWith("workspace_files:")) {
+            await enrichWorkspaceUpserts(documentsToUpsert);
+          }
+          await upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
+        }
+        const scopeCount = countScopeDocuments(params.db, scopeKey);
+
+        completeRun({
+          db: params.db,
+          runId,
+          status: "done",
+          stats: { processed: upserts.length + deletes.length, upserted: documentsToUpsert.length, deleted, errors: 0 },
+        });
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true, scopeKey, indexed: documentsToUpsert.length, deleted, scopeCount }));
       } catch (error) {
         res.writeHead(500, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));

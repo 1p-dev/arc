@@ -33,7 +33,10 @@ vi.mock("../../plugin/src/boot/boot-profiler.js", () => ({
   bootTime: async (_label: string, fn: () => Promise<unknown>) => fn(),
 }));
 
-type Replace = { scopeKey: string; documents: unknown[] };
+// Since #535 a changed workspace ships a per-file patch rather than a whole-scope
+// replace; for the skip wiring under test here both are "a post", so the fake
+// indexer records either verb. The first post is always a whole-scope replace.
+type Replace = { scopeKey: string; documents?: unknown[]; upserts?: unknown[]; deletes?: string[] };
 
 let server: http.Server;
 let replaces: Replace[] = [];
@@ -53,7 +56,7 @@ beforeAll(async () => {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
     req.on("end", () => {
-      if (req.url?.startsWith("/ingest/replace")) {
+      if (req.url?.startsWith("/ingest/replace") || req.url?.startsWith("/ingest/patch")) {
         replaces.push(JSON.parse(body || "{}") as Replace);
       }
       res.writeHead(respondWith, { "content-type": "application/json" });

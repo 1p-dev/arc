@@ -21,6 +21,7 @@ export function describeRun(run: {
     full: "Full resync",
     scope: "Scope reindex",
     replace: "Replace",
+    patch: "Patch",
     incremental: "Incremental",
   };
   const runType = typeLabels[run.runType ?? ""] ?? run.runType ?? "Run";
