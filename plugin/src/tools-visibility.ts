@@ -26,6 +26,7 @@ import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import { getEffectiveToolsConfig } from "./prompt-config.js";
 import type { PromptConfig } from "./prompt-config.js";
 import { getTool, listTools } from "./tool-registry.js";
+import { isToolHardExcluded } from "./tool-hard-exclusions.js";
 import { getStateDir } from "./tools/debug-utils.js";
 import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "./conversation-modes.js";
 import {
@@ -219,8 +220,10 @@ export function resolveToolVisibility(
   const effective = getEffectiveToolsConfig(config, agentId, isSandbox);
   const allowlist = readAgentToolAllowlistSync(agentId);
   const toolPolicy = readAgentToolPolicySync(agentId);
+  // One owner for "no policy can grant this" -- tools_load reads the same
+  // module, so the advertisement and the loader cannot tell different stories.
   const isHardExcludedVaultTool = (name: string) =>
-    name === "oc_vault_manage" || ((isSandbox || agentId === "passthrough") && name === "oc_vault");
+    isToolHardExcluded(name, { agentId, isSandbox });
   const isRequiredRuntimeTool = (name: string) =>
     (name === TOOLS_LOAD_NAME && requiresToolLoader(agentId, isSandbox, toolPolicy)) ||
     (name === TEAMMATE_TOOL_NAME && requiresTeammateTool(agentId, isSandbox, toolPolicy));

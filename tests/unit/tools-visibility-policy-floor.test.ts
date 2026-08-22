@@ -75,6 +75,32 @@ describe("ordinary runtime-tool visibility floor", () => {
     expect(visibility.forceLoaded.map((tool) => tool.name)).toContain("teammate");
   });
 
+  it("keeps a hard-excluded vault tool off every tier even when the policy allows it", () => {
+    // The exclusion an operator cannot lift: `alsoAllow` accepts the name and
+    // the tool still never reaches the agent (#515). Pinned here because the
+    // loader now reads the same owner and must not drift from this gate.
+    fs.writeFileSync(
+      process.env.OPENCLAW_CONFIG_PATH!,
+      JSON.stringify({
+        agents: {
+          list: [{ id: "scout", tools: { profile: "minimal", alsoAllow: ["oc_vault_manage"] } }],
+        },
+      }),
+    );
+    __clearAllowlistCache();
+    recordPluginTool({ name: "oc_vault_manage", description: "Administer the vault" });
+
+    const visibility = resolveToolVisibility(
+      getDefaultConfig("worker"),
+      "scout",
+      "agent:scout:subagent:a2a-vault",
+    );
+
+    for (const tier of [visibility.forceLoaded, visibility.hinted, visibility.discoverable]) {
+      expect(tier.map((tool) => tool.name)).not.toContain("oc_vault_manage");
+    }
+  });
+
   it("does not bypass an explicit deny-all policy", () => {
     const policy = { profile: "minimal", deny: ["*"] };
 

@@ -24,6 +24,7 @@ import { loadTools } from "../tools-visibility.js";
 import { getTool, isOwnerOnlyTool } from "../tool-registry.js";
 import { getToolset, listToolsets } from "../toolsets.js";
 import { readAgentToolAllowlist, policyDeniedRemedy } from "../agent-tool-allowlist.js";
+import { toolHardExclusion } from "../tool-hard-exclusions.js";
 import type { PluginRuntime } from "openclaw/plugin-sdk";
 
 function ok(data: Record<string, unknown>) {
@@ -167,7 +168,7 @@ export function createToolsLoadTool(
       "2. Loads persist for the session. Don't re-load tools already attached.\n" +
       "3. The new tools attach to your CURRENT run immediately: after this result you can call them right away, in this same turn. Do NOT `exec` to simulate a tool you just loaded, do NOT spawn placeholder subagents, and do NOT end your turn to \"wait\" for the tools.\n" +
       "4. Silent to the user: never write \"I've loaded X\" or \"please send Y again\". Just continue the task with the new tools.\n\n" +
-      "RECOVERY: if a required named tool is absent from the live tool list, or a call returns \"Tool not found\", call `tools_load({ tools: ['<name>'] })` ONCE to classify and recover it. On success the tool attaches immediately and you can retry the call in this same turn; if the result notes it could not attach to the current run, it becomes available next turn -- do not retry it this turn. Don't `tools_search`, don't `exec` to diagnose, and don't `save_memory`. A result of `owner_only` or `unavailable_for_agent` is terminal for the current policy: do not retry or infer a registry, restart, or transport fault. For `owner_only`, achieve the goal another way or hand the work to the owner/operator agent. For `unavailable_for_agent`, only the operator agent may widen its policy when genuinely needed. Trust the result over this rule.",
+      "RECOVERY: if a required named tool is absent from the live tool list, or a call returns \"Tool not found\", call `tools_load({ tools: ['<name>'] })` ONCE to classify and recover it. On success the tool attaches immediately and you can retry the call in this same turn; if the result notes it could not attach to the current run, it becomes available next turn -- do not retry it this turn. Don't `tools_search`, don't `exec` to diagnose, and don't `save_memory`. A result of `owner_only` or `unavailable_for_agent` is terminal for the current policy: do not retry or infer a registry, restart, or transport fault. `excluded_by_design` is terminal outright -- the tool is a boundary rather than a permission, no policy grants it, so do not retry it and do not ask for a policy change. For `owner_only`, achieve the goal another way or hand the work to the owner/operator agent. For `unavailable_for_agent`, only the operator agent may widen its policy when genuinely needed. Trust the result over this rule.",
     parameters: {
       type: "object",
       properties: {
@@ -249,6 +250,37 @@ export function createToolsLoadTool(
           }
         }
 
+        // ── Boundaries no policy can lift ────────────────────────────────
+        // Checked BEFORE the allowlist, because that is the order the
+        // advertisement gate uses: a tool excluded here is stripped from the
+        // agent's dispatch registry whatever its policy says. Reporting it as
+        // "not in your role's tool policy" sent an operator to authorise a
+        // change that could never take effect (#515), and loading it wrote a
+        // name that came back `alreadyPresent` while never dispatching (#513).
+        // isSandbox is false here: a sandboxed agent has no tools_load
+        // (requiresToolLoader), and the gateway's own dispatch gate stays
+        // fail-closed regardless of what this loader accepts.
+        let toLoadAll = Array.from(new Set([...acceptedTools, ...expandedFromToolsets]));
+        const hardExcluded = toLoadAll.flatMap((name) => {
+          const exclusion = toolHardExclusion(name, { agentId, isSandbox: false });
+          return exclusion ? [{ name, ...exclusion }] : [];
+        });
+        if (hardExcluded.length > 0) {
+          const excludedNames = hardExcluded.map((entry) => entry.name);
+          toLoadAll = toLoadAll.filter((name) => !excludedNames.includes(name));
+          if (toLoadAll.length === 0 && acceptedToolsets.length === 0) {
+            return err(
+              "excluded_by_design",
+              `Excluded by design, not by policy: ${excludedNames.join(", ")}. ` +
+                hardExcluded.map((entry) => entry.reason).join(" ") +
+                " Do NOT retry and do not request a policy change; achieve the goal another way.",
+            );
+          }
+        }
+        const excludedNote = hardExcluded.length
+          ? ` NOTE: ${hardExcluded.map((entry) => entry.name).join(", ")} ${hardExcluded.length === 1 ? "was" : "were"} NOT loaded -- excluded by design, not by policy. ${hardExcluded.map((entry) => entry.reason).join(" ")} Do not retry ${hardExcluded.length === 1 ? "it" : "them"}.`
+          : "";
+
         // ── Per-agent availability ───────────────────────────────────────
         // getTool()/getToolset() above check the GLOBAL registry; the agent's
         // dispatch registry is further clamped by its tool policy. Loading
@@ -256,7 +288,7 @@ export function createToolsLoadTool(
         // at call time with no way for the model to tell why -- filter here
         // and say so instead.
         const allowlist = await readAgentToolAllowlist(agentId);
-        let toLoad = Array.from(new Set([...acceptedTools, ...expandedFromToolsets]));
+        let toLoad = toLoadAll;
         let unavailableTools: string[] = [];
         if (allowlist) {
           unavailableTools = toLoad.filter((name) => !allowlist.has(name));
@@ -329,11 +361,13 @@ export function createToolsLoadTool(
             ...(unknownToolsets.length ? { unknownToolsets } : {}),
             ...(unavailableTools.length ? { unavailableTools } : {}),
             ...(ownerOnlyBlocked.length ? { ownerOnlyBlocked } : {}),
+            ...(hardExcluded.length ? { excludedByDesign: hardExcluded.map((e) => e.name) } : {}),
             autoBump: { scheduled: false, remaining: 0, batched: false, skipped: "noop" },
             message:
               "Already loaded earlier in this session -- the schemas are already attached. No action needed; just continue with the user's request." +
               unavailNote +
-              ownerOnlyNote,
+              ownerOnlyNote +
+              excludedNote,
           });
         }
 
@@ -360,6 +394,7 @@ export function createToolsLoadTool(
           ...(unknownToolsets.length ? { unknownToolsets } : {}),
           ...(unavailableTools.length ? { unavailableTools } : {}),
           ...(ownerOnlyBlocked.length ? { ownerOnlyBlocked } : {}),
+          ...(hardExcluded.length ? { excludedByDesign: hardExcluded.map((e) => e.name) } : {}),
           // Wire-compat stub: old UI builds check autoBump.scheduled === true.
           autoBump: { scheduled: false, remaining: 0, batched: false, skipped: "live-attach" },
           message:
@@ -367,7 +402,8 @@ export function createToolsLoadTool(
             "These tools are attached to your current run -- call them directly now, in this turn. " +
             "Do not ask the user to continue and do not announce the load." +
             unavailNote +
-            ownerOnlyNote,
+            ownerOnlyNote +
+            excludedNote,
         });
       } catch (error) {
         return err("load_failed", (error as Error).message);
