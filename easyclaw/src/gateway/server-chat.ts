@@ -899,6 +899,14 @@ export function createAgentEventHandler({
     const eventForClients = chatLink ? { ...evt, runId: eventRunId } : evt;
     const isAborted =
       chatRunState.abortedRuns.has(clientRunId) || chatRunState.abortedRuns.has(evt.runId);
+    // `isAborted` means a CHAT CLIENT pressed stop: it reads the gateway's own
+    // abort-marker set. A shutdown tears the run down through
+    // abortEmbeddedPiRun, which never touches that set, so a turn the instance
+    // took away arrives with isAborted false and the event's own flag true --
+    // and takes the ordinary finalise branch, not the aborted one. Measured on
+    // mai: the run recorded `aborted=true` while the chat-lifecycle line
+    // printed no `aborted=true` at all, and no entry was written (#546).
+    const runWasAborted = isAborted || evt.data?.aborted === true;
     // Include sessionKey so Control UI can filter tool streams per session.
     const agentPayload = sessionKey ? { ...eventForClients, sessionKey } : eventForClients;
     const last = agentRunSeq.get(evt.runId) ?? 0;
@@ -1115,6 +1123,28 @@ export function createAgentEventHandler({
       if (!isToolEvent || toolVerbose !== "off") {
         nodeSendToSession(sessionKey, "agent", isToolEvent ? toolPayload : agentPayload);
       }
+      // Before the terminal chain, because both of its cleanup branches delete
+      // the delta bookkeeping this reads, and a shutdown-aborted run takes the
+      // ordinary finalise branch rather than the aborted one.
+      //
+      // Synchronous on purpose: deferLifecycleDurability runs in setImmediate
+      // and a shutdown outruns it, so an entry written there is lost in the one
+      // case it exists for (#549 is that same deferral, found the same way).
+      //
+      // deltaLastBroadcastLen, not buffers.length: the buffer is merged
+      // accumulated text and the aborted branch does not flush before deleting,
+      // so it can hold a chunk the client never received.
+      if (sessionKey && runWasAborted && (lifecyclePhase === "end" || lifecyclePhase === "error")) {
+        const drainCause = getGatewayDrainCause();
+        if (drainCause) {
+          noteGatewayInterruptedRun({
+            sessionKey,
+            runId: clientRunId,
+            interruptedBy: drainCause,
+            deliveredChars: chatRunState.deltaLastBroadcastLen.get(clientRunId) ?? 0,
+          });
+        }
+      }
       if (!isAborted && evt.stream === "assistant" && typeof evt.data?.text === "string") {
         emitChatDelta(sessionKey, clientRunId, evt.runId, evt.seq, evt.data.text, evt.data.delta);
       } else if (!isAborted && (lifecyclePhase === "end" || lifecyclePhase === "error")) {
@@ -1153,36 +1183,6 @@ export function createAgentEventHandler({
           );
         }
       } else if (isAborted && (lifecyclePhase === "end" || lifecyclePhase === "error")) {
-        // A stop or restart took this turn away; the model did not choose to
-        // end it. Record that in the transcript so the agent's next turn can
-        // tell the two apart -- `aborted` alone reads identically to the user
-        // pressing stop (#546).
-        //
-        // Synchronously, and here rather than in deferLifecycleDurability:
-        // that runs inside setImmediate, and a shutdown outruns the callback.
-        // Measured -- markRunEnded is deferred the same way and did NOT run
-        // for an interrupted run on 2026-08-22, which is why its marker was
-        // still stale at the next boot. An entry written there would be lost
-        // in exactly the case it exists for.
-        //
-        // deltaLastBroadcastLen, not buffers.length: the buffer is the merged
-        // accumulated text, while this is what was actually broadcast, and
-        // this branch does NOT flush before deleting (the finalise path does).
-        // So on an aborted run the buffer can hold a chunk the client never
-        // received -- "delivered" has to mean delivered.
-        // The cause travels with the drain rather than being guessed here: a
-        // restart is coming back and a stop may not, and site_admin restart
-        // reaches this same branch. Hardcoding "stop" mislabelled every
-        // restart-interrupted turn.
-        const drainCause = getGatewayDrainCause();
-        if (sessionKey && drainCause) {
-          noteGatewayInterruptedRun({
-            sessionKey,
-            runId: clientRunId,
-            interruptedBy: drainCause,
-            deliveredChars: chatRunState.deltaLastBroadcastLen.get(clientRunId) ?? 0,
-          });
-        }
         chatRunState.abortedRuns.delete(clientRunId);
         chatRunState.abortedRuns.delete(evt.runId);
         chatRunState.buffers.delete(clientRunId);

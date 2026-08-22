@@ -508,6 +508,30 @@ describe("agent event handler", () => {
     expect(markRunEndedMock).toHaveBeenCalledWith({ runId });
   });
 
+  it("records a shutdown abort, which never touches the chat abort-marker set", () => {
+    // The live shape on mai, and the one the first version missed: a shutdown
+    // tears the run down through abortEmbeddedPiRun, so chatRunState.abortedRuns
+    // is EMPTY and only the event carries `aborted: true`. The run then takes
+    // the ordinary finalise branch, not the aborted one.
+    const { chatRunState, handler } = createHarness();
+    const runId = "run-killed-by-shutdown";
+    chatRunState.deltaLastBroadcastLen.set(runId, 9);
+    markGatewayDraining("stop");
+
+    handler({
+      runId,
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: "agent:main:main",
+      data: { phase: "end", aborted: true, stopReason: "aborted" },
+    });
+
+    expect(noteGatewayInterruptedRunMock).toHaveBeenCalledWith(
+      expect.objectContaining({ runId, interruptedBy: "stop", deliveredChars: 9 }),
+    );
+  });
+
   it("labels a restart as a restart, not a stop", () => {
     // site_admin restart reaches this same branch, and a restart is coming
     // back while a stop may not -- the user-facing copy differs on exactly
