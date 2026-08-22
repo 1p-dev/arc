@@ -41,9 +41,10 @@ Two consequences that govern everything below:
    an account or external source that was never configured and cannot be safely
    defaulted. When that happens you MUST:
    - For an ordinary job, call `job_request_input(jobId, summary, questions)`.
-     It reports the exact blocker + choices back to the thread that created
-     this job and puts the job into **`pending-review`** (a visible, resumable
-     state -- NOT `completed`, NOT a failed task).
+     It reports the exact blocker + choices back to the chat that is steering
+     this job -- whoever last resumed it or answered it, and the chat that
+     created it until someone does -- and puts the job into **`pending-review`**
+     (a visible, resumable state -- NOT `completed`, NOT a failed task).
    - A Flowdown compile uses the stricter `flowdown-compile-coordinator`
      contract. Only its active coordinator may escalate, after recording the
      new discovery with `task_log` on a current-run task and passing the
