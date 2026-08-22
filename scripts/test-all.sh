@@ -28,7 +28,10 @@
 #
 # LOCKING: shares one machine with other agents, so it serialises through
 # .local/scripts/lock.sh under the canonical `test-runner` resource. Pass
-# --no-lock only when you already hold it.
+# --no-lock only when you already hold it. If the lock helper is missing this
+# script REFUSES to run (exit 6) rather than proceeding unlocked; override the
+# path with TEST_ALL_LOCK. It is invoked via `bash`, so the exec bit is not
+# load-bearing.
 #
 # E2E: `**/*.e2e.test.ts` is excluded from every default config and runs only
 # under vitest.e2e.config.ts. It is NOT part of the default run here: those
@@ -40,7 +43,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LOCK="$ROOT/.local/scripts/lock.sh"
+LOCK="${TEST_ALL_LOCK:-$ROOT/.local/scripts/lock.sh}"
 DIRTY_NOTE=""
 STOP_FILE="${TEST_ALL_STOP:-$ROOT/.local/tmp/test-all.stop}"
 drifted=0
@@ -357,10 +360,32 @@ PY
   return 0
 }
 
-if [ "$USE_LOCK" = "1" ] && [ -x "$LOCK" ]; then
+if [ "$USE_LOCK" = "1" ]; then
+  # FAIL CLOSED. This gate used to read `[ -x "$LOCK" ]`, so a lock helper that
+  # was missing or merely not marked executable made the whole condition false
+  # and dropped through to an UNLOCKED full run, silently. Both halves of that
+  # happen here: core.fileMode=false on this box, so the working-tree exec bit
+  # is not reliable, and .local/ is gitignored, so a fresh checkout (or a /tmp
+  # wipe after a restart) can have no lock.sh at all.
+  #
+  # Proven, not argued: with $LOCK pointed at a non-executable file, the old
+  # gate exited 4 having run lanes with the helper invoked ZERO times.
+  if [ ! -f "$LOCK" ]; then
+    echo "test-all: REFUSING to run: no lock helper at $LOCK" >&2
+    echo "  This box is shared with other agents and heavy suites collide." >&2
+    echo "  Restore .local/scripts/lock.sh, or point TEST_ALL_LOCK at it." >&2
+    echo "  --no-lock is ONLY correct when you already hold the test-runner lock." >&2
+    exit 6
+  fi
   export TEST_ALL_OUT="$OUT"
-  exec "$LOCK" run test-runner "test-all: full local suite" -- bash "${BASH_SOURCE[0]}" --no-lock \
+  # Invoked through `bash` rather than executed directly, so the exec bit stops
+  # being load-bearing at all.
+  exec bash "$LOCK" run test-runner "test-all: full local suite" -- bash "${BASH_SOURCE[0]}" --no-lock \
     $([ "$WITH_E2E" = "1" ] && echo --with-e2e)
+  # Reached only if exec itself failed to replace this process. Never fall
+  # through to run_all from here: that is the bug this block exists to close.
+  echo "test-all: REFUSING to run: could not exec the lock helper at $LOCK" >&2
+  exit 6
 fi
 
 run_all
