@@ -83,6 +83,11 @@ interface ChatModelContextValue {
   effectiveModel: string | null;
   /** The global default model (from config), regardless of session/agent override. */
   defaultModel: string | null;
+  /** The agent's routed primary as `provider/model`, from `routing.test`, or
+   *  null before it answers. Always provider-qualified, which is why it is the
+   *  tie-breaker when a bare model id matches more than one catalogue row
+   *  (#573): it is the session's own routing verdict, not a guess. */
+  routedModel: string | null;
   /** True once the authoritative route for this context has responded, so
    *  `effectiveModel` is the final value rather than a transient fallback. The
    *  picker keeps its trigger label hidden until this flips, so a fresh chat
@@ -675,6 +680,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 activeModel,
                 effectiveModel,
                 defaultModel,
+                routedModel,
                 modelReady,
                 activeEffort,
                 activeEffortIsOverride,

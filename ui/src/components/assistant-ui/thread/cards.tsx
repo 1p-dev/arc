@@ -32,6 +32,7 @@ import {
   displayModelName,
 } from "@/components/modelProviders";
 import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelContext";
+import { resolveModelRow } from "@/lib/resolveModelRow";
 import { resolveExecApproval } from "@/gateway/execApprovals";
 import { useGateway } from "@/gateway/hooks";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
@@ -447,14 +448,19 @@ const CronTriggerCard = ({ name, prompt }: { name: string; prompt: string }) => 
  *  *other* providers as escape routes. Prefer the explicit model ref
  *  (`provider/id`), fall back to matching a connected model by id/name, then
  *  to whatever provider the error text itself names. */
-function failedProviderOf(
+export function failedProviderOf(
   model: string | undefined,
   message: string,
   models: ModelChoice[],
+  servingProvider?: string | null,
 ): string | undefined {
   if (model && model.includes("/")) return model.split("/")[0];
   if (model) {
-    const match = models.find((m) => m.id === model || m.name === model);
+    // A bare id under two providers used to name whichever row came first,
+    // so the card could blame the wrong service and compute its switch targets
+    // from that name (#573). Resolve through the shared rule; on a genuine tie
+    // with no routed provider, fall through to the error text rather than guess.
+    const match = resolveModelRow(models, model, { servingProvider, matchName: true });
     if (match) return match.provider;
   }
   const cat = classifyLLMError(message);
@@ -589,9 +595,13 @@ const ErrorBubbleCard = ({
   // place across every error surface that reuses this card.
   const providerSide = hasModelFailure || isProviderSideFailure(category);
 
+  const routedProvider = chatModel?.routedModel?.split("/")[0] ?? null;
   const failedProvider = useMemo(
-    () => (hasModelFailure ? undefined : failedProviderOf(model, message, connectedModels)),
-    [hasModelFailure, model, message, connectedModels],
+    () =>
+      hasModelFailure
+        ? undefined
+        : failedProviderOf(model, message, connectedModels, routedProvider),
+    [hasModelFailure, model, message, connectedModels, routedProvider],
   );
   const failedProviders = useMemo(
     () =>
