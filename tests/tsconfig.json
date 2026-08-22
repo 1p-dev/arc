@@ -1,13 +1,30 @@
 {
   "compilerOptions": {
     "target": "ES2022",
+    // The suites call `toSorted`, which is ES2023. Node 22 has it; only the
+    // declared lib did not, so 210 errors were the compiler describing its own
+    // configuration rather than the code.
+    "lib": ["ES2023"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "noEmit": true
+    "noEmit": true,
+    // easyclaw compiles its own sources with this on, and this lane follows
+    // imports straight into them. Without it, `.ts`-suffixed imports that are
+    // legal in their own package are reported here as errors about ours.
+    "allowImportingTsExtensions": true,
+    // vitest resolves `openclaw/plugin-sdk/*` through the alias list in
+    // vitest.config.ts. tsc followed the package export map instead, whose
+    // `types` points at ./dist/plugin-sdk/<name>.d.ts -- and that directory
+    // holds 157 .js files and no .d.ts at all, so every subpath import was
+    // TS2307 and everything downstream of it became implicit `any`. Pointing
+    // at source is what the aliases already do for the resolvable half.
+    "paths": {
+      "openclaw/plugin-sdk/*": ["../easyclaw/src/plugin-sdk/*.ts"]
+    }
   },
   "include": ["**/*.test.ts", "**/*.ts", "types/**/*.d.ts"],
   "exclude": [

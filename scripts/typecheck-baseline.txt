@@ -17,16 +17,29 @@ tc-ui=0
 tc-plugin=0
 tc-searchidx=0
 tc-email=0
-# tests/ is 2,449 -- and the number is NOT 2,449 type errors in tests/.
-# Measured 2026-08-20: 825 are TS2307 "Cannot find module
-# 'openclaw/plugin-sdk/*'" raised in ../easyclaw/extensions/**, i.e. in files
-# OUTSIDE this package that tsc reaches by following imports. Most of the rest
-# (678 TS7006 implicit-any, 229 TS18046) cascade from those failed resolutions.
-# vitest resolves those bare specifiers through the alias list in
-# tests/vitest.config.ts; tsc has no matching `paths`, so it cannot.
-# So this lane currently measures a module-resolution gap, not the type safety
-# of the tests. The baseline is honest about what was observed and deliberately
-# NOT presented as a clean bar: see agency-agent#506 for the follow-up (mirror
-# the vitest aliases into tsconfig `paths`, then re-baseline against whatever
-# real errors remain).
-tc-tests=2449
+# tests/ is 670, and the number is NOT 670 type errors in the tests.
+#
+# Measured 2026-08-22, after closing the module-resolution gap this lane used to
+# measure. It was 3,459 at the gate that day and 2,449 when first baselined; the
+# growth was almost entirely the gap widening as more sibling sources came into
+# reach, not tests going wrong: 967 of the 1,006 new errors were in files
+# OUTSIDE tests/, while the real count inside it moved 383 -> 422.
+#
+# What was wrong with the instrument. easyclaw's package export map points every
+# `./plugin-sdk/<name>` at `./dist/plugin-sdk/<name>.d.ts`, and that directory
+# holds 157 .js files and no .d.ts at all, so all 103 subpath imports tsc
+# reached were TS2307 and everything downstream of them became implicit `any`.
+# vitest never saw this because it resolves those specifiers through the alias
+# list in tests/vitest.config.ts. tests/tsconfig.json now mirrors that with
+# `paths`, plus `lib: ES2023` (the suites call toSorted, which Node 22 has and
+# the declared lib did not) and `allowImportingTsExtensions` (easyclaw compiles
+# its own sources with it, and this lane follows imports into them).
+#
+# What the number measures now: 379 real type errors in files under tests/, and
+# 291 raised in ../plugin, ../easyclaw and ../flowdown -- sources this lane
+# typechecks under ITS options while those packages are clean under their own.
+# That second half is the residual form of the same problem and would need
+# project references to remove. See agency-agent#574, which lists both and
+# replaces the citation this note used to carry: #506 is about CI test
+# collection and never covered this work.
+tc-tests=670
