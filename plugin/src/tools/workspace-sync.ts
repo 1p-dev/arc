@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
+import { bisyncSessionName } from "./workspace-mounts.js";
 import { getDb } from "../db.js";
 import {
   hasSyncBaselineForMount,
@@ -1398,6 +1399,13 @@ export async function workspaceSyncMount(params: {
   localSubPath: string;   // mount.localSubPath (workspace sub-folder, may be "")
   direction: SyncDirection;
   resync?: boolean;       // pass true to force bisync --resync (first-run initialisation)
+  /**
+   * The caller inferred `resync` from our own records rather than being told to
+   * by an operator, so it is worth asking rclone whether the pair is already
+   * baselined before re-baselining it needlessly (#556). Never set for an
+   * operator's explicit Full resync, which must always do what it says.
+   */
+  probeExistingBaseline?: boolean;
 }): Promise<{ operationId: string }> {
   const db = getDb();
   const remoteRow = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(params.remoteId) as Record<string, unknown> | undefined;
@@ -1410,19 +1418,30 @@ export async function workspaceSyncMount(params: {
   const resolvedRemote = await resolveGoogleWorkspaceDriveFs(remote, cleanRemote);
   const remoteFsPath = resolvedRemote.fs;
 
+  // Our log says this pair has never baselined, but a pass whose outcome we
+  // could not read leaves exactly that trace, so ask the system that knows
+  // before re-baselining (#556). A "no" here is the answer we would have given
+  // anyway, so this can only ever avoid an unnecessary re-baseline.
+  let resync = params.resync === true;
+  if (resync && params.probeExistingBaseline) {
+    if (await rcloneHasBisyncBaseline({ localPath, remoteFsPath })) {
+      resync = false;
+    }
+  }
+
   const operationId = randomUUID();
   const startedAt = toIsoNow();
 
   db.prepare(
     `INSERT INTO sync_operations (id, jobId, remoteId, mountId, direction, status, startedAt, resync)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(operationId, params.workspaceId, params.remoteId, params.mountId ?? null, params.direction, "running", startedAt, params.resync ? 1 : 0);
+  ).run(operationId, params.workspaceId, params.remoteId, params.mountId ?? null, params.direction, "running", startedAt, resync ? 1 : 0);
 
   const { endpoint, payload } = buildRcloneTransferRequest({
     direction: params.direction,
     localPath,
     remotePath: remoteFsPath,
-    resync: params.resync,
+    resync,
     memoryOnlyConfig: resolvedRemote.memoryOnlyConfig,
   });
 
@@ -1443,6 +1462,49 @@ export async function workspaceSyncMount(params: {
 
 // Has this mount point ever recorded a successful sync? Bisync's first run
 // always needs --resync, so callers consult this to decide whether to force it.
+/**
+ * Does rclone itself hold a baseline for this pair?
+ *
+ * Our own answer to that question is "is there a `done` row", and a pass whose
+ * outcome was never read leaves none — so a pair that HAS baselined can look
+ * unbaselined to us for ever, and every pass then re-baselines, which copies
+ * missing files back instead of propagating deletions (#556). rclone knows the
+ * truth: bisync writes its prior listings into the workdir and they persist in
+ * the cache volume across restarts, which is why that volume exists.
+ *
+ * Both the cache location and the listing name come from rclone rather than
+ * from us guessing: `config/paths` reports the cache root, and the session name
+ * is derived by {@link bisyncSessionName}. That derivation mirrors rclone's
+ * internals and is NOT a stable API, so **every failure here answers `false`**:
+ * an rc call that errors, a missing endpoint, an unreadable listing, an rclone
+ * whose layout has changed. `false` means "not baselined", which is exactly the
+ * behaviour we had before asking — a re-baseline. The cost of being wrong is
+ * therefore one extra re-baseline, never a two-way sync deleting on the
+ * strength of a listing that is not there.
+ */
+export async function rcloneHasBisyncBaseline(params: {
+  localPath: string;
+  remoteFsPath: string;
+}): Promise<boolean> {
+  try {
+    const paths = await rcloneRc<{ cache?: unknown }>("config/paths", {});
+    const cache = typeof paths?.cache === "string" ? paths.cache.trim() : "";
+    if (!cache) return false;
+    const session = bisyncSessionName(params.localPath, params.remoteFsPath);
+    // `fs: "/"` addresses the rclone container's own filesystem, the same way
+    // the stale-lock recovery reaches the workdir.
+    const listing = `${cache.replace(/\/+$/, "")}/bisync/${session}.path1.lst`;
+    const stat = await rcloneRc<{ item?: unknown }>("operations/stat", {
+      fs: "/",
+      remote: listing.replace(/^\/+/, ""),
+    });
+    // rclone answers `item: null` for a path that does not exist.
+    return Boolean(stat && stat.item);
+  } catch {
+    return false;
+  }
+}
+
 export function workspaceMountHasSuccessfulSync(mountId: string): boolean {
   const db = getDb();
   const row = db

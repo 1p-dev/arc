@@ -1120,7 +1120,14 @@ export async function workspaceSyncAll(params: {
         mount.direction === "bisync" &&
         (params.forceResync === true || !workspaceMountHasSuccessfulSync(mount.id));
 
-      let { operationId } = await workspaceSyncMount({ ...syncParams, resync: initialResync });
+      let { operationId } = await workspaceSyncMount({
+        ...syncParams,
+        resync: initialResync,
+        // Inferred from our own records, so let rclone overrule it if the pair
+        // is in fact baselined (#556). An operator's Full resync sets
+        // forceResync and is never second-guessed.
+        probeExistingBaseline: initialResync && params.forceResync !== true,
+      });
       let status = await pollOperationToCompletion(operationId);
 
       // Belt-and-braces: a steady-state bisync can still demand --resync after

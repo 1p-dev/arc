@@ -259,6 +259,41 @@ export function assessMountMirror(params: {
  */
 const MIRROR_WARNING_MIN_PASSES = 2;
 
+/**
+ * The name rclone gives a bisync pair's state files.
+ *
+ * Mirrors rclone's own derivation (`cmd/bisync/bilib/canonical.go`): each side is
+ * turned into an argument string with a trailing slash, stripped of leading and
+ * trailing slashes, every one of `[\s\\/:?*]` replaced with `_`, any
+ * `{hexstring}` config suffix removed, and the two joined with `..`. The listing
+ * files are then `<workdir>/<session>.path1.lst` and `.path2.lst`.
+ *
+ * **This is not a stable API.** bisync's workdir layout and session naming are
+ * internal to rclone and have changed before. Every caller therefore treats a
+ * name that does not resolve as "no baseline", which is the answer we gave
+ * before asking at all -- see {@link rcloneHasBisyncBaseline}. A future rclone
+ * change degrades us to re-baselining, never to a confident wrong answer.
+ */
+export function bisyncSessionName(path1: string, path2: string): string {
+  return `${canonicalBisyncPath(path1)}..${canonicalBisyncPath(path2)}`;
+}
+
+/** One side of the pair, canonicalised as rclone does. */
+function canonicalBisyncPath(fsPath: string): string {
+  const withSlash = fsPath.endsWith("/") ? fsPath : `${fsPath}/`;
+  const trimmed = withSlash.replace(/^[\\/]+/, "").replace(/[\\/]+$/, "");
+  const canonical = trimmed.replace(/[\s\\/:?*]/g, "_");
+  return stripHexSuffix(canonical);
+}
+
+/** rclone drops the first `{hexstring}` suffix so backend flags cannot change the name. */
+function stripHexSuffix(path: string): string {
+  const open = path.indexOf("{");
+  const close = path.indexOf("}");
+  if (open >= 0 && close > open) return path.slice(0, open) + path.slice(close + 1);
+  return path;
+}
+
 export type MountPathInfo = {
   id: string;
   workspaceId: string;
