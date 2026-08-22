@@ -732,9 +732,7 @@ export async function recoverInterruptedRuns(
       if (error instanceof Error && error.message === ENGRAM_ADMISSION_REQUIRED_ERROR) {
         settledSessions.add(sessionKey);
         summary.suppressed += 1;
-        log.info(
-          `gateway-restart: discarded marker refused by Engram admission for ${sessionKey}`,
-        );
+        log.info(`gateway-restart: discarded marker refused by Engram admission for ${sessionKey}`);
         continue;
       }
       summary.failed += 1;
