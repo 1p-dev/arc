@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   movePathToTrash: vi.fn(async () => "/trashed"),
   fsAccess: vi.fn(async () => {}),
   fsMkdir: vi.fn(async () => undefined),
+  fsRm: vi.fn(async (..._args: unknown[]) => undefined),
   fsAppendFile: vi.fn(async () => {}),
   fsReadFile: vi.fn(async () => ""),
   fsStat: vi.fn(async (..._args: unknown[]) => null as import("node:fs").Stats | null),
@@ -112,6 +113,7 @@ vi.mock("node:fs/promises", async () => {
     ...actual,
     access: mocks.fsAccess,
     mkdir: mocks.fsMkdir,
+    rm: mocks.fsRm,
     appendFile: mocks.fsAppendFile,
     readFile: mocks.fsReadFile,
     stat: mocks.fsStat,
@@ -303,7 +305,10 @@ describe("agents.create", () => {
   });
 
   it("keeps a tombstoned id untouched when the create commit conflicts", async () => {
-    mocks.writeConfigFile.mockRejectedValueOnce(new ConfigWriteConflictError());
+    // Two rejections since #572: one conflict is now absorbed by a single
+    // internal retry, so a test that rejects once no longer reaches the
+    // refusal path it was written to exercise.
+    mocks.writeConfigFile.mockRejectedValue(new ConfigWriteConflictError());
 
     const { respond, promise } = makeCall("agents.create", {
       name: "Test Agent",
@@ -321,9 +326,89 @@ describe("agents.create", () => {
       undefined,
       expect.objectContaining({
         code: "INVALID_REQUEST",
-        message: expect.stringMatching(/reload|retry/iu),
+        message: expect.stringMatching(/nothing was changed/iu),
       }),
     );
+  });
+
+  // #572. Two halves of one report: a refused create left the agent directory
+  // behind (78 -> 77 on removal), and the refusal itself was unavoidable for a
+  // one-shot caller because the remedy it prescribed could not work.
+  it("absorbs a single write conflict rather than refusing", async () => {
+    mocks.writeConfigFile.mockReset();
+    mocks.writeConfigFile.mockResolvedValue(undefined);
+    mocks.writeConfigFile.mockRejectedValueOnce(new ConfigWriteConflictError());
+
+    const { respond, promise } = makeCall("agents.create", {
+      name: "Test Agent",
+      workspace: "/home/user/agents/test",
+    });
+    await promise;
+
+    expect(mocks.writeConfigFile).toHaveBeenCalledTimes(2);
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true }), undefined);
+    expect(mocks.fsRm).not.toHaveBeenCalled();
+  });
+
+  it("says what actually happened when the retry also loses", async () => {
+    mocks.writeConfigFile.mockReset();
+    mocks.writeConfigFile.mockResolvedValue(undefined);
+    mocks.writeConfigFile.mockRejectedValue(new ConfigWriteConflictError());
+
+    const { respond, promise } = makeCall("agents.create", {
+      name: "Test Agent",
+      workspace: "/home/user/agents/test",
+    });
+    await Promise.resolve(promise).catch(() => undefined);
+
+    expect(mocks.writeConfigFile).toHaveBeenCalledTimes(2);
+    const message = String(respond.mock.calls.at(-1)?.[2]?.message ?? "");
+    // The old wording asked the caller to reload and retry, which does nothing
+    // for a caller whose baseline is already fresh: it is not stale, it is
+    // overtaken. And it never said the part that matters most.
+    expect(message).toMatch(/nothing was changed/iu);
+    expect(message).not.toMatch(/reload the agent list/iu);
+  });
+
+  it("leaves the filesystem as it found it when the create is refused", async () => {
+    mocks.writeConfigFile.mockReset();
+    mocks.writeConfigFile.mockResolvedValue(undefined);
+    // The bite: assert the FILESYSTEM, not merely that the call returned an
+    // error. Both directories are absent by default in this harness.
+    mocks.writeConfigFile.mockRejectedValue(new ConfigWriteConflictError());
+
+    const { promise } = makeCall("agents.create", {
+      name: "Test Agent",
+      workspace: "/home/user/agents/test",
+    });
+    await Promise.resolve(promise).catch(() => undefined);
+
+    const removed = mocks.fsRm.mock.calls.map((call) => String(call[0]));
+    expect(removed).toContain("/transcripts/test-agent");
+    expect(removed).toContain("/resolved/home/user/agents/test");
+  });
+
+  it("does not remove a workspace directory that already existed", async () => {
+    mocks.writeConfigFile.mockReset();
+    mocks.writeConfigFile.mockResolvedValue(undefined);
+    // The way this fix could do real damage, and nothing else would catch it:
+    // `workspace` may point at a folder the operator already had.
+    mocks.fsStat.mockImplementation(async (...args: unknown[]) => {
+      const target = typeof args[0] === "string" ? args[0] : "";
+      if (target === "/resolved/home/user/agents/test") return {} as import("node:fs").Stats;
+      throw createEnoentError();
+    });
+    mocks.writeConfigFile.mockRejectedValue(new ConfigWriteConflictError());
+
+    const { promise } = makeCall("agents.create", {
+      name: "Test Agent",
+      workspace: "/home/user/agents/test",
+    });
+    await Promise.resolve(promise).catch(() => undefined);
+
+    const removed = mocks.fsRm.mock.calls.map((call) => String(call[0]));
+    expect(removed).toContain("/transcripts/test-agent");
+    expect(removed).not.toContain("/resolved/home/user/agents/test");
   });
 
   it("ensures workspace is set up before writing config", async () => {
@@ -570,12 +655,17 @@ describe("agents.delete", () => {
     expect(mocks.movePathToTrash).not.toHaveBeenCalled();
     expect(respond).not.toHaveBeenCalledWith(true, expect.anything(), undefined);
     if (_label === "conflict") {
+      // Delete does NOT retry -- that is deliberate (#572 scoped the retry to
+      // create) -- but it shares the refusal wording, and the wording changed:
+      // "reload the agent list and retry" prescribed a remedy that does nothing
+      // for a caller whose baseline is already fresh, and never said the part
+      // that matters, which is that nothing was changed.
       expect(respond).toHaveBeenCalledWith(
         false,
         undefined,
         expect.objectContaining({
           code: "INVALID_REQUEST",
-          message: expect.stringMatching(/reload|retry/iu),
+          message: expect.stringMatching(/nothing was changed/iu),
         }),
       );
     }

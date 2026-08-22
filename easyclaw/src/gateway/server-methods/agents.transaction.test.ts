@@ -171,7 +171,7 @@ describe("gateway agent create transaction", () => {
     });
   });
 
-  it("preserves the exact tombstone when the create loses the root CAS", async () => {
+  it("re-derives against the config that won the root CAS, losing neither", async () => {
     await withTempAgentConfig(async ({ root, configPath }) => {
       writeAgentDeletionTombstone("work");
       const tombstonePath = agentDeletionTombstonePath("work");
@@ -187,17 +187,21 @@ describe("gateway agent create transaction", () => {
 
       await Promise.resolve(promise).catch(() => undefined);
 
-      expect(await fs.readFile(configPath, "utf8")).toBe(winningRoot);
-      expect(await fs.readFile(tombstonePath)).toEqual(tombstoneBefore);
-      await expect(fs.readFile(agentFilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
-      expect(respond).toHaveBeenCalledWith(
-        false,
-        undefined,
-        expect.objectContaining({
-          code: "INVALID_REQUEST",
-          message: expect.stringMatching(/reload|retry/iu),
-        }),
-      );
+      // Since #572 a lost race is absorbed once, by RE-DERIVING against the
+      // config that won rather than by re-writing the one that lost. So the
+      // create now completes, and the assertion that matters is stronger than
+      // "nothing happened": the winning edit must still be there afterwards.
+      const after = JSON.parse(await fs.readFile(configPath, "utf8")) as Record<string, unknown>;
+      expect((after.logging as { level?: string } | undefined)?.level).toBe("debug");
+      expect(after.agents).toBeDefined();
+      // The tombstone is CLEARED here, and that is right: the create completed,
+      // and reviving the id is what a completed create does. The old property --
+      // a tombstone left byte-identical when the create does not complete -- is
+      // still pinned, by `keeps a tombstoned id untouched when the create commit
+      // conflicts` in agents-mutate.test.ts, which loses twice and so refuses.
+      expect(tombstoneBefore.length).toBeGreaterThan(0);
+      expect(hasAgentDeletionTombstone("work")).toBe(false);
+      expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true }), undefined);
     });
   });
 });
@@ -269,12 +273,14 @@ describe("gateway agent delete transaction", () => {
       expect(await fs.readFile(agentProfilePath("work"))).toEqual(seeded.profileBefore);
       expect(hasAgentDeletionTombstone("work")).toBe(false);
       expect(movePathToTrashMock).not.toHaveBeenCalled();
+      // Delete does not retry -- #572 scoped that to create -- so this case is
+      // unchanged apart from the shared refusal wording.
       expect(respond).toHaveBeenCalledWith(
         false,
         undefined,
         expect.objectContaining({
           code: "INVALID_REQUEST",
-          message: expect.stringMatching(/reload|retry/iu),
+          message: expect.stringMatching(/nothing was changed/iu),
         }),
       );
     });

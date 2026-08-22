@@ -60,18 +60,48 @@ const BOOTSTRAP_FILE_NAMES = [
 const BOOTSTRAP_FILE_NAMES_POST_ONBOARDING = BOOTSTRAP_FILE_NAMES.filter(
   (name) => name !== DEFAULT_BOOTSTRAP_FILENAME,
 );
+// Said only when the retry below has ALSO lost. "Reload the agent list and
+// retry" was the old wording and it prescribed a remedy that cannot work for a
+// caller whose baseline is already fresh (#572): such a caller is not stale, it
+// is overtaken, so re-reading changes nothing. What is true is that something
+// else is writing config right now.
 const CONFIG_WRITE_CONFLICT_MESSAGE =
-  "config changed since last load; reload the agent list and retry";
+  "another process was writing the config at the same time; nothing was changed -- try again shortly";
 
 async function writeAgentConfigOrRespond(
   config: Parameters<typeof writeConfigFile>[0],
   options: NonNullable<Parameters<typeof writeConfigFile>[1]>,
   respond: RespondFn,
+  /**
+   * Opt-in, and only `agents.create` opts in (#572). It returns a config
+   * rebuilt against a freshly loaded baseline, or null if the change is no
+   * longer applicable. A delete or an update that loses a race is a different
+   * question and is deliberately left alone: absorbing their conflicts here
+   * would change what they do to the trash and to agent files.
+   */
+  retry?: { rebuild: () => Parameters<typeof writeConfigFile>[0] | null },
 ): Promise<boolean> {
   try {
     await writeConfigFile(config, options);
     return true;
   } catch (error) {
+    if (retry && isConfigWriteConflictError(error)) {
+      const rebuilt = retry.rebuild();
+      if (rebuilt) {
+        try {
+          await writeConfigFile(rebuilt, options);
+          return true;
+        } catch (retryError) {
+          return handleAgentConfigWriteFailure(retryError, respond);
+        }
+      }
+    }
+    return handleAgentConfigWriteFailure(error, respond);
+  }
+}
+
+function handleAgentConfigWriteFailure(error: unknown, respond: RespondFn): boolean {
+  {
     // The config/agent transaction committed; only runtime refresh or outer
     // lock finalization failed. Treat persistence as the commit point so
     // delete can finish its non-retryable trash cleanup exactly once.
@@ -87,6 +117,26 @@ async function writeAgentConfigOrRespond(
       errorShape(ErrorCodes.INVALID_REQUEST, CONFIG_WRITE_CONFLICT_MESSAGE),
     );
     return false;
+  }
+}
+
+async function pathExists(target: string): Promise<boolean> {
+  try {
+    await fs.stat(target);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Best effort: a failed cleanup must not turn a refused create into a throw. */
+async function removeIfPresent(target: string): Promise<void> {
+  try {
+    await fs.rm(target, { recursive: true, force: true });
+  } catch {
+    // The write already failed and has been responded to; nothing here can
+    // improve the caller's outcome, and throwing would replace a clear refusal
+    // with an unrelated error.
   }
 }
 
@@ -539,9 +589,9 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    const cfg = loadConfig();
     const rawName = String(params.name ?? "").trim();
     const agentId = normalizeAgentId(rawName);
+    let cfg = loadConfig();
     if (agentId === DEFAULT_AGENT_ID || agentId === ENGRAM_AGENT_ID) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `"${agentId}" is reserved`));
       return;
@@ -576,12 +626,47 @@ export const agentsHandlers: GatewayRequestHandlers = {
     // Ensure workspace & transcripts exist BEFORE writing config so a failure
     // here does not leave a broken config entry behind.
     const skipBootstrap = Boolean(nextConfig.agents?.defaults?.skipBootstrap);
-    await ensureAgentWorkspace({ dir: workspaceDir, ensureBootstrapFiles: !skipBootstrap });
-    await fs.mkdir(resolveSessionTranscriptsDirForAgent(agentId), { recursive: true });
+    // Note what we are about to create, so a refused write can leave the
+    // filesystem as it found it (#572). Only what THIS call created is removed:
+    // `workspace` may point at a folder the operator already had, and deleting
+    // that on a lost race would be far worse than the orphan it fixes.
+    const transcriptsDir = resolveSessionTranscriptsDirForAgent(agentId);
+    const workspaceExisted = await pathExists(workspaceDir);
+    const transcriptsExisted = await pathExists(transcriptsDir);
 
+    await ensureAgentWorkspace({ dir: workspaceDir, ensureBootstrapFiles: !skipBootstrap });
+    await fs.mkdir(transcriptsDir, { recursive: true });
+
+    // One retry on a lost race, and it RE-DERIVES rather than re-writing (#572).
+    // Writing the same computed config a second time would overwrite whatever
+    // won the first race, which is the loss the guard exists to prevent -- two
+    // transaction tests caught exactly that. So reload, confirm the name is
+    // still free, rebuild against the config that won, and write once more.
+    //
+    // Once, not a loop: on a box being written continuously a loop would spin,
+    // and two losses running is real contention the caller should be told about
+    // rather than have hidden.
     if (
-      !(await writeAgentConfigOrRespond(nextConfig, { agentFileReviveIds: [agentId] }, respond))
+      !(await writeAgentConfigOrRespond(nextConfig, { agentFileReviveIds: [agentId] }, respond, {
+        rebuild: () => {
+          cfg = loadConfig();
+          if (findAgentEntryIndex(listAgentEntries(cfg), agentId) >= 0) return null;
+          let rebuilt = applyAgentConfig(cfg, {
+            agentId,
+            name: rawName,
+            workspace: workspaceDir,
+            ...(emoji ? { emoji } : {}),
+            ...(avatar ? { avatar } : {}),
+          });
+          return applyAgentConfig(rebuilt, { agentId, agentDir: resolveAgentDir(rebuilt, agentId) });
+        },
+      }))
     ) {
+      // The directories go first on purpose -- a failure creating them must not
+      // leave a config entry pointing at nothing -- so the fix for the other
+      // direction is to undo, not to reorder.
+      if (!transcriptsExisted) await removeIfPresent(transcriptsDir);
+      if (!workspaceExisted) await removeIfPresent(workspaceDir);
       return;
     }
 
