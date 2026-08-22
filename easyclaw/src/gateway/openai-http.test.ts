@@ -1320,6 +1320,66 @@ describe("gateway restart reporting", () => {
     expect(res.status).not.toBe(503);
   });
 
+  it("answers 503 rather than a placeholder when a stop empties the turn", async () => {
+    // The live shape on mai: an abort RESOLVES the run, so this arrives looking
+    // like a completed turn with nothing in it, and the placeholder used to go
+    // out as the assistant's answer with finish_reason "stop" (#509).
+    const { markGatewayDraining } = await import("../process/command-queue.js");
+    markGatewayDraining();
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({ payloads: [] });
+    const res = await postChatCompletions(enabledPort, {
+      model: "openai-codex/gpt-5.6-luna",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    const body = (await res.json()) as {
+      error?: { code?: string };
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+
+    expect(res.status).toBe(503);
+    expect(body.error?.code).toBe("gateway_restarting");
+    expect(JSON.stringify(body)).not.toContain("No response from OpenClaw.");
+    await resetDraining();
+  });
+
+  it("keeps a partial answer when a stop cuts the turn short", async () => {
+    // Deliberately NOT 503: discarding text the caller can use is the worse
+    // trade. How to mark a cut-short turn is a wire-contract question, raised
+    // separately rather than decided here.
+    const { markGatewayDraining } = await import("../process/command-queue.js");
+    markGatewayDraining();
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({ payloads: [{ text: "half an answer" }] });
+    const res = await postChatCompletions(enabledPort, {
+      model: "openai-codex/gpt-5.6-luna",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    const body = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+
+    expect(res.status).toBe(200);
+    expect(body.choices?.[0]?.message?.content).toBe("half an answer");
+    await resetDraining();
+  });
+
+  it("still answers an empty turn with the placeholder when nothing is draining", async () => {
+    await resetDraining();
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({ payloads: [] });
+    const res = await postChatCompletions(enabledPort, {
+      model: "openai-codex/gpt-5.6-luna",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    const body = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+
+    expect(res.status).toBe(200);
+    expect(body.choices?.[0]?.message?.content).toBe("No response from OpenClaw.");
+  });
+
   it("keeps a classified provider failure's own reason during the drain window", async () => {
     // The drain state explains an UNEXPLAINED failure, never one that already
     // knows what it is. Relabelling a provider ceiling "restarting" barely

@@ -734,13 +734,37 @@ export async function handleOpenResponsesHttpRequest(
         return true;
       }
 
-      const content =
+      const producedText =
         Array.isArray(payloads) && payloads.length > 0
           ? payloads
               .map((p) => (typeof p.text === "string" ? p.text : ""))
               .filter(Boolean)
               .join("\n\n")
-          : "No response from OpenClaw.";
+          : "";
+
+      // An abort resolves the run rather than rejecting it, so a turn ended by
+      // a stop reaches here looking completed with nothing to say, and the
+      // placeholder would go out as the answer (#509, seen live on mai).
+      // Nothing was produced and the reason is known. Partial output is left
+      // alone on purpose -- discarding text the caller can use is the worse
+      // trade, and marking it is a wire-contract question.
+      if (!producedText && isGatewayDraining()) {
+        rememberResponseSession();
+        sendJson(
+          res,
+          503,
+          createResponseResource({
+            id: responseId,
+            model: responseModel,
+            status: "failed",
+            output: [],
+            error: { code: "gateway_restarting", message: GATEWAY_RESTARTING_MESSAGE },
+          }),
+        );
+        return true;
+      }
+
+      const content = producedText || "No response from OpenClaw.";
 
       const response = createResponseResource({
         id: responseId,

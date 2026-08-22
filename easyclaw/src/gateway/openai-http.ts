@@ -8,7 +8,7 @@ import {
 } from "../agents/model-refused-error.js";
 import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/params.js";
 import { createDefaultDeps } from "../cli/deps.js";
-import { isGatewayDraining } from "../process/command-queue.js";
+import { GatewayDrainingError, isGatewayDraining } from "../process/command-queue.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpChatCompletionsConfig } from "../config/types.gateway.js";
 import { emitAgentEvent, getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
@@ -831,16 +831,20 @@ function coerceRequest(val: unknown): OpenAiChatCompletionRequest {
   return val as OpenAiChatCompletionRequest;
 }
 
-function resolveAgentResponseText(result: unknown): string {
+/** The run's own text, or "" when it produced none. */
+export function agentResponseTextOrEmpty(result: unknown): string {
   const payloads = (result as { payloads?: Array<{ text?: string }> } | null)?.payloads;
   if (!Array.isArray(payloads) || payloads.length === 0) {
-    return "No response from OpenClaw.";
+    return "";
   }
-  const content = payloads
+  return payloads
     .map((p) => (typeof p.text === "string" ? p.text : ""))
     .filter(Boolean)
     .join("\n\n");
-  return content || "No response from OpenClaw.";
+}
+
+function resolveAgentResponseText(result: unknown): string {
+  return agentResponseTextOrEmpty(result) || "No response from OpenClaw.";
 }
 
 export async function handleOpenAiHttpRequest(
@@ -991,6 +995,19 @@ export async function handleOpenAiHttpRequest(
 
       const content = resolveAgentResponseText(result);
       const usage = extractAgentUsage(result);
+
+      // An abort resolves the run rather than rejecting it, so a turn ended by
+      // a stop arrives here looking like a completed one with nothing to say
+      // -- and the placeholder below would go out as the assistant's answer
+      // with finish_reason "stop" (#509, seen live on mai). Nothing was
+      // produced and the reason is known, so say it. Partial output is left
+      // alone deliberately: discarding text the caller can use would be a
+      // worse trade, and how to mark it is a wire-contract question.
+      if (!agentResponseTextOrEmpty(result) && isGatewayDraining()) {
+        const classified = classifyOpenAiHttpError(new GatewayDrainingError());
+        sendJson(res, classified.status, classified.body);
+        return true;
+      }
 
       sendJson(res, 200, {
         id: runId,

@@ -1151,6 +1151,38 @@ describe("gateway restart reporting", () => {
     await resetDraining();
   });
 
+  it("answers 503 rather than a placeholder when a stop empties the turn", async () => {
+    const { markGatewayDraining } = await import("../process/command-queue.js");
+    markGatewayDraining();
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({ payloads: [] });
+    const res = await postResponses(enabledPort, {
+      model: "openai-codex/gpt-5.6-luna",
+      input: "hi",
+    });
+    const body = (await res.json()) as { status?: string; error?: { code?: string } };
+
+    expect(res.status).toBe(503);
+    expect(body.error?.code).toBe("gateway_restarting");
+    expect(JSON.stringify(body)).not.toContain("No response from OpenClaw.");
+    await resetDraining();
+  });
+
+  it("keeps a partial answer when a stop cuts the turn short", async () => {
+    const { markGatewayDraining } = await import("../process/command-queue.js");
+    markGatewayDraining();
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({ payloads: [{ text: "half an answer" }] });
+    const res = await postResponses(enabledPort, {
+      model: "openai-codex/gpt-5.6-luna",
+      input: "hi",
+    });
+
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(await res.json())).toContain("half an answer");
+    await resetDraining();
+  });
+
   it("leaves an ordinary failure as 500 when nothing is draining", async () => {
     await resetDraining();
     const { res, body } = await failWith(new Error("request was aborted"));
