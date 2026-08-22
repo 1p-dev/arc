@@ -39,13 +39,15 @@ afterEach(() => {
   const globals = globalThis as Record<string, unknown>;
   delete globals.__g1_diskSafeguardOrchestrationStarted;
   delete globals.__g1_diskSafeguardStoppedEpisode;
+  delete globals.__g1_diskSafeguardUnshedAttempts;
+  delete globals.__g1_diskSafeguardStopInFlight;
 });
 
 describe("disk safeguard orchestration stop", () => {
-  it("cancels active jobs only and isolates failures", async () => {
+  it("sheds active jobs only, and isolates a thrown failure", async () => {
     const cancelJob = vi
       .fn()
-      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ jobId: "active-a", shed: true, termination: "requested" })
       .mockRejectedValueOnce(new Error("database full"));
 
     const result = await stopActiveJobsForDiskSafeguard("disk-1", {
@@ -67,8 +69,52 @@ describe("disk safeguard orchestration stop", () => {
       "active-b",
       "Low-disk safeguard entered (episode disk-1).",
     );
-    expect(result.cancelledJobIds).toEqual(["active-a"]);
-    expect(result.failures).toEqual([{ jobId: "active-b", error: "database full" }]);
+    expect(result.shedJobIds).toEqual(["active-a"]);
+    expect(result.notShed).toEqual([
+      { jobId: "active-b", shed: false, error: "database full" },
+    ]);
+  });
+
+  it("does NOT count a job as shed when the stop reached nothing", async () => {
+    // The whole of #472: job_cancel answered status ok -- the store rows were
+    // cancelled -- while `termination: "failed"` says the signal reached no
+    // coordinator, so the work is still running and still writing to the disk
+    // the safeguard is trying to protect.
+    const result = await stopActiveJobsForDiskSafeguard("disk-1", {
+      listJobs: async () => [{ id: "job-1", status: "active" }] as never,
+      cancelJob: async (jobId) => ({
+        jobId,
+        shed: false,
+        termination: "failed",
+        coordinatorsStopped: 0,
+      }),
+    });
+
+    expect(result.shedJobIds).toEqual([]);
+    expect(result.notShed).toEqual([
+      { jobId: "job-1", shed: false, termination: "failed", coordinatorsStopped: 0 },
+    ]);
+  });
+
+  it("counts a delivered stop, and a job with nothing left to stop, as shed", async () => {
+    // "requested" is the best the platform honestly reports -- `confirmed` is
+    // reserved for an observation it never makes -- and an empty stop list also
+    // reports "requested", meaning there was no live target. Both are done.
+    const result = await stopActiveJobsForDiskSafeguard("disk-1", {
+      listJobs: async () => [
+        { id: "delivered", status: "active" },
+        { id: "nothing-to-stop", status: "active" },
+      ] as never,
+      cancelJob: async (jobId) => ({
+        jobId,
+        shed: true,
+        termination: "requested",
+        coordinatorsStopped: jobId === "delivered" ? 1 : 0,
+      }),
+    });
+
+    expect(result.shedJobIds).toEqual(["delivered", "nothing-to-stop"]);
+    expect(result.notShed).toEqual([]);
   });
 
   it("registers the feature-detected entry handler", async () => {
@@ -106,5 +152,95 @@ describe("disk safeguard orchestration stop", () => {
     startDiskSafeguardOrchestrationHandler(api);
 
     await vi.waitFor(() => expect(mocks.cancelExecute).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("disk safeguard latch and escalation", () => {
+  function seamEnteringEpisode(episodeId: string) {
+    let subscriber: ((event: Record<string, unknown>) => void) | undefined;
+    mocks.loadSeam.mockResolvedValue({
+      getDiskSafeguardStatus: () => ({ active: false, episodeId: null }),
+      onDiskSafeguardChange: (callback: (event: Record<string, unknown>) => void) => {
+        subscriber = callback;
+        return () => undefined;
+      },
+    });
+    return {
+      enter: async () => {
+        await vi.waitFor(() => expect(subscriber).toBeTypeOf("function"));
+        // One stop runs at a time. Waiting for the previous one to release the
+        // in-flight flag is what makes a second evaluation a real retry rather
+        // than a call the guard silently drops.
+        await vi.waitFor(() =>
+          expect(
+            (globalThis as Record<string, unknown>).__g1_diskSafeguardStopInFlight ?? false,
+          ).toBe(false),
+        );
+        subscriber?.({ transition: "entered", episodeId });
+      },
+    };
+  }
+
+  const cancelFailed = () => ({
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({ status: "ok", termination: "failed", coordinatorsStopped: 0 }),
+      },
+    ],
+  });
+
+  it("leaves the episode UNHANDLED when nothing was shed, so it is tried again", async () => {
+    // The latch used to be taken before the work: a total failure recorded the
+    // episode as handled and no evaluation ever retried it (#472).
+    mocks.listJobs.mockResolvedValue([{ id: "job-1", status: "active" }]);
+    mocks.cancelExecute.mockImplementation(async () => cancelFailed());
+    const seam = seamEnteringEpisode("disk-stuck");
+
+    startDiskSafeguardOrchestrationHandler(api);
+    await seam.enter();
+    await vi.waitFor(() => expect(mocks.cancelExecute).toHaveBeenCalledTimes(1));
+
+    const globals = globalThis as Record<string, unknown>;
+    expect(globals.__g1_diskSafeguardStoppedEpisode).toBeUndefined();
+
+    // A second evaluation of the same episode must try again.
+    await seam.enter();
+    await vi.waitFor(() => expect(mocks.cancelExecute).toHaveBeenCalledTimes(2));
+  });
+
+  it("latches only once every job was shed, and then stops retrying", async () => {
+    mocks.listJobs.mockResolvedValue([{ id: "job-1", status: "active" }]);
+    const seam = seamEnteringEpisode("disk-ok");
+
+    startDiskSafeguardOrchestrationHandler(api);
+    await seam.enter();
+    await vi.waitFor(() => expect(mocks.cancelExecute).toHaveBeenCalledTimes(1));
+
+    const globals = globalThis as Record<string, unknown>;
+    await vi.waitFor(() => expect(globals.__g1_diskSafeguardStoppedEpisode).toBe("disk-ok"));
+
+    await seam.enter();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mocks.cancelExecute).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the safeguard is stuck ONCE, after three failed evaluations", async () => {
+    mocks.listJobs.mockResolvedValue([{ id: "job-1", status: "active" }]);
+    mocks.cancelExecute.mockImplementation(async () => cancelFailed());
+    const seam = seamEnteringEpisode("disk-stuck");
+
+    startDiskSafeguardOrchestrationHandler(api);
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      await seam.enter();
+      await vi.waitFor(() => expect(mocks.cancelExecute).toHaveBeenCalledTimes(attempt));
+    }
+
+    const stuck = logger.warn.mock.calls
+      .map((call) => String(call[0]))
+      .filter((line) => line.includes("disk safeguard STUCK"));
+    // Once, not once per evaluation: a disk-full incident is noisy enough.
+    expect(stuck).toHaveLength(1);
+    expect(stuck[0]).toContain("job-1");
   });
 });
