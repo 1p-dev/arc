@@ -350,8 +350,26 @@ export function createToolsLoadTool(
           ? ` NOTE: ${unavailableTools.join(", ")} ${unavailableTools.length === 1 ? "is" : "are"} not in your role's tool policy and ${unavailableTools.length === 1 ? "was" : "were"} NOT loaded -- to use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "))}.`
           : "";
 
+        // `unknownTools` rode in the payload with nothing in the message to
+        // explain it, so a name that does not exist got the "already attached"
+        // sentence and no hint that it was wrong (#564).
+        const unknownNote = unknownTools.length
+          ? ` NOTE: ${unknownTools.join(", ")} ${unknownTools.length === 1 ? "is not a registered tool" : "are not registered tools"} on this platform, so nothing was attached for ${unknownTools.length === 1 ? "it" : "them"}. Check the name with \`tools_search\` rather than retrying the same one.`
+          : "";
+        const unknownToolsetNote = unknownToolsets.length
+          ? ` NOTE: ${unknownToolsets.join(", ")} ${unknownToolsets.length === 1 ? "is not a defined toolset" : "are not defined toolsets"}, so nothing was attached for ${unknownToolsets.length === 1 ? "it" : "them"}.`
+          : "";
+
         // No-op: nothing new. Skip the auto-bump so we don't burn a bump
         // and don't render a duplicate "Tools Loaded" card.
+        //
+        // Which no-op it was decides what the agent should do next, so the
+        // message says which. "Already attached, no action needed" is true
+        // ONLY when something was already present; saying it for a name that
+        // does not exist, or for a toolset policy clamped away, sends the
+        // agent to call a tool it does not have and fail at dispatch with
+        // "not found" -- the loop #513/#515 closed, reached by the branch
+        // that fix did not touch (#564).
         if (diff.added.length === 0) {
           return ok({
             loaded: [],
@@ -364,7 +382,11 @@ export function createToolsLoadTool(
             ...(hardExcluded.length ? { excludedByDesign: hardExcluded.map((e) => e.name) } : {}),
             autoBump: { scheduled: false, remaining: 0, batched: false, skipped: "noop" },
             message:
-              "Already loaded earlier in this session -- the schemas are already attached. No action needed; just continue with the user's request." +
+              (diff.alreadyPresent.length > 0
+                ? "Already loaded earlier in this session -- the schemas are already attached. No action needed; just continue with the user's request."
+                : "Nothing was attached by this call, and nothing was already loaded.") +
+              unknownNote +
+              unknownToolsetNote +
               unavailNote +
               ownerOnlyNote +
               excludedNote,

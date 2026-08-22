@@ -82,6 +82,41 @@ describe("tools_load and a tool no policy can grant", () => {
     expect(result.message).not.toContain("ask the operator");
   });
 
+  it("does not claim a tool is attached when the name does not exist (#564)", async () => {
+    // The #513 harm reached by the branch that fix did not touch: an agent told
+    // "already attached, no action needed" calls the tool and gets "not found".
+    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+
+    const result = await tool.execute(
+      "call-unknown",
+      { tools: ["definitely_not_a_tool_19958"] },
+      { sessionKey: "agent:main:aa:unknown-tool", agentId: "main" },
+    );
+
+    expect(result).toMatchObject({ status: "ok", loaded: [] });
+    expect(result.unknownTools).toEqual(["definitely_not_a_tool_19958"]);
+    expect(result.message).not.toContain("already attached");
+    expect(result.message).not.toContain("No action needed");
+    expect(result.message).toContain("not a registered tool");
+    expect(result.message).toContain("definitely_not_a_tool_19958");
+  });
+
+  it("keeps the already-attached sentence when something really was attached", async () => {
+    // The direction that must not regress: the sentence is correct for its own
+    // case and an agent relies on it to stop retrying.
+    mockedLoadTools.mockResolvedValue({ added: [], alreadyPresent: ["web_search"] });
+    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+
+    const result = await tool.execute(
+      "call-already",
+      { tools: ["web_search"] },
+      { sessionKey: "agent:main:aa:already", agentId: "main" },
+    );
+
+    expect(result.message).toContain("already attached");
+    expect(result.message).toContain("No action needed");
+  });
+
   it("still grants oc_vault to an ordinary agent", async () => {
     mockedLoadTools.mockResolvedValue({ added: ["oc_vault"], alreadyPresent: [] });
     const tool = createToolsLoadTool(undefined, undefined, "main", true);
