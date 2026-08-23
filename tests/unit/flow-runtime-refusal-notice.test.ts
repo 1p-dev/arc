@@ -80,6 +80,23 @@ describe("a caller-input refusal (#599)", () => {
     expect(notices).toHaveLength(1);
     expect(notices[0]).toContain("session_target_not_found");
     expect(notices[0]).toContain(run.id);
+    // The bridge's message is a fragment with no trailing stop, and this notice
+    // reached a real operator reading "does not exist No healing pass was run".
+    expect(notices[0]).toContain("target chat does not exist. No healing pass");
+    expect(notices[0]).not.toMatch(/exist No healing/);
+  });
+
+  it("does not double the stop when the message already ends in one", async () => {
+    const run = createTestRun();
+    recordCallerInputRefusalForTests(run.id, {
+      error: "session_target_not_found",
+      message: "target chat does not exist.",
+    });
+
+    await requestFlowRunHealing(api, { runId: run.id, reason: "artifact_failed" });
+
+    expect(notices[0]).toContain("target chat does not exist. No healing pass");
+    expect(notices[0]).not.toContain("exist.. No healing");
   });
 
   it("notifies once per run, not once per failure", async () => {

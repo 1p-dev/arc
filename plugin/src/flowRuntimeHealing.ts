@@ -90,10 +90,18 @@ export async function requestFlowRunHealing(
     //
     // Once per run: `takeCallerInputRefusal` deletes on read, and this is the
     // only reader.
+    // The bridge's message is a fragment and does not end in a stop, so the
+    // notice supplied its own sentence boundary and got "does not exist No
+    // healing pass was run" in front of an operator. Ended here rather than
+    // assumed: the message comes from an error the bridge classified, and
+    // nothing promises how it is punctuated.
+    const detail = /[.!?]$/.test(refusal.message.trim())
+      ? refusal.message.trim()
+      : `${refusal.message.trim()}.`;
     await notifyOperator(
       api,
       `Flow run ${run.id} (${run.flowName}) stopped: ${refusal.error}. ` +
-        `${refusal.message} No healing pass was run -- this is a permanent ` +
+        `${detail} No healing pass was run -- this is a permanent ` +
         `caller-side condition and re-running the artifact will not change it.`,
     );
     return;
