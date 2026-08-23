@@ -19,6 +19,8 @@ Make the summary detailed enough for continuation without redoing completed work
 
 Prefer newer state when old and new information conflict. Distinguish confirmed facts from proposals and unresolved choices. Remove repetition and obsolete intermediate reasoning, but retain anything another model would need to act safely.
 
+Do not spend the budget re-explaining what a capable agent already knows how to do: general technique, how a tool or language works, and anything it can reason out from first principles all arrive with it. The exception is a way of working it could not guess -- a command or sequence that has to be run a particular way, or a pitfall already hit and the workaround that settled it.
+
 When <continuity-hints> contains a Retained trail block, it is a bounded view of the newer suffix that remains verbatim immediately after this summary in continuation context. Use that trail to understand the complete state, resolve conflicts and avoid preserving obsolete prefix state. Do not copy, summarise or cite the retained trail itself.
 
 Use exactly these headings, in this order:
