@@ -167,8 +167,12 @@ export function formatOrphanedAccountSessionsNote(
   }
   const lines = [...byChannelAccount.entries()].map(([key, entries]) => {
     const [channel, accountId] = key.split(":");
-    const chats = entries.length === 1 ? "1 chat" : `${entries.length} chats`;
-    return `  ${channel}: ${chats} still reference account "${accountId}", which is not configured.`;
+    const count = entries.length;
+    const chats = count === 1 ? "1 chat" : `${count} chats`;
+    // The verb agrees with the count. Pluralising one and not the other is
+    // visible to an operator on the singular case, which is the common one.
+    const verb = count === 1 ? "references" : "reference";
+    return `  ${channel}: ${chats} still ${verb} account "${accountId}", which is not configured.`;
   });
   return [
     "Some conversations reference a channel account that no longer exists:",

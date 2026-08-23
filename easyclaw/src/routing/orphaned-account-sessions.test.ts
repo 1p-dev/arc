@@ -181,6 +181,20 @@ describe("formatOrphanedAccountSessionsNote", () => {
     expect(formatOrphanedAccountSessionsNote([])).toBeUndefined();
   });
 
+  it("agrees the verb with the count, including the singular", () => {
+    // Seen on mai during #566's live check: "1 chat still reference account".
+    // The count was pluralised and the verb was not, on the case an operator is
+    // most likely to meet.
+    const one = formatOrphanedAccountSessionsNote(
+      findOrphanedAccountSessions({
+        channels: { telegram: { accounts: { new: {} } } },
+        sessionKeys: ["agent:main:telegram:old:direct:1"],
+      }),
+    );
+    expect(one).toContain("1 chat still references account");
+    expect(one).not.toContain("1 chat still reference account");
+  });
+
   it("states the fact, the cost, the remedy and where the remedy stops working", () => {
     const note = formatOrphanedAccountSessionsNote(
       findOrphanedAccountSessions({
@@ -191,7 +205,7 @@ describe("formatOrphanedAccountSessionsNote", () => {
         ],
       }),
     );
-    expect(note).toContain("2 chats");
+    expect(note).toContain("2 chats still reference");
     expect(note).toContain('"old"');
     expect(note).toContain("pin-delivery");
     // The timing caveat is the point: a rebuilt agent has already had its
