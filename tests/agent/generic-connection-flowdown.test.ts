@@ -2182,6 +2182,39 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
     // not become ready within 300000ms" while the compile was still healthy and
     // running: a timeout reported as a test failure. The constant for this wait
     // already existed and this call was simply not passing it.
+    // FAIL FAST when no job is DISPATCHED, instead of spending the whole compile
+    // budget on something that was never started. On 2026-08-23 this wait
+    // consumed its full 30 minutes and reported "did not become ready within
+    // 1800000ms", which reads as a slow compile -- and {895}'s job-store read
+    // showed no compile job had been created on mai at all in that window. The
+    // wait was correct and the thing it waited for did not exist.
+    //
+    // A dispatched compile shows up as a job within a couple of minutes; the
+    // 8-15 minutes are the compile itself, which the longer bound below still
+    // covers. So: short bound on EXISTENCE, long bound on COMPLETION.
+    const JOB_DISPATCH_TIMEOUT_MS = 240_000;
+    const dispatchDeadline = Date.now() + JOB_DISPATCH_TIMEOUT_MS;
+    let dispatched = false;
+    while (Date.now() < dispatchDeadline) {
+      if ((await listExactFixtureJobs()).length > 0) {
+        dispatched = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+    }
+    if (!dispatched) {
+      // Say what the agent DID, so the failure names a behaviour rather than a
+      // duration. `user_prompt` means it stopped to ask; no calls at all means
+      // it never acted on the turn.
+      const soFar = ctx.collector.getTrace();
+      const called = ["job_create", "user_prompt", "flow_build", "workspace_write_file", "context_search"]
+        .filter((tool) => soFar && runToolEvents(soFar, compileRunId, tool, "tool_call").length > 0);
+      throw new Error(
+        `No compile job with slug '${jobSlug}' was dispatched within ${JOB_DISPATCH_TIMEOUT_MS}ms. ` +
+          `The compile turn is not slow -- nothing was started. Tools this run called: ` +
+          `${called.length ? called.join(", ") : "(none)"}.`,
+      );
+    }
     const compileTrace = await waitForToolTurn("job_create", compileRunId, COMPILE_TIMEOUT_MS);
     expectToolCalled(compileTrace, "job_create");
     expectToolNotCalled(compileTrace, "flow_build");
