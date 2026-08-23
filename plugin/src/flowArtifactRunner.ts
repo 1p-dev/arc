@@ -232,13 +232,34 @@ const flowConnectionRuntimeStore: FlowConnectionRuntimeStore = ((
  * not "none are catalogue-backed".
  */
 export async function listFlowConnectionAdapterIds(): Promise<string[]> {
+  return Object.keys(await listFlowConnectionCapabilities());
+}
+
+/**
+ * Adapter id → the capability ids that adapter publishes, or {} when no
+ * gateway runtime is retained. Same fail-open contract as the id list: an
+ * empty answer means "cannot tell". Used by the pre-flight to refuse a
+ * capability the connection does not offer while the operator is still in
+ * the chat, rather than at flow_build after the artifact and its tests are
+ * done -- which is where `gmail.readonly` (a guess; the id is `gmail`, and
+ * readonly is the access field) was caught on 2026-08-23, five minutes late.
+ */
+export async function listFlowConnectionCapabilities(): Promise<Record<string, string[]>> {
   const runtime = flowConnectionRuntimeStore.preferred ?? flowConnectionRuntimeStore.candidates[0];
-  if (!runtime?.catalogue) return [];
+  if (!runtime?.catalogue) return {};
   try {
     const adapters = await runtime.catalogue();
-    return adapters.map((adapter) => adapter.id.trim().toLowerCase()).filter(Boolean);
+    const out: Record<string, string[]> = {};
+    for (const adapter of adapters) {
+      const id = adapter.id.trim().toLowerCase();
+      if (!id) continue;
+      out[id] = (adapter.capabilities ?? [])
+        .map((capability) => capability.id.trim().toLowerCase())
+        .filter(Boolean);
+    }
+    return out;
   } catch {
-    return [];
+    return {};
   }
 }
 
@@ -459,25 +480,43 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
       );
     }
     if (connection) {
-      if (
-        connection.source !== "connection" ||
-        connection.provider !== "easy" ||
-        !/^[a-z0-9][a-z0-9-]{0,63}$/u.test(connectionAdapter) ||
-        !connectionId ||
-        connectionId.length > 200 ||
-        !/^[a-z0-9][a-z0-9-]{0,63}$/u.test(capability) ||
-        (access !== undefined &&
-          (typeof access !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(access))) ||
-        bindingId ||
-        consumer ||
-        purpose
-      ) {
+      // Six conditions used to share one sentence that named none of them. A
+      // worker read "requires connectionRef and capability only" as "remove the
+      // optional fields", stripped `access`, got the same error, and could not
+      // learn that the capability FORMAT was the problem -- `gmail.readonly`,
+      // an id with the access level folded in. Say which one failed.
+      const faults: string[] = [];
+      if (connection.source !== "connection") faults.push(`connectionRef.source must be "connection"`);
+      if (connection.provider !== "easy") faults.push(`connectionRef.provider must be "easy"`);
+      if (!/^[a-z0-9][a-z0-9-]{0,63}$/u.test(connectionAdapter)) {
+        faults.push(`connectionRef.adapter must be a catalogue adapter id (lowercase letters, digits, hyphens), got '${connectionAdapter}'`);
+      }
+      if (!connectionId) faults.push("connectionRef.id is required");
+      else if (connectionId.length > 200) faults.push("connectionRef.id is too long");
+      if (!/^[a-z0-9][a-z0-9-]{0,63}$/u.test(capability)) {
+        faults.push(
+          `capability must be the adapter's published capability id -- lowercase letters, digits and hyphens, e.g. 'gmail', 'calendar', 'drive' -- got '${capability}'`
+          + (capability.includes(".")
+            ? `; '${capability}' folds the access level into the id: use '${capability.split(".")[0]}' and put the level in access`
+            : ""),
+        );
+      }
+      if (access !== undefined && (typeof access !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(String(access)))) {
+        faults.push(`access must be readonly or readwrite, got '${String(access)}'`);
+      }
+      for (const [field, value] of [["bindingId", bindingId], ["consumer", consumer], ["purpose", purpose]] as const) {
+        if (value) faults.push(`${field} belongs to an opaque vault binding and cannot be combined with connectionRef`);
+      }
+      if (faults.length > 0) {
         throw new Error(
-          `Flowdown connection binding '${name || "unnamed"}' requires connectionRef and capability only`,
+          `Flowdown connection binding '${name || "unnamed"}' is not valid: ${faults.join("; ")}. `
+          + "A catalogue connection declares {name, connectionRef: {source, provider, adapter, id}, capability} and optionally access.",
         );
       }
       if (names.has(name)) throw new Error(`Flowdown vault binding name is duplicated: ${name}`);
       names.add(name);
+      // The faults block above has established access is a string when present.
+      const accessValue = typeof access === "string" ? access : undefined;
       definitions.push({
         name,
         connectionRef: {
@@ -487,7 +526,7 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
           id: connectionId,
         },
         capability,
-        ...(access ? { access } : {}),
+        ...(accessValue ? { access: accessValue } : {}),
       });
       continue;
     }

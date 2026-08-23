@@ -6,7 +6,7 @@ import { checkCapabilities } from "../../../flowdown/lib/capabilities.js";
 import type { CapabilityReport, ParsedFlow } from "../../../flowdown/lib/types.js";
 import { resolveAgentFlowPath, resolveFlowPath } from "./flowdown-lint.js";
 import type { WorkspaceCallerContext } from "../workspace-access.js";
-import { listFlowConnectionAdapterIds, resolveFlowdownRuntimeJsDir } from "../flowArtifactRunner.js";
+import { listFlowConnectionCapabilities, resolveFlowdownRuntimeJsDir } from "../flowArtifactRunner.js";
 import {
   classifyFlowdownIngress,
   flowdownIngressContractCoversProfile,
@@ -23,7 +23,7 @@ import { issueFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistr
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
 import { workspaceGet } from "./workspace-manager.js";
 import { resolveFlowdownCapabilityInventory } from "../flowdownCapabilityInventory.js";
-import { checkFlowdownCredentialIdentities } from "../flowdownCredentialIdentity.js";
+import { checkFlowdownCredentialIdentities, FlowdownCredentialIdentitySchema } from "../flowdownCredentialIdentity.js";
 import {
   inspectFlowdownOperatorPreflight,
   type FlowdownOperatorPreflight,
@@ -299,8 +299,13 @@ export const FlowdownCheckCapabilitiesInput = {
     credentials: {
       type: "array",
       description:
-        "Credential identities you resolved in this chat, one per credential the flow uses. A catalogue connection needs connectionRef (source, provider, adapter, id) plus capability; a vault binding needs bindingId, consumer and purpose. Pass the same list to job_create so the compiler receives it: the compiler cannot reach the connections catalogue, so an identity you leave out becomes a build refused after the artifact is written.",
-      items: { type: "object" },
+        "Credential identities you resolved in this chat, one per credential the flow uses. Two shapes, exactly. " +
+        "Catalogue connection: {name, connectionRef: {source: \"connection\", provider: \"easy\", adapter, id}, capability, access?} -- " +
+        "capability is the adapter's published capability id (lowercase letters, digits, hyphens: e.g. \"gmail\", \"calendar\", \"drive\"), " +
+        "and the access level is the separate access field (\"readonly\" | \"readwrite\"); \"gmail.readonly\" is not an id. " +
+        "Long-tail service with no adapter: {name, bindingId, consumer, purpose}, minted FOR the flow -- a binding minted in this chat is the agent's and a flow cannot open it. " +
+        "Pass the same list to job_create: the compiler cannot reach the catalogue, so an identity left out or mis-shaped here is a build refused after the artifact and its tests are written.",
+      items: FlowdownCredentialIdentitySchema,
     },
   },
 };
@@ -361,8 +366,10 @@ export function createFlowdownCheckCapabilitiesTool(
       // costs a full compile -- the artifact, its tests and its scenarios all
       // pass, and `flow_build` then refuses a manifest that names a capability
       // with nothing to bind it to.
+      const catalogueCapabilities = await listFlowConnectionCapabilities();
       const credentialCheck = checkFlowdownCredentialIdentities(params.credentials, {
-        catalogueAdapters: await listFlowConnectionAdapterIds(),
+        catalogueAdapters: Object.keys(catalogueCapabilities),
+        catalogueCapabilities,
       });
       if (!credentialCheck.ok) {
         return { content: [{ type: "text", text: JSON.stringify({

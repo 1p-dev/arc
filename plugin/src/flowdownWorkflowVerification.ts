@@ -19,7 +19,7 @@ import type {
 } from "./types.js";
 import type { WorkspaceCallerContext } from "./workspace-access.js";
 import { checkFlowdownCredentialIdentities } from "./flowdownCredentialIdentity.js";
-import { listFlowConnectionAdapterIds } from "./flowArtifactRunner.js";
+import { listFlowConnectionCapabilities } from "./flowArtifactRunner.js";
 import { resolveAgentFlowPath } from "./tools/flowdown-lint.js";
 
 export type FlowdownWorkflowVerificationResult =
@@ -56,8 +56,10 @@ export async function verifyFlowdownWorkflowRequest(input: {
   // #604: the seal is the only channel that reaches the compiler worker, so an
   // identity that is incomplete here becomes a build refused after the artifact
   // is written and every test has passed.
+  const catalogueCapabilities = await listFlowConnectionCapabilities();
   const credentialCheck = checkFlowdownCredentialIdentities(input.workflow.credentials, {
-    catalogueAdapters: await listFlowConnectionAdapterIds(),
+    catalogueAdapters: Object.keys(catalogueCapabilities),
+    catalogueCapabilities,
   });
   if (!credentialCheck.ok) return failure(credentialCheck.error, credentialCheck.message);
 
