@@ -9,6 +9,7 @@ import {
 import { getFlowBuild, type FlowBuild } from "./flowBuildRegistry.js";
 import { extractLastAssistantText } from "./subagent-messages.js";
 import {
+import { takeCallerInputRefusal } from "./flowRuntimeLocalBridge.js";
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
@@ -67,6 +68,20 @@ export async function requestFlowRunHealing(
 ): Promise<void> {
   const run = getRun(params.runId);
   if (!run) return;
+
+  // A caller-input refusal is not something healing can repair (#599): the flow
+  // asked for something that does not exist, and no rewrite of the artifact
+  // brings it back. Record the refusal and decline, so the trail says what
+  // happened instead of showing a pass that could only restate the 422.
+  const refusal = takeCallerInputRefusal(run.id);
+  if (refusal) {
+    appendRuntimeEvent(run.id, "runtime_refused", {
+      reason: params.reason,
+      error: refusal.error,
+      message: refusal.message,
+    }, "healing");
+    return;
+  }
 
   if (healingRequests.has(run.id)) return;
   healingRequests.add(run.id);

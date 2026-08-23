@@ -14,6 +14,27 @@ let bridge: BridgeState | null = null;
 let starting: Promise<BridgeState> | null = null;
 const registeredHandlers = new Map<string, FlowRuntimeMethodHandler>();
 
+/**
+ * The last caller-input refusal the bridge answered, per run (#599).
+ *
+ * Healing exists to repair an artifact that is wrong. A caller-input error is
+ * not that: the flow asked for something that does not exist, and no rewrite of
+ * the artifact makes the chat come back. Running a pass anyway costs minutes and
+ * can only conclude what the 422 already said, so the trail should read refusal
+ * rather than `healing_requested`.
+ *
+ * In memory on purpose: the bridge and the run live in one process, and if that
+ * process is gone so is the run. Bounded by deletion on read.
+ */
+const callerInputRefusals = new Map<string, { error: string; message: string }>();
+
+/** Read and clear the refusal recorded for a run, if any. */
+export function takeCallerInputRefusal(runId: string): { error: string; message: string } | null {
+  const found = callerInputRefusals.get(runId) ?? null;
+  if (found) callerInputRefusals.delete(runId);
+  return found;
+}
+
 export function registerFlowRuntimeLocalBridgeHandlers(
   handlers: Map<string, FlowRuntimeMethodHandler>,
 ): void {
@@ -85,6 +106,15 @@ export function startFlowRuntimeLocalBridge(
         writeJson(res, 200, { ok: true, payload });
       } catch (err) {
         const mapped = classifyBridgeThrow(err);
+        if (mapped.status >= 400 && mapped.status < 500 && mapped.error.error) {
+          const runId = typeof params.runId === "string" ? params.runId : null;
+          if (runId) {
+            callerInputRefusals.set(runId, {
+              error: mapped.error.error,
+              message: mapped.error.message,
+            });
+          }
+        }
         writeJson(res, mapped.status, { ok: false, error: mapped.error });
       }
     });

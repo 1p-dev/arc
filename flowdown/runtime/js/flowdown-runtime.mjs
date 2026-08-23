@@ -549,6 +549,40 @@ export class FlowStopRequestedError extends Error {
   }
 }
 
+/**
+ * A runtime call refused for something the CALLER got wrong, which the flow can
+ * act on (#599). #597 made the bridge answer a permanent caller-input error
+ * with a 4xx and a machine code instead of an opaque 500; until this, both
+ * transports threw on any non-2xx, so the artifact could not tell that apart
+ * from an internal fault and crashed either way.
+ *
+ * Discriminated by `name`, the way this codebase already identifies a typed
+ * error across a package boundary, so an artifact's ON ERROR handler needs no
+ * import to branch on it: `err.name === "FlowRuntimeCallerError"`, and
+ * `err.error` carries the machine code.
+ *
+ * Only a 4xx whose body names a code is a refusal. A bare 4xx is still an
+ * error: a code the bridge deliberately named is a contract, an unnamed status
+ * is not, and treating one as the other would invent a promise nothing keeps.
+ */
+export class FlowRuntimeCallerError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.name = "FlowRuntimeCallerError";
+    this.status = status;
+    this.error = code;
+  }
+}
+
+/** The machine code a bridge 4xx names, or null when it names none. */
+function callerErrorCode(status, body) {
+  if (!(status >= 400 && status < 500)) return null;
+  const error = body && typeof body === "object" ? body.error : null;
+  if (!error || typeof error !== "object") return null;
+  const code = error.error;
+  return typeof code === "string" && code ? code : null;
+}
+
 export class HttpJsonGatewayTransport {
   constructor(options = {}) {
     this.url = requiredString(options.url ?? env("EASY_GATEWAY_URL"), "gateway URL");
@@ -578,6 +612,10 @@ export class HttpJsonGatewayTransport {
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) {
+        const code = callerErrorCode(response.status, body);
+        if (code) {
+          throw new FlowRuntimeCallerError(response.status, code, body?.error?.message ?? code);
+        }
         throw new Error(`Gateway HTTP ${response.status}: ${JSON.stringify(body)}`);
       }
       return body;

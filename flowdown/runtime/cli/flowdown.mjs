@@ -906,6 +906,20 @@ class HttpJsonTransport {
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) {
+        // A 4xx that names a machine code is a refusal the flow can act on
+        // (#599), not an internal fault. Same class name as the js transport's,
+        // matched by `name` rather than by import: the two files are vendored
+        // separately and share nothing. A bare 4xx stays a plain failure --
+        // a named code is a contract, an unnamed status is not.
+        const code = callerErrorCode(response.status, body);
+        if (code) {
+          const refusal = new Error(body?.error?.message ?? code);
+          refusal.name = "FlowRuntimeCallerError";
+          refusal.status = response.status;
+          refusal.error = code;
+          refusal.exitCode = EXIT_RUNTIME_FAILURE;
+          throw refusal;
+        }
         throw new CliError(`runtime HTTP ${response.status}: ${JSON.stringify(body)}`, EXIT_RUNTIME_FAILURE);
       }
       return body;
@@ -913,6 +927,15 @@ class HttpJsonTransport {
       clearTimeout(timer);
     }
   }
+}
+
+/** The machine code a bridge 4xx names, or null when it names none (#599). */
+function callerErrorCode(status, body) {
+  if (!(status >= 400 && status < 500)) return null;
+  const error = body && typeof body === "object" ? body.error : null;
+  if (!error || typeof error !== "object") return null;
+  const code = error.error;
+  return typeof code === "string" && code ? code : null;
 }
 
 function withRunContext(params) {
