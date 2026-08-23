@@ -36,12 +36,13 @@ export function createJobRunTool(
       "For a FOLLOW-UP or REVISION of work already done on the job, do NOT start a new run: pass `resumeRunId` (the existing run id from job_status) so that run re-opens and its original coordinator continues in the SAME run, workspace and report.",
     parameters: JobRunInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, task, strategy: rawStrategy, resumeRunId, workflow } = params as {
+      const { jobId, task, strategy: rawStrategy, resumeRunId, workflow, supersedeActiveStage } = params as {
         jobId: string;
         task: string;
         strategy?: string;
         resumeRunId?: string;
         workflow?: FlowdownCompileWorkflowRequest;
+        supersedeActiveStage?: boolean;
       };
       const strategy = rawStrategy ?? "captain";
 
@@ -202,12 +203,32 @@ export function createJobRunTool(
             return { error: { error: "run_not_found", message: `Run ${resumeRunId} not found on job ${jobId}.` } } as const;
           }
           if (verifiedReplacementWorkflow) {
-            if (target.status !== "done" && target.status !== "failed") {
+            const runIsTerminal = target.status === "done" || target.status === "failed";
+            // A live run used to be a dead end. `job_provide_input` is the only
+            // other door and it opens ONLY while the job is awaiting an answer,
+            // so a correction discovered after that window closed had nowhere
+            // to go: job_run said "not terminal", provide_input said "not
+            // pending", and the caller had to talk a subagent into killing its
+            // own run to get unstuck. Supersede is that missing door, made
+            // explicit so it cannot be taken by accident.
+            if (!runIsTerminal && !supersedeActiveStage) {
+              const sealed = job.team.config.workflow?.kind === "flowdown-compile"
+                ? job.team.config.workflow.verification
+                : null;
               return {
                 error: {
                   error: "flowdown_correction_run_not_terminal",
                   message:
-                    "Use job_provide_input while a Flowdown run is awaiting an operator answer. job_run replaces the workflow only after that run is terminal.",
+                    "This run is still live, so job_run will not silently replace its seal. Answer through job_provide_input (with the workflow attached) while the job is awaiting operator input; otherwise re-send this call with supersedeActiveStage: true, which supersedes the in-flight stage and keeps its worker.",
+                  runStatus: target.status,
+                  awaitingOperatorInput: Boolean(job.orchestrator?.pendingReview),
+                  sealedSourceHash: sealed?.sourceHash ?? null,
+                  sealedReviewHash: sealed?.reviewHash ?? null,
+                  suppliedSourceHash: verifiedReplacementWorkflow.verification.sourceHash,
+                  suppliedReviewHash: verifiedReplacementWorkflow.verification.reviewHash,
+                  nextAction: job.orchestrator?.pendingReview
+                    ? `job_provide_input({ jobId: "${jobId}", answer: "<decision>", workflow: <this same workflow> })`
+                    : `job_run({ jobId: "${jobId}", resumeRunId: "${target.id}", workflow: <this same workflow>, supersedeActiveStage: true })`,
                 },
               } as const;
             }
@@ -223,10 +244,18 @@ export function createJobRunTool(
               } as const;
             }
 
+            // Mode follows the SITUATION, not the tool. A terminal run's
+            // workers are already gone, so clearing costs nothing. A live one
+            // still holds a healthy worker with a finished manifest and passing
+            // tests, and clearing throws all of it away to rebuild an identical
+            // artifact. Refreshing rebinds the same lane instead; `flow_build`
+            // independently re-checks the submitted source against the new seal
+            // (flowdown_build_source_mismatch), so a stale artifact still
+            // cannot slip through.
             const replacement = await replaceFlowdownJobWorkflow({
               job,
               workflow: verifiedReplacementWorkflow,
-              mode: "clear-stages",
+              mode: runIsTerminal ? "clear-stages" : "refresh-active-stage",
             });
             if (!replacement.ok) {
               return {

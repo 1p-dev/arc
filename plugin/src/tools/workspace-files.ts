@@ -209,7 +209,9 @@ async function flowdownCompilePlanLockMessage(
   if (!targets.some((target) => path.resolve(target.ref.uri, target.relPath) === planPath)) {
     return null;
   }
-  return "The Flowdown plan.md is locked because it is the compiler's bound context. Record completion and test evidence in the typed task result; a changed decision requires a fresh compile stage.";
+  // Naming only the lock left the last caller to work out the unlock for
+  // itself, and it guessed wrong twice. Say which call re-seals the job.
+  return "The Flowdown plan.md is locked because it is the compiler's bound context. Record completion and test evidence in the typed task result. A changed decision needs a re-sealed workflow, not an edit here: the build chat re-runs flowdown_check_capabilities and passes the fresh workflow to job_provide_input (while the job is awaiting operator input) or to job_run with supersedeActiveStage: true (once it is not).";
 }
 
 // ---------------------------------------------------------------------------

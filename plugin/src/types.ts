@@ -549,7 +549,15 @@ export type WorkerRunStatus =
   | "running"
   | "done"
   | "failed"
+  /** Paused by an operator-initiated `job_cancel`. Reversible: `job_resume` revives these. */
   | "cancelled"
+  /**
+   * Superseded by a structural change the worker cannot survive -- currently
+   * only a Flowdown re-seal clearing the compile stage this session held.
+   * Distinct from `cancelled` because a revive must NOT resurrect it: the
+   * reservation it depended on is gone, so it can never accept a build.
+   */
+  | "retired"
   | "stale_unknown";
 
 export type WorkerRun = {

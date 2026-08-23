@@ -36,7 +36,7 @@ const WorkerListInput = {
     jobId: { type: "string", description: "Optional job ID to filter workers." },
     runId: { type: "string", description: "Optional run ID to filter workers." },
     taskId: { type: "string", description: "Optional task ID to filter workers." },
-    includeTerminal: { type: "boolean", description: "Include done/failed/cancelled/stale workers. Defaults to false." },
+    includeTerminal: { type: "boolean", description: "Include done/failed/cancelled/retired/stale workers. Defaults to false." },
     onlyMine: { type: "boolean", description: "Only list workers started by this session. Defaults to false." },
     limit: { type: "number", description: "Maximum rows to return, 1-500. Defaults to 100." },
   },
@@ -213,6 +213,11 @@ function projectWorker(worker: WorkerRun) {
     status: worker.status,
     derivedState: stale ? "stale_suspect" : worker.status,
     confidence: worker.status === "stale_unknown" || stale ? "uncertain" : "high",
+    // Say outright whether this session can be steered again, so a caller does
+    // not have to know which terminal statuses are reversible. `retired` rows
+    // lost the reservation they depended on: resuming one wastes a full worker
+    // cycle and is then refused at the acceptance gate (#458).
+    resumable: worker.status !== "retired",
     spawnedAt: worker.spawnedAt,
     linkedAt: worker.linkedAt ?? null,
     lastSeenAt: worker.lastSeenAt ?? null,

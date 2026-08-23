@@ -80,7 +80,7 @@ The normal path uses one inventory call and one final permit call. If operator a
 
 For either local correction, record the amendment in `REVIEW.md` and `FLOW.md` where appropriate, repeat the affected pre-flight and final capability check, then resume the original job and run with the fresh typed workflow. Use `operation:"compile"` without `baseBuildId` when no build has yet been accepted; use `operation:"revise"` with the latest accepted `baseBuildId` after acceptance. The server rejects the wrong mode and replaces that job's verified source snapshot before resuming its original coordinator. Do not create a second job merely because the first run completed.
 
-When the active compile itself used `job_request_input`, and the operator answer changes `FLOW.md` or `REVIEW.md`, pass the fresh `operation:"compile"` workflow in `job_provide_input` with the answer. This atomically refreshes the same job's seal and unlocks its plan binding so the coordinator can update the plan and resume the existing compiler task. Passing the new hashes only in answer prose leaves the old seal intact and is insufficient.
+When the active compile itself used `job_request_input`, and the operator answer changes `FLOW.md` or `REVIEW.md`, pass the fresh `operation:"compile"` workflow in `job_provide_input` with the answer. This atomically refreshes the same job's seal and unlocks its plan binding so the coordinator can update the plan and resume the existing compiler task. Passing the new hashes only in answer prose leaves the old seal intact and is insufficient. Section 6 has the full sequence and the recovery if that window has already closed.
 
 The coordinator adds one correction task and dispatches one coding worker. It does not add a planner, rewrite `plan.md` or repeat the structural compile, even when the source was originally classified as complex. `task_spawn_worker` enforces this revision shape.
 
@@ -163,6 +163,12 @@ Do not paste skill procedures, provider records, log tails, secrets or `FLOW.md`
 ## 6. Wait for verified completion
 
 Keep the coordinator's canonical session key. A run ending is not a reply. Before reacting, call `job_status` and `worker_list`; a claimed or active task is still running.
+
+### Answering a `job_request_input` callback
+
+If the answer changes `FLOW.md` or `REVIEW.md`, amend the files, re-lint, re-run `flowdown_check_capabilities`, and pass that fresh `operation:"compile"` workflow **in the same `job_provide_input` call** as the answer. That refreshes the seal, unlocks the plan binding, and keeps the compiler's task and session, so its finished manifest and passing tests still count.
+
+Prose alone spends the job's one pending-input window and leaves the old seal standing: the compiler's next write returns `flowdown_compile_plan_locked`, and the re-seal then has no door, since the job is no longer pending. From there, re-seal and call `job_run({ resumeRunId, workflow, supersedeActiveStage: true })`, which rebinds the in-flight stage and keeps the worker.
 
 Resume the existing coordinator when its job is healthy. Do not start a replacement because one turn stopped or because a compile takes several minutes.
 

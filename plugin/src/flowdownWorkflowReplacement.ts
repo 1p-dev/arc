@@ -38,9 +38,13 @@ async function retireClearedFlowdownStages(
   for (const stage of cleared) {
     for (const worker of listWorkerRuns({ jobId, taskId: stage.taskId, includeTerminal: true })) {
       if (isWorkerTerminal(worker.status)) continue;
+      // `retired`, not `cancelled`: an operator's `job_cancel` is a pause that
+      // `job_resume` reverses by returning its workers to `running`, and this
+      // session must never come back that way. Its stage reservation is gone,
+      // so a revived row would be a phantom that can only ever be refused.
       markWorkerTerminal({
         workerSessionKey: worker.workerSessionKey,
-        status: "cancelled",
+        status: "retired",
         error:
           `the Flowdown ${stage.stage} stage this session held was cleared when the job's workflow was re-sealed; dispatch a fresh stage rather than resuming this session`,
       });

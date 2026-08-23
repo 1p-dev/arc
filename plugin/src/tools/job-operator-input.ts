@@ -21,6 +21,7 @@
 // this (compiles parking invisibly on contact-list:team / contact-list:finance).
 
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 
 import { resolveJobOperatorSession } from "../job-operator-address.js";
@@ -45,6 +46,36 @@ import type {
 import type { WorkspaceCallerContext } from "../workspace-access.js";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
 import { replaceFlowdownJobWorkflow } from "../flowdownWorkflowReplacement.js";
+import { inspectFlowdownOperatorPreflight } from "../flowdownOperatorPreflight.js";
+
+/**
+ * Has the sealed source or review drifted from what is on disk?
+ *
+ * Answering a Flowdown compile question without attaching the re-sealed
+ * workflow is the single most expensive mistake on this path: it spends the
+ * job's one pending-input window, leaves the old seal in place, and the next
+ * thing the compiler touches is rejected as `flowdown_compile_plan_locked`.
+ * Recovering from there costs a re-seal, and the re-seal cannot be applied
+ * because job_run refuses a live run while job_provide_input is no longer
+ * pending. Detecting the drift here turns that whole cascade into one refusal
+ * naming the fix. Unreadable files fail open: the later gates own that case.
+ */
+function inspectSealDrift(job: Job): { sourceHash: string; reviewHash: string } | null {
+  const workflow = job.team.config.workflow;
+  if (workflow?.kind !== "flowdown-compile") return null;
+  let current: ReturnType<typeof inspectFlowdownOperatorPreflight>;
+  try {
+    current = inspectFlowdownOperatorPreflight(
+      workflow.flowPath,
+      fs.readFileSync(workflow.flowPath, "utf8"),
+    );
+  } catch {
+    return null;
+  }
+  const drifted = current.sourceHash !== workflow.verification.sourceHash
+    || current.reviewHash !== workflow.verification.reviewHash;
+  return drifted ? { sourceHash: current.sourceHash, reviewHash: current.reviewHash } : null;
+}
 
 const log = getTaggedLogger("job-operator-input");
 
@@ -274,9 +305,13 @@ export function createJobProvideInputTool(
         const job = await getJob(jobId);
         if (!job) return { error: "not_found" as const };
         const pending = job.orchestrator?.pendingReview;
-        if (!pending) return { error: "not_pending" as const };
+        if (!pending) return { error: "not_pending" as const, job };
 
         let verifiedWorkflow: FlowdownCompileWorkflow | undefined;
+        if (!workflow) {
+          const drift = inspectSealDrift(job);
+          if (drift) return { error: "flowdown_seal_drifted" as const, drift, job };
+        }
         if (workflow) {
           const currentWorkflow = job.team.config.workflow;
           if (
@@ -371,7 +406,35 @@ export function createJobProvideInputTool(
           return err("not_found", `Job ${jobId} not found.`);
         }
         if (transition.error === "not_pending") {
-          return err("not_pending", `Job ${jobId} is not awaiting operator input.`);
+          // Saying only "not pending" sent the last caller round a loop: it
+          // went to job_run, which said "not terminal", and pointed it back
+          // here. Name the run's actual state and the one call that works.
+          const j = transition.job;
+          const live = j.team.config.workflow?.kind === "flowdown-compile";
+          return err("not_pending", `Job ${jobId} is not awaiting operator input.`, {
+            jobStatus: j.status,
+            sealedWorkflow: live ? "flowdown-compile" : null,
+            nextAction: live
+              ? `job_run({ jobId: "${jobId}", resumeRunId: "<the live run>", workflow: <re-sealed workflow>, supersedeActiveStage: true })`
+              : null,
+          });
+        }
+        if (transition.error === "flowdown_seal_drifted") {
+          const { drift, job: j } = transition;
+          const sealed = j.team.config.workflow?.kind === "flowdown-compile"
+            ? j.team.config.workflow.verification
+            : null;
+          return err(
+            "flowdown_seal_drifted",
+            "FLOW.md or REVIEW.md has changed since this job was sealed, so an answer alone would resume the coordinator against a stale seal and lock its plan. Re-run flowdown_check_capabilities and attach the fresh workflow to this same call.",
+            {
+              sealedSourceHash: sealed?.sourceHash ?? null,
+              currentSourceHash: drift.sourceHash,
+              sealedReviewHash: sealed?.reviewHash ?? null,
+              currentReviewHash: drift.reviewHash,
+              nextAction: `job_provide_input({ jobId: "${jobId}", answer: "<the same decision>", workflow: <fresh workflow from flowdown_check_capabilities> })`,
+            },
+          );
         }
         if (transition.error === "flowdown_workflow_refresh_project_invalid") {
           return err(
@@ -414,8 +477,13 @@ export function createJobProvideInputTool(
 function ok(data: Record<string, unknown>) {
   return { content: [{ type: "text", text: JSON.stringify({ status: "ok", ...data }, null, 2) }] };
 }
-function err(code: string, message: string) {
-  return { content: [{ type: "text", text: JSON.stringify({ status: "error", error: code, message }) }] };
+function err(code: string, message: string, state?: Record<string, unknown>) {
+  return {
+    content: [{
+      type: "text",
+      text: JSON.stringify({ status: "error", error: code, message, ...(state ?? {}) }),
+    }],
+  };
 }
 
 async function verifyFlowdownEmergentInputEvidence(params: {

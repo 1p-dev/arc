@@ -519,6 +519,7 @@ Your spawned workers sit in your session tree. Monitor them at phase boundaries 
 - **Make a reset task claimable:** when a failed task needs another attempt, use `task_retry` to reset its state, then wake the prior worker session and tell it to call `task_claim` before continuing. A pending or approved task can be claimed directly by the resumed worker.
 - **Inspect recent content only when necessary:** if ledger and workspace evidence cannot answer a material question, use `oc_sessions_history({ sessionKey, limit: 6, includeTools: true })`. Do not use unbounded history or `session_digest` as a routine health check.
 - **Spawn a fresh worker only as a last resort:** a fresh spawn is justified only when there is no prior session, the prior agent or context is unsuitable, the session was deleted or access is forbidden, or the resume call fails. Record that reason before `task_spawn_worker`.
+- **`resumable: false` settles it.** That row is the "session is unusable" evidence the clause above asks for; its `error` says why. The session still answers and will redo the whole task before anything refuses it, so spawn fresh. A `cancelled` row is different: that is an operator pause `job_resume` reverses, and those sessions are meant to be steered again.
 
 ### Operator-engaged tasks: hands off
 
@@ -734,7 +735,7 @@ Task state and worker chat state recover independently. A task may be reset to p
 3. If the ledger shows recent life, leave the worker running. Steer it only when it needs a correction or continuation instruction.
 4. Otherwise use `teammate({ action: "send", sessionKey, message })` to resume that exact session. The delivery path handles an active or idle recipient. Tell the worker to call `task_claim` first when the task is pending or approved. A recovered `approved` task keeps its approved plan -- dispatch it, do not re-plan it (see Plan approval).
 5. Use `task_retry` only when the task state must be reset. This does not require a new worker: resume the previous session after the reset.
-6. Use `task_spawn_worker` only when no suitable previous worker exists or the resume call fails. Record the evidence, not merely `pending`, `ended`, `failed`, or `stale_unknown` status.
+6. Use `task_spawn_worker` only when no suitable previous worker exists or the resume call fails. Record the evidence, not merely `pending`, `ended`, `failed`, or `stale_unknown` status. A `resumable: false` row is sufficient evidence on its own.
 
 If a previous coordinator session key is included in the spawn brief, recover state from `job_status`, `worker_list` and `plan.md`. A full `session_digest` requires explicit operator confirmation and is not part of normal recovery.
 

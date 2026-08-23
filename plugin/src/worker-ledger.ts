@@ -4,7 +4,7 @@ import { getDb, sqlParams } from "./db.js";
 import { emitJobUpdated } from "./events/publishers.js";
 import type { WorkerRun, WorkerRunStatus } from "./types.js";
 
-const TERMINAL_WORKER_STATUSES = new Set<WorkerRunStatus>(["done", "failed", "cancelled"]);
+const TERMINAL_WORKER_STATUSES = new Set<WorkerRunStatus>(["done", "failed", "cancelled", "retired"]);
 
 function rowToWorkerRun(row: Record<string, unknown>): WorkerRun {
   return {
@@ -57,10 +57,16 @@ export function listWorkerRuns(params: ListWorkerRunsParams = {}): WorkerRun[] {
     where.push(`status IN (${statuses.map(() => "?").join(", ")})`);
     bindings.push(...statuses);
   } else if (params.includeTerminal !== true) {
-    // stale_unknown means "the run ENDED, outcome unknown" (subagent_ended with
-    // outcome ok, or the startup reaper) -- it is an ended state and must not
-    // surface in the default non-terminal view as a phantom worker (#112).
-    where.push("status NOT IN ('done', 'failed', 'cancelled', 'stale_unknown')");
+    // Derived from TERMINAL_WORKER_STATUSES, not spelled out again: a
+    // hand-written copy of this list silently omitted `retired` the moment that
+    // status was added, which would have shown a superseded worker as live to
+    // every default caller -- worse than the bug it was added to fix.
+    // stale_unknown joins them here without being "terminal": it means "the run
+    // ENDED, outcome unknown" (subagent_ended with outcome ok, or the startup
+    // reaper), so it must not surface as a phantom worker either (#112).
+    const ended: WorkerRunStatus[] = [...TERMINAL_WORKER_STATUSES, "stale_unknown"];
+    where.push(`status NOT IN (${ended.map(() => "?").join(", ")})`);
+    bindings.push(...ended);
   }
 
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
@@ -222,7 +228,7 @@ export function resumeWorkerSessionForActiveClaim(input: {
 
 export function markWorkerTerminal(input: {
   workerSessionKey?: string;
-  status: Extract<WorkerRunStatus, "done" | "failed" | "cancelled" | "stale_unknown">;
+  status: Extract<WorkerRunStatus, "done" | "failed" | "cancelled" | "retired" | "stale_unknown">;
   error?: string;
   endedAt?: string;
 }): WorkerRun | null {
@@ -317,7 +323,7 @@ export function pruneOldTerminalWorkerRuns(retentionDays = 30): { deleted: numbe
   const db = getDb();
   const result = db.prepare(
     `DELETE FROM job_worker_runs
-      WHERE status IN ('done', 'failed', 'cancelled', 'stale_unknown')
+      WHERE status IN ('done', 'failed', 'cancelled', 'retired', 'stale_unknown')
         AND COALESCE(endedAt, lastSeenAt, spawnedAt) < ?`,
   ).run(...sqlParams(cutoff));
   return { deleted: Number(result.changes ?? 0), cutoff };
