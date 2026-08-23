@@ -27,6 +27,7 @@ import { clearCliCredentialCaches } from "./cli-credentials.js";
 import { resetModelCatalogCache } from "./model-catalog.js";
 import { clearOpencodeZenModelCache } from "./opencode-zen-models.js";
 import { emitCatalogChanged } from "./providers/events.js";
+import { seedProvidersStoreAfterRecovery } from "./providers/migrate.js";
 import { resetProvidersStoreFailure } from "./providers/store.js";
 
 export type ModelProviderCacheFlushResult = {
@@ -70,7 +71,13 @@ export function flushModelProviderCaches(): ModelProviderCacheFlushResult {
   // routing, and it belongs in this list by this file's own definition: a
   // latched-off store is the most complete way the gateway can serve a stale
   // view of providers. The next read re-opens; nothing is opened eagerly.
-  run("providers-store-open", resetProvidersStoreFailure);
+  run("providers-store-open", () => {
+    resetProvidersStoreFailure();
+    // #585: clearing the latch reopens the store; if boot's seed never ran
+    // because the open failed then, the reopened store is empty and nothing
+    // else would fill it before the next restart.
+    seedProvidersStoreAfterRecovery();
+  });
 
   // The model/provider lists the UI pickers read just changed -- tell connected
   // clients to refetch without a page reload. Covers the models.flushCaches RPC +
