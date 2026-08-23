@@ -111,6 +111,70 @@ describe("conversation TODO service", () => {
     ).rejects.toMatchObject<TodoRevisionConflictError>({ current });
   });
 
+  // #611. Two edits on mai passed mistyped item ids together with
+  // expectedRevision, and the tool returned ok and adopted them as new items.
+  // expectedRevision is the caller saying "I know the current state"; silently
+  // inventing items it named defeats the check, because an edit built against a
+  // stale or corrupted view then looks exactly like a correct one.
+  it("refuses an edit naming an id the current list does not have, and names it", async () => {
+    const key = "agent:main:aa:test";
+    const current = {
+      revision: 2,
+      updatedAt: 1,
+      items: [{ id: "real-id", text: "Current", status: "pending" as const }],
+    };
+    const { store } = createFakeStore({
+      [key]: { sessionId: "s1", updatedAt: 1, todos: current },
+    });
+    const service = createTodoService({ store, resolveStorePath: () => "store" });
+
+    await expect(
+      service.edit(
+        key,
+        [
+          { id: "real-id", text: "Current", status: "pending" },
+          { id: "typo-id-d2b2344ffcd16", text: "Mistyped", status: "pending" },
+        ],
+        { expectedRevision: 2 },
+      ),
+    ).rejects.toThrow(/typo-id-d2b2344ffcd16/);
+  });
+
+  it("still adds a genuinely new item under expectedRevision, which is the inversion", async () => {
+    const key = "agent:main:aa:test";
+    const current = {
+      revision: 2,
+      updatedAt: 1,
+      items: [{ id: "real-id", text: "Current", status: "pending" as const }],
+    };
+    const { store } = createFakeStore({
+      [key]: { sessionId: "s1", updatedAt: 1, todos: current },
+    });
+    const service = createTodoService({ store, resolveStorePath: () => "store" });
+
+    // No id supplied: the caller is not claiming this one already exists.
+    const next = await service.edit(
+      key,
+      [
+        { id: "real-id", text: "Current", status: "pending" },
+        { text: "Genuinely new", status: "pending" },
+      ],
+      { expectedRevision: 2 },
+    );
+    expect(next.items).toHaveLength(2);
+  });
+
+  it("leaves an edit with no expectedRevision alone, which is the other inversion", async () => {
+    // Without expectedRevision the caller makes no claim about the current
+    // state, so adopting an id it supplied is not a contradiction.
+    const key = "agent:main:aa:test";
+    const { store } = createFakeStore({ [key]: { sessionId: "s1", updatedAt: 1 } });
+    const service = createTodoService({ store, resolveStorePath: () => "store" });
+
+    const next = await service.edit(key, [{ id: "made-up", text: "Fine", status: "pending" }]);
+    expect(next.items).toHaveLength(1);
+  });
+
   it("requires a reason for failed items", async () => {
     const key = "agent:main:aa:test";
     const { store } = createFakeStore({ [key]: { sessionId: "s1", updatedAt: 1 } });

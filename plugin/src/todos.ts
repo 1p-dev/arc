@@ -54,6 +54,27 @@ export class TodoValidationError extends Error {}
 
 export class TodoSessionNotFoundError extends Error {}
 
+/**
+ * An edit named an item id the current list does not have, while ALSO passing
+ * `expectedRevision` (#611).
+ *
+ * Two edits on mai passed mistyped ids with a revision and the tool returned
+ * ok, adopting them as new items. `expectedRevision` is the caller stating that
+ * it knows the current state; silently inventing an item it named defeats the
+ * check, because an edit built against a stale or corrupted view then looks
+ * exactly like a correct one. The ids are named: "an id does not exist" alone
+ * leaves the caller to work out which of them it got wrong.
+ */
+export class TodoUnknownItemError extends Error {
+  constructor(public readonly unknownIds: readonly string[], public readonly current: ConversationTodoState) {
+    super(
+      `This edit names TODO ids that are not in the current list: ${unknownIds.join(", ")}. ` +
+        "It was sent with expectedRevision, so the ids should already exist. " +
+        "Re-read the list and rebuild the edit, or omit the id to add a new item.",
+    );
+  }
+}
+
 export class TodoRevisionConflictError extends Error {
   constructor(public readonly current: ConversationTodoState) {
     super("The TODO list changed since it was last read.");
@@ -215,6 +236,19 @@ export function createTodoService(
             options.expectedRevision !== current.revision
           ) {
             throw new TodoRevisionConflictError(current);
+          }
+          // Only under expectedRevision, and only for ids the CALLER supplied:
+          // an item with no id is a new one and is meant to get a generated id.
+          if (options.expectedRevision !== undefined) {
+            const known = new Set(current.items.map((item) => item.id));
+            const unknown = input
+              .filter((item): item is ConversationTodoEditItem => !!item && typeof item === "object")
+              .map((item) => item.id)
+              .filter((id): id is string => typeof id === "string" && id.length > 0)
+              .filter((id) => !known.has(id));
+            if (unknown.length > 0) {
+              throw new TodoUnknownItemError([...new Set(unknown)], current);
+            }
           }
           nextState = {
             revision: current.revision + 1,

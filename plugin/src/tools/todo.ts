@@ -1,5 +1,6 @@
 import {
   TodoRevisionConflictError,
+  TodoUnknownItemError,
   TodoSessionNotFoundError,
   TodoValidationError,
   todoResult,
@@ -91,6 +92,18 @@ export function createTodoTool(
         });
         return todoResult("edit", state);
       } catch (error) {
+        if (error instanceof TodoUnknownItemError) {
+          // The current list comes back with it, as the revision conflict does:
+          // the caller's next move is to rebuild the edit from what is really
+          // there, and making it ask again for that is a wasted turn (#611).
+          return {
+            status: "error",
+            error: "unknown_todo_ids",
+            message: error.message,
+            unknownIds: error.unknownIds,
+            current: todoResult("view", error.current),
+          };
+        }
         if (error instanceof TodoRevisionConflictError) {
           return {
             status: "error",
