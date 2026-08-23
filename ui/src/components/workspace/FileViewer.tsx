@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { MarkdownEditor } from "@/components/MarkdownEditor";
 import CodeViewer from "@/components/workspace/CodeViewer";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
+import { MissingFileOr } from "@/components/MissingFileNotice";
 
 // Heavy format viewers are lazy-loaded so their dependencies (wavesurfer.js,
 // plyr, react-zoom-pan-pinch) only download when a matching file is actually
@@ -381,7 +382,11 @@ function XlsxViewer({
   }, [directUrl, directUrlToken, content, mime]);
 
   if (error) {
-    return <div className="p-3 text-sm text-destructive">{error}</div>;
+    return (
+      <MissingFileOr error={error} noun="file">
+        <div className="p-3 text-sm text-destructive">{error}</div>
+      </MissingFileOr>
+    );
   }
 
   if (html === null) {
@@ -474,7 +479,11 @@ function DocxViewer({
   }, [directUrl, directUrlToken, content, mime]);
 
   if (error) {
-    return <div className="p-3 text-sm text-destructive">{error}</div>;
+    return (
+      <MissingFileOr error={error} noun="file">
+        <div className="p-3 text-sm text-destructive">{error}</div>
+      </MissingFileOr>
+    );
   }
 
   if (html === null) {

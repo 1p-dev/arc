@@ -22,6 +22,7 @@ import { getOrchestrationEventStream } from "@/gateway/orchestrationEvents";
 import { useFlowdownFile } from "@/components/flowdown/useFlowdownFile";
 import { FlowCanvas, type FlowCanvasHandle } from "@/components/flowdown/FlowCanvas";
 import { ShapeBadge } from "@/components/flowdown/ShapeBadge";
+import { MissingFileOr } from "@/components/MissingFileNotice";
 import { cancelFlowRun, type FlowRun, type FlowRunStatus } from "@/hooks/useFlowRuns";
 import { useSession } from "@/contexts/SessionContext";
 import type { FlowEvent, FlowStepState } from "@flowdown/types.js";
@@ -362,8 +363,13 @@ export default function FlowRunDetail() {
               </div>
             )}
             {flowFile.error && (
-              <div className="absolute inset-0 flex items-center justify-center text-sm text-rose-700">
-                {flowFile.error}
+              <div className="absolute inset-0 flex items-center justify-center overflow-auto">
+                {/* A deleted FLOW.md is the usual reason a run cannot draw
+                    itself, and it is not an error in the sense the raw ENOENT
+                    string implies. Anything else still shows verbatim. */}
+                <MissingFileOr error={flowFile.error} noun="flow">
+                  <p className="px-6 text-center text-sm text-rose-700">{flowFile.error}</p>
+                </MissingFileOr>
               </div>
             )}
             {flowFile.flowGraph && (
