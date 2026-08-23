@@ -66,6 +66,15 @@ type Harness = {
       linkPolicy: "use" | "manage";
       confirmGlobalWrite: boolean;
     }>;
+    /**
+     * The link policy each entity currently holds, keyed
+     * `<entityType>:<entityId>:<projectId>`.
+     *
+     * The harness needs it so a test can seed a link that ALREADY satisfies the
+     * ensure under test: that is the case c6fa8c49f fixed, where an ensure
+     * asking for `use` found a `manage` link and weakened it.
+     */
+    linkPolicies: Map<string, "use" | "manage">;
     events: Array<{ projectIds: string[]; payload: Record<string, unknown> }>;
     memberships: Map<string, string[]>;
     memories: Map<string, ConnectionMemoryRecord>;
@@ -226,7 +235,10 @@ function makeHarness(options: {
           .map((memory) => ({
             entityId: memory.id,
             access: linkPolicies.get(`memory:${memory.id}:${projectId}`) ?? "use",
-            projectAccess: linkPolicies.get(`memory:${memory.id}:${projectId}`) ?? "use",
+            projectAccess: (linkPolicies.get(`memory:${memory.id}:${projectId}`) ?? "use") as
+              | "use"
+              | "manage"
+              | null,
             globalAccess: null as "use" | "manage" | null,
             mutable: memory.id !== "unbound",
             relation: memory.id === "unbound" ? "inherited" as const : "direct" as const,
@@ -260,7 +272,10 @@ function makeHarness(options: {
           .map((workspace) => ({
             entityId: workspace.id,
             access: linkPolicies.get(`workspace:${workspace.id}:${projectId}`) ?? "use",
-            projectAccess: linkPolicies.get(`workspace:${workspace.id}:${projectId}`) ?? "use",
+            projectAccess: (linkPolicies.get(`workspace:${workspace.id}:${projectId}`) ?? "use") as
+              | "use"
+              | "manage"
+              | null,
             globalAccess: null as "use" | "manage" | null,
             mutable: workspace.id !== "ws-unbound",
             relation: workspace.id === "ws-unbound" ? "inherited" as const : "direct" as const,
