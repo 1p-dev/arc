@@ -21,7 +21,7 @@ Everything here runs in the testing project. Never an operator's flow, never a r
 
 ### Authoring
 
-Write the fixture at the end of this file, **verbatim**, to `flows/shakedown-e2e/FLOW.md` in a workspace of the testing project with `workspace_write_file`. Read it back. Do not let the compile turn rewrite it into something the linter prefers: the fixture already carries the tagline, the typed Entry Point arguments and the Healing sections the format requires, and a compile that still edits the source has found a linter change worth a line in the report.
+Write the fixture at the end of this file, **verbatim**, to `flows/shakedown-e2e-<run tag>/FLOW.md` in a workspace of the testing project with `workspace_write_file`, using the run tag from the shakedown's Run tag section. **The tag is load-bearing.** While an accepted build exists for a flow name, the platform refuses a second compile job for it as a duplicate, and the driver ends up revising the earlier job — so a fixed name makes the second shakedown on an instance quietly exercise the first one's job. A run that reports a job id it did not create has hit this. Read it back. Do not let the compile turn rewrite it into something the linter prefers: the fixture already carries the tagline, the typed Entry Point arguments and the Healing sections the format requires, and a compile that still edits the source has found a linter change worth a line in the report.
 
 ### Compiling
 
@@ -69,7 +69,7 @@ The pong is injected into the watching chat as a *user* message. The agent in th
 
 ### Cleanup
 
-`flow_runs_clear` **scoped to the flow name** -- never an unscoped clear (#548 was an instance's entire run history). Delete the compile job **and** the accepted build, then remove `flows/shakedown-e2e/` and its `REVIEW.md` from the workspace. Leaving either behind changes what the next run does: with an accepted build already present the platform **refuses** a new compile job as a duplicate, and the driver resumes the old job as a revision instead -- observed. A run that reports a job id it did not create has found this, not a bug.
+`flow_runs_clear` **scoped to the flow name** -- never an unscoped clear (#548 was an instance's entire run history). Delete the compile job, then remove `flows/shakedown-e2e-<tag>/` and its `REVIEW.md` from the workspace. **The accepted build stays**, and there is no way to remove it: `flow.builds.cleanup` takes age and keep-latest bounds, never a build id. That is the reason the run tag exists — the next run's flow has a different name, so the build this one leaves behind cannot collide with it.
 
 ### What it does not prove
 
