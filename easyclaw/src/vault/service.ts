@@ -1965,12 +1965,20 @@ export class VaultService {
  * on the approval card, so they are safe to state. The purpose is agent-authored
  * free text and is reported as differing rather than echoed.
  */
-function describeBindingMismatch(
+/** Exported for tests: the wording is the whole point of #608. */
+export function describeBindingMismatch(
   binding: VaultUseBinding,
   context: VaultAuthorizationContext,
 ): string {
-  const who = (type: string, id: string | undefined, project: string | undefined) =>
-    `${type}:${id ?? "-"}${project ? ` in ${project}` : " (no project)"}`;
+  const who = (type: string, id: string | undefined, project: string | undefined) => {
+    // A principal id that already carries its own namespace -- a flow run is
+    // `flow:<workspace>:<name>` -- must not be prefixed again. `agent:flow:x`
+    // and `flow:x` in one message read as two different principals, and the
+    // first live reader of this message said exactly that.
+    const name = id ?? "-";
+    const label = name.includes(":") ? name : `${type}:${name}`;
+    return `${label}${project ? ` in ${project}` : " (no project)"}`;
+  };
   const parts: string[] = [];
   if (!vaultPrincipalMatches(binding, context)) {
     parts.push(
@@ -1988,8 +1996,15 @@ function describeBindingMismatch(
   if (binding.consumer !== context.consumer) {
     parts.push(`binding is for consumer ${binding.consumer} but the caller is ${context.consumer}`);
   }
-  if (binding.purpose !== context.purpose) {
-    parts.push("the binding's purpose does not match the caller's");
+  // Purpose only when nothing more concrete disagreed. A principal mismatch
+  // almost always drags a purpose mismatch with it, and listing both buries
+  // the cause under a consequence. When it IS the only disagreement it is the
+  // whole answer, so name the CALLER's purpose -- the caller's own text, which
+  // it can compare against. The binding's purpose belongs to another principal
+  // and is never echoed.
+  if (parts.length === 0 && binding.purpose !== context.purpose) {
+    const own = context.purpose.length > 120 ? `${context.purpose.slice(0, 119)}…` : context.purpose;
+    parts.push(`the binding's purpose does not match this run's purpose "${own}"`);
   }
   return parts.join("; ");
 }

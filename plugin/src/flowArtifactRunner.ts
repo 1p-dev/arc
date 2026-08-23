@@ -209,6 +209,7 @@ const DEFAULT_FLOW_PATH = "/usr/local/bin:/usr/bin:/bin";
 const flowVaultInvocations = new Map<string, FlowVaultInvocation>();
 type FlowConnectionRuntime = {
   prepareUse: OpenClawPluginApi["runtime"]["connections"]["prepareUse"];
+  catalogue?: OpenClawPluginApi["runtime"]["connections"]["catalogue"];
 };
 type FlowConnectionRuntimeStore = {
   candidates: FlowConnectionRuntime[];
@@ -223,6 +224,23 @@ const UNAVAILABLE_CONNECTIONS_RUNTIME_MESSAGE =
 const flowConnectionRuntimeStore: FlowConnectionRuntimeStore = ((
   globalThis as any
 ).__g1_flowConnectionRuntime ??= { candidates: [] });
+
+/**
+ * The adapter ids the connections catalogue currently publishes, or [] when
+ * no gateway runtime is retained (tests, hook-only contexts). Callers that
+ * gate on this must fail open on [] -- an empty answer means "cannot tell",
+ * not "none are catalogue-backed".
+ */
+export async function listFlowConnectionAdapterIds(): Promise<string[]> {
+  const runtime = flowConnectionRuntimeStore.preferred ?? flowConnectionRuntimeStore.candidates[0];
+  if (!runtime?.catalogue) return [];
+  try {
+    const adapters = await runtime.catalogue();
+    return adapters.map((adapter) => adapter.id.trim().toLowerCase()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
 
 export function configureFlowConnectionRuntime(runtime: FlowConnectionRuntime | undefined): void {
   if (!runtime) {
@@ -859,15 +877,25 @@ async function openFlowVaultInvocation(params: {
         maxConcurrentRequests: opened.binding.limits.maxConcurrentRequests,
         capability: opened.capability,
       };
-      if (
-        opened.binding.policy.protocol !== "http" ||
-        opened.binding.policy.transport !== "structured"
-      ) {
-        throw new Error(
-          `Flowdown vault binding '${definition.name}' must use the structured HTTP broker policy`,
-        );
+      // The session is open from here, and `cleanup` only releases what has
+      // reached `bindings`. Anything that throws in between therefore leaks a
+      // live vault session until its timeout -- which the policy check below
+      // did, for any binding that matched principal, project, consumer and
+      // purpose but carried the wrong transport.
+      try {
+        if (
+          opened.binding.policy.protocol !== "http" ||
+          opened.binding.policy.transport !== "structured"
+        ) {
+          throw new Error(
+            `Flowdown vault binding '${definition.name}' must use the structured HTTP broker policy`,
+          );
+        }
+        await broker.register(opened, context);
+      } catch (error) {
+        await releaseFlowVaultSessions(service, broker, [sessionEntry]);
+        throw error;
       }
-      await broker.register(opened, context);
       bindings.set(definition.name, sessionEntry);
       descriptors[definition.name] = {
         expiresAt: opened.session.expiresAt,

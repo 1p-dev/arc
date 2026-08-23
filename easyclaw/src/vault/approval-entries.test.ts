@@ -24,7 +24,7 @@ import {
   type VaultApprovalEntryEmitters,
 } from "./approval-entries.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
-import { VaultService } from "./service.js";
+import { describeBindingMismatch, VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
 import type { VaultAuthorizationContext, VaultItemMetadata } from "./types.js";
 
@@ -212,6 +212,46 @@ describe("vault approval entry data", () => {
         decision: "deny",
       }).decision,
     ).toBe("deny");
+  });
+});
+
+describe("vault binding mismatch wording (#608)", () => {
+  const binding = {
+    principalType: "agent" as const,
+    principalId: "main",
+    projectId: "00000000-0000-0000-0000-000000000000",
+    consumer: "google-workspace",
+    purpose: "read-only Gmail listing",
+  };
+  const caller = {
+    principalType: "agent" as const,
+    principalId: "flow:ws-1:daily-report",
+    agentId: "flow:ws-1:daily-report",
+    projectId: "f3b4c5b3-fd55-4e0c-804c-e7a1d3c3540f",
+    consumer: "google-workspace",
+    purpose: "the daily report run",
+  } as unknown as VaultAuthorizationContext;
+
+  it("does not prefix a principal id that already carries its own namespace", () => {
+    // The first live reader saw `agent:flow:<ws>:<name>` while the same line's
+    // header named it `flow:<ws>:<name>` -- two spellings of one principal.
+    const detail = describeBindingMismatch(binding as never, caller);
+    expect(detail).toContain("flow:ws-1:daily-report");
+    expect(detail).not.toContain("agent:flow:");
+    // A bare id still gets its type, because there it adds information.
+    expect(detail).toContain("agent:main");
+  });
+
+  it("reports a purpose mismatch only when nothing more concrete disagreed", () => {
+    // Principal already differs here, so purpose is a consequence, not a cause.
+    expect(describeBindingMismatch(binding as never, caller)).not.toContain("purpose");
+
+    const samePrincipal = { ...caller, principalId: "main", agentId: "main", projectId: binding.projectId };
+    const detail = describeBindingMismatch(binding as never, samePrincipal as never);
+    expect(detail).toContain("purpose");
+    // The caller's own text is safe to echo; the binding's belongs to another principal.
+    expect(detail).toContain("the daily report run");
+    expect(detail).not.toContain("read-only Gmail listing");
   });
 });
 
