@@ -251,12 +251,24 @@ export async function persistInlineDirectives(params: {
     }
   }
 
+  // This return value is what gets PERSISTED as the session's contextTokens,
+  // and the context gauge divides by it. `agents.defaults.contextTokens` is a
+  // CAP -- its own declaration says so, and the runner applies it as one -- so
+  // it must not stand in for the model's window. Reading it as an override
+  // here made every session on a capped instance record the cap whatever model
+  // served it, which is what the gauge then reported (#573).
+  const modelContextWindow =
+    resolveContextTokensForModel({ cfg, provider, model, allowAsyncLoad: false }) ??
+    DEFAULT_CONTEXT_TOKENS;
+  const contextTokensCap = agentCfg?.contextTokens;
   return {
     provider,
     model,
     contextTokens:
-      agentCfg?.contextTokens ??
-      resolveContextTokensForModel({ cfg, provider, model, allowAsyncLoad: false }) ??
-      DEFAULT_CONTEXT_TOKENS,
+      typeof contextTokensCap === "number" &&
+      contextTokensCap > 0 &&
+      contextTokensCap < modelContextWindow
+        ? contextTokensCap
+        : modelContextWindow,
   };
 }
