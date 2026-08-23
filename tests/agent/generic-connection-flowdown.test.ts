@@ -757,6 +757,23 @@ function findDurableConnectionCallbackChain(
       ) {
         throw new Error("Durable callback chain did not have monotonically increasing sequences");
       }
+      // A well-formed chain is not necessarily a CONNECTED one. The agent can
+      // run `connections status` before the intent reaches complete, and that
+      // result carries no stable connection reference -- the adapter only
+      // returns one once connected. Accepting the first chain therefore ended
+      // the poll early and failed at the caller with "OAuth callback status
+      // returned no stable connection reference", 1 run in 3.
+      //
+      // So the chain must PROVE the connection rather than merely be shaped
+      // like one. If this result cannot, drop it and keep scanning: the agent
+      // polls, and a later call/result/completion triple after the same status
+      // entry carries the ref. pollUntil then bounds the wait as before rather
+      // than stopping at the first candidate.
+      if (!findConnectionRef(matchedResult.entry)) {
+        matchedCall = undefined;
+        matchedResult = undefined;
+        continue;
+      }
       return {
         statusEntry: status.entry,
         toolCallMessage: matchedCall!.message,
@@ -2158,7 +2175,14 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
         "Follow flowdown-compile: main must not write the generated artifact or call flow_build itself. Dispatch the coordinator and compiler workers through job_create, then report the accepted result back here.",
       ].join("\n\n"),
     );
-    const compileTrace = await waitForToolTurn("job_create", compileRunId);
+    // COMPILE_TIMEOUT_MS, not the 5-minute agent-turn default. This turn does
+    // not end when the model emits job_create -- it ends when the managed
+    // Flowdown compile is accepted, which on mai measures 8-15 minutes. The
+    // default bound therefore failed at "Agent run containing job_create did
+    // not become ready within 300000ms" while the compile was still healthy and
+    // running: a timeout reported as a test failure. The constant for this wait
+    // already existed and this call was simply not passing it.
+    const compileTrace = await waitForToolTurn("job_create", compileRunId, COMPILE_TIMEOUT_MS);
     expectToolCalled(compileTrace, "job_create");
     expectToolNotCalled(compileTrace, "flow_build");
     const jobCreateCall = runToolEvents(compileTrace, compileRunId, "job_create", "tool_call").at(
