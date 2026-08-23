@@ -12,6 +12,8 @@ You are the coding worker. Write and verify the artifact yourself. `claw-code` m
 
 For a correction to an accepted artifact, use `flowdown-revise`. This skill is for a fresh structural compile.
 
+Before writing any code, check that the brief carries a credential identity for every credential the source needs -- a `connectionRef` with capability, or a `bindingId`/`consumer`/`purpose`. If one is absent, return `preflight_incomplete` immediately: you cannot resolve it, and a build refused for a missing identity is refused again on retry. Five minutes of implementation and passing tests are thrown away otherwise.
+
 ## Inputs
 
 The coordinator brief supplies:

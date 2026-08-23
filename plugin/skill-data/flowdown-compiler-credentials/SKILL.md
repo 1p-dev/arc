@@ -15,6 +15,8 @@ metadata:
 
 The sealed workflow carries a `credentials` entry for each credential the build chat resolved. Take the identity from there; you cannot reach the `connections` catalogue yourself, and a manifest that names a capability with no `connectionRef` or `bindingId` is refused by `flow_build` after everything else has passed.
 
+A binding minted in a chat with `oc_vault request` is for that agent's own `exec` use: it belongs to the calling agent with proxy transport, and a flow run -- which opens as `flow:<workspace>:<name>` and needs structured transport -- can never open it. Flows bind what the seal carries.
+
 Artifacts never read credential files, raw key environment variables, vault values or gateway tokens. When the integration exists in the `connections` catalogue, declare the connected account and required capability with its stable, non-secret connection reference:
 
 ```json

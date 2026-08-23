@@ -1,4 +1,5 @@
 import { getVaultService } from "../vault/runtime.js";
+import { connectionVisibleToProject } from "./project-visibility.js";
 import {
   VaultAccessDeniedError,
   type VaultSearchResult,
@@ -640,7 +641,7 @@ async function status(
       return { status: "not_found" };
     }
     const intent = deps.store.get(GOOGLE_WORKSPACE_ADAPTER_ID, id);
-    if (!intent || (projectId && intent.projectId !== projectId)) return { status: "not_found" };
+    if (!intent || !connectionVisibleToProject(intent.projectId, projectId)) return { status: "not_found" };
     return {
       status: intent.status,
       connectionId: intent.id,

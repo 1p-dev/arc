@@ -1,4 +1,5 @@
 import { getVaultService } from "../vault/runtime.js";
+import { connectionVisibleToProject } from "./project-visibility.js";
 import {
   VaultAccessDeniedError,
   type VaultSearchResult,
@@ -816,7 +817,7 @@ async function connectionStatus(
       return { status: "not_found" };
     }
     const intent = deps.store.get(EASY_TEST_SERVICE_ADAPTER_ID, id);
-    if (!intent || (projectId && intent.projectId !== projectId)) return { status: "not_found" };
+    if (!intent || !connectionVisibleToProject(intent.projectId, projectId)) return { status: "not_found" };
     return {
       status: intent.status,
       connectionId: intent.id,
