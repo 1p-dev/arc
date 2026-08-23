@@ -834,6 +834,13 @@ export type FlowVaultDryOpenOutcome =
   | { name: string; status: "withheld"; reason: string; message: string }
   | { name: string; status: "error"; message: string };
 
+// The test for membership here is "nobody can fix this without re-minting",
+// not the severity of the code. binding_mismatch is definite because no grant
+// re-homes a principal; the transport refusal below is definite because no
+// grant changes a minted binding's shape. policy_denied is NOT in this set:
+// at the open step it means "no use grant", which an operator can give. If a
+// fifth code ever arrives, apply that test rather than pattern-matching on
+// the name.
 const DEFINITE_DENIALS = new Set(["binding_mismatch"]);
 const TRANSIENT_DENIALS = new Set(["binding_unavailable", "binding_expired"]);
 
