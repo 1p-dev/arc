@@ -279,12 +279,32 @@ async function prepareFlowConnectionUse(
   );
 }
 
+/**
+ * Explain a failed flow vault setup in terms the agent can act on.
+ *
+ * A Vault denial used to arrive here as a bare "Vault access denied", because
+ * the service recorded its detail code to the audit log and threw the reason
+ * away (#608). The agent then had nothing to report but the failure itself.
+ * The reason now travels on the error, so it is named here, and for a binding
+ * mismatch the line says which principal the binding belongs to versus which
+ * one is running -- the fact that identifies a chat-minted binding a flow can
+ * never open (#607) without reading a transcript.
+ */
 export function formatFlowVaultSetupFailure(principalId: string, cause: unknown): string {
+  const denial = cause as { name?: unknown; reason?: unknown; detail?: unknown } | null;
+  const reason =
+    denial && denial.name === "VaultAccessDeniedError" && typeof denial.reason === "string"
+      ? denial.reason
+      : undefined;
+  const specifics =
+    denial && typeof denial.detail === "string" && denial.detail.trim() ? denial.detail : undefined;
   const raw = cause instanceof Error ? cause.message : String(cause);
-  const detail = raw.replace(/\s+/gu, " ").trim().slice(0, 500);
-  return `Flowdown vault session setup failed for ${principalId}${
-    detail ? `: ${detail}` : ": unknown error"
-  }`;
+  const detail = (specifics ?? raw).replace(/\s+/gu, " ").trim().slice(0, 500);
+  const head = `Flowdown vault session setup failed for ${principalId}`;
+  if (reason) {
+    return `${head}: ${reason}${detail ? ` -- ${detail}` : ""}`;
+  }
+  return `${head}${detail ? `: ${detail}` : ": unknown error"}`;
 }
 
 /** Returns a trusted binding only for its owning run. Do not serialise it. */

@@ -253,6 +253,48 @@ describe("flow artifact runner", () => {
     );
   });
 
+  // #608. The service records `binding_mismatch` and friends, then used to
+  // throw a bare VaultAccessDeniedError, so this formatter could only ever say
+  // "Vault access denied" and the agent had nothing true to report. On the old
+  // code both of these fail: the reason and the principals are absent.
+  it("names the recorded denial reason instead of only that access was denied", () => {
+    class VaultAccessDeniedError extends Error {
+      readonly reason?: string;
+      readonly detail?: string;
+      constructor(reason?: string, detail?: string) {
+        super(reason ? `Vault access denied (${reason})` : "Vault access denied");
+        this.name = "VaultAccessDeniedError";
+        this.reason = reason;
+        this.detail = detail;
+      }
+    }
+    const message = formatFlowVaultSetupFailure(
+      "flow:workspace-a:daily-report",
+      new VaultAccessDeniedError(
+        "binding_mismatch",
+        "binding belongs to agent:main in project-chat but the caller is agent:flow-runner in project-chat",
+      ),
+    );
+    expect(message).toContain("binding_mismatch");
+    // The line that identifies a chat-minted binding without a transcript read.
+    expect(message).toContain("binding belongs to agent:main");
+    expect(message).toContain("the caller is agent:flow-runner");
+  });
+
+  it("still names the reason when a denial carries no specifics", () => {
+    class VaultAccessDeniedError extends Error {
+      readonly reason?: string;
+      constructor(reason?: string) {
+        super("Vault access denied");
+        this.name = "VaultAccessDeniedError";
+        this.reason = reason;
+      }
+    }
+    expect(
+      formatFlowVaultSetupFailure("flow:w:r", new VaultAccessDeniedError("policy_denied")),
+    ).toContain("policy_denied");
+  });
+
   it("accepts broker binding metadata and rejects legacy credential files", () => {
     expect(
       parseFlowVaultBindingDefinitions({

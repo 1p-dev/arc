@@ -55,9 +55,32 @@ const DEFAULT_ACCESS_REQUEST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const REDACTED_PLACEHOLDER = "[vault value redacted]";
 
 export class VaultAccessDeniedError extends Error {
-  constructor() {
-    super("Vault access denied");
+  /**
+   * The detail code the service recorded for this denial, e.g.
+   * `binding_mismatch`, `policy_denied`, `binding_expired`.
+   *
+   * It used to go to the audit log ONLY, so every caller downstream could say
+   * no more than "Vault access denied" (#608). An agent handed that has
+   * nothing to act on and nothing true to tell the operator -- in the run that
+   * prompted this, the agent's best available answer was "Easy bug", because
+   * that genuinely was all it knew. Informing the agent beats adding mechanism.
+   */
+  readonly reason?: string;
+  /**
+   * Non-secret specifics naming what disagreed. Principals, projects and
+   * consumers only: never capability material, binding ids or item contents.
+   */
+  readonly detail?: string;
+
+  constructor(reason?: string, detail?: string) {
+    super(
+      reason
+        ? `Vault access denied (${reason})${detail ? `: ${detail}` : ""}`
+        : "Vault access denied",
+    );
     this.name = "VaultAccessDeniedError";
+    this.reason = reason;
+    this.detail = detail;
   }
 }
 
@@ -1738,7 +1761,13 @@ export class VaultService {
       binding.consumer !== context.consumer ||
       binding.purpose !== context.purpose
     ) {
-      this.#deny(context, action, binding.itemId, "binding_mismatch");
+      this.#deny(
+        context,
+        action,
+        binding.itemId,
+        "binding_mismatch",
+        describeBindingMismatch(binding, context),
+      );
     }
     return binding;
   }
@@ -1918,10 +1947,51 @@ export class VaultService {
     action: string,
     itemId?: string,
     detailCode?: string,
+    detail?: string,
   ): never {
     this.#audit(context, action, "denied", itemId, detailCode);
-    throw new VaultAccessDeniedError();
+    // The code travels with the error, not just into the audit log, so the
+    // caller can tell the agent WHY rather than only THAT (#608).
+    throw new VaultAccessDeniedError(detailCode, detail);
   }
+}
+
+/**
+ * Name what disagreed between a use binding and its caller, in terms an agent
+ * can act on. One line of this identifies a binding minted for the wrong
+ * principal immediately, instead of after a transcript read (#607).
+ *
+ * Principals, projects and consumers are already visible in the Vault UI and
+ * on the approval card, so they are safe to state. The purpose is agent-authored
+ * free text and is reported as differing rather than echoed.
+ */
+function describeBindingMismatch(
+  binding: VaultUseBinding,
+  context: VaultAuthorizationContext,
+): string {
+  const who = (type: string, id: string | undefined, project: string | undefined) =>
+    `${type}:${id ?? "-"}${project ? ` in ${project}` : " (no project)"}`;
+  const parts: string[] = [];
+  if (!vaultPrincipalMatches(binding, context)) {
+    parts.push(
+      `binding belongs to ${who(binding.principalType, binding.principalId, binding.projectId)} but the caller is ${who(
+        context.principalType,
+        context.agentId ?? context.principalId,
+        context.projectId,
+      )}`,
+    );
+  } else if (binding.projectId !== undefined && binding.projectId !== context.projectId) {
+    parts.push(
+      `binding is scoped to project ${binding.projectId} but the caller is ${context.projectId ? `in ${context.projectId}` : "in no project"}`,
+    );
+  }
+  if (binding.consumer !== context.consumer) {
+    parts.push(`binding is for consumer ${binding.consumer} but the caller is ${context.consumer}`);
+  }
+  if (binding.purpose !== context.purpose) {
+    parts.push("the binding's purpose does not match the caller's");
+  }
+  return parts.join("; ");
 }
 
 function actorSignature(actor: VaultActorRef): string {

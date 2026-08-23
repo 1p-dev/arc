@@ -495,6 +495,21 @@ describe("vault approval callback", () => {
     expect(store.listGrants(item.id)).toHaveLength(before);
   });
 
+  // #608. The reason has to reach the caller, not just the audit log.
+  it("carries the recorded denial reason on the error", async () => {
+    const item = await sharedItem();
+    // worker-b holds no grant at all, so use is refused on policy.
+    await expect(
+      service.getItem(agentContext({ principalId: "worker-b", agentId: "worker-b" }), {
+        itemId: item.id,
+        mode: "use",
+      }),
+    ).rejects.toMatchObject({
+      name: "VaultAccessDeniedError",
+      reason: "policy_denied",
+    });
+  });
+
   it("never lets a failed entry fail the vault operation", async () => {
     store.close();
     root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-approval-fail-"));
