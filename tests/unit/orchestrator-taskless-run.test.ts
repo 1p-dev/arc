@@ -388,7 +388,11 @@ describe("taskless active run watchdog (#315)", () => {
 
     await checkJob(armed, makeLogger(), vi.fn(async () => ({ runId: "unused" })));
 
-    const notices = (await listMessages(JOB_ID)).filter((m) => m.subject.includes(RUN_ID));
+    // `subject` is optional on a mailbox message, so the predicate guards it.
+    // The loudness lives in the assertion below rather than here: a notice
+    // written without a subject would fail the count, not slip past as a
+    // non-match, which is what `?? ""` in the predicate would have done.
+    const notices = (await listMessages(JOB_ID)).filter((m) => m.subject?.includes(RUN_ID) === true);
     expect(notices).toHaveLength(1);
   });
 
@@ -405,7 +409,7 @@ describe("taskless active run watchdog (#315)", () => {
     await checkJob(job, makeLogger(), vi.fn(async () => ({ runId: "unused" })));
 
     const messages = await listMessages(JOB_ID);
-    const notice = messages.find((message) => message.subject.includes(RUN_ID));
+    const notice = messages.find((message) => message.subject?.includes(RUN_ID) === true);
     expect(notice).toBeDefined();
     expect(notice?.toAgentId).toBe("coordinator");
     expect(notice?.body).toMatch(/still has no tasks/);
