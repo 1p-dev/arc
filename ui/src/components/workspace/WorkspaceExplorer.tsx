@@ -27,6 +27,7 @@ import { fileKindIcon } from "@/components/workspace/fileTypes";
 import type { RowAction } from "@/components/RowActionsMenu";
 import { mountPathRelation } from "@/components/workspace/cloudMountPaths";
 import DownloadConfirmModal from "@/components/workspace/DownloadConfirmModal";
+import { MissingFileOr } from "@/components/MissingFileNotice";
 
 export interface WorkspaceExplorerHandle {
   triggerUpload: () => void;
@@ -1319,7 +1320,11 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
           })()
         })()}
 
-        {error && <div className="p-4 text-sm text-destructive">{error}</div>}
+        {error && (
+          <MissingFileOr error={error} noun="workspace">
+            <div className="p-4 text-sm text-destructive">{error}</div>
+          </MissingFileOr>
+        )}
 
         {!error && (
           <WorkspaceDropZone

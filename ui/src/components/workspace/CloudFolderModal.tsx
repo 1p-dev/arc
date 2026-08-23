@@ -18,6 +18,7 @@ import { providerLabel } from "@/components/workspace/cloudMountPaths";
 import { useProject } from "@/contexts/ProjectContext";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
+import { MissingFileOr } from "@/components/MissingFileNotice";
 
 interface CloudFolderModalProps {
   open: boolean;
@@ -168,7 +169,9 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
           </div>
         )}
         {!loading && error && (
-          <div className="px-3 py-2 text-xs text-destructive">{error}</div>
+          <MissingFileOr error={error} noun="folder" className="py-6">
+            <div className="px-3 py-2 text-xs text-destructive">{error}</div>
+          </MissingFileOr>
         )}
         {!loading && !error && entries !== null && (
           <>
