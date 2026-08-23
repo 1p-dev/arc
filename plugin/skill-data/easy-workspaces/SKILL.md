@@ -17,6 +17,25 @@ Whenever an agent handles files — writing a letter, building a site, storing d
 - **Agent Workspace** — each agent has its own working files and bootstrap instructions. Its canonical primary Memory Space is a separate registered resource under `<agent-ws>/memory/` with its own Fold binding; it is not the Project default.
 - **Named standalone Workspace** — operator-created for documents, data, code or long-running work. It can belong to several Projects with `use` or `manage` access, and may be selected as a Project default when eligible.
 
+## Where your work goes by default
+
+**In a project session, your workspace is the project's, not your own.** Both
+`exec` and `workspace_write_file` default there: run a command with no `workdir`,
+or write a file with no `workspaceId`, and it lands in the project's default
+Workspace. Outside a project you keep your own agent Workspace exactly as before.
+
+This is worth stating because the failure is invisible. An agent that passes
+`workdir: ~/.openclaw/workspaces/main`, or names its own `workspaceId`, gets a
+successful write and an absolute path that looks perfectly ordinary -- and the
+file has quietly left the project the operator was working in. Nothing reports
+an error, because nothing went wrong as far as the tool could tell.
+
+So pass `workdir` or `workspaceId` only to work somewhere else **on purpose**.
+Reach for your own main Workspace when you were asked for it by name, not out of
+habit. `exec` names the workspace it ran in beside the path when it ran in a
+project Workspace; when you report a file back, name the workspace too, so the
+operator can see where it went without having to recognise a path.
+
 ## Project and Global access
 
 An agent's canonical Workspace follows that owner through every project and also

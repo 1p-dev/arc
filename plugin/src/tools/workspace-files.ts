@@ -1,4 +1,5 @@
 import * as fs from "fs/promises";
+import { resolveSessionProjectWorkspaceSync } from "../session-media-workspace.js";
 import { lstatSync, realpathSync } from "fs";
 import * as path from "path";
 import type { WorkspaceRef } from "../types.js";
@@ -609,8 +610,16 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           effectiveWsId = defaultWs.id;
           effectiveBasePath = "tmp";
         } else {
-          if (!rawWsId) return err("missing_workspace_id", "workspaceId is required when temp is not set.");
-          effectiveWsId = rawWsId;
+          // A session that belongs to a project writes into that project's
+          // workspace unless it names another one. Same resolver exec defaults
+          // through, so both tools land a file in the same place (#615).
+          const sessionWorkspaceId = rawWsId
+            ? undefined
+            : resolveSessionProjectWorkspaceSync(context.sessionKey ?? "")?.workspaceId;
+          const chosenWsId = rawWsId || sessionWorkspaceId;
+          if (!chosenWsId)
+            return err("missing_workspace_id", "workspaceId is required when temp is not set.");
+          effectiveWsId = chosenWsId;
           effectiveBasePath = rawBasePath;
         }
 
@@ -763,7 +772,12 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
         replace_all?: boolean;
       };
 
-      if (!rawWsId) return err("missing_workspace_id", "workspaceId is required.");
+      // Same default as workspace_write_file: the file an agent just wrote
+      // into its project workspace must be editable without it having to go
+      // and find an id, or it will reach for the one it knows -- its own (#615).
+      const chosenWsId =
+        rawWsId || resolveSessionProjectWorkspaceSync(context.sessionKey ?? "")?.workspaceId;
+      if (!chosenWsId) return err("missing_workspace_id", "workspaceId is required.");
       if (!relPath) return err("missing_path", "path is required.");
       if (typeof oldString !== "string") return err("missing_old_string", "old_string is required.");
       if (typeof newString !== "string") return err("missing_new_string", "new_string is required.");
@@ -796,7 +810,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
       let effectiveBasePath: string | undefined;
       try {
         const resolved = await resolveAccessibleRef(
-          rawWsId,
+          chosenWsId,
           rawBasePath,
           context,
           "manage",
