@@ -6,7 +6,7 @@ import { checkCapabilities } from "../../../flowdown/lib/capabilities.js";
 import type { CapabilityReport, ParsedFlow } from "../../../flowdown/lib/types.js";
 import { resolveAgentFlowPath, resolveFlowPath } from "./flowdown-lint.js";
 import type { WorkspaceCallerContext } from "../workspace-access.js";
-import { resolveFlowdownRuntimeJsDir } from "../flowArtifactRunner.js";
+import { listFlowConnectionAdapterIds, resolveFlowdownRuntimeJsDir } from "../flowArtifactRunner.js";
 import {
   classifyFlowdownIngress,
   flowdownIngressContractCoversProfile,
@@ -361,7 +361,9 @@ export function createFlowdownCheckCapabilitiesTool(
       // costs a full compile -- the artifact, its tests and its scenarios all
       // pass, and `flow_build` then refuses a manifest that names a capability
       // with nothing to bind it to.
-      const credentialCheck = checkFlowdownCredentialIdentities(params.credentials);
+      const credentialCheck = checkFlowdownCredentialIdentities(params.credentials, {
+        catalogueAdapters: await listFlowConnectionAdapterIds(),
+      });
       if (!credentialCheck.ok) {
         return { content: [{ type: "text", text: JSON.stringify({
           error: credentialCheck.error,
