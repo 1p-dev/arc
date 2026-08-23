@@ -114,11 +114,21 @@ export async function runDoctorConfigPreflight(
   // earliest moment anything can notice is the next command they run. Wrapped
   // because a warning is never worth failing a command over.
   try {
-    const orphanedNote = formatOrphanedAccountSessionsNote(
-      await scanOrphanedAccountSessions({ channels: snapshot.config?.channels }),
-    );
+    const scan = await scanOrphanedAccountSessions({ channels: snapshot.config?.channels });
+    const orphanedNote = formatOrphanedAccountSessionsNote(scan.orphaned);
     if (orphanedNote) {
       note(orphanedNote, "Channel accounts");
+    } else if (!scan.sessionStoreFound) {
+      // Never silent about not having checked. The first version of this could
+      // not read a SQLite store and said nothing, which is what a clean result
+      // also looks like -- so an operator reading silence concluded their
+      // conversations were fine (#566).
+      note(
+        "No session store could be read, so conversations were not checked against the\n" +
+          "configured channel accounts. If an account was renamed, chats on the old id\n" +
+          "may no longer receive delivery; `openclaw agents pin-delivery` relinks them.",
+        "Channel accounts",
+      );
     }
   } catch {
     // Detection is best-effort; a command must still run.
