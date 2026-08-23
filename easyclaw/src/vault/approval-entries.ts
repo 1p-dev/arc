@@ -107,6 +107,12 @@ export function buildVaultApprovalEntryData(params: {
  * two can say different things and should: the card is a glance, this is an
  * instruction.
  *
+ * It also never says where anything is on screen. An agent told "a card
+ * appears" wrote "approve the Vault request shown above" while the card was
+ * below it -- and it is always below at that moment, because the entry is
+ * appended after the agent's own reply. On Telegram, Slack or Discord there is
+ * no card at all.
+ *
  * Every instruction here is SCOPED TO THIS REQUEST AND ITEM. A blanket "do not
  * submit another access request" was caught in review on 2026-08-23: an agent
  * can read that globally and stop asking for credentials it legitimately needs
@@ -128,7 +134,7 @@ function entryText(data: VaultApprovalEntryData): string {
     return [
       `${verb} for ${data.recipientLabel} (${data.actions.join(", ")}).`,
       item,
-      "Approval is pending. End your turn cleanly. This chat resumes when it is decided, so do not poll and do not re-send this same request for this item.",
+      "Approval is pending. End your turn cleanly. This chat resumes when it is decided, so do not poll and do not re-send this same request for this item. Do not tell the person where the request appears on screen -- you cannot see it, and outside Easy there is nothing rendered to point at.",
     ].join("\n");
   }
   if (data.decision === "deny") {

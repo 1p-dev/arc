@@ -397,3 +397,15 @@ export function useProject(): ProjectContextValue {
   if (!value) throw new Error("useProject must be used within ProjectProvider");
   return value;
 }
+
+/**
+ * The project context where absence is a normal state rather than a bug.
+ *
+ * A transcript card may render outside the provider -- in a unit test, or a
+ * surface that never mounts it -- and a permission prompt must still draw
+ * itself. Callers fall back to whatever identifier they already hold.
+ * Mirrors `useChatModelOptional`.
+ */
+export function useProjectOptional(): ProjectContextValue | null {
+  return useContext(ProjectContext);
+}

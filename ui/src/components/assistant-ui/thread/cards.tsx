@@ -37,6 +37,7 @@ import { resolveModelRow } from "@/lib/resolveModelRow";
 import { resolveExecApproval } from "@/gateway/execApprovals";
 import { createVaultApi } from "@/gateway/vaultApi";
 import { useGateway } from "@/gateway/hooks";
+import { useProjectOptional } from "@/contexts/ProjectContext";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import {
   classifyLLMError,
@@ -1011,6 +1012,15 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     ? { id: text("recipientId"), project: text("recipientProjectId") || undefined }
     : splitLabel(text("recipientLabel"));
 
+  // The entry carries the project ID, because the vault service has no config
+  // to resolve names from. A UUID on a permission prompt tells the operator
+  // nothing, so the name is resolved here, where the project list already is.
+  const projectCtx = useProjectOptional();
+  const projectName = (id: string | undefined): string | undefined => {
+    if (!id) return undefined;
+    return projectCtx?.projects.find((project) => project.id === id)?.name ?? id;
+  };
+
   const [state, setState] = useState<
     "idle" | "running" | "approved" | "denied" | "expired" | "error"
   >(event === "resolved" ? (decision === "deny" ? "denied" : "approved") : "idle");
@@ -1061,9 +1071,10 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
               ? [b(who), p(" needs approval for "), p(reason)]
               : [b(who), p(" needs approval to use "), b(itemName)];
 
+  const askedProject = projectName(recipient.project);
   const subline =
     state === "idle" && event === "requested"
-      ? `Requests ${grants} on ${itemName}`
+      ? `Requests ${grants} on ${itemName}${askedProject ? ` in ${askedProject}` : ""}`
       : settled
         ? state === "approved"
           ? "The agent was resumed."
@@ -1074,7 +1085,7 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     ["Item", itemKind ? `${itemName} (${itemKind})` : itemName],
     ["Requested by", requester.id || "unknown"],
     ["Access for", recipient.id || "unknown"],
-    ...(recipient.project ? ([["Project", recipient.project]] as Array<[string, string]>) : []),
+    ...(askedProject ? ([["Project", askedProject]] as Array<[string, string]>) : []),
     ["Permissions", grants],
     ...(effect === "deny" ? ([["Effect", "block"]] as Array<[string, string]>) : []),
     ...(reason ? ([["Reason", reason]] as Array<[string, string]>) : []),
@@ -1111,7 +1122,11 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
               </span>
             ))}
           </p>
-          {subline ? <p className="mt-1 text-xs text-muted-foreground">{subline}</p> : null}
+          {subline ? (
+            <p className="mt-1 text-xs text-muted-foreground" data-vault-approval-subline>
+              {subline}
+            </p>
+          ) : null}
           {state === "error" ? (
             <p className="mt-1 text-xs text-destructive">
               This request expired or the decision could not be saved. Review it in the Vault.

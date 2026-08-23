@@ -194,6 +194,8 @@ describe("vault approval entry data", () => {
     expect(text).toContain("End your turn cleanly");
     expect(text).toContain("do not poll");
     expect(text).toContain("this same request for this item");
+    // An agent told "a card appears" said "shown above" when it was below.
+    expect(text).toContain("where the request appears on screen");
   });
 
   it("carries the decision only on the resolved event", () => {

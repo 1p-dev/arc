@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   decide: vi.fn(async () => ({})),
+  projectCtx: vi.fn(() => ({
+    projects: [{ id: "8d8dba04-3d86-4c85-82cd-c29f776b8f51", name: "Mai development testing" }],
+  })) as unknown as () => { projects: Array<{ id: string; name: string }> } | null,
 }));
 
 vi.mock("@/gateway/hooks", () => ({
@@ -14,11 +17,18 @@ vi.mock("@/gateway/vaultApi", () => ({
   createVaultApi: () => ({ decideAccessRequest: mocks.decide }),
 }));
 
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProjectOptional: () => mocks.projectCtx(),
+}));
+
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 
 /** The title is split across bold/plain spans, so read it as one string. */
 const headline = (): string =>
   document.querySelector("[data-vault-approval-headline]")?.textContent ?? "";
+
+const subline = (): string =>
+  document.querySelector("[data-vault-approval-subline]")?.textContent ?? "";
 
 /** The bold segments a person scans for: status word, agent, item. */
 const boldParts = (): string[] =>
@@ -61,7 +71,10 @@ describe("SystemNoticeCard vault approval", () => {
     expect(headline()).toBe("worker-a needs approval for call the billing API");
     // Only the name is emphasised; the prose around it is not.
     expect(boldParts()).toEqual(["worker-a"]);
-    expect(screen.getByText("Requests discover, use on Billing API key")).toBeInTheDocument();
+    // The project is named on the ask, not shown as a UUID.
+    expect(
+      screen.getByText("Requests discover, use on Billing API key in Mai development testing"),
+    ).toBeInTheDocument();
     // A raw project id never belongs in the headline of a permission prompt.
     expect(headline()).not.toContain("8d8dba04");
     // Model-facing entry text never reaches the card.
@@ -69,7 +82,30 @@ describe("SystemNoticeCard vault approval", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Details/ }));
     expect(screen.getByText("Billing API key (api-key)")).toBeInTheDocument();
-    expect(screen.getByText("8d8dba04-3d86-4c85-82cd-c29f776b8f51")).toBeInTheDocument();
+    expect(screen.getByText("Mai development testing")).toBeInTheDocument();
+    expect(screen.queryByText("8d8dba04-3d86-4c85-82cd-c29f776b8f51")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the raw id when the project list is unavailable", () => {
+    // A card must still draw itself outside the project provider.
+    (mocks.projectCtx as unknown as { mockReturnValueOnce: (v: unknown) => void }).mockReturnValueOnce(
+      null,
+    );
+    renderCard(legacyPending({ requestId: "req-noctx" }));
+    expect(
+      screen.getByText(
+        "Requests discover, use on Billing API key in 8d8dba04-3d86-4c85-82cd-c29f776b8f51",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the decided states brief, with no project in the subline", async () => {
+    mocks.decide.mockClear();
+    renderCard(legacyPending({ requestId: "req-brief" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(mocks.decide).toHaveBeenCalled());
+    // Brief once decided: the project belongs on the ask, not the outcome.
+    expect(subline()).toBe("The agent was resumed.");
   });
 
   it("falls back to the item when a request carries no reason", () => {
