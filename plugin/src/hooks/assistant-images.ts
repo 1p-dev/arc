@@ -8,6 +8,7 @@ import {
   saveAssistantImages,
 } from "../assistant-images.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
+import { resolveSessionProjectWorkspaceSync } from "../session-media-workspace.js";
 import {
   consumeSuccessHint,
   detectToolFailure,
@@ -159,10 +160,13 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
     if (detected.length === 0) return;
 
     const agentId = ctx.agentId ?? "main";
-    const workspaceDir = resolveAgentWorkspaceDirSync(agentId, {
-      runtimeWorkspaceDir: ctx.workspaceDir,
-      config: ctx.config ?? api.config,
-    });
+    const projectWorkspace = resolveSessionProjectWorkspaceSync(sessionKey);
+    const workspaceDir =
+      projectWorkspace?.workspaceDir ??
+      resolveAgentWorkspaceDirSync(agentId, {
+        runtimeWorkspaceDir: ctx.workspaceDir,
+        config: ctx.config ?? api.config,
+      });
     const mediaDir = nodePath.join(workspaceDir, "media", "generated");
 
     try {
@@ -338,11 +342,14 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
     }
 
     const agentId = ctx.agentId ?? "main";
-    const workspaceDir = resolveAgentWorkspaceDirSync(agentId, {
-      runtimeWorkspaceDir: (ctx as any).workspaceDir,
-      config: (ctx as any).config ?? api.config,
-    });
-    const wsId = resolveWorkspaceIdForLocalPathSync(workspaceDir);
+    const projectWorkspace = resolveSessionProjectWorkspaceSync(sessionKey);
+    const workspaceDir =
+      projectWorkspace?.workspaceDir ??
+      resolveAgentWorkspaceDirSync(agentId, {
+        runtimeWorkspaceDir: (ctx as any).workspaceDir,
+        config: (ctx as any).config ?? api.config,
+      });
+    const wsId = projectWorkspace?.workspaceId ?? resolveWorkspaceIdForLocalPathSync(workspaceDir);
     if (!wsId) {
       api.logger.warn(`[image] No workspace id found for ${workspaceDir}`);
       return;

@@ -7,6 +7,13 @@ const workspaceMocks = vi.hoisted(() => ({
   resolve: vi.fn(),
 }));
 
+// The session's project workspace resolver (#598). Defaults to null so a
+// session with no project keeps the agent-workspace behaviour; one test pins
+// it to a project workspace to prove media lands there instead.
+const projectWorkspaceMocks = vi.hoisted(() => ({
+  resolve: vi.fn<(sessionKey: string) => { workspaceDir: string; workspaceId: string } | null>(),
+}));
+
 // The hook resolves the workspace id via SQLite; pin it to a constant instead.
 vi.mock("../../plugin/src/coordination-context.js", () => ({
   resolveWorkspaceIdForLocalPathSync: () => "ws-test",
@@ -14,6 +21,10 @@ vi.mock("../../plugin/src/coordination-context.js", () => ({
 
 vi.mock("../../plugin/src/agent-workspace.js", () => ({
   resolveAgentWorkspaceDirSync: workspaceMocks.resolve,
+}));
+
+vi.mock("../../plugin/src/session-media-workspace.js", () => ({
+  resolveSessionProjectWorkspaceSync: projectWorkspaceMocks.resolve,
 }));
 
 import { installAssistantImagesHook } from "../../plugin/src/hooks/assistant-images.js";
@@ -67,6 +78,7 @@ beforeEach(() => {
   fs.mkdirSync(destDir, { recursive: true });
 
   workspaceMocks.resolve.mockReset().mockReturnValue(workspaceDir);
+  projectWorkspaceMocks.resolve.mockReset().mockReturnValue(null);
 
   handlers = {};
   warns = [];
@@ -140,6 +152,29 @@ describe("assistant-images before_message_write", () => {
       "main",
       expect.objectContaining({ runtimeWorkspaceDir: undefined }),
     );
+  });
+
+  it("writes generated media into the session's project workspace, not the agent workspace (#598)", () => {
+    const projectDir = path.join(path.dirname(workspaceDir), "project-workspace");
+    const projectDest = path.join(projectDir, "media", "generated");
+    fs.mkdirSync(projectDest, { recursive: true });
+    projectWorkspaceMocks.resolve.mockReturnValue({
+      workspaceDir: projectDir,
+      workspaceId: "ws-project",
+    });
+
+    const staged = stageFile("proj-image---ccc.jpg");
+    write(toolResultMsg([staged]));
+    const res = write(assistantMsg("Here's your image."));
+    const text = res.message.content[0].text;
+
+    // The file lands in the session's project workspace, and the manifest names it.
+    expect(projectWorkspaceMocks.resolve).toHaveBeenCalledWith(SESSION);
+    expect(fs.existsSync(path.join(projectDest, "proj-image---ccc.jpg"))).toBe(true);
+    expect(text).toContain('"workspaceId":"ws-project"');
+    expect(text).toContain('"path":"media/generated/proj-image---ccc.jpg"');
+    // ...and never leaks into the agent (main) workspace, which was #598.
+    expect(fs.existsSync(path.join(destDir, "proj-image---ccc.jpg"))).toBe(false);
   });
 
   it("pending media survives an earlier stash's expiry window (stale-timer regression)", () => {
