@@ -87,6 +87,10 @@ import {
   type EffectiveContextProjectScope,
   type EffectiveContextSources,
 } from "./context-source-resolver.js";
+import {
+  getFoldSource,
+  listFoldSourceProjectLinks,
+} from "openclaw/plugin-sdk/context-sources";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -920,6 +924,47 @@ function describeOutOfProjectRejection(
   }
 }
 
+/**
+ * Name the Projects an ordinary Fold source IS connected to when a chat in a
+ * different Project selects it. This is the 2026-08-23 sibling of the Memory
+ * Space finding above: the flat "not connected to the current project" told
+ * the operator's agent nothing, because the source WAS connected -- to three
+ * Projects the agent belongs to (Home, Easy, Mai development testing) -- while
+ * the chat had fallen open to Default Project with no session_projects row. The
+ * agent could not see the mismatch and wrote a false "platform bug" memory.
+ *
+ * Same deliberate trade as describeOutOfProjectRejection: the access decision
+ * is unchanged, only the wording. Confirming an ordinary source's existence to
+ * a caller who cannot search it is acceptable on a single-operator platform,
+ * and naming the owning Projects plus a route is what turns an unactionable
+ * refusal into a fixable one.
+ */
+function describeUnconnectedSourceRejection(
+  entry: EffectiveContextSources["rejected"][number],
+  context: { projectId?: string },
+): string | null {
+  try {
+    const source = getFoldSource(entry.sourceId);
+    if (!source) return null;
+    const currentProject = context.projectId ? getProject(context.projectId) : null;
+    const here = currentProject
+      ? `this chat is in project "${currentProject.name}"`
+      : "this chat has no project";
+    const owners = listFoldSourceProjectLinks(entry.sourceId)
+      .map((link) => getProject(link.projectId)?.name)
+      .filter((name): name is string => Boolean(name));
+    if (owners.length === 0) {
+      return `source "${source.name}" is registered but connected to no project; ${here}. `
+        + "Connect it to this project to search it here";
+    }
+    const ownerText = owners.map((name) => `"${name}"`).join(", ");
+    return `source "${source.name}" is connected to project ${ownerText}; ${here}. `
+      + "Switch with project_current, or connect the source to this project";
+  } catch {
+    return null;
+  }
+}
+
 function formatSourceRejections(
   heading: string,
   resolution: Pick<EffectiveContextSources, "rejected">,
@@ -939,8 +984,12 @@ function formatSourceRejections(
     .map((entry) => {
       const crossProject =
         entry.reason === "memory_not_in_project" || entry.reason === "workspace_not_in_project";
-      const text = (crossProject && context ? describeOutOfProjectRejection(entry, context) : null)
-        ?? reasonText[entry.reason];
+      const described = crossProject && context
+        ? describeOutOfProjectRejection(entry, context)
+        : entry.reason === "source_not_connected_to_project" && context
+          ? describeUnconnectedSourceRejection(entry, context)
+          : null;
+      const text = described ?? reasonText[entry.reason];
       return `${entry.sourceId} (${text})`;
     })
     .join(", ");

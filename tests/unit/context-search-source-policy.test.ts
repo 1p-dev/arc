@@ -385,6 +385,40 @@ describe("context_search project source policy", () => {
     expectOneResourceSnapshot(preparedSql);
   });
 
+  it("names the connected Projects when an ordinary source is selected from another project", async () => {
+    // Regression guard for the 2026-08-23 mai finding: the operator selected
+    // manual-fold source "Easy (G1 code)", which IS connected -- to three
+    // Projects the agent belongs to (Home, Easy, Mai development testing) --
+    // from a chat that had fallen open to Default Project with no
+    // session_projects row. The flat "not connected to the current project"
+    // named neither the owning Projects nor a route, and the agent recorded a
+    // false "platform bug" memory. Sibling of the Memory Space case above.
+    const { projectA, projectB } = seedMemorySource();
+    // fold:ordinary is a registered manual source; connect it to Project B only.
+    getEasyDb()
+      .prepare(
+        `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(projectB, "fold:ordinary", 1, new Date().toISOString());
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const output = await handleSearch(
+      "main",
+      { query: "anything", sources: ["fold:ordinary"] },
+      undefined,
+      projectA,
+    );
+
+    expect(output).toContain("explicit sources are unavailable");
+    expect(output).toContain('source "Ordinary marker" is connected to project "Project B"');
+    expect(output).toContain('this chat is in project "Project A"');
+    expect(output).toContain("project_current");
+    // The flat text is what left the agent guessing; it must be gone.
+    expect(output).not.toContain("ordinary source is not connected to the current project");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("accepts an explicit Memory Space source from inside its own project", async () => {
     // Regression guard, verified live on mai 2026-08-16 (passes pre-fix): a
     // Memory Space created in a Project IS recallable from a chat in that same

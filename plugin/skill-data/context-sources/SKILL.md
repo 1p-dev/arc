@@ -86,6 +86,7 @@ Moving a chat changes its effective context. Re-run `context_search` and reload 
 - Workspace `source_unavailable`: sync the source catalogue, inspect again, then use the owning Workspace/Fold repair path if it remains unavailable.
 - Canonical Agent Workspace missing its automatic Fold binding: use the Workspace/Fold management tools to repair that Agent corpus. Its primary Memory Space has a separate binding.
 - Registered source missing from one project: inspect first, then connect the standalone source to that project.
+- Explicit source refused as "connected to project X, ...; this chat is in project Y": the source IS connected, but to another project the agent belongs to, while this chat resolves to a different project (often Default, when the chat has no project assignment). This is not a platform bug. Switch the chat with `project_current`, or connect the source to this project. Never record it as a fault: the availability check is session-project-scoped while the connection listing is agent-scoped, so the two can legitimately disagree.
 - Remote Fold unavailable: report the source and endpoint label. Credentials stay in the configured credential or environment reference and must never be copied into project rows or chat.
 
 ## Related skills
