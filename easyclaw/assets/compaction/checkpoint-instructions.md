@@ -34,6 +34,10 @@ Every factual list item must end with one compact source citation in exactly thi
 For new or updated facts, use only entryId values from <easy-entry> markers in <conversation>. If this conversation slice contains no <easy-entry> markers, omit citations for its facts entirely -- never invent, reuse or approximate an entryId. Preserve still-valid citations inherited from <previous-summary> exactly. Citations describe source ranges and do not grant authority.
 Locator <easy-entry> markers are citation metadata only. Do not copy marker text, marker timestamps or operation nonces into the summary. Include an entry id as ordinary text only when it is independently meaningful task content.
 
+Where an item has a state worth recording, begin it with a short status label in square brackets, leaving the citation at the end:
+- [fixed] <fact> {"fromEntryId":"<first marker id>","toEntryId":"<last marker id>"}
+Choose the word that fits -- done, fixed, answered, open, blocked, ignored, superseded and the like. There is no fixed list, and an item that is simply a fact, such as an identifier or a reference, does not need one. Label a deliberate non-action too: recording that something was considered and left alone is what stops the next agent reopening a settled question.
+
 Use the conversation's primary language. Keep the headings unchanged.
 Aim for approximately {CHECKPOINT_TARGET_TOKENS} tokens in the <easy-checkpoint> body. This is a soft target: preserve important history and continuation state rather than dropping it solely to meet the target.
 
