@@ -7,7 +7,7 @@ import { getTaggedLogger } from "../log.js";
 import { governorCheck } from "../resource-governor.js";
 import { resolveJobPlanLocation } from "../job-plan-progress.js";
 import type { Job } from "../types.js";
-import { resumeWorkerSessionForActiveClaim } from "../worker-ledger.js";
+import { getWorkerRunBySession, resumeWorkerSessionForActiveClaim } from "../worker-ledger.js";
 
 const log = getTaggedLogger("task-claim");
 
@@ -114,6 +114,31 @@ export async function claimTaskInternal(input: {
       message:
         governor.reason ??
         "Memory pressure is high: new task claims are paused by the load governor. Retry later.",
+    };
+  }
+
+  // #609: a retired session may not claim. Retirement means a structural change
+  // deleted the compile stage this session held, and `retireClearedFlowdownStages`
+  // rolls its task back to pending -- so the task is claimable again and the
+  // session is still alive to try, since retiring a row kills no process. A
+  // re-claim would rebuild the exact phantom retirement exists to end: a worker
+  // holding a reservation that no longer exists, which acceptance can only ever
+  // refuse (#458). Only `retired` is refused. `cancelled` is a resumable pause
+  // that `job_resume` reverses through `reviveCancelledWorkerRuns`, and a reused
+  // session's earlier `done` row must stay claimable -- `getWorkerRunBySession`
+  // returns the newest row, so both keep working.
+  const callerRun = callerSessionKey ? getWorkerRunBySession(callerSessionKey) : null;
+  if (callerRun?.status === "retired") {
+    return {
+      ok: false,
+      error: "worker_retired",
+      message:
+        `This session was retired${callerRun.endedAt ? ` at ${callerRun.endedAt}` : ""}`
+        + ` and cannot claim task ${taskId}`
+        + `${callerRun.error ? `: ${callerRun.error}` : "."}`
+        + " A retired session is not revivable -- `job_resume` revives cancelled workers, not retired ones."
+        + " Stop here and report this to the coordinator: the work needs a fresh worker"
+        + " (`task_spawn_worker`), not this session.",
     };
   }
 
