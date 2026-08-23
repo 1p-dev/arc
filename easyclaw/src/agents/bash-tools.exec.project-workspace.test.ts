@@ -4,7 +4,10 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { createExecTool } from "./bash-tools.exec.js";
-import { setSessionProjectWorkspaceResolver } from "./session-project-workspace.js";
+import {
+  setSessionProjectWorkspaceResolver,
+  setWorkspaceByPathResolver,
+} from "./session-project-workspace.js";
 
 /**
  * #615: a file written by a project session left its project.
@@ -50,6 +53,11 @@ describe("exec project workspace default", () => {
       fs.mkdirSync(dir, { recursive: true });
     }
     resetProcessRegistryForTests();
+    setWorkspaceByPathResolver((dir) => {
+      if (dir === projectWorkspace) return { workspaceId: "ws-5ede7948", workspaceName: "Lighthouse" };
+      if (dir === agentWorkspace) return { workspaceId: "ws-main", workspaceName: "main" };
+      return null;
+    });
     setSessionProjectWorkspaceResolver((sessionKey) =>
       sessionKey === SESSION
         ? {
@@ -63,6 +71,7 @@ describe("exec project workspace default", () => {
 
   afterEach(() => {
     setSessionProjectWorkspaceResolver(null);
+    setWorkspaceByPathResolver(null);
   });
 
   it("runs in the project's workspace when no workdir is given", async () => {
@@ -80,16 +89,46 @@ describe("exec project workspace default", () => {
   it("honours an explicit workdir over the project workspace", async () => {
     const result = await runPwd(makeTool(SESSION, agentWorkspace), { workdir: elsewhere });
     expect(result.details?.cwd).toBe(realpath(elsewhere));
-    // ...and a directory outside the workspace is not described as being in it.
+    // ...and a directory outside the workspace is never described as being in it.
     expect(result.details?.workspace).toBeUndefined();
-    expect(result.content[0]?.text).not.toContain("[workspace:");
+    expect(result.content[0]?.text).not.toContain("[workspace: Lighthouse]");
+  });
+
+  /**
+   * The case the live re-run produced on 2026-08-23, and the reason the default
+   * alone was never the fix: the agent passed its own workspace EXPLICITLY, the
+   * write succeeded, and the reply was a bare absolute path that read as
+   * perfectly ordinary. The write still goes where it was told. The result is
+   * what changes.
+   */
+  it("says the file went to the agent workspace and not the project one", async () => {
+    const result = await runPwd(makeTool(SESSION, agentWorkspace), { workdir: agentWorkspace });
+    expect(result.details?.cwd).toBe(realpath(agentWorkspace));
+    expect(result.content[0]?.text).toContain(
+      "Written to your agent workspace (main), not the project workspace (Lighthouse).",
+    );
+    expect(result.content[0]?.text).toContain("To write to the project workspace, omit workdir.");
+  });
+
+  it("falls back to the path when nothing can name where it landed", async () => {
+    const result = await runPwd(makeTool(SESSION, agentWorkspace), { workdir: elsewhere });
+    expect(result.content[0]?.text).toContain("not the project workspace (Lighthouse)");
+    expect(result.content[0]?.text).toContain(realpath(elsewhere));
+  });
+
+  // INVERSION: no project, so there is nothing to contrast with.
+  it("names the workspace without a contrast when the session has no project", async () => {
+    const result = await runPwd(makeTool("agent:main:no-project", agentWorkspace));
+    expect(result.content[0]?.text).toContain("[workspace: main]");
+    expect(result.content[0]?.text).not.toContain("not the project workspace");
   });
 
   // INVERSION: a session with no project keeps the agent workspace it had.
   it("leaves a session with no project on its existing default", async () => {
     const result = await runPwd(makeTool("agent:main:no-project", agentWorkspace));
     expect(result.details?.cwd).toBe(realpath(agentWorkspace));
-    expect(result.details?.workspace).toBeUndefined();
+    // Naming where it landed is not a contrast: there is no project to contrast with.
+    expect(result.content[0]?.text).not.toContain("not the project workspace");
   });
 
   // INVERSION: no plugin, no resolver, no change.

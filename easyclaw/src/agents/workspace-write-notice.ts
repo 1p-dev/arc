@@ -1,0 +1,70 @@
+import path from "node:path";
+import {
+  resolveSessionProjectWorkspace,
+  resolveWorkspaceByPath,
+} from "./session-project-workspace.js";
+
+/**
+ * What a tool result says about where the file went.
+ *
+ * #615 twice over. First: a bare absolute path reads as unremarkable wherever
+ * it points, so a file written to the wrong workspace looks exactly like one
+ * written to the right one, and the operator has no way to tell. Second, and
+ * this is what the live re-run proved: an agent in a project session passed
+ * `workdir: ~/.openclaw/workspaces/main` EXPLICITLY, the write succeeded, and
+ * nothing in the result contradicted it. Defaults do not help when the caller
+ * overrides them, and neither does a tool description the agent has already
+ * read and talked itself out of.
+ *
+ * So the tools do not redirect the write. The write goes exactly where it was
+ * asked to go, and the RESULT says where that was -- and, when the session
+ * belongs to a project and the file landed in the agent's own home instead,
+ * says so in as many words. The operator asked for this shape deliberately:
+ * tell the agent what it just did, rather than decide on its behalf.
+ */
+export type WorkspaceWriteNotice = {
+  /** Line to put in front of the result, when there is anything to say. */
+  text?: string;
+  /** Name of the workspace the write landed in, when anything can name it. */
+  workspace?: string;
+};
+
+export function workspaceWriteNotice(params: {
+  /** Absolute directory the write landed in. */
+  targetDir: string | undefined;
+  sessionKey: string | undefined;
+  /** How to reach the project workspace from this tool, e.g. "omit workdir". */
+  remedy: string;
+}): WorkspaceWriteNotice {
+  const { targetDir, sessionKey, remedy } = params;
+  if (!targetDir) return {};
+
+  const project = resolveSessionProjectWorkspace(sessionKey);
+  const landed = resolveWorkspaceByPath(targetDir);
+
+  if (!project) {
+    // No project: nothing to contrast with, so the result just names where the
+    // file went, when anything can name it.
+    return landed ? { text: `[workspace: ${landed.workspaceName}]`, workspace: landed.workspaceName } : {};
+  }
+
+  if (isInside(targetDir, project.workspaceDir)) {
+    return { text: `[workspace: ${project.workspaceName}]`, workspace: project.workspaceName };
+  }
+
+  // The case the bug lives in. `landed` is usually the agent's own workspace;
+  // when nothing can name it, the path is still better than silence.
+  const where = landed ? `your agent workspace (${landed.workspaceName})` : targetDir;
+  return {
+    text:
+      `Written to ${where}, not the project workspace (${project.workspaceName}). ` +
+      `To write to the project workspace, ${remedy}.`,
+    workspace: landed?.workspaceName,
+  };
+}
+
+function isInside(target: string, root: string): boolean {
+  const resolvedRoot = path.resolve(root);
+  const resolvedTarget = path.resolve(target);
+  return resolvedTarget === resolvedRoot || resolvedTarget.startsWith(`${resolvedRoot}${path.sep}`);
+}

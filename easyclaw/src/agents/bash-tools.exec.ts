@@ -77,10 +77,8 @@ import {
   execSchema,
 } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDefaults, ExecToolDetails } from "./bash-tools.exec-types.js";
-import {
-  resolveSessionProjectWorkspace,
-  type SessionProjectWorkspace,
-} from "./session-project-workspace.js";
+import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
+import { workspaceWriteNotice } from "./workspace-write-notice.js";
 import {
   buildSandboxEnv,
   clampWithDefault,
@@ -170,38 +168,19 @@ function vaultUseSessionIds(vaultUse: AgentExecVaultUse): string[] {
   ];
 }
 
-/**
- * The workspace `cwd` sits in, when that is the session's project workspace.
- *
- * A bare absolute path reads as unremarkable wherever it points, so a file
- * written to the wrong workspace looks exactly like one written to the right
- * one. Naming the workspace is what makes the difference legible (#615).
- * Returns `undefined` -- and so leaves the result untouched -- for a session
- * with no project workspace, and for a `cwd` outside it.
- */
-export function describeWorkspaceForPath(
-  cwd: string | undefined,
-  workspace: SessionProjectWorkspace | null,
-): string | undefined {
-  if (!cwd || !workspace) return undefined;
-  const root = path.resolve(workspace.workspaceDir);
-  const target = path.resolve(cwd);
-  const inside = target === root || target.startsWith(`${root}${path.sep}`);
-  return inside ? workspace.workspaceName : undefined;
-}
-
-function workspaceNoticeText(workspace: string | undefined): string {
-  return workspace ? `[workspace: ${workspace}]\n` : "";
+function workspaceNoticeText(notice: string | undefined): string {
+  return notice ? `${notice}\n` : "";
 }
 
 export function buildExecForegroundResult(params: {
   outcome: ExecProcessOutcome;
   cwd?: string;
   workspace?: string;
+  workspaceNotice?: string;
   warningText?: string;
 }): AgentToolResult<ExecToolDetails> {
   const warningText = params.warningText?.trim() ? `${params.warningText}\n\n` : "";
-  const workspaceText = workspaceNoticeText(params.workspace);
+  const workspaceText = workspaceNoticeText(params.workspaceNotice);
   if (params.outcome.status === "failed") {
     return failedTextResult(`${warningText}${workspaceText}${params.outcome.reason}`, {
       status: "failed",
@@ -1230,11 +1209,17 @@ export function createExecTool(
             if (yielded || run.session.backgrounded) {
               return;
             }
+            const notice = workspaceWriteNotice({
+              targetDir: run.session.cwd,
+              sessionKey: defaults?.sessionKey,
+              remedy: "omit workdir",
+            });
             resolve(
               buildExecForegroundResult({
                 outcome,
                 cwd: run.session.cwd,
-                workspace: describeWorkspaceForPath(run.session.cwd, projectWorkspace),
+                workspace: notice.workspace,
+                workspaceNotice: notice.text,
                 warningText: getWarningText(),
               }),
             );

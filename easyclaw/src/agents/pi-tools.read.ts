@@ -33,6 +33,7 @@ import {
   wrapToolParamNormalization,
 } from "./pi-tools.params.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
+import { workspaceWriteNotice } from "./workspace-write-notice.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import { sanitizeToolResultImages } from "./tool-images.js";
@@ -433,6 +434,44 @@ async function normalizeReadImageResult(
 
 export function wrapToolWorkspaceRootGuard(tool: AnyAgentTool, root: string): AnyAgentTool {
   return wrapToolWorkspaceRootGuardWithOptions(tool, root);
+}
+
+/**
+ * Say which workspace a write landed in, on the tool's own result.
+ *
+ * These tools write to the agent's own workspace root and #615 does NOT change
+ * that: the operator asked that the agent be told what it did rather than have
+ * the destination decided for it. So the write target is untouched, and the
+ * result gains a line naming the workspace -- and, when the session belongs to
+ * a project and the file went to the agent's home instead, saying so outright.
+ *
+ * The live re-run is why this exists. An agent in a project session wrote to
+ * `~/.openclaw/workspaces/main`, succeeded, reported an ordinary absolute path,
+ * and nothing anywhere contradicted it.
+ */
+export function wrapToolWorkspaceWriteNotice(
+  tool: AnyAgentTool,
+  root: string,
+  sessionKey: string | undefined,
+): AnyAgentTool {
+  return {
+    ...tool,
+    execute: async (toolCallId, args, signal, onUpdate) => {
+      const result = await tool.execute(toolCallId, args, signal, onUpdate);
+      const notice = workspaceWriteNotice({
+        targetDir: root,
+        sessionKey,
+        remedy: "use workspace_write_file",
+      });
+      if (!notice.text) return result;
+      const content = (result as { content?: unknown }).content;
+      if (!Array.isArray(content)) return result;
+      return {
+        ...(result as object),
+        content: [{ type: "text", text: notice.text }, ...content],
+      } as typeof result;
+    },
+  };
 }
 
 function mapContainerPathToWorkspaceRoot(params: {

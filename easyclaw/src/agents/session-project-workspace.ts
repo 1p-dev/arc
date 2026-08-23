@@ -32,7 +32,13 @@ export type SessionProjectWorkspace = {
 
 type SessionProjectWorkspaceResolver = (sessionKey: string) => SessionProjectWorkspace | null;
 
+/** A workspace named by the directory it lives at, for describing where a write went. */
+export type WorkspaceIdentity = { workspaceId: string; workspaceName: string };
+
+type WorkspaceByPathResolver = (dir: string) => WorkspaceIdentity | null;
+
 let resolver: SessionProjectWorkspaceResolver | null = null;
+let byPathResolver: WorkspaceByPathResolver | null = null;
 
 /** Install the plugin's resolver. Passing `null` restores the unresolved default. */
 export function setSessionProjectWorkspaceResolver(
@@ -54,6 +60,29 @@ export function resolveSessionProjectWorkspace(
   if (!sessionKey || !resolver) return null;
   try {
     return resolver(sessionKey);
+  } catch {
+    return null;
+  }
+}
+
+/** Install the plugin's path lookup. Passing `null` restores the unresolved default. */
+export function setWorkspaceByPathResolver(next: WorkspaceByPathResolver | null): void {
+  byPathResolver = next;
+}
+
+/**
+ * The workspace a directory belongs to, or `null` when nothing knows.
+ *
+ * Needed to say where a write actually went. Naming only the workspace the file
+ * SHOULD have gone to leaves the more useful half of the sentence missing: an
+ * agent that wrote to the wrong place needs to be told which place that was.
+ * Failure is `null` rather than a throw, for the same reason as above: this
+ * only ever decorates a result that has already happened.
+ */
+export function resolveWorkspaceByPath(dir: string | undefined): WorkspaceIdentity | null {
+  if (!dir || !byPathResolver) return null;
+  try {
+    return byPathResolver(dir);
   } catch {
     return null;
   }

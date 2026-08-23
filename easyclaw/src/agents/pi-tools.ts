@@ -51,6 +51,7 @@ import {
   wrapToolWorkspaceRootGuard,
   wrapToolWorkspaceRootGuardWithOptions,
   wrapToolParamNormalization,
+  wrapToolWorkspaceWriteNotice,
 } from "./pi-tools.read.js";
 import { cleanToolSchemaForGemini, normalizeToolParameters } from "./pi-tools.schema.js";
 import { createSandboxedSearchTool } from "./pi-tools.search.js";
@@ -433,9 +434,11 @@ export function createOpenClawCodingTools(options?: {
       workspaceOnly,
       protectedPathPolicy,
     });
+    const notice = (tool: AnyAgentTool) =>
+      wrapToolWorkspaceWriteNotice(tool, workspaceRoot, options?.sessionKey);
     base.push(
-      workspaceOnly ? wrapToolWorkspaceRootGuard(edit, workspaceRoot) : edit,
-      workspaceOnly ? wrapToolWorkspaceRootGuard(write, workspaceRoot) : write,
+      notice(workspaceOnly ? wrapToolWorkspaceRootGuard(edit, workspaceRoot) : edit),
+      notice(workspaceOnly ? wrapToolWorkspaceRootGuard(write, workspaceRoot) : write),
     );
   }
   const { cleanupMs: cleanupMsOverride, ...execDefaults } = options?.exec ?? {};
