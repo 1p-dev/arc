@@ -41,7 +41,7 @@ New agents can be created at runtime with the `agent_create` tool (the Agent For
 
 - An ID, name, avatar, and strengths text
 - A fresh workspace bootstrapped from a worker template
-- A tool profile + allow list + deny list
+- A tool policy: a profile for core tools, `alsoAllow` for plugin tools, a deny list (see Sandboxing)
 - A security group for shared credentials
 - For an internal worker, an entry in the agent list the coordinator can delegate to. A sandboxed agent stays outside delegation and team chat.
 
@@ -64,11 +64,12 @@ Profiles are additive. A worker gets `coding` plus task tools, communication too
 
 ## Sandboxing
 
-Tool access is enforced at the profile level, plus deny lists for sensitive tools. The model:
+Tool access is one stored policy per agent, read by the plugin's allowlist reader. The model, as the code implements it:
 
-1. **Profile** limits what the agent starts with.
-2. **Allow list** adds specific extra tools the profile doesn't include.
-3. **Deny list** removes tools even if the profile or allow list grants them.
+1. **Profile** grants core tools only (read, write, exec and the other built-ins). It grants no plugin tools, so `coding` on its own gives no `oc_*`, no `teammate`, no `operator_notify`.
+2. **`alsoAllow`** adds named tools on top of the profile. This is the "allow list" operators see in the UI.
+3. **`allow`** is exclusive: it replaces the surface with exactly the names listed. Use it for a public or support agent.
+4. **Deny list** removes tools the profile or lists granted, except the runtime floor: every ordinary agent keeps `tools_load`, `operator_notify`, and `teammate` (unless an exclusive `allow` leaves it out). Only `deny: ["*"]` makes an agent toolless.
 4. **Vault scope and grants** control credentials. Ordinary agents may search
    permitted names and descriptions for their current project and globally
    shared items. Durable agent/project assignment is approved once, then use

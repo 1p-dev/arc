@@ -21,6 +21,8 @@ For any given tool call:
 6. `agents.list[].tools.alsoAllow` -- additive per agent
 7. `tools.byProvider.<provider>` -- per-channel/provider scope
 
+Two facts the order above does not show. A `profile` grants core tools only; every plugin tool (`oc_*`, `teammate`, `operator_notify`, `tools_load`) reaches an agent through `alsoAllow`, an exclusive `allow`, or the runtime floor. The floor (`tools_load`, `operator_notify`, and `teammate` unless an exclusive `allow` omits it) survives any `deny` except `deny: ["*"]`; sandboxed, passthrough and engram agents have no floor. Which layer decides at turn time: `engram/concepts/tools/tool-policy-layering.md`.
+
 Per-agent `allow`/`deny`/`alsoAllow`/`profile` resolves into `agents.list[].tools.*`, but it is not a generic config-write surface. Operators change it in **Agents > Advanced > Tools**; programmatic operator clients use the `agent.tools.set` RPC. Never write per-agent `tools` or `tools.*` through `site_admin`, including inside a batch.
 
 ## Tool profile system
