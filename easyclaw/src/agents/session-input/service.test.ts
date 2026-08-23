@@ -30,7 +30,7 @@ function createHarness(
     trySteer: vi.fn(() => false),
     runTurn: vi.fn(async () => {}),
     appendFailureNotice: vi.fn(async () => {}),
-    logger: { debug: vi.fn(), warn: vi.fn() },
+    logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
     now: () => clock,
     leaseMs: 1_000,
     pollMs: 60_000,
@@ -836,5 +836,125 @@ describe("session input delivery service", () => {
     // "returns an unsteerable interrupt to ordinary FIFO without spending a
     // retry".
     expect(runTurn).not.toHaveBeenCalled();
+  });
+});
+
+// agency-agent#595: the global capacity slot must be held only until a turn
+// dispatches, not for the whole run, or two long runs starve every other
+// session; and the session-busy marker must outlive dispatch, or a chat's own
+// inputs reorder. These pin both halves and the wait-visibility log.
+describe("session input capacity is freed at dispatch, not run-end (#595)", () => {
+  it("lets a third session dispatch while two dispatched runs are still going", async () => {
+    // With maxConcurrent=2 and the slot held for the whole run, a third
+    // session would wait for one of the two runs to END. Freeing the slot at
+    // dispatch lets it in while both earlier runs are still executing.
+    const blockers = new Map<string, ReturnType<typeof deferred>>();
+    const dispatched: string[] = [];
+    const harness = createHarness({
+      runTurn: vi.fn(async (item: { sessionKey: string }, _signal, onDispatchStart) => {
+        onDispatchStart();
+        dispatched.push(item.sessionKey);
+        const gate = deferred();
+        blockers.set(item.sessionKey, gate);
+        await gate.promise;
+      }) as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+
+    for (const name of ["a", "b", "c"]) {
+      harness.service.deliver({
+        sessionKey: `agent:main:${name}`,
+        idempotencyKey: `${name}-1`,
+        input: { kind: "user" as const, text: name },
+      });
+    }
+    await harness.service.drainNow();
+
+    // All three dispatch even though none has finished. Revert the split
+    // (capacity = inFlight.size) and only two ever dispatch -> this fails.
+    await vi.waitFor(() => expect(harness.deps.runTurn).toHaveBeenCalledTimes(3));
+    expect(dispatched.toSorted()).toEqual(["agent:main:a", "agent:main:b", "agent:main:c"]);
+
+    for (const gate of blockers.values()) gate.resolve();
+    await harness.service.waitForIdle();
+  });
+
+  it("holds a session's second input until its first run ends", async () => {
+    // Consume-on-claim inputs: the queue row is settled at CLAIM, so the
+    // store's head-selection ("NOT EXISTS earlier") can no longer keep a
+    // session's inputs ordered -- the in-memory session-busy marker is the only
+    // guard, and it must outlive dispatch. (For ordinary user inputs the store
+    // enforces order and this marker is belt-and-braces; this is the case where
+    // it is load-bearing.) Free the marker at dispatch too and the second turn
+    // runs concurrently with the first -> in-chat reordering. That mutation
+    // fails here; without consume-on-claim it would not, because the store
+    // would still hold the line.
+    const firstDispatched = deferred();
+    const firstGate = deferred();
+    let calls = 0;
+    const harness = createHarness({
+      runTurn: vi.fn(async (_item, _signal, onDispatchStart) => {
+        const mine = ++calls;
+        onDispatchStart();
+        if (mine === 1) {
+          firstDispatched.resolve();
+          await firstGate.promise;
+        }
+      }) as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+
+    const session = "agent:main:ordered";
+    const base = {
+      input: { kind: "system" as const, type: "connection-status" as const, text: "x" },
+      consumeOnClaim: true as const,
+    };
+    harness.service.deliver({ sessionKey: session, idempotencyKey: "o-1", ...base });
+    harness.service.deliver({ sessionKey: session, idempotencyKey: "o-2", ...base });
+    await harness.service.drainNow();
+    await firstDispatched.promise;
+
+    // Give a freed slot every chance to (wrongly) pull the second turn in.
+    await harness.service.drainNow();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(harness.deps.runTurn).toHaveBeenCalledOnce();
+
+    firstGate.resolve();
+    await harness.service.waitForIdle();
+    expect(harness.deps.runTurn).toHaveBeenCalledTimes(2);
+  });
+
+  it("logs the waiting count and the sessions holding the slots", async () => {
+    // One slot, held by a turn still in pre-dispatch (onDispatchStart not yet
+    // called), with a second session ready behind it. The queue used to log
+    // nothing while waiting (#595); it must now name the wait.
+    const holdGate = deferred();
+    const harness = createHarness({
+      maxConcurrent: 1,
+      runTurn: vi.fn(async (item: { sessionKey: string }, _signal, onDispatchStart) => {
+        if (item.sessionKey === "agent:main:holder") {
+          await holdGate.promise; // never dispatches while held
+          onDispatchStart();
+        } else {
+          onDispatchStart();
+        }
+      }) as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+
+    harness.service.deliver({ sessionKey: "agent:main:holder", idempotencyKey: "h-1", input: { kind: "user", text: "h" } });
+    harness.service.deliver({ sessionKey: "agent:main:waiter", idempotencyKey: "w-1", input: { kind: "user", text: "w" } });
+    await harness.service.drainNow();
+
+    harness.advance(6_000); // past the wait-log throttle
+    await harness.service.drainNow();
+
+    const info = harness.deps.logger.info as ReturnType<typeof vi.fn>;
+    expect(info).toHaveBeenCalledWith(
+      expect.stringContaining("session input waiting: 1 ahead, held by [agent:main:holder]"),
+    );
+
+    holdGate.resolve();
+    await harness.service.waitForIdle();
   });
 });

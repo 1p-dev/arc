@@ -387,6 +387,42 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       }
     },
 
+    /**
+     * How many session heads are ready to claim right now, excluding the given
+     * sessions. Read-only: it claims nothing and takes no lease.
+     *
+     * Its only caller is the wait-visibility log -- the delivery service asks
+     * "how many are blocked behind the busy slots" so the journal can say so.
+     * The queue used to log nothing at all while an item waited, which is how a
+     * 13-minute starvation (agency-agent#595) left no trace; this is the count
+     * that makes the wait visible. It mirrors the head-selection of
+     * `claimReadyHeads` exactly so the number it reports is the number that
+     * would be claimed if a slot were free.
+     */
+    countReadyHeads(params: { now: number; excludeSessionKeys?: readonly string[] }): number {
+      const excluded = [...new Set(params.excludeSessionKeys ?? [])];
+      const excludeSql =
+        excluded.length > 0
+          ? `AND current.session_key NOT IN (${excluded.map(() => "?").join(", ")})`
+          : "";
+      const row = db
+        .prepare(
+          `SELECT COUNT(*) AS n
+             FROM session_input_queue current
+            WHERE current.available_at <= ?
+              AND (current.lease_expires_at IS NULL OR current.lease_expires_at <= ?)
+              ${excludeSql}
+              AND NOT EXISTS (
+                SELECT 1
+                  FROM session_input_queue earlier
+                 WHERE earlier.session_key = current.session_key
+                   AND earlier.rowid < current.rowid
+              )`,
+        )
+        .get(params.now, params.now, ...excluded) as { n: number } | undefined;
+      return Number(row?.n ?? 0);
+    },
+
     claimForInterrupt(params: {
       deliveryId: string;
       owner: string;

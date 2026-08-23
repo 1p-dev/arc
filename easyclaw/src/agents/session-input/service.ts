@@ -26,6 +26,8 @@ const DEFAULT_POLL_MS = 1_000;
 const DEFAULT_MAX_CONCURRENT = 2;
 const DEFAULT_MAX_ATTEMPTS = 3;
 const DEFAULT_RECEIPT_RETENTION_MS = 90 * 24 * 60 * 60_000;
+/** Throttle for the "session input waiting" log so a long block writes one line per interval, not one per poll. */
+const WAIT_LOG_INTERVAL_MS = 5_000;
 const DEFAULT_DEAD_LETTER_TIMEOUT_MS = 10_000;
 const RECEIPT_PRUNE_INTERVAL_MS = 24 * 60 * 60_000;
 const MAX_USER_ATTACHMENTS = 20;
@@ -338,6 +340,17 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const deliveryControllers = new Map<string, AbortController>();
   const dispatchedDeliveries = new Set<string>();
   const inFlightSessions = new Set<string>();
+  // The global concurrency slots, held only from claim until the turn is
+  // DISPATCHED -- not for the whole run. This is the fix for agency-agent#595:
+  // one entry used to occupy a slot for its entire run, so two 15-minute turns
+  // held both of the gateway's two slots for 15 minutes and every other
+  // session's queued delivery starved (a lint verdict waited 13m23s with
+  // nothing logged). Splitting the slot's lifetime from the run's lets a long
+  // run continue off the critical path while new sessions dispatch. `inFlight`
+  // still holds the whole task promise (shutdown awaits it) and
+  // `inFlightSessions` still holds the session until run-end (ordering); only
+  // the capacity accounting is freed early.
+  const capacityHeld = new Set<string>();
 
   const deliver = (
     params: DeliverSessionInputParams,
@@ -519,6 +532,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                   });
                   if (accepted) {
                     dispatchedDeliveries.add(item.deliveryId);
+                    releaseCapacity(item.deliveryId);
                   } else {
                     settle("not-active");
                   }
@@ -544,6 +558,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       try {
         await deps.runTurn(item, controller.signal, () => {
           dispatchedDeliveries.add(item.deliveryId);
+          releaseCapacity(item.deliveryId);
         });
         finish(item, "processed");
       } catch (error) {
@@ -717,10 +732,48 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     kickHandle.unref?.();
   };
 
+  // Free a global-capacity slot the moment its turn is dispatched, and kick so
+  // the next waiting session can claim it. The session stays in
+  // `inFlightSessions` (its own next delivery still waits) and the run stays in
+  // `inFlight` (shutdown awaits it); only the slot is released.
+  const releaseCapacity = (deliveryId: string): void => {
+    if (capacityHeld.delete(deliveryId)) {
+      kick();
+    }
+  };
+
+  // The queue logged nothing while an item waited, so a 13-minute starvation
+  // left no trace in the journal (agency-agent#595). This makes the wait
+  // visible without spamming: at most one line per interval while blocked.
+  let lastWaitLogAt = 0;
+  const logBlockedWaiters = (): void => {
+    let waiting: number;
+    try {
+      waiting = deps.store.countReadyHeads({
+        now: now(),
+        excludeSessionKeys: [...inFlightSessions],
+      });
+    } catch {
+      return;
+    }
+    if (waiting <= 0) return;
+    const at = now();
+    if (at - lastWaitLogAt < WAIT_LOG_INTERVAL_MS) return;
+    lastWaitLogAt = at;
+    deps.logger.info?.(
+      `session input waiting: ${waiting} ahead, held by [${[...inFlightSessions].join(", ")}]`,
+    );
+  };
+
   const drainNow = async (): Promise<void> => {
     if (!started || stopped || draining) return;
-    const capacity = maxConcurrent - inFlight.size;
-    if (capacity <= 0) return;
+    // Capacity now bounds concurrent DISPATCH, not concurrent run-lifetime: a
+    // slot is held only until its turn dispatches (see `capacityHeld`).
+    const capacity = maxConcurrent - capacityHeld.size;
+    if (capacity <= 0) {
+      logBlockedWaiters();
+      return;
+    }
     draining = true;
     try {
       const claimed = deps.store.claimReadyHeads({
@@ -732,6 +785,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       });
       for (const item of claimed) {
         inFlightSessions.add(item.sessionKey);
+        capacityHeld.add(item.deliveryId);
+        // A fresh claim means we are no longer idle-blocked; let the next block
+        // log immediately rather than waiting out the interval.
+        lastWaitLogAt = 0;
         const task = processOne(item)
           .catch((error) => {
             deps.logger.warn(
@@ -741,6 +798,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           .finally(() => {
             inFlight.delete(item.deliveryId);
             inFlightSessions.delete(item.sessionKey);
+            // Belt-and-braces: an item that ended before it ever dispatched
+            // (persistence short-circuit, failure, dead-letter) still frees its
+            // slot here. A dispatched item was already removed.
+            capacityHeld.delete(item.deliveryId);
             kick();
           });
         inFlight.set(item.deliveryId, task);
