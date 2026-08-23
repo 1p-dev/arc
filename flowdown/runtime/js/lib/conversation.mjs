@@ -190,6 +190,25 @@ export class HumanConversation extends ConversationBase {
     this._record("send", { target: this.target, message, subject });
     if (isTestMode()) return { ok: true, dryRun: true };
     const target = this._resolveTarget();
+    // A session target is delivered by injection, not by notify_human (#592).
+    // `notify_human` is one-shot and needs a concrete (channel, address)
+    // destination; it refuses `kind:"session"` by design. So a conversation
+    // pointed at a session -- the shape a flow uses to reply to the chat that
+    // triggered it -- could be constructed, could pass the build's acceptance
+    // smoke, and then could not deliver. This is the route the working
+    // artifacts used directly, taken here so the construct stops being a trap.
+    //
+    // `subject` and `urgency` are dropped on this path and nothing is lost by
+    // it: a session turn has no subject line, and the doc above already says
+    // non-email channels ignore it. Nothing regresses either way, because this
+    // call throws today.
+    //
+    // No idempotency key is passed: the gateway generates a unique one per
+    // call, and a stable one derived from the conversation id would make a
+    // SECOND send in the same conversation a silent no-op.
+    if (target && target.kind === "session") {
+      return this.rt.injectIntoSession({ sessionKey: target.sessionKey, message });
+    }
     return this.rt.notifyHuman({
       target,
       message,

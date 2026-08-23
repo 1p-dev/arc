@@ -81,7 +81,7 @@ Human-written text is data, not a routing API. Use `normaliseInbound` for addres
 
 Omit `agentId` for ordinary judgement so the runtime uses passthrough. Never default a configurable agent to `main`: an acceptance run does not grant an assumed main agent. A flow may target a named reasoning agent only when the source deliberately requires that agent's tools, workspace or memory and the sealed compile input proves the matching runtime grant. Prompt guidance and response schemas belong in the flow and do not by themselves justify a named agent.
 
-Use `HumanConversation` for human delivery and replies. For email, set an intentional subject. Do not implement SMTP or use raw send calls as a replacement channel API.
+Use `HumanConversation` for human delivery and replies. For email, set an intentional subject. Do not implement SMTP or use raw send calls as a replacement channel API. **To reply to the chat that triggered the flow, target the session**: `new HumanConversation(rt, { target: { kind: "session", sessionKey } })`, or call `rt.injectIntoSession({ sessionKey, message })` directly. A session target carries no subject and no urgency — those belong to a concrete `(channel, address)` destination.
 
 For every ask:
 
