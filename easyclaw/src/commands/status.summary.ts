@@ -217,7 +217,7 @@ export async function getStatusSummary(
       cfg,
       provider: resolved.provider ?? DEFAULT_PROVIDER,
       model: configModel,
-      contextTokensOverride: cfg.agents?.defaults?.contextTokens,
+      contextTokensCap: cfg.agents?.defaults?.contextTokens,
       fallbackContextTokens: DEFAULT_CONTEXT_TOKENS,
       // Keep `status`/`status --json` startup read-only. These summary lookups
       // should not kick off background provider discovery or plugin scans.

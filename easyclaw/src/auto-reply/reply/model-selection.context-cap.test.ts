@@ -67,7 +67,7 @@ describe("status summary applies the same field as a cap", () => {
         cfg,
         provider: "openai",
         model: "terra",
-        contextTokensOverride: 1_000_000,
+        contextTokensCap: 1_000_000,
       }),
     ).toBe(372_000);
   });
@@ -78,7 +78,7 @@ describe("status summary applies the same field as a cap", () => {
         cfg,
         provider: "openai",
         model: "terra",
-        contextTokensOverride: 100_000,
+        contextTokensCap: 100_000,
       }),
     ).toBe(100_000);
   });

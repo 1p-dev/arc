@@ -382,21 +382,43 @@ export function resolveContextTokensForModel(params: {
   cfg?: OpenClawConfig;
   provider?: string;
   model?: string;
+  /**
+   * A window already KNOWN for this session -- e.g. one recorded on the
+   * session row. It wins outright, because it is a window.
+   *
+   * It is NOT the place for `agents.defaults.contextTokens`: that setting is a
+   * CAP, and passing it here returned it verbatim as though it were the
+   * model's window. That is how a 200,000-token haiku session came to record
+   * 1,000,000 (#573). Caps go to `contextTokensCap`.
+   */
   contextTokensOverride?: number;
+  /**
+   * An upper BOUND on the window, applied as `min(cap, window)` -- the same
+   * reading the runner has always used and the one the setting's own
+   * declaration describes. Never a substitute for the window.
+   */
+  contextTokensCap?: number;
   catalogContextTokens?: number;
   fallbackContextTokens?: number;
   allowAsyncLoad?: boolean;
 }): number | undefined {
-  const result = resolveContextTokensForModelInner(params);
+  const resolved = resolveContextTokensForModelInner(params);
+  const cap = params.contextTokensCap;
+  const result =
+    resolved !== undefined && typeof cap === "number" && cap > 0 && cap < resolved
+      ? cap
+      : resolved;
   ctxWindowProbe("resolveContextTokensForModel", {
     provider: params.provider,
     model: params.model,
     override: params.contextTokensOverride,
+    cap,
     catalogArg: params.catalogContextTokens,
     curatedForArgs:
       params.provider && params.model
         ? curatedContextWindow(params.provider, params.model)
         : undefined,
+    resolvedBeforeCap: resolved,
     returned: result,
   });
   return result;
@@ -407,6 +429,7 @@ function resolveContextTokensForModelInner(params: {
   provider?: string;
   model?: string;
   contextTokensOverride?: number;
+  contextTokensCap?: number;
   catalogContextTokens?: number;
   fallbackContextTokens?: number;
   allowAsyncLoad?: boolean;

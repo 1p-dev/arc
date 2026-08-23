@@ -2329,7 +2329,7 @@ async function agentCommandInternalAdmitted(
         });
       await updateSessionStoreAfterAgentRun({
         cfg,
-        contextTokensOverride: agentCfg?.contextTokens,
+        contextTokensCap: agentCfg?.contextTokens,
         sessionId,
         sessionKey,
         storePath,

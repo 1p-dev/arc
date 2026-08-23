@@ -96,7 +96,8 @@ export async function promoteSessionFallbackModel(params: {
 
 export async function updateSessionStoreAfterAgentRun(params: {
   cfg: OpenClawConfig;
-  contextTokensOverride?: number;
+  /** `agents.defaults.contextTokens`: an upper bound, never the window (#573). */
+  contextTokensCap?: number;
   sessionId: string;
   sessionKey: string;
   storePath: string;
@@ -144,7 +145,10 @@ export async function updateSessionStoreAfterAgentRun(params: {
       cfg,
       provider: providerUsed,
       model: modelUsed,
-      contextTokensOverride: params.contextTokensOverride,
+      // The caller hands us `agents.defaults.contextTokens`, which is a CAP.
+      // It used to go in as an override and came straight back out as the
+      // window, which is what this turn-end write then persisted (#573).
+      contextTokensCap: params.contextTokensCap,
       fallbackContextTokens: DEFAULT_CONTEXT_TOKENS,
     }) ?? DEFAULT_CONTEXT_TOKENS;
 

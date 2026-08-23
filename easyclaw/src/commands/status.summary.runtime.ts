@@ -201,19 +201,25 @@ function resolveContextTokensForModel(params: {
   cfg?: OpenClawConfig;
   provider?: string;
   model?: string;
+  /** A window already recorded for this session. It IS a window, so it wins. */
   contextTokensOverride?: number;
+  /** Upper bound on the window, applied as min(cap, window) (#573). */
+  contextTokensCap?: number;
   fallbackContextTokens?: number;
   allowAsyncLoad?: boolean;
 }): number | undefined {
   void params.allowAsyncLoad;
-  // Same field, same rule as resolveContextTokens: the config value is a cap
-  // on the model's window, never a substitute for it (#573).
+  // The two used to share one parameter, and the cap won as though it were the
+  // window. They are different things and now have different names (#573).
   let window: number | undefined;
-  if (params.provider && params.model) {
+  if (typeof params.contextTokensOverride === "number" && params.contextTokensOverride > 0) {
+    window = params.contextTokensOverride;
+  }
+  if (window === undefined && params.provider && params.model) {
     window = resolveConfiguredProviderContextWindow(params.cfg, params.provider, params.model);
   }
   window ??= params.fallbackContextTokens ?? DEFAULT_CONTEXT_TOKENS;
-  const cap = params.contextTokensOverride;
+  const cap = params.contextTokensCap;
   return typeof cap === "number" && cap > 0 && cap < window ? cap : window;
 }
 

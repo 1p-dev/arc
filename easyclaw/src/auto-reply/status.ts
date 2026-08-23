@@ -618,7 +618,10 @@ export function buildStatusMessage(args: StatusArgs): string {
         cfg: contextConfig,
         ...(contextLookupProvider ? { provider: contextLookupProvider } : {}),
         model: contextLookupModel,
-        contextTokensOverride: persistedContextTokens ?? args.agent?.contextTokens,
+        // Two different things used to share this parameter: a recorded
+        // window (an override) and the config cap (a bound). Split (#573).
+        contextTokensOverride: persistedContextTokens,
+        contextTokensCap: args.agent?.contextTokens,
         fallbackContextTokens: DEFAULT_CONTEXT_TOKENS,
       }) ?? DEFAULT_CONTEXT_TOKENS);
 
