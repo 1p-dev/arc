@@ -31,7 +31,7 @@ export type FlowdownWorkflowReplacementResult =
  * so it steers straight back into the refusal. A customer lost their one
  * authorised acceptance retry exactly this way (#458).
  */
-async function retireClearedFlowdownStages(
+export async function retireClearedFlowdownStages(
   jobId: string,
   cleared: FlowdownCompileDispatch[],
 ): Promise<void> {

@@ -15,6 +15,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, setDbPathForTests } from "./db.js";
+import { retireClearedFlowdownStages } from "./flowdownWorkflowReplacement.js";
 import {
   getWorkerRunBySession,
   isWorkerTerminal,
@@ -71,6 +72,24 @@ describe("#458 superseded compile stages are retired, not cancelled", () => {
     expect(revived.workerSessionKeys).toEqual([PAUSED]);
     expect(getWorkerRunBySession(PAUSED)?.status).toBe("running");
     expect(getWorkerRunBySession(SUPERSEDED)?.status).toBe("retired");
+  });
+
+  it("retires the worker whose stage a re-seal cleared", async () => {
+    spawn(SUPERSEDED, "task-superseded");
+
+    await retireClearedFlowdownStages(JOB, [{
+      jobId: JOB,
+      stage: "compiler",
+      taskId: "task-superseded",
+      sourceHash: "a".repeat(64),
+      planHash: null,
+      reservedAt: 1,
+    }]);
+
+    // `cancelled` here would be revivable, and the revive test above shows what
+    // that costs: the session comes back holding a reservation that is gone.
+    expect(getWorkerRunBySession(SUPERSEDED)?.status).toBe("retired");
+    expect(getWorkerRunBySession(SUPERSEDED)?.error).toContain("re-sealed");
   });
 
   it("keeps the retired row out of the live worker list, with its reason intact", () => {
