@@ -587,6 +587,14 @@ describe("secure vault agent tools", () => {
       binding: expect.objectContaining({ id: expect.any(String) }),
     });
     expect(alreadyGranted.execution).toBeUndefined();
+    // #607. The binding is sealed to this agent, and a flow artifact binds
+    // through its own sealed credential identity, so it can never open this
+    // one. Saying so here is the whole fix: the operator chose to document the
+    // limitation rather than add a flow-usable mint target, and without this
+    // line the constraint costs a transcript read to discover.
+    expect(alreadyGranted.scope).toContain("sealed to this agent");
+    expect(alreadyGranted.scope).toContain("A flow artifact cannot open it");
+    expect(alreadyGranted.scope).toContain("give the flow its own credential binding");
     const proxyReady = payload(
       (await worker.execute("request-proxy-granted", {
         action: "request",

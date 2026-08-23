@@ -147,6 +147,20 @@ function vaultReviewPath(requestId: string): string {
 const VAULT_PENDING_NEXT =
   "Approval is pending. End this turn cleanly. The request is waiting for the operator in Easy, in this chat and in their notifications. Do not describe where it appears on screen: you cannot see their screen, the layout differs by channel, and the request is not rendered at all outside Easy. Easy resumes this chat when it is approved or denied, so do not poll access_request_status, do not submit the request again, and do not ask the person to repeat the task. The callback reaches the chat that asked most recently: if you requested this same item from another chat, that chat is not resumed and can check access_request_status for the outcome.";
 
+/**
+ * What an agent-sealed binding cannot do (#607).
+ *
+ * `oc_vault request` mints a binding for the CALLING AGENT, and a flow artifact
+ * runs under its own sealed credential identity rather than the chat's agent,
+ * so the flow can never open it. Nothing said so: the tool returned a binding
+ * that looked usable, the flow refused it, and the reason took a transcript
+ * read to find. The operator's decision was to state the limitation rather than
+ * add a flow-usable mint target, so the constraint is named at the moment the
+ * binding is handed over.
+ */
+const VAULT_AGENT_BINDING_SCOPE =
+  "This binding is sealed to this agent for its own tool use. A flow artifact cannot open it, because a flow binds through its own sealed credential identity rather than this chat's agent; give the flow its own credential binding instead of passing this one.";
+
 function vaultReviewUrl(requestId: string): string {
   const path = vaultReviewPath(requestId);
   const origin = process.env.OPENCLAW_GATEWAY_URL?.trim();
@@ -633,6 +647,9 @@ export function createOcVaultTool(
               status: "already_granted",
               binding: requested.binding,
               item: publicItem(access.item),
+              ...(requested.binding.principalType === "agent"
+                ? { scope: VAULT_AGENT_BINDING_SCOPE }
+                : {}),
               ...(requested.binding.policy.protocol === "http" &&
               requested.binding.policy.transport === "proxy"
                 ? {
