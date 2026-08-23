@@ -72,6 +72,7 @@ type RegisteredContext = {
 type BrokerControlLogger = {
   info?: (message: string) => void;
   warn?: (message: string) => void;
+  error?: (message: string) => void;
 };
 
 type VaultBrokerControlOptions = {
@@ -183,12 +184,23 @@ export class VaultBrokerControlClient {
     this.#platform = options.platform ?? process.platform;
     this.#connect = options.connect ?? ((socketPath) => net.createConnection(socketPath));
     this.#servicePromise = options.service ? Promise.resolve(options.service) : getVaultService();
+    // A vault service that cannot initialise (a keyring file with group/other
+    // permission bits, a missing key) rejects this promise before anything
+    // awaits it. Unobserved, that rejection killed the whole gateway at boot
+    // (unhandledRejection -> process exit), seen live as a tenant crash loop
+    // on 0.3.170. Observe it here; every real consumer still awaits the same
+    // promise and receives the same error where it can fail closed.
+    this.#servicePromise.catch(() => {});
     this.#logger = options.logger;
     this.#projectMaterial = options.projectMaterial;
   }
 
   async start(): Promise<void> {
     if (this.#platform !== "linux") return;
+    // Surface a dead vault service at boot, once, through the caller's catch —
+    // not at first use hours later. A permission error does not heal by
+    // retrying, so it is checked before the connect/retry loop.
+    await this.#servicePromise;
     for (let attempt = 0; ; attempt += 1) {
       try {
         await this.#ensureConnected();
@@ -537,15 +549,21 @@ export class VaultBrokerControlClient {
     this.#authorizationMetadata.clear();
     const registered = [...this.#registered.values()];
     this.#registered.clear();
-    void this.#servicePromise.then((service) => {
-      for (const entry of registered) {
-        try {
-          service.releaseUseSession(entry.context, entry.session.id);
-        } catch {
-          // The broker has already revoked every session on control loss.
+    void this.#servicePromise
+      .then((service) => {
+        for (const entry of registered) {
+          try {
+            service.releaseUseSession(entry.context, entry.session.id);
+          } catch {
+            // The broker has already revoked every session on control loss.
+          }
         }
-      }
-    });
+      })
+      .catch(() => {
+        // The service never initialised, so there are no use sessions to
+        // release — and this chain must not become a second unhandled
+        // rejection on top of the one the constructor already observed.
+      });
     if (!this.#stopped) this.#logger?.warn?.("[vault] easy-vault broker control disconnected");
   }
 }
@@ -562,9 +580,12 @@ export function getVaultBrokerControl(
 export function startVaultBrokerControl(options: VaultBrokerControlOptions = {}): void {
   const client = getVaultBrokerControl(options);
   void client.start().catch((error: unknown) => {
-    options.logger?.warn?.(
-      `[vault] easy-vault broker unavailable; secure use will fail closed (${error instanceof Error ? error.message : String(error)})`,
-    );
+    // An ERROR, not a warn: the gateway is up but every vault-backed feature
+    // on this instance is dead until the named remedy is applied. It must not
+    // read like routine noise.
+    const message = `[vault] easy-vault broker unavailable; secure use will fail closed (${error instanceof Error ? error.message : String(error)})`;
+    if (options.logger?.error) options.logger.error(message);
+    else options.logger?.warn?.(message);
   });
 }
 

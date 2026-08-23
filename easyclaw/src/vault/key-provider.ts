@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { resolveStateDir } from "../config/paths.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 
 const WRAPPING_ALGORITHM = "aes-256-gcm-v1";
 const KEY_BYTES = 32;
@@ -154,6 +155,58 @@ function decodeBase64UrlKey(value: string, label: string): Buffer {
   return decoded;
 }
 
+const log = createSubsystemLogger("vault");
+
+function formatMode(mode: number): string {
+  return `0${(mode & 0o777).toString(8).padStart(3, "0")}`;
+}
+
+type VaultKeyRingPermissionFacts = {
+  filePath: string;
+  fileMode: number;
+  fileUid: number;
+  parentPath: string;
+  parentMode: number;
+  processUid: number | undefined;
+};
+
+/**
+ * Names every permission problem on the mounted key ring, with the observed
+ * state and the exact remedy — including the ACL case a bare mode reader
+ * misses. Pure so the messages are testable; the caller logs each line at
+ * ERROR and loads the key anyway (see the operator ruling at the call site).
+ */
+export function auditVaultKeyRingPermissions(facts: VaultKeyRingPermissionFacts): string[] {
+  const problems: string[] = [];
+  if ((facts.fileMode & 0o077) !== 0) {
+    problems.push(
+      `Vault key file permissions should exclude group and other users: ` +
+        `${facts.filePath} is mode ${formatMode(facts.fileMode)}. The key was loaded ` +
+        `anyway so this instance keeps serving. Fix: chmod 600 ${facts.filePath} — and ` +
+        `if ls -l shows a trailing '+', an ACL grants the extra access; clear it with: ` +
+        `setfacl -b ${facts.filePath}`,
+    );
+  }
+  if (facts.processUid !== undefined && facts.fileUid !== facts.processUid) {
+    problems.push(
+      `Vault key file should be owned by the gateway user: ${facts.filePath} is owned ` +
+        `by uid ${facts.fileUid}, the gateway runs as uid ${facts.processUid}. The key ` +
+        `was loaded anyway so this instance keeps serving. ` +
+        `Fix: chown ${facts.processUid} ${facts.filePath}`,
+    );
+  }
+  if ((facts.parentMode & 0o022) !== 0) {
+    problems.push(
+      `Vault key directory should not be group or world writable: ${facts.parentPath} ` +
+        `is mode ${formatMode(facts.parentMode)}. The key was loaded anyway so this ` +
+        `instance keeps serving. Fix: chmod 700 ${facts.parentPath} (or at least ` +
+        `g-w,o-w); a trailing '+' in ls -ld means an ACL grants the write — clear it ` +
+        `with: setfacl -b ${facts.parentPath}`,
+    );
+  }
+  return problems;
+}
+
 function parseMountedKeyRing(filePath: string): MountedKeyRing {
   const flags =
     fs.constants.O_RDONLY | (process.platform === "win32" ? 0 : fs.constants.O_NOFOLLOW);
@@ -165,17 +218,21 @@ function parseMountedKeyRing(filePath: string): MountedKeyRing {
       throw new Error("Vault key path must identify one regular file");
     }
     if (process.platform !== "win32") {
-      if ((stat.mode & 0o077) !== 0) {
-        throw new Error("Vault key file permissions must exclude group and other users");
-      }
-      const currentUid = typeof process.getuid === "function" ? process.getuid() : undefined;
-      if (currentUid !== undefined && stat.uid !== currentUid) {
-        throw new Error("Vault key file must be owned by the gateway user");
-      }
-      const parent = fs.statSync(path.dirname(filePath));
-      if ((parent.mode & 0o022) !== 0) {
-        throw new Error("Vault key directory must not be group or world writable");
-      }
+      // Permission problems are reported as ERRORS but do NOT refuse the key.
+      // The vault must load — an
+      // instance with a loud error beats an instance with no vault or no
+      // gateway. Integrity conditions (symlink, hard links, format, size)
+      // stay fatal.
+      const parentPath = path.dirname(filePath);
+      const problems = auditVaultKeyRingPermissions({
+        filePath,
+        fileMode: stat.mode,
+        fileUid: stat.uid,
+        parentPath,
+        parentMode: fs.statSync(parentPath).mode,
+        processUid: typeof process.getuid === "function" ? process.getuid() : undefined,
+      });
+      for (const problem of problems) log.error(problem);
     }
     if (stat.size > MAX_KEY_FILE_BYTES) {
       throw new Error("Vault key file is too large");

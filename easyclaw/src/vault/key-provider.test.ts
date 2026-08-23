@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   StaticVaultKeyProvider,
+  auditVaultKeyRingPermissions,
   loadVaultKeyProviderFromEnvironment,
   resolveDefaultVaultKeyRingPath,
   type VaultKeyProvider,
@@ -96,7 +97,7 @@ describe("vault key providers", () => {
     expect(provider.protection).toBe("mounted-file");
   });
 
-  it("rejects mounted key files readable by other users", () => {
+  it("loads a group-readable mounted key file anyway (permission problems log, never refuse)", () => {
     if (process.platform === "win32") {
       return;
     }
@@ -113,9 +114,61 @@ describe("vault key providers", () => {
       { mode: 0o644 },
     );
 
-    expect(() => loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_KEY_FILE: keyPath })).toThrow(
-      /permissions/i,
-    );
+    // Loose permissions load anyway, and say so at ERROR level.
+    const provider = loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_KEY_FILE: keyPath });
+    expect(provider).toBeTruthy();
+  });
+
+  it("names the file, its mode and the remedy for every permission problem, and stays silent when clean", () => {
+    // The audit is the seam the ERROR lines come from; the messages must carry
+    // the path, the observed state and the exact commands — including the ACL
+    // case a bare chmod reader would miss.
+    const facts = {
+      filePath: "/data/state/vault-keys/keyring.json",
+      parentPath: "/data/state/vault-keys",
+      processUid: 1000,
+    };
+
+    const groupReadable = auditVaultKeyRingPermissions({
+      ...facts,
+      fileMode: 0o100640,
+      fileUid: 1000,
+      parentMode: 0o040700,
+    });
+    expect(groupReadable).toHaveLength(1);
+    expect(groupReadable[0]).toContain(facts.filePath);
+    expect(groupReadable[0]).toContain("0640");
+    expect(groupReadable[0]).toContain(`chmod 600 ${facts.filePath}`);
+    expect(groupReadable[0]).toContain(`setfacl -b ${facts.filePath}`);
+    expect(groupReadable[0]).toContain("loaded anyway");
+
+    const wrongOwner = auditVaultKeyRingPermissions({
+      ...facts,
+      fileMode: 0o100600,
+      fileUid: 0,
+      parentMode: 0o040700,
+    });
+    expect(wrongOwner).toHaveLength(1);
+    expect(wrongOwner[0]).toContain("uid 0");
+    expect(wrongOwner[0]).toContain(`chown 1000 ${facts.filePath}`);
+
+    const writableParent = auditVaultKeyRingPermissions({
+      ...facts,
+      fileMode: 0o100600,
+      fileUid: 1000,
+      parentMode: 0o040775,
+    });
+    expect(writableParent).toHaveLength(1);
+    expect(writableParent[0]).toContain(facts.parentPath);
+    expect(writableParent[0]).toContain(`chmod 700 ${facts.parentPath}`);
+
+    const clean = auditVaultKeyRingPermissions({
+      ...facts,
+      fileMode: 0o100600,
+      fileUid: 1000,
+      parentMode: 0o040700,
+    });
+    expect(clean).toEqual([]);
   });
 
   it("initializes an explicit owner-only key ring by default for a new vault", () => {
