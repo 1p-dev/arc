@@ -261,7 +261,20 @@ describe("subagent registry persistence", () => {
     // allow queued async wait/cleanup to execute
     await flushQueuedRegistryWork();
 
-    expect(announceSpy).toHaveBeenCalled();
+    // Then WAIT for the effect rather than assuming a fixed delay reached it.
+    // The restore path starts the wait as a fire-and-forget promise
+    // (`void waitForSubagentCompletion`, subagent-registry.ts:768) and voids
+    // the announce flow too (:661), so neither exposes a completion signal a
+    // test can await. `flushQueuedRegistryWork` therefore sleeps a fixed 25ms
+    // -- a guess at how long a disk write plus two promise chains take. On a
+    // loaded box the guess expired first and the spy had genuinely not been
+    // called YET, which is what failed the release gate. Nothing drops the
+    // announce under load: the only bounds on it are the wait timeout (the
+    // config agent timeout) and ANNOUNCE_EXPIRY_MS / the completion hard
+    // expiry, at 5 and 30 minutes. Late, never lost -- so poll for it.
+    await vi.waitFor(() => {
+      expect(announceSpy).toHaveBeenCalled();
+    });
 
     type AnnounceParams = {
       childSessionKey: string;
