@@ -75,7 +75,16 @@ async function waitFor(pred: () => boolean, ms = 15_000): Promise<void> {
 }
 
 function stdoutOf(runId: string): string {
-  return listEvents({ runId }).filter((e) => e.kind === "artifact_stdout").map((e) => String(e.payload.text ?? "")).join("");
+  // A guard rather than a cast: `payload` is genuinely `unknown` on the event
+  // type, and a cast would assert a shape this helper cannot know it has.
+  const textOf = (payload: unknown): string =>
+    payload !== null && typeof payload === "object" && "text" in payload
+      ? String((payload as { text?: unknown }).text ?? "")
+      : "";
+  return listEvents({ runId })
+    .filter((e) => e.kind === "artifact_stdout")
+    .map((e) => textOf(e.payload))
+    .join("");
 }
 
 const ENTRY_SCHEMA = {
