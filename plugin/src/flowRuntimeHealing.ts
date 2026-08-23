@@ -9,6 +9,7 @@ import {
 import { getFlowBuild, type FlowBuild } from "./flowBuildRegistry.js";
 import { extractLastAssistantText } from "./subagent-messages.js";
 import { takeCallerInputRefusal } from "./flowRuntimeLocalBridge.js";
+import { notifyOperator } from "./runtime/askHuman.js";
 import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
@@ -80,6 +81,21 @@ export async function requestFlowRunHealing(
       error: refusal.error,
       message: refusal.message,
     }, "healing");
+    // The operator is always told, and this is deliberately NOT the flow's
+    // decision (#599). The Healing section governs what healing may REPAIR;
+    // whether a person hears that the run stopped for good is a different
+    // question, and the five-outcome vocabulary happens to bundle the two.
+    // Reading the flow's prose to decide would need the classifier this
+    // decline exists to avoid.
+    //
+    // Once per run: `takeCallerInputRefusal` deletes on read, and this is the
+    // only reader.
+    await notifyOperator(
+      api,
+      `Flow run ${run.id} (${run.flowName}) stopped: ${refusal.error}. ` +
+        `${refusal.message} No healing pass was run -- this is a permanent ` +
+        `caller-side condition and re-running the artifact will not change it.`,
+    );
     return;
   }
 

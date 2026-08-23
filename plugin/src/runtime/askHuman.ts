@@ -382,6 +382,24 @@ function renderQuestionMessage(params: { goal: string; schema: Record<string, un
 // notify_human
 // ---------------------------------------------------------------------------
 
+/**
+ * Tell the operator something, through the same path a flow's own
+ * `notify_human` takes (#599). Exported so the runtime can notify on a
+ * caller-input refusal without an agent call and without a second delivery
+ * route: `{kind:"operator"}` is a target this already resolves.
+ */
+export async function notifyOperator(
+  api: OpenClawPluginApi,
+  message: string,
+): Promise<void> {
+  try {
+    await notifyHuman(api, { target: { kind: "operator" }, message });
+  } catch {
+    // A notice must not turn a refusal into a second failure. The trail
+    // already carries `runtime_refused`, which is the durable record.
+  }
+}
+
 async function notifyHuman(
   api: OpenClawPluginApi,
   params: Record<string, unknown>,

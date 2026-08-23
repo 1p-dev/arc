@@ -28,6 +28,15 @@ const registeredHandlers = new Map<string, FlowRuntimeMethodHandler>();
  */
 const callerInputRefusals = new Map<string, { error: string; message: string }>();
 
+/** Test seam: record a refusal as the bridge's catch would, so the
+ *  bridge-records-then-healing-reads path can be exercised whole. */
+export function recordCallerInputRefusalForTests(
+  runId: string,
+  refusal: { error: string; message: string },
+): void {
+  callerInputRefusals.set(runId, refusal);
+}
+
 /** Read and clear the refusal recorded for a run, if any. */
 export function takeCallerInputRefusal(runId: string): { error: string; message: string } | null {
   const found = callerInputRefusals.get(runId) ?? null;
