@@ -741,6 +741,23 @@ interface StoredSecretEntry {
 // Persist post-submit secret expiries across remounts (streaming causes remounts).
 const submittedSecrets = new Map<string, StoredSecretEntry[]>();
 
+/**
+ * Answers typed but not yet submitted, keyed the same way as the submitted and
+ * secret maps above.
+ *
+ * The card holds its answers in component state, and this card remounts: a new
+ * message arriving re-renders the thread, and the surrounding segment is
+ * rebuilt (the secret countdown above already carries a note about surviving
+ * "streaming-induced remounts"). So half a filled-in form was thrown away by
+ * nothing more than the agent saying something else while the operator typed
+ * -- and the busier the chat, the more certainly it happened.
+ *
+ * Keeping the draft out here means a remount rehydrates instead of resetting.
+ * Cleared on submit so a later prompt on the same call id starts blank.
+ */
+type PromptDraft = { answers: AnswerState; page: number; skipped: string[] };
+const promptDrafts = new Map<string, PromptDraft>();
+
 function formatRemaining(ms: number): string {
   if (ms <= 0) return "0:00";
   const total = Math.ceil(ms / 1000);
@@ -806,8 +823,9 @@ export function UserPromptCard({
     return () => clearInterval(handle);
   }, [storedSecrets]);
 
-  const [answers, setAnswers] = useState<AnswerState>(() => getInitialAnswers(fields));
-  const [currentPage, setCurrentPage] = useState(0);
+  const draft = stableKey ? promptDrafts.get(stableKey) : undefined;
+  const [answers, setAnswers] = useState<AnswerState>(() => draft?.answers ?? getInitialAnswers(fields));
+  const [currentPage, setCurrentPage] = useState(() => draft?.page ?? 0);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -822,7 +840,24 @@ export function UserPromptCard({
   const isLastPage = currentPage === fields.length - 1;
 
   // Track which fields were skipped (paginated forms)
-  const [skippedFields, setSkippedFields] = useState<Set<string>>(new Set());
+  const [skippedFields, setSkippedFields] = useState<Set<string>>(() => new Set(draft?.skipped ?? []));
+  // Mirror the in-progress form into the module map on every change, so a
+  // remount picks it back up. One effect rather than a write at each mutation
+  // site: answers are set from several places (typing, the secret flow, the
+  // skip path) and one of them would eventually be missed.
+  useEffect(() => {
+    if (!stableKey) return;
+    if (submitted) {
+      promptDrafts.delete(stableKey);
+      return;
+    }
+    promptDrafts.set(stableKey, {
+      answers,
+      page: currentPage,
+      skipped: [...skippedFields],
+    });
+  }, [stableKey, submitted, answers, currentPage, skippedFields]);
+
   const currentFieldComplete =
     !currentField ||
     !currentField.required ||
