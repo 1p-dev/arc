@@ -16,6 +16,45 @@
 // rt.notifyHuman). Old underscore-form artifacts continue to work
 // against the runtime directly; they migrate when they recompile.
 
+/**
+ * Can the runtime deliver to this target at all? (#593)
+ *
+ * Not a validation of whether the party exists -- that is the run's business
+ * and cannot be known at build time. This is the narrower question the smoke
+ * CAN answer: does the target have the shape one of the delivery routes
+ * accepts. A session needs a `sessionKey` (injected, #592); a channel needs a
+ * `channel` and an `address`, which is what `notify_human` means by a concrete
+ * destination.
+ *
+ * The message names the target, because "not deliverable" alone tells whoever
+ * reads a failed build only that something is wrong.
+ */
+function assertTargetDeliverable(target) {
+  const described = (() => {
+    try {
+      return JSON.stringify(target);
+    } catch {
+      return String(target);
+    }
+  })();
+  if (!target || typeof target !== "object") {
+    throw new Error(`HumanConversation cannot deliver to this target: ${described}`);
+  }
+  if (target.kind === "session") {
+    if (typeof target.sessionKey === "string" && target.sessionKey) return;
+    throw new Error(`HumanConversation cannot deliver to a session target with no sessionKey: ${described}`);
+  }
+  if (target.kind === "channel") {
+    const hasAddress = typeof target.address === "string" && target.address;
+    const hasChannel = typeof target.channel === "string" && target.channel;
+    if (hasAddress && hasChannel) return;
+    throw new Error(
+      `HumanConversation cannot deliver to this channel target: notify_human needs both a channel and an address -- ${described}`,
+    );
+  }
+  throw new Error(`HumanConversation cannot deliver to an unknown target kind: ${described}`);
+}
+
 function isTestMode() {
   return process.env.FLOWDOWN_TEST_MODE === "1"
     || process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1"
@@ -188,6 +227,27 @@ export class HumanConversation extends ConversationBase {
   async send(message, opts = {}) {
     const subject = opts.subject ?? this.subject;
     this._record("send", { target: this.target, message, subject });
+    // The BUILD acceptance smoke resolves the target and asserts the runtime
+    // could deliver to it, without calling the verb (#593). It used to return
+    // here before resolving anything, so the smoke was silent about `send()`
+    // altogether: an artifact whose only human-facing act is a send could be
+    // accepted with nothing having attempted delivery, which is how #592 --
+    // a session target `notify_human` refuses -- reached a customer-facing run.
+    //
+    // Same carve-out `ask()` already uses, so this file gains no new concept.
+    // Plain FLOWDOWN_TEST_MODE and FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS are
+    // DELIBERATELY untouched: scenario unit tests run under those with
+    // placeholder targets, and asserting deliverability there would fail suites
+    // that are not making a claim about delivery.
+    if (process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1") {
+      // The DECLARED target, not `_resolveTarget()`. Under the smoke that
+      // helper substitutes a synthetic `{kind:"session", sessionKey:"smoke:…"}`
+      // so `ask()`'s tape entries match -- and that substitute is always
+      // deliverable, so asserting on it would be a check that cannot fail. The
+      // thing the build must judge is what the artifact actually declared.
+      assertTargetDeliverable(this.target);
+      return { ok: true, dryRun: true };
+    }
     if (isTestMode()) return { ok: true, dryRun: true };
     const target = this._resolveTarget();
     // A session target is delivered by injection, not by notify_human (#592).
