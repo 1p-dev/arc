@@ -1,5 +1,4 @@
 import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { BrowserRouter } from "react-router-dom";
 import { AlertTriangle, Loader2, Plug2, Radio, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -309,7 +308,17 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
   }, [status, gw, finish]);
 
   return (
-    <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    // No router here. `ChatArtifactWorkspace` below calls `useNavigate`, so this
+    // tree does need router context -- 42feaffd4 added a `BrowserRouter` for
+    // exactly that -- but the app's router now opens ABOVE this gate
+    // (App.tsx:119, thirteen lines before `<BootstrapGate>`), so mounting a
+    // second one nested React Router inside itself, tripped its invariant, and
+    // took the whole tree down: a blank screen after login for anyone not yet
+    // onboarded (#616). The outer router supplies the context this needs, so
+    // the fix is to use it rather than to add one.
+    //
+    // If the app's router ever moves below this gate again, 42feaffd4's
+    // original crash returns instead -- that is the pairing the tests hold.
     <div className="fixed inset-0 bg-background z-50 flex flex-col">
       {providerError && (
         <BootstrapErrorBanner
@@ -357,7 +366,6 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
         returnFocusRef={providersButtonRef}
       />
     </div>
-    </BrowserRouter>
   );
 }
 

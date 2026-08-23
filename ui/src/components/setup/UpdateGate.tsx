@@ -1,5 +1,4 @@
 import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BrowserRouter } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Plug2, RefreshCw, SkipForward, X } from "lucide-react";
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
@@ -86,6 +85,23 @@ const WALKTHROUGH_MESSAGE = "The platform has been updated -- please walk me thr
 // claiming the walkthrough lock with force and continuing idempotently.
 const TAKEOVER_MESSAGE = "The update walkthrough in my other window isn't finishing -- please take over and run the update here.";
 
+/**
+ * Router note (#616's sibling). None of the screens below open a router of
+ * their own. Four of them used to, and every one was a nesting: `UpdateGate`
+ * has exactly one home, `App.tsx:133`, inside the app's router opened fourteen
+ * lines above it — so on react-router 6 each of those branches hit the
+ * `You cannot render a <Router> inside another <Router>` invariant and took
+ * the tree down. During a version roll, which is the only time this gate
+ * renders.
+ *
+ * Three of the four wrappers were never needed at all: the in-progress and
+ * completion screens use no router hooks, and neither does the providers
+ * section they open. The fourth, in `UpdateChat`, was needed for a real
+ * reason — `ChatArtifactWorkspace` calls `useNavigate` and `useSearchParams`
+ * at its top level — and the app's router now supplies it, which is also the
+ * better answer: a `navigate()` from a private router moved a history nothing
+ * else was listening to.
+ */
 export function UpdateGate({ children }: { children: ReactNode }) {
   const gw = useContext(GatewayContext);
   const { status } = useGatewayStatus();
@@ -261,12 +277,10 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   if (forcedSnapshot) {
     if (!forcedSnapshot.pending) {
       return (
-        <BrowserRouter>
-          <UpdateCompleteScreen
-            snapshot={forcedSnapshot}
-            onDismiss={() => setForcedSnapshot(null)}
-          />
-        </BrowserRouter>
+        <UpdateCompleteScreen
+          snapshot={forcedSnapshot}
+          onDismiss={() => setForcedSnapshot(null)}
+        />
       );
     }
     return (
@@ -298,7 +312,7 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   // of auto-starting a second one. The operator can explicitly pull it here.
   if (inProgressElsewhere) {
     return (
-      <BrowserRouter>
+      <>
         <UpdateInProgressScreen
           snapshot={snapshot}
           onTakeover={() => setTakeover(true)}
@@ -313,7 +327,7 @@ export function UpdateGate({ children }: { children: ReactNode }) {
           onOpenChange={setSkipDialogOpen}
           onConfirm={skipUpdate}
         />
-      </BrowserRouter>
+      </>
     );
   }
 
@@ -345,12 +359,10 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   // hand-off instead of having the chat yanked away.
   if (hasShownGate) {
     return (
-      <BrowserRouter>
-        <UpdateCompleteScreen
-          snapshot={snapshot}
-          onDismiss={() => setDismissed(true)}
-        />
-      </BrowserRouter>
+      <UpdateCompleteScreen
+        snapshot={snapshot}
+        onDismiss={() => setDismissed(true)}
+      />
     );
   }
 
@@ -428,51 +440,51 @@ function UpdateChat({
     };
   }, [gw, preparationAttempt, sessionKey, snapshot?.devPreview]);
 
+  // No router here: the workspace below needs one (useNavigate,
+  // useSearchParams), and it gets the app's. See the note on UpdateGate.
   return (
-    <BrowserRouter>
-      <div className="fixed inset-0 bg-background z-50 flex flex-col">
-        <UpdateBanner
-          from={from}
-          to={to}
-          onManageProviders={() => setProvidersOpen(true)}
-          onSkip={onSkip}
-        />
-        {sessionState === "ready" ? (
-          <Suspense fallback={null}>
-            <ChatArtifactWorkspace
-              agentName="main"
-              sessionKey={sessionKey}
-              autoSendMessage={autoSend}
-              placeholder="Type a message..."
-              centerOnEmpty
-              hideAttachments
-              hideVoiceCall
-              welcomeMessage={
-                <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
-                  <h2 className="text-lg font-semibold text-foreground">
-                    Let&apos;s get you up to date
-                  </h2>
-                  <p className="text-sm text-muted-foreground mt-1 flex items-center justify-center gap-2 flex-wrap">
-                    <span>A new version of Easy is ready.</span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums">
-                      {from} <span aria-hidden="true">→</span> {to}
-                    </span>
-                  </p>
-                </div>
-              }
-            />
-          </Suspense>
-        ) : (
-          <UpdateSessionPreparation
-            failed={sessionState === "error"}
-            onRetry={() => setPreparationAttempt((attempt) => attempt + 1)}
+    <div className="fixed inset-0 bg-background z-50 flex flex-col">
+      <UpdateBanner
+        from={from}
+        to={to}
+        onManageProviders={() => setProvidersOpen(true)}
+        onSkip={onSkip}
+      />
+      {sessionState === "ready" ? (
+        <Suspense fallback={null}>
+          <ChatArtifactWorkspace
+            agentName="main"
+            sessionKey={sessionKey}
+            autoSendMessage={autoSend}
+            placeholder="Type a message..."
+            centerOnEmpty
+            hideAttachments
+            hideVoiceCall
+            welcomeMessage={
+              <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
+                <h2 className="text-lg font-semibold text-foreground">
+                  Let&apos;s get you up to date
+                </h2>
+                <p className="text-sm text-muted-foreground mt-1 flex items-center justify-center gap-2 flex-wrap">
+                  <span>A new version of Easy is ready.</span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums">
+                    {from} <span aria-hidden="true">→</span> {to}
+                  </span>
+                </p>
+              </div>
+            }
           />
-        )}
-        {providersOpen && (
-          <ManageProvidersModal onClose={() => setProvidersOpen(false)} />
-        )}
-      </div>
-    </BrowserRouter>
+        </Suspense>
+      ) : (
+        <UpdateSessionPreparation
+          failed={sessionState === "error"}
+          onRetry={() => setPreparationAttempt((attempt) => attempt + 1)}
+        />
+      )}
+      {providersOpen && (
+        <ManageProvidersModal onClose={() => setProvidersOpen(false)} />
+      )}
+    </div>
   );
 }
 

@@ -1,0 +1,138 @@
+/** @vitest-environment jsdom */
+
+/**
+ * #616. `BootstrapGate` mounted its own `<BrowserRouter>` on the not-onboarded
+ * branch while `App.tsx` had already opened the app's router thirteen lines
+ * above it. React Router refuses to nest, the invariant threw, the tree
+ * unmounted, and a user who had just logged in and was not yet onboarded got a
+ * blank screen.
+ *
+ * The pairing these tests hold is the one that makes this easy to get wrong
+ * twice: the gate's subtree genuinely NEEDS router context, because
+ * `ChatArtifactWorkspace` calls `useNavigate` — that is what 42feaffd4 added a
+ * router for. So the fix cannot be "no router"; it has to be "the outer one".
+ * Remove the outer router and 42feaffd4's crash returns; add an inner one back
+ * and #616 returns.
+ */
+
+import { useEffect, type ReactNode } from "react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { BrowserRouter, MemoryRouter, useNavigate } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { BootstrapGate } from "@/components/setup/BootstrapGate";
+import { GatewayContext } from "@/gateway/store";
+
+const mocks = vi.hoisted(() => ({
+  sawRouterContext: false,
+}));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGatewayStatus: () => ({ status: "connected", error: null }),
+}));
+
+// Stands in for the real workspace and calls the hook that made 42feaffd4 add a
+// router in the first place. If the gate's subtree has no router context this
+// throws, which is exactly the regression the inner router was protecting
+// against and which the outer router must keep covering.
+vi.mock("@/components/chat-artifacts/ChatArtifactWorkspace", () => {
+  function MockChatArtifactWorkspace() {
+    const navigate = useNavigate();
+    useEffect(() => {
+      mocks.sawRouterContext = typeof navigate === "function";
+    }, [navigate]);
+    return <div data-testid="bootstrap-chat">bootstrap</div>;
+  }
+  return { default: MockChatArtifactWorkspace };
+});
+
+vi.mock("@/components/settings/ProvidersSection", () => ({
+  ProvidersSection: () => <div data-testid="providers-section" />,
+}));
+
+function gatewayStub(onboarded: boolean) {
+  const request = vi.fn(async (method: string) => {
+    if (method === "onboarding.status") return { ok: true, payload: { onboarded } };
+    if (method === "onboarding.kickoff") return { ok: true, payload: { ensured: true } };
+    return { ok: true, payload: {} };
+  });
+  return { request, on: () => () => {}, status: "connected" } as never;
+}
+
+function renderInAppRouter(node: ReactNode, onboarded: boolean) {
+  return render(
+    <GatewayContext.Provider value={gatewayStub(onboarded)}>
+      <MemoryRouter>{node}</MemoryRouter>
+    </GatewayContext.Provider>,
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  mocks.sawRouterContext = false;
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("BootstrapGate under the app router (#616)", () => {
+  it("renders the not-onboarded branch inside the app's router without throwing", async () => {
+    // Before the fix this threw React Router's nested-router invariant and took
+    // the whole tree down.
+    renderInAppRouter(
+      <BootstrapGate>
+        <div data-testid="app">app</div>
+      </BootstrapGate>,
+      false,
+    );
+    expect(await screen.findByTestId("bootstrap-chat")).toBeInTheDocument();
+    // The gate is an overlay: the app behind it must not be showing.
+    expect(screen.queryByTestId("app")).not.toBeInTheDocument();
+  });
+
+  it("gives that branch the router context its chat needs", async () => {
+    // 42feaffd4's case. The inner router is gone, so this only holds if the
+    // outer one reaches the gate's subtree. Move the app's router below the
+    // gate and this fails rather than silently degrading.
+    renderInAppRouter(
+      <BootstrapGate>
+        <div data-testid="app">app</div>
+      </BootstrapGate>,
+      false,
+    );
+    await screen.findByTestId("bootstrap-chat");
+    await waitFor(() => expect(mocks.sawRouterContext).toBe(true));
+  });
+
+  it("leaves the onboarded branch rendering the app unchanged", async () => {
+    renderInAppRouter(
+      <BootstrapGate>
+        <div data-testid="app">app</div>
+      </BootstrapGate>,
+      true,
+    );
+    expect(await screen.findByTestId("app")).toBeInTheDocument();
+    expect(screen.queryByTestId("bootstrap-chat")).not.toBeInTheDocument();
+  });
+
+  it("confirms the invariant this fix is built on", () => {
+    // Documented here rather than assumed, because the same shape exists
+    // elsewhere in the setup gates: a second router inside the app's router is
+    // a hard throw, not a warning or a degraded mode.
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(() =>
+        render(
+          <MemoryRouter>
+            <BrowserRouter>
+              <div>nested</div>
+            </BrowserRouter>
+          </MemoryRouter>,
+        ),
+      ).toThrow(/cannot render a <Router> inside another <Router>/i);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
