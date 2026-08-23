@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  KeyRound,
   Link2,
   ShieldCheck,
   Sparkles,
@@ -34,6 +35,7 @@ import {
 import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelContext";
 import { resolveModelRow } from "@/lib/resolveModelRow";
 import { resolveExecApproval } from "@/gateway/execApprovals";
+import { createVaultApi } from "@/gateway/vaultApi";
 import { useGateway } from "@/gateway/hooks";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import {
@@ -956,6 +958,177 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   );
 }
 
+/**
+ * Vault access approval, inline in the chat that raised it.
+ *
+ * Mirrors ExecApprovalNoticeCard above: same append-only requested/resolved
+ * lifecycle, same in-place state change (the UI collapse in message-converter
+ * keeps only the latest entry per requestId), same optimistic local state so
+ * the card settles without waiting for the entry to round-trip.
+ *
+ * The scope is shown in full ABOVE the buttons on purpose. The original plan
+ * kept approval out of the chat entirely so breadth could not hide behind a
+ * compact button; that concern is real for a `browser-site` item, whose scope
+ * is a wildcard pattern list, and not for an ordinary credential grant, whose
+ * scope is exactly the four facts rendered here. So the buttons appear only
+ * for an allow-effect request on an ordinary item; a block request or a
+ * browser-site item gets the scope and the review link instead.
+ */
+function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
+  const gateway = useGateway();
+  const text = (key: string): string =>
+    typeof system.data?.[key] === "string" ? (system.data[key] as string) : "";
+  const event = text("event");
+  const requestId = text("requestId");
+  const itemName = text("itemName") || "Vault item";
+  const itemKind = text("itemKind");
+  const requesterLabel = text("requesterLabel");
+  const recipientLabel = text("recipientLabel");
+  const reviewPath = text("reviewPath");
+  const reason = text("reason");
+  const effect = text("effect") === "deny" ? "deny" : "allow";
+  const decision = text("decision");
+  const actions = Array.isArray(system.data?.actions)
+    ? (system.data.actions as unknown[]).filter((a): a is string => typeof a === "string")
+    : [];
+  const expiresAtMs =
+    typeof system.data?.expiresAtMs === "number" ? system.data.expiresAtMs : undefined;
+
+  const [state, setState] = useState<
+    "idle" | "running" | "approved" | "denied" | "expired" | "error"
+  >(event === "resolved" ? (decision === "deny" ? "denied" : "approved") : "idle");
+
+  useEffect(() => {
+    if (event !== "requested" || !expiresAtMs) return;
+    if (expiresAtMs <= Date.now()) {
+      setState("expired");
+      return;
+    }
+    const timer = window.setTimeout(() => setState("expired"), expiresAtMs - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [event, expiresAtMs]);
+
+  const decide = async (next: "approve" | "deny") => {
+    if (!requestId) return;
+    setState("running");
+    try {
+      await createVaultApi(gateway).decideAccessRequest(requestId, next);
+      setState(next === "deny" ? "denied" : "approved");
+    } catch {
+      setState("error");
+    }
+  };
+
+  // Breadth that does not fit a card keeps its full review surface.
+  const canDecideInline =
+    event === "requested" && state === "idle" && effect === "allow" && itemKind !== "browser-site";
+  const settled = state === "approved" || state === "denied";
+  const title =
+    state === "approved"
+      ? "Vault access approved"
+      : state === "denied"
+        ? "Vault access not approved"
+        : state === "expired"
+          ? "Vault request expired"
+          : effect === "deny"
+            ? "Vault block needs review"
+            : "Vault access needs approval";
+
+  return (
+    <div
+      className={cn(
+        "my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs",
+        (state === "denied" || state === "expired" || state === "error") &&
+          "border-l-4 border-l-amber-400",
+        state === "approved" && "border-l-4 border-l-[hsl(var(--status-done))]",
+      )}
+      role="status"
+      data-vault-approval-state={state === "idle" ? event : state}
+      data-vault-approval-request={requestId}
+    >
+      <div className="flex items-start gap-2">
+        {state === "approved" ? (
+          <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-done))]" />
+        ) : state === "idle" && event === "requested" ? (
+          <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+        ) : (
+          <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-foreground/90">{title}</p>
+          <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px] text-foreground/75">
+            <dt className="text-muted-foreground">Item</dt>
+            <dd className="min-w-0 break-words">{itemName}</dd>
+            {requesterLabel ? (
+              <>
+                <dt className="text-muted-foreground">Requested by</dt>
+                <dd className="min-w-0 break-words">{requesterLabel}</dd>
+              </>
+            ) : null}
+            {recipientLabel ? (
+              <>
+                <dt className="text-muted-foreground">{effect === "deny" ? "Block" : "Access for"}</dt>
+                <dd className="min-w-0 break-words">{recipientLabel}</dd>
+              </>
+            ) : null}
+            {actions.length ? (
+              <>
+                <dt className="text-muted-foreground">Can</dt>
+                <dd className="min-w-0 break-words">{actions.join(", ")}</dd>
+              </>
+            ) : null}
+            {reason ? (
+              <>
+                <dt className="text-muted-foreground">Why</dt>
+                <dd className="min-w-0 break-words">{reason}</dd>
+              </>
+            ) : null}
+          </dl>
+          {state === "error" ? (
+            <p className="mt-1 text-[11px] text-destructive">
+              This request expired or the decision could not be saved. Review it in the Vault.
+            </p>
+          ) : null}
+          {settled ? (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {state === "approved" ? "The agent was resumed." : "The agent was told."}
+            </p>
+          ) : null}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {canDecideInline ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void decide("approve")}
+                  className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:bg-primary/90"
+                >
+                  <ShieldCheck className="h-3 w-3" />
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void decide("deny")}
+                  className="rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-accent"
+                >
+                  Deny
+                </button>
+              </>
+            ) : null}
+            {reviewPath ? (
+              <Link
+                to={reviewPath}
+                className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:underline"
+              >
+                Review in Vault
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const VISIBLE_VOICE_NOTICE_EVENTS = new Set([
   "error",
   "no-response",
@@ -1717,6 +1890,9 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
   }
   if (system.type === "exec-approval") {
     return <ExecApprovalNoticeCard system={system} />;
+  }
+  if (system.type === "vault-approval") {
+    return <VaultApprovalNoticeCard system={system} />;
   }
   if (system.type === "disk-safeguard") {
     return (

@@ -2073,6 +2073,66 @@ describe("message-converter model-change account metadata", () => {
     });
   });
 
+  it("renders only the latest state of each vault approval lifecycle", () => {
+    // Without the collapse the pending card with its Approve button stays on
+    // screen next to the approved one, so the operator can press a decision
+    // that has already been made.
+    const entry = (seq: number, event: "requested" | "resolved"): RawChatMessage => ({
+      role: "user",
+      content: `[system] vault access ${event}`,
+      transcriptSeqs: [seq],
+      system: {
+        type: "vault-approval",
+        severity: event === "resolved" ? "info" : "warn",
+        data: {
+          source: "vault-approval",
+          event,
+          requestId: "vault-lifecycle-test",
+          itemName: "Billing API key",
+          ...(event === "resolved" ? { decision: "approve" } : {}),
+        },
+      },
+    });
+
+    const output = convertToThreadMessages([entry(7_301, "requested"), entry(7_302, "resolved")]);
+
+    expect(output).toHaveLength(1);
+    expect(output[0].metadata?.custom?.system).toMatchObject({
+      type: "vault-approval",
+      data: { event: "resolved", decision: "approve", requestId: "vault-lifecycle-test" },
+    });
+  });
+
+  it("never merges an exec approval and a vault approval that share an id", () => {
+    // The two families are keyed by different data fields, so the fold
+    // namespaces by type rather than trusting the raw id to be unique.
+    const shared = "same-id";
+    const output = convertToThreadMessages([
+      {
+        role: "user",
+        content: "[system] command requested",
+        transcriptSeqs: [7_401],
+        system: {
+          type: "exec-approval",
+          severity: "warn",
+          data: { source: "exec-approval", event: "requested", approvalId: shared, command: "ls" },
+        },
+      },
+      {
+        role: "user",
+        content: "[system] vault access requested",
+        transcriptSeqs: [7_402],
+        system: {
+          type: "vault-approval",
+          severity: "warn",
+          data: { source: "vault-approval", event: "requested", requestId: shared },
+        },
+      },
+    ]);
+
+    expect(output).toHaveLength(2);
+  });
+
   // The optimistic bubble and the durable transcript row are separate storage
   // objects. If they convert to different ids, assistant-ui unmounts one card
   // and mounts another as the send settles, replaying the entrance animations

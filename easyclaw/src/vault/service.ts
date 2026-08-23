@@ -1,3 +1,9 @@
+import {
+  buildVaultApprovalEntryData,
+  notifyVaultApprovalRequested,
+  notifyVaultApprovalResolved,
+  type VaultApprovalEntryEmitters,
+} from "./approval-entries.js";
 import { VaultLeaseStore } from "./leases.js";
 import { authorizeVaultAction, vaultPrincipalMatches } from "./policy.js";
 import type { VaultItemReference } from "./references.js";
@@ -163,6 +169,8 @@ type VaultServiceOptions = {
   leases?: VaultLeaseStore;
   useSessions?: VaultUseSessionStore;
   referenceResolver?: (item: VaultStoredItem) => Promise<readonly VaultItemReference[]>;
+  /** Test seam for the `vault-approval` transcript entries. */
+  approvalEntryEmitters?: VaultApprovalEntryEmitters;
 };
 
 function normalizedText(value: string): string {
@@ -344,6 +352,7 @@ export class VaultService {
   readonly #leases: VaultLeaseStore;
   readonly #useSessions: VaultUseSessionStore;
   readonly #referenceResolver?: VaultServiceOptions["referenceResolver"];
+  readonly #approvalEntryEmitters?: VaultApprovalEntryEmitters;
   readonly #index = new Map<string, IndexedItem>();
   #initialized = false;
 
@@ -352,6 +361,36 @@ export class VaultService {
     this.#leases = options.leases ?? new VaultLeaseStore();
     this.#useSessions = options.useSessions ?? new VaultUseSessionStore();
     this.#referenceResolver = options.referenceResolver;
+    this.#approvalEntryEmitters = options.approvalEntryEmitters;
+  }
+
+  /**
+   * Put the pending request, or its decision, in the chat that raised it.
+   *
+   * Fire-and-forget by design: the bell notification and the Vault page are the
+   * durable surfaces, and neither an access request nor an already-committed
+   * decision may fail because a transcript write did.
+   */
+  #notifyApproval(params: {
+    event: "requested" | "resolved";
+    sessionKey: string | undefined;
+    item: VaultStoredItem;
+    request: VaultAccessRequest;
+    decision?: "approve" | "deny";
+  }): void {
+    const sessionKey = params.sessionKey?.trim();
+    if (!sessionKey) return;
+    const data = buildVaultApprovalEntryData({
+      event: params.event,
+      request: params.request,
+      itemName: params.item.metadata.title,
+      itemKind: params.item.metadata.kind,
+      ...(params.decision ? { decision: params.decision } : {}),
+    });
+    const emitters = this.#approvalEntryEmitters;
+    const payload = { sessionKey, data, ...(emitters ? { emitters } : {}) };
+    if (params.event === "requested") notifyVaultApprovalRequested(payload);
+    else notifyVaultApprovalResolved(payload);
   }
 
   async initialize(): Promise<void> {
@@ -781,8 +820,21 @@ export class VaultService {
         actions: input.actions,
         reason: input.reason,
         expiresAt: Date.now() + DEFAULT_ACCESS_REQUEST_TTL_MS,
+        ...(context.sessionKey ? { sessionKey: context.sessionKey } : {}),
       });
+    if (pending && context.sessionKey) {
+      // Latest chat wins. Deduplication merges an identical repeat onto the
+      // existing pending row, so without this the decision would resume
+      // whichever chat happened to ask first rather than the one now waiting.
+      this.#store.setAccessRequestSessionKey(pending.id, context.sessionKey);
+    }
     this.#audit(context, "access_request", "allowed", item.id, pending ? "pending" : request.id);
+    this.#notifyApproval({
+      event: "requested",
+      sessionKey: context.sessionKey,
+      item,
+      request,
+    });
     return { status: "pending", request };
   }
 
@@ -840,6 +892,13 @@ export class VaultService {
       });
       if (!denied) this.#deny(context, "access_request_decide", item.id, "not_visible");
       this.#audit(context, "access_request_deny", "allowed", item.id, request.id);
+      this.#notifyApproval({
+        event: "resolved",
+        sessionKey: this.#store.getAccessRequestSessionKey(request.id),
+        item,
+        request: denied,
+        decision: "deny",
+      });
       return denied;
     }
     concreteAccessRequestActor(request.requester, "requester");
@@ -861,6 +920,16 @@ export class VaultService {
     });
     if (!approved) this.#deny(context, "access_request_decide", item.id, "not_visible");
     this.#audit(context, "access_request_approve", "allowed", item.id, request.id);
+    // After the grant and the decision are durable, never inside them: a queue
+    // write must not hold a Vault write open, and a delivery failure must not
+    // undo an approval the operator has already made.
+    this.#notifyApproval({
+      event: "resolved",
+      sessionKey: this.#store.getAccessRequestSessionKey(request.id),
+      item,
+      request: approved,
+      decision: "approve",
+    });
     return approved;
   }
 

@@ -134,6 +134,10 @@ import {
 import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { onUiPrefsUpdated } from "../ui-prefs/events.js";
+import {
+  registerVaultApprovalEmitters,
+  VAULT_APPROVAL_ENTRY_TYPE,
+} from "../vault/approval-entries.js";
 import { reconcileConfigVaultGrants } from "../vault/config-grants.js";
 import {
   getVaultInstallationProfile,
@@ -195,6 +199,8 @@ import { GATEWAY_EVENTS, listGatewayMethods } from "./server-methods-list.js";
 import { coreGatewayHandlers } from "./server-methods.js";
 import { logoutChannelAccount } from "./server-methods/channels.js";
 import { createExecApprovalHandlers } from "./server-methods/exec-approval.js";
+import { appendSystemEntryInSessionLane } from "./system-entry.js";
+import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import { safeParseJson } from "./server-methods/nodes.helpers.js";
 import { createSecretsHandlers } from "./server-methods/secrets.js";
 import { hasConnectedMobileNode } from "./server-mobile-nodes.js";
@@ -1898,6 +1904,38 @@ async function startOwnedGatewayServer(
       });
     })().catch((err) => log.error(`Delivery recovery failed: ${String(err)}`));
   }
+
+  // The vault service cannot import these itself: it sits under
+  // provider-auth in the module graph, so anything it imports lands in every
+  // provider fork. It holds a function reference; the gateway supplies it.
+  registerVaultApprovalEmitters({
+    appendPassive: (params) =>
+      appendSystemEntryInSessionLane({
+        sessionKey: params.sessionKey,
+        type: VAULT_APPROVAL_ENTRY_TYPE,
+        text: params.text,
+        severity: params.severity,
+        rollupKey: params.rollupKey,
+        modelContextLimit: params.modelContextLimit,
+        data: params.data,
+        idempotencyKey: params.idempotencyKey,
+      }),
+    deliverTurn: (params) =>
+      deliverSystemSessionInput({
+        sessionKey: params.sessionKey,
+        idempotencyKey: params.idempotencyKey,
+        steerMode: params.steerMode,
+        input: {
+          kind: "system",
+          type: VAULT_APPROVAL_ENTRY_TYPE,
+          text: params.input.text,
+          severity: params.input.severity,
+          rollupKey: params.input.rollupKey,
+          modelContextLimit: params.input.modelContextLimit,
+          data: params.input.data,
+        },
+      }),
+  });
 
   const execApprovalManager = new ExecApprovalManager();
   const execApprovalForwarder = createExecApprovalForwarder();

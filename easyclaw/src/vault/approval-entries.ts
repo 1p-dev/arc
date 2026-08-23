@@ -1,0 +1,283 @@
+/**
+ * `vault-approval` transcript entries.
+ *
+ * A Vault access request used to be invisible in the chat that raised it: the
+ * agent got `pending_operator_approval`, the operator got a bell notification
+ * deep-linking to the Vault page, and nothing ever came back. This module puts
+ * the request and its decision in the originating chat, and resumes that chat
+ * so the agent can retry whatever the missing grant blocked.
+ *
+ * It follows the `exec-approval` convention in
+ * `gateway/server-methods/exec-approval.ts` deliberately and exactly -- same
+ * append-only requested/resolved lifecycle, same `rollupKey` +
+ * `modelContextLimit: 1` pairing, same `data.source` / `data.event` shape --
+ * because that mechanism already does this job end to end and a second shape
+ * beside it would be two ways to say one thing. The UI collapses both families
+ * the same way, so one card mutates in place instead of stacking.
+ *
+ * Nothing here may carry a session key, secret material, encrypted payload or
+ * model-authored prose: this lands in a durable transcript.
+ */
+
+import type { AccessEffect } from "../access-control/types.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import type { SystemSeverity } from "../sessions/system-entry.js";
+import type { VaultAccessRequest, VaultActorRef } from "./types.js";
+
+const log = createSubsystemLogger("vault");
+
+export const VAULT_APPROVAL_ENTRY_TYPE = "vault-approval";
+
+/** Keep a durable transcript row small however odd the source data is. */
+const MAX_LABEL = 120;
+const MAX_REASON = 300;
+
+export type VaultApprovalEntryData = {
+  source: "vault-approval";
+  event: "requested" | "resolved";
+  requestId: string;
+  decision?: "approve" | "deny";
+  itemName: string;
+  /**
+   * Drives whether the card may offer inline Approve/Deny. A `browser-site`
+   * item's scope is a wildcard pattern list that does not fit in a card, so it
+   * gets scope plus a review link and no inline decision. See
+   * `planning/vault-approval-chat-widget.md`.
+   */
+  itemKind: string;
+  requesterLabel: string;
+  recipientLabel: string;
+  actions: string[];
+  effect: AccessEffect;
+  reason?: string;
+  reviewPath: string;
+  expiresAtMs?: number;
+};
+
+function bounded(value: string | undefined, limit: number): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  return trimmed.length > limit ? `${trimmed.slice(0, limit - 1)}…` : trimmed;
+}
+
+/**
+ * A person-readable actor label built only from trusted Vault and request data.
+ * Ids rather than display names: the service has no config to resolve names
+ * from, and a wrong name on a permission prompt is worse than a plain id.
+ */
+export function vaultActorLabel(actor: VaultActorRef): string {
+  const id = bounded(actor.principalId, MAX_LABEL) ?? actor.principalType;
+  if (actor.principalType === "project") return id;
+  const project = bounded(actor.projectId, MAX_LABEL);
+  return project ? `${id} in ${project}` : id;
+}
+
+export function vaultReviewPath(requestId: string): string {
+  return `/manage/vault?request=${encodeURIComponent(requestId)}`;
+}
+
+export function buildVaultApprovalEntryData(params: {
+  event: "requested" | "resolved";
+  request: VaultAccessRequest;
+  itemName: string;
+  itemKind: string;
+  decision?: "approve" | "deny";
+}): VaultApprovalEntryData {
+  const { request } = params;
+  return {
+    source: "vault-approval",
+    event: params.event,
+    requestId: request.id,
+    ...(params.decision ? { decision: params.decision } : {}),
+    itemName: bounded(params.itemName, MAX_LABEL) ?? "Vault item",
+    itemKind: params.itemKind,
+    requesterLabel: vaultActorLabel(request.requester),
+    recipientLabel: vaultActorLabel(request.target),
+    actions: request.actions,
+    effect: request.effect,
+    ...(bounded(request.reason, MAX_REASON) ? { reason: bounded(request.reason, MAX_REASON) } : {}),
+    reviewPath: vaultReviewPath(request.id),
+    ...(params.event === "requested" ? { expiresAtMs: request.expiresAt } : {}),
+  };
+}
+
+function entryText(data: VaultApprovalEntryData): string {
+  if (data.event === "requested") {
+    const verb = data.effect === "deny" ? "Vault block requested" : "Vault access requested";
+    return `${verb}: ${data.itemName} for ${data.recipientLabel} (${data.actions.join(", ")})`;
+  }
+  return data.decision === "deny"
+    ? `Vault access denied: ${data.itemName} for ${data.recipientLabel}`
+    : `Vault access approved: ${data.itemName} for ${data.recipientLabel}`;
+}
+
+function severityFor(data: VaultApprovalEntryData): SystemSeverity {
+  if (data.event === "requested") return "warn";
+  return data.decision === "deny" ? "warn" : "info";
+}
+
+/**
+ * Injection seam, registered at gateway boot rather than imported here.
+ *
+ * This module must not reach the agent session-input stack in the module
+ * graph, statically OR through a dynamic `import()`: the graph guard follows
+ * both, and `provider-auth -> provider-credentials -> vault/runtime ->
+ * vault/service -> here` puts anything this file imports into every provider
+ * fork. A lazy import of `system-delivery.runtime.js` did exactly that and
+ * took `extensions/anthropic` from its budget of 4200 modules to 8670,
+ * dragging in the embeddings stack and the node-llama and reflink native
+ * bindings. So the gateway installs the real emitters and the vault side holds
+ * only a function reference.
+ *
+ * Nothing registered is a no-op by design: a provider fork has no chat to
+ * write to, so silence there is correct rather than a missing dependency.
+ */
+export type VaultApprovalEntryEmitters = {
+  appendPassive: (params: {
+    sessionKey: string;
+    type: string;
+    text: string;
+    severity: SystemSeverity;
+    rollupKey: string;
+    modelContextLimit: number;
+    data: Record<string, unknown>;
+    idempotencyKey: string;
+  }) => Promise<unknown>;
+  deliverTurn: (params: {
+    sessionKey: string;
+    idempotencyKey: string;
+    steerMode: "defer";
+    input: {
+      kind: "system";
+      type: string;
+      text: string;
+      severity: SystemSeverity;
+      rollupKey: string;
+      modelContextLimit: number;
+      data: Record<string, unknown>;
+    };
+  }) => Promise<unknown>;
+};
+
+/**
+ * Kept on `globalThis`, not at module scope: the plugin loader may compile core
+ * into its own module registry, and a module-level slot would leave the reader
+ * looking at an empty copy. Same reason as the exec bridges in
+ * `agent-exec-use.ts` (issue #382).
+ */
+const VAULT_APPROVAL_EMITTERS_KEY = Symbol.for("openclaw.vault.approvalEntryEmitters");
+
+const registry = resolveGlobalSingleton<{ current?: VaultApprovalEntryEmitters }>(
+  VAULT_APPROVAL_EMITTERS_KEY,
+  () => ({}),
+);
+
+/** Install the gateway-side emitters. Returns an unregister function. */
+export function registerVaultApprovalEmitters(next: VaultApprovalEntryEmitters): () => void {
+  registry.current = next;
+  return () => {
+    if (registry.current === next) registry.current = undefined;
+  };
+}
+
+function resolveEmitters(
+  override?: VaultApprovalEntryEmitters,
+): VaultApprovalEntryEmitters | undefined {
+  return override ?? registry.current;
+}
+
+function rollupKey(requestId: string): string {
+  return `${VAULT_APPROVAL_ENTRY_TYPE}:${requestId}`;
+}
+
+/**
+ * The request is passive: the requesting agent is mid-turn and must not be
+ * interrupted by its own request, so this records the card without starting a
+ * turn.
+ */
+export async function emitVaultApprovalRequested(params: {
+  sessionKey: string;
+  data: VaultApprovalEntryData;
+  emitters?: VaultApprovalEntryEmitters;
+}): Promise<void> {
+  const emitters = resolveEmitters(params.emitters);
+  if (!emitters) return;
+  await emitters.appendPassive({
+    sessionKey: params.sessionKey,
+    type: VAULT_APPROVAL_ENTRY_TYPE,
+    text: entryText(params.data),
+    severity: severityFor(params.data),
+    rollupKey: rollupKey(params.data.requestId),
+    modelContextLimit: 1,
+    data: params.data,
+    idempotencyKey: `${VAULT_APPROVAL_ENTRY_TYPE}:${params.data.requestId}:requested`,
+  });
+}
+
+/**
+ * The decision is work-bearing: it resumes the chat so the agent can retry the
+ * operation the missing grant blocked. `defer` rather than `interrupt` because
+ * the agent was told to end its turn cleanly, so there is normally nothing to
+ * steer, and a credential grant is not a terminal signal a live run is waiting
+ * on.
+ */
+export async function emitVaultApprovalResolved(params: {
+  sessionKey: string;
+  data: VaultApprovalEntryData;
+  emitters?: VaultApprovalEntryEmitters;
+}): Promise<void> {
+  const emitters = resolveEmitters(params.emitters);
+  if (!emitters) return;
+  const text = entryText(params.data);
+  const severity = severityFor(params.data);
+  await emitters.deliverTurn({
+    sessionKey: params.sessionKey,
+    // The session key is part of the key so a request whose target chat moved
+    // cannot be suppressed as a duplicate of a delivery to a different chat.
+    idempotencyKey: `${VAULT_APPROVAL_ENTRY_TYPE}:${params.data.requestId}:resolved:${params.sessionKey}`,
+    steerMode: "defer",
+    input: {
+      kind: "system",
+      type: VAULT_APPROVAL_ENTRY_TYPE,
+      text,
+      severity,
+      rollupKey: rollupKey(params.data.requestId),
+      modelContextLimit: 1,
+      data: params.data,
+    },
+  });
+}
+
+/**
+ * Fire-and-forget wrappers for the Vault service.
+ *
+ * The chat card is an addition to the bell notification, never a gate on the
+ * Vault operation itself: a transcript write that fails must not fail an
+ * access request, and a delivery that fails must not roll back a decision the
+ * operator has already made and which is already durable. So these swallow and
+ * log rather than throw, and the operator still has the Vault page either way.
+ */
+export function notifyVaultApprovalRequested(params: {
+  sessionKey: string;
+  data: VaultApprovalEntryData;
+  emitters?: VaultApprovalEntryEmitters;
+}): void {
+  void emitVaultApprovalRequested(params).catch((error: unknown) => {
+    log.warn(`vault approval requested entry failed: ${String(error)}`, {
+      requestId: params.data.requestId,
+    });
+  });
+}
+
+export function notifyVaultApprovalResolved(params: {
+  sessionKey: string;
+  data: VaultApprovalEntryData;
+  emitters?: VaultApprovalEntryEmitters;
+}): void {
+  void emitVaultApprovalResolved(params).catch((error: unknown) => {
+    log.warn(`vault approval decision delivery failed: ${String(error)}`, {
+      requestId: params.data.requestId,
+    });
+  });
+}

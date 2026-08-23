@@ -47,6 +47,10 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   "job-completion",
   "job-cancelled",
   "exec-event",
+  // The operator approved or denied a Vault access request. The turn exists so
+  // the agent can retry the operation the missing grant blocked, so a tool-free
+  // turn would be an agent that can only acknowledge the grant it just got.
+  "vault-approval",
   "notification-event",
   "cli-watchdog",
   "acp-progress",

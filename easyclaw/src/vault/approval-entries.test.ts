@@ -1,0 +1,399 @@
+/**
+ * The `vault-approval` callback: a Vault access request appears in the chat
+ * that raised it, and the operator's decision comes back to that chat.
+ *
+ * The regressions worth pinning are the ones that would be silent. A session
+ * key leaking into the public request envelope would ship an internal routing
+ * identifier to agent tools and the Vault UI. A deduplicated repeat that kept
+ * the first chat would resume the wrong conversation. An emitter failure that
+ * propagated would let a transcript write fail an access request, or unwind a
+ * decision the operator had already made and which is already durable.
+ */
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  buildVaultApprovalEntryData,
+  emitVaultApprovalRequested,
+  registerVaultApprovalEmitters,
+  vaultActorLabel,
+  VAULT_APPROVAL_ENTRY_TYPE,
+  type VaultApprovalEntryEmitters,
+} from "./approval-entries.js";
+import { StaticVaultKeyProvider } from "./key-provider.js";
+import { VaultService } from "./service.js";
+import { VaultStore } from "./store.js";
+import type { VaultAuthorizationContext, VaultItemMetadata } from "./types.js";
+
+type Recorded = { call: "append" | "deliver"; params: Record<string, unknown> };
+
+function recordingEmitters(
+  onCall?: () => void,
+): { emitters: VaultApprovalEntryEmitters; calls: Recorded[] } {
+  const calls: Recorded[] = [];
+  return {
+    calls,
+    emitters: {
+      appendPassive: async (params) => {
+        onCall?.();
+        calls.push({ call: "append", params: params as unknown as Record<string, unknown> });
+      },
+      deliverTurn: async (params) => {
+        onCall?.();
+        calls.push({ call: "deliver", params: params as unknown as Record<string, unknown> });
+      },
+    },
+  };
+}
+
+/** The service emits fire-and-forget, so let the microtask queue drain. */
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+const agentContext = (
+  overrides: Partial<VaultAuthorizationContext> = {},
+): VaultAuthorizationContext => ({
+  principalType: "agent",
+  principalId: "worker-a",
+  agentId: "worker-a",
+  projectId: "project-a",
+  sessionKey: "agent:worker-a:chat-1",
+  runtimeIdentity: "uid:22001",
+  consumer: "agent-tool",
+  purpose: "call the billing API",
+  ...overrides,
+});
+
+const ownerContext = (): VaultAuthorizationContext => ({
+  principalType: "agent",
+  principalId: "main",
+  agentId: "main",
+  projectId: "project-a",
+  sessionKey: "agent:main:chat-owner",
+  runtimeIdentity: "uid:gateway",
+  consumer: "agent-tool",
+  purpose: "vault management",
+  mainAgent: true,
+});
+
+const operatorContext = (): VaultAuthorizationContext => ({
+  principalType: "operator",
+  principalId: "operator-ui",
+  projectId: "project-a",
+  consumer: "vault-ui",
+  purpose: "operator vault management",
+  operator: true,
+});
+
+const metadata = (title: string, overrides: Partial<VaultItemMetadata> = {}): VaultItemMetadata => ({
+  kind: "api-key",
+  title,
+  tags: [],
+  aliases: [],
+  ...overrides,
+});
+
+describe("vault approval entry data", () => {
+  const request = {
+    id: "req-1",
+    itemId: "item-1",
+    requester: { principalType: "agent" as const, principalId: "worker-a", projectId: "project-a" },
+    target: { principalType: "agent" as const, principalId: "worker-a", projectId: "project-a" },
+    effect: "allow" as const,
+    actions: ["discover" as const, "use" as const],
+    status: "pending" as const,
+    createdAt: 1,
+    expiresAt: 2,
+  };
+
+  it("never carries a session key or any unknown field", () => {
+    const data = buildVaultApprovalEntryData({
+      event: "requested",
+      request,
+      itemName: "Billing API key",
+      itemKind: "api-key",
+    });
+    expect(Object.keys(data).sort()).toEqual(
+      [
+        "actions",
+        "effect",
+        "event",
+        "expiresAtMs",
+        "itemKind",
+        "itemName",
+        "recipientLabel",
+        "requestId",
+        "requesterLabel",
+        "reviewPath",
+        "source",
+      ].sort(),
+    );
+    expect(JSON.stringify(data)).not.toContain("sessionKey");
+  });
+
+  it("bounds a long reason so a durable transcript row stays small", () => {
+    const data = buildVaultApprovalEntryData({
+      event: "requested",
+      request: { ...request, reason: "x".repeat(5000) },
+      itemName: "y".repeat(5000),
+      itemKind: "api-key",
+    });
+    expect(data.reason!.length).toBeLessThanOrEqual(300);
+    expect(data.itemName.length).toBeLessThanOrEqual(120);
+  });
+
+  it("labels an agent with its project and a project by itself", () => {
+    expect(vaultActorLabel({ principalType: "agent", principalId: "w", projectId: "p" })).toBe(
+      "w in p",
+    );
+    expect(vaultActorLabel({ principalType: "project", principalId: "p", projectId: "p" })).toBe("p");
+  });
+
+  it("carries the decision only on the resolved event", () => {
+    expect(
+      buildVaultApprovalEntryData({ event: "requested", request, itemName: "k", itemKind: "api-key" })
+        .decision,
+    ).toBeUndefined();
+    expect(
+      buildVaultApprovalEntryData({
+        event: "resolved",
+        request,
+        itemName: "k",
+        itemKind: "api-key",
+        decision: "deny",
+      }).decision,
+    ).toBe("deny");
+  });
+});
+
+describe("vault approval emitter registry", () => {
+  const data = buildVaultApprovalEntryData({
+    event: "requested",
+    request: {
+      id: "req-registry",
+      itemId: "item-1",
+      requester: { principalType: "agent", principalId: "w", projectId: "p" },
+      target: { principalType: "agent", principalId: "w", projectId: "p" },
+      effect: "allow",
+      actions: ["discover", "use"],
+      status: "pending",
+      createdAt: 1,
+      expiresAt: 2,
+    },
+    itemName: "Billing API key",
+    itemKind: "api-key",
+  });
+
+  it("stays silent when the gateway has not installed emitters", async () => {
+    // A provider fork evaluates this module with no chat to write to. Silence
+    // is the correct behaviour there, not a missing-dependency throw.
+    await expect(
+      emitVaultApprovalRequested({ sessionKey: "agent:w:chat", data }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("uses the emitters the gateway installed, and stops on unregister", async () => {
+    const recorded = recordingEmitters();
+    const unregister = registerVaultApprovalEmitters(recorded.emitters);
+    await emitVaultApprovalRequested({ sessionKey: "agent:w:chat", data });
+    expect(recorded.calls).toHaveLength(1);
+
+    unregister();
+    await emitVaultApprovalRequested({ sessionKey: "agent:w:chat", data });
+    expect(recorded.calls).toHaveLength(1);
+  });
+});
+
+describe("vault approval callback", () => {
+  let root: string;
+  let store: VaultStore;
+  let service: VaultService;
+  let recorded: ReturnType<typeof recordingEmitters>;
+
+  const build = (emitters: VaultApprovalEntryEmitters) => {
+    service = new VaultService({ store, approvalEntryEmitters: emitters });
+    return service.initialize();
+  };
+
+  beforeEach(async () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-approval-"));
+    store = new VaultStore({
+      dbPath: path.join(root, "vault.db"),
+      keyProvider: new StaticVaultKeyProvider({
+        activeKeyId: "test-key",
+        keys: { "test-key": Buffer.alloc(32, 11) },
+        protection: "memory",
+      }),
+    });
+    recorded = recordingEmitters();
+    await build(recorded.emitters);
+  });
+
+  afterEach(() => {
+    store.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  async function sharedItem() {
+    const owner = ownerContext();
+    const item = await service.createItem(owner, {
+      metadata: metadata("Billing API key"),
+      material: Buffer.from("secret"),
+    });
+    await service.grantItem(owner, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover"],
+    });
+    return item;
+  }
+
+  it("puts a pending card in the requesting chat without exposing the session key", async () => {
+    const item = await sharedItem();
+    const result = await service.requestAccess(agentContext(), {
+      itemId: item.id,
+      actions: ["discover", "use"],
+      reason: "call the billing API",
+    });
+    await flush();
+
+    expect(result.status).toBe("pending");
+    // The request object reaches agent tools and the Vault UI. Routing stays out.
+    expect(JSON.stringify(result)).not.toContain("chat-1");
+
+    const append = recorded.calls.find((entry) => entry.call === "append");
+    expect(append).toBeDefined();
+    expect(append!.params.sessionKey).toBe("agent:worker-a:chat-1");
+    expect(append!.params.type).toBe(VAULT_APPROVAL_ENTRY_TYPE);
+    expect(append!.params.modelContextLimit).toBe(1);
+    expect(append!.params.rollupKey).toBe(
+      `${VAULT_APPROVAL_ENTRY_TYPE}:${(result as { request: { id: string } }).request.id}`,
+    );
+    expect(append!.params.idempotencyKey).toContain(":requested");
+  });
+
+  it("resumes the requesting chat when the operator approves", async () => {
+    const item = await sharedItem();
+    const pending = await service.requestAccess(agentContext(), {
+      itemId: item.id,
+      actions: ["discover", "use"],
+    });
+    const requestId = (pending as { request: { id: string } }).request.id;
+    recorded.calls.length = 0;
+
+    await service.decideAccessRequest(operatorContext(), requestId, { decision: "approve" });
+    await flush();
+
+    const deliver = recorded.calls.find((entry) => entry.call === "deliver");
+    expect(deliver).toBeDefined();
+    expect(deliver!.params.sessionKey).toBe("agent:worker-a:chat-1");
+    // `defer`, never `interrupt`: the agent was told to end its turn cleanly.
+    expect(deliver!.params.steerMode).toBe("defer");
+    expect(deliver!.params.idempotencyKey).toBe(
+      `${VAULT_APPROVAL_ENTRY_TYPE}:${requestId}:resolved:agent:worker-a:chat-1`,
+    );
+    const input = deliver!.params.input as { data: { decision: string }; severity: string };
+    expect(input.data.decision).toBe("approve");
+    expect(input.severity).toBe("info");
+  });
+
+  it("tells the requesting chat about a denial", async () => {
+    const item = await sharedItem();
+    const pending = await service.requestAccess(agentContext(), {
+      itemId: item.id,
+      actions: ["discover", "use"],
+    });
+    const requestId = (pending as { request: { id: string } }).request.id;
+    recorded.calls.length = 0;
+
+    await service.decideAccessRequest(operatorContext(), requestId, { decision: "deny" });
+    await flush();
+
+    const deliver = recorded.calls.find((entry) => entry.call === "deliver");
+    const input = deliver!.params.input as { data: { decision: string }; severity: string };
+    expect(input.data.decision).toBe("deny");
+    expect(input.severity).toBe("warn");
+  });
+
+  it("points a deduplicated repeat at the chat that asked most recently", async () => {
+    const item = await sharedItem();
+    const first = await service.requestAccess(agentContext(), {
+      itemId: item.id,
+      actions: ["discover", "use"],
+    });
+    const requestId = (first as { request: { id: string } }).request.id;
+
+    // Same agent, same project, same actions: deduplicates onto the same row.
+    const second = await service.requestAccess(
+      agentContext({ sessionKey: "agent:worker-a:chat-2" }),
+      { itemId: item.id, actions: ["discover", "use"] },
+    );
+    expect((second as { request: { id: string } }).request.id).toBe(requestId);
+    expect(store.getAccessRequestSessionKey(requestId)).toBe("agent:worker-a:chat-2");
+
+    recorded.calls.length = 0;
+    await service.decideAccessRequest(operatorContext(), requestId, { decision: "approve" });
+    await flush();
+    expect(recorded.calls.find((entry) => entry.call === "deliver")!.params.sessionKey).toBe(
+      "agent:worker-a:chat-2",
+    );
+  });
+
+  it("records no chat for a request with no session, and emits nothing", async () => {
+    const item = await sharedItem();
+    recorded.calls.length = 0;
+    const pending = await service.requestAccess(agentContext({ sessionKey: undefined }), {
+      itemId: item.id,
+      actions: ["discover", "use"],
+    });
+    await flush();
+    const requestId = (pending as { request: { id: string } }).request.id;
+    expect(store.getAccessRequestSessionKey(requestId)).toBeUndefined();
+    expect(recorded.calls).toEqual([]);
+
+    await service.decideAccessRequest(operatorContext(), requestId, { decision: "approve" });
+    await flush();
+    expect(recorded.calls).toEqual([]);
+  });
+
+  it("never lets a failed entry fail the vault operation", async () => {
+    store.close();
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-approval-fail-"));
+    store = new VaultStore({
+      dbPath: path.join(root, "vault.db"),
+      keyProvider: new StaticVaultKeyProvider({
+        activeKeyId: "test-key",
+        keys: { "test-key": Buffer.alloc(32, 11) },
+        protection: "memory",
+      }),
+    });
+    const exploding: VaultApprovalEntryEmitters = {
+      appendPassive: async () => {
+        throw new Error("transcript unavailable");
+      },
+      deliverTurn: async () => {
+        throw new Error("session queue unavailable");
+      },
+    };
+    await build(exploding);
+
+    const item = await sharedItem();
+    const pending = await service.requestAccess(agentContext(), {
+      itemId: item.id,
+      actions: ["discover", "use"],
+    });
+    await flush();
+    expect(pending.status).toBe("pending");
+
+    const requestId = (pending as { request: { id: string } }).request.id;
+    const decided = await service.decideAccessRequest(operatorContext(), requestId, {
+      decision: "approve",
+    });
+    await flush();
+    // The grant and the decision are durable whatever the transcript did.
+    expect(decided.status).toBe("approved");
+    expect(decided.grantId).toBeTruthy();
+  });
+});

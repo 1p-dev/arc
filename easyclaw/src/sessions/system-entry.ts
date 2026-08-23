@@ -82,6 +82,11 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "browser-handback", // a person returned a managed browser profile to the agent
   "browser-control-request", // an operator requested input control of a visible browser
   "exec-approval", // a command approval was requested, resolved or completed
+  // A Vault access request was raised or decided. The requested entry is
+  // passive; the decision is delivered back into the requesting chat so the
+  // agent can retry the operation the missing grant blocked, which is why it
+  // is listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.
+  "vault-approval",
   "exec-event", // a background command changed state and its originating chat should resume
   "notification-event", // a device notification changed and its originating chat should resume
   "cli-watchdog", // a CLI-backed run stalled and its originating chat should recover

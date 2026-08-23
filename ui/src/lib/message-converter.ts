@@ -2087,19 +2087,27 @@ function foldCompactionStatusLifecycle(messages: RawChatMessage[]): RawChatMessa
   return result;
 }
 
-function readExecApprovalId(message: RawChatMessage): string | undefined {
-  if (message.system?.type !== "exec-approval") return undefined;
-  const approvalId = message.system.data?.approvalId;
-  return typeof approvalId === "string" && approvalId.trim() ? approvalId : undefined;
+/** Approval families that arrive as an append-only lifecycle keyed by one id. */
+const APPROVAL_LIFECYCLES = [
+  { type: "exec-approval", idKey: "approvalId" },
+  { type: "vault-approval", idKey: "requestId" },
+] as const;
+
+/** Namespaced so two families can never collide on a shared id value. */
+function readApprovalLifecycleId(message: RawChatMessage): string | undefined {
+  const family = APPROVAL_LIFECYCLES.find((row) => row.type === message.system?.type);
+  if (!family) return undefined;
+  const id = message.system?.data?.[family.idKey];
+  return typeof id === "string" && id.trim() ? `${family.type}:${id}` : undefined;
 }
 
-/** Exec approval entries form an append-only requested/resolved/completed
+/** Approval entries form an append-only requested/resolved/completed
  * lifecycle. Keep only the latest state for each approval while preserving
  * every covered transcript sequence for pagination and rewind addressing. */
-function foldExecApprovalLifecycle(messages: RawChatMessage[]): RawChatMessage[] {
+function foldApprovalLifecycles(messages: RawChatMessage[]): RawChatMessage[] {
   const latestById = new Map<string, number>();
   for (let index = 0; index < messages.length; index++) {
-    const id = readExecApprovalId(messages[index]);
+    const id = readApprovalLifecycleId(messages[index]);
     if (id) latestById.set(id, index);
   }
   if (latestById.size === 0) return messages;
@@ -2108,7 +2116,7 @@ function foldExecApprovalLifecycle(messages: RawChatMessage[]): RawChatMessage[]
   let coveredSeqs: number[] = [];
   for (let index = 0; index < messages.length; index++) {
     const message = messages[index];
-    const id = readExecApprovalId(message);
+    const id = readApprovalLifecycleId(message);
     if (id && latestById.get(id) !== index) {
       coveredSeqs.push(...(message.coveredSeqs ?? []), ...(message.transcriptSeqs ?? []));
       continue;
@@ -2136,8 +2144,8 @@ function foldExecApprovalLifecycle(messages: RawChatMessage[]): RawChatMessage[]
 export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {
   // First pass: reduce durable approval and compaction lifecycle rows to their
   // latest visible state.
-  const withExecApproval = foldExecApprovalLifecycle(messages);
-  const withCompactionStatus = foldCompactionStatusLifecycle(withExecApproval);
+  const withApprovals = foldApprovalLifecycles(messages);
+  const withCompactionStatus = foldCompactionStatusLifecycle(withApprovals);
 
   // Second pass: pair tool_result content with preceding assistant messages
   const paired = pairToolResults(withCompactionStatus);

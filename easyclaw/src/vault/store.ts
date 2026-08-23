@@ -101,6 +101,14 @@ type AccessRequestRow = {
   decided_by_project_id: string;
   decision_reason: string;
   grant_id: string;
+  /**
+   * Chat that raised the request, so a decision can resume it. Internal
+   * routing only: `#accessRequestFromRow` maps the public fields explicitly
+   * and deliberately never copies this one, so it cannot reach the public
+   * `VaultAccessRequest`, the Vault UI, notification context or audit detail.
+   * Empty for an operator or integration request with no originating chat.
+   */
+  session_key: string;
 };
 
 type AccessEventRow = {
@@ -477,6 +485,14 @@ function migrate(db: DatabaseSync): void {
       db.exec(
         "ALTER TABLE vault_use_bindings ADD COLUMN absolute_timeout_ms INTEGER NOT NULL DEFAULT 900000",
       );
+    }
+    const accessRequestColumns = db.prepare("PRAGMA table_info(vault_access_requests)").all() as
+      Array<{ name: string }>;
+    if (!accessRequestColumns.some((column) => column.name === "session_key")) {
+      // Existing pending requests keep an empty key: there is no way to
+      // recover which chat raised them, and inventing a target would resume
+      // an unrelated conversation.
+      db.exec("ALTER TABLE vault_access_requests ADD COLUMN session_key TEXT NOT NULL DEFAULT ''");
     }
     db.exec(`
       UPDATE vault_grants
@@ -1352,6 +1368,8 @@ export class VaultStore {
     actions: VaultAction[];
     reason?: string;
     expiresAt: number;
+    /** Chat to resume on a decision. Internal; never returned to callers. */
+    sessionKey?: string;
   }): VaultAccessRequest {
     if (!this.#getItemRow(input.itemId)) throw new Error("Vault item not found");
     const requester = normalizeActor(input.requester);
@@ -1388,8 +1406,8 @@ export class VaultStore {
           `INSERT INTO vault_access_requests
             (id, item_id, requester_type, requester_id, requester_project_id, target_type,
              target_id, target_project_id, effect, actions_json, reason, status, created_at,
-             expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+             expires_at, session_key)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
         )
         .run(
           request.id,
@@ -1405,6 +1423,7 @@ export class VaultStore {
           request.reason ?? "",
           request.createdAt,
           request.expiresAt,
+          input.sessionKey?.trim() || "",
         );
       this.#appendAccessEvent({
         itemId: request.itemId,
@@ -1430,6 +1449,37 @@ export class VaultStore {
       | AccessRequestRow
       | undefined;
     return row ? this.#accessRequestFromRow(row) : undefined;
+  }
+
+  /**
+   * The chat to resume when this request is decided, or undefined when none was
+   * recorded. Deliberately a separate accessor rather than a field on
+   * `VaultAccessRequest`: the request object is returned to agent tools, the
+   * Vault UI and notification context, and a session key does not belong in any
+   * of them.
+   */
+  getAccessRequestSessionKey(id: string): string | undefined {
+    const row = this.#db
+      .prepare("SELECT session_key FROM vault_access_requests WHERE id = ?")
+      .get(id) as { session_key: string } | undefined;
+    return row?.session_key?.trim() || undefined;
+  }
+
+  /**
+   * Point a pending request at the chat that most recently asked for it.
+   *
+   * Request deduplication merges an identical repeat request onto the existing
+   * pending row, so without this the callback would resume whichever chat
+   * happened to ask first. Latest wins: the other chat still has its own
+   * pending card and the bell notification, and `vault-use` tells agents the
+   * rule so they can resolve it with `access_request_status`.
+   */
+  setAccessRequestSessionKey(id: string, sessionKey: string): void {
+    const next = sessionKey.trim();
+    if (!next) return;
+    this.#db
+      .prepare("UPDATE vault_access_requests SET session_key = ? WHERE id = ? AND status = 'pending'")
+      .run(next, id);
   }
 
   listAccessRequests(

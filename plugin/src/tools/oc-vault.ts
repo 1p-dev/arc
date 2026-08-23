@@ -127,6 +127,19 @@ function vaultReviewPath(requestId: string): string {
   return `/manage/vault?request=${encodeURIComponent(requestId)}`;
 }
 
+/**
+ * What to do after a request goes pending.
+ *
+ * The gateway now puts a `vault-approval` card in the requesting chat and
+ * resumes that chat when the operator decides, so ending the turn is correct
+ * and polling is not. The last sentence is the honest limit of the mechanism:
+ * a deduplicated repeat points the callback at the latest chat to ask, so an
+ * agent that asked from two chats is told how to resolve that itself rather
+ * than the platform growing an outbox to hide it.
+ */
+const VAULT_PENDING_NEXT =
+  "Approval is pending. End this turn cleanly. The request is now a card in this chat with approve and deny controls, and in the operator's notifications. Easy resumes this chat when it is approved or denied, so do not poll access_request_status, do not submit the request again, and do not ask the person to repeat the task. The callback reaches the chat that asked most recently: if you requested this same item from another chat, that chat is not resumed and can check access_request_status for the outcome.";
+
 function vaultReviewUrl(requestId: string): string {
   const path = vaultReviewPath(requestId);
   const origin = process.env.OPENCLAW_GATEWAY_URL?.trim();
@@ -683,6 +696,7 @@ export function createOcVaultTool(
             notificationRequestId: notification.requestId,
             deduplicated: notification.deduplicated,
             reviewPath: vaultReviewPath(requested.request.id),
+            next: VAULT_PENDING_NEXT,
           });
         }
 
@@ -811,6 +825,7 @@ export function createOcVaultTool(
             notificationRequestId: notification.requestId,
             deduplicated: notification.deduplicated,
             reviewPath: vaultReviewPath(requested.request.id),
+            next: VAULT_PENDING_NEXT,
             help: VAULT_USE_HELP,
           });
         }
