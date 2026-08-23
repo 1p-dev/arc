@@ -487,6 +487,7 @@ export function createFlowBuildTool(
           build: result.build,
           acceptance: result.acceptance,
           triggers: result.triggers,
+          credentials: result.credentials,
         });
       } catch (e) {
         return err("flow_build_failed", (e as Error).message);

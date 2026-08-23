@@ -807,6 +807,251 @@ async function releaseFlowVaultSessions(
   }
 }
 
+/**
+ * One declared credential's fate at acceptance (#606).
+ *
+ * - `openable`: a session opened as the flow principal and was released.
+ * - `refused`: definite -- the binding can never open for this principal, now
+ *   or later. Only two things are: `binding_mismatch` (no grant re-homes a
+ *   principal) and a binding that opens but carries a transport the run path
+ *   will refuse (nobody changes that without re-minting). Every other denial
+ *   is a state somebody can change.
+ * - `pending_approval`: the flow principal has no `use` grant yet -- whether
+ *   that surfaces resolving a connectionRef (`requestUse` → policy_denied) or
+ *   opening an existing binding (`openUseSession` → policy_denied, the same
+ *   condition by a different door). The operator can grant it; the build is
+ *   fine. Accept it with activation withheld and say so.
+ * - `withheld`: a denial that is true now and may not be at run time
+ *   (`binding_unavailable`, `binding_expired`) -- the seal is re-resolved at
+ *   start. Not a refusal.
+ * - `error`: the probe itself could not run (broker down, runtime dependency
+ *   missing). Says nothing about the binding. Never a refusal.
+ */
+export type FlowVaultDryOpenOutcome =
+  | { name: string; status: "openable" }
+  | { name: string; status: "refused"; reason: string; message: string }
+  | { name: string; status: "pending_approval"; reason: string; message: string }
+  | { name: string; status: "withheld"; reason: string; message: string }
+  | { name: string; status: "error"; message: string };
+
+const DEFINITE_DENIALS = new Set(["binding_mismatch"]);
+const TRANSIENT_DENIALS = new Set(["binding_unavailable", "binding_expired"]);
+
+function readVaultDenial(cause: unknown): { reason: string; detail?: string } | undefined {
+  // By name, not instanceof: the class the plugin imports from the SDK
+  // declaration is not necessarily the instance the gateway throws.
+  const denial = cause as { name?: unknown; reason?: unknown; detail?: unknown } | null;
+  if (!denial || denial.name !== "VaultAccessDeniedError" || typeof denial.reason !== "string") {
+    return undefined;
+  }
+  return {
+    reason: denial.reason,
+    detail: typeof denial.detail === "string" && denial.detail.trim() ? denial.detail : undefined,
+  };
+}
+
+/**
+ * Open every credential a build declares AS THE FLOW PRINCIPAL, make no call,
+ * release. Acceptance used to substitute an empty vault invocation, so
+ * "binding gate passed" meant "the JSON parsed", and a build passed 5/5
+ * acceptance runs today then failed its first real start with
+ * `binding_mismatch` before any Gmail call (#606).
+ *
+ * The probe is deliberately the run path's own open, not an approximation of
+ * it -- same principal derivation, same isolation (so the same
+ * `runtimeIdentity`, which `#sessionBinding` requires), same
+ * `resolveFlowVaultBindingDefinition` for consumer and purpose (both are part
+ * of the binding match; resolving them any other way would produce a false
+ * `binding_mismatch` here on a binding that opens fine at run time). A probe
+ * that has to differ from the real open is a probe that can disagree with it.
+ *
+ * What `openable` does NOT promise: the probe never calls `broker.register`,
+ * which the run path does after the open. A broker that accepts the session
+ * but rejects registration passes here and fails the run. "No call made" is
+ * the right scope for acceptance and broker faults are the `error` bucket, so
+ * this is stated rather than widened.
+ *
+ * The project is the build's `executionProjectId`. Acceptance runs start under
+ * the Default project, so inheriting theirs would false-refuse any flow that
+ * lives in a real one; and a manual start may name a project the flow is not
+ * in (#614). The build's own project is the one a build is certain of.
+ */
+export async function dryOpenFlowVaultBindings(params: {
+  workspaceId: string;
+  flowName: string;
+  projectId: string;
+  definitions: FlowVaultBindingDefinition[];
+  /** Distinguishes this probe's session from a real run's in the audit log. */
+  attemptId: string;
+}): Promise<FlowVaultDryOpenOutcome[]> {
+  if (params.definitions.length === 0) return [];
+  const outcomes: FlowVaultDryOpenOutcome[] = [];
+  const basePrincipalId = flowRuntimePrincipalId(params.workspaceId, params.flowName);
+  const sessionKey = `flow-build:${params.attemptId}`;
+
+  let service: Awaited<ReturnType<ReturnType<typeof runtimeDependencies>["getService"]>>;
+  let broker: ReturnType<typeof getVaultBrokerControl>;
+  let isolation: RuntimeIsolation;
+  try {
+    const dependencies = runtimeDependencies();
+    service = await dependencies.getService();
+    broker = dependencies.broker ?? getVaultBrokerControl();
+    isolation = await resolveRuntimeIsolation({
+      principalId: secureAgentRuntimePrincipalId(basePrincipalId),
+      workspaceRoot: workspaceLocalPath(params.workspaceId) ?? process.cwd(),
+      legacyCredentialAccess: false,
+    });
+  } catch (cause) {
+    // The probe could not even be set up. That is a fact about this host, not
+    // about any binding; report it on every credential and refuse none.
+    const message = cause instanceof Error ? cause.message : String(cause);
+    return params.definitions.map((definition) => ({
+      name: definition.name,
+      status: "error" as const,
+      message: `credential probe unavailable: ${message}`,
+    }));
+  }
+  if (isolation.mode !== "isolated") {
+    return params.definitions.map((definition) => ({
+      name: definition.name,
+      status: "error" as const,
+      message: "credential probe needs Linux runtime isolation; this host cannot open vault sessions",
+    }));
+  }
+
+  for (const definition of params.definitions) {
+    // Step 1: resolve. For a connectionRef this is where a missing use grant
+    // surfaces -- `requestUse` denies `policy_denied` when the flow principal
+    // has no grant yet. That is the same code a real policy refusal carries,
+    // so the STEP is the discriminator, not the code: a connection the flow
+    // cannot yet resolve is something the operator can grant; an existing
+    // binding that will not open is not.
+    let resolved: Awaited<ReturnType<typeof resolveFlowVaultBindingDefinition>>;
+    try {
+      resolved = await resolveFlowVaultBindingDefinition({
+        definition,
+        principalId: basePrincipalId,
+        projectId: params.projectId,
+        sessionKey,
+      });
+    } catch (cause) {
+      const denial = readVaultDenial(cause);
+      if (denial && definition.connectionRef) {
+        outcomes.push({
+          name: definition.name,
+          status: "pending_approval",
+          reason: denial.reason,
+          message:
+            `connection '${definition.name}' has no use grant for ${basePrincipalId} yet`
+            + ` (${denial.reason}${denial.detail ? ` -- ${denial.detail}` : ""}); `
+            + "the build can be accepted and activated once the operator grants it",
+        });
+        continue;
+      }
+      outcomes.push({
+        name: definition.name,
+        status: "error",
+        message: `could not resolve '${definition.name}': ${cause instanceof Error ? cause.message : String(cause)}`,
+      });
+      continue;
+    }
+
+    // Step 2: open as the flow principal, then release. The session goes into
+    // the release path the instant it opens -- before anything can throw --
+    // which is the leak the run path had until 78b04f183 and which a per-build
+    // probe would otherwise hit routinely.
+    const context: VaultAuthorizationContext = {
+      principalType: "agent",
+      principalId: basePrincipalId,
+      agentId: basePrincipalId,
+      projectId: params.projectId,
+      sessionKey,
+      runtimeIdentity: isolation.principal.runtimeIdentity,
+      consumer: resolved.consumer,
+      purpose: resolved.purpose,
+      mainAgent: false,
+      sandboxed: false,
+      passthrough: false,
+    };
+    let opened: Awaited<ReturnType<typeof service.openUseSession>> | undefined;
+    try {
+      opened = await service.openUseSession(context, { bindingId: resolved.bindingId });
+      // The run path enforces the policy shape after the open, and refuses a
+      // proxy-transport binding -- which is exactly what a chat-minted one
+      // carries (#607). A probe that skipped this would report `openable` on a
+      // binding the first real start then rejects, which is #606's own sentence.
+      const policy = opened.binding.policy as { protocol?: string; transport?: string };
+      if (policy.protocol !== "http" || policy.transport !== "structured") {
+        outcomes.push({
+          name: definition.name,
+          status: "refused",
+          reason: "policy_transport",
+          message:
+            `'${definition.name}' opens for ${basePrincipalId} but carries `
+            + `${policy.protocol ?? "?"}/${policy.transport ?? "?"}; `
+            + "a flow run requires the structured HTTP broker policy, and a binding's transport cannot be changed without re-minting",
+        });
+      } else {
+        outcomes.push({ name: definition.name, status: "openable" });
+      }
+    } catch (cause) {
+      const denial = readVaultDenial(cause);
+      const where = `${denial?.reason ?? "error"}${denial?.detail ? ` -- ${denial.detail}` : ""}`;
+      if (denial && DEFINITE_DENIALS.has(denial.reason)) {
+        outcomes.push({
+          name: definition.name,
+          status: "refused",
+          reason: denial.reason,
+          message: `'${definition.name}' can never be opened by ${basePrincipalId}: ${where}`,
+        });
+      } else if (denial && denial.reason === "policy_denied") {
+        // No `use` grant on the item for the flow principal. Grantable; the
+        // same condition the resolve step reports, arriving by a different
+        // door because the binding already existed.
+        outcomes.push({
+          name: definition.name,
+          status: "pending_approval",
+          reason: denial.reason,
+          message:
+            `'${definition.name}' has no use grant for ${basePrincipalId} yet (${where}); `
+            + "the build can be accepted and activated once the operator grants it",
+        });
+      } else if (denial && TRANSIENT_DENIALS.has(denial.reason)) {
+        outcomes.push({
+          name: definition.name,
+          status: "withheld",
+          reason: denial.reason,
+          message: `'${definition.name}' is not openable right now (${where}); the seal is re-resolved at start`,
+        });
+      } else {
+        outcomes.push({
+          name: definition.name,
+          status: "error",
+          message: `probe of '${definition.name}' failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+        });
+      }
+    } finally {
+      if (opened) {
+        await releaseFlowVaultSessions(service, broker, [{
+          name: definition.name,
+          expiresAt: opened.session.expiresAt,
+          runtimeIdentity: isolation.principal.runtimeIdentity,
+          context,
+          session: opened.session,
+          maxConcurrentRequests: opened.binding.limits.maxConcurrentRequests,
+          capability: opened.capability,
+        }]);
+      }
+    }
+  }
+  return outcomes;
+}
+
+/** The credential declarations a build carries, for the acceptance probe. */
+export function readFlowBuildVaultBindings(artifact: FlowArtifactSpec): FlowVaultBindingDefinition[] {
+  return readArtifactVaultBindings(artifact);
+}
+
 async function openFlowVaultInvocation(params: {
   run: FlowRun;
   definitions: FlowVaultBindingDefinition[];

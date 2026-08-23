@@ -48,6 +48,9 @@ import {
   releaseFlowVaultInvocationBinding,
   runIsolatedFlowCheck,
   startArtifactRun,
+  dryOpenFlowVaultBindings,
+  readFlowBuildVaultBindings,
+  type FlowVaultDryOpenOutcome,
   stopArtifactRun,
   vendorRuntimeIntoFlow,
   type FlowArtifactSpec,
@@ -1076,6 +1079,7 @@ export async function runFlowBuild(
   build: ReturnType<typeof createFlowBuild>;
   acceptance: AcceptanceSmokeResult | null;
   triggers: { registered: number; subscriptions: unknown[] };
+  credentials: FlowVaultDryOpenOutcome[];
 }> {
   assertFlowdownBuildAdmission(admission);
   // Accept either the canonical workspace UUID or a slug like "main".
@@ -1100,9 +1104,10 @@ export async function runFlowBuild(
   }
   let artifact = params.artifact as FlowArtifactSpec;
   const effectiveCompileReport = mergeCompileReportFromManifest(params);
-  const buildTriggerState = status === "built"
+  let buildTriggerState = status === "built"
     ? resolveAcceptedBuildTriggerState(params.triggerState, effectiveCompileReport)
     : undefined;
+  let credentialProbe: FlowVaultDryOpenOutcome[] = [];
   let acceptanceSmoke: AcceptanceSmokeResult | null = null;
   // Pin the build: copy (vendor) the runtime into the flow dir so the accepted
   // build runs against exactly the runtime it was smoke-tested with, instead of
@@ -1262,6 +1267,34 @@ export async function runFlowBuild(
     if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
       runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
     }
+    // Credential acceptance (#606): open every declared binding as the flow
+    // principal, no call, release. The smoke below substitutes an empty vault
+    // invocation, so without this "binding gate passed" means "the JSON
+    // parsed" -- and a build passed 5/5 smoke runs today, then failed its
+    // first real start with binding_mismatch before any Gmail call. Runs
+    // BEFORE the smoke so a definite refusal costs nothing. Only a definite
+    // denial refuses; a missing grant withholds activation and says so; a
+    // probe error is reported and refuses nothing.
+    credentialProbe = await dryOpenFlowVaultBindings({
+      workspaceId,
+      flowName,
+      projectId: executionProjectId!,
+      definitions: readFlowBuildVaultBindings(artifact),
+      attemptId: randomUUID(),
+    });
+    const refusedCredentials = credentialProbe.filter((outcome) => outcome.status === "refused");
+    if (refusedCredentials.length > 0) {
+      throw new Error(
+        `Flowdown build acceptance failed (credential acceptance): ${flowName} declares a credential its own principal can never open:\n` +
+          refusedCredentials.map((outcome) => `  - ${outcome.message}`).join("\n") +
+          `\nA flow binds what the build chat sealed: a catalogue connection as connectionRef, a long-tail service as a binding minted FOR the flow. ` +
+          `A binding minted in a chat belongs to that agent and cannot be re-homed; reseal with the right identity and recompile.`,
+      );
+    }
+    if (credentialProbe.some((outcome) => outcome.status === "pending_approval")) {
+      // Accepted, but it cannot run until the operator grants the flow its use.
+      buildTriggerState = "disabled";
+    }
     acceptanceSmoke = await withFlowBuildAcceptanceCopy(
       stagedArtifact!,
       async (acceptanceArtifact, acceptanceCwd) => {
@@ -1334,6 +1367,10 @@ export async function runFlowBuild(
       registered: triggers.length,
       subscriptions: triggers,
     },
+    // Per-credential acceptance. `openable` is the good case; `pending_approval`
+    // means accepted-with-activation-withheld and names the grant the operator
+    // still needs to give; `withheld`/`error` are reported, never refusals.
+    credentials: credentialProbe,
   };
   } finally {
     stagedArtifact?.discard();
