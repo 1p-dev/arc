@@ -329,7 +329,11 @@ async function prepareFlowConnectionUse(
  * one is running -- the fact that identifies a chat-minted binding a flow can
  * never open (#607) without reading a transcript.
  */
-export function formatFlowVaultSetupFailure(principalId: string, cause: unknown): string {
+export function formatFlowVaultSetupFailure(
+  principalId: string,
+  cause: unknown,
+  runProject?: { projectId: string; flowProjectIds: readonly string[] },
+): string {
   const denial = cause as { name?: unknown; reason?: unknown; detail?: unknown } | null;
   const reason =
     denial && denial.name === "VaultAccessDeniedError" && typeof denial.reason === "string"
@@ -340,10 +344,24 @@ export function formatFlowVaultSetupFailure(principalId: string, cause: unknown)
   const raw = cause instanceof Error ? cause.message : String(cause);
   const detail = (specifics ?? raw).replace(/\s+/gu, " ").trim().slice(0, 500);
   const head = `Flowdown vault session setup failed for ${principalId}`;
+  // A manual start runs in the CALLER's Project by design -- flow membership is
+  // visibility, not execution authority (2026-07-30, dc44819b9). That is
+  // correct and stays. But the run's Project is also the vault authorisation
+  // Project, so starting a flow from a chat in another Project can deny a
+  // binding that is perfectly good, and the denial then reads as a credential
+  // fault with nothing pointing at the Project. Say it here, where both facts
+  // are known. Diagnosis only: nothing is refused that was not already denied.
+  const projectNote =
+    runProject
+    && runProject.flowProjectIds.length > 0
+    && !runProject.flowProjectIds.includes(runProject.projectId)
+      ? ` This run is in Project ${runProject.projectId}, which is not one of the flow's (${runProject.flowProjectIds.join(", ")});`
+        + " a manual start runs in the caller's Project, and a binding granted in the flow's own Project will not open here."
+      : "";
   if (reason) {
-    return `${head}: ${reason}${detail ? ` -- ${detail}` : ""}`;
+    return `${head}: ${reason}${detail ? ` -- ${detail}` : ""}${projectNote}`;
   }
-  return `${head}${detail ? `: ${detail}` : ": unknown error"}`;
+  return `${head}${detail ? `: ${detail}` : ": unknown error"}${projectNote}`;
 }
 
 /** Returns a trusted binding only for its owning run. Do not serialise it. */
@@ -1197,7 +1215,16 @@ async function openFlowVaultInvocation(params: {
     return invocation;
   } catch (cause) {
     await cleanup();
-    throw new Error(formatFlowVaultSetupFailure(principalId, cause), { cause });
+    throw new Error(
+      formatFlowVaultSetupFailure(principalId, cause, {
+        projectId: params.run.projectId,
+        flowProjectIds: listProjectsForEntity(
+          "flow",
+          flowProjectEntityId(params.run.workspaceId, params.run.flowName),
+        ).map((project) => project.id),
+      }),
+      { cause },
+    );
   }
 }
 
