@@ -30,6 +30,12 @@ successful write and an absolute path that looks perfectly ordinary -- and the
 file has quietly left the project the operator was working in. Nothing reports
 an error, because nothing went wrong as far as the tool could tell.
 
+The plain `write` and `edit` tools are different: they always write to your own
+agent Workspace, and they are not redirected. In a project session their result
+tells you so outright, naming both workspaces, so if you meant the project's
+you can move the file with `workspace_write_file` rather than discover the
+mistake later.
+
 So pass `workdir` or `workspaceId` only to work somewhere else **on purpose**.
 Reach for your own main Workspace when you were asked for it by name, not out of
 habit. `exec` names the workspace it ran in beside the path when it ran in a
