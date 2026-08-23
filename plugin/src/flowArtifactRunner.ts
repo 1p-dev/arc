@@ -207,9 +207,30 @@ const SAFE_ARTIFACT_ENV = new Set([
 ]);
 const DEFAULT_FLOW_PATH = "/usr/local/bin:/usr/bin:/bin";
 const flowVaultInvocations = new Map<string, FlowVaultInvocation>();
+/**
+ * The catalogue rows this file reads, declared structurally rather than derived
+ * from `OpenClawPluginApi["runtime"]["connections"]["catalogue"]`.
+ *
+ * The two test lanes resolve different plugin-sdk types: under the plugin
+ * project `api.runtime` is typed, under `tests/tsconfig.json` it is `unknown`,
+ * so the indexed access compiles in one lane and fails in the other. That split
+ * is the #600 lesson -- a green plugin run is not evidence for the tests lane.
+ * Naming the two fields this file actually uses is also the honest declaration:
+ * an adapter id, and the capability ids under it.
+ */
+type FlowConnectionCatalogueAdapter = {
+  id: string;
+  capabilities?: Array<{ id: string }>;
+};
+
 type FlowConnectionRuntime = {
-  prepareUse: OpenClawPluginApi["runtime"]["connections"]["prepareUse"];
-  catalogue?: OpenClawPluginApi["runtime"]["connections"]["catalogue"];
+  prepareUse: (params: {
+    connectionRef: NonNullable<FlowVaultBindingDefinition["connectionRef"]>;
+    capability: NonNullable<FlowVaultBindingDefinition["capability"]>;
+    access: FlowVaultBindingDefinition["access"];
+    caller: { sessionKey: string; agentId: string; projectId?: string };
+  }) => Promise<{ bindingId: string; consumer: string; purpose: string }>;
+  catalogue?: () => Promise<FlowConnectionCatalogueAdapter[]>;
 };
 type FlowConnectionRuntimeStore = {
   candidates: FlowConnectionRuntime[];
