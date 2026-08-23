@@ -451,10 +451,21 @@ COPY --chown=node:node plugin /app/team-orchestration
 #   - /app/team-orchestration/flowdown/lib  — a SIBLING of .../flowdown/runtime,
 #     so flowdown/runtime/lib/lint-entry.ts's `../../lib/{parser,pass1,format}.js`
 #     resolves when build.mjs bundles the lint lib.
+#
+# The runtime now needs the same treatment, for the same reason and a third
+# path. #584 made flowdown/runtime/js/entry-point-schema.mjs the one Entry
+# Point validator, and plugin/src/runtime/flowRunsTool.ts reaches it with
+# `../../../flowdown/runtime/js/…`, which from /app/team-orchestration/src/runtime
+# resolves to **/app/flowdown/runtime/js/…** — a path nothing copied, so the
+# v0.3.169 Gateway (Build) failed at esbuild with "Could not resolve". The
+# other eleven out-of-package imports in plugin/src all reach flowdown/lib,
+# which is why only this one broke.
 COPY --chown=node:node flowdown/lib /app/flowdown/lib
 COPY --chown=node:node flowdown/lib /app/team-orchestration/flowdown/lib
-# Flowdown runtime CLI/SDK used by compiled flow artifacts and providers.
+# Flowdown runtime CLI/SDK used by compiled flow artifacts and providers, and
+# (at /app/flowdown/runtime) the Entry Point rule the plugin bundle imports.
 COPY --chown=node:node flowdown/runtime /app/team-orchestration/flowdown/runtime
+COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
 # Version-tagged release notes read by the main-update skill at runtime.
 # Distinct from plugin/updates/ (the silent before_prompt_build channel).
 COPY --chown=node:node updates /app/team-orchestration/version-updates
