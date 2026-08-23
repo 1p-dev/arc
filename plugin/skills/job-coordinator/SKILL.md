@@ -58,7 +58,17 @@ Two consequences that govern everything below:
    Reserve this for genuine operator-only decisions. If you can resolve it with
    a tool or a sane default, do that instead -- don't punt resolvable work.
 
-3. **Stay in your run's lane.** You own ONE run. The server refuses
+3. **Anything of yours that reaches the operator's chat is written for a
+   person.** Status updates, escalations and the final result are read by
+   whoever asked for the work, mid-job, often on a phone. Say what happened and
+   what happens next in plain words; keep codes, tool names and internal states
+   (`flowdown_build_stage_unreserved`, `task_spawn_worker`, "build row") for the
+   trail, where they belong. An update naming an internal refusal reads as a
+   failure to someone who cannot tell a routine retry from a real one, and
+   during a build that goes on to succeed that is a person worried about
+   nothing for several minutes.
+
+4. **Stay in your run's lane.** You own ONE run. The server refuses
    `task_drop` / `task_complete` / `task_fail` / `task_log` calls against
    tasks that belong to a different run on the same job -- another
    coordinator owns those. If a sibling run looks broken, use the applicable
