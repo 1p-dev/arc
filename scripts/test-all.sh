@@ -153,6 +153,13 @@ fi
 #
 # Whatever the deploy runs and the tests do not is the gap; these close it.
 add_lane ui-build            ui                   "npm run build"
+# ...and the build lane closes only the FIRST of #584's two faults. Correcting
+# the alias order fixed `vite build` and left the DEV SERVER broken, because an
+# alias key shaped like a bare package specifier is treated as a dependency by
+# the dev-time optimizeDeps scanner whatever resolve.alias says. There was a
+# state where build, tests and typechecks were all green and the thing the
+# operator runs did not start. This boots it and fetches one real route.
+add_lane ui-dev-boot         ui                   "node ../scripts/dev-server-boot-check.mjs"
 add_lane plugin-build        plugin               "npm run build"
 add_lane ui                  ui                   "npm test"
 add_lane plugin              plugin               "npm test"

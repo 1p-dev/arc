@@ -1,0 +1,191 @@
+#!/usr/bin/env node
+/**
+ * Boot the ui dev server and fetch one real route (#584's second fault).
+ *
+ * ── WHY THE `ui-build` LANE DOES NOT COVER THIS ──────────────────────────
+ * #584 had TWO faults and the build lane catches only the first. An alias
+ * declared after a shorter alias that is its own prefix resolved wrongly, and
+ * `vite build` failed -- that is the one `ui-build` closes. Correcting the
+ * order fixed the build and left the DEV SERVER broken, because an alias key
+ * shaped like a bare package specifier is treated as a dependency by the
+ * dev-time `optimizeDeps` scanner whatever `resolve.alias` says.
+ *
+ * So there was a state where `vite build` passed, every test passed, every
+ * typecheck passed, and the thing the operator actually runs did not start.
+ * A fix proven by the build alone would have been reported fixed and shipped
+ * broken. This lane exists for that state and nothing else.
+ *
+ * ── WHAT IT ASSERTS, AND WHY THE LOG AND NOT ONLY THE STATUS ─────────────
+ * The failure is at STARTUP, in the dependency scan, and vite still binds a
+ * port afterwards. A 200 is therefore not sufficient: the log line
+ * "could not be resolved" / "Failed to resolve import" is the signal. Both are
+ * checked, and a missing SIGNAL is treated as a failure of this check rather
+ * than a pass -- see the readiness timeout below.
+ *
+ * ── THINGS THAT COST A RUN WHEN THIS WAS DONE BY HAND ────────────────────
+ *   * The dev server serves HTTPS with a self-signed certificate. Fetching
+ *     http:// returns nothing at all and reads as "the server is dead" -- the
+ *     log said it was fine. `rejectUnauthorized: false` and `https:` here.
+ *   * A developer's own dev server is usually already up on this repo (:3248
+ *     on the box this was written for). `--strictPort` on a distinct port so a
+ *     collision FAILS rather than silently answering from someone else's
+ *     server, which would pass while proving nothing.
+ *
+ * Usage: node scripts/dev-server-boot-check.mjs   (cwd: ui/)
+ * Exit: 0 booted and served, 1 did not.
+ */
+
+import { spawn } from "node:child_process";
+import { readdirSync, rmSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import https from "node:https";
+
+const PORT = Number(process.env.DEV_BOOT_PORT || 5217);
+const ROUTES = ["/", "/manage/flows"];
+/**
+ * EVERY ui source module, requested from the dev server.
+ *
+ * Three cheaper designs were tried against the real #584 break and every one
+ * passed, which is why this is the blunt one:
+ *
+ *   - routes only: a route serves index.html and never touches the graph;
+ *   - the entry module plus the dependency scan: the scan reports the fault,
+ *     but only on a cold cache AND only sometimes — it did not fire here even
+ *     after clearing node_modules/.vite;
+ *   - a DERIVED list of files whose relative imports climb out of ui/: the
+ *     fault turns a relative import into an ALIAS, so the derivation stops
+ *     seeing the file at the moment it breaks.
+ *
+ * That last one is the lesson worth keeping: **the property it keyed on was
+ * the healthy form of the very thing it was looking for.** Asking the server
+ * to transform every module cannot be keyed wrong — vite resolves each file's
+ * imports on demand and answers 500 when one will not resolve. It costs a few
+ * hundred cheap local requests, once.
+ */
+function uiModules(uiDir) {
+  const out = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir)) {
+      if (entry === "node_modules") continue;
+      const full = join(dir, entry);
+      if (statSync(full).isDirectory()) walk(full);
+      else if (/\.tsx?$/.test(entry)) out.push("/" + relative(uiDir, full));
+    }
+  };
+  walk(join(uiDir, "src"));
+  return out;
+}
+
+const READY_MS = 90_000;
+/** How long to keep watching after it starts serving, for the dependency scan
+ *  that runs behind the first 200. Bounded because the scan is a startup event
+ *  with an end, not an open-ended wait. */
+const SCAN_MS = Number(process.env.DEV_BOOT_SCAN_MS || 40_000);
+const RESOLVE_FAIL = /could not be resolved|Failed to resolve import/i;
+
+// ── THE SCAN ONLY RUNS ON A COLD CACHE ───────────────────────────────────
+// With `node_modules/.vite` warm, vite starts and never re-scans, so an
+// unresolved import is invisible until a browser requests that exact module.
+// This check passed against the real #584 break until the cache was cleared:
+// the diagnosis run that DID report it had done `rm -rf node_modules/.vite`
+// first, and that turned out to be the whole difference. CI and a fresh
+// developer both get a cold cache, so a cold start is also the honest state to
+// test. Removing it is a rebuild of the dep cache, nothing else.
+rmSync(join(process.cwd(), "node_modules", ".vite"), { recursive: true, force: true });
+
+let log = "";
+const child = spawn("npx", ["vite", "--port", String(PORT), "--strictPort"], {
+  stdio: ["ignore", "pipe", "pipe"],
+});
+for (const stream of [child.stdout, child.stderr]) {
+  stream.setEncoding("utf8");
+  stream.on("data", (chunk) => { log += chunk; });
+}
+
+const stop = () => { try { child.kill("SIGTERM"); } catch { /* already gone */ } };
+process.on("exit", stop);
+
+function get(path) {
+  return new Promise((resolve) => {
+    const req = https.request(
+      { host: "127.0.0.1", port: PORT, path, method: "GET", rejectUnauthorized: false, timeout: 10_000 },
+      (res) => { res.resume(); resolve(res.statusCode ?? 0); },
+    );
+    req.on("error", () => resolve(0));
+    req.on("timeout", () => { req.destroy(); resolve(0); });
+    req.end();
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const deadline = Date.now() + READY_MS;
+let ready = false;
+while (Date.now() < deadline) {
+  if (RESOLVE_FAIL.test(log)) break;      // fail fast; no point waiting for a port
+  if (child.exitCode !== null) break;
+  if ((await get("/")) === 200) { ready = true; break; }
+  await sleep(1000);
+}
+
+// ── THE SCAN FINISHES AFTER THE SERVER STARTS SERVING ────────────────────
+// Vite prints "Local: …" and answers `/` within a second or two, and only THEN
+// does the dependency scan walk the module graph and report an unresolved
+// import. Measured against the real #584 break: `/` answered 200 at ~2s and the
+// error appeared at ~25s. An earlier version of this check exited on the first
+// 200 and passed against that exact break -- a boot check that could not fail.
+// So once it is serving, hold for the scan and keep watching the log.
+if (ready) {
+  const scanUntil = Date.now() + SCAN_MS;
+  while (Date.now() < scanUntil) {
+    if (RESOLVE_FAIL.test(log)) break;
+    await sleep(1000);
+  }
+}
+
+const failures = [];
+if (RESOLVE_FAIL.test(log)) {
+  const line = log.split("\n").find((l) => RESOLVE_FAIL.test(l)) ?? "";
+  failures.push(`dev server reported an unresolved import: ${line.trim().slice(0, 200)}`);
+}
+if (!ready) {
+  failures.push(`dev server did not serve / within ${READY_MS / 1000}s (exit=${child.exitCode})`);
+} else {
+  for (const route of ROUTES) {
+    const status = await get(route);
+    if (status !== 200) failures.push(`${route} answered ${status || "nothing"}, expected 200`);
+    else console.log(`  ${route} -> 200`);
+  }
+  // A route only proves index.html was served; every route serves the same
+  // shell without touching the module graph. Ask for a real MODULE, which vite
+  // transforms on demand and answers 500 for when one of its imports will not
+  // resolve. Belt and braces beside the scan above: two independent signals for
+  // the same fault, because this check exists to catch the one that hid.
+  const modules = uiModules(process.cwd());
+  let bad = 0;
+  for (const mod of modules) {
+    let status = await get(mod);
+    // Retry a NO-ANSWER once, never a real status. A thousand sequential
+    // requests can time one out under load, and "the server did not answer in
+    // 10s" is not the fault this lane is for; a 500 is, and it fails at once.
+    if (status === 0) status = await get(mod);
+    if (status !== 200) {
+      failures.push(`module ${mod} answered ${status || "nothing"}, expected 200`);
+      if (++bad >= 5) {
+        failures.push(`(stopped after ${bad} failing modules of ${modules.length}; the rest were not requested)`);
+        break;
+      }
+    }
+  }
+  console.log(`  ${modules.length} ui modules requested, ${bad} failing`);
+}
+
+stop();
+if (failures.length) {
+  console.error("dev-server boot FAILED:");
+  for (const f of failures) console.error(`  - ${f}`);
+  console.error("--- last 25 lines of the dev server log ---");
+  console.error(log.split("\n").slice(-25).join("\n"));
+  process.exit(1);
+}
+console.log(`dev server booted on ${PORT} and served ${ROUTES.length} route(s)`);
+process.exit(0);
