@@ -51,6 +51,8 @@ export type ExecToolDetails =
       durationMs: number;
       aggregated: string;
       cwd?: string;
+      /** Name of the session's project workspace when `cwd` is inside it (#615). */
+      workspace?: string;
     }
   | {
       status: "approval-pending";

@@ -111,7 +111,12 @@ export const execSchema = Type.Object({
     description:
       "Shell command to execute. To use an approved secret, wrap the command with easy-vault and pass immutable placeholders such as vault:{item-id}; the gateway handles permission and replacement.",
   }),
-  workdir: Type.Optional(Type.String({ description: "Working directory (defaults to cwd)" })),
+  workdir: Type.Optional(
+    Type.String({
+      description:
+        "Working directory. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own main workspace. Pass this only to work somewhere else on purpose.",
+    }),
+  ),
   env: Type.Optional(
     Type.Record(Type.String(), Type.String(), {
       description:

@@ -18,6 +18,11 @@ export {
 export * from "../logging.js";
 export { waitForAbortSignal } from "../infra/abort-signal.js";
 export { registerUnhandledRejectionHandler } from "../infra/unhandled-rejections.js";
+export {
+  resolveSessionProjectWorkspace,
+  setSessionProjectWorkspaceResolver,
+  type SessionProjectWorkspace,
+} from "../agents/session-project-workspace.js";
 
 /** Minimal logger contract accepted by runtime-adapter helpers. */
 type LoggerLike = {

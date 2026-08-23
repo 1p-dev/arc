@@ -78,6 +78,10 @@ import {
 } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDefaults, ExecToolDetails } from "./bash-tools.exec-types.js";
 import {
+  resolveSessionProjectWorkspace,
+  type SessionProjectWorkspace,
+} from "./session-project-workspace.js";
+import {
   buildSandboxEnv,
   clampWithDefault,
   readEnvInt,
@@ -166,27 +170,55 @@ function vaultUseSessionIds(vaultUse: AgentExecVaultUse): string[] {
   ];
 }
 
+/**
+ * The workspace `cwd` sits in, when that is the session's project workspace.
+ *
+ * A bare absolute path reads as unremarkable wherever it points, so a file
+ * written to the wrong workspace looks exactly like one written to the right
+ * one. Naming the workspace is what makes the difference legible (#615).
+ * Returns `undefined` -- and so leaves the result untouched -- for a session
+ * with no project workspace, and for a `cwd` outside it.
+ */
+export function describeWorkspaceForPath(
+  cwd: string | undefined,
+  workspace: SessionProjectWorkspace | null,
+): string | undefined {
+  if (!cwd || !workspace) return undefined;
+  const root = path.resolve(workspace.workspaceDir);
+  const target = path.resolve(cwd);
+  const inside = target === root || target.startsWith(`${root}${path.sep}`);
+  return inside ? workspace.workspaceName : undefined;
+}
+
+function workspaceNoticeText(workspace: string | undefined): string {
+  return workspace ? `[workspace: ${workspace}]\n` : "";
+}
+
 export function buildExecForegroundResult(params: {
   outcome: ExecProcessOutcome;
   cwd?: string;
+  workspace?: string;
   warningText?: string;
 }): AgentToolResult<ExecToolDetails> {
   const warningText = params.warningText?.trim() ? `${params.warningText}\n\n` : "";
+  const workspaceText = workspaceNoticeText(params.workspace);
   if (params.outcome.status === "failed") {
-    return failedTextResult(`${warningText}${params.outcome.reason}`, {
+    return failedTextResult(`${warningText}${workspaceText}${params.outcome.reason}`, {
       status: "failed",
       exitCode: params.outcome.exitCode ?? null,
       durationMs: params.outcome.durationMs,
       aggregated: params.outcome.aggregated,
       cwd: params.cwd,
+      workspace: params.workspace,
     });
   }
-  return textResult(`${warningText}${params.outcome.aggregated || "(no output)"}`, {
+  return textResult(`${warningText}${workspaceText}${params.outcome.aggregated || "(no output)"}`, {
     status: "completed",
     exitCode: params.outcome.exitCode,
     durationMs: params.outcome.durationMs,
     aggregated: params.outcome.aggregated,
     cwd: params.cwd,
+    workspace: params.workspace,
   });
 }
 
@@ -585,7 +617,13 @@ export function createExecTool(
       // host of "sandbox" without a runtime can only be the tolerated implicit
       // default, which falls through to the gateway host with a warning attached.
       const sandbox = host === "sandbox" ? defaults?.sandbox : undefined;
-      const rawWorkdir = params.workdir?.trim() || defaults?.cwd || process.cwd();
+      // A session that belongs to a project works in that project's workspace,
+      // not the agent's own. An explicit `workdir` still wins -- this only
+      // supplies the default the caller would otherwise have taken from the
+      // agent workspace (#615).
+      const projectWorkspace = resolveSessionProjectWorkspace(defaults?.sessionKey);
+      const rawWorkdir =
+        params.workdir?.trim() || projectWorkspace?.workspaceDir || defaults?.cwd || process.cwd();
       let workdir = rawWorkdir;
       let containerWorkdir = sandbox?.containerWorkdir;
       if (sandbox) {
@@ -1196,6 +1234,7 @@ export function createExecTool(
               buildExecForegroundResult({
                 outcome,
                 cwd: run.session.cwd,
+                workspace: describeWorkspaceForPath(run.session.cwd, projectWorkspace),
                 warningText: getWarningText(),
               }),
             );
