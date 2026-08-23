@@ -30,6 +30,7 @@ import { ENGRAM_AGENT_ID } from "./system-agent-policy.js";
 const PASSTHROUGH_AGENT_ID = "passthrough";
 const TOOLS_LOAD_NAME = "tools_load";
 const TEAMMATE_TOOL_NAME = "teammate";
+const OPERATOR_NOTIFY_TOOL_NAME = "operator_notify";
 
 type ConfigShape = {
   agents?: {
@@ -64,6 +65,18 @@ export function toolPolicyFromConfig(
   return entry ? (entry.tools ?? null) : { deny: ["*"] };
 }
 
+/**
+ * THE OWNER of "which tools survive any policy". This set is folded into the
+ * allowlist that tools_load, tools_search, the not-found classifier and the
+ * visibility tiers all consume, so a name here reaches the agent; a name only
+ * in tools-visibility's predicates is advertised and then refused by the
+ * loader, which is how operator_notify stayed blocked on the live re-run of
+ * #339 after the first two fixes (the gateway rule in
+ * easyclaw/src/agents/required-runtime-tools.ts and the visibility floor were
+ * both right, and this reader was the layer the loader asked). The seam test
+ * compares the gateway's rule against this reader's output; change both or
+ * neither.
+ */
 function requiredOrdinaryRuntimeTools(entry: AgentEntry, tools: AgentToolPolicy): Set<string> {
   const agentId = entry.id;
   if (
@@ -75,7 +88,11 @@ function requiredOrdinaryRuntimeTools(entry: AgentEntry, tools: AgentToolPolicy)
     return new Set();
   }
 
-  const required = new Set([TOOLS_LOAD_NAME]);
+  // operator_notify: the one-way route to the operator that an exclusive
+  // public/support allowlist must not be able to remove (#339). Sandboxed
+  // agents carry it on the jail floor, which is why the sandbox check above
+  // returns before this.
+  const required = new Set([TOOLS_LOAD_NAME, OPERATOR_NOTIFY_TOOL_NAME]);
   // `tools.allow` is an exclusive public/support policy. It always needs the
   // loader so its explicit surface remains reachable, but team chat stays out
   // unless the operator deliberately included it. Profile-backed policies use

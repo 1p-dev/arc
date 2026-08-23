@@ -151,7 +151,7 @@ describe("allowlistFromConfig reader output", () => {
       "scout",
     );
 
-    expect(set).toEqual(new Set(["web_search", "tools_load", "teammate"]));
+    expect(set).toEqual(new Set(["web_search", "tools_load", "teammate", "operator_notify"]));
     expect(tools).toEqual({
       profile: "minimal",
       alsoAllow: ["web_search"],
@@ -159,14 +159,21 @@ describe("allowlistFromConfig reader output", () => {
     });
   });
 
-  it("adds only tools_load to an exclusive policy unless teammate was explicitly allowed", () => {
+  it("adds tools_load and operator_notify to an exclusive policy, and teammate only if explicitly allowed", () => {
+    // operator_notify is the #339 floor, and THIS reader is where it must
+    // live: the loader asks this set, not the visibility predicates. The live
+    // re-run on 2026-08-23 had the gateway rule and the visibility floor both
+    // in place and tools_load still refused operator_notify as policy-denied,
+    // because this set lacked it. The deny below is deliberately the strongest
+    // an operator can write short of "*": the floor survives an explicit deny
+    // of its own names, as it always has for tools_load.
     const withoutTeammate = allowlistFromConfig(
       {
         agents: {
           list: [
             {
               id: "support",
-              tools: { allow: ["read"], deny: ["tools_load", "teammate"] },
+              tools: { allow: ["read"], deny: ["tools_load", "teammate", "operator_notify"] },
             },
           ],
         },
@@ -181,7 +188,7 @@ describe("allowlistFromConfig reader output", () => {
               id: "support",
               tools: {
                 allow: ["read", "teammate"],
-                deny: ["tools_load", "teammate"],
+                deny: ["tools_load", "teammate", "operator_notify"],
               },
             },
           ],
@@ -190,8 +197,8 @@ describe("allowlistFromConfig reader output", () => {
       "support",
     );
 
-    expect(withoutTeammate).toEqual(new Set(["read", "tools_load"]));
-    expect(withTeammate).toEqual(new Set(["read", "teammate", "tools_load"]));
+    expect(withoutTeammate).toEqual(new Set(["read", "tools_load", "operator_notify"]));
+    expect(withTeammate).toEqual(new Set(["read", "teammate", "tools_load", "operator_notify"]));
   });
 
   it("does not add the runtime floor to sandboxed or system-only agents", () => {
