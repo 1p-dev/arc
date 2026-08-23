@@ -1774,6 +1774,213 @@ Do it.
     });
   });
 
+  // #602. The two doors #601 added were proven only by the live run on mai.
+  // Both need a verified permit and a live run, which the fixtures above
+  // already build, so the gap was the cases and not the scaffolding.
+  it("refuses a workflow-less answer once the seal has drifted", async () => {
+    // This is the door that stops the whole #601 cascade: without it an answer
+    // alone resumes the coordinator against a stale seal and locks its plan.
+    const source = "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nReturn the first decision.\n";
+    const original = createSignedFlow({ source });
+    const running = await createRunningFlowdownJob(original.workflow, "seal-drift-refusal");
+    const taskId = "34000000-0000-4000-8000-000000000001";
+    await addFlowdownTask({
+      jobId: running.jobId,
+      runId: running.runId,
+      id: taskId,
+      title: "Compile the sealed source",
+    });
+    expect(reserveFlowdownCompileDispatch({
+      jobId: running.jobId,
+      stage: "compiler",
+      taskId,
+      sourceHash: original.permit.sourceHash,
+      planHash: "d".repeat(64),
+    })).toMatchObject({ ok: true });
+    const coordinatorLog = resultJson(await createTaskLogTool(
+      "coordinator",
+      running.coordinatorSessionKey,
+    ).execute("seal-drift-evidence", {
+      jobId: running.jobId,
+      taskId,
+      message: "Acceptance exposed an operator-only decision.",
+    }));
+    expect(resultJson(await createJobRequestInputTool(undefined, {
+      agentId: "coordinator",
+      sessionKey: running.coordinatorSessionKey,
+    }).execute("seal-drift-request", {
+      jobId: running.jobId,
+      summary: "The result contract needs an operator decision.",
+      questions: ["Which exact result envelope should callers receive?"],
+      emergentEvidence: { activityId: coordinatorLog.activityId },
+    }))).toMatchObject({ status: "ok", state: "pending-review" });
+
+    // REVIEW.md alone is enough: the door hashes both files on demand and
+    // compares each against the seal independently, so a review-only edit
+    // drifts without FLOW.md moving.
+    const reviewPath = join(dirname(original.flowPath), "REVIEW.md");
+    appendFileSync(reviewPath, "\n\nThe operator added a clarification after sealing.\n", "utf8");
+
+    const refused = resultJson(await createJobProvideInputTool(
+      undefined,
+      setup.defaultWorkspace.localPath,
+      {
+        agentId: "main",
+        sessionKey: "agent:main:aa:seal-drift-refusal",
+        projectId: setup.project.id,
+      },
+    ).execute("seal-drift-answer", {
+      jobId: running.jobId,
+      answer: "Use the corrected result envelope.",
+    }));
+
+    expect(refused).toMatchObject({ status: "error", error: "flowdown_seal_drifted" });
+    // Both pairs, so the operator can see WHICH file moved rather than being
+    // told only that something did. Here the source is unchanged and the
+    // review is not.
+    expect(refused.sealedSourceHash).toBe(original.permit.sourceHash);
+    expect(refused.currentSourceHash).toBe(original.permit.sourceHash);
+    expect(refused.sealedReviewHash).toBe(original.permit.reviewHash);
+    expect(refused.currentReviewHash).not.toBe(original.permit.reviewHash);
+    expect(refused.nextAction).toContain("workflow:");
+
+    // Refused means refused: the review is still pending and the seal is intact.
+    const stored = await getJob(running.jobId);
+    expect(stored?.orchestrator?.pendingReview).toBeDefined();
+    expect(stored?.team.config.workflow?.verification).toMatchObject({
+      sourceHash: original.permit.sourceHash,
+      reviewHash: original.permit.reviewHash,
+    });
+  });
+
+  it("supersedes a live stage without stranding its worker", async () => {
+    // The mirror of the cleared-stage case above. There the run was terminal
+    // and everything holding the stage was retired; here the run is live, so
+    // `refresh-active-stage` must keep the same worker and claim and only move
+    // the reservation onto the new source hash.
+    const source = "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nReturn the first decision.\n";
+    const original = createSignedFlow({ source });
+    const running = await createRunningFlowdownJob(original.workflow, "supersede-active");
+    const taskId = "35000000-0000-4000-8000-000000000001";
+    const workerSessionKey = "agent:flowdown-compiler:subagent:supersede-active-worker";
+    await addFlowdownTask({
+      jobId: running.jobId,
+      runId: running.runId,
+      id: taskId,
+      title: "Compile the sealed source",
+    });
+    await updateTaskFields(running.jobId, taskId, {
+      status: "claimed",
+      assignedTo: "flowdown-compiler",
+      sessionKey: workerSessionKey,
+      claimedAt: new Date().toISOString(),
+    });
+    expect(reserveFlowdownCompileDispatch({
+      jobId: running.jobId,
+      stage: "compiler",
+      taskId,
+      sourceHash: original.permit.sourceHash,
+      planHash: "e".repeat(64),
+    })).toMatchObject({ ok: true });
+    recordWorkerSpawn({
+      jobId: running.jobId,
+      runId: running.runId,
+      taskId,
+      agentId: "flowdown-compiler",
+      workerSessionKey,
+      coordinatorSessionKey: running.coordinatorSessionKey,
+    });
+    // Deliberately NOT marking the run done: the whole point is a live run.
+
+    const amended = createSignedFlow({
+      source: source.replace("first decision", "superseded decision"),
+    });
+    const resumed = await createJobRunTool(
+      2,
+      setup.defaultWorkspace.localPath,
+      {
+        agentId: "main",
+        sessionKey: "agent:main:aa:supersede-active",
+        projectId: setup.project.id,
+      },
+    ).execute("resume-supersede-active", {
+      jobId: running.jobId,
+      resumeRunId: running.runId,
+      task: "Apply the superseded decision to the in-flight stage.",
+      workflow: { ...amended.workflow, operation: "compile" },
+      supersedeActiveStage: true,
+    });
+    expect(JSON.parse(String(resumed.content.at(-1)?.text))).toMatchObject({ resumed: true });
+
+    // The reservation survives, carrying the new hash.
+    expect(getFlowdownCompileDispatch(running.jobId, "compiler")).toMatchObject({
+      taskId,
+      sourceHash: amended.permit.sourceHash,
+    });
+    // The worker it belongs to is untouched: still the state recordWorkerSpawn
+    // left it in, where the clear-stages path above would have made it
+    // `retired`. Superseding a live stage must not retire its worker.
+    expect(getWorkerRunBySession(workerSessionKey)).toMatchObject({ status: "spawning" });
+    // And the task keeps its claim, so nothing has to re-claim to carry on.
+    expect((await listTasks(running.jobId)).find((task) => task.id === taskId)).toMatchObject({
+      status: "claimed",
+      assignedTo: "flowdown-compiler",
+      sessionKey: workerSessionKey,
+    });
+    expect((await getJob(running.jobId))?.team.config.workflow?.verification).toMatchObject({
+      sourceHash: amended.permit.sourceHash,
+      reviewHash: amended.permit.reviewHash,
+    });
+  });
+
+  it("still refuses to replace a live seal when the flag is absent", async () => {
+    // The negative control for the case above. Without the flag the refusal
+    // must stand AND name the exact call that would proceed, or an agent that
+    // meant to supersede has to guess the parameter.
+    const source = "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nReturn the first decision.\n";
+    const original = createSignedFlow({ source });
+    const running = await createRunningFlowdownJob(original.workflow, "supersede-absent");
+    const taskId = "36000000-0000-4000-8000-000000000001";
+    await addFlowdownTask({
+      jobId: running.jobId,
+      runId: running.runId,
+      id: taskId,
+      title: "Compile the sealed source",
+    });
+    expect(reserveFlowdownCompileDispatch({
+      jobId: running.jobId,
+      stage: "compiler",
+      taskId,
+      sourceHash: original.permit.sourceHash,
+      planHash: "f".repeat(64),
+    })).toMatchObject({ ok: true });
+
+    const amended = createSignedFlow({
+      source: source.replace("first decision", "unflagged decision"),
+    });
+    const refused = resultJson(await createJobRunTool(
+      2,
+      setup.defaultWorkspace.localPath,
+      {
+        agentId: "main",
+        sessionKey: "agent:main:aa:supersede-absent",
+        projectId: setup.project.id,
+      },
+    ).execute("resume-supersede-absent", {
+      jobId: running.jobId,
+      resumeRunId: running.runId,
+      task: "Apply the decision without acknowledging the live stage.",
+      workflow: { ...amended.workflow, operation: "compile" },
+    }));
+
+    expect(refused).toMatchObject({ error: "flowdown_correction_run_not_terminal" });
+    expect(JSON.stringify(refused)).toContain("supersedeActiveStage: true");
+    // The seal is untouched, so the refusal cost nothing.
+    expect((await getJob(running.jobId))?.team.config.workflow?.verification).toMatchObject({
+      sourceHash: original.permit.sourceHash,
+    });
+  });
+
   it("keeps ordinary job_request_input calls unchanged", async () => {
     const created = resultJson(await jobTool("agent:main:aa:ordinary-input").execute("ordinary-input", {
       title: "Prepare ordinary input request",
