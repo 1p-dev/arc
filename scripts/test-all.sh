@@ -81,7 +81,17 @@ agents_claimed_by_unit() {
 
 # lane: <name> <dir> <command...>
 LANES=()
-add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"); }
+# A lane DECLARES whether it reports test counts. Default "tests": vitest-style,
+# must print a summary, and NO-SUMMARY is a failure -- that rule is what caught
+# the tests-unit teardown crash (#596) and must not be relaxed.
+#
+# "no-counts": the lane legitimately prints no test summary and its EXIT CODE is
+# the whole verdict (builds, boot probes). Declared rather than inferred from the
+# name, because a name pattern has now been wrong twice: `*-build` covered
+# ui-build and plugin-build, then ui-dev-boot arrived and was reported
+# NO-SUMMARY on a run where it had booted the dev server, requested 1010 modules
+# with 0 failing and exited 0. The fourth kind would have broken it again.
+add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"); }
 
 # NOT LANES, and deliberately so: three suites under tests/ are LIVE. They are
 # listed here because their absence is a decision, and an undocumented absence
@@ -152,15 +162,15 @@ fi
 # with the two resolvers that were wrong.
 #
 # Whatever the deploy runs and the tests do not is the gap; these close it.
-add_lane ui-build            ui                   "npm run build"
+add_lane ui-build            ui                   "npm run build" no-counts
 # ...and the build lane closes only the FIRST of #584's two faults. Correcting
 # the alias order fixed `vite build` and left the DEV SERVER broken, because an
 # alias key shaped like a bare package specifier is treated as a dependency by
 # the dev-time optimizeDeps scanner whatever resolve.alias says. There was a
 # state where build, tests and typechecks were all green and the thing the
 # operator runs did not start. This boots it and fetches one real route.
-add_lane ui-dev-boot         ui                   "node ../scripts/dev-server-boot-check.mjs"
-add_lane plugin-build        plugin               "npm run build"
+add_lane ui-dev-boot         ui                   "node ../scripts/dev-server-boot-check.mjs" no-counts
+add_lane plugin-build        plugin               "npm run build" no-counts
 add_lane ui                  ui                   "npm test"
 add_lane plugin              plugin               "npm test"
 add_lane tests-unit          tests                "npm run test:unit"
@@ -217,12 +227,12 @@ baseline_for() {
 if [ "$LIST_ONLY" = "1" ]; then
   printf '%-20s %-22s %s\n' LANE DIR COMMAND
   for entry in "${LANES[@]}"; do
-    IFS=$'\t' read -r n d c <<<"$entry"
+    IFS=$'\t' read -r n d c k <<<"$entry"
     lane_selected "$n" || { printf '%-20s %-22s %s\n' "$n" "(SKIPPED)" "$c"; continue; }
     printf '%-20s %-22s %s\n' "$n" "$d" "$c"
   done
   for entry in "${TYPECHECKS[@]}"; do
-    IFS=$'\t' read -r n d c <<<"$entry"
+    IFS=$'\t' read -r n d c k <<<"$entry"
     printf '%-20s %-22s %s (baseline %s)\n' "$n" "$d" "$c" "$(baseline_for "$n")"
   done
   exit 0
@@ -258,7 +268,7 @@ run_all() {
   local stopped_early=""
   skipped_lanes=""
   for entry in "${LANES[@]}"; do
-    IFS=$'\t' read -r name dir cmd <<<"$entry"
+    IFS=$'\t' read -r name dir cmd kind <<<"$entry"
     # Graceful stop, checked BETWEEN lanes so a finished lane is never lost.
     # Tonight this had to be done by killing the loop from outside and watching
     # for the lane's exit line, which also threw away the summary table. Anyone
@@ -284,18 +294,16 @@ run_all() {
     # would report NO-SUMMARY -- which this script correctly treats as a
     # failure. The exit code IS the verdict here, so say so rather than
     # inventing counts or teaching NO-SUMMARY to mean two different things.
-    case "$name" in
-      *-build)
-        if [ "$rc" = "0" ]; then
-          echo "=== ${name} exit=${rc} build ok ==="
-          results+=("${name}"$'\t'"${rc}"$'\t'"build ok")
-        else
-          echo "=== ${name} exit=${rc} BUILD FAILED ==="
-          results+=("${name}"$'\t'"${rc}"$'\t'"BUILD FAILED")
-        fi
-        continue
-        ;;
-    esac
+    if [ "${kind:-tests}" = "no-counts" ]; then
+      if [ "$rc" = "0" ]; then
+        echo "=== ${name} exit=${rc} ok (no test counts) ==="
+        results+=("${name}"$'\t'"${rc}"$'\t'"ok (no test counts)")
+      else
+        echo "=== ${name} exit=${rc} FAILED ==="
+        results+=("${name}"$'\t'"${rc}"$'\t'"FAILED")
+      fi
+      continue
+    fi
     local summary
     summary=$(python3 - "$OUT/$name.log" <<'PY'
 import re, sys
@@ -351,7 +359,7 @@ PY
   done
 
   for entry in "${TYPECHECKS[@]}"; do
-    IFS=$'\t' read -r name dir cmd <<<"$entry"
+    IFS=$'\t' read -r name dir cmd kind <<<"$entry"
     if [ -f "$STOP_FILE" ]; then
       stopped_early="${stopped_early:-$name}"
       echo "=== STOPPING before ${name}: sentinel $STOP_FILE ==="
