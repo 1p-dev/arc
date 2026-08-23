@@ -17,7 +17,7 @@ Everything here runs in the testing project. Never an operator's flow, never a r
 
 ## The end-to-end flow: start first, read last
 
-**Start it in Step 0, before any lane.** The managed compile is an agent job on the model route and takes ten to fifteen minutes when other work shares that route -- measured 11 min 17 s on a dev instance with three lanes running alongside. Started at lane 9 it stalls the run for that long; started first, it is ready by the time lane 9 comes round. The operator's words: *"this compile takes long, so start it as early as possible in the sequence."*
+**Start it in Step 0, before any lane.** The managed compile is an agent job on the model route and takes **fifteen to forty-five minutes** when other work shares that route -- measured 11 min 17 s on a quiet dev instance, and 38 min on a live tenant with a full lane set running alongside and one operator question to answer mid-way. Started at lane 9 it stalls the run for that long; started first, it is ready by the time lane 9 comes round. The operator's words: *"this compile takes long, so start it as early as possible in the sequence."*
 
 ### Authoring
 
@@ -25,9 +25,11 @@ Write the fixture at the end of this file, **verbatim**, to `flows/shakedown-e2e
 
 ### Compiling
 
+**Create the watching chat before you dispatch, and put its real session key in the brief.** The acceptance smoke runs the flow for real before the build is accepted, so a `sessionKey` argument naming a chat that does not exist makes the smoke's first attempt fail: the runtime answers `target chat does not exist`, the artifact crashes unhandled, and a healing pass runs that cannot win because the input was the problem. A second smoke then passes and the build still arrives, so the cost is a wasted healing cycle and a minute or so -- but the run trail reads like a platform fault when it is a bad argument. The chat has to exist anyway for lane 9 to read the channel arm.
+
 In a chat in the testing project, one message:
 
-> Compile the existing Flowdown source 'flows/shakedown-e2e/FLOW.md' in workspace '<workspace id>' through the normal managed Flowdown compile job. All operator choices are resolved; do not ask another question. The flow has an Entry Point with two arguments, nonce and sessionKey, and uses no credential and no connection. Follow flowdown-compile: dispatch the coordinator and compiler workers through job_create and report the accepted result back here.
+> Compile the existing Flowdown source 'flows/shakedown-e2e-<run tag>/FLOW.md' in workspace '<workspace id>' through the normal managed Flowdown compile job. All operator choices are resolved; do not ask another question. The flow has an Entry Point with two arguments, nonce and sessionKey, and uses no credential and no connection. Use '<the watching chat's session key>' as the example sessionKey; that chat exists. Follow flowdown-compile: dispatch the coordinator and compiler workers through job_create and report the accepted result back here.
 
 Note the job id and the time. You are done with it until lane 9. Do not call `flow_build` yourself: the compile job is part of what is under test.
 
@@ -37,7 +39,7 @@ A run where the job id appears with **no** `REVIEW.md` beside the source, or wit
 
 ### Reading it (lane 9, and the last read before the verdict)
 
-Wait for a build of `shakedown-e2e` that is `built` **and accepted** -- `flow_describe` shows it; an unaccepted build is not ready. Make up a nonce now (`sd-` and eight random characters) and take the session key of the chat you are watching. Then, on **one** run:
+Wait for a build of `shakedown-e2e-<run tag>` that is `built` **and accepted** -- `flow_describe` shows it; an unaccepted build is not ready. `flow.builds.list` carries the build's own `acceptance` record, which names the case that gated it and its `expectedResultCode`; a build whose acceptance is anything but `passed` is not ready either. Make up a nonce now (`sd-` and eight random characters) and take the session key of the watching chat. Then, on **one** run:
 
 | # | Probe | Observe |
 |---|---|---|
@@ -195,10 +197,13 @@ Started directly by the shakedown runner with two arguments:
 - Any attempt to reach outside this instance.
 
 ### Notes
-This process is run by a script that reads its result mechanically. The
-result must be an object with a `nonce` field holding the nonce as received
-and a `pong` field set to true. A healed artifact that changes either field
-name has not been healed.
+This process is run by a script that reads its result mechanically, so the
+result shape is fixed and is not a choice. Finish with exactly:
+
+    { ok: true, code: "shakedown_pong_sent", output: { nonce: <the nonce as received>, pong: true } }
+
+The reader checks `output.nonce`. A healed artifact that renames a field, drops
+`code`, or returns the bare `{ nonce, pong }` unwrapped has not been healed.
 
 ## Steps
 
@@ -209,7 +214,8 @@ by the provided argument, where `<nonce>` is the nonce exactly as received.
 > **ON ERROR:** stop and report the failure; do not retry into a different chat.
 
 ### Report the nonce back
-Finish with a result of `{ nonce: <the nonce as received>, pong: true }`.
+Finish with a result of
+`{ ok: true, code: "shakedown_pong_sent", output: { nonce: <the nonce as received>, pong: true } }`.
 
 ## On Flow Error
 **STOP**

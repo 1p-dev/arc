@@ -69,9 +69,11 @@ Eligible only when a drive is already attached. Attach a **test folder** of your
 | V.7 | A legacy credential root | still gateway-manageable, and its legacy ACL honoured |
 | V.8 | Write through one plugin module graph, read through another | one vault per process, so the value is visible from both |
 | V.9 | `tool_secret_set` / `_list` / `_delete` for an authored tool | round-trips, and the value never appears in a response or log |
-| V.10 | Delete at cleanup | gone; a read now denies |
+| V.10 | Ask for the delete path | refused: `oc_vault_manage` is hard-excluded from agents, so record the item for the operator instead |
 
 V.5 is the persistence invariant: a saved secret stays until the **user** removes it. A save that quietly empties it is worse than a save that fails.
+
+V.10 is that invariant seen from the other side, and it is why the lane has no cleanup step. Vault administration runs only through the operator UI; the refusal says so and says a policy change cannot help. An agent can therefore create a vault item and can never delete one, so the probe secret survives the run by design. Name it with the run tag, and end the lane by reporting its name and ref as an operator action rather than by proving an absence you cannot cause.
 
 ## Sessions and recovery
 
