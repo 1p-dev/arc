@@ -302,6 +302,49 @@ describe("createImageGenerateTool", () => {
     expect(text).not.toContain("MEDIA:");
   });
 
+  it("says the saved paths do not survive the turn, and where to read the file instead (#594)", async () => {
+    // The path this tool prints is a staging path. When the next assistant
+    // message is written, the plugin's before_message_write hook renames
+    // tool-generated media into <workspace>/media/generated/ under the same
+    // filename, so an agent that reads the printed path back in its next
+    // message gets "file not found" -- deterministically, because the move
+    // happens on the write of the very message carrying the call. That is
+    // #594. The tool cannot name the destination as fact (the resolver is in
+    // the plugin package, and the hook returns without moving when no
+    // workspace id resolves), so it must say that the path is temporary and
+    // where the durable one appears.
+    vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
+      provider: "openai",
+      model: "gpt-image-1",
+      attempts: [],
+      images: [{ buffer: Buffer.from("png-1"), mimeType: "image/png", fileName: "one.png" }],
+    });
+    vi.spyOn(mediaStore, "saveMediaBuffer").mockResolvedValue({
+      path: "/home/x/.openclaw/media/tool-image-generation/one.png",
+      id: "one.png",
+      size: 5,
+      contentType: "image/png",
+    });
+
+    const tool = createImageGenerateTool({
+      config: {
+        agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
+      } as never,
+    });
+    const result = await tool.execute!("call-594", { prompt: "a red circle" });
+    const text = (result.content?.[0] as { text: string } | undefined)?.text ?? "";
+
+    // The staging path is still named: it is where the file is when the tool
+    // returns, and the agent may act on it within this turn.
+    expect(text).toContain("/home/x/.openclaw/media/tool-image-generation/one.png");
+    // What today's line does not say, and #594 needs it to: the path is
+    // temporary, the durable copy lands under the workspace media directory,
+    // and the manifest is where to read its path.
+    expect(text).toMatch(/only until this reply is written/i);
+    expect(text).toContain("media/generated/");
+    expect(text).toMatch(/chat-attachments/i);
+  });
+
   it("rejects counts outside the supported range", async () => {
     const tool = createImageGenerateTool({
       config: {

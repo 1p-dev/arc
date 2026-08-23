@@ -817,6 +817,28 @@ export function createImageGenerateTool(options?: {
       for (const image of savedImages) {
         lines.push(`Saved: ${image.path}`);
       }
+      if (savedImages.length > 0) {
+        // #594: these paths are where the files are RIGHT NOW, and they do not
+        // survive the turn. When the next assistant message is written, the
+        // plugin's before_message_write hook (plugin/src/hooks/assistant-images.ts)
+        // renames tool-generated media into `<workspace>/media/generated/`,
+        // keeping the filename, and lists it in that reply's
+        // `<chat-attachments>` manifest. An agent that read the line above and
+        // passed it to oc_image in its next message got "file not found" every
+        // time -- the move happens on the write of the very message carrying
+        // the call, so it is not a race it could win.
+        //
+        // The sentence names the move rather than the destination, for two
+        // reasons. The destination is resolved by the plugin's
+        // resolveAgentWorkspaceDirSync, which this package cannot import; and,
+        // more importantly, the move is CONDITIONAL -- that hook returns
+        // without moving anything when no workspace id resolves, which leaves
+        // the file exactly where the line above says. Naming the destination as
+        // fact would swap one sentence that is sometimes false for another.
+        lines.push(
+          "Those paths hold the files only until this reply is written: they are then attached to the chat and moved under the workspace's media/generated/ directory, under the same filenames. To read one back afterwards, use the path from this reply's chat-attachments manifest rather than the path above.",
+        );
+      }
       for (const revised of revisedPrompts) {
         lines.push(`Revised prompt: ${revised}`);
       }
