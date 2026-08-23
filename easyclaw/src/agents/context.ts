@@ -8,7 +8,6 @@ import { computeBackoff, type BackoffPolicy } from "../infra/backoff.js";
 import { consumeRootOptionToken, FLAG_TERMINATOR } from "../infra/cli-root-options.js";
 import { resolveOpenClawAgentDir } from "./agent-paths.js";
 import { curatedContextWindow } from "../catalog/curated-models.js";
-import { ctxWindowProbe } from "./context-window-probe.js";
 import { lookupCachedContextTokens, MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import { normalizeProviderId } from "./model-selection.js";
 
@@ -404,24 +403,9 @@ export function resolveContextTokensForModel(params: {
 }): number | undefined {
   const resolved = resolveContextTokensForModelInner(params);
   const cap = params.contextTokensCap;
-  const result =
-    resolved !== undefined && typeof cap === "number" && cap > 0 && cap < resolved
-      ? cap
-      : resolved;
-  ctxWindowProbe("resolveContextTokensForModel", {
-    provider: params.provider,
-    model: params.model,
-    override: params.contextTokensOverride,
-    cap,
-    catalogArg: params.catalogContextTokens,
-    curatedForArgs:
-      params.provider && params.model
-        ? curatedContextWindow(params.provider, params.model)
-        : undefined,
-    resolvedBeforeCap: resolved,
-    returned: result,
-  });
-  return result;
+  return resolved !== undefined && typeof cap === "number" && cap > 0 && cap < resolved
+    ? cap
+    : resolved;
 }
 
 function resolveContextTokensForModelInner(params: {

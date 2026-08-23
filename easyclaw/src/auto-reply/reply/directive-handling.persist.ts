@@ -4,7 +4,6 @@ import {
   resolveSessionAgentId,
 } from "../../agents/agent-scope.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
-import { ctxWindowProbe } from "../../agents/context-window-probe.js";
 import { curatedContextWindow } from "../../catalog/curated-models.js";
 import { getPrimedContextWindow } from "../../agents/routing/router.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
@@ -290,16 +289,6 @@ export async function persistInlineDirectives(params: {
     contextTokensCap < modelContextWindow
       ? contextTokensCap
       : modelContextWindow;
-  ctxWindowProbe("persistInlineDirectives", {
-    provider,
-    model,
-    curated: curatedContextWindow(provider, model),
-    primed: getPrimedContextWindow(provider, model),
-    modelContextWindow,
-    cap: contextTokensCap,
-    capApplied: persistedContextTokens === contextTokensCap,
-    returned: persistedContextTokens,
-  });
   return {
     provider,
     model,
