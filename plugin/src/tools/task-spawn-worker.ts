@@ -52,6 +52,7 @@ import { authoriseRunMutation } from "./task-authorise.js";
 import { markWorkerInFlight } from "./worker-inflight-tracker.js";
 import { providerCapacityHold } from "../provider-capacity.js";
 import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "../worker-ledger.js";
+import { describeFlowdownCorrectionMove } from "../flowdownCorrectionMove.js";
 import {
   classifyFlowdownCompileComplexity,
   FLOWDOWN_COMPILER_AGENT_ID,
@@ -389,7 +390,7 @@ export function createTaskSpawnWorkerTool(
         flowdownStage = taskType === "research" ? "planner" : "compiler";
         const existingStage = getFlowdownCompileDispatch(jobId, flowdownStage);
         if (existingStage) {
-          return flowdownStageAlreadyDispatched(flowdownStage, existingStage.taskId);
+          return flowdownStageAlreadyDispatched(flowdownStage, existingStage.taskId, job);
         }
         if (
           operation === "compile"
@@ -557,7 +558,7 @@ export function createTaskSpawnWorkerTool(
             callerSessionKey,
             reason: `Flowdown ${flowdownStage} stage was already dispatched to task ${reservation.existing.taskId}`,
           });
-          return flowdownStageAlreadyDispatched(flowdownStage, reservation.existing.taskId);
+          return flowdownStageAlreadyDispatched(flowdownStage, reservation.existing.taskId, job);
         }
         flowdownStageReserved = true;
       }
@@ -728,12 +729,18 @@ function err(code: string, message: string) {
 function flowdownStageAlreadyDispatched(
   stage: FlowdownCompileDispatchStage,
   taskId: string,
+  job?: Job | null,
 ) {
   const label = stage === "planner" ? "reasoning planner" : "coding worker";
+  // #613: correct on its own, but it used to be a dead end when the accepted
+  // build was the thing that needed correcting -- "resume that worker" is no
+  // help once that worker is finished. Name the revision door when there is an
+  // accepted build to revise.
+  const correction = describeFlowdownCorrectionMove(job) ?? "";
   return err(
     stage === "planner"
       ? "flowdown_planner_already_dispatched"
       : "flowdown_compiler_already_dispatched",
-    `This Flowdown job already dispatched its single ${label} on task ${taskId}. Resume that worker when needed; a second ${label} is not allowed.`,
+    `This Flowdown job already dispatched its single ${label} on task ${taskId}. Resume that worker when needed; a second ${label} is not allowed.${correction}`,
   );
 }

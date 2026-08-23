@@ -4,6 +4,7 @@ import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordT
 import type { MailboxMessage } from "../types.js";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";
 import { getTaggedLogger } from "../log.js";
+import { describeFlowdownCorrectionMove } from "../flowdownCorrectionMove.js";
 
 const log = getTaggedLogger("task-retry");
 
@@ -30,8 +31,14 @@ export function createTaskRetryTool(agentId?: string, ctxSessionKey?: string) {
       }
 
       if (task.status === "done" || task.status === "cancelled") {
+        // #613: true, and the third of three refusals that pointed at each
+        // other when an accepted Flowdown build turned out to be wrong. The
+        // reserved compile task is `done` precisely because the build was
+        // accepted, so the retry that looks like the way back is the one move
+        // that can never work. Name the door that does.
+        const correction = describeFlowdownCorrectionMove(await getJob(jobId)) ?? "";
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "invalid_status", message: `Cannot retry a ${task.status} task.` }) }],
+          content: [{ type: "text", text: JSON.stringify({ error: "invalid_status", message: `Cannot retry a ${task.status} task.${correction}` }) }],
         };
       }
 

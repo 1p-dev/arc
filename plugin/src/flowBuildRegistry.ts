@@ -40,6 +40,14 @@ export interface FlowBuild {
   artifactAvailable: boolean;
   cleanedAt: string | null;
   /**
+   * When a later accepted build for the same flow replaced this one, and which.
+   * Authority still comes from `acceptedRevision` ordering -- these record that
+   * decision so a single row can be read on its own (#613). Null on the live
+   * accepted build and on every never-accepted row.
+   */
+  supersededAt: string | null;
+  supersededBy: string | null;
+  /**
    * JSON Schema for the direct-invocation input (from manifest.entryPoint.inputSchema).
    * Present when the source FLOW.md declared a `## Entry Point` section.
    * Used by flow_runs_start to validate `input` before spawning the artifact.
@@ -134,6 +142,8 @@ function rowToBuild(row: Record<string, unknown>): FlowBuild {
     acceptedRevision: row.acceptedRevision == null ? null : Number(row.acceptedRevision),
     artifactAvailable: row.artifactAvailable == null ? true : Number(row.artifactAvailable) !== 0,
     cleanedAt: (row.cleanedAt as string) ?? null,
+    supersededAt: (row.supersededAt as string) ?? null,
+    supersededBy: (row.supersededBy as string) ?? null,
     entryPointInputSchema: parseEntryPointSchema(row.entryPointInputSchema),
   };
 }
@@ -202,6 +212,8 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     acceptedRevision,
     artifactAvailable: true,
     cleanedAt: null,
+    supersededAt: null,
+    supersededBy: null,
     entryPointInputSchema: params.entryPointInputSchema ?? null,
   };
 
@@ -209,8 +221,9 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     `INSERT INTO flow_builds (
       id, workspaceId, flowName, flowPath, executionProjectId, shape, runtimeVersion, sourceHash,
       artifact, compileReport, acceptance, specHashes, status, createdAt,
-      acceptedAt, acceptedRevision, artifactAvailable, cleanedAt, entryPointInputSchema
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      acceptedAt, acceptedRevision, artifactAvailable, cleanedAt, supersededAt,
+      supersededBy, entryPointInputSchema
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     sql(build.id),
     sql(build.workspaceId),
@@ -230,8 +243,35 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     sql(build.acceptedRevision),
     build.artifactAvailable ? 1 : 0,
     sql(build.cleanedAt),
+    sql(build.supersededAt),
+    sql(build.supersededBy),
     build.entryPointInputSchema ? JSON.stringify(build.entryPointInputSchema) : null,
   );
+
+  // #613: record what the ordering already decided. A newly accepted build makes
+  // every older accepted build for the same flow no longer the live one, and
+  // until now that was legible only by comparing revisions across rows -- so an
+  // accepted row read on its own looked current when it was not. Strictly-lower
+  // revisions only, so restoring a backup out of order cannot mark a newer build
+  // superseded by an older one, and `supersededAt IS NULL` keeps the first
+  // superseder recorded rather than the most recent.
+  if (build.acceptedRevision != null) {
+    db.prepare(
+      `UPDATE flow_builds
+          SET supersededAt = ?, supersededBy = ?
+        WHERE workspaceId = ? AND flowName = ? AND id != ?
+          AND acceptedAt IS NOT NULL
+          AND supersededAt IS NULL
+          AND COALESCE(acceptedRevision, 0) < ?`,
+    ).run(
+      sql(build.createdAt),
+      sql(build.id),
+      sql(build.workspaceId),
+      sql(build.flowName),
+      sql(build.id),
+      build.acceptedRevision,
+    );
+  }
 
   return build;
 }

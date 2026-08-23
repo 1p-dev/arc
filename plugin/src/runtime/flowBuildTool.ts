@@ -30,6 +30,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
+import { describeFlowdownCorrectionMove } from "../flowdownCorrectionMove.js";
 
 import { getTaggedLogger } from "../log.js";
 
@@ -252,7 +253,11 @@ async function verifyFlowdownBuildSeal(input: {
   ) {
     return err(
       "flowdown_build_caller_inactive",
-      "The sealed Flowdown compiler job, run, task or worker session is no longer active. No build row or trigger change was written; the coordinator must retry and resume this job's existing compiler task and session.",
+      "The sealed Flowdown compiler job, run, task or worker session is no longer active. No build row or trigger change was written; the coordinator must retry and resume this job's existing compiler task and session."
+      // #613: resuming is impossible once that session has ended, and this
+      // refusal was one of the three that left a corrected artifact nowhere to
+      // go. If the flow already has an accepted build, revision is the door.
+      + (describeFlowdownCorrectionMove(job) ?? ""),
     );
   }
   if (input.params.status !== "failed") {
