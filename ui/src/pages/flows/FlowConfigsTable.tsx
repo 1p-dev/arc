@@ -16,6 +16,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { GatewayContext } from "@/gateway/store";
+import { EntryPointInputDialog } from "./EntryPointInputDialog";
+import {
+  buildPredatesInputSchema,
+  readEntryPointFields,
+  REBUILD_FOR_INPUTS_MESSAGE,
+  type EntryPointField,
+} from "./entry-point-input";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useFlows, type FlowSummary } from "@/hooks/useFlows";
 import { useFlowProviders, type FlowProvider } from "@/hooks/useFlowProviders";
@@ -32,6 +39,18 @@ type ConfigRow = {
   path: string;
   sourcePath: string;
   description: string;
+};
+
+/** The half of `flow.builds.list`'s row this table needs. The same rows
+ *  `FlowLibraryTable` already reads; kept minimal here rather than shared,
+ *  because widening it is how two surfaces start disagreeing about a build. */
+type FlowConfigBuild = {
+  workspaceId: string;
+  flowName: string;
+  sourceHash: string | null;
+  entryPointInputSchema?: Record<string, unknown> | null;
+  status: "built" | "failed";
+  createdAt: string;
 };
 
 type EditorState = {
@@ -57,6 +76,17 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
+  /** Latest built build per `${workspaceId}::${flowName}`, for the Entry Point
+   *  check below. `ConfigRow` carries only a name and a workspace, so without
+   *  this the table cannot tell a flow that declares parameters from one that
+   *  does not -- which is how this Run came to send `input: {}` to both. */
+  const [latestBuilds, setLatestBuilds] = useState<Map<string, FlowConfigBuild>>(new Map());
+  const [inputPrompt, setInputPrompt] = useState<{
+    row: ConfigRow;
+    fields: EntryPointField[];
+    schema: unknown;
+    refusal: string | null;
+  } | null>(null);
 
   const rows = useMemo(() => {
     const flowRows = flows.map(flowToConfigRow);
@@ -189,32 +219,103 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
     });
   }, []);
 
-  const runLatestBuild = useCallback(async (row: ConfigRow) => {
-    if (row.kind !== "flow-binding") return;
+  // The builds this table's rows point at. `FlowLibraryTable` already fetches
+  // these; the schema was on the wire for this surface too and simply never
+  // read (#591). Failing to load leaves the map empty, which degrades to the
+  // one-click Run this table has always had rather than blocking it.
+  const loadBuilds = useCallback(async () => {
+    if (gw.status !== "connected") {
+      setLatestBuilds(new Map());
+      return;
+    }
+    try {
+      const res = await gw.request("flow.builds.list", { limit: 500 });
+      if (!res.ok) return;
+      const builds = ((res.payload as { builds?: FlowConfigBuild[] } | undefined)?.builds ?? [])
+        .filter((build) => build.status === "built");
+      const next = new Map<string, FlowConfigBuild>();
+      for (const build of builds) {
+        const key = `${build.workspaceId}::${build.flowName}`;
+        const current = next.get(key);
+        if (!current || Date.parse(build.createdAt) > Date.parse(current.createdAt)) {
+          next.set(key, build);
+        }
+      }
+      setLatestBuilds(next);
+    } catch {
+      // Same reasoning as the library table: build visibility is helpful, but
+      // the configs list must still render through a gateway restart.
+    }
+  }, [gw]);
+
+  useEffect(() => {
+    void loadBuilds();
+  }, [loadBuilds]);
+
+  const startRun = useCallback(async (
+    row: ConfigRow,
+    input: Record<string, unknown>,
+    fromPrompt: boolean,
+  ) => {
     const id = `run:${row.id}`;
     markBusy(id, true);
     try {
       const res = await gw.request("flow.runs.start", {
         workspaceId: row.workspaceId,
         flowName: row.name,
-        input: {},
+        input,
         agentId: "main",
         triggeredBy: { kind: "manual", ref: "flow-config-run" },
       });
       if (!res.ok) {
-        toast.error(errorMessage(res.error) ?? "No accepted build found for this flow");
+        const message = errorMessage(res.error);
+        // A refusal while the dialog is open belongs IN the dialog, beside the
+        // values that caused it; a toast behind a modal is a message nobody
+        // reads and the operator retypes the same input.
+        if (fromPrompt) {
+          setInputPrompt((prev) => (prev ? { ...prev, refusal: message ?? "The run was refused." } : prev));
+          return;
+        }
+        toast.error(message ?? "No accepted build found for this flow");
         return;
       }
       const payload = res.payload as { run?: { id?: string } } | undefined;
       const runId = payload?.run?.id;
+      setInputPrompt(null);
       toast.success("Flow run started");
       if (runId) navigate(`/manage/flows/${runId}`);
     } catch (err) {
-      toast.error(errorMessage(err) ?? "Failed to start flow run");
+      const message = errorMessage(err) ?? "Failed to start flow run";
+      if (fromPrompt) {
+        setInputPrompt((prev) => (prev ? { ...prev, refusal: message } : prev));
+        return;
+      }
+      toast.error(message);
     } finally {
       markBusy(id, false);
     }
   }, [gw, markBusy, navigate]);
+
+  const runLatestBuild = useCallback(async (row: ConfigRow) => {
+    if (row.kind !== "flow-binding") return;
+    // A build with declared Entry Point inputs is asked for, not guessed at:
+    // `input: {}` is what #582 refuses, and before #582 it produced a green run
+    // that did nothing. A build with none keeps the one click it always had --
+    // most flows have no Entry Point, and a dialog in front of those would be
+    // worse than the bug this fixes.
+    const build = latestBuilds.get(`${row.workspaceId}::${row.name}`);
+    if (build && buildPredatesInputSchema(build)) {
+      toast.error(REBUILD_FOR_INPUTS_MESSAGE, { duration: 12_000 });
+      return;
+    }
+    const schema = build?.entryPointInputSchema;
+    const fields = readEntryPointFields(schema);
+    if (fields) {
+      setInputPrompt({ row, fields, schema, refusal: null });
+      return;
+    }
+    await startRun(row, {}, false);
+  }, [latestBuilds, startRun]);
 
   const loading = flowsLoading || providersLoading;
   const error = flowsError || providersError;
@@ -223,6 +324,18 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
 
   return (
     <>
+      {inputPrompt ? (
+        <EntryPointInputDialog
+          open
+          flowName={inputPrompt.row.name}
+          fields={inputPrompt.fields}
+          schema={inputPrompt.schema}
+          busy={busyIds.has(`run:${inputPrompt.row.id}`)}
+          refusal={inputPrompt.refusal}
+          onCancel={() => setInputPrompt(null)}
+          onSubmit={(input) => void startRun(inputPrompt.row, input, true)}
+        />
+      ) : null}
       <div className="py-3 flex items-center gap-2 flex-wrap">
         <div className="relative">
           <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
