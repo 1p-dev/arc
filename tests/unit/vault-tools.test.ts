@@ -200,6 +200,49 @@ describe("secure vault agent tools", () => {
     expect(read.content[0]?.text).toBe(generated.value);
   });
 
+  // #608 one layer up. A live shakedown hit two bare codes from this tool with
+  // no reason attached: `vault_unavailable` on a self-grant and
+  // `invalid_request` on a grant_revoke called with the wrong argument shape.
+  // Neither told the agent what to change, so both read as platform faults.
+  it("says which input it wanted instead of a bare invalid_request", async () => {
+    const worker = requireTool(createOcVaultTool(context("worker-a")));
+    const created = payload(
+      (await worker.execute("mk-key", {
+        action: "generate",
+        name: "reason-probe-key",
+        kind: "api-key",
+      })) as ToolResult,
+    );
+    expect(created).toMatchObject({ ok: true, status: "created" });
+
+    // The exact call from the shakedown: grant_revoke with a ref and principal
+    // rather than the grantId it actually takes.
+    const revoked = payload(
+      (await worker.execute("bad-revoke", {
+        action: "grant_revoke",
+        ref: created.ref,
+        principalType: "agent",
+        principalId: "main",
+        access: "use",
+      })) as ToolResult,
+    );
+    expect(revoked).toMatchObject({ ok: false, error: "invalid_request", reason: "missing_grant_id" });
+    expect(revoked.message).toContain("grantId");
+
+    // A genuine denial carries the reason the service recorded, not just the
+    // word access_denied.
+    const denied = payload(
+      (await worker.execute("read-key", { action: "read", ref: created.ref })) as ToolResult,
+    );
+    expect(denied).toMatchObject({ ok: false, error: "access_denied", reason: "kind_use_only" });
+
+    // An unknown action names itself rather than refusing anonymously.
+    const unknown = payload(
+      (await worker.execute("bad-action", { action: "definitely-not-an-action" })) as ToolResult,
+    );
+    expect(unknown).toMatchObject({ ok: false, error: "invalid_request", reason: "unknown_action" });
+  });
+
   it("keeps trusted temporary transport reusable until explicit invalidation", () => {
     const token = vaultStore("reusable-temporary-secret");
     expect(vaultResolve(token)).toBe("reusable-temporary-secret");

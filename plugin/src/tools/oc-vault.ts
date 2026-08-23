@@ -322,6 +322,56 @@ function jsonResult(value: unknown) {
   };
 }
 
+/** Bound anything that reaches an agent-visible error result. */
+function boundedErrorText(value: string): string {
+  const flat = value.replace(/\s+/gu, " ").trim();
+  return flat.length > 300 ? `${flat.slice(0, 299)}…` : flat;
+}
+
+/**
+ * What actually went wrong, in a form the agent can act on (#608, one layer up).
+ *
+ * This tool used to throw away two diagnoses the layer below had already made.
+ * A denial arrived as a bare `access_denied` even though `VaultAccessDeniedError`
+ * now carries the recorded reason, and everything else collapsed to the single
+ * word `vault_unavailable` — which is what a live shakedown reported for a
+ * failing self-grant, leaving nobody able to say whether the vault was down, the
+ * request was malformed, or the item simply refused that shape of grant.
+ *
+ * Classification is by `name` as well as `instanceof`: the class this module
+ * imports from the SDK declaration is not necessarily the one the gateway
+ * constructs, so `instanceof` alone can silently misfile a real denial as an
+ * unavailable vault.
+ *
+ * Bounded on purpose: name, reason and a trimmed message. Never a stack, never
+ * item material — the vault's own errors carry none, and the cap stops an
+ * unexpected one becoming an unbounded transcript row.
+ */
+function describeThrownVaultError(error: unknown): {
+  denied: boolean;
+  reason?: string;
+  detail?: string;
+  errorName?: string;
+  message?: string;
+} {
+  const candidate = error as
+    | { name?: unknown; reason?: unknown; detail?: unknown; message?: unknown }
+    | null
+    | undefined;
+  const name = typeof candidate?.name === "string" ? candidate.name : undefined;
+  const denied = error instanceof VaultAccessDeniedError || name === "VaultAccessDeniedError";
+  const reason = typeof candidate?.reason === "string" && candidate.reason.trim() ? candidate.reason : undefined;
+  const detail = typeof candidate?.detail === "string" && candidate.detail.trim() ? candidate.detail : undefined;
+  const message = typeof candidate?.message === "string" && candidate.message.trim() ? candidate.message : undefined;
+  return {
+    denied,
+    ...(reason ? { reason } : {}),
+    ...(detail ? { detail: boundedErrorText(detail) } : {}),
+    ...(name ? { errorName: name } : {}),
+    ...(message ? { message: boundedErrorText(message) } : {}),
+  };
+}
+
 function errorResult(
   error: "invalid_request" | "access_denied" | "vault_unavailable",
   details: Record<string, unknown> = {},
@@ -489,10 +539,14 @@ export function createOcVaultTool(
       try {
         if (raw.action === "search") {
           const tags = stringArray(raw.tags);
-          if (raw.tags !== undefined && !tags) return errorResult("invalid_request");
+          if (raw.tags !== undefined && !tags)
+            return errorResult("invalid_request", { reason: "tags_must_be_strings" });
           const kind = text(raw.kind);
           if (kind && !VAULT_ITEM_KINDS.includes(kind as VaultItemKind)) {
-            return errorResult("invalid_request");
+            return errorResult("invalid_request", {
+              reason: "unknown_kind",
+              message: `kind must be one of: ${VAULT_ITEM_KINDS.join(", ")}`,
+            });
           }
           const authorization = createVaultAgentContext(context, {
             consumer: "oc_vault",
@@ -559,10 +613,14 @@ export function createOcVaultTool(
           }
           const kind = text(raw.kind);
           if (kind && !VAULT_ITEM_KINDS.includes(kind as VaultItemKind)) {
-            return errorResult("invalid_request");
+            return errorResult("invalid_request", {
+              reason: "unknown_kind",
+              message: `kind must be one of: ${VAULT_ITEM_KINDS.join(", ")}`,
+            });
           }
           const tags = stringArray(raw.tags);
-          if (raw.tags !== undefined && !tags) return errorResult("invalid_request");
+          if (raw.tags !== undefined && !tags)
+            return errorResult("invalid_request", { reason: "tags_must_be_strings" });
           let spec: VaultGenerateSpec;
           try {
             spec = parseVaultGenerateSpec({ length: raw.length, format: raw.format });
@@ -628,7 +686,12 @@ export function createOcVaultTool(
           const consumer = text(raw.consumer);
           const purpose = text(raw.purpose);
           const policy = parseUsePolicy(raw.policy);
-          if (!ref || !consumer || !purpose || !policy) return errorResult("invalid_request");
+          if (!ref || !consumer || !purpose || !policy) {
+            return errorResult("invalid_request", {
+              reason: "missing_request_fields",
+              message: `request needs ${[!ref && "ref", !consumer && "consumer", !purpose && "purpose", !policy && "a valid policy"].filter(Boolean).join(", ")}`,
+            });
+          }
           const authorization = createVaultAgentContext(context, { consumer, purpose });
           const service = await getVaultService();
           const access = await service
@@ -727,7 +790,14 @@ export function createOcVaultTool(
         if (raw.action === "access_request" || raw.action === "share") {
           const ref = parseRef(raw.ref);
           const access = requestedAccess(raw.access);
-          if (!ref || !access) return errorResult("invalid_request");
+          if (!ref || !access) {
+            return errorResult("invalid_request", {
+              reason: !ref ? "missing_ref" : "unknown_access",
+              message: !ref
+                ? "pass the item's native ref"
+                : "access must be one of: use, read, owner, block",
+            });
+          }
           const authorization = createVaultAgentContext(context, {
             consumer: "oc_vault",
             purpose:
@@ -736,7 +806,10 @@ export function createOcVaultTool(
           });
           const principalType = (text(raw.principalType) ?? "agent") as VaultPrincipalType;
           if (principalType !== "agent" && principalType !== "project") {
-            return errorResult("invalid_request");
+            return errorResult("invalid_request", {
+              reason: "unsupported_principal_type",
+              message: "principalType must be agent or project",
+            });
           }
           const requestedProject = text(raw.projectId) ?? authorization.projectId;
           const projectId = requestedProject
@@ -856,7 +929,16 @@ export function createOcVaultTool(
 
         if (raw.action === "grant_revoke") {
           const grantId = text(raw.grantId);
-          if (!grantId) return errorResult("invalid_request");
+          // Reported live: an agent called this with ref/principalId and got a
+          // bare invalid_request, so it could not tell that the wrong argument
+          // shape was the problem rather than the vault being unavailable.
+          if (!grantId) {
+            return errorResult("invalid_request", {
+              reason: "missing_grant_id",
+              message:
+                "grant_revoke takes the grantId of an existing grant, not a ref or principal; list the item's grants first to find it",
+            });
+          }
           const authorization = createVaultAgentContext(context, {
             consumer: "oc_vault",
             purpose: text(raw.reason) ?? "revoke vault access",
@@ -870,7 +952,11 @@ export function createOcVaultTool(
           const sessionId = text(raw.sessionId);
           const agentId = text(context.agentId);
           const workspaceRoot = text(context.workspaceDir);
-          if (!sessionId || !agentId || !workspaceRoot) return errorResult("invalid_request");
+          if (!sessionId || !agentId || !workspaceRoot) {
+            return errorResult("invalid_request", {
+              reason: !sessionId ? "missing_session_id" : "runtime_context_unavailable",
+            });
+          }
           const resolution = await (
             dependencies.ensureRuntimePrincipal ?? ensureAgentRuntimePrincipal
           )({
@@ -908,9 +994,14 @@ export function createOcVaultTool(
           return jsonResult({ ok: true, requests, help: VAULT_USE_HELP });
         }
 
-        if (raw.action !== "read") return errorResult("invalid_request");
+        if (raw.action !== "read") {
+          return errorResult("invalid_request", {
+            reason: "unknown_action",
+            message: `unrecognised action ${JSON.stringify(raw.action)}`,
+          });
+        }
         const ref = parseRef(raw.ref);
-        if (!ref) return errorResult("invalid_request");
+        if (!ref) return errorResult("invalid_request", { reason: "missing_ref" });
         const authorization = createVaultAgentContext(context, {
           consumer: "oc_vault",
           purpose: text(raw.purpose) ?? "read an explicitly shared secure note",
@@ -927,23 +1018,30 @@ export function createOcVaultTool(
           }),
         };
       } catch (error) {
-        if (error instanceof VaultAccessDeniedError) {
-          return errorResult(
-            "access_denied",
-            raw.action === "request" || raw.action === "access_request" || raw.action === "share"
+        const described = describeThrownVaultError(error);
+        if (described.denied) {
+          return errorResult("access_denied", {
+            // The reason the service recorded, not just that it said no.
+            ...(described.reason ? { reason: described.reason } : {}),
+            ...(described.detail ? { detail: described.detail } : {}),
+            ...(raw.action === "request" || raw.action === "access_request" || raw.action === "share"
               ? {
                   canRequest: true,
                   next: "Ask Main to search all Vault metadata if the item is outside this project, then submit access_request with its ref. Operator-controlled or cross-project changes are reviewed in the Vault UI.",
                   help: VAULT_USE_HELP,
                 }
-              : {},
-          );
+              : {}),
+          });
         }
         return errorResult(
           raw.action === "request" || raw.action === "access_request"
             ? "invalid_request"
             : "vault_unavailable",
-          { help: VAULT_USE_HELP },
+          {
+            ...(described.errorName ? { errorName: described.errorName } : {}),
+            ...(described.message ? { message: described.message } : {}),
+            help: VAULT_USE_HELP,
+          },
         );
       }
     },
