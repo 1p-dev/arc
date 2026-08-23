@@ -21,7 +21,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeDb, setDbPathForTests } from "./db.js";
+import { closeDb, getDb, setDbPathForTests } from "./db.js";
 import { createFlowBuild, getFlowBuild } from "./flowBuildRegistry.js";
 import { describeFlowdownCorrectionMove } from "./flowdownCorrectionMove.js";
 import type { Job } from "./types.js";
@@ -123,6 +123,29 @@ describe("#613 an accepted build that was replaced says so", () => {
 
     expect(getFlowBuild(newer.id)?.supersededBy).toBeNull();
     expect(older.acceptedRevision).toBe(1);
+  });
+});
+
+describe("#613 builds accepted before the columns existed are backfilled", () => {
+  it("marks historical superseded builds on the next open, and leaves the live one alone", () => {
+    // A file-backed DB so the migration actually re-runs on reopen.
+    const dbPath = join(dir, "orchestration.db");
+    setDbPathForTests(dbPath);
+    const first = build(FLOW);
+    const second = build(FLOW);
+    const third = build(FLOW);
+    // Simulate rows written before the columns existed.
+    getDb().exec("UPDATE flow_builds SET supersededAt = NULL, supersededBy = NULL");
+    closeDb();
+
+    setDbPathForTests(dbPath);
+
+    // Each is superseded by the NEXT accepted build, not by the newest -- the
+    // row records what replaced it, which is what makes it readable alone.
+    expect(getFlowBuild(first.id)?.supersededBy).toBe(second.id);
+    expect(getFlowBuild(second.id)?.supersededBy).toBe(third.id);
+    expect(getFlowBuild(third.id)?.supersededBy).toBeNull();
+    expect(getFlowBuild(first.id)?.supersededAt).toBeTruthy();
   });
 });
 
