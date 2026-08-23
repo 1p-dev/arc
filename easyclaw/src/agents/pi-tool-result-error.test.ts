@@ -91,6 +91,41 @@ describe("tool result error alignment", () => {
 
   // The trap that made the first cut of that skip still read as a failure: an
   // `ok: false` alongside the skip status flips it straight back to an error.
+  // Live on ai.host.example.com at v0.3.169 (2026-08-23T17:26:42Z): a successful timer
+  // cancel reached the agent under "the tool call below failed", because
+  // "canceled" matches the failure regex. The agent re-set the timer, twice.
+  it("does not treat a cancellation the tool was asked to perform as an error", () => {
+    // The exact details object from that session, verbatim.
+    expect(
+      isToolResultError({
+        details: {
+          status: "canceled",
+          timerId: "8c7ed3cb-c49a-4cc0-9731-560d07053639",
+          name: "Timer: Checking whether v0.3.170 has been tagged",
+        },
+      }),
+    ).toBe(false);
+    expect(isToolResultError({ details: { status: "cancelled" } })).toBe(false);
+  });
+
+  it("keeps the cancellation exemption to the exact word", () => {
+    // A cancellation that is a FAILURE for the caller reads differently, and
+    // must keep failing. The exemption is not a licence for anything cancel-ish.
+    expect(isToolResultError({ details: { status: "cancelled_by_user" } })).toBe(true);
+    expect(isToolResultError({ details: { status: "cancel_failed" } })).toBe(true);
+    expect(isToolResultError({ details: { status: "cancellation_error" } })).toBe(true);
+  });
+
+  it("still treats an explicit ok:false as an error, cancelled status notwithstanding", () => {
+    // The way a tool says a cancellation was a failure for it: say so, rather
+    // than rely on the heuristic reading its status word.
+    expect(isToolResultError({ details: { status: "canceled", ok: false } })).toBe(true);
+    expect(isToolResultError({ details: { status: "canceled" }, isError: true })).toBe(true);
+    expect(isToolResultError({ details: { status: "cancelled", error: "broker refused" } })).toBe(
+      true,
+    );
+  });
+
   it("still treats an explicit ok:false as an error, skip status notwithstanding", () => {
     expect(isToolResultError({ details: { status: "skip", ok: false } })).toBe(true);
   });

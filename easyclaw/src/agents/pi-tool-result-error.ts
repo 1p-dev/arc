@@ -11,7 +11,21 @@ export function isToolResultErrorStatus(status: unknown): boolean {
     normalized === "ok" ||
     normalized === "success" ||
     normalized === "completed" ||
-    normalized === "running"
+    normalized === "running" ||
+    // A cancellation the tool was ASKED to perform is a success: the requested
+    // end state is exactly what "canceled" reports. The regex below is a
+    // last-resort heuristic for tools that declare nothing, and it must not
+    // outvote a tool naming the end state it was told to reach.
+    //
+    // Live on ai.host.example.com at v0.3.169 (2026-08-23T17:26:42Z): a successful
+    // `timer` cancel returned `{status:"canceled", timerId, name}` and reached
+    // the agent under "the tool call below failed", because "canceled" matches
+    // /cancel/. The agent then re-set the timer, twice in four minutes.
+    //
+    // A tool for which a cancellation IS a failure still says so through
+    // `isError` / `ok:false` / `success:false`, all checked before this.
+    normalized === "canceled" ||
+    normalized === "cancelled"
   ) {
     return false;
   }
