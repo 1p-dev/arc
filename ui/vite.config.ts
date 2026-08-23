@@ -68,6 +68,17 @@ export default defineConfig(({ mode }) => ({
     __APP_COMMIT__: JSON.stringify(uiCommit),
   },
   optimizeDeps: {
+    // Reachable only through a lazy route, so nothing in the eager graph
+    // imports it. Vite's cold scan does follow dynamic imports and finds it,
+    // but a server whose `node_modules/.vite` predates the import does not
+    // have it in that cache: it gets discovered when a tab first navigates to
+    // /automations, vite re-optimises, and the URL that tab already holds
+    // (`react-masonry-css.js?v=<oldHash>`) answers 504 Outdated Optimize Dep
+    // while every other dep on the page keeps working. Listing it here forces
+    // it into the first optimise run whatever the cache state, so it can never
+    // be a late discovery. Measured 2026-08-23: it is the only dependency any
+    // lazy route introduces that the eager graph does not already pull in.
+    include: ["react-masonry-css"],
     exclude: [
       "@pipecat-ai/client-js",
       "@pipecat-ai/small-webrtc-transport",
