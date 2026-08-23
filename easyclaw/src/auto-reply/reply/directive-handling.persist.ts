@@ -4,6 +4,7 @@ import {
   resolveSessionAgentId,
 } from "../../agents/agent-scope.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
+import { curatedContextWindow } from "../../catalog/curated-models.js";
 import { getPrimedContextWindow } from "../../agents/routing/router.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
@@ -258,20 +259,27 @@ export async function persistInlineDirectives(params: {
   // it must not stand in for the model's window. Reading it as an override
   // here made every session on a capped instance record the cap whatever model
   // served it, which is what the gauge then reported (#573).
-  // `catalogContextTokens` is the PROVIDER-QUALIFIED window, and it has to be
-  // supplied here: without it the resolver falls back to a bare model-id cache
-  // lookup, and eight ids in the catalogue exist under two providers with
+  // The curated catalogue is the single source of model data, and its own
+  // contract says `contextWindow` "records the limit actually served on that
+  // provider surface. The same model may have different OpenAI API and ChatGPT
+  // Codex windows." So the window must be read PROVIDER-QUALIFIED.
+  //
+  // The general lookup ends in a BARE model-id cache, which cannot tell two
+  // providers apart, and eight curated ids exist under two providers with
   // different windows (`gpt-5.6-terra`: openai 1,050,000, openai-codex
-  // 372,000). A codex-served session then resolved openai's 1,050,000, which
-  // the cap below trimmed to exactly the cap -- the 1,000,000 the gauge showed
-  // (#573). Undefined when the catalogue is not primed, which falls through to
-  // the previous behaviour rather than failing.
+  // 372,000). A codex-served session resolved openai's number (#573).
+  // `curatedContextWindow` is a synchronous catalogue fact -- no priming, no
+  // discovery -- so it answers on a cold session's first turn, which the
+  // primed-catalogue route did not. An uncurated model still falls through to
+  // config and discovery, which is the right source for a provider the
+  // operator added themselves.
   const modelContextWindow =
     resolveContextTokensForModel({
       cfg,
       provider,
       model,
-      catalogContextTokens: getPrimedContextWindow(provider, model), // secret-scan-ok -- token count
+      catalogContextTokens: // secret-scan-ok -- token count
+        curatedContextWindow(provider, model) ?? getPrimedContextWindow(provider, model),
       allowAsyncLoad: false,
     }) ?? DEFAULT_CONTEXT_TOKENS;
   const contextTokensCap = agentCfg?.contextTokens;

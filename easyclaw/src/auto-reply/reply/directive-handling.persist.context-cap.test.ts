@@ -45,9 +45,10 @@ async function persistedContextTokens(params: {
   cap?: number;
   modelWindow?: number;
   provider?: string;
+  model?: string;
   primed?: Array<{ provider: string; model: string; window: number }>;
 }): Promise<number> {
-  const model = "test-model";
+  const model = params.model ?? "test-model";
   const provider = params.provider ?? "openai";
   if (params.modelWindow) MODEL_CONTEXT_TOKEN_CACHE.set(model, params.modelWindow);
   if (params.primed) {
@@ -106,6 +107,55 @@ describe("the persisted contextTokens treats the config value as a cap", () => {
 });
 
 describe("the persisted window is the SERVING provider's, not a bare-id match", () => {
+  /**
+   * The exact live shape, using the REAL curated ids rather than fixtures:
+   * a cold session with NOTHING primed, the bare context cache holding
+   * openai's 1,050,000 for `gpt-5.6-terra` (as discovery leaves it live), a
+   * 1,000,000 cap, and openai-codex serving. The curated row for
+   * openai-codex/gpt-5.6-terra is 372,000.
+   *
+   * This is the case that survived two fixes: the cap was applied correctly,
+   * but to openai's window, and 1,050,000 capped at 1,000,000 is exactly the
+   * cap -- indistinguishable from the original bug. It fails on 427b50d65,
+   * where the qualified lookup depended on a primed catalogue that a cold
+   * session does not have.
+   */
+  it("a cold session with nothing primed persists the codex window", async () => {
+    expect(
+      await persistedContextTokens({
+        cap: 1_000_000,
+        provider: "openai-codex",
+        model: "gpt-5.6-terra",
+        modelWindow: 1_050_000, // the ambiguous bare cache entry, as live
+      }),
+    ).toBe(372_000);
+  });
+
+  it("the same id under openai still persists openai's larger window", async () => {
+    // Guards against "fixing" this by preferring the smaller row.
+    expect(
+      await persistedContextTokens({
+        cap: 2_000_000,
+        provider: "openai",
+        model: "gpt-5.6-terra",
+        modelWindow: 372_000,
+      }),
+    ).toBe(1_050_000);
+  });
+
+  it("an uncurated model still uses the discovery cache", async () => {
+    // Open-ended providers the operator added have no curated row, and the
+    // bare cache is the right source for them.
+    expect(
+      await persistedContextTokens({
+        cap: 1_000_000,
+        provider: "some-custom-endpoint",
+        model: "not-a-curated-model",
+        modelWindow: 128_000,
+      }),
+    ).toBe(128_000);
+  });
+
   /**
    * The live shape that survived the cap fix. `gpt-5.6-terra` exists under
    * openai (1,050,000) and openai-codex (372,000). A codex-served session
