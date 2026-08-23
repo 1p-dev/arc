@@ -74,8 +74,9 @@ worker_status({workerSessionKey: "agent:coder:subagent:..."})
 ```
 
 The ledger records session keys, parent session, task/run/job ids, last-seen
-timestamps, terminal states, and `stale_unknown` rows where a worker ended
-without a clean task verb.
+timestamps, terminal states, `stale_unknown` rows where a worker ended
+without a clean task verb, and `retired` rows, whose `resumable: false` means
+the session can no longer accept work and must be replaced rather than steered.
 
 ## Investigation Workflows
 

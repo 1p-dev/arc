@@ -150,7 +150,7 @@ Resolved inputs:
 - operator pre-flight: complete for source hash <sha256>
 - operator pre-flight permit: attached as typed job workflow metadata
 - unresolved operator inputs: none
-- capability report: <compact result including catalogue and exact recommended reference paths>
+- capability report: <runtime root, catalogue path and recommended example path, verbatim from flowdown_check_capabilities.references>
 - readiness report: <report id, readyForBuild, readyForActivation, readyForLive, non-pass check codes>
 - recorded execution-process error: <stable code or none>; gateway diagnostics: pass | block | unknown
 - trigger state required at build: active | disabled

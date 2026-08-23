@@ -70,7 +70,7 @@ Record the server-classified mode and the first failed simple condition in the j
 
 Use `task_spawn_worker`; it links and starts the worker atomically. The brief carries paths and compact typed evidence, never copied skill bodies or raw provider records.
 
-Every planner and compiler brief must copy the stored capability report's exact runtime root, catalogue path and recommended reference path. A reference name without its path is not enough. Never dispatch a worker that would need to rediscover a known path; if the stored path is missing, return `preflight_incomplete`.
+Every planner and compiler brief must copy the stored capability report's exact runtime root, catalogue path and recommended reference path. A reference name without its path is not enough. Never dispatch a worker that would need to rediscover a known path. When the stored snapshot omits one, call `flowdown_check_capabilities` on the sealed `flowPath` and use its `references`; return `preflight_incomplete` only if that also fails.
 
 ### Simple path: one coding worker
 
