@@ -4,6 +4,7 @@ import {
   resolveSessionAgentId,
 } from "../../agents/agent-scope.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
+import { getPrimedContextWindow } from "../../agents/routing/router.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
 import type { OpenClawConfig } from "../../config/config.js";
@@ -257,9 +258,22 @@ export async function persistInlineDirectives(params: {
   // it must not stand in for the model's window. Reading it as an override
   // here made every session on a capped instance record the cap whatever model
   // served it, which is what the gauge then reported (#573).
+  // `catalogContextTokens` is the PROVIDER-QUALIFIED window, and it has to be
+  // supplied here: without it the resolver falls back to a bare model-id cache
+  // lookup, and eight ids in the catalogue exist under two providers with
+  // different windows (`gpt-5.6-terra`: openai 1,050,000, openai-codex
+  // 372,000). A codex-served session then resolved openai's 1,050,000, which
+  // the cap below trimmed to exactly the cap -- the 1,000,000 the gauge showed
+  // (#573). Undefined when the catalogue is not primed, which falls through to
+  // the previous behaviour rather than failing.
   const modelContextWindow =
-    resolveContextTokensForModel({ cfg, provider, model, allowAsyncLoad: false }) ??
-    DEFAULT_CONTEXT_TOKENS;
+    resolveContextTokensForModel({
+      cfg,
+      provider,
+      model,
+      catalogContextTokens: getPrimedContextWindow(provider, model), // secret-scan-ok -- token count
+      allowAsyncLoad: false,
+    }) ?? DEFAULT_CONTEXT_TOKENS;
   const contextTokensCap = agentCfg?.contextTokens;
   return {
     provider,

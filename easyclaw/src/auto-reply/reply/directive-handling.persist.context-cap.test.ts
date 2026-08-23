@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../../agents/context-cache.js";
+import { _routerInternals } from "../../agents/routing/router.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
@@ -37,14 +38,23 @@ vi.mock("../../gateway/system-entry.js", () => ({
 
 afterEach(() => {
   MODEL_CONTEXT_TOKEN_CACHE.clear();
+  _routerInternals.primedCatalogForTests = null;
 });
 
 async function persistedContextTokens(params: {
   cap?: number;
   modelWindow?: number;
+  provider?: string;
+  primed?: Array<{ provider: string; model: string; window: number }>;
 }): Promise<number> {
   const model = "test-model";
+  const provider = params.provider ?? "openai";
   if (params.modelWindow) MODEL_CONTEXT_TOKEN_CACHE.set(model, params.modelWindow);
+  if (params.primed) {
+    _routerInternals.primedCatalogForTests = {
+      contextWindows: new Map(params.primed.map((r) => [`${r.provider}/${r.model}`, r.window])),
+    } as never;
+  }
   const defaults = params.cap === undefined ? {} : { contextTokens: params.cap };
   const cfg = {
     commands: { text: true },
@@ -62,13 +72,13 @@ async function persistedContextTokens(params: {
     storePath: undefined,
     elevatedEnabled: false,
     elevatedAllowed: false,
-    defaultProvider: "openai",
+    defaultProvider: provider,
     defaultModel: model,
     aliasIndex: { byAlias: new Map(), byKey: new Map() } as ModelAliasIndex,
     allowedModelKeys: new Set<string>(),
-    provider: "openai",
+    provider,
     model,
-    initialModelLabel: `openai/${model}`,
+    initialModelLabel: `${provider}/${model}`,
     formatModelSwitchEvent: (label: string) => label,
     agentCfg: defaults,
   });
@@ -92,5 +102,46 @@ describe("the persisted contextTokens treats the config value as a cap", () => {
 
   it("a non-positive cap is ignored rather than zeroing the persisted window", async () => {
     expect(await persistedContextTokens({ cap: 0, modelWindow: 372_000 })).toBe(372_000);
+  });
+});
+
+describe("the persisted window is the SERVING provider's, not a bare-id match", () => {
+  /**
+   * The live shape that survived the cap fix. `gpt-5.6-terra` exists under
+   * openai (1,050,000) and openai-codex (372,000). A codex-served session
+   * resolved the bare id to openai's 1,050,000, and the 1,000,000 cap trimmed
+   * it to exactly the cap -- so the gauge read 1,000,000 on a build that
+   * already applied the cap correctly.
+   */
+  const DUPLICATED = [
+    { provider: "openai", model: "test-model", window: 1_050_000 },
+    { provider: "openai-codex", model: "test-model", window: 372_000 },
+  ];
+
+  it("a plain turn on the codex row persists 372,000, not the cap", async () => {
+    expect(
+      await persistedContextTokens({
+        cap: 1_000_000,
+        provider: "openai-codex",
+        modelWindow: 1_050_000, // the ambiguous bare cache entry, as live
+        primed: DUPLICATED,
+      }),
+    ).toBe(372_000);
+  });
+
+  it("the same id under the other provider still persists ITS window", async () => {
+    // Guards against "fixing" this by hardcoding the smaller row.
+    expect(
+      await persistedContextTokens({
+        cap: 2_000_000,
+        provider: "openai",
+        modelWindow: 372_000,
+        primed: DUPLICATED,
+      }),
+    ).toBe(1_050_000);
+  });
+
+  it("an unprimed catalogue falls through rather than failing", async () => {
+    expect(await persistedContextTokens({ cap: 1_000_000, modelWindow: 372_000 })).toBe(372_000);
   });
 });
