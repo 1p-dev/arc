@@ -11,6 +11,7 @@ import {
   type SessionEntry,
   updateSessionStoreEntry,
 } from "../../config/sessions.js";
+import { ctxWindowProbe } from "../../agents/context-window-probe.js";
 import { logVerbose } from "../../globals.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 
@@ -112,6 +113,16 @@ export async function persistSessionUsageUpdate(params: {
         sessionKey,
         update: async (entry) => {
           const resolvedContextTokens = params.contextTokensUsed ?? entry.contextTokens;
+          ctxWindowProbe("sessionStoreWrite", {
+            branch: "tokenSnapshot",
+            sessionKey,
+            providerUsed: params.providerUsed,
+            modelUsed: params.modelUsed,
+            fromTurn: params.contextTokensUsed,
+            fromExistingRow: entry.contextTokens,
+            inheritedOldValue: params.contextTokensUsed === undefined,
+            written: resolvedContextTokens,
+          });
           const runEstimatedCostUsd = estimateSessionRunCostUsd({
             cfg,
             usage: params.usage,
@@ -149,6 +160,16 @@ export async function persistSessionUsageUpdate(params: {
         storePath,
         sessionKey,
         update: async (entry) => {
+          ctxWindowProbe("sessionStoreWrite", {
+            branch: "noSnapshot",
+            sessionKey,
+            providerUsed: params.providerUsed,
+            modelUsed: params.modelUsed,
+            fromTurn: params.contextTokensUsed,
+            fromExistingRow: entry.contextTokens,
+            inheritedOldValue: params.contextTokensUsed === undefined,
+            written: params.contextTokensUsed ?? entry.contextTokens,
+          });
           const patch: Partial<SessionEntry> = {
             modelProvider: params.providerUsed ?? entry.modelProvider,
             model: params.modelUsed ?? entry.model,

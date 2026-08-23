@@ -1,6 +1,7 @@
 import { resolveAgentConfig } from "../../agents/agent-scope.js";
 import { clearSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
 import { lookupContextTokens } from "../../agents/context.js";
+import { ctxWindowProbe } from "../../agents/context-window-probe.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import {
@@ -644,5 +645,13 @@ export function resolveContextTokens(params: {
   const window =
     lookupContextTokens(params.model, { allowAsyncLoad: false }) ?? DEFAULT_CONTEXT_TOKENS;
   const cap = params.agentCfg?.contextTokens;
-  return typeof cap === "number" && cap > 0 && cap < window ? cap : window;
+  const resolved = typeof cap === "number" && cap > 0 && cap < window ? cap : window;
+  ctxWindowProbe("resolveContextTokens", {
+    model: params.model,
+    bareLookup: lookupContextTokens(params.model, { allowAsyncLoad: false }),
+    window,
+    cap,
+    returned: resolved,
+  });
+  return resolved;
 }

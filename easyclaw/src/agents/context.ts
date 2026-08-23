@@ -7,6 +7,8 @@ import type { OpenClawConfig } from "../config/config.js";
 import { computeBackoff, type BackoffPolicy } from "../infra/backoff.js";
 import { consumeRootOptionToken, FLAG_TERMINATOR } from "../infra/cli-root-options.js";
 import { resolveOpenClawAgentDir } from "./agent-paths.js";
+import { curatedContextWindow } from "../catalog/curated-models.js";
+import { ctxWindowProbe } from "./context-window-probe.js";
 import { lookupCachedContextTokens, MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import { normalizeProviderId } from "./model-selection.js";
 
@@ -385,6 +387,30 @@ export function resolveContextTokensForModel(params: {
   fallbackContextTokens?: number;
   allowAsyncLoad?: boolean;
 }): number | undefined {
+  const result = resolveContextTokensForModelInner(params);
+  ctxWindowProbe("resolveContextTokensForModel", {
+    provider: params.provider,
+    model: params.model,
+    override: params.contextTokensOverride,
+    catalogArg: params.catalogContextTokens,
+    curatedForArgs:
+      params.provider && params.model
+        ? curatedContextWindow(params.provider, params.model)
+        : undefined,
+    returned: result,
+  });
+  return result;
+}
+
+function resolveContextTokensForModelInner(params: {
+  cfg?: OpenClawConfig;
+  provider?: string;
+  model?: string;
+  contextTokensOverride?: number;
+  catalogContextTokens?: number;
+  fallbackContextTokens?: number;
+  allowAsyncLoad?: boolean;
+}): number | undefined {
   if (typeof params.contextTokensOverride === "number" && params.contextTokensOverride > 0) {
     return params.contextTokensOverride;
   }
@@ -422,6 +448,20 @@ export function resolveContextTokensForModel(params: {
   // the provider-qualified catalogue value wins over an ambiguous bare cache.
   if (typeof params.catalogContextTokens === "number" && params.catalogContextTokens > 0) {
     return params.catalogContextTokens;
+  }
+
+  // The curated catalogue is the single source of model data, and its
+  // `contextWindow` is per PROVIDER SURFACE: the same id can be 1,050,000 on
+  // openai and 372,000 on openai-codex. Everything below this point is keyed by
+  // model id alone and cannot tell those apart, so a curated row must answer
+  // first -- otherwise a codex-served session is handed openai's window (#573).
+  // Uncurated models fall through, which is where the caches belong: a
+  // provider the operator added themselves has no curated row by definition.
+  if (params.provider && ref) {
+    const curated = curatedContextWindow(ref.provider, ref.model);
+    if (curated !== undefined) {
+      return curated;
+    }
   }
 
   // When provider is explicitly given and the model ID is bare (no slash),
