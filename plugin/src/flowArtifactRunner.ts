@@ -454,8 +454,22 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
       continue;
     }
     if (!bindingId || !consumer || !purpose) {
+      // A declaration with no identifier at all reaches here, and naming only
+      // the opaque shape sent a build chat off to mint one with `oc_vault
+      // request` -- which mints for the calling agent with proxy transport and
+      // can never be opened by a flow run. Name both shapes, and put the
+      // catalogue one first: for a connections-backed credential the vault item
+      // id IS the connectionRef id, so connectionRef is the reachable answer.
+      const shapeless = !bindingId && !consumer && !purpose;
       throw new Error(
-        `Flowdown vault binding '${name || "unnamed"}' requires bindingId, consumer and purpose`,
+        shapeless
+          ? `Flowdown credential '${name || "unnamed"}' declares no binding identity. `
+            + "A catalogue connection (google-workspace and other adapters) declares "
+            + "connectionRef {source, provider, adapter, id} plus capability; the "
+            + "connection's vault item id is that connectionRef id. A long-tail service "
+            + "with no adapter declares bindingId, consumer and purpose. The build chat "
+            + "resolves whichever applies and seals it."
+          : `Flowdown vault binding '${name || "unnamed"}' requires bindingId, consumer and purpose`,
       );
     }
     if (names.has(name)) throw new Error(`Flowdown vault binding name is duplicated: ${name}`);

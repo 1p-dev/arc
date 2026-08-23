@@ -157,7 +157,7 @@ Two classes of gap, handle differently:
   `bindings.json` if the operator hasn't decided. Confirm the default with the
   operator in one short message ("I'll use 1000 as the high-value threshold —
   OK?"), then proceed.
-- **Un-defaultable** (recipient/roster/credential binding): no safe default. Resolve WITH the operator before continuing. A missing contact list, missing durable credential access, a stale binding or a missing list member all need an answer or an action.
+- **Un-defaultable** (recipient/roster/credential binding): no safe default. Resolve WITH the operator before continuing. A missing contact list, missing durable credential access, a stale binding or a missing list member all need an answer or an action. For a credential, resolving means coming away with its identity -- a `connectionRef` or a `bindingId` -- not just confirmation that access exists: "you are authorised" is not something a compiler can bind to.
 
 Execute the `## Setup` steps the same way: read the instruction, ask the
 operator any answers it needs, take the actions you can (populate `list_team`,

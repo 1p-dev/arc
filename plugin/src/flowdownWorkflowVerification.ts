@@ -18,6 +18,7 @@ import type {
   FlowdownCompileWorkflowRequest,
 } from "./types.js";
 import type { WorkspaceCallerContext } from "./workspace-access.js";
+import { checkFlowdownCredentialIdentities } from "./flowdownCredentialIdentity.js";
 import { resolveAgentFlowPath } from "./tools/flowdown-lint.js";
 
 export type FlowdownWorkflowVerificationResult =
@@ -51,6 +52,12 @@ export async function verifyFlowdownWorkflowRequest(input: {
       "Flowdown workflow operation must be compile or revise.",
     );
   }
+  // #604: the seal is the only channel that reaches the compiler worker, so an
+  // identity that is incomplete here becomes a build refused after the artifact
+  // is written and every test has passed.
+  const credentialCheck = checkFlowdownCredentialIdentities(input.workflow.credentials);
+  if (!credentialCheck.ok) return failure(credentialCheck.error, credentialCheck.message);
+
   const baseBuildId = input.workflow.baseBuildId?.trim() || null;
   if (operation === "revise" && !baseBuildId) {
     return failure(
@@ -203,6 +210,9 @@ export async function verifyFlowdownWorkflowRequest(input: {
       },
       readiness: verifiedReadiness,
       dispatchPermit: dispatchVerification.permit,
+      ...(credentialCheck.credentials.length > 0
+        ? { credentials: credentialCheck.credentials }
+        : {}),
       verification: {
         version: 1,
         operation,

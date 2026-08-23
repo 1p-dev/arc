@@ -23,6 +23,7 @@ import { issueFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistr
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
 import { workspaceGet } from "./workspace-manager.js";
 import { resolveFlowdownCapabilityInventory } from "../flowdownCapabilityInventory.js";
+import { checkFlowdownCredentialIdentities } from "../flowdownCredentialIdentity.js";
 import {
   inspectFlowdownOperatorPreflight,
   type FlowdownOperatorPreflight,
@@ -295,6 +296,12 @@ export const FlowdownCheckCapabilitiesInput = {
       description:
         "The exact channel or webhook ingress contract checked by flowdown_check_readiness. Required with readiness so the final permit cannot be issued from evidence for another ingress.",
     },
+    credentials: {
+      type: "array",
+      description:
+        "Credential identities you resolved in this chat, one per credential the flow uses. A catalogue connection needs connectionRef (source, provider, adapter, id) plus capability; a vault binding needs bindingId, consumer and purpose. Pass the same list to job_create so the compiler receives it: the compiler cannot reach the connections catalogue, so an identity you leave out becomes a build refused after the artifact is written.",
+      items: { type: "object" },
+    },
   },
 };
 
@@ -347,6 +354,20 @@ export function createFlowdownCheckCapabilitiesTool(
       }
       if (!nodeFs.existsSync(resolved)) {
         return { content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `No flow file at "${rawPath}"` }) }] };
+      }
+
+      // #604: refuse an incomplete credential identity HERE, in the chat where
+      // the operator is present and the catalogue is visible. Letting it through
+      // costs a full compile -- the artifact, its tests and its scenarios all
+      // pass, and `flow_build` then refuses a manifest that names a capability
+      // with nothing to bind it to.
+      const credentialCheck = checkFlowdownCredentialIdentities(params.credentials);
+      if (!credentialCheck.ok) {
+        return { content: [{ type: "text", text: JSON.stringify({
+          error: credentialCheck.error,
+          message: credentialCheck.message,
+          readyForJobDispatch: false,
+        }) }] };
       }
 
       const requested = parseCapabilityRestriction(params.available);

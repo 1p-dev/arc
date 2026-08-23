@@ -61,7 +61,7 @@ Before creating a job, finish the full `flow-build-chat` arc:
 3. readiness has no build blocker;
 4. the operator has seen the plain-language summary and confirmed the flow in the UI;
 5. `REVIEW.md` ends with the exact `## Operator pre-flight` block from `flow-build-chat`, bound to both this source hash and the preceding review content with no unresolved operator inputs.
-6. Call `flowdown_check_capabilities` once more with the exact `readiness` record and `ingress` contract used above. Require `semanticLintForJobDispatch.ready: true` and `readyForJobDispatch: true`, then retain its complete `operatorPreflight`, `dispatchPermit` and `references` objects plus the readiness record for `job_create`.
+6. Call `flowdown_check_capabilities` once more with the exact `readiness` record and `ingress` contract used above, plus a `credentials` entry for every credential the flow uses: a catalogue connection needs `connectionRef` (source, provider, adapter, id) and capability, a vault binding needs `bindingId`, `consumer` and `purpose`. Require `semanticLintForJobDispatch.ready: true` and `readyForJobDispatch: true`, then retain its complete `operatorPreflight`, `dispatchPermit` and `references` objects plus the readiness record and the same `credentials` list for `job_create`. The compiler reads that list from the seal; it cannot reach the connections catalogue, so an identity you resolve here and do not pass is a build refused after the artifact is written.
 
 This is a hard dispatch gate. Do not create a compile job while a foreseeable operator question remains. The job system's `job_request_input` is a last resort for a genuinely new decision discovered during implementation, not a substitute for build-chat pre-flight.
 

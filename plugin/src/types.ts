@@ -226,6 +226,24 @@ export type FlowdownJobDispatchPermit = {
 
 export type FlowdownCompileOperation = "compile" | "revise";
 
+/**
+ * The identity a compiled artifact binds a credential by.
+ *
+ * Two shapes, exactly as `flowdown-compiler-credentials` requires of the
+ * manifest: a catalogue connection, or an opaque broker binding. Both carry an
+ * identifier -- which is the whole point. A declaration with a capability and
+ * no identifier is what `flow_build` refuses, and it is what a compiler worker
+ * writes when the seal told it "authorised" without telling it what to bind to.
+ */
+export type FlowdownCredentialIdentity =
+  | {
+      name: string;
+      connectionRef: { source: "connection"; provider: string; adapter: string; id: string };
+      capability: string;
+      access?: string;
+    }
+  | { name: string; bindingId: string; consumer: string; purpose: string };
+
 export type FlowdownCompileWorkflowRequest = {
   kind: "flowdown-compile";
   /** Defaults to compile. Revise edits and re-accepts one existing accepted build. */
@@ -242,6 +260,13 @@ export type FlowdownCompileWorkflowRequest = {
   readiness?: FlowdownPrebuildReadinessRecord;
   /** Final dispatch permit issued only after capability and readiness gates pass together. */
   dispatchPermit: FlowdownJobDispatchPermit;
+  /**
+   * Credential identities resolved in the operator-present build chat, where
+   * the catalogue is visible and the operator approves. The worker reads these
+   * from the durable snapshot instead of the restricted `connections` surface,
+   * which it cannot call and must not be given.
+   */
+  credentials?: FlowdownCredentialIdentity[];
 };
 
 export type FlowdownCompileVerification = {
