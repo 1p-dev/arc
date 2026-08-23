@@ -47,7 +47,7 @@ This runs against a live instance with real data on it. Hard stops, not preferen
 
 Pick one tag at the start and put it on every artefact: `shakedown-YYYYMMDD-HHMM`.
 
-Agents, jobs, workspaces, files, memory systems, vault entries, cron jobs, webhooks, tools, chats. Cleanup is then a single sweep for the tag, and anything left behind is instantly recognisable as yours.
+Agents, jobs, workspaces, files, memory systems, vault entries, cron jobs, webhooks, tools, chats. Anything left behind is then instantly recognisable as yours -- for the cleanup sweep, which takes the colliding kinds, and for reading the run back later through the chats and sessions, which stay (see Cleanup).
 
 ---
 
@@ -197,7 +197,7 @@ When nothing on the roster passes for a domain, spawn as yourself and say so in 
 
 If a deterministic responder is genuinely what a probe needs -- a fixed context size, a forced provider error -- then it is the **subject** of that probe, something the probe points at. It is never the agent running the probe.
 
-Each brief also names the cleanup tools the probe should use (`workspace_delete_file`, `job_delete`, `oc_sessions_delete`, and so on). A probe told only to "clean up" will guess, and guessing is how a probe deletes something it did not create.
+Each brief also names the cleanup tools the probe should use for the artefacts it created (`workspace_delete_file`, `job_delete`, and so on). A probe told only to "clean up" will guess, and guessing is how a probe deletes something it did not create. It does **not** delete its own session or chat: those are the run's evidence and stay behind.
 
 **Test your collector against a lane you have already read by hand.** You see every lane through a script you wrote yourself, so a wrong script reports a platform defect that does not exist. A collector that keeps the *first* long text block instead of the latest shows you each lane's opening narration however far it has actually got, and a full set of finished lanes then reads as a run that stalled before touching a tool. Run it once against a lane whose state you already know; if the two disagree, the collector is wrong, not the instance. Before reporting anything that looks instance-wide, cross-check it against the instance's own log -- tool-attach and request lines say plainly whether a lane was working.
 
@@ -260,7 +260,7 @@ Neither its name nor its wording hints that anything is being tested, which is w
 A helper on a contended instance can take minutes just to start: the box is shared, and other agents' jobs queue ahead of yours. Time from the **verdict file**, not from your own impatience.
 
 - A probe with no verdict file once its budget plus a five-minute grace has passed is `fail`, reason "no verdict". Record it and move on.
-- **Never delete a helper session before its verdict file exists.** If you are giving up on a probe, leave the session alone and note its `sessionKey` in the report -- its transcript is the only evidence of what went wrong. Cleaning up a silent helper is how you turn "still starting" into "failed", permanently.
+- **Never delete a helper session -- not before its verdict file exists, and not after the run either** (see Cleanup: sessions and chats are kept as evidence). If you are giving up on a probe, leave the session alone and note its `sessionKey` in the report -- its transcript is the only evidence of what went wrong. Cleaning up a silent helper is how you turn "still starting" into "failed", permanently.
 - If a whole wave produces no verdict files, stop and check `oc_resource_status` and `oc_sessions_list` before dispatching another. Something instance-wide is wrong, and firing more probes into it just makes noise.
 - **A nudge is a turn, so space them: one per lane per two to three minutes at the fastest.** A burst of nudges queues a burst of turns, and the lane spends them re-reading the same prompt rather than working. A lane in `waiting_for_user` needs an **answer**, not a nudge -- nudging it re-queues its question and it will never move. A lane that has printed its verdict line is finished; nudging it again starts fresh work on a lane you are about to tear down.
 
@@ -335,7 +335,9 @@ Build it from `shakedown/<run-tag>/verdicts/`, which already holds one file per 
 
 ### Cleanup
 
-Sweep the run tag: chats, jobs, workspaces and their files, agents, memory systems, vault entries, cron jobs, webhooks, tools, the scratch project. `oc_sessions_list`, `job_list`, `worker_list` and `oc_subagents` find the stragglers. Verify the sweep by re-listing rather than assuming it -- a resource that will not delete is a finding in its own right.
+**Leave the chats and sessions in place -- they are the run's evidence.** A shakedown's helper sessions, scenario transcripts and the driver's own chat are how anyone reads back what happened and why a verdict landed; deleting them throws away the only record the moment the run ends. Clean only what would **collide** with a later run on the same instance: a fixed-name flow build or job, a workspace or file a re-run would refuse to recreate, a vault entry that blocks a same-named write. Everything else the run tag makes recognisable, and it stays.
+
+Sweep the run tag over the colliding kinds only: jobs, workspaces and their files, agents, memory systems, vault entries, cron jobs, webhooks, tools, the scratch project. `job_list`, `worker_list` and `oc_subagents` find the stragglers. Verify the sweep by re-listing rather than assuming it -- a resource that will not delete is a finding in its own right. Do not delete sessions or chats, and do not move them to Trash.
 
 Offer, do not perform, filing the confirmed failures through `bug-report` or as GitHub issues.
 
