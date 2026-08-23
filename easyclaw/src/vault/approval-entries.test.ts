@@ -19,6 +19,7 @@ import {
   emitVaultApprovalRequested,
   registerVaultApprovalEmitters,
   vaultActorLabel,
+  vaultApprovalEntryTextForTests,
   VAULT_APPROVAL_ENTRY_TYPE,
   type VaultApprovalEntryEmitters,
 } from "./approval-entries.js";
@@ -148,6 +149,51 @@ describe("vault approval entry data", () => {
       "w in p",
     );
     expect(vaultActorLabel({ principalType: "project", principalId: "p", projectId: "p" })).toBe("p");
+  });
+
+  it("tells a resumed agent to carry on, not just that it was approved", () => {
+    // A bare "Vault access approved: X" woke an agent on mai that then
+    // answered NO_REPLY. The resumed turn exists to finish the blocked work,
+    // so the text it starts from has to ask for that.
+    const approved = buildVaultApprovalEntryData({
+      event: "resolved",
+      request,
+      itemName: "Billing API key",
+      itemKind: "api-key",
+      decision: "approve",
+    });
+    const text = vaultApprovalEntryTextForTests(approved);
+    expect(text).toContain("Use the item, finish the work that needed it");
+    // Scoped to THIS item. A blanket ban would stop the agent asking for
+    // credentials it legitimately needs in a later, unrelated task.
+    expect(text).toContain("this item");
+    expect(text).not.toMatch(/do not submit another access request/i);
+
+    const denied = buildVaultApprovalEntryData({
+      event: "resolved",
+      request,
+      itemName: "Billing API key",
+      itemKind: "api-key",
+      decision: "deny",
+    });
+    const deniedText = vaultApprovalEntryTextForTests(denied);
+    expect(deniedText).toContain("NOT approved");
+    expect(deniedText).toContain("this same request for this item");
+    expect(deniedText).not.toMatch(/do not request it again\.?$/im);
+  });
+
+  it("tells a pending agent to stop cleanly rather than poll", () => {
+    const text = vaultApprovalEntryTextForTests(
+      buildVaultApprovalEntryData({
+        event: "requested",
+        request,
+        itemName: "Billing API key",
+        itemKind: "api-key",
+      }),
+    );
+    expect(text).toContain("End your turn cleanly");
+    expect(text).toContain("do not poll");
+    expect(text).toContain("this same request for this item");
   });
 
   it("carries the decision only on the resolved event", () => {
@@ -356,6 +402,95 @@ describe("vault approval callback", () => {
     await service.decideAccessRequest(operatorContext(), requestId, { decision: "approve" });
     await flush();
     expect(recorded.calls).toEqual([]);
+  });
+
+  // #603. Before the fix, approving was two writes: create the grant, then
+  // finalise the request. A failure between them left an allow grant live
+  // against a row the UI still showed as pending, and denying afterwards did
+  // not revoke it. On the old order this test fails on the first expect --
+  // the grant survives.
+  it("leaves no grant behind when the decision cannot be written", async () => {
+    const item = await sharedItem();
+    const pending = await service.requestAccess(agentContext(), {
+      itemId: item.id,
+      actions: ["discover", "use"],
+    });
+    const requestId = (pending as { request: { id: string } }).request.id;
+    const grantsBefore = store.listGrants(item.id).length;
+
+    // Inject the failure exactly between the request update and the grant
+    // write, inside the transaction.
+    expect(() =>
+      store.approveAccessRequest({
+        id: requestId,
+        decidedBy: { principalType: "operator", principalId: "operator-ui" },
+        grant: {
+          itemId: item.id,
+          principalType: "agent",
+          principalId: "worker-a",
+          projectId: "project-a",
+          actions: ["discover", "use"],
+        },
+        onBeforeGrantForTests: () => {
+          throw new Error("store died mid-decision");
+        },
+      }),
+    ).toThrow("store died mid-decision");
+
+    // Neither half may survive.
+    expect(store.listGrants(item.id)).toHaveLength(grantsBefore);
+    expect(store.getAccessRequest(requestId)?.status).toBe("pending");
+  });
+
+  it("writes the grant and the decision together on a real approval", async () => {
+    const item = await sharedItem();
+    const pending = await service.requestAccess(agentContext(), {
+      itemId: item.id,
+      actions: ["discover", "use"],
+    });
+    const requestId = (pending as { request: { id: string } }).request.id;
+
+    const decided = await service.decideAccessRequest(operatorContext(), requestId, {
+      decision: "approve",
+    });
+
+    expect(decided.status).toBe("approved");
+    expect(decided.grantId).toBeTruthy();
+    // The recorded grant id must be a grant that actually exists.
+    expect(store.getGrant(decided.grantId!)).toBeDefined();
+    expect(store.getGrant(decided.grantId!)?.itemId).toBe(item.id);
+  });
+
+  it("does not re-grant when the recipient already holds the access", async () => {
+    // grantItem's reuse short-circuit means the writer never runs; the
+    // decision then has to be written on its own or the request stays pending.
+    const owner = ownerContext();
+    const item = await service.createItem(owner, {
+      metadata: metadata("Already shared key"),
+      material: Buffer.from("secret"),
+    });
+    await service.grantItem(owner, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-b",
+      actions: ["discover", "use"],
+    });
+    const before = store.listGrants(item.id).length;
+
+    const pending = await service.requestAccess(
+      agentContext({ principalId: "worker-b", agentId: "worker-b" }),
+      { itemId: item.id, target: { principalType: "agent", principalId: "worker-b" }, actions: ["discover", "use"] },
+    );
+    if (pending.status !== "pending") {
+      // Already granted is a valid short-circuit in requestAccess itself.
+      expect(pending.status).toBe("already-granted");
+      return;
+    }
+    const decided = await service.decideAccessRequest(operatorContext(), pending.request.id, {
+      decision: "approve",
+    });
+    expect(decided.status).toBe("approved");
+    expect(store.listGrants(item.id)).toHaveLength(before);
   });
 
   it("never lets a failed entry fail the vault operation", async () => {

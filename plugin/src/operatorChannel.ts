@@ -1102,6 +1102,33 @@ export async function cancelOperatorRequest(params: {
 }
 
 /**
+ * Cancel the pending request carrying this dedupe key.
+ *
+ * A notification raised for something that is now settled has to leave the
+ * bell, or the operator is asked again to decide what they have already
+ * decided. The decider usually knows the domain identity (a Vault access
+ * request id) rather than the notification's own id, and the dedupe key is
+ * exactly that bridge -- it is what deduplicated the notification in the first
+ * place. Returns `not_found` when nothing pending matches, which is the normal
+ * case for a decision made before this existed, or one taken twice.
+ */
+export async function cancelOperatorRequestByDedupeKey(params: {
+  dedupeKey: string;
+  reason: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const db = getDb();
+  const existing = db
+    .prepare(
+      `SELECT id FROM operator_requests
+       WHERE dedupeKey = ? AND status = 'pending'
+       LIMIT 1`,
+    )
+    .get(...sqlParams(params.dedupeKey)) as { id: string } | undefined;
+  if (!existing) return { ok: false, error: "not_found" };
+  return await cancelOperatorRequest({ requestId: existing.id, reason: params.reason });
+}
+
+/**
  * Cancel every pending request whose source is `{kind: "flow", runId}`. Used
  * when a flow run is cancelled or its operator wait is satisfied via a
  * different path (e.g. reply arrived in-app, close the mirrored Telegram ask).

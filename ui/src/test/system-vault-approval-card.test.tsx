@@ -16,14 +16,25 @@ vi.mock("@/gateway/vaultApi", () => ({
 
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 
-const pendingData = (overrides: Record<string, unknown> = {}) => ({
+/** The title is split across bold/plain spans, so read it as one string. */
+const headline = (): string =>
+  document.querySelector("[data-vault-approval-headline]")?.textContent ?? "";
+
+/** The bold segments a person scans for: status word, agent, item. */
+const boldParts = (): string[] =>
+  [...document.querySelectorAll("[data-vault-approval-headline] .font-semibold")].map(
+    (n) => n.textContent ?? "",
+  );
+
+/** The shape written by gateways before structured ids existed. */
+const legacyPending = (overrides: Record<string, unknown> = {}) => ({
   source: "vault-approval",
   event: "requested",
   requestId: "req-9",
   itemName: "Billing API key",
   itemKind: "api-key",
-  requesterLabel: "worker-a in project-a",
-  recipientLabel: "worker-a in project-a",
+  requesterLabel: "worker-a in 8d8dba04-3d86-4c85-82cd-c29f776b8f51",
+  recipientLabel: "worker-a in 8d8dba04-3d86-4c85-82cd-c29f776b8f51",
   actions: ["discover", "use"],
   effect: "allow",
   reason: "call the billing API",
@@ -43,42 +54,73 @@ const renderCard = (data: Record<string, unknown>, severity: "info" | "warn" = "
   );
 
 describe("SystemNoticeCard vault approval", () => {
-  it("approves inline and shows the scope it is approving", async () => {
+  it("asks the question in one line and keeps the rest in Details", async () => {
     mocks.decide.mockClear();
-    renderCard(pendingData());
+    renderCard(legacyPending({ requestId: "req-headline" }));
 
-    expect(screen.getByText("Vault access needs approval")).toBeInTheDocument();
-    // The scope sits above the buttons on purpose: the operator approves what
-    // they can see, which is what earned the inline decision in the first place.
-    expect(screen.getByText("Billing API key")).toBeInTheDocument();
-    expect(screen.getByText("discover, use")).toBeInTheDocument();
-    expect(screen.getByText("call the billing API")).toBeInTheDocument();
+    expect(headline()).toBe("worker-a needs approval for call the billing API");
+    // Only the name is emphasised; the prose around it is not.
+    expect(boldParts()).toEqual(["worker-a"]);
+    expect(screen.getByText("Requests discover, use on Billing API key")).toBeInTheDocument();
+    // A raw project id never belongs in the headline of a permission prompt.
+    expect(headline()).not.toContain("8d8dba04");
     // Model-facing entry text never reaches the card.
     expect(screen.queryByText("Model-facing approval instructions")).not.toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("button", { name: /Details/ }));
+    expect(screen.getByText("Billing API key (api-key)")).toBeInTheDocument();
+    expect(screen.getByText("8d8dba04-3d86-4c85-82cd-c29f776b8f51")).toBeInTheDocument();
+  });
+
+  it("falls back to the item when a request carries no reason", () => {
+    renderCard(legacyPending({ requestId: "req-noreason", reason: undefined }));
+    expect(headline()).toBe("worker-a needs approval to use Billing API key");
+  });
+
+  it("reads structured ids when the gateway sends them", () => {
+    renderCard(
+      legacyPending({
+        requestId: "req-structured",
+        requesterId: "packer",
+        requesterProjectId: "proj-1",
+        recipientId: "packer",
+        recipientProjectId: "proj-1",
+        requesterLabel: undefined,
+        recipientLabel: undefined,
+      }),
+    );
+    expect(headline()).toBe("packer needs approval for call the billing API");
+  });
+
+  it("approves inline", async () => {
+    mocks.decide.mockClear();
+    renderCard(legacyPending({ requestId: "req-approve" }));
+
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => {
-      expect(mocks.decide).toHaveBeenCalledWith("req-9", "approve");
+      expect(mocks.decide).toHaveBeenCalledWith("req-approve", "approve");
     });
-    expect(screen.getByText("Vault access approved")).toBeInTheDocument();
+    expect(headline()).toBe("Approved: worker-a can discover, use Billing API key");
+    expect(boldParts()).toEqual(["Approved:", "worker-a", "Billing API key"]);
+    expect(screen.getByText("The agent was resumed.")).toBeInTheDocument();
   });
 
   it("denies inline", async () => {
     mocks.decide.mockClear();
-    renderCard(pendingData());
+    renderCard(legacyPending({ requestId: "req-deny" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Deny" }));
     await waitFor(() => {
-      expect(mocks.decide).toHaveBeenCalledWith("req-9", "deny");
+      expect(mocks.decide).toHaveBeenCalledWith("req-deny", "deny");
     });
-    expect(screen.getByText("Vault access not approved")).toBeInTheDocument();
+    expect(headline()).toBe("Denied: worker-a cannot use Billing API key");
   });
 
   it("keeps a block request in the full Vault surface", () => {
     // Revocation is not a compact-button decision.
-    renderCard(pendingData({ effect: "deny" }));
+    renderCard(legacyPending({ requestId: "req-block", effect: "deny" }));
 
-    expect(screen.getByText("Vault block needs review")).toBeInTheDocument();
+    expect(headline()).toBe("worker-a wants worker-a blocked from Billing API key");
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Review in Vault" })).toHaveAttribute(
       "href",
@@ -88,7 +130,7 @@ describe("SystemNoticeCard vault approval", () => {
 
   it("keeps a browser-site request in the full Vault surface", () => {
     // Its scope is a wildcard pattern list, which does not fit in a card.
-    renderCard(pendingData({ itemKind: "browser-site" }));
+    renderCard(legacyPending({ requestId: "req-site", itemKind: "browser-site" }));
 
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Review in Vault" })).toBeInTheDocument();
@@ -96,12 +138,16 @@ describe("SystemNoticeCard vault approval", () => {
 
   it("renders a decision that arrived from the Vault page", () => {
     renderCard(
-      pendingData({ event: "resolved", decision: "approve", expiresAtMs: undefined }),
+      legacyPending({
+        requestId: "req-remote",
+        event: "resolved",
+        decision: "approve",
+        expiresAtMs: undefined,
+      }),
       "info",
     );
 
-    expect(screen.getByText("Vault access approved")).toBeInTheDocument();
-    expect(screen.getByText("The agent was resumed.")).toBeInTheDocument();
+    expect(headline()).toBe("Approved: worker-a can discover, use Billing API key");
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
   });
 });

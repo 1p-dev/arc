@@ -593,6 +593,14 @@ export class VaultService {
       actions: VaultAction[];
       expiresAt?: number;
     },
+    /**
+     * How the grant reaches storage. Exists so approving an access request can
+     * write the grant and the decision in ONE transaction (#603) without
+     * duplicating any of the authorisation, normalisation, reuse or
+     * cache-invalidation below -- all of which must still happen exactly as
+     * they do for an ordinary grant. Defaults to a plain `addGrant`.
+     */
+    writeGrant?: (plan: Parameters<VaultStore["addGrant"]>[0]) => VaultGrant,
   ): Promise<VaultGrant> {
     const item = await this.#managedItemOrDeny(input.itemId, context, "grant");
     const grants = this.#store.listGrants(item.id);
@@ -660,14 +668,15 @@ export class VaultService {
         actions.every((action) => grant.actions.includes(action)),
     );
     if (existing) return existing;
-    const grant = this.#store.addGrant({
+    const plan = {
       ...input,
       itemId: item.id,
       actions,
       projectId,
       effect,
       createdBy: actorFromContext(context),
-    });
+    };
+    const grant = writeGrant ? writeGrant(plan) : this.#store.addGrant(plan);
     await this.#refreshIndexedItem(item.id);
     this.#useSessions.invalidateItem(item.id);
     this.#audit(context, "grant", "allowed", item.id);
@@ -903,21 +912,50 @@ export class VaultService {
     }
     concreteAccessRequestActor(request.requester, "requester");
     const target = concreteAccessRequestActor(request.target, "target");
-    const grant = await this.grantItem(context, {
-      itemId: item.id,
-      principalType: target.principalType,
-      principalId: target.principalId,
-      projectId: target.projectId,
-      effect: request.effect,
-      actions: request.actions,
-    });
-    const approved = this.#store.decideAccessRequest({
-      id: request.id,
-      status: "approved",
-      decidedBy: actorFromContext(context),
-      decisionReason: input.reason,
-      grantId: grant.id,
-    });
+    // The grant and the decision commit together (#603). Previously the grant
+    // was written first and the decision second, so a failure between them left
+    // a live grant attached to a row the Vault UI still showed as pending --
+    // the two halves disagreeing in the direction that hands out access.
+    //
+    // `grantItem` still owns every authorisation check, the normalisation, the
+    // reuse short-circuit and the cache invalidation; only the storage write is
+    // swapped. When it reuses an existing grant it never calls the writer, so
+    // `decidedInGrantWrite` stays unset and the decision is written on its own
+    // below -- correct, because no new authority was created in that case.
+    let decidedInGrantWrite: VaultAccessRequest | undefined;
+    const grant = await this.grantItem(
+      context,
+      {
+        itemId: item.id,
+        principalType: target.principalType,
+        principalId: target.principalId,
+        projectId: target.projectId,
+        effect: request.effect,
+        actions: request.actions,
+      },
+      (plan) => {
+        const result = this.#store.approveAccessRequest({
+          id: request.id,
+          decidedBy: actorFromContext(context),
+          decisionReason: input.reason,
+          grant: plan,
+        });
+        if (!result) {
+          this.#deny(context, "access_request_decide", item.id, "not_visible");
+        }
+        decidedInGrantWrite = result.request;
+        return result.grant;
+      },
+    );
+    const approved =
+      decidedInGrantWrite ??
+      this.#store.decideAccessRequest({
+        id: request.id,
+        status: "approved",
+        decidedBy: actorFromContext(context),
+        decisionReason: input.reason,
+        grantId: grant.id,
+      });
     if (!approved) this.#deny(context, "access_request_decide", item.id, "not_visible");
     this.#audit(context, "access_request_approve", "allowed", item.id, request.id);
     // After the grant and the decision are durable, never inside them: a queue

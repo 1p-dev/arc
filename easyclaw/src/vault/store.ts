@@ -1240,6 +1240,29 @@ export class VaultStore {
     createdBy?: VaultActorRef;
     expiresAt?: number;
   }): VaultGrant {
+    const { grant, principal } = this.#buildGrant(input);
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      this.#writeGrantRow(grant, principal);
+      this.#db.exec("COMMIT");
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
+    return grant;
+  }
+
+  /** Validate and normalise a grant without writing it. */
+  #buildGrant(input: {
+    itemId: string;
+    principalType: VaultPrincipalType;
+    principalId?: string;
+    projectId?: string;
+    effect?: "allow" | "deny";
+    actions: VaultAction[];
+    createdBy?: VaultActorRef;
+    expiresAt?: number;
+  }): { grant: VaultGrant; principal: VaultActorRef } {
     const itemId = this.resolveItemId(input.itemId);
     if (!itemId) {
       throw new Error("Vault item not found");
@@ -1272,45 +1295,46 @@ export class VaultStore {
       createdAt: this.#now(),
       expiresAt: input.expiresAt,
     };
-    this.#db.exec("BEGIN IMMEDIATE");
-    try {
-      this.#db
-        .prepare(
-          `INSERT INTO vault_grants
-            (id, item_id, principal_type, principal_id, project_id, effect, actions_json,
-             created_by_type, created_by_id, created_by_project_id, created_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          grant.id,
-          grant.itemId,
-          grant.principalType,
-          grant.principalId ?? "",
-          grant.projectId ?? "",
-          grant.effect,
-          JSON.stringify(grant.actions),
-          grant.createdBy.principalType,
-          grant.createdBy.principalId ?? "",
-          grant.createdBy.projectId ?? "",
-          grant.createdAt,
-          grant.expiresAt ?? null,
-        );
-      this.#appendAccessEvent({
-        itemId: grant.itemId,
-        type: "grant-created",
-        actor: grant.createdBy,
-        target: principal,
-        effect: grant.effect,
-        actions: grant.actions,
-        grantId: grant.id,
-      });
-      this.#bumpPolicyEpoch(grant.itemId);
-      this.#db.exec("COMMIT");
-    } catch (error) {
-      this.#db.exec("ROLLBACK");
-      throw error;
-    }
-    return grant;
+    return { grant, principal };
+  }
+
+  /**
+   * Write a grant and its history. Opens NO transaction, so a caller that must
+   * make the grant atomic with something else (approving the access request
+   * that authorised it -- #603) can put both inside one.
+   */
+  #writeGrantRow(grant: VaultGrant, principal: VaultActorRef): void {
+    this.#db
+      .prepare(
+        `INSERT INTO vault_grants
+          (id, item_id, principal_type, principal_id, project_id, effect, actions_json,
+           created_by_type, created_by_id, created_by_project_id, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        grant.id,
+        grant.itemId,
+        grant.principalType,
+        grant.principalId ?? "",
+        grant.projectId ?? "",
+        grant.effect,
+        JSON.stringify(grant.actions),
+        grant.createdBy.principalType,
+        grant.createdBy.principalId ?? "",
+        grant.createdBy.projectId ?? "",
+        grant.createdAt,
+        grant.expiresAt ?? null,
+      );
+    this.#appendAccessEvent({
+      itemId: grant.itemId,
+      type: "grant-created",
+      actor: grant.createdBy,
+      target: principal,
+      effect: grant.effect,
+      actions: grant.actions,
+      grantId: grant.id,
+    });
+    this.#bumpPolicyEpoch(grant.itemId);
   }
 
   getGrant(id: string): VaultGrant | undefined {
@@ -1511,6 +1535,93 @@ export class VaultStore {
       )
       .all(...values) as AccessRequestRow[];
     return rows.map((row) => this.#accessRequestFromRow(row));
+  }
+
+  /**
+   * Approve an access request AND create the grant it authorises, in one
+   * transaction (#603).
+   *
+   * These used to be two writes: the service created the grant, then finalised
+   * the request. A failure between them left an allow grant live against a row
+   * the Vault UI still showed as pending -- the two halves disagreeing in the
+   * direction that hands out access rather than withholds it, and denying the
+   * request afterwards did not revoke the grant that already existed.
+   *
+   * Ordering inside the transaction does not matter for atomicity, but the
+   * compare-and-set goes first so a losing racer does no grant work at all.
+   * Returns undefined when the request was not pending any more, and in that
+   * case NOTHING is written -- no grant, no decision, no event.
+   */
+  approveAccessRequest(input: {
+    id: string;
+    decidedBy: VaultActorRef;
+    decisionReason?: string;
+    grant: {
+      itemId: string;
+      principalType: VaultPrincipalType;
+      principalId?: string;
+      projectId?: string;
+      effect?: "allow" | "deny";
+      actions: VaultAction[];
+      createdBy?: VaultActorRef;
+      expiresAt?: number;
+    };
+    /** Test seam: run between the request update and the grant write. */
+    onBeforeGrantForTests?: () => void;
+  }): { request: VaultAccessRequest; grant: VaultGrant } | undefined {
+    const actor = normalizeActor(input.decidedBy);
+    if (!actor.principalId) throw new Error("Vault access decision requires an actor ID");
+    const reason = input.decisionReason?.trim() || undefined;
+    if (reason && reason.length > 1000) throw new Error("Vault access decision is too long");
+    this.#expireAccessRequests();
+    const existing = this.getAccessRequest(input.id);
+    if (!existing || existing.status !== "pending") return undefined;
+
+    const { grant, principal } = this.#buildGrant(input.grant);
+    const decidedAt = this.#now();
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = this.#db
+        .prepare(
+          `UPDATE vault_access_requests
+           SET status = 'approved', decided_at = ?, decided_by_type = ?, decided_by_id = ?,
+               decided_by_project_id = ?, decision_reason = ?, grant_id = ?
+           WHERE id = ? AND status = 'pending' AND expires_at > ?`,
+        )
+        .run(
+          decidedAt,
+          actor.principalType,
+          actor.principalId ?? "",
+          actor.projectId ?? "",
+          reason ?? "",
+          grant.id,
+          input.id,
+          decidedAt,
+        );
+      if (result.changes !== 1) {
+        this.#db.exec("ROLLBACK");
+        return undefined;
+      }
+      input.onBeforeGrantForTests?.();
+      this.#writeGrantRow(grant, principal);
+      this.#appendAccessEvent({
+        itemId: existing.itemId,
+        type: "request-approved",
+        actor,
+        target: existing.target,
+        effect: existing.effect,
+        actions: existing.actions,
+        requestId: existing.id,
+        grantId: grant.id,
+        detail: reason,
+      });
+      this.#db.exec("COMMIT");
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
+    const request = this.getAccessRequest(input.id);
+    return request ? { request, grant } : undefined;
   }
 
   decideAccessRequest(input: {

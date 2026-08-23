@@ -19,7 +19,7 @@ import {
   Terminal,
   Volume2,
 } from "lucide-react";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { Fragment, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
@@ -962,17 +962,19 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
  * Vault access approval, inline in the chat that raised it.
  *
  * Mirrors ExecApprovalNoticeCard above: same append-only requested/resolved
- * lifecycle, same in-place state change (the UI collapse in message-converter
+ * lifecycle, same in-place state change (the collapse in message-converter
  * keeps only the latest entry per requestId), same optimistic local state so
  * the card settles without waiting for the entry to round-trip.
  *
- * The scope is shown in full ABOVE the buttons on purpose. The original plan
- * kept approval out of the chat entirely so breadth could not hide behind a
- * compact button; that concern is real for a `browser-site` item, whose scope
- * is a wildcard pattern list, and not for an ordinary credential grant, whose
- * scope is exactly the four facts rendered here. So the buttons appear only
- * for an allow-effect request on an ordinary item; a block request or a
- * browser-site item gets the scope and the review link instead.
+ * Reads as one sentence. A permission prompt is interrupting somebody, so the
+ * question -- who wants what, and why -- is the whole headline, and the
+ * supporting facts sit in Details rather than competing with it. The earlier
+ * version put five labelled rows above the buttons and read as a form.
+ *
+ * The scope that decides whether inline approval is offered at all still comes
+ * first: `browser-site` scope is a wildcard pattern list that no card can show
+ * honestly, and a block request is a revocation, so both get Details and the
+ * review link with no inline decision.
  */
 function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const gateway = useGateway();
@@ -982,8 +984,6 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const requestId = text("requestId");
   const itemName = text("itemName") || "Vault item";
   const itemKind = text("itemKind");
-  const requesterLabel = text("requesterLabel");
-  const recipientLabel = text("recipientLabel");
   const reviewPath = text("reviewPath");
   const reason = text("reason");
   const effect = text("effect") === "deny" ? "deny" : "allow";
@@ -994,9 +994,27 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const expiresAtMs =
     typeof system.data?.expiresAtMs === "number" ? system.data.expiresAtMs : undefined;
 
+  // The gateway sends structured ids; entries written before it did carry only
+  // a composed "<id> in <project>" label. Transcripts are durable, so the old
+  // shape has to keep rendering -- split it back rather than show a raw label
+  // with a project UUID glued on in the headline.
+  const splitLabel = (label: string): { id: string; project?: string } => {
+    const at = label.lastIndexOf(" in ");
+    return at > 0
+      ? { id: label.slice(0, at), project: label.slice(at + 4) }
+      : { id: label, project: undefined };
+  };
+  const requester = text("requesterId")
+    ? { id: text("requesterId"), project: text("requesterProjectId") || undefined }
+    : splitLabel(text("requesterLabel"));
+  const recipient = text("recipientId")
+    ? { id: text("recipientId"), project: text("recipientProjectId") || undefined }
+    : splitLabel(text("recipientLabel"));
+
   const [state, setState] = useState<
     "idle" | "running" | "approved" | "denied" | "expired" | "error"
   >(event === "resolved" ? (decision === "deny" ? "denied" : "approved") : "idle");
+  const [detailsOpen, toggleDetails] = useStableToggle(`vault-approval:${requestId}`, false);
 
   useEffect(() => {
     if (event !== "requested" || !expiresAtMs) return;
@@ -1019,25 +1037,53 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     }
   };
 
-  // Breadth that does not fit a card keeps its full review surface.
   const canDecideInline =
     event === "requested" && state === "idle" && effect === "allow" && itemKind !== "browser-site";
   const settled = state === "approved" || state === "denied";
-  const title =
+  const who = requester.id || "An agent";
+  const grants = actions.length ? actions.join(", ") : "access";
+
+  // The title is emphasis-carrying, not one flat string: the status word and
+  // the names a person scans for are bold, the connective prose that holds the
+  // sentence together is not. `b` marks a segment as one of the former.
+  const b = (value: string) => ({ text: value, bold: true });
+  const p = (value: string) => ({ text: value, bold: false });
+  const headline: Array<{ text: string; bold: boolean }> =
     state === "approved"
-      ? "Vault access approved"
+      ? [b("Approved:"), p(" "), b(who), p(` can ${grants} `), b(itemName)]
       : state === "denied"
-        ? "Vault access not approved"
+        ? [b("Denied:"), p(" "), b(who), p(" cannot use "), b(itemName)]
         : state === "expired"
-          ? "Vault request expired"
+          ? [b("Expired:"), p(" "), b(who), p(" never got "), b(itemName)]
           : effect === "deny"
-            ? "Vault block needs review"
-            : "Vault access needs approval";
+            ? [b(who), p(" wants "), b(recipient.id || "an agent"), p(" blocked from "), b(itemName)]
+            : reason
+              ? [b(who), p(" needs approval for "), p(reason)]
+              : [b(who), p(" needs approval to use "), b(itemName)];
+
+  const subline =
+    state === "idle" && event === "requested"
+      ? `Requests ${grants} on ${itemName}`
+      : settled
+        ? state === "approved"
+          ? "The agent was resumed."
+          : "The agent was told."
+        : "";
+
+  const details: Array<[string, string]> = [
+    ["Item", itemKind ? `${itemName} (${itemKind})` : itemName],
+    ["Requested by", requester.id || "unknown"],
+    ["Access for", recipient.id || "unknown"],
+    ...(recipient.project ? ([["Project", recipient.project]] as Array<[string, string]>) : []),
+    ["Permissions", grants],
+    ...(effect === "deny" ? ([["Effect", "block"]] as Array<[string, string]>) : []),
+    ...(reason ? ([["Reason", reason]] as Array<[string, string]>) : []),
+  ];
 
   return (
     <div
       className={cn(
-        "my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs",
+        "my-2 rounded-lg border border-border bg-card px-4 py-3 text-xs",
         (state === "denied" || state === "expired" || state === "error") &&
           "border-l-4 border-l-amber-400",
         state === "approved" && "border-l-4 border-l-[hsl(var(--status-done))]",
@@ -1046,7 +1092,7 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
       data-vault-approval-state={state === "idle" ? event : state}
       data-vault-approval-request={requestId}
     >
-      <div className="flex items-start gap-2">
+      <div className="flex items-start gap-2.5">
         {state === "approved" ? (
           <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-done))]" />
         ) : state === "idle" && event === "requested" ? (
@@ -1055,74 +1101,77 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
           <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         )}
         <div className="min-w-0 flex-1">
-          <p className="font-medium text-foreground/90">{title}</p>
-          <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px] text-foreground/75">
-            <dt className="text-muted-foreground">Item</dt>
-            <dd className="min-w-0 break-words">{itemName}</dd>
-            {requesterLabel ? (
-              <>
-                <dt className="text-muted-foreground">Requested by</dt>
-                <dd className="min-w-0 break-words">{requesterLabel}</dd>
-              </>
-            ) : null}
-            {recipientLabel ? (
-              <>
-                <dt className="text-muted-foreground">{effect === "deny" ? "Block" : "Access for"}</dt>
-                <dd className="min-w-0 break-words">{recipientLabel}</dd>
-              </>
-            ) : null}
-            {actions.length ? (
-              <>
-                <dt className="text-muted-foreground">Can</dt>
-                <dd className="min-w-0 break-words">{actions.join(", ")}</dd>
-              </>
-            ) : null}
-            {reason ? (
-              <>
-                <dt className="text-muted-foreground">Why</dt>
-                <dd className="min-w-0 break-words">{reason}</dd>
-              </>
-            ) : null}
-          </dl>
+          <p
+            className="text-sm leading-snug text-foreground"
+            data-vault-approval-headline
+          >
+            {headline.map((part, index) => (
+              <span key={index} className={part.bold ? "font-semibold" : undefined}>
+                {part.text}
+              </span>
+            ))}
+          </p>
+          {subline ? <p className="mt-1 text-xs text-muted-foreground">{subline}</p> : null}
           {state === "error" ? (
-            <p className="mt-1 text-[11px] text-destructive">
+            <p className="mt-1 text-xs text-destructive">
               This request expired or the decision could not be saved. Review it in the Vault.
             </p>
           ) : null}
-          {settled ? (
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              {state === "approved" ? "The agent was resumed." : "The agent was told."}
-            </p>
+          {/* The decision gets its own row and full-size controls. Sharing a
+              line with Details and the review link made the two things that
+              actually commit something look like three peers. */}
+          {canDecideInline ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void decide("approve")}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Approve
+              </button>
+              <button
+                type="button"
+                onClick={() => void decide("deny")}
+                className="inline-flex h-8 items-center rounded-lg border border-border bg-card px-3.5 text-xs font-medium text-foreground hover:bg-accent"
+              >
+                Deny
+              </button>
+            </div>
           ) : null}
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            {canDecideInline ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void decide("approve")}
-                  className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:bg-primary/90"
-                >
-                  <ShieldCheck className="h-3 w-3" />
-                  Approve
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void decide("deny")}
-                  className="rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-accent"
-                >
-                  Deny
-                </button>
-              </>
-            ) : null}
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={toggleDetails}
+              aria-expanded={detailsOpen}
+              className="inline-flex items-center gap-1 rounded-lg py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              {detailsOpen ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" />
+              )}
+              Details
+            </button>
             {reviewPath ? (
               <Link
                 to={reviewPath}
-                className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:underline"
+                className="shrink-0 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
               >
                 Review in Vault
               </Link>
             ) : null}
           </div>
+          <AnimatedCollapse open={detailsOpen}>
+            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-border pt-3 text-xs text-foreground/75">
+              {details.map(([label, value]) => (
+                <Fragment key={label}>
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="min-w-0 break-words">{value}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          </AnimatedCollapse>
         </div>
       </div>
     </div>

@@ -35,6 +35,7 @@ import {
   type VaultProjectIdResolver,
   type VaultToolContext,
 } from "../vault-access.js";
+import { cancelOperatorRequestByDedupeKey } from "../operatorChannel.js";
 import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-broker-control.js";
 
 const VAULT_ACTIONS = ["discover", "use", "read", "manage", "share", "delete"] as const;
@@ -576,6 +577,16 @@ export function createOcVaultManageTool(
             decision,
             reason: nonEmptyString(raw.reason),
           });
+          // The request is settled, so its notification must leave the bell:
+          // otherwise the dropdown keeps asking the operator to decide
+          // something they just decided. Both surfaces route through here --
+          // the Vault page and the chat card -- so this covers both. Failure
+          // is not fatal: the decision is already durable, and a stale row is
+          // better than an unwound approval.
+          await cancelOperatorRequestByDedupeKey({
+            dedupeKey: `vault-access:${requestId}`,
+            reason: `access_request_${decision}`,
+          }).catch(() => undefined);
           return jsonResult({ ok: true, request });
         }
 

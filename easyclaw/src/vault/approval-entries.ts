@@ -102,14 +102,52 @@ export function buildVaultApprovalEntryData(params: {
   };
 }
 
+/**
+ * What the MODEL reads. The card renders from `data`, never from this, so the
+ * two can say different things and should: the card is a glance, this is an
+ * instruction.
+ *
+ * Every instruction here is SCOPED TO THIS REQUEST AND ITEM. A blanket "do not
+ * submit another access request" was caught in review on 2026-08-23: an agent
+ * can read that globally and stop asking for credentials it legitimately needs
+ * later, in a different task. Never write a prohibition here that outlives this
+ * one request.
+ *
+ * The decision text has to TELL THE AGENT WHAT TO DO, not just report an
+ * outcome. `exec-approval`'s followup ends "Briefly tell the operator what
+ * happened" for the same reason. A first cut here said only "Vault access
+ * approved: <item> for <recipient>", and on mai (2026-08-23) an agent woken by
+ * that answered NO_REPLY -- it had its grant and nothing asked it to carry on,
+ * so the resumed turn did nothing, which is the exact failure this callback
+ * exists to prevent.
+ */
 function entryText(data: VaultApprovalEntryData): string {
+  const item = `Item: ${data.itemName}${data.itemKind ? ` (${data.itemKind})` : ""}`;
   if (data.event === "requested") {
     const verb = data.effect === "deny" ? "Vault block requested" : "Vault access requested";
-    return `${verb}: ${data.itemName} for ${data.recipientLabel} (${data.actions.join(", ")})`;
+    return [
+      `${verb} for ${data.recipientLabel} (${data.actions.join(", ")}).`,
+      item,
+      "Approval is pending. End your turn cleanly. This chat resumes when it is decided, so do not poll and do not re-send this same request for this item.",
+    ].join("\n");
   }
-  return data.decision === "deny"
-    ? `Vault access denied: ${data.itemName} for ${data.recipientLabel}`
-    : `Vault access approved: ${data.itemName} for ${data.recipientLabel}`;
+  if (data.decision === "deny") {
+    return [
+      `Vault access was NOT approved for ${data.recipientLabel}.`,
+      item,
+      "Tell the operator plainly what you cannot do now, and continue with an alternative if you already have one. Do not re-raise this same request for this item unless you have new information or a new instruction.",
+    ].join("\n");
+  }
+  return [
+    `Vault access was approved for ${data.recipientLabel}: ${data.actions.join(", ")}.`,
+    item,
+    "The grant is live. Use the item, finish the work that needed it, and tell the operator the outcome. Requesting access to this item again would be a no-op.",
+  ].join("\n");
+}
+
+/** The model-facing text, exposed so tests can pin the instruction wording. */
+export function vaultApprovalEntryTextForTests(data: VaultApprovalEntryData): string {
+  return entryText(data);
 }
 
 function severityFor(data: VaultApprovalEntryData): SystemSeverity {
