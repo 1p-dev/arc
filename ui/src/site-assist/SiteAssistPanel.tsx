@@ -23,6 +23,10 @@ import {
 import Thread from "@/components/assistant-ui/thread";
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useGateway } from "@/gateway/hooks";
+import { loadSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
+import { assignInitialSessionProject } from "@/monitors/projects";
+import { ensureSidebarChatInDefaultProject } from "./sidebarChatProject";
 import { isAdminPath } from "@/lib/admin-routes";
 import type { ToolEventInfo } from "@/hooks/useChatSync";
 import { isSafeUiPath } from "@/lib/safe-ui-path";
@@ -184,6 +188,7 @@ export default function SiteAssistPanel() {
   } = useSiteAssist();
   const agents = useAgentList();
   const isMobile = useIsMobile();
+  const gateway = useGateway();
   const mobileTabsVisible = useMobileAssistTabsVisible();
   const navigate = useNavigate();
   // Read with the other hooks, above every early return: the panel returns null
@@ -232,9 +237,22 @@ export default function SiteAssistPanel() {
   // it drew nothing at all.
   useEffect(() => {
     if (isOpen && panelMode === "chat" && mainAgentId && !sessionKey) {
-      ensureSessionKey(mainAgentId);
+      const key = ensureSessionKey(mainAgentId);
+      // Say out loud that this chat belongs to Default, rather than relying on
+      // AgentRuntimeProvider happening not to stamp the page's project onto a
+      // key it did not mint. Additive by construction: an existing chat is left
+      // alone and every failure is swallowed, so the panel opens either way and
+      // the column default remains the backstop.
+      void ensureSidebarChatInDefaultProject(
+        {
+          loadEntry: (sessionKeyToCheck) => loadSessionIndexEntry(gateway, sessionKeyToCheck),
+          assign: (sessionKeyToAssign, projectId) =>
+            assignInitialSessionProject(gateway, sessionKeyToAssign, projectId),
+        },
+        key,
+      );
     }
-  }, [isOpen, panelMode, mainAgentId, sessionKey, ensureSessionKey]);
+  }, [isOpen, panelMode, mainAgentId, sessionKey, ensureSessionKey, gateway]);
 
   if (!isOpen) return null;
 
