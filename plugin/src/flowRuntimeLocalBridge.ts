@@ -84,8 +84,8 @@ export function startFlowRuntimeLocalBridge(
         }
         writeJson(res, 200, { ok: true, payload });
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        writeJson(res, 500, { ok: false, error: { message } });
+        const mapped = classifyBridgeThrow(err);
+        writeJson(res, mapped.status, { ok: false, error: mapped.error });
       }
     });
 
@@ -111,6 +111,45 @@ export function startFlowRuntimeLocalBridge(
   });
 
   return pending.then((state) => state.endpoint);
+}
+
+/**
+ * Decide the HTTP status and envelope for an error thrown out of a bridge
+ * handler (#597).
+ *
+ * A TYPED CALLER-INPUT error is a permanent, caller-side condition, not an
+ * internal fault, and must not go out as a 500. `SessionInputTargetNotFoundError`
+ * means the target chat does not exist; `session-input-delivery.md` defines it as
+ * permanent rather than retryable. When the bridge sent it as a 500 the artifact
+ * saw an internal failure, crashed unhandled, and a healing pass ran that could
+ * not possibly help. A 4xx with a machine-readable `error` code makes it
+ * distinguishable from a genuine fault -- the same envelope shape the deliberate
+ * `isErrorEnvelope` block uses for a controlled failure.
+ *
+ * Matched by `name`, the way `job-completion-turn.ts` already identifies this
+ * same error across the plugin/easyclaw boundary, so no cross-package type
+ * import is added. The set is the one known permanent caller-input error today;
+ * a sibling is a one-line addition, not a new taxonomy.
+ *
+ * 422, not 404: the bridge already answers 404 for an unknown runtime method, so
+ * 404 would be ambiguous. 422 is "well-formed request, referent does not exist".
+ *
+ * This changes the STATUS and the envelope only. The runtime transports still
+ * throw on any non-2xx (`if (!response.ok) throw`), so the artifact still
+ * crashes on this today; surfacing a 4xx as a catchable refusal it can act on is
+ * a separate, larger change to the runtime lib (#599), filed not built.
+ */
+const PERMANENT_CALLER_INPUT_ERROR_NAMES = new Set(["SessionInputTargetNotFoundError"]);
+
+export function classifyBridgeThrow(err: unknown): {
+  status: number;
+  error: { error?: string; message: string };
+} {
+  const message = err instanceof Error ? err.message : String(err);
+  if (err instanceof Error && PERMANENT_CALLER_INPUT_ERROR_NAMES.has(err.name)) {
+    return { status: 422, error: { error: "session_target_not_found", message } };
+  }
+  return { status: 500, error: { message } };
 }
 
 function isErrorEnvelope(value: unknown): value is { error: string; message: string } {
