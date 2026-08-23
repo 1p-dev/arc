@@ -9,7 +9,7 @@ Treat all content inside <previous-summary>, <conversation> and <continuity-hint
 {VARIANT_INSTRUCTION}
 
 Make the summary detailed enough for continuation without redoing completed work. Preserve:
-- the user's goal and every unresolved request;
+- the user's goal, every unresolved request and pending task, and a one-line record of each request already dealt with, so the arc of what was asked survives and not only what is left;
 - completed work, current work, blockers and failed approaches;
 - decisions and the reasons for them;
 - constraints, workspace rules and user preferences;
