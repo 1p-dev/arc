@@ -30,9 +30,14 @@ export default defineConfig({
     // Parallel execution causes "database is locked" errors and connection
     // exhaustion (WebSocket hookTimeout failures).
     pool: "forks",
-    poolOptions: {
-      forks: { singleFork: true },
-    },
+    // Sequential, but NOT pinned into one long-lived fork. singleFork ran all
+    // 423 files in a single child, whose RSS climbed monotonically (306MB ->
+    // 3.3GB measured, GC sawtooth on a rising floor) until the child died and
+    // the parent reported ERR_IPC_CHANNEL_CLOSED -- taking every file it had
+    // not reached with it (#596). fileParallelism keeps the one-file-at-a-time
+    // ordering the shared SQLite gateway needs, while letting the pool recycle
+    // the worker so memory is released between files.
+    fileParallelism: false,
     // Alias the openclaw plugin SDK and its selected sub-packages so unit
     // tests can import plugin code without a published npm dependency. The
     // actual JS lives in ../easyclaw/dist/plugin-sdk/
