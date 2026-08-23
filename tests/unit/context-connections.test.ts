@@ -356,6 +356,7 @@ function makeHarness(options: {
       setMembershipCalls,
       sourceWrites,
       resourceWrites,
+      linkPolicies,
       globalWrites,
       events,
       memberships,
@@ -595,6 +596,41 @@ describe("context connections service", () => {
         projectId: "p1",
       },
     ]);
+  });
+
+  // Creating a memory system and running fold-repair in the test project both
+  // failed on mai with `cannot_change_project_default_workspace_link`. The
+  // guard is right: it refuses any link on a project's default workspace whose
+  // access is not `manage`. The caller never asked for that -- `ensure` fills
+  // in `?? "use"` as a floor, sees `manage !== use`, and calls the setter to
+  // WEAKEN a link that already satisfied it.
+  it("leaves a link that is already stronger than the ensure asks for", async () => {
+    const { service, state } = makeHarness();
+    state.memberships.set("workspace:ws", ["p1"]);
+    state.linkPolicies.set("workspace:ws:p1", "manage");
+
+    await service.bulkUpdate(
+      { project: "p1", workspaceIds: ["ws"], membershipAction: "ensure", linkPolicy: "use" },
+      { actor: "ui" },
+    );
+
+    expect(state.resourceWrites.filter((write) => write.action === "set")).toHaveLength(0);
+    expect(state.linkPolicies.get("workspace:ws:p1")).toBe("manage");
+  });
+
+  it("still upgrades a weaker link, which is the way this could go wrong", async () => {
+    // The inversion: skipping on "already linked" alone would silently stop
+    // every upgrade, and an ensure asking for manage must still get it.
+    const { service, state } = makeHarness();
+    state.memberships.set("workspace:ws", ["p1"]);
+    state.linkPolicies.set("workspace:ws:p1", "use");
+
+    await service.bulkUpdate(
+      { project: "p1", workspaceIds: ["ws"], membershipAction: "ensure", linkPolicy: "manage" },
+      { actor: "ui" },
+    );
+
+    expect(state.linkPolicies.get("workspace:ws:p1")).toBe("manage");
   });
 
   it("requires explicit sandbox confirmation for agent membership", async () => {

@@ -1368,7 +1368,23 @@ export function createContextConnectionsService(
               ?.find((candidate) => candidate.entityId === entityId);
             const state = linkMembership(link);
             if (membershipAction === "ensure") {
-              if (state.linked && (!state.mutable || state.linkPolicy === desiredPolicy)) continue;
+              // "Already linked with something STRONGER" satisfies an ensure.
+              // It used to require an exact match, and `desiredPolicy` falls
+              // back to "use" when the caller named none -- so an ensure over a
+              // project's default workspace, which is linked `manage`, called
+              // the setter to weaken it and was refused by the guard that
+              // exists to keep that link (`cannot_change_project_default_
+              // workspace_link`). Creating a memory system and running
+              // fold-repair both failed that way on mai.
+              //
+              // An ensure never downgrades: a caller that genuinely wants a
+              // weaker link asks for it explicitly rather than through ensure.
+              // An upgrade still happens -- skipping on "linked" alone would
+              // silently stop every one of them.
+              const satisfied =
+                state.linkPolicy === desiredPolicy
+                || (state.linkPolicy === "manage" && desiredPolicy === "use");
+              if (state.linked && (!state.mutable || satisfied)) continue;
               await deps.setProjectResourceLink(entityType, entityId, projectId, desiredPolicy);
               changed = true;
             } else if (state.linked && state.mutable) {
