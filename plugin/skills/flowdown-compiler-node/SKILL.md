@@ -14,6 +14,8 @@ For a correction to an accepted artifact, use `flowdown-revise`. This skill is f
 
 Before writing any code, check that the brief carries a credential identity for every credential the source needs -- a `connectionRef` with capability, or a `bindingId`/`consumer`/`purpose`. If one is absent, return `preflight_incomplete` immediately: you cannot resolve it, and a build refused for a missing identity is refused again on retry. Five minutes of implementation and passing tests are thrown away otherwise.
 
+The artifact makes the real call -- `rt.credentials.use("<name>", …)` with the declared name as a literal -- in its production branch. Fixtures are injected only under `FLOWDOWN_TEST_MODE`, never as the branch a real run takes. Acceptance reads the artifact for that call and refuses a build that declares a credential it never uses; a coverage row is not a substitute for the line.
+
 ## Inputs
 
 The coordinator brief supplies:

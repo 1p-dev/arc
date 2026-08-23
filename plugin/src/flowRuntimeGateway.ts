@@ -1217,6 +1217,13 @@ export async function runFlowBuild(
       flowPath,
       artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
     });
+    // A declared credential the artifact never calls is a build that passes
+    // every fixture and fails every real run. Read the code, not the table.
+    validateDeclaredCredentialsAreUsed({
+      flowPath,
+      artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
+      artifact,
+    });
     validatePrimitiveUsage({
       flowPath,
       artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
@@ -2511,6 +2518,95 @@ function validateEntryInvocation(params: { flowPath: string; artifactCwd?: strin
         "It is spawned as `node artifact.mjs`, so it must end with `runArtifact(main)` " +
         "(optionally guarded by `import.meta.url`), or it loads and exits 0 without doing anything. " +
         "See flowdown/runtime/js/lib/examples/approval-request/artifact.mjs.",
+    );
+  }
+}
+
+/**
+ * A credential the manifest declares must be one the artifact actually calls.
+ *
+ * Acceptance proves the binding can be OPENED (the dry-open, #606 part 2); it
+ * did not prove the artifact opens it. On 2026-08-23 a build declared
+ * `frank_gmail`, passed the dry-open ("openable"), passed 5/5 acceptance cases
+ * on injected fixtures, and its artifact never called `rt.credentials` at all
+ * -- it read `data.pages` from the input and threw `mailbox_unavailable` on
+ * every real run. The coverage table said `rt.credentials.use` on a line that
+ * held no such call. A self-report the gate cannot see is the thing that fails
+ * last; this reads the code instead.
+ *
+ * The runtime exposes `rt.credentials` and its alias `rt.vault`, each with
+ * `use(name, …)` and `request(name, …)`; `release(name)` alone is not a use.
+ * The call may live in a local module the artifact imports, so the scan walks
+ * the artifact's relative-import graph, not one file. Any of these forms with
+ * the declared name as a string literal first argument counts:
+ *
+ *   rt.credentials.use("gmail_readonly", …)     credentials.use('x', …)
+ *   rt.vault.request("x", …)                     vault.use(`x`, …)
+ *
+ * A name bound to a local variable first (`const name = "x"`) is not seen; the
+ * compiler skill tells the worker to pass the literal, and a build that does
+ * not can say so by naming the call in the coverage table -- which this gate
+ * will then contradict, loudly, which is the point.
+ */
+export function validateDeclaredCredentialsAreUsed(params: {
+  flowPath: string;
+  artifactCwd?: string;
+  artifact: FlowArtifactSpec;
+}): void {
+  const artifactPath = resolveArtifactPath(params);
+  if (!artifactPath || !existsSync(artifactPath)) return; // other gates handle a missing artifact
+  let declared: FlowVaultBindingDefinition[];
+  try {
+    declared = readFlowBuildVaultBindings(params.artifact);
+  } catch {
+    return; // parseFlowVaultBindingDefinitions reports a malformed declaration itself
+  }
+  if (declared.length === 0) return;
+
+  // Walk the artifact's local import graph: artifact.mjs plus every ./x.mjs it
+  // (transitively) imports. Bounded by the same 256-file scan limit the
+  // security scan uses; a flow with more local modules than that has bigger
+  // problems than this gate.
+  const visited = new Set<string>();
+  const queue = [artifactPath];
+  const sources: string[] = [];
+  while (queue.length > 0 && visited.size < 256) {
+    const file = queue.shift()!;
+    if (visited.has(file)) continue;
+    visited.add(file);
+    let text: string;
+    try {
+      text = readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    sources.push(text);
+    for (const match of text.matchAll(/\bfrom\s+["'](\.{1,2}\/[^"']+)["']|\bimport\s*\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/g)) {
+      const rel = match[1] ?? match[2];
+      if (!rel) continue;
+      const target = resolve(dirname(file), rel);
+      if (existsSync(target)) queue.push(target);
+      else if (existsSync(`${target}.mjs`)) queue.push(`${target}.mjs`);
+    }
+  }
+  const corpus = sources.join("\n");
+
+  const unused: string[] = [];
+  for (const definition of declared) {
+    const name = definition.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const called = new RegExp(
+      `\\b(?:credentials|vault)\\s*\\.\\s*(?:use|request)\\s*\\(\\s*["'\`]${name}["'\`]`,
+    );
+    if (!called.test(corpus)) unused.push(definition.name);
+  }
+  if (unused.length > 0) {
+    throw new Error(
+      `Flowdown build acceptance failed (credential use): the manifest declares ${unused.map((n) => `'${n}'`).join(", ")} ` +
+        `but no artifact module calls ${unused.map((n) => `rt.credentials.use("${n}", …)`).join(" or ")}. ` +
+        "Acceptance opened the binding as the flow and it was openable; the artifact then has to use it -- " +
+        "a build that reads only injected fixtures and throws on a real run is not a build. " +
+        "Make the real call in the production branch and inject fixtures only under FLOWDOWN_TEST_MODE; " +
+        "the call's line is what the compilation-notes coverage row must point at.",
     );
   }
 }
