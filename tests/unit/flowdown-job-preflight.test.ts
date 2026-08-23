@@ -70,6 +70,7 @@ import {
   getWorkerRunBySession,
   markWorkerTerminal,
   recordWorkerSpawn,
+  reviveCancelledWorkerRuns,
   resumeWorkerSessionForActiveClaim,
 } from "../../plugin/src/worker-ledger.js";
 import type {
@@ -1491,7 +1492,13 @@ Do it.
     // The stage is gone, and so is everything that held it: no claimed task and
     // no live worker left pointing at a reservation that no longer exists.
     expect(getFlowdownCompileDispatch(running.jobId, "compiler")).toBeNull();
-    expect(getWorkerRunBySession(workerSessionKey)).toMatchObject({ status: "cancelled" });
+    // `retired`, not `cancelled`: cancellation is an operator pause that
+    // `job_resume` reverses by returning workers to `running`, and this session
+    // must never come back that way -- its reservation is gone, so a revived row
+    // could only ever be refused again.
+    expect(getWorkerRunBySession(workerSessionKey)).toMatchObject({ status: "retired" });
+    expect(reviveCancelledWorkerRuns({ jobId: running.jobId })).toMatchObject({ revived: 0 });
+    expect(getWorkerRunBySession(workerSessionKey)).toMatchObject({ status: "retired" });
     expect((await listTasks(running.jobId)).find((task) => task.id === taskId)).toMatchObject({
       status: "pending",
       assignedTo: undefined,
