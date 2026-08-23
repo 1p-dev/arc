@@ -60,6 +60,11 @@ type FlowBuildSummary = {
    *  own `latestBuilds` map all along. Null or absent means no Entry Point,
    *  which is what keeps the one-click Run for the flows that have none. */
   entryPointInputSchema?: Record<string, unknown> | null;
+  /** #590. Derived per row by `flow.builds.list` from the FLOW.md source,
+   *  because a build compiled before 2026-05-22 records neither the schema nor
+   *  a compileReport entry point, and is therefore
+   *  indistinguishable from a trigger-only flow by its row alone. */
+  sourceDeclaresEntryPoint?: boolean;
   status: "built" | "failed";
   createdAt: string;
 };

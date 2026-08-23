@@ -155,10 +155,17 @@ export function coerceEntryPointInput(
 export function buildPredatesInputSchema(build: {
   entryPointInputSchema?: unknown;
   compileReport?: unknown;
+  sourceDeclaresEntryPoint?: unknown;
 }): boolean {
   const schema = build.entryPointInputSchema;
   const hasSchema = schema !== null && schema !== undefined && typeof schema === "object";
   if (hasSchema) return false;
+  // #590. The `compileReport.entryPoint` test below only catches builds that
+  // recorded one, and builds compiled before 2026-05-22 recorded NEITHER.
+  // For those the row is indistinguishable from a
+  // trigger-only flow, so the source is the only thing that knows, and
+  // `flow.builds.list` now reads it per row. Trust it when it is there.
+  if (build.sourceDeclaresEntryPoint === true) return true;
   const report = build.compileReport;
   if (!report || typeof report !== "object" || Array.isArray(report)) return false;
   const entryPoint = (report as Record<string, unknown>).entryPoint;

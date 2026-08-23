@@ -116,6 +116,23 @@ describe("a build compiled before the schema column existed (#584)", () => {
     // The direction that must not regress: most flows have no entry point at
     // all, and telling their operator to rebuild would be nonsense.
     expect(buildPredatesInputSchema({ entryPointInputSchema: null, compileReport: {} })).toBe(false);
+
+    // #590. The compileReport test above only catches builds that recorded an
+    // entry point; those compiled before 2026-05-22 recorded neither it nor the
+    // schema, so their row is indistinguishable from a trigger-only flow and
+    // the FLOW.md source is the only thing that knows. `flow.builds.list` reads
+    // it per row and hands it over as `sourceDeclaresEntryPoint`.
+    expect(
+      buildPredatesInputSchema({ entryPointInputSchema: null, sourceDeclaresEntryPoint: true }),
+    ).toBe(true);
+    // The inversion that must not move: a trigger-only flow keeps its one-click
+    // Run, whatever else changes.
+    expect(
+      buildPredatesInputSchema({ entryPointInputSchema: null, sourceDeclaresEntryPoint: false }),
+    ).toBe(false);
+    // A row from an older gateway that does not send the flag behaves exactly
+    // as it does today rather than flipping either way.
+    expect(buildPredatesInputSchema({ entryPointInputSchema: null })).toBe(false);
     expect(buildPredatesInputSchema({ compileReport: { triggerSubscriptions: [] } })).toBe(false);
     expect(buildPredatesInputSchema({})).toBe(false);
   });

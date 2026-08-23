@@ -49,6 +49,8 @@ type FlowConfigBuild = {
   flowName: string;
   sourceHash: string | null;
   entryPointInputSchema?: Record<string, unknown> | null;
+  /** #590, same signal as FlowLibraryTable: one detector, not two. */
+  sourceDeclaresEntryPoint?: boolean;
   status: "built" | "failed";
   createdAt: string;
 };

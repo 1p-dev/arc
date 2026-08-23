@@ -53,7 +53,7 @@ import {
   type FlowArtifactSpec,
   type FlowVaultBindingDefinition,
 } from "./flowArtifactRunner.js";
-import { resolveStartInvocation } from "./runtime/flowRunsTool.js";
+import { resolveStartInvocation, sourceDeclaresEntryPoint } from "./runtime/flowRunsTool.js";
 import { askOperator, cancelOperatorRequest, type Urgency } from "./operatorChannel.js";
 import {
   claimConversationForRun,
@@ -323,6 +323,11 @@ export function createFlowRuntimeHandlers(
   });
 
   handlers.set("flow.builds.list", async (params) => ({
+    // `sourceDeclaresEntryPoint` is derived per row from the FLOW.md on disk,
+    // never from the row (#590): a build compiled before 2026-05-22 carries no
+    // schema and no compileReport entry point, so the row cannot tell a
+    // pre-migration Entry Point flow from a trigger-only one. The UI needs the
+    // difference to know whether to prompt or to say "recompile".
     builds: listFlowBuilds({
       workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
       flowName: typeof params.flowName === "string" ? params.flowName : undefined,
@@ -331,7 +336,10 @@ export function createFlowRuntimeHandlers(
         typeof params.artifactAvailable === "boolean" ? params.artifactAvailable : undefined,
       limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
       offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
-    }),
+    }).map((build) => ({
+      ...build,
+      sourceDeclaresEntryPoint: sourceDeclaresEntryPoint(build.flowPath),
+    })),
   }));
 
   handlers.set("flow.builds.cleanup", async (params) => {

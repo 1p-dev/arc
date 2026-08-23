@@ -309,8 +309,33 @@ async function startConductorRun(args: {
  *   ad-hoc artifact, no build         -> the caller's explicit reason, else
  *                                        "trigger" (smoke and probe shapes).
  */
+/**
+ * Does the flow's SOURCE declare an Entry Point? (#590)
+ *
+ * The row is not the authority and cannot be: builds compiled before
+ * 2026-05-22 carry neither `entryPointInputSchema` nor `compileReport.entryPoint`,
+ * so a pre-migration Entry Point flow is byte-identical to a trigger-only one
+ * as far as the database is concerned.
+ * The FLOW.md on disk has always said which, and `flow_describe` has always
+ * read it; this is the same read, exported so the list and the start agree.
+ *
+ * A source that cannot be read answers false. That is the safe direction: it
+ * leaves the caller on the path it is on today rather than refusing a flow on
+ * the strength of a file we could not open.
+ */
+export function sourceDeclaresEntryPoint(flowPath: string | null | undefined): boolean {
+  return extractFlowMdSection(flowPath, "Entry Point").length > 0;
+}
+
 export function resolveStartInvocation(params: {
-  build: { entryPointInputSchema?: Record<string, unknown> | null } | null | undefined;
+  build:
+    | {
+        entryPointInputSchema?: Record<string, unknown> | null;
+        /** Read when the row carries no schema, to tell pre-migration from trigger-only. */
+        flowPath?: string | null;
+      }
+    | null
+    | undefined;
   input: Record<string, unknown>;
   explicitReason?: unknown;
 }): { ok: true; reason: "direct" | "trigger" } | { ok: false; code: string; message: string } {
@@ -328,6 +353,24 @@ export function resolveStartInvocation(params: {
       };
     }
     return { ok: true, reason: "direct" };
+  }
+  // No schema on the row, and the source says there should be one: this build
+  // predates input prompting. Refuse rather than run the trigger branch, which
+  // is what produced a green run that had done nothing (#590). The operator's
+  // ruling: refuse rather than run the wrong branch.
+  // Only a DIRECT start is refused. A trigger firing of the same build is not
+  // broken and must not be: these flows have been running off their triggers
+  // for months. Refusing them here
+  // would take a legacy fleet offline to fix a UI affordance.
+  if (explicit !== "trigger" && sourceDeclaresEntryPoint(params.build.flowPath)) {
+    return {
+      ok: false,
+      code: "not_direct_callable",
+      message:
+        "this flow declares an '## Entry Point' but was built before input prompting existed, so the " +
+        "artifact carries no schema to validate against and starting it would silently run its trigger " +
+        "branch instead. Recompile the flow, then start it again.",
+    };
   }
   if (Object.keys(params.input).length > 0) {
     return {

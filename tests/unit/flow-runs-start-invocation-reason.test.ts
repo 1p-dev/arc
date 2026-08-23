@@ -7,7 +7,7 @@ import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
 import { getRun, listEvents } from "../../plugin/src/flowRegistry.js";
 import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.js";
 import { setFlowArtifactRuntimeDependenciesForTests } from "../../plugin/src/flowArtifactRunner.js";
-import { resolveStartInvocation } from "../../plugin/src/runtime/flowRunsTool.js";
+import { resolveStartInvocation, sourceDeclaresEntryPoint } from "../../plugin/src/runtime/flowRunsTool.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 
 // #582. The runtime documents `EASY_INVOCATION_REASON=direct` for a start of
@@ -175,6 +175,64 @@ describe("one rule for both starters (#582)", () => {
     // does not have.
     expect(resolveStartInvocation({ build: { entryPointInputSchema: null }, input: {}, explicitReason: "direct" })).toEqual({ ok: true, reason: "trigger" });
   });
+  // #590. Builds compiled before 2026-05-22 carry neither `entryPointInputSchema`
+  // nor `compileReport.entryPoint`, so the row looks exactly like a trigger-only
+  // flow -- and the start ran the TRIGGER branch and reported success having
+  // done nothing. The authoritative signal is the source's `## Entry Point`
+  // section, which is on disk and was never consulted here.
+  //
+  // These write a real FLOW.md rather than passing a flag, because the whole
+  // defect was a claim about a file nobody read.
+  it("refuses a pre-migration Entry Point build instead of running its trigger branch", () => {
+    const flowPath = nodePath.join(tmpDir, "entry-point.FLOW.md");
+    nodeFs.writeFileSync(flowPath, "# Old flow\n\n## Entry Point\n\n- nonce (string, required)\n\n## Steps\n\n1. do a thing\n");
+
+    const r = resolveStartInvocation({ build: { entryPointInputSchema: null, flowPath }, input: {} });
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.code).toBe("not_direct_callable");
+      expect(r.message).toMatch(/recompile/iu);
+      expect(r.message).toMatch(/before/iu);
+    }
+  });
+
+  it("still fires a pre-migration Entry Point build from its TRIGGER, which has been working for months", () => {
+    // The legacy half. 59 of 100 builds on mai carry no schema, and they have
+    // been running off their triggers all along. Refusing a direct start of
+    // them is the fix; refusing their trigger would take a live fleet offline
+    // to correct a UI affordance.
+    const flowPath = nodePath.join(tmpDir, "legacy-trigger.FLOW.md");
+    nodeFs.writeFileSync(flowPath, "# Old flow\n\n## Entry Point\n\n- nonce (string, required)\n\n## Steps\n\n1. do a thing\n");
+
+    expect(
+      resolveStartInvocation({ build: { entryPointInputSchema: null, flowPath }, input: {}, explicitReason: "trigger" }),
+    ).toEqual({ ok: true, reason: "trigger" });
+  });
+
+  it("leaves a trigger-only source on trigger, which is the inversion that must not move", () => {
+    const flowPath = nodePath.join(tmpDir, "trigger-only.FLOW.md");
+    nodeFs.writeFileSync(flowPath, "# Trigger flow\n\n## Triggers\n\n- on: message\n\n## Steps\n\n1. do a thing\n");
+
+    expect(resolveStartInvocation({ build: { entryPointInputSchema: null, flowPath }, input: {} })).toEqual({
+      ok: true,
+      reason: "trigger",
+    });
+  });
+
+  it("says the source declares an Entry Point, reading the file rather than the row", () => {
+    const withEntry = nodePath.join(tmpDir, "declares.FLOW.md");
+    const withoutEntry = nodePath.join(tmpDir, "declares-not.FLOW.md");
+    nodeFs.writeFileSync(withEntry, "# f\n\n## Entry Point\n\n- a (string)\n");
+    nodeFs.writeFileSync(withoutEntry, "# f\n\n## Steps\n\n1. x\n");
+
+    expect(sourceDeclaresEntryPoint(withEntry)).toBe(true);
+    expect(sourceDeclaresEntryPoint(withoutEntry)).toBe(false);
+    // A build whose source is gone must not be guessed either way.
+    expect(sourceDeclaresEntryPoint(nodePath.join(tmpDir, "missing.FLOW.md"))).toBe(false);
+    expect(sourceDeclaresEntryPoint(null)).toBe(false);
+  });
+
   it("refuses rather than drops input on a build without an Entry Point", () => {
     const r = resolveStartInvocation({ build: { entryPointInputSchema: null }, input: { a: 1 } });
     expect(r.ok).toBe(false);
