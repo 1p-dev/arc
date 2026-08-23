@@ -433,6 +433,10 @@ export type FlowEventKind =
   | "operator_prompted"
   | "operator_responded"
   | "error_handled"
+  // A runtime call refused for something the CALLER got wrong (#599). Distinct
+  // from `error_handled`: the flow was told no, and healing is deliberately NOT
+  // asked to repair it, so this is what the trail carries instead.
+  | "runtime_refused"
   | "timeout_fired"
   | "step_timed_out"
   | "tool_invoked"

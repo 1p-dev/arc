@@ -62,6 +62,9 @@ export function startFlowRuntimeLocalBridge(
 
   const pending = new Promise<BridgeState>((resolve, reject) => {
     const server = http.createServer(async (req, res) => {
+      // Captured out here so the catch below can record a refusal against the
+      // run: `params` is scoped to the try, and the catch is not inside it.
+      let requestRunId: string | null = null;
       if (req.method !== "POST") {
         writeJson(res, 405, { ok: false, error: { message: "method not allowed" } });
         return;
@@ -72,6 +75,7 @@ export function startFlowRuntimeLocalBridge(
         const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
         const method = typeof parsed.method === "string" ? parsed.method : "";
         const params = isPlainObject(parsed.params) ? parsed.params as Record<string, unknown> : {};
+        requestRunId = typeof params.runId === "string" ? params.runId : null;
         const grantId = typeof req.headers["x-flowdown-grant"] === "string"
           ? req.headers["x-flowdown-grant"]
           : typeof params.capabilityGrant === "string"
@@ -107,9 +111,8 @@ export function startFlowRuntimeLocalBridge(
       } catch (err) {
         const mapped = classifyBridgeThrow(err);
         if (mapped.status >= 400 && mapped.status < 500 && mapped.error.error) {
-          const runId = typeof params.runId === "string" ? params.runId : null;
-          if (runId) {
-            callerInputRefusals.set(runId, {
+          if (requestRunId) {
+            callerInputRefusals.set(requestRunId, {
               error: mapped.error.error,
               message: mapped.error.message,
             });
