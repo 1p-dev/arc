@@ -346,7 +346,9 @@ describe("the terminal card carries the explainer (operator, 2026-08-20)", () =>
         {
           provider: "xai",
           model: "grok-4.6",
-          error: "rate limited",
+          // A genuine ceiling (carries "exceeded"); a bare "rate limited" is
+          // the transient provider throttle and presents as overloaded.
+          error: "429 rate limit exceeded",
           reason: "rate_limit",
           dispatched: true,
         },
@@ -357,5 +359,80 @@ describe("the terminal card carries the explainer (operator, 2026-08-20)", () =>
       trace: [{ ref: "xai/grok-4.6", outcome: "failed", reason: "rate_limit" }],
       why: "No model could serve this turn. Why: xai/grok-4.6: rate-limited. To: xai/grok-4.6 (none served). What you can do: wait for it to recover, or pick another model.",
     });
+  });
+});
+
+describe("a transient provider throttle never presents as the customer's usage limit", () => {
+  // Tenant 92a3b4c6, 2026-08-24: a Claude Max customer at a fraction of their
+  // window was told "Claude usage limit reached" five times in one chat. The
+  // upstream body each time was Anthropic's bare OAuth throttle below: a
+  // rate_limit_error with details:null and no retry-after or throughput figure.
+  // classifyFailoverReason resolves it to rate_limit (the broad pattern wins),
+  // and the cooldown gate already corrects that with the canonical detector;
+  // the terminal card must apply the same correction.
+  const BARE_THROTTLE =
+    '{"type":"error","error":{"details":null,"type":"rate_limit_error","message":"Rate limited"},"request_id":"req_011CeMSv6dwgUf2HdWNiNttE"}';
+  const throttledAttempt = {
+    provider: "anthropic",
+    model: "claude-test",
+    error: BARE_THROTTLE,
+    reason: "rate_limit" as const,
+    dispatched: true as const,
+  };
+
+  it("presents the bare throttle as the provider being busy, not a usage limit", () => {
+    const result = presentTerminalModelFailure({
+      attempts: [throttledAttempt],
+      availableProviderIds: ["groq"],
+    });
+
+    expect(result.reason).toBe("overloaded");
+    expect(result.title).toBe("Claude is busy");
+    expect(`${result.title} ${result.message}`).not.toMatch(/usage limit|to reset/i);
+    expect(result.trace).toMatchObject([
+      { ref: "anthropic/claude-test", outcome: "failed", reason: "overloaded" },
+    ]);
+  });
+
+  it("signals the transport with the overload status, not a ceiling to wait out", () => {
+    const error = createModelFallbackFailureError({
+      message: "All models failed (1): anthropic/claude-test: Rate limited (rate_limit)",
+      attempts: [throttledAttempt],
+    });
+
+    expect(describeFailoverError(error)).toMatchObject({ reason: "overloaded", status: 503 });
+  });
+
+  it("keeps a genuine ceiling as the usage limit", () => {
+    const result = presentTerminalModelFailure({
+      attempts: [
+        {
+          ...throttledAttempt,
+          error:
+            '429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit. Please try again later."},"request_id":"req_x"}',
+        },
+      ],
+    });
+
+    expect(result.reason).toBe("rate_limit");
+    expect(result.title).toBe("Claude usage limit reached");
+  });
+
+  it("keeps a cooldown skip as the usage limit even though its wording carries no specifics", () => {
+    // A skip never spoke to the provider: its error is our own sentence, which
+    // the detector would otherwise read as a bare throttle.
+    const result = presentTerminalModelFailure({
+      attempts: [
+        {
+          provider: "anthropic",
+          model: "claude-test",
+          error: "Provider anthropic has rate_limit issue (skipping all models)",
+          reason: "rate_limit",
+        },
+      ],
+    });
+
+    expect(result.reason).toBe("rate_limit");
+    expect(result.title).toBe("Claude usage limit reached");
   });
 });

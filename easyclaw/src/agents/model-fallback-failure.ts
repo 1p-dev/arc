@@ -7,6 +7,7 @@ import type { ProviderIssue } from "../shared/provider-issue.js";
 import { FailoverError, isFailoverError, resolveFailoverStatus } from "./failover-error.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
+import { isTransientProviderLimitMessage } from "./pi-embedded-helpers/failover-matches.js";
 import { presentProviderIssue, providerDisplayName } from "./providers/provider-issue.js";
 
 const AUTH_REASONS = new Set<FailoverReason>(["auth", "auth_permanent", "session_expired"]);
@@ -128,8 +129,31 @@ export function isModelFallbackFailureError(error: unknown): error is ModelFallb
   return error instanceof ModelFallbackFailureError;
 }
 
+/**
+ * The reason an attempt is presented as. `classifyFailoverReason` resolves
+ * Anthropic's bare, detail-less "Rate limited" (the high-demand throttle on the
+ * OAuth path) to `rate_limit`, because the broad rate-limit pattern is matched
+ * before the overloaded one. The cooldown gate in `cooldown/failure-signal.ts`
+ * already corrects that with the canonical detector, and the terminal card must
+ * apply the same correction: without it a Claude Max customer at a fraction of
+ * their window reads "Claude usage limit reached" from a run whose own error
+ * says "(not your usage limit)" (tenant 92a3b4c6, 2026-08-24).
+ *
+ * Only a dispatched attempt can carry a provider throttle. A skip's error is our
+ * own wording ("Provider anthropic has rate_limit issue"), which has no
+ * specifics either and must keep reading as the genuine ceiling that put the
+ * account in cooldown.
+ */
 function attemptReason(attempt: FallbackAttempt): FailoverReason {
-  return attempt.reason ?? "unknown";
+  const reason = attempt.reason ?? "unknown";
+  if (
+    reason === "rate_limit" &&
+    attempt.dispatched &&
+    isTransientProviderLimitMessage(attempt.error)
+  ) {
+    return "overloaded";
+  }
+  return reason;
 }
 
 export function resolveTerminalModelFailureReason(
@@ -219,7 +243,12 @@ export function presentTerminalModelFailure(params: {
   requestedRef?: string;
   now?: number;
 }): TerminalModelFailurePresentation {
-  const attempts = params.attempts.map((attempt) => ({ ...attempt }));
+  // Present every attempt under the reason the card will explain, so the
+  // title, the trace rows and the transport status agree.
+  const attempts = params.attempts.map((attempt) => ({
+    ...attempt,
+    ...(attempt.reason ? { reason: attemptReason(attempt) } : {}),
+  }));
   const reason = resolveTerminalModelFailureReason(attempts);
   const trace = toFallbackTraceSteps(attempts, undefined, params.priorTrace);
   const explained = explainTerminalWalk({
