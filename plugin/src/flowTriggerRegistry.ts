@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
+import { Cron } from "croner";
 import { getDb } from "./db.js";
 import type { TriggerDeclaration } from "../../flowdown/lib/types.js";
 import { inferTriggerType } from "../../flowdown/lib/triggerInference.js";
@@ -88,6 +89,45 @@ export function compiledTriggerRowDiagnostic(value: unknown): string | undefined
   if (KNOWN_COMPILED_KINDS.has(lowerString(declaration.kind) ?? "")) return undefined;
   if (trimmedString(declaration.eventType)) return undefined;
   return UNRECOGNISED_TRIGGER_ROW_ERROR;
+}
+
+const CANONICAL_SCHEDULE_ROW =
+  "A schedule row is { \"kind\": \"cron\", \"schedule\": \"<minute hour day month weekday>\", \"timezone\": \"<IANA name>\" }.";
+
+/**
+ * Acceptance-time check on a manifest's trigger rows. It runs only while a
+ * build is being accepted (`flow_build`); rows already accepted are read by
+ * the registry as they are, so a roll never turns an accepted build into a
+ * refused one. A row that would register unrunnable is refused here, naming
+ * the shape that runs.
+ */
+export function assertCompiledTriggerRowsAcceptable(rows: unknown): void {
+  if (!Array.isArray(rows)) return;
+  rows.forEach((row, index) => {
+    const at = `flow_build: triggerSubscriptions[${index}]`;
+    if (!isPlainObject(row)) throw new Error(`${at} must be an object. ${CANONICAL_SCHEDULE_ROW}`);
+    if (isFlowScheduleDeclaration(row)) {
+      const schedule = flowScheduleFromDeclaration(row);
+      if (!schedule) {
+        throw new Error(`${at} is a schedule with no cron expression. ${CANONICAL_SCHEDULE_ROW}`);
+      }
+      try {
+        new Cron(schedule.expression, schedule.timezone ? { timezone: schedule.timezone } : {});
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `${at} schedule "${schedule.expression}"${schedule.timezone ? ` (${schedule.timezone})` : ""} is not a valid cron expression: ${detail}. ${CANONICAL_SCHEDULE_ROW}`,
+        );
+      }
+      return;
+    }
+    if (KNOWN_COMPILED_KINDS.has(lowerString(row.kind) ?? "")) return;
+    if (trimmedString(row.eventType)) return;
+    const named = trimmedString(row.kind) ?? trimmedString(row.type) ?? "none";
+    throw new Error(
+      `${at} is not a recognised trigger row (kind/type: ${named}). ${CANONICAL_SCHEDULE_ROW} External ingress carries an eventType such as channel.message or webhook.fired, or kind webhook or poller.`,
+    );
+  });
 }
 
 export function flowTriggerRequiresStagedActivation(value: unknown): boolean {

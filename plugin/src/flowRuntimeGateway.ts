@@ -101,6 +101,7 @@ import {
   projectMembershipSet,
 } from "./projects.js";
 import {
+  assertCompiledTriggerRowsAcceptable,
   flowTriggerRequiresStagedActivation,
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
@@ -1104,6 +1105,13 @@ export async function runFlowBuild(
   }
   let artifact = params.artifact as FlowArtifactSpec;
   const effectiveCompileReport = mergeCompileReportFromManifest(params);
+  // A trigger row the registry could not run -- a schedule with no or an
+  // invalid expression, or a row that is neither schedule nor ingress -- is
+  // refused here, at the tool, rather than surfacing hours later as a trigger
+  // that cannot activate. Only an accepting build passes this point.
+  if (status === "built") {
+    assertCompiledTriggerRowsAcceptable(effectiveCompileReport?.triggerSubscriptions);
+  }
   let buildTriggerState = status === "built"
     ? resolveAcceptedBuildTriggerState(params.triggerState, effectiveCompileReport)
     : undefined;

@@ -8,6 +8,7 @@ import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
 import {
   UNRECOGNISED_TRIGGER_ROW_ERROR,
   UNSCHEDULED_CRON_TRIGGER_ERROR,
+  assertCompiledTriggerRowsAcceptable,
   flowTriggerRequiresStagedActivation,
   isFlowScheduleDeclaration,
   recordFlowTriggerFire,
@@ -29,8 +30,10 @@ import {
 import { listFlows } from "../../plugin/src/flowList.js";
 import { getRun, listEvents, listRuns } from "../../plugin/src/flowRegistry.js";
 import {
+  createFlowdownCompilerBuildAdmission,
   registerFlowRuntimeGateway,
   resolveAcceptedBuildTriggerState,
+  runFlowBuild,
 } from "../../plugin/src/flowRuntimeGateway.js";
 import { commitAcceptedFlowBuild } from "../../plugin/src/runtime/flowBuildCommit.js";
 import {
@@ -1759,3 +1762,64 @@ describe("schedule-only compiled triggers", () => {
   });
 });
 
+// The accept-time half: a row the registry could not run is refused at
+// flow_build, naming the shape that runs. It runs only while a build is being
+// accepted -- the "pre-fix flow" cases above register their rows without it.
+describe("accept-time trigger row gate", () => {
+  it("accepts every schedule shape that canonicalises, and every ingress row", () => {
+    expect(() => assertCompiledTriggerRowsAcceptable([
+      { type: "schedule", cron: "0 10 * * 1,3,5", timezone: "UTC" },
+      { providerName: "cron-default", eventType: "schedule.fired", filter: { cron: "0 7 * * *" } },
+      { kind: "cron", schedule: "0 9 * * 1-5", timezone: "Europe/London" },
+      { kind: "event", eventType: "channel.message", channel: "email", filter: { accountId: "support" } },
+      { type: "event", eventType: "webhook.fired", name: "form-events", filter: { name: "form-events" } },
+      { kind: "webhook", name: "hooks" },
+      { kind: "poller" },
+      { kind: "manual" },
+    ])).not.toThrow();
+    expect(() => assertCompiledTriggerRowsAcceptable(undefined)).not.toThrow();
+    expect(() => assertCompiledTriggerRowsAcceptable([])).not.toThrow();
+  });
+
+  it("refuses a schedule row with no expression, naming the canonical row", () => {
+    expect(() => assertCompiledTriggerRowsAcceptable([{ kind: "cron" }]))
+      .toThrow(/triggerSubscriptions\[0\] is a schedule with no cron expression\. A schedule row is \{ "kind": "cron", "schedule": "<minute hour day month weekday>", "timezone": "<IANA name>" \}/);
+  });
+
+  it("refuses a schedule row whose expression is not cron, quoting it", () => {
+    expect(() => assertCompiledTriggerRowsAcceptable([
+      { kind: "event" },
+      { type: "schedule", cron: "every monday at ten", timezone: "UTC" },
+    ])).toThrow(/triggerSubscriptions\[1\] schedule "every monday at ten" \(UTC\) is not a valid cron expression: .+ A schedule row is/);
+  });
+
+  it("refuses a row that is neither a schedule nor ingress, naming what it saw", () => {
+    expect(() => assertCompiledTriggerRowsAcceptable([{ type: "timer", every: "5m" }]))
+      .toThrow(/triggerSubscriptions\[0\] is not a recognised trigger row \(kind\/type: timer\)\. A schedule row is .+ External ingress carries an eventType/);
+    expect(() => assertCompiledTriggerRowsAcceptable(["cron"]))
+      .toThrow(/triggerSubscriptions\[0\] must be an object/);
+  });
+
+  it("sits in flow_build acceptance: an admitted build with a stray row is refused before anything is written", async () => {
+    const flowPath = writeFlow("gate-wired", baseFlow("Every five minutes.").replace("# Flow: trigger-stale", "# Flow: gate-wired"));
+    const artifactPath = nodePath.join(tmpDir, "artifact-gate-wired.mjs");
+    nodeFs.writeFileSync(artifactPath, "console.log('never runs');\n");
+    const executionProject = createProject({ name: "Gate execution" });
+    setEntityProjects("flow", flowProjectEntityId("ws_test", "gate-wired"), [executionProject.id]);
+    makeApi();
+
+    await expect(runFlowBuild({
+      workspaceId: "ws_test",
+      flowName: "gate-wired",
+      flowPath,
+      executionProjectId: executionProject.id,
+      sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+      artifact: { command: process.execPath, args: [artifactPath], cwd: tmpDir },
+      smokeRuns: [{ name: "tick", input: {}, tape: [], expectedResult: { code: "ok" } }],
+      triggerSubscriptions: [{ type: "timer", every: "5m" }],
+    }, createFlowdownCompilerBuildAdmission())).rejects.toThrow(
+      /flow_build: triggerSubscriptions\[0\] is not a recognised trigger row \(kind\/type: timer\)\. A schedule row is \{ "kind": "cron"/,
+    );
+    expect(getDb().prepare("SELECT COUNT(*) AS count FROM flow_builds").get()).toEqual({ count: 0 });
+  });
+});
