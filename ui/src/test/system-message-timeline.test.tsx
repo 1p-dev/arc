@@ -7,6 +7,9 @@ const assistantUi = vi.hoisted(() => ({
 const gateway = vi.hoisted(() => ({
   request: vi.fn(),
 }));
+const thread = vi.hoisted(() => ({
+  isRunning: false,
+}));
 const compaction = vi.hoisted(() => ({
   /** The gateway says a compaction is running. */
   live: false,
@@ -20,7 +23,7 @@ vi.mock("@assistant-ui/react", () => ({
 
 vi.mock("@assistant-ui/store", () => ({
   useAuiState: (selector: (state: { thread: { isRunning: boolean } }) => unknown) =>
-    selector({ thread: { isRunning: false } }),
+    selector({ thread: { isRunning: thread.isRunning } }),
 }));
 
 vi.mock("@/gateway/hooks", () => ({
@@ -41,6 +44,7 @@ describe("InlineSystemTimeline", () => {
     gateway.request.mockReset();
     compaction.live = false;
     compaction.banner = false;
+    thread.isRunning = false;
   });
 
   it("renders a folded model marker from its containing message row", () => {
@@ -261,6 +265,7 @@ describe("durable running compaction row", () => {
     assistantUi.message = {};
     compaction.live = false;
     compaction.banner = false;
+    thread.isRunning = false;
   });
 
   it("stands down while the banner is showing the same thing", () => {
@@ -286,6 +291,19 @@ describe("durable running compaction row", () => {
   });
 
   it("stays hidden when nothing says a compaction is actually running", () => {
+    runningCompactionRow();
+
+    render(<InlineSystemTimeline />);
+
+    expect(screen.queryByText("Compacting the conversation")).not.toBeInTheDocument();
+  });
+
+  it("stands down for a running thread too, not just the live flag", () => {
+    // The staleness guard lets this row through on EITHER signal, so the new
+    // gate has to cover both or the pill doubles again on the other path.
+    thread.isRunning = true;
+    compaction.live = false;
+    compaction.banner = true;
     runningCompactionRow();
 
     render(<InlineSystemTimeline />);
