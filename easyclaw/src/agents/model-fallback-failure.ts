@@ -204,6 +204,20 @@ function formatProviderList(providers: string[]): string {
   return `${labels.slice(0, -1).join(", ")}, and ${labels.at(-1)}`;
 }
 
+/**
+ * Headline for an unclassified provider failure when no single provider is
+ * named. Exported because `ui/src/components/assistant-ui/thread/cards.tsx`
+ * keeps its own copy of this sentence for a summary that arrives with no
+ * structured `modelFailure`, and cannot import across the project boundary.
+ * The parity test in model-fallback-failure.test.ts fails when the two drift.
+ */
+export const UNCLASSIFIED_FAILURE_HEADLINE = "A provider returned an error we could not read";
+
+/** The same sentence with a provider named. */
+export function unclassifiedFailureHeadlineFor(providerLabel: string): string {
+  return `${providerLabel} returned an error we could not read`;
+}
+
 function providerIssueForSingleProvider(params: {
   provider?: string;
   reason: FailoverReason;
@@ -500,8 +514,8 @@ export function presentTerminalModelFailure(params: {
     // drops the one fact this arm exists to carry -- that the failure could not
     // be classified, so the customer is not being asked to fix a config fault.
     title: provider
-      ? `${providerDisplayName(provider)} returned an error we could not read`
-      : "A provider returned an error we could not read",
+      ? unclassifiedFailureHeadlineFor(providerDisplayName(provider))
+      : UNCLASSIFIED_FAILURE_HEADLINE,
     message: appendHint(
       "The account is paused briefly as a precaution. Try again in a moment, or switch to another connected provider under Settings → Models.",
       hint,

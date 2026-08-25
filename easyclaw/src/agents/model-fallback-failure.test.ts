@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { REASON_POLICY, type FailoverReason } from "../canon/reason-policy.js";
 import { describeFailoverError } from "./failover-error.js";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
+  UNCLASSIFIED_FAILURE_HEADLINE,
   createModelFallbackFailureError,
   formatTerminalModelFailureForUser,
   serializeTerminalModelFailure,
@@ -494,5 +497,22 @@ describe("unclassified provider failures read as a consumer sentence (tenant 5e6
     });
     const card = formatTerminalModelFailureForUser(error);
     expect(card).not.toContain("error we could not read");
+  });
+});
+
+describe("UI parity for the unclassified-failure headline", () => {
+  // The UI cannot import this constant across the project boundary, so it keeps
+  // a copy for the case where a summary arrives with no structured
+  // modelFailure. Canon rule: one owner, plus a test that fails when the copy
+  // drifts. Both sides moved together on 2026-08-25; nothing enforced it before.
+  const CARDS_TSX = fileURLToPath(
+    new URL("../../../ui/src/components/assistant-ui/thread/cards.tsx", import.meta.url),
+  );
+
+  it("finds the gateway's sentence verbatim in the UI card", () => {
+    const source = readFileSync(CARDS_TSX, "utf8");
+    // Prove the instrument can fail: the file must be the one we think it is.
+    expect(source).toContain("modelFailure?.title");
+    expect(source).toContain(UNCLASSIFIED_FAILURE_HEADLINE);
   });
 });
