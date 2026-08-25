@@ -629,9 +629,15 @@ const ErrorBubbleCard = ({
       modelFailure?.reason === "overloaded" ||
       modelFailure?.reason === "rate_limit") &&
     !!chatModel;
+  // The gateway's own title wins whenever it sent one; this literal is the
+  // fallback for a summary with no structured modelFailure. It is a UI COPY of
+  // the gateway's wording for the same situation (model-fallback-failure.ts,
+  // the `unknown` arm) -- keep the two in step.
   const headline =
     modelFailure?.title ??
-    (failureSummary ? "No working model is configured" : (copy?.title ?? cleanMessage));
+    (failureSummary
+      ? "A provider returned an error we could not read"
+      : (copy?.title ?? cleanMessage));
   const failureHint =
     modelFailure?.message ??
     (failureSummary

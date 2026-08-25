@@ -179,9 +179,14 @@ describe("run-level fallback failure event", () => {
       expect(errorEvents).toHaveLength(1);
       const message = errorEvents[0]?.data?.error;
       expect(typeof message).toBe("string");
-      expect(message).toContain("No working model is configured");
-      expect(message).toContain("Settings → Models");
+      // Property first: the raw multi-attempt summary must never reach the
+      // customer. Asserted before the copy so a legitimate wording change
+      // cannot stop this check running (it did stop one, 2026-08-22).
       expect(message).not.toContain("All models failed");
+      expect(message).toContain("Settings → Models");
+      // Copy: an unclassified failure reads as a provider fault, not as the
+      // customer's misconfiguration (operator ruling 2026-08-25).
+      expect(message).toContain("returned an error we could not read");
       const rawError = errorEvents[0]?.data?.rawError;
       expect(typeof rawError).toBe("string");
       expect(rawError).toContain("All models failed (2)");
@@ -191,7 +196,8 @@ describe("run-level fallback failure event", () => {
       expect(rawError).toContain("rate limit");
       expect(errorEvents[0]?.data?.modelFailure).toMatchObject({
         reason: "unknown",
-        title: "No working model is configured",
+        // Two providers attempted, so no single provider is named.
+        title: "A provider returned an error we could not read",
         attempts: [
           { provider: "xai", model: "grok-4.5", reason: "model_not_found" },
           { provider: "openai", model: "gpt-5.2", reason: "rate_limit" },
@@ -230,7 +236,7 @@ describe("run-level fallback failure event", () => {
         expect.objectContaining({
           data: expect.objectContaining({
             error:
-              "⚠️ No working model is configured. Choose another model or update this agent's fallback chain under Settings → Models.",
+              "⚠️ unknown-provider returned an error we could not read. The account is paused briefly as a precaution. Try again in a moment, or switch to another connected provider under Settings → Models.",
             rawError: expect.stringContaining("transport disconnected unexpectedly"),
             modelFailure: expect.objectContaining({ reason: "unknown" }),
           }),

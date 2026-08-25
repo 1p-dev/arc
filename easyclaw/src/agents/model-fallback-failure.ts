@@ -483,12 +483,27 @@ export function presentTerminalModelFailure(params: {
   // The default answers `unknown` and nothing else: every classifiable reason
   // has an arm above, and the parity test in model-fallback-failure.test.ts
   // keeps it that way as new reasons are added.
+  //
+  // `unknown` means the provider said something we could not classify -- not
+  // that the agent is misconfigured. The old copy here ("No working model is
+  // configured") sent customers to edit a fallback chain that was fine, and it
+  // is the arm a customer reached on 2026-08-23 (prod tenant 5e6f7082) when an
+  // unreadable WebSocket error frame classified as `unknown`. An unclassified
+  // failure still benches the account (canon reason policy), so the notice says
+  // that plainly and gives the one next step. Operator ruling 2026-08-25: the
+  // surfaced notice reads as a consumer sentence, never the raw reason word.
   return {
     reason,
     provider,
-    title: "No working model is configured",
+    // Deliberately NOT providerIssue?.title here, unlike the arms above: the
+    // generic per-provider title ("<Provider> request failed") is true but
+    // drops the one fact this arm exists to carry -- that the failure could not
+    // be classified, so the customer is not being asked to fix a config fault.
+    title: provider
+      ? `${providerDisplayName(provider)} returned an error we could not read`
+      : "A provider returned an error we could not read",
     message: appendHint(
-      "Choose another model or update this agent's fallback chain under Settings → Models.",
+      "The account is paused briefly as a precaution. Try again in a moment, or switch to another connected provider under Settings → Models.",
       hint,
     ),
     action: { label: "Review model routing", path: "/admin/models" },

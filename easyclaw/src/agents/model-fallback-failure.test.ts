@@ -3,6 +3,7 @@ import { REASON_POLICY, type FailoverReason } from "../canon/reason-policy.js";
 import { describeFailoverError } from "./failover-error.js";
 import {
   createModelFallbackFailureError,
+  formatTerminalModelFailureForUser,
   serializeTerminalModelFailure,
   presentTerminalModelFailure,
 } from "./model-fallback-failure.js";
@@ -434,5 +435,64 @@ describe("a transient provider throttle never presents as the customer's usage l
 
     expect(result.reason).toBe("rate_limit");
     expect(result.title).toBe("Claude usage limit reached");
+  });
+});
+
+describe("unclassified provider failures read as a consumer sentence (tenant 5e6f7082)", () => {
+  // 2026-08-23: an unreadable OpenAI WebSocket error frame classified as
+  // `unknown`, and the card told the customer their models were misconfigured
+  // when they were not. Operator ruling 2026-08-25: benching on `unknown`
+  // stays; the SURFACED notice must be a consumer sentence, never the raw word.
+  const unknownAttempt = {
+    provider: "openai",
+    model: "gpt-5.6-luna",
+    error: "OpenAI WebSocket error frame carried no error detail",
+    reason: "unknown" as const,
+    dispatched: true as const,
+  };
+
+  it("never surfaces the raw reason word to the customer", () => {
+    const error = createModelFallbackFailureError({
+      message: "All models failed (1)",
+      attempts: [unknownAttempt],
+    });
+    const card = formatTerminalModelFailureForUser(error);
+    expect(card).not.toMatch(/\bunknown\b/i);
+    // The structured reason is still carried for routing/telemetry.
+    expect(error.presentation.reason).toBe("unknown");
+  });
+
+  it("names the provider, says what happened, and gives one next step", () => {
+    const error = createModelFallbackFailureError({
+      message: "All models failed (1)",
+      attempts: [unknownAttempt],
+    });
+    const card = formatTerminalModelFailureForUser(error);
+    expect(card).toContain("error we could not read");
+    expect(card).toMatch(/openai/i);
+    expect(card).toContain("paused briefly");
+    expect(card).toContain("Settings → Models");
+  });
+
+  it("does NOT tell the customer their models are misconfigured", () => {
+    // The inversion: the old copy blamed configuration for a provider fault.
+    const error = createModelFallbackFailureError({
+      message: "All models failed (1)",
+      attempts: [unknownAttempt],
+    });
+    expect(formatTerminalModelFailureForUser(error)).not.toContain(
+      "No working model is configured",
+    );
+  });
+
+  it("still blames configuration when the models really are unusable", () => {
+    // Inversion the other way: a model_not_found chain must keep its own arm,
+    // so the new copy cannot have swallowed the configuration case.
+    const error = createModelFallbackFailureError({
+      message: "All models failed (1)",
+      attempts: [{ ...unknownAttempt, reason: "model_not_found" as const }],
+    });
+    const card = formatTerminalModelFailureForUser(error);
+    expect(card).not.toContain("error we could not read");
   });
 });
