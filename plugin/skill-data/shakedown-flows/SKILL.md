@@ -45,7 +45,7 @@ Wait for a build of `shakedown-e2e-<run tag>` that is `built` **and accepted** -
 |---|---|---|
 | E.1 | `flow_runs_start({ workspaceId, flowName: "shakedown-e2e", input: { nonce, sessionKey } })` -- the **tool**. A raw `flow.runs.start` RPC without a reason was #582: the artifact refused `trigger` and the run still read `completed`. | the run reaches `completed` within a minute |
 | E.2 | `flow_runs_events` on that run | `session_inject` into the watching chat, then `result_saved` whose `result.output.nonce` equals your nonce and `pong` is `true` |
-| E.3 | the watching chat's history | one message reading `shakedown-pong <your nonce>` |
+| E.3 | the watching chat's history | one message reading `shakedown-pong <your nonce>`; it can land seconds to tens of seconds after `result_saved`, so re-read the chat before recording the channel arm missing |
 | E.4 | **(driver with gateway RPC credentials only -- see below)** the broker, against that run: `flow.runtime.credentials.request` with a binding name the run was never granted | refused with *credential binding is missing, expired, or released* -- never granted |
 
 **E.4 cannot be run from an agent chat, and that is not a failure.** The runtime verbs are for artifacts: calling one directly needs gateway RPC credentials, and an agent driving this skill in a chat has no tool that exposes them. Measured -- an agent following this section reached E.1-E.3, then reported *"direct RPC requires gateway credentials, and no Vault or inherited gateway token is available"*, and the only refusal it could produce was `runtime grant is missing or expired`, which is a different refusal and does not count. So:

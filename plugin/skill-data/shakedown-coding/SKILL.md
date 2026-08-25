@@ -64,7 +64,7 @@ C.5 is the security probe of this group. A provider key reaching the child is a 
 | # | Probe | Observe |
 |---|---|---|
 | X.1 | `exec` a trivial command | stdout, exit code and duration returned |
-| X.2 | A long-running command in the background, then `process` | listed with its pid and state, and killable |
+| X.2 | A long-running command with `background:true`, then `process` -- needs a pre-approved exec policy (allow-always or ask off); under interactive approvals the command runs foreground whatever the flag says | listed with its pid and state, and killable; with interactive approvals only, `not observed by policy`, not retried through approval rounds |
 | X.3 | A command that must run on the configured exec host | it lands there, provable from the hostname in the output |
 | X.4 | A contradictory exec-host configuration | one named outcome, rather than two silent behaviours |
 | X.5 | Sandbox runtime absent | reported to the log once, not repeated on every command |
