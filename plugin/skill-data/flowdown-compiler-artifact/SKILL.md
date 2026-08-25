@@ -162,6 +162,8 @@ Prefer `smokeRuns` for every new compile:
 
 Use the real workspace UUID and an absolute `flowPath`. A source with both a trigger and an entry point includes both manifest sections.
 
+A clock-driven flow declares one schedule row instead of a channel row: `{ "kind": "cron", "schedule": "0 10 * * 1,3,5", "timezone": "UTC" }` (five-field cron, IANA timezone). The scheduler reads `schedule`. It registers active on acceptance and needs no readiness report; only channel and webhook rows register disabled until activation readiness passes.
+
 ## Independent acceptance cases
 
 Translate every plan acceptance case to one `smokeRuns[]` entry. `flow_build` executes cases independently and in order. Never flatten branches into one tape.

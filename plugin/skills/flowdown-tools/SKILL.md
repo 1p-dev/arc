@@ -381,12 +381,13 @@ A flow's subscription lives in `manifest.triggerSubscriptions`:
 ```json
 {
   "triggerSubscriptions": [
-    { "providerName": "telegram-bot-default", "eventType": "channel.message", "filter": { "messageType": "text" } }
+    { "providerName": "telegram-bot-default", "eventType": "channel.message", "filter": { "messageType": "text" } },
+    { "kind": "cron", "schedule": "0 10 * * 1,3,5", "timezone": "UTC" }
   ]
 }
 ```
 
-Registered when the build is accepted. `flow_triggers_unregister_flow` leaves an internal tombstone so source/build discovery cannot silently reactivate it; accepting a later build explicitly replaces that state. Deleting a flow is a separate source-file lifecycle operation. `filter` is a simple key-path equality check at dispatch time — detailed business filtering belongs in the artifact.
+A `kind: "cron"` row is the scheduler's: `schedule` is a five-field cron expression, `timezone` an IANA name. It registers active on acceptance with no readiness step. Registered when the build is accepted. `flow_triggers_unregister_flow` leaves an internal tombstone so source/build discovery cannot silently reactivate it; accepting a later build explicitly replaces that state. Deleting a flow is a separate source-file lifecycle operation. `filter` is a simple key-path equality check at dispatch time — detailed business filtering belongs in the artifact.
 
 ## Who calls what
 

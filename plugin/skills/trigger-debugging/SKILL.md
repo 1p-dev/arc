@@ -38,7 +38,8 @@ Debug in that order.
 
 ### Cron triggers
 
-Compiled manifests with `triggerSubscriptions[].kind === "cron"` get
+A schedule row in `triggerSubscriptions` (`kind: "cron"`; `type:
+"schedule"` and `eventType: "schedule.fired"` register the same way) is
 fired by `flowCronScheduler` — a 30s `setInterval` ticker in the
 plugin. On each tick:
 
@@ -47,8 +48,10 @@ plugin. On each tick:
   it has never fired).
 - If that next fire time is already `<= now`, the trigger fires once
   and `lastFiredAt` advances. Next tick picks up the slot after that.
-- Schedule + timezone come from the manifest's
-  `schedule` / `timezone` fields.
+- Schedule + timezone come from the row's `schedule` / `timezone`
+  fields; a row written with `cron` or `filter.cron` is read as
+  `schedule`. A schedule row with no expression at all registers
+  disabled with `lastError` starting `unscheduled:`.
 
 A boot log line confirms: `[flow-cron] scheduler started (tick=30000ms)`.
 A fire log line says: `[flow-cron] firing <flowName> trigger <id>

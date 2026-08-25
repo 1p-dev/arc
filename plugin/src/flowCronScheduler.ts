@@ -140,6 +140,11 @@ async function tick(api: OpenClawPluginApi): Promise<void> {
   }
 }
 
+/** One scheduler pass, for tests that need the fire path without the timer. */
+export async function runFlowCronTick(api: OpenClawPluginApi): Promise<void> {
+  await tick(api);
+}
+
 export function startFlowCronScheduler(api: OpenClawPluginApi): void {
   if (_timer) return;
   // Run once shortly after startup so a freshly-restarted gateway

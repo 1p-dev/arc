@@ -12,26 +12,97 @@ import {
 
 export type FlowTriggerRuntimeState = "active" | "draft" | "disabled" | "unregistered";
 
+const SCHEDULE_TYPES = new Set(["cron", "schedule"]);
+
+/**
+ * A schedule row that carries no cron expression is registered, but never
+ * fired: the scheduler has nothing to read. It is kept disabled with this
+ * error so the list names the one repair.
+ */
+export const UNSCHEDULED_CRON_TRIGGER_ERROR =
+  "unscheduled: the schedule trigger row has no cron expression. Add schedule: \"<minute hour day month weekday>\" (and timezone) to the manifest row and recompile.";
+
+/**
+ * Whether a manifest row or a registered subscription declares a clock
+ * schedule. Accepted manifests reach this in three shapes -- `kind: "cron"`,
+ * `type: "schedule"`, and `eventType: "schedule.fired"` under a `cron*`
+ * provider -- and every one is the same trigger: a clock the scheduler
+ * owns, with no external ingress for a readiness report to certify.
+ */
+export function isFlowScheduleDeclaration(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  const declaration = isPlainObject(value.declaration) ? value.declaration : value;
+  const kind = lowerString(declaration.kind) ?? lowerString(value.kind) ?? "";
+  const type = lowerString(declaration.type) ?? lowerString(value.type) ?? "";
+  const eventType = lowerString(declaration.eventType) ?? "";
+  const providerName = lowerString(declaration.providerName) ?? "";
+  return SCHEDULE_TYPES.has(kind)
+    || SCHEDULE_TYPES.has(type)
+    || eventType === "schedule.fired"
+    || providerName.startsWith("cron");
+}
+
+/**
+ * The cron expression (and timezone) a schedule row carries, whichever key
+ * the compiler used: `schedule` is canonical; `cron`, `filter.cron` and the
+ * source-derived `scheduleText` are read as the same thing.
+ */
+export function flowScheduleFromDeclaration(
+  value: unknown,
+): { expression: string; timezone?: string } | null {
+  if (!isPlainObject(value)) return null;
+  const declaration = isPlainObject(value.declaration) ? value.declaration : value;
+  const filter = isPlainObject(declaration.filter) ? declaration.filter : {};
+  const expression = trimmedString(declaration.schedule)
+    ?? trimmedString(declaration.cron)
+    ?? trimmedString(filter.cron)
+    ?? trimmedString(filter.schedule)
+    ?? trimmedString(declaration.scheduleText);
+  if (!expression) return null;
+  const timezone = trimmedString(declaration.timezone) ?? trimmedString(filter.timezone);
+  return timezone ? { expression, timezone } : { expression };
+}
+
+/**
+ * A compiled row the registry cannot place -- no schedule, no known kind, no
+ * eventType -- registers as a disabled event trigger, exactly as before the
+ * schedule shapes were recognised, and says so.
+ */
+export const UNRECOGNISED_TRIGGER_ROW_ERROR =
+  "unrecognised: the manifest trigger row is neither a schedule nor a channel, webhook, poller or event declaration, so it stays disabled. A schedule is { \"kind\": \"cron\", \"schedule\": \"<minute hour day month weekday>\", \"timezone\": \"<IANA name>\" }; external ingress carries an eventType. Fix the row and recompile.";
+
+const KNOWN_COMPILED_KINDS = new Set(["event", "webhook", "poller", "manual"]);
+
+/**
+ * Why a compiled row cannot run, or undefined when it can. Read on load and
+ * persisted at registration, so the list names the repair instead of showing
+ * a silently disabled trigger.
+ */
+export function compiledTriggerRowDiagnostic(value: unknown): string | undefined {
+  if (!isPlainObject(value)) return undefined;
+  const declaration = isPlainObject(value.declaration) ? value.declaration : value;
+  if (declaration.source !== "compiled-build") return undefined;
+  if (isFlowScheduleDeclaration(declaration)) {
+    return flowScheduleFromDeclaration(declaration) ? undefined : UNSCHEDULED_CRON_TRIGGER_ERROR;
+  }
+  if (KNOWN_COMPILED_KINDS.has(lowerString(declaration.kind) ?? "")) return undefined;
+  if (trimmedString(declaration.eventType)) return undefined;
+  return UNRECOGNISED_TRIGGER_ROW_ERROR;
+}
+
 export function flowTriggerRequiresStagedActivation(value: unknown): boolean {
   if (!isPlainObject(value)) return true;
   const declaration = isPlainObject(value.declaration) ? value.declaration : value;
-  const typeValue = typeof declaration.type === "string" ? declaration.type : value.type;
-  const type = typeof typeValue === "string" ? typeValue.trim().toLowerCase() : "";
-  const eventType = typeof declaration.eventType === "string"
-    ? declaration.eventType.trim().toLowerCase()
-    : "";
-  const providerName = typeof declaration.providerName === "string"
-    ? declaration.providerName.trim().toLowerCase()
-    : "";
+  const type = lowerString(declaration.type) ?? lowerString(value.type) ?? "";
   if (type === "manual") return false;
-  if (type === "cron" || eventType === "schedule.fired" || providerName.startsWith("cron")) {
-    return false;
-  }
-  return true;
+  return !isFlowScheduleDeclaration(value);
 }
 
 export function defaultFlowTriggerRegistrationState(value: unknown): FlowTriggerRuntimeState {
-  return flowTriggerRequiresStagedActivation(value) ? "disabled" : "active";
+  if (flowTriggerRequiresStagedActivation(value)) return "disabled";
+  return isFlowScheduleDeclaration(value) && !flowScheduleFromDeclaration(value)
+    ? "disabled"
+    : "active";
 }
 
 export interface FlowTriggerSubscription {
@@ -251,19 +322,25 @@ export function registerFlowTriggerStatesForFlow(params: {
   return subscriptions.map((subscription) => {
     const persisted = normaliseState(getFlowTriggerState(subscription.id)?.state);
     const requiresActivation = flowTriggerRequiresStagedActivation(subscription);
+    const diagnostic = compiledTriggerRowDiagnostic(subscription);
     // Registration starts a new trigger lifecycle. Preserve useful delivery
     // history and counters, but do not let an error from the previous build or
-    // registration block readiness for the replacement.
-    const registeredSubscription = subscription.lastError
-      ? { ...subscription, lastError: undefined }
-      : subscription;
+    // registration block readiness for the replacement. A row that cannot run
+    // carries the reason instead.
+    const registeredSubscription = diagnostic
+      ? { ...subscription, lastError: diagnostic }
+      : subscription.lastError
+        ? { ...subscription, lastError: undefined }
+        : subscription;
+    const unscheduled = diagnostic === UNSCHEDULED_CRON_TRIGGER_ERROR;
     return setFlowTriggerState({
       subscription: registeredSubscription,
       // Activation evidence is bound to one exact accepted build. A later
       // build therefore stages every external declaration disabled, even when
       // its stable subscription id was active before. Schedules and internal
-      // triggers keep the existing explicit/persisted-state behaviour.
-      state: requiresActivation
+      // triggers keep the existing explicit/persisted-state behaviour, except
+      // a schedule with nothing to fire on, which stays disabled and named.
+      state: requiresActivation || unscheduled
         ? "disabled"
         : params.state ?? (
             persisted && persisted !== "unregistered"
@@ -452,14 +529,27 @@ function subscriptionFromCompiledContract(params: {
 }
 
 function normaliseCompiledSubscriptionType(contract: Record<string, unknown>): string {
-  const kind = typeof contract.kind === "string" ? contract.kind.trim().toLowerCase() : "";
-  const eventType = typeof contract.eventType === "string" ? contract.eventType.trim().toLowerCase() : "";
-  if (kind === "cron" || kind === "webhook" || kind === "poller" || kind === "manual") return kind;
-  if (eventType || kind === "event") return "event";
+  if (isFlowScheduleDeclaration(contract)) return "cron";
+  const kind = lowerString(contract.kind) ?? "";
+  if (kind === "webhook" || kind === "poller" || kind === "manual") return kind;
   return "event";
 }
 
 function compiledContractToDeclaration(contract: Record<string, unknown>): Record<string, unknown> | null {
+  if (isFlowScheduleDeclaration(contract)) {
+    // Every schedule shape lands on the one declaration the scheduler and the
+    // UI read: `type: "cron"` with the expression under `schedule`. A row that
+    // already carries the canonical keys keeps its key order, so its stable
+    // subscription id is unchanged.
+    const schedule = flowScheduleFromDeclaration(contract);
+    return {
+      ...contract,
+      type: "cron",
+      source: "compiled-build",
+      ...(schedule ? { schedule: schedule.expression } : {}),
+      ...(schedule?.timezone ? { timezone: schedule.timezone } : {}),
+    };
+  }
   const kind = typeof contract.kind === "string" ? contract.kind.trim().toLowerCase() : "event";
   const eventType = typeof contract.eventType === "string" ? contract.eventType.trim() : undefined;
   const channel = typeof contract.channel === "string" ? contract.channel.trim() : undefined;
@@ -530,7 +620,7 @@ function hydrateSubscription(params: {
     fireCount: Number(state?.fireCount ?? 0),
     lastFiredAt: state?.lastFiredAt ?? undefined,
     lastRunId: state?.lastRunId ?? undefined,
-    lastError: state?.lastError ?? undefined,
+    lastError: state?.lastError ?? compiledTriggerRowDiagnostic(params.declaration),
     nextFireAt: null,
   };
 }
@@ -597,4 +687,14 @@ function makeSubscriptionId(workspaceId: string, flowName: string, flowPath: str
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function trimmedString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function lowerString(value: unknown): string | undefined {
+  return trimmedString(value)?.toLowerCase();
 }

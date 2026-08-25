@@ -6,9 +6,14 @@ import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
 import {
+  UNRECOGNISED_TRIGGER_ROW_ERROR,
+  UNSCHEDULED_CRON_TRIGGER_ERROR,
+  flowTriggerRequiresStagedActivation,
+  isFlowScheduleDeclaration,
   recordFlowTriggerFire,
   setFlowTriggerState,
 } from "../../plugin/src/flowTriggerRegistry.js";
+import { runFlowCronTick } from "../../plugin/src/flowCronScheduler.js";
 import { setFlowArtifactRuntimeDependenciesForTests } from "../../plugin/src/flowArtifactRunner.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import {
@@ -23,7 +28,10 @@ import {
 } from "../../plugin/src/flowReadinessRegistry.js";
 import { listFlows } from "../../plugin/src/flowList.js";
 import { getRun, listEvents, listRuns } from "../../plugin/src/flowRegistry.js";
-import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.js";
+import {
+  registerFlowRuntimeGateway,
+  resolveAcceptedBuildTriggerState,
+} from "../../plugin/src/flowRuntimeGateway.js";
 import { commitAcceptedFlowBuild } from "../../plugin/src/runtime/flowBuildCommit.js";
 import {
   channelEventMatches,
@@ -1555,3 +1563,199 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void
   }
   throw new Error("timed out waiting for condition");
 }
+
+// A compiled manifest declared its only trigger as
+// `{"type":"schedule","cron":"0 10 * * 1,3,5","timezone":"UTC"}`. The registry
+// keyed on `kind` alone, typed the row `event`, staged it disabled, and the
+// activation gate then demanded a readiness report that no schedule can be
+// issued -- an un-activatable trigger by construction, and the scheduler would
+// not have read `cron` even if it had been active.
+describe("schedule-only compiled triggers", () => {
+  const customerRow = { type: "schedule", cron: "0 10 * * 1,3,5", timezone: "UTC" };
+
+  function scheduleFlow(name: string, prose = "Every Monday, Wednesday and Friday at 10:00 UTC."): string {
+    return writeFlow(name, baseFlow(prose).replace("# Flow: trigger-stale", `# Flow: ${name}`));
+  }
+
+  function acceptCompiledBuild(name: string, flowPath: string, row: Record<string, unknown>) {
+    const artifactPath = nodePath.join(tmpDir, `artifact-${name}.mjs`);
+    nodeFs.writeFileSync(artifactPath, `console.log('${name} ran');\n`);
+    return createFlowBuild({
+      workspaceId: "ws_test",
+      flowName: name,
+      flowPath,
+      sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+      artifact: { command: process.execPath, args: [artifactPath], cwd: tmpDir },
+      compileReport: { triggerSubscriptions: [row] },
+    });
+  }
+
+  async function listed(api: ReturnType<typeof makeApi>, flowName: string): Promise<any> {
+    const response = await api.call("flowdown.triggers.list");
+    expect(response.ok).toBe(true);
+    return response.payload.subscriptions.find((entry: any) => entry.flowName === flowName);
+  }
+
+  it("registers the customer's `type: schedule` row as an active cron trigger that activates without a readiness report", async () => {
+    const flowPath = scheduleFlow("schedule-only");
+    expect(resolveAcceptedBuildTriggerState(undefined, { triggerSubscriptions: [customerRow] })).toBe("active");
+    acceptCompiledBuild("schedule-only", flowPath, customerRow);
+
+    const api = makeApi();
+    const sub = await listed(api, "schedule-only");
+    expect(sub).toMatchObject({
+      type: "cron",
+      state: "active",
+      declaration: {
+        type: "cron",
+        source: "compiled-build",
+        schedule: "0 10 * * 1,3,5",
+        timezone: "UTC",
+      },
+    });
+    expect(flowTriggerRequiresStagedActivation(sub)).toBe(false);
+
+    // The two activation paths the customer had: the RPC the UI calls and the
+    // agent tool. Neither may ask a schedule for a readiness report.
+    expect(await api.call("flowdown.triggers.setState", { id: sub.id, state: "disabled" }))
+      .toMatchObject({ ok: true });
+    expect(await api.call("flowdown.triggers.setState", { id: sub.id, state: "active" }))
+      .toMatchObject({ ok: true, payload: { subscription: { state: "active" } } });
+    expect(await api.call("flowdown.triggers.setState", { id: sub.id, state: "disabled" }))
+      .toMatchObject({ ok: true });
+    getDb().prepare("UPDATE workspaces SET kind = 'agent', agentId = 'main' WHERE id = ?").run("ws_test");
+    const stateTool = createFlowTriggersSetStateTool(workspaceDir, { agentId: "main" });
+    const activated = await stateTool.execute("tool-activate", { id: sub.id, state: "active" });
+    expect(JSON.parse(activated.content[0]?.text ?? "{}"))
+      .toMatchObject({ ok: true, subscription: { state: "active" } });
+    expect(getDb().prepare("SELECT state FROM flow_trigger_state WHERE id = ?").get(sub.id))
+      .toEqual({ state: "active" });
+  });
+
+  // A build accepted BEFORE this fix carries one of these rows as-is; the
+  // registry reads it on load, so the trigger heals on the next roll with no
+  // recompile (createFlowBuild bypasses acceptance, exactly like a stored row).
+  const legacyShapes: Array<[string, Record<string, unknown>]> = [
+    // The row in the shape flow_builds.compileReport stored it.
+    ["type-schedule", { type: "schedule", cron: "0 10 * * 1,3,5", timezone: "UTC" }],
+    ["batch-report provider event", {
+      providerName: "cron-default",
+      eventType: "schedule.fired",
+      filter: { cron: "0 7 * * *", timezone: "UTC" },
+    }],
+    ["canonical kind cron", { kind: "cron", schedule: "0 7 * * *", timezone: "UTC" }],
+  ];
+  for (const [label, row] of legacyShapes) {
+    it(`pre-fix flow heals on load: ${label}`, async () => {
+      expect(isFlowScheduleDeclaration(row)).toBe(true);
+      expect(flowTriggerRequiresStagedActivation(row)).toBe(false);
+      expect(resolveAcceptedBuildTriggerState(undefined, { triggerSubscriptions: [row] })).toBe("active");
+      acceptCompiledBuild("schedule-legacy", scheduleFlow("schedule-legacy"), row);
+
+      const api = makeApi();
+      const sub = await listed(api, "schedule-legacy");
+      expect(sub).toMatchObject({
+        type: "cron",
+        state: "active",
+        declaration: { type: "cron", schedule: String(row.schedule ?? row.cron ?? (row.filter as any)?.cron), timezone: "UTC" },
+      });
+      expect(sub.lastError).toBeUndefined();
+      expect(await api.call("flowdown.triggers.setState", { id: sub.id, state: "active" }))
+        .toMatchObject({ ok: true, payload: { subscription: { state: "active" } } });
+    });
+  }
+
+  it("pre-fix flow with a row nothing recognises stays disabled, as before, and names the shape", async () => {
+    const stray = { type: "timer", every: "5m" };
+    expect(isFlowScheduleDeclaration(stray)).toBe(false);
+    expect(flowTriggerRequiresStagedActivation(stray)).toBe(true);
+    acceptCompiledBuild("schedule-stray", scheduleFlow("schedule-stray", "Every five minutes."), stray);
+
+    const api = makeApi();
+    const sub = await listed(api, "schedule-stray");
+    expect(sub).toMatchObject({ type: "event", state: "disabled", lastError: UNRECOGNISED_TRIGGER_ROW_ERROR });
+    expect(await api.call("flowdown.triggers.setState", { id: sub.id, state: "active" })).toMatchObject({
+      ok: false,
+      payload: { message: expect.stringContaining("activation_readiness_required") },
+    });
+  });
+
+  it("still stages a channel row disabled and still refuses to activate it without a readiness report", async () => {
+    const channelRow = {
+      kind: "event",
+      eventType: "channel.message",
+      channel: "email",
+      filter: {
+        source: "channel",
+        channel: "email",
+        accountId: "support",
+        from: ["sender@example.com"],
+        messageType: "text",
+      },
+    };
+    expect(isFlowScheduleDeclaration(channelRow)).toBe(false);
+    expect(flowTriggerRequiresStagedActivation(channelRow)).toBe(true);
+    expect(resolveAcceptedBuildTriggerState(undefined, { triggerSubscriptions: [channelRow] })).toBe("disabled");
+    acceptCompiledBuild("channel-still-gated", scheduleFlow("channel-still-gated", "When a support email arrives."), channelRow);
+
+    const api = makeApi();
+    const sub = await listed(api, "channel-still-gated");
+    expect(sub).toMatchObject({ type: "event", state: "disabled" });
+    expect(await api.call("flowdown.triggers.setState", { id: sub.id, state: "active" })).toMatchObject({
+      ok: false,
+      payload: { message: expect.stringContaining("activation_readiness_required") },
+    });
+  });
+
+  it("registers a schedule row with no expression disabled and names the repair", async () => {
+    const bare = { kind: "cron" };
+    expect(isFlowScheduleDeclaration(bare)).toBe(true);
+    // Not readiness-gated: a report is not the repair, an expression is.
+    expect(flowTriggerRequiresStagedActivation(bare)).toBe(false);
+    acceptCompiledBuild("schedule-without-expression", scheduleFlow("schedule-without-expression"), bare);
+
+    const api = makeApi();
+    const sub = await listed(api, "schedule-without-expression");
+    expect(sub).toMatchObject({ type: "cron", state: "disabled" });
+    expect(sub.declaration.schedule).toBeUndefined();
+    const registered = await api.call("flowdown.triggers.reregisterFlow", {
+      workspaceId: "ws_test",
+      flowName: "schedule-without-expression",
+    });
+    expect(registered).toMatchObject({
+      ok: true,
+      payload: {
+        subscriptions: [{ id: sub.id, state: "disabled", lastError: UNSCHEDULED_CRON_TRIGGER_ERROR }],
+      },
+    });
+  });
+
+  it("fires the customer's schedule shape through the cron scheduler once a slot is due", async () => {
+    const flowPath = scheduleFlow("schedule-fires", "Every minute.");
+    acceptCompiledBuild("schedule-fires", flowPath, { type: "schedule", cron: "* * * * *", timezone: "UTC" });
+    // A subscription's registration time is its source's mtime; put it before
+    // the previous minute boundary so exactly one slot is already due.
+    const past = new Date(Date.now() - 3 * 60_000);
+    nodeFs.utimesSync(flowPath, past, past);
+
+    const api = makeApi();
+    // The scheduler takes the plugin API (logger + runtime), not the test wrapper.
+    const pluginApi = {
+      logger: { info() {}, warn() {} },
+      runtime: {
+        subagent: {
+          run: async () => ({ runId: "agent_run_1" }),
+          waitForRun: async () => ({ status: "ok" }),
+          getSessionMessages: async () => ({ messages: [] }),
+        },
+      },
+    };
+    await runFlowCronTick(pluginApi as any);
+    await waitFor(() => listRuns({ workspaceId: "ws_test", flowName: "schedule-fires" }).length === 1);
+    const run = listRuns({ workspaceId: "ws_test", flowName: "schedule-fires" })[0];
+    await waitFor(() => getRun(run.id)?.status === "completed");
+    const sub = await listed(api, "schedule-fires");
+    expect(sub).toMatchObject({ type: "cron", state: "active", fireCount: 1, lastRunId: run.id });
+  });
+});
+

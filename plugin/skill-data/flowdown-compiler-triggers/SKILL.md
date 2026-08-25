@@ -11,6 +11,8 @@ metadata:
 
 # External-service triggers
 
+A clock is not an external service. A scheduled flow declares one manifest row, `{ "kind": "cron", "schedule": "<five-field cron>", "timezone": "<IANA name>" }`, registers active on acceptance and skips readiness entirely.
+
 Prefer webhooks when the service supports them. Use polling only when webhooks are unavailable or the operator chooses it for a recorded reason.
 
 The gateway owns authentication, replay protection, rate limits and request-size limits. Generated code receives only a validated event and uses `rt.credentials` for later provider calls. Never put a signing secret, broker capability, raw credential environment variable or credential file in generated code, notes, logs or emitted events.
