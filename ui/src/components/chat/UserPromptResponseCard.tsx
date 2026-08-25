@@ -13,6 +13,8 @@ interface PersistedAnswer {
 
 interface UserPromptResponsePayload {
   skipped: boolean;
+  /** The operator closed the whole card rather than skipping a question. */
+  closed?: boolean;
   answers: Record<string, unknown>;
   persisted?: Record<string, PersistedAnswer>;
 }
@@ -28,11 +30,15 @@ export interface UserPromptResponseEntry {
 export interface ParsedUserPromptResponse {
   promptId?: string;
   skipped: boolean;
+  /** Closed outright. A stricter case of skipped, and reported as its own. */
+  closed: boolean;
   entries: UserPromptResponseEntry[];
   additionalText?: string;
 }
 
 const RESPONSE_MARKER = "<!-- user_prompt_response:";
+/** Kept in step with the same constant in UserPromptCard. */
+export const CLOSED_TEXT = "Closed this question without answering.";
 const ANSWER_LINE = /^\*\*(.+?):\*\*\s*(.*)$/u;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -92,6 +98,7 @@ function parsePayload(value: unknown): UserPromptResponsePayload | null {
 
   return {
     skipped: value.skipped,
+    closed: value.closed === true,
     answers: value.answers,
     persisted,
   };
@@ -122,7 +129,7 @@ export function parseUserPromptResponse(text: string): ParsedUserPromptResponse 
 
   for (const line of visibleText.split(/\r?\n/u)) {
     const trimmed = line.trim();
-    if (!trimmed || (payload.skipped && trimmed === "Skipped.")) continue;
+    if (!trimmed || (payload.skipped && (trimmed === "Skipped." || trimmed === CLOSED_TEXT))) continue;
     const match = trimmed.match(ANSWER_LINE);
     if (match) {
       summaries.push({ label: match[1].trim(), value: cleanSummaryValue(match[2]) });
@@ -149,6 +156,7 @@ export function parseUserPromptResponse(text: string): ParsedUserPromptResponse 
   return {
     promptId,
     skipped: payload.skipped,
+    closed: payload.closed === true,
     entries,
     additionalText: additionalLines.join("\n").trim() || undefined,
   };
@@ -160,7 +168,9 @@ export function UserPromptResponseCard({ response }: { response: ParsedUserPromp
     response.entries.length === vaultEntries.length &&
     vaultEntries.length > 0 &&
     vaultEntries.every((entry) => Boolean(entry.persistedName));
-  const title = response.skipped
+  const title = response.closed
+    ? "Prompt closed"
+    : response.skipped
     ? "Prompt skipped"
     : allVaultEntriesPersisted
       ? "Saved to Vault"

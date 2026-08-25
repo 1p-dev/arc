@@ -18,6 +18,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { CLOSED_TEXT } from "@/components/chat/UserPromptResponseCard";
 import { captureVaultMaterial, type VaultCaptureReceipt } from "@/gateway/vaultApi";
 import {
   Check,
@@ -1087,8 +1088,13 @@ export function UserPromptCard({
    */
   const handleSkipAll = useCallback(() => {
     if (submitting || localSubmitted || localSkipped) return;
-    const payload = JSON.stringify({ skipped: true, answers: {} });
-    const messageText = `Skipped.\n\n<!-- user_prompt_response:${promptId} ${payload} -->`;
+    // Reported to the agent like any other answer, and distinguishably: it
+    // still reads as skipped, so anything already handling that keeps working,
+    // but `closed` says the operator dismissed the whole card rather than
+    // waving one question through. An agent that asked four things deserves to
+    // know none of them are coming.
+    const payload = JSON.stringify({ skipped: true, closed: true, answers: {} });
+    const messageText = `${CLOSED_TEXT}\n\n<!-- user_prompt_response:${promptId} ${payload} -->`;
     onSubmit(messageText, messageText);
     submittedPrompts.add(stableKey);
     setLocalSkipped(true);

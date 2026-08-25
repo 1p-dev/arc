@@ -166,6 +166,7 @@ describe("internal runtime message widgets", () => {
     expect(parseUserPromptResponse(USER_PROMPT_RESPONSE)).toEqual({
       promptId: "prompt-1",
       skipped: false,
+      closed: false,
       entries: [{
         id: "api_token",
         label: "Cloud service API token",
@@ -188,6 +189,19 @@ describe("internal runtime message widgets", () => {
       vaultBacked: true,
     });
     expect(response?.additionalText).toBe("This note should remain visible.");
+  });
+
+  it("tells a closed card apart from a skipped question", () => {
+    const closed = parseUserPromptResponse(
+      '<!-- user_prompt_response:prompt-9 {"skipped":true,"closed":true,"answers":{}} -->',
+    );
+    // Still skipped, so existing handling keeps working, and closed on top.
+    expect(closed).toMatchObject({ promptId: "prompt-9", skipped: true, closed: true });
+
+    const skipped = parseUserPromptResponse(
+      '<!-- user_prompt_response:prompt-9 {"skipped":true,"answers":{}} -->',
+    );
+    expect(skipped).toMatchObject({ skipped: true, closed: false });
   });
 
   it("leaves malformed response markers on the normal message path", () => {
