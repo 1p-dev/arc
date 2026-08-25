@@ -552,13 +552,19 @@ function subscriptionFromCompiledContract(params: {
   const type = normaliseCompiledSubscriptionType(params.contract);
   const declaration = compiledContractToDeclaration(params.contract);
   if (!declaration) return null;
+  const id = compiledSubscriptionId({ ...params, declaration });
+  if (isFlowScheduleDeclaration(params.contract)) {
+    // A schedule row that was registered before its shape was recognised
+    // carries its state under the id of the declaration it had then. Adopt
+    // that row, so a roll changes what the trigger IS, never whether it is
+    // on: a schedule left disabled stays disabled until someone enables it.
+    adoptFlowTriggerState(
+      compiledSubscriptionId({ ...params, declaration: legacyCompiledContractDeclaration(params.contract) }),
+      id,
+    );
+  }
   return hydrateSubscription({
-    id: makeSubscriptionId(
-      params.workspaceId,
-      params.flowName,
-      params.flowPath,
-      `compiled:${params.index}:${JSON.stringify(declaration)}`,
-    ),
+    id,
     workspaceId: params.workspaceId,
     flowName: params.flowName,
     flowPath: params.flowPath,
@@ -568,10 +574,51 @@ function subscriptionFromCompiledContract(params: {
   });
 }
 
+function compiledSubscriptionId(params: {
+  workspaceId: string;
+  flowName: string;
+  flowPath: string;
+  index: number;
+  declaration: Record<string, unknown>;
+}): string {
+  return makeSubscriptionId(
+    params.workspaceId,
+    params.flowName,
+    params.flowPath,
+    `compiled:${params.index}:${JSON.stringify(params.declaration)}`,
+  );
+}
+
+/** Move a state row from the id a trigger had to the id it has now, once. */
+function adoptFlowTriggerState(fromId: string, toId: string): void {
+  if (fromId === toId) return;
+  const db = getDb();
+  if (db.prepare("SELECT 1 FROM flow_trigger_state WHERE id = ?").get(toId)) return;
+  db.prepare("UPDATE flow_trigger_state SET id = ? WHERE id = ?").run(toId, fromId);
+}
+
+/** The id a schedule row registered under before its shape was recognised. */
+export function legacyCompiledSubscriptionId(params: {
+  workspaceId: string;
+  flowName: string;
+  flowPath: string;
+  index: number;
+  contract: Record<string, unknown>;
+}): string {
+  return compiledSubscriptionId({
+    ...params,
+    declaration: legacyCompiledContractDeclaration(params.contract),
+  });
+}
+
 function normaliseCompiledSubscriptionType(contract: Record<string, unknown>): string {
   if (isFlowScheduleDeclaration(contract)) return "cron";
+  return legacyCompiledSubscriptionType(contract);
+}
+
+function legacyCompiledSubscriptionType(contract: Record<string, unknown>): string {
   const kind = lowerString(contract.kind) ?? "";
-  if (kind === "webhook" || kind === "poller" || kind === "manual") return kind;
+  if (kind === "cron" || kind === "webhook" || kind === "poller" || kind === "manual") return kind;
   return "event";
 }
 
@@ -590,6 +637,11 @@ function compiledContractToDeclaration(contract: Record<string, unknown>): Recor
       ...(schedule?.timezone ? { timezone: schedule.timezone } : {}),
     };
   }
+  return legacyCompiledContractDeclaration(contract);
+}
+
+/** The declaration every compiled row produced before schedule shapes were recognised. */
+function legacyCompiledContractDeclaration(contract: Record<string, unknown>): Record<string, unknown> {
   const kind = typeof contract.kind === "string" ? contract.kind.trim().toLowerCase() : "event";
   const eventType = typeof contract.eventType === "string" ? contract.eventType.trim() : undefined;
   const channel = typeof contract.channel === "string" ? contract.channel.trim() : undefined;
@@ -607,7 +659,7 @@ function compiledContractToDeclaration(contract: Record<string, unknown>): Recor
 
   const declaration: Record<string, unknown> = {
     ...contract,
-    type: normaliseCompiledSubscriptionType(contract),
+    type: legacyCompiledSubscriptionType(contract),
     source: "compiled-build",
   };
   if (Object.keys(filter).length > 0) declaration.filter = filter;

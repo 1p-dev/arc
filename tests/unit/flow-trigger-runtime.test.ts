@@ -11,6 +11,7 @@ import {
   assertCompiledTriggerRowsAcceptable,
   flowTriggerRequiresStagedActivation,
   isFlowScheduleDeclaration,
+  legacyCompiledSubscriptionId,
   recordFlowTriggerFire,
   setFlowTriggerState,
 } from "../../plugin/src/flowTriggerRegistry.js";
@@ -1667,6 +1668,151 @@ describe("schedule-only compiled triggers", () => {
         .toMatchObject({ ok: true, payload: { subscription: { state: "active" } } });
     });
   }
+
+  // Shapes seen on mai's own pre-fix builds (2026-05-25): a row with both
+  // `type: "event"` and `eventType: "schedule.fired"` under a cron provider, and
+  // a bare `type: "cron"` row. Each is the same clock.
+  const wildShapes: Array<[string, Record<string, unknown>]> = [
+    ["type event + schedule.fired provider (mai subscription-nudge)", {
+      type: "event",
+      eventType: "schedule.fired",
+      providerName: "cron-default",
+      schedule: "0 8 * * *",
+      timezone: "Europe/Malta",
+      filter: { cron: "0 8 * * *", timezone: "Europe/Malta" },
+    }],
+    ["bare type cron (mai subscription-nudge, earlier build)", { type: "cron", schedule: "0 8 * * *", timezone: "Europe/Malta" }],
+  ];
+  for (const [label, row] of wildShapes) {
+    it(`pre-fix flow heals on load: ${label}`, async () => {
+      expect(isFlowScheduleDeclaration(row)).toBe(true);
+      expect(resolveAcceptedBuildTriggerState(undefined, { triggerSubscriptions: [row] })).toBe("active");
+      acceptCompiledBuild("schedule-wild", scheduleFlow("schedule-wild", "Every morning at eight, Malta time."), row);
+      const sub = await listed(makeApi(), "schedule-wild");
+      expect(sub).toMatchObject({
+        type: "cron",
+        state: "active",
+        declaration: { type: "cron", schedule: "0 8 * * *", timezone: "Europe/Malta" },
+      });
+      expect(sub.lastError).toBeUndefined();
+    });
+  }
+
+  it("pre-fix flow heals on load and keeps its state: a row left disabled stays disabled, then enables", async () => {
+    // The customer's row was registered disabled before the fix under the id
+    // its then-declaration produced. Healing must change what the trigger IS,
+    // never whether it is on -- a roll does not enable triggers by itself.
+    const flowPath = scheduleFlow("schedule-kept-off");
+    const legacyId = legacyCompiledSubscriptionId({
+      workspaceId: "ws_test",
+      flowName: "schedule-kept-off",
+      flowPath,
+      index: 0,
+      contract: customerRow,
+    });
+    getDb().prepare(
+      `INSERT INTO flow_trigger_state (id, workspaceId, flowName, flowPath, state, fireCount, lastFiredAt, lastRunId, lastError, registeredAt, updatedAt)
+       VALUES (?, 'ws_test', 'schedule-kept-off', ?, 'disabled', 0, NULL, NULL, NULL, ?, ?)`,
+    ).run(legacyId, flowPath, Date.now() - 60_000, Date.now() - 60_000);
+    acceptCompiledBuild("schedule-kept-off", flowPath, customerRow);
+
+    const api = makeApi();
+    const sub = await listed(api, "schedule-kept-off");
+    expect(sub.id).not.toBe(legacyId);
+    expect(sub).toMatchObject({ type: "cron", state: "disabled", declaration: { schedule: "0 10 * * 1,3,5" } });
+    expect(getDb().prepare("SELECT id, state FROM flow_trigger_state WHERE flowName = 'schedule-kept-off'").all())
+      .toEqual([{ id: sub.id, state: "disabled" }]);
+    expect(await api.call("flowdown.triggers.setState", { id: sub.id, state: "active" }))
+      .toMatchObject({ ok: true, payload: { subscription: { state: "active" } } });
+  });
+
+  it("pre-fix flow heals on load and keeps its state: a row that was active stays active", async () => {
+    const row = { providerName: "cron-default", eventType: "schedule.fired", filter: { cron: "0 7 * * *" } };
+    const flowPath = scheduleFlow("schedule-kept-on");
+    const legacyId = legacyCompiledSubscriptionId({ workspaceId: "ws_test", flowName: "schedule-kept-on", flowPath, index: 0, contract: row });
+    getDb().prepare(
+      `INSERT INTO flow_trigger_state (id, workspaceId, flowName, flowPath, state, fireCount, lastFiredAt, lastRunId, lastError, registeredAt, updatedAt)
+       VALUES (?, 'ws_test', 'schedule-kept-on', ?, 'active', 3, NULL, NULL, NULL, ?, ?)`,
+    ).run(legacyId, flowPath, Date.now() - 60_000, Date.now() - 60_000);
+    acceptCompiledBuild("schedule-kept-on", flowPath, row);
+    const sub = await listed(makeApi(), "schedule-kept-on");
+    expect(sub).toMatchObject({ type: "cron", state: "active", fireCount: 3, declaration: { schedule: "0 7 * * *" } });
+  });
+
+  it("adoption is one-way and idempotent: a second load moves nothing", async () => {
+    const flowPath = scheduleFlow("schedule-second-load");
+    const legacyId = legacyCompiledSubscriptionId({ workspaceId: "ws_test", flowName: "schedule-second-load", flowPath, index: 0, contract: customerRow });
+    getDb().prepare(
+      `INSERT INTO flow_trigger_state (id, workspaceId, flowName, flowPath, state, fireCount, lastFiredAt, lastRunId, lastError, registeredAt, updatedAt)
+       VALUES (?, 'ws_test', 'schedule-second-load', ?, 'disabled', 2, NULL, NULL, NULL, 1000, 1000)`,
+    ).run(legacyId, flowPath);
+    acceptCompiledBuild("schedule-second-load", flowPath, customerRow);
+    const api = makeApi();
+    const first = await listed(api, "schedule-second-load");
+    const rowsAfterFirst = getDb().prepare("SELECT * FROM flow_trigger_state WHERE flowName = 'schedule-second-load' ORDER BY id").all();
+    const second = await listed(api, "schedule-second-load");
+    const rowsAfterSecond = getDb().prepare("SELECT * FROM flow_trigger_state WHERE flowName = 'schedule-second-load' ORDER BY id").all();
+    expect(second.id).toBe(first.id);
+    expect(rowsAfterSecond).toEqual(rowsAfterFirst);
+    expect(rowsAfterFirst).toMatchObject([{ id: first.id, state: "disabled", fireCount: 2, updatedAt: 1000 }]);
+  });
+
+  it("when both ids carry state the row under the new id wins and the legacy row is left alone", async () => {
+    const flowPath = scheduleFlow("schedule-both-ids");
+    const legacyId = legacyCompiledSubscriptionId({ workspaceId: "ws_test", flowName: "schedule-both-ids", flowPath, index: 0, contract: customerRow });
+    const insert = getDb().prepare(
+      `INSERT INTO flow_trigger_state (id, workspaceId, flowName, flowPath, state, fireCount, lastFiredAt, lastRunId, lastError, registeredAt, updatedAt)
+       VALUES (?, 'ws_test', 'schedule-both-ids', ?, ?, 0, NULL, NULL, NULL, 1000, 1000)`,
+    );
+    insert.run(legacyId, flowPath, "disabled");
+    acceptCompiledBuild("schedule-both-ids", flowPath, customerRow);
+    const api = makeApi();
+    // Someone enabled the healed trigger on this box before this load ran.
+    const healed = await listed(api, "schedule-both-ids");
+    expect(healed.state).toBe("disabled");
+    expect(await api.call("flowdown.triggers.setState", { id: healed.id, state: "active" })).toMatchObject({ ok: true });
+    // Re-create the legacy row beside it (as a box where adoption never ran would hold it).
+    insert.run(legacyId, flowPath, "disabled");
+    const again = await listed(api, "schedule-both-ids");
+    expect(again).toMatchObject({ id: healed.id, state: "active" });
+    expect(getDb().prepare("SELECT id, state FROM flow_trigger_state WHERE flowName = 'schedule-both-ids' ORDER BY state").all())
+      .toEqual([{ id: healed.id, state: "active" }, { id: legacyId, state: "disabled" }]);
+  });
+
+  it("the legacy id is the id the world stored: a stored row on 5d1c0e7a and subscription-nudge on mai", () => {
+    // Known answers for stored legacy rows (one trigger listed disabled)
+    // and from mai's live trigger list; inputs are the stored build rows.
+    expect(legacyCompiledSubscriptionId({
+      workspaceId: "5d1c0e7a-2f4b-4c86-9a3d-0b7e6c5f4a21",
+      flowName: "example-research-schedule",
+      flowPath: "/home/node/.openclaw/workspaces/example-workspace-registered/flows/example-research-schedule/FLOW.md",
+      index: 0,
+      contract: { type: "schedule", cron: "0 10 * * 1,3,5", timezone: "UTC" },
+    })).toBe("flow_trigger_a9a4ec52ed4520ffdcdf85a9887b80da");
+    expect(legacyCompiledSubscriptionId({
+      workspaceId: "e8151e04-a27f-4abb-aa7f-a253b0e27170",
+      flowName: "subscription-nudge",
+      flowPath: "/home/operator/.openclaw/workspaces/main/flows/subscription-nudge/FLOW.md",
+      index: 0,
+      contract: {
+        type: "event",
+        eventType: "schedule.fired",
+        providerName: "cron-default",
+        schedule: "0 8 * * *",
+        timezone: "Europe/Malta",
+        filter: { cron: "0 8 * * *", timezone: "Europe/Malta" },
+        description: "Nudge subscribers every morning at 08:00 Europe/Malta",
+      },
+    })).toBe("flow_trigger_710b68013345744e8181634c299089c0");
+  });
+
+  it("a canonical row keeps the id it always had", async () => {
+    const row = { kind: "cron", schedule: "0 9 * * 1-5", timezone: "Europe/London" };
+    const flowPath = scheduleFlow("schedule-canonical-id");
+    acceptCompiledBuild("schedule-canonical-id", flowPath, row);
+    const sub = await listed(makeApi(), "schedule-canonical-id");
+    expect(sub.id).toBe(legacyCompiledSubscriptionId({ workspaceId: "ws_test", flowName: "schedule-canonical-id", flowPath, index: 0, contract: row }));
+  });
 
   it("pre-fix flow with a row nothing recognises stays disabled, as before, and names the shape", async () => {
     const stray = { type: "timer", every: "5m" };
