@@ -27,6 +27,7 @@ import {
   Lock,
   MessageSquare,
   SkipForward,
+  X,
 } from "lucide-react";
 
 // LLMs sometimes emit JSON-escaped prose into these description strings (literal
@@ -1073,6 +1074,26 @@ export function UserPromptCard({
     ],
   );
 
+  /**
+   * Close the prompt outright: answer "skipped" for the whole form rather than
+   * the one question on screen.
+   *
+   * It still sends the response, which is the part that matters. The agent is
+   * usually blocked waiting on this prompt, so a close that merely hid the
+   * card would strand the run with nothing on screen to say why. Once the
+   * response is sent the card renders nothing at all (see the `submitted`
+   * branch below), so this is the "remove it" the operator wants without
+   * rewriting the message the prompt was persisted in.
+   */
+  const handleSkipAll = useCallback(() => {
+    if (submitting || localSubmitted || localSkipped) return;
+    const payload = JSON.stringify({ skipped: true, answers: {} });
+    const messageText = `Skipped.\n\n<!-- user_prompt_response:${promptId} ${payload} -->`;
+    onSubmit(messageText, messageText);
+    submittedPrompts.add(stableKey);
+    setLocalSkipped(true);
+  }, [submitting, localSubmitted, localSkipped, promptId, onSubmit, stableKey]);
+
   const handleSkipField = useCallback(() => {
     if (submitting || localSubmitted || localSkipped) return; // guard against double-fire
     if (isPaginated) {
@@ -1242,13 +1263,29 @@ export function UserPromptCard({
         isPaginated ? (currentField?.label ?? "Agent question") : (args.title ?? "Agent question")
       }
       className={cn(
-        "my-2 rounded-lg border overflow-hidden transition-colors duration-200",
+        "relative my-2 rounded-lg border overflow-hidden transition-colors duration-200",
         submitted ? "border-border bg-muted/20" : "border-primary/30 bg-card",
       )}
     >
+      {/* Close. Only when the prompt allows skipping: an agent that marked a
+          question required is owed an answer, and a one-click dismissal would
+          quietly break that contract. */}
+      {skippable && (
+        <button
+          type="button"
+          onClick={handleSkipAll}
+          disabled={submitting}
+          aria-label="Skip this question"
+          title="Skip this question"
+          className="absolute right-1.5 top-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/60 transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      )}
+
       {/* Header */}
       {(isPaginated ? currentField : args.title || args.description) && (
-        <div className="px-4 pt-3 pb-1">
+        <div className="px-4 pt-3 pb-1 pr-10">
           {(isPaginated ? currentField?.label : args.title) && (
             <div className="flex items-center gap-2">
               <MessageSquare className="w-4 h-4 text-primary" aria-hidden="true" />
