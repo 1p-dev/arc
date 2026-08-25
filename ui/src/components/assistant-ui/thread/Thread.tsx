@@ -21,7 +21,7 @@ import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { BOTTOM_TAB_BAR_HEIGHT_PX } from "@/components/mobile/BottomTabBar";
-import { useMessageWindow, useChatComposer, useChatHistoryState, useChatIsCompacting } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useMessageWindow, useChatComposer, useChatHistoryState, useChatCompactionBannerVisible } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
@@ -606,7 +606,8 @@ const Thread = ({
   // Share it with the composer below so this thread adds no duplicate listener.
   const keyboardOpen = useKeyboardOpen();
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
-  const isCompacting = useChatIsCompacting();
+  // One definition, shared with the durable row so exactly one of them shows.
+  const showCompactionBanner = useChatCompactionBannerVisible();
   const [voiceResponseActive, setVoiceResponseActive] = useState(false);
 
   // Open reveal (see the settle-then-reveal effect below, after the viewport
@@ -1284,7 +1285,7 @@ const Thread = ({
             transcript because compaction can take minutes with no assistant
             output at all -- the operator otherwise sees a chat that looks
             frozen, which is exactly how the 79-second run read. */}
-        {!readOnly && isCompacting && (
+        {showCompactionBanner && (
           <div
             className={cn(
               "mx-auto w-full px-3 pb-1",

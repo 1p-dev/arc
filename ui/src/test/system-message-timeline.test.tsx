@@ -7,6 +7,12 @@ const assistantUi = vi.hoisted(() => ({
 const gateway = vi.hoisted(() => ({
   request: vi.fn(),
 }));
+const compaction = vi.hoisted(() => ({
+  /** The gateway says a compaction is running. */
+  live: false,
+  /** The banner above the composer is on screen saying so. */
+  banner: false,
+}));
 
 vi.mock("@assistant-ui/react", () => ({
   useMessage: () => assistantUi.message,
@@ -23,7 +29,8 @@ vi.mock("@/gateway/hooks", () => ({
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatComposer: () => ({ sessionKey: "agent:test:aa:compaction-target" }),
-  useChatIsCompacting: () => false,
+  useChatIsCompacting: () => compaction.live,
+  useChatCompactionBannerVisible: () => compaction.banner,
 }));
 
 import { InlineSystemTimeline } from "@/components/assistant-ui/thread/SystemMessage";
@@ -32,6 +39,8 @@ describe("InlineSystemTimeline", () => {
   beforeEach(() => {
     assistantUi.message = {};
     gateway.request.mockReset();
+    compaction.live = false;
+    compaction.banner = false;
   });
 
   it("renders a folded model marker from its containing message row", () => {
@@ -222,5 +231,65 @@ describe("InlineSystemTimeline", () => {
   it("renders nothing when the row has no folded timeline", () => {
     const { container } = render(<InlineSystemTimeline />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+/**
+ * The "Compacting the conversation" pill has two sources -- the live banner
+ * pinned above the composer, and this durable transcript row -- and while a
+ * reply was still streaming both rendered, so the operator saw it twice.
+ */
+describe("durable running compaction row", () => {
+  function runningCompactionRow() {
+    assistantUi.message = {
+      metadata: {
+        custom: {
+          timelineAfter: [
+            {
+              id: "msg-seq-9",
+              content: "",
+              createdAt: new Date(0),
+              custom: { system: { type: "compaction", data: { state: "running" } } },
+            },
+          ],
+        },
+      },
+    };
+  }
+
+  beforeEach(() => {
+    assistantUi.message = {};
+    compaction.live = false;
+    compaction.banner = false;
+  });
+
+  it("stands down while the banner is showing the same thing", () => {
+    compaction.live = true;
+    compaction.banner = true;
+    runningCompactionRow();
+
+    render(<InlineSystemTimeline />);
+
+    expect(screen.queryByText("Compacting the conversation")).not.toBeInTheDocument();
+  });
+
+  it("still renders when the banner cannot -- a read-only transcript", () => {
+    // readOnly suppresses the banner, so the row is the only thing that can
+    // say a compaction is running.
+    compaction.live = true;
+    compaction.banner = false;
+    runningCompactionRow();
+
+    render(<InlineSystemTimeline />);
+
+    expect(screen.getByText("Compacting the conversation")).toBeInTheDocument();
+  });
+
+  it("stays hidden when nothing says a compaction is actually running", () => {
+    runningCompactionRow();
+
+    render(<InlineSystemTimeline />);
+
+    expect(screen.queryByText("Compacting the conversation")).not.toBeInTheDocument();
   });
 });

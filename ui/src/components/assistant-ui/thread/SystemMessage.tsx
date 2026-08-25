@@ -18,7 +18,10 @@ import { SystemNoticeCard } from "./cards";
 import { HiddenSystemNoticesContext } from "./contexts";
 import type { UiCompactionMarker, UiSystemTimelineEntry } from "@/lib/message-converter";
 import { isChatHistoryOmission } from "@/lib/chat-history-omission";
-import { useChatIsCompacting } from "@/components/assistant-ui/AgentRuntimeProvider";
+import {
+  useChatCompactionBannerVisible,
+  useChatIsCompacting,
+} from "@/components/assistant-ui/AgentRuntimeProvider";
 
 type SystemEntryRendererProps = {
   content: unknown;
@@ -34,6 +37,7 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
   const hiddenNotices = useContext(HiddenSystemNoticesContext);
   const threadIsRunning = useAuiState((state) => state.thread.isRunning);
   const isCompacting = useChatIsCompacting();
+  const compactionBannerVisible = useChatCompactionBannerVisible();
   const [animateEntrance] = useState(() => avatarPopClass(createdAt) !== "");
   const historyOmission = custom?.historyOmission;
 
@@ -140,6 +144,17 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
       system.data?.state === "running" &&
       !threadIsRunning &&
       !isCompacting
+    ) {
+      return null;
+    }
+    // The live banner above the composer is already saying this, and it says
+    // it where the operator can see it however far the transcript is scrolled.
+    // Two pills for one compaction is what this avoids; the row still renders
+    // whenever the banner cannot (read-only, reconnect, no live event).
+    if (
+      system.type === "compaction" &&
+      system.data?.state === "running" &&
+      compactionBannerVisible
     ) {
       return null;
     }

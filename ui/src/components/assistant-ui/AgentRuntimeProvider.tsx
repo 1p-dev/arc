@@ -196,6 +196,28 @@ export function useChatLoadingHistory() { return useChatHistoryState().loading; 
 const ChatCompactionContext = createContext<boolean>(false);
 export function useChatIsCompacting() { return useContext(ChatCompactionContext); }
 
+/**
+ * True when the live compaction banner above the composer is on screen.
+ *
+ * The same "Compacting the conversation" pill has two sources: this live one,
+ * pinned above the composer, and the durable `compaction` system entry sitting
+ * in transcript position. Both were right on their own -- the banner exists
+ * because the durable entry usually lands only after the run ends -- but while
+ * a reply was still streaming the durable row was kept AND the banner was up,
+ * so the operator saw the pill twice.
+ *
+ * The banner wins, because it stays visible when the transcript is scrolled,
+ * which is the whole reason it was added. The durable row reads this to stand
+ * down, and still renders when the banner cannot: a read-only transcript, a
+ * reconnect, a gateway whose live event never arrived.
+ *
+ * Deliberately a second value rather than folding readOnly into
+ * `useChatIsCompacting`: that one also guards a STALE durable row, and must
+ * keep meaning "the gateway says a compaction is running" on its own.
+ */
+const ChatCompactionBannerContext = createContext<boolean>(false);
+export function useChatCompactionBannerVisible() { return useContext(ChatCompactionBannerContext); }
+
 interface ChatComposerCtx {
   sessionKey: string;
   draftId: string;
@@ -1461,6 +1483,7 @@ export function AgentRuntimeProvider({
       <MessageWindowContext.Provider value={messageWindowCtx}>
       <ChatHistoryContext.Provider value={chatHistoryState}>
       <ChatCompactionContext.Provider value={isCompacting}>
+      <ChatCompactionBannerContext.Provider value={isCompacting && !readOnly}>
       <ChatAudioAutoplayTargetsContext.Provider value={audioAutoplayTargets}>
       <ChatAudioPlaybackEventsContext.Provider value={audioPlaybackEvents}>
         <AssistantRuntimeProvider runtime={runtime}>
@@ -1468,6 +1491,7 @@ export function AgentRuntimeProvider({
         </AssistantRuntimeProvider>
       </ChatAudioPlaybackEventsContext.Provider>
       </ChatAudioAutoplayTargetsContext.Provider>
+      </ChatCompactionBannerContext.Provider>
       </ChatCompactionContext.Provider>
       </ChatHistoryContext.Provider>
       </MessageWindowContext.Provider>
