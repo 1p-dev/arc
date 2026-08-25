@@ -394,8 +394,9 @@ RUN printf 'node ALL=(root) NOPASSWD: /usr/local/bin/sandbox-agent\n' \
     && visudo -cf /etc/sudoers.d/51-sandbox-gateway
 
 # Ordinary runtime identity provisioning has a separate sudoers entry so the
-# exact capability is easy to audit and revoke independently.
-RUN printf 'Defaults!/usr/local/bin/runtime-principal closefrom_override\nnode ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal\n' \
+# exact capability is easy to audit and revoke independently. One stanza, no
+# Defaults: sudo-rs rejects closefrom_override and the gateway never passes -C.
+RUN printf 'node ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal\n' \
       > /etc/sudoers.d/52-runtime-principal-gateway \
     && chmod 0440 /etc/sudoers.d/52-runtime-principal-gateway \
     && chown root:root /etc/sudoers.d/52-runtime-principal-gateway \
@@ -405,7 +406,7 @@ RUN printf 'Defaults!/usr/local/bin/runtime-principal closefrom_override\nnode A
 # runtime-principal validates each per-user drop-in again before reloading sshd.
 RUN for command_name in \
       awk bash cmp cut dirname env find flock getent groupadd id install mktemp \
-      pkill readlink ssh ssh-keygen ssh-keyscan sshd setfacl stat sudo useradd usermod; do \
+      pkill readlink rm ssh ssh-keygen ssh-keyscan sshd setfacl stat sudo useradd usermod; do \
       command -v "$command_name" >/dev/null || exit 1; \
     done \
     && test -x /usr/local/bin/runtime-principal \

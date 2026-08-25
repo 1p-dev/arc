@@ -73,7 +73,7 @@ done
 
 RUNTIME_COMMANDS=(
   awk bash cmp cut dirname env find flock getent groupadd id install mktemp
-  pkill readlink ssh ssh-keygen ssh-keyscan sshd setfacl stat sudo useradd usermod visudo
+  pkill readlink rm ssh ssh-keygen ssh-keyscan sshd setfacl stat sudo useradd usermod visudo
 )
 
 install_runtime_dependencies() {
@@ -205,7 +205,10 @@ for broker_group in $(id -nG easy-vault); do
 done
 
 printf 'EASY_VAULT_GATEWAY_UID=%s\n' "$CONTROL_UID" >"${TMP_DIR}/easy-vault.env"
-printf 'Defaults!/usr/local/bin/runtime-principal closefrom_override\n%s ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal\n' "$GATEWAY_USER" \
+# One stanza, no Defaults: sudo-rs (Ubuntu 26.04+) rejects closefrom_override
+# and one invalid file invalidates the whole sudoers set (#622). The setting
+# only permitted `sudo -C`, which the gateway never passes.
+printf '%s ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal\n' "$GATEWAY_USER" \
   >"${TMP_DIR}/runtime-principal.sudoers"
 chmod 0440 "${TMP_DIR}/runtime-principal.sudoers"
 visudo -cf "${TMP_DIR}/runtime-principal.sudoers" >/dev/null \

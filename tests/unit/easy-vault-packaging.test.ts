@@ -1,5 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -229,6 +231,43 @@ describe("easy-vault packaging contract", () => {
     expect(installer).toContain("ssh-keyscan -T 5 -t ed25519 127.0.0.1");
     expect(installer).toContain("EASY_VAULT_GATEWAY_UID=%s");
     expect(installer).toContain("systemctl restart easy-vault.service");
+  });
+
+  it("writes one runtime-principal sudoers stanza that both sudo and sudo-rs parse (#622)", () => {
+    const installer = read("scripts/install-easy-vault.sh");
+    const dockerfile = read("Dockerfile");
+    const provision = read("easyclaw/src/runtime-principals/provision.ts");
+
+    // sudo-rs (Ubuntu 26.04+) rejects closefrom_override and one invalid file invalidates
+    // the whole sudoers set. The setting only permitted `sudo -C`, which the gateway
+    // never passes, so the stanza carries no Defaults line at all.
+    // On any line that is not a comment: the explanation may name the setting, the stanza may not.
+    const setting = /^\s*[^#\s][^\n]*closefrom_override/mu;
+    expect(installer).not.toMatch(setting);
+    expect(dockerfile).not.toMatch(setting);
+    expect(provision).toContain('["-n", cliPath, ...args]');
+    expect(provision).not.toMatch(/"-C"/u);
+
+    const stanza =
+      /printf '([^']*)' "\$GATEWAY_USER" \\\n\s+>"\$\{TMP_DIR\}\/runtime-principal\.sudoers"/u.exec(
+        installer,
+      )?.[1];
+    expect(stanza).toBe("%s ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal\\n");
+    expect(stanza).not.toMatch(/Defaults/u);
+    const rendered = execFileSync("bash", ["-c", `printf '${stanza}' node`], { encoding: "utf8" });
+    expect(rendered).toBe("node ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal\n");
+    expect(dockerfile).toContain(
+      "RUN printf 'node ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal\\n' \\",
+    );
+
+    // Classic sudo's parser, where this box has one; sudo-rs's parser accepted the same
+    // stanza on the 26.04 host that raised #622.
+    const visudo = ["/usr/sbin/visudo", "/usr/bin/visudo"].find((candidate) => existsSync(candidate));
+    if (visudo) {
+      const file = join(mkdtempSync(join(tmpdir(), "sudoers-622-")), "52-runtime-principal-gateway");
+      writeFileSync(file, rendered, { mode: 0o440 });
+      expect(() => execFileSync(visudo, ["-cf", file], { stdio: "pipe" })).not.toThrow();
+    }
   });
 
   it("keeps compatibility ports while allowing a pinned local artefact", () => {
