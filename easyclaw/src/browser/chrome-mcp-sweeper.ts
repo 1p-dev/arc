@@ -12,6 +12,11 @@ import {
 } from "./chrome-mcp.js";
 import { resolveOpenClawUserDataDir } from "./chrome.js";
 import type { ResolvedBrowserConfig } from "./config.js";
+import type {
+  NativeBrowserRuntimeInfo,
+  StopIdleBrowserOptions,
+  StopIdleBrowserResult,
+} from "./server-context.types.js";
 
 export const CHROME_MCP_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 export const CHROME_MCP_PRESSURE_IDLE_MS = 30 * 60 * 1000;
@@ -40,6 +45,33 @@ export type BrowserSweepGovernorStatus = Pick<
 export type ChromeMcpSweepCandidates = {
   tier1: ChromeMcpSessionInfo[];
   tier2: ChromeMcpSessionInfo | null;
+};
+
+export type NativeBrowserSweepCandidates = {
+  tier1: NativeBrowserRuntimeInfo[];
+  tier2: NativeBrowserRuntimeInfo | null;
+};
+
+/**
+ * The managed openclaw-driver browsers the control server owns (#621), supplied
+ * by the browser runtime that starts the sweeper. A sweep without them only
+ * knows the chrome-mcp cache, which is what #335 built and all it covered.
+ */
+export type NativeBrowserSweepOperations = {
+  listRuntimes: (nowMs: number) => NativeBrowserRuntimeInfo[];
+  stopRuntime: (profile: string, options: StopIdleBrowserOptions) => Promise<StopIdleBrowserResult>;
+};
+
+export type ChromeMcpSweepParams = {
+  resolved: ResolvedBrowserConfig;
+  onWarn: (message: string) => void;
+  nowMs?: number;
+  /**
+   * The live browser config, read again each tick, so a `browser.idleFailsafe`
+   * edit takes effect at the next sweep rather than the next gateway restart.
+   */
+  getResolved?: () => ResolvedBrowserConfig;
+  nativeRuntimes?: NativeBrowserSweepOperations;
 };
 
 export type ChromeMcpSweepResult = {
@@ -100,35 +132,83 @@ function pressureReleaseEnabled(governor: BrowserSweepGovernorStatus): boolean {
   );
 }
 
+type IdleTierPolicy = {
+  idleFailsafe: ResolvedBrowserConfig["idleFailsafe"];
+  governor: BrowserSweepGovernorStatus;
+};
+
+/**
+ * The tiering both inventories share: Tier 1 is everything past the idle
+ * failsafe; Tier 2 is the single longest-idle entry past the pressure band, and
+ * only while the governor is enforcing shed or halt.
+ */
+function selectIdleTiers<T extends { idleMs: number }>(
+  releasable: T[],
+  keyOf: (item: T) => string,
+  policy: IdleTierPolicy,
+): { tier1: T[]; tier2: T | null } {
+  if (!policy.idleFailsafe.enabled) {
+    return { tier1: [], tier2: null };
+  }
+
+  const byIdle = releasable.toSorted((left, right) => right.idleMs - left.idleMs);
+  const tier1 = byIdle.filter((item) => item.idleMs >= policy.idleFailsafe.idleMs);
+
+  if (!pressureReleaseEnabled(policy.governor)) {
+    return { tier1, tier2: null };
+  }
+
+  const tier1Keys = new Set(tier1.map(keyOf));
+  const pressureThresholdMs = Math.max(
+    CHROME_MCP_PRESSURE_IDLE_MS,
+    CHROME_MCP_ABSOLUTE_IDLE_FLOOR_MS,
+  );
+  const tier2 =
+    byIdle.find((item) => !tier1Keys.has(keyOf(item)) && item.idleMs >= pressureThresholdMs) ??
+    null;
+  return { tier1, tier2 };
+}
+
 export function selectChromeMcpSweepCandidates(params: {
   sessions: ChromeMcpSessionInfo[];
   managedRoot: string;
   idleFailsafe: ResolvedBrowserConfig["idleFailsafe"];
   governor: BrowserSweepGovernorStatus;
 }): ChromeMcpSweepCandidates {
-  if (!params.idleFailsafe.enabled) {
-    return { tier1: [], tier2: null };
-  }
-
-  const inactiveOwned = params.sessions
-    .filter((session) => isOwnedInactiveSession(session, params.managedRoot))
-    .toSorted((left, right) => right.idleMs - left.idleMs);
-  const tier1 = inactiveOwned.filter((session) => session.idleMs >= params.idleFailsafe.idleMs);
-
-  if (!pressureReleaseEnabled(params.governor)) {
-    return { tier1, tier2: null };
-  }
-
-  const tier1Keys = new Set(tier1.map(sessionKey));
-  const pressureThresholdMs = Math.max(
-    CHROME_MCP_PRESSURE_IDLE_MS,
-    CHROME_MCP_ABSOLUTE_IDLE_FLOOR_MS,
+  return selectIdleTiers(
+    params.sessions.filter((session) => isOwnedInactiveSession(session, params.managedRoot)),
+    sessionKey,
+    params,
   );
-  const tier2 =
-    inactiveOwned.find(
-      (session) => !tier1Keys.has(sessionKey(session)) && session.idleMs >= pressureThresholdMs,
-    ) ?? null;
-  return { tier1, tier2 };
+}
+
+function isReleasableNativeRuntime(
+  runtime: NativeBrowserRuntimeInfo,
+  managedRoot: string,
+): boolean {
+  return (
+    runtime.activeCalls === 0 &&
+    !runtime.visualBackend &&
+    isInsideDirectory(managedRoot, runtime.userDataDir)
+  );
+}
+
+/**
+ * The managed openclaw-driver browser gets the same two tiers as a chrome-mcp
+ * session (#621). It is never a candidate while an agent call is in flight or a
+ * person can see it, and ownership is the same directory proof.
+ */
+export function selectNativeBrowserSweepCandidates(params: {
+  runtimes: NativeBrowserRuntimeInfo[];
+  managedRoot: string;
+  idleFailsafe: ResolvedBrowserConfig["idleFailsafe"];
+  governor: BrowserSweepGovernorStatus;
+}): NativeBrowserSweepCandidates {
+  return selectIdleTiers(
+    params.runtimes.filter((runtime) => isReleasableNativeRuntime(runtime, params.managedRoot)),
+    (runtime) => runtime.profile,
+    params,
+  );
 }
 
 function pruneRecentReleases(nowMs: number): void {
@@ -151,6 +231,7 @@ function recordBrowserSessionRelease(params: {
   atMs: number;
   profile: string;
   tier: 1 | 2;
+  note?: string;
   onWarn: (message: string) => void;
   recordEvent: typeof recordResourceEvent;
 }): BrowserSessionRelease {
@@ -158,7 +239,9 @@ function recordBrowserSessionRelease(params: {
     atMs: params.atMs,
     profile: params.profile,
     tier: params.tier,
-    note: `browser session for profile ${params.profile} released; pages closed, logins kept`,
+    note:
+      params.note ??
+      `browser session for profile ${params.profile} released; pages closed, logins kept`,
   };
   releaseState.releases.push(release);
   pruneRecentReleases(params.atMs);
@@ -219,22 +302,70 @@ async function releaseSession(params: {
   }
 }
 
+export function managedBrowserReleaseNote(profile: string): string {
+  return `managed browser for profile ${profile} stopped after idle; tabs closed, logins kept, relaunches on the next browser call`;
+}
+
+async function releaseNativeRuntime(params: {
+  runtime: NativeBrowserRuntimeInfo;
+  tier: 1 | 2;
+  atMs: number;
+  onWarn: (message: string) => void;
+  nativeRuntimes: NativeBrowserSweepOperations;
+  recordEvent: typeof recordResourceEvent;
+}): Promise<{ closed: boolean; release: BrowserSessionRelease | null }> {
+  try {
+    // The guards run again inside the stop, against the live runtime record: the
+    // browser must still be the one inventoried, untouched since, with no agent
+    // call in flight and nobody watching it.
+    const result = await params.nativeRuntimes.stopRuntime(params.runtime.profile, {
+      expectedPid: params.runtime.pid,
+      expectedLastUsedAtMs: params.runtime.lastUsedAtMs,
+      requireInactive: true,
+      reason: params.tier === 1 ? "idle-failsafe" : "memory-pressure",
+    });
+    if (!result.stopped) {
+      return { closed: false, release: null };
+    }
+    return {
+      closed: true,
+      release: recordBrowserSessionRelease({
+        atMs: params.atMs,
+        profile: params.runtime.profile,
+        tier: params.tier,
+        note: managedBrowserReleaseNote(params.runtime.profile),
+        onWarn: params.onWarn,
+        recordEvent: params.recordEvent,
+      }),
+    };
+  } catch (err) {
+    params.onWarn(
+      `Managed browser idle stop failed for profile "${params.runtime.profile}": ${String(err)}`,
+    );
+    return { closed: false, release: null };
+  }
+}
+
 export async function runChromeMcpSweep(
-  params: {
-    resolved: ResolvedBrowserConfig;
-    onWarn: (message: string) => void;
-    nowMs?: number;
-  },
+  params: ChromeMcpSweepParams,
   operations: ChromeMcpSweepOperations = defaultSweepOperations(),
 ): Promise<ChromeMcpSweepResult> {
   const nowMs = params.nowMs ?? Date.now();
   const managedRoot = path.join(CONFIG_DIR, "browser");
   const releases: BrowserSessionRelease[] = [];
   let reapedPids: number[] = [];
+  let resolved = params.resolved;
+  if (params.getResolved) {
+    try {
+      resolved = params.getResolved();
+    } catch (err) {
+      params.onWarn(`Browser lifecycle sweep is using its last known config: ${String(err)}`);
+    }
+  }
 
   try {
     const live = operations.listFootprint();
-    const configuredOpenClawUserDataDirs = Object.entries(params.resolved.profiles)
+    const configuredOpenClawUserDataDirs = Object.entries(resolved.profiles)
       .filter(([, profile]) => profile.driver !== "existing-session")
       .map(([profileName, profile]) =>
         resolveOpenClawUserDataDir(profileName, profile.userDataDir),
@@ -259,18 +390,29 @@ export async function runChromeMcpSweep(
     params.onWarn(`Browser orphan recovery sweep failed: ${String(err)}`);
   }
 
-  if (!params.resolved.idleFailsafe.enabled) {
+  if (!resolved.idleFailsafe.enabled) {
     return { reapedPids, releases };
   }
 
+  const nativeRuntimes = params.nativeRuntimes;
   let candidates: ChromeMcpSweepCandidates;
+  let nativeCandidates: NativeBrowserSweepCandidates = { tier1: [], tier2: null };
   try {
+    const governor = operations.getGovernorStatus();
     candidates = selectChromeMcpSweepCandidates({
       sessions: operations.listSessions(nowMs),
       managedRoot,
-      idleFailsafe: params.resolved.idleFailsafe,
-      governor: operations.getGovernorStatus(),
+      idleFailsafe: resolved.idleFailsafe,
+      governor,
     });
+    if (nativeRuntimes) {
+      nativeCandidates = selectNativeBrowserSweepCandidates({
+        runtimes: nativeRuntimes.listRuntimes(nowMs),
+        managedRoot,
+        idleFailsafe: resolved.idleFailsafe,
+        governor,
+      });
+    }
   } catch (err) {
     params.onWarn(`Browser session inventory sweep failed: ${String(err)}`);
     return { reapedPids, releases };
@@ -291,16 +433,54 @@ export async function runChromeMcpSweep(
     }
   }
 
-  if (reapedPids.length === 0 && !tier1Closed && candidates.tier2) {
-    const outcome = await releaseSession({
-      session: candidates.tier2,
-      tier: 2,
-      atMs: nowMs,
-      onWarn: params.onWarn,
-      operations,
-    });
-    if (outcome.release) {
-      releases.push(outcome.release);
+  if (nativeRuntimes) {
+    for (const runtime of nativeCandidates.tier1) {
+      const outcome = await releaseNativeRuntime({
+        runtime,
+        tier: 1,
+        atMs: nowMs,
+        onWarn: params.onWarn,
+        nativeRuntimes,
+        recordEvent: operations.recordEvent,
+      });
+      tier1Closed = tier1Closed || outcome.closed;
+      if (outcome.release) {
+        releases.push(outcome.release);
+      }
+    }
+  }
+
+  if (reapedPids.length === 0 && !tier1Closed) {
+    // One Tier 2 release per tick, the longest idle of either kind, then a fresh
+    // pressure reading before the next.
+    const nativeTier2 = nativeRuntimes ? nativeCandidates.tier2 : null;
+    if (
+      nativeRuntimes &&
+      nativeTier2 &&
+      (!candidates.tier2 || nativeTier2.idleMs >= candidates.tier2.idleMs)
+    ) {
+      const outcome = await releaseNativeRuntime({
+        runtime: nativeTier2,
+        tier: 2,
+        atMs: nowMs,
+        onWarn: params.onWarn,
+        nativeRuntimes,
+        recordEvent: operations.recordEvent,
+      });
+      if (outcome.release) {
+        releases.push(outcome.release);
+      }
+    } else if (candidates.tier2) {
+      const outcome = await releaseSession({
+        session: candidates.tier2,
+        tier: 2,
+        atMs: nowMs,
+        onWarn: params.onWarn,
+        operations,
+      });
+      if (outcome.release) {
+        releases.push(outcome.release);
+      }
     }
   }
 
@@ -308,10 +488,7 @@ export async function runChromeMcpSweep(
 }
 
 export function startChromeMcpSweeper(
-  params: {
-    resolved: ResolvedBrowserConfig;
-    onWarn: (message: string) => void;
-  },
+  params: Omit<ChromeMcpSweepParams, "nowMs">,
   runtime: ChromeMcpSweeperRuntime = {
     runSweep: runChromeMcpSweep,
     setInterval: (callback, intervalMs) => setInterval(callback, intervalMs),

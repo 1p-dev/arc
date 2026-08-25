@@ -14,7 +14,7 @@ import {
 } from "./resource-diagnostics-runtime.js";
 import { __testing as browserResourceTesting } from "./resource-diagnostics.js";
 import type { BrowserResourceDiagnostics } from "./resource-diagnostics.js";
-import type { ProfileStatus } from "./server-context.js";
+import type { NativeBrowserRuntimeInfo, ProfileStatus } from "./server-context.js";
 
 function profileStatus(overrides: Partial<ProfileStatus> = {}): ProfileStatus {
   return {
@@ -47,10 +47,81 @@ function diagnostics(
   };
 }
 
+function managedBrowser(
+  overrides: Partial<NativeBrowserRuntimeInfo> = {},
+): NativeBrowserRuntimeInfo {
+  return {
+    profile: "easy",
+    userDataDir: path.join(CONFIG_DIR, "browser", "openclaw", "user-data"),
+    pid: 4242,
+    startedAtMs: 1_000,
+    lastUsedAtMs: 5_000,
+    ageMs: 99_000,
+    idleMs: 95_000,
+    activeCalls: 0,
+    connectionCount: 0,
+    visualBackend: false,
+    ...overrides,
+  };
+}
+
 afterEach(() => {
   agentActivityTesting.reset();
   runtimeTesting.setProfileStatusReaderForTest(null);
+  runtimeTesting.setNativeRuntimeReaderForTest(null);
   browserResourceTesting.setDepsForTest(null);
+});
+
+describe("managed browser idle reading (#621)", () => {
+  it("fills the managed profile's idleMs from its runtime and flags it releasable", () => {
+    const merged = mergeBrowserRuntimeProfileStatuses(
+      diagnostics(),
+      [profileStatus()],
+      [managedBrowser()],
+    );
+
+    expect(merged.payload.profiles).toEqual([
+      expect.objectContaining({ profile: "easy", transport: "cdp", idleMs: 95_000 }),
+    ]);
+    expect(merged.hasInactiveOwnedSession).toBe(true);
+    expect(JSON.stringify(merged.payload)).not.toContain("4242");
+    expect(JSON.stringify(merged.payload)).not.toContain("user-data");
+  });
+
+  it.each([
+    ["an agent call is in flight", managedBrowser({ activeCalls: 1 })],
+    ["a person can see it", managedBrowser({ visualBackend: true })],
+    ["its profile directory is not ours", managedBrowser({ userDataDir: "/srv/elsewhere" })],
+  ])("keeps the managed browser out of the release hint while %s", (_case, runtime) => {
+    const merged = mergeBrowserRuntimeProfileStatuses(diagnostics(), [profileStatus()], [runtime]);
+
+    expect(merged.hasInactiveOwnedSession).toBe(false);
+    expect(merged.payload.profiles[0]?.idleMs).toBe(95_000);
+  });
+
+  it("reads the runtime alongside the profile statuses and survives a failed read", async () => {
+    browserResourceTesting.setDepsForTest({
+      listChromeMcpSessions: (() => []) as never,
+      listRecentBrowserSessionReleases: (() => []) as never,
+      loadConfig: (() => ({ browser: {} })) as never,
+      readBrowserProcessTable: (() => []) as never,
+    });
+    runtimeTesting.setProfileStatusReaderForTest(async () => [profileStatus()]);
+    runtimeTesting.setNativeRuntimeReaderForTest((nowMs) => [
+      managedBrowser({ idleMs: nowMs - 5_000 }),
+    ]);
+
+    const read = await readBrowserResourceDiagnosticsWithRuntime(65_000, { fresh: true });
+    expect(read.payload.profiles[0]?.idleMs).toBe(60_000);
+    expect(read.hasInactiveOwnedSession).toBe(true);
+
+    runtimeTesting.setNativeRuntimeReaderForTest(() => {
+      throw new Error("control service gone");
+    });
+    const degraded = await readBrowserResourceDiagnosticsWithRuntime(66_000, { fresh: true });
+    expect(degraded.payload.profiles[0]?.idleMs).toBeNull();
+    expect(degraded.hasInactiveOwnedSession).toBe(false);
+  });
 });
 
 describe("browser resource runtime profile enrichment", () => {

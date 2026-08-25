@@ -7,15 +7,19 @@ import {
   CHROME_MCP_SWEEP_INTERVAL_MS,
   clearRecentBrowserSessionReleasesForTests,
   listRecentBrowserSessionReleases,
+  managedBrowserReleaseNote,
   runChromeMcpSweep,
   selectChromeMcpSweepCandidates,
+  selectNativeBrowserSweepCandidates,
   startChromeMcpSweeper,
   type BrowserSweepGovernorStatus,
   type ChromeMcpSweepCandidates,
   type ChromeMcpSweepOperations,
   type ChromeMcpSweepResult,
+  type NativeBrowserSweepOperations,
 } from "./chrome-mcp-sweeper.js";
 import { resolveBrowserConfig } from "./config.js";
+import type { NativeBrowserRuntimeInfo } from "./server-context.types.js";
 
 const sweeperMocks = {
   closeSession: vi.fn(),
@@ -24,6 +28,11 @@ const sweeperMocks = {
   listSessions: vi.fn(),
   reapOrphans: vi.fn(),
   recordResourceEvent: vi.fn(),
+};
+
+const nativeMocks = {
+  listRuntimes: vi.fn<NativeBrowserSweepOperations["listRuntimes"]>(),
+  stopRuntime: vi.fn<NativeBrowserSweepOperations["stopRuntime"]>(),
 };
 
 const NOW_MS = 1_800_000_000_000;
@@ -48,6 +57,23 @@ function session(overrides: Partial<Session> = {}): Session {
     idleMs,
     ready: true,
     activeCalls: 0,
+    ...overrides,
+  };
+}
+
+function runtime(overrides: Partial<NativeBrowserRuntimeInfo> = {}): NativeBrowserRuntimeInfo {
+  const idleMs = overrides.idleMs ?? HOUR_MS;
+  return {
+    profile: "easy",
+    userDataDir: path.join(MANAGED_ROOT, "openclaw", "user-data"),
+    pid: 4242,
+    startedAtMs: NOW_MS - 2 * HOUR_MS,
+    lastUsedAtMs: NOW_MS - idleMs,
+    ageMs: 2 * HOUR_MS,
+    idleMs,
+    activeCalls: 0,
+    connectionCount: 0,
+    visualBackend: false,
     ...overrides,
   };
 }
@@ -82,9 +108,15 @@ function runSweep(params: Parameters<typeof runChromeMcpSweep>[0]) {
   } as ChromeMcpSweepOperations);
 }
 
+function runSweepWithManagedBrowsers(params: Parameters<typeof runChromeMcpSweep>[0]) {
+  return runSweep({ ...params, nativeRuntimes: nativeMocks });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   clearRecentBrowserSessionReleasesForTests();
+  nativeMocks.listRuntimes.mockReturnValue([]);
+  nativeMocks.stopRuntime.mockResolvedValue({ stopped: true });
   sweeperMocks.listFootprint.mockReturnValue({ pids: [], userDataDirs: [] });
   sweeperMocks.listSessions.mockReturnValue([]);
   sweeperMocks.getGovernorStatus.mockReturnValue(governor());
@@ -351,6 +383,218 @@ describe("Chrome MCP sweep execution", () => {
     expect(recent[0]?.profile).toBe("profile-1");
     expect(recent.at(-1)?.profile).toBe("profile-20");
     expect(listRecentBrowserSessionReleases(NOW_MS + 24 * HOUR_MS + 1)).toEqual([]);
+  });
+});
+
+describe("Managed browser idle lifecycle (#621)", () => {
+  it("stops an idle managed browser at Tier 1 and records the release", async () => {
+    const idle = runtime({ idleMs: 6 * HOUR_MS });
+    nativeMocks.listRuntimes.mockReturnValue([idle]);
+
+    const result = await runSweepWithManagedBrowsers({
+      resolved: resolved(),
+      onWarn: vi.fn(),
+      nowMs: NOW_MS,
+    });
+
+    expect(nativeMocks.listRuntimes).toHaveBeenCalledWith(NOW_MS);
+    expect(nativeMocks.stopRuntime).toHaveBeenCalledWith("easy", {
+      expectedPid: idle.pid,
+      expectedLastUsedAtMs: idle.lastUsedAtMs,
+      requireInactive: true,
+      reason: "idle-failsafe",
+    });
+    expect(result.releases).toEqual([
+      {
+        atMs: NOW_MS,
+        profile: "easy",
+        tier: 1,
+        note: managedBrowserReleaseNote("easy"),
+      },
+    ]);
+    expect(result.releases[0]?.note).toContain("logins kept, relaunches on the next browser call");
+    expect(listRecentBrowserSessionReleases(NOW_MS)).toEqual(result.releases);
+    expect(sweeperMocks.recordResourceEvent).toHaveBeenCalledWith(
+      "browser-session-release",
+      result.releases[0],
+    );
+  });
+
+  it("never selects a managed browser that is busy, watched, foreign or still fresh", () => {
+    const idleMs = 6 * HOUR_MS;
+    const eligible = runtime({ profile: "eligible", idleMs });
+    const candidates = selectNativeBrowserSweepCandidates({
+      runtimes: [
+        eligible,
+        runtime({ profile: "active", idleMs, activeCalls: 1 }),
+        runtime({ profile: "watched", idleMs, visualBackend: true }),
+        runtime({ profile: "foreign", idleMs, userDataDir: path.join(CONFIG_DIR, "foreign") }),
+        runtime({ profile: "fresh", idleMs: idleMs - 1 }),
+      ],
+      managedRoot: MANAGED_ROOT,
+      idleFailsafe: { enabled: true, idleMs },
+      governor: governor(),
+    });
+
+    expect(candidates.tier1).toEqual([eligible]);
+    expect(candidates.tier2).toBeNull();
+  });
+
+  it("records nothing when the stop-time guard declines the browser", async () => {
+    nativeMocks.listRuntimes.mockReturnValue([runtime({ idleMs: 6 * HOUR_MS })]);
+    nativeMocks.stopRuntime.mockResolvedValue({ stopped: false, skippedReason: "active" });
+
+    const result = await runSweepWithManagedBrowsers({
+      resolved: resolved(),
+      onWarn: vi.fn(),
+      nowMs: NOW_MS,
+    });
+
+    expect(nativeMocks.stopRuntime).toHaveBeenCalledOnce();
+    expect(result.releases).toEqual([]);
+    expect(sweeperMocks.recordResourceEvent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [governor({ posture: "normal" }), false],
+    [governor({ posture: "conserve" }), false],
+    [governor({ mode: "dark", posture: "halt" }), false],
+    [governor({ posture: "shed" }), true],
+    [governor({ posture: "halt" }), true],
+  ] as const)(
+    "releases a 30-minute-idle managed browser only under enforced pressure",
+    async (status, expected) => {
+      nativeMocks.listRuntimes.mockReturnValue([runtime({ idleMs: CHROME_MCP_PRESSURE_IDLE_MS })]);
+      sweeperMocks.getGovernorStatus.mockReturnValue(status);
+
+      const result = await runSweepWithManagedBrowsers({
+        resolved: resolved(),
+        onWarn: vi.fn(),
+        nowMs: NOW_MS,
+      });
+
+      expect(nativeMocks.stopRuntime).toHaveBeenCalledTimes(expected ? 1 : 0);
+      if (expected) {
+        expect(nativeMocks.stopRuntime).toHaveBeenCalledWith(
+          "easy",
+          expect.objectContaining({ reason: "memory-pressure" }),
+        );
+      }
+      expect(result.releases.map((release) => release.tier)).toEqual(expected ? [2] : []);
+    },
+  );
+
+  it("releases one Tier 2 browser per tick, the longest idle of either kind", async () => {
+    sweeperMocks.getGovernorStatus.mockReturnValue(governor({ posture: "shed" }));
+    const parkedSession = session({ profile: "parked", idleMs: HOUR_MS });
+    sweeperMocks.listSessions.mockReturnValue([parkedSession]);
+    nativeMocks.listRuntimes.mockReturnValue([runtime({ idleMs: 2 * HOUR_MS })]);
+
+    const first = await runSweepWithManagedBrowsers({
+      resolved: resolved(),
+      onWarn: vi.fn(),
+      nowMs: NOW_MS,
+    });
+
+    expect(nativeMocks.stopRuntime).toHaveBeenCalledOnce();
+    expect(sweeperMocks.closeSession).not.toHaveBeenCalled();
+    expect(first.releases.map((release) => [release.profile, release.tier])).toEqual([["easy", 2]]);
+
+    vi.clearAllMocks();
+    sweeperMocks.getGovernorStatus.mockReturnValue(governor({ posture: "shed" }));
+    sweeperMocks.listSessions.mockReturnValue([
+      session({ profile: "parked", idleMs: 3 * HOUR_MS }),
+    ]);
+    nativeMocks.listRuntimes.mockReturnValue([runtime({ idleMs: 2 * HOUR_MS })]);
+    sweeperMocks.closeSession.mockResolvedValue({
+      closed: true,
+      ownershipProved: true,
+      terminatedPids: [],
+      remainingPids: [],
+    });
+
+    const second = await runSweepWithManagedBrowsers({
+      resolved: resolved(),
+      onWarn: vi.fn(),
+      nowMs: NOW_MS,
+    });
+
+    expect(sweeperMocks.closeSession).toHaveBeenCalledOnce();
+    expect(nativeMocks.stopRuntime).not.toHaveBeenCalled();
+    expect(second.releases.map((release) => [release.profile, release.tier])).toEqual([
+      ["parked", 2],
+    ]);
+  });
+
+  it("releases every Tier 1 browser of both kinds in one tick", async () => {
+    sweeperMocks.listSessions.mockReturnValue([session({ profile: "old", idleMs: 7 * HOUR_MS })]);
+    nativeMocks.listRuntimes.mockReturnValue([runtime({ idleMs: 7 * HOUR_MS })]);
+
+    const result = await runSweepWithManagedBrowsers({
+      resolved: resolved(),
+      onWarn: vi.fn(),
+      nowMs: NOW_MS,
+    });
+
+    expect(sweeperMocks.closeSession).toHaveBeenCalledOnce();
+    expect(nativeMocks.stopRuntime).toHaveBeenCalledOnce();
+    expect(result.releases.map((release) => [release.profile, release.tier])).toEqual([
+      ["old", 1],
+      ["easy", 1],
+    ]);
+  });
+
+  it("never inventories managed browsers while the idle failsafe is switched off", async () => {
+    nativeMocks.listRuntimes.mockReturnValue([runtime({ idleMs: 24 * HOUR_MS })]);
+
+    const result = await runSweepWithManagedBrowsers({
+      resolved: resolved({ enabled: false }),
+      onWarn: vi.fn(),
+      nowMs: NOW_MS,
+    });
+
+    expect(nativeMocks.listRuntimes).not.toHaveBeenCalled();
+    expect(nativeMocks.stopRuntime).not.toHaveBeenCalled();
+    expect(result.releases).toEqual([]);
+  });
+
+  it("applies a browser.idleFailsafe edit on the next tick without a restart", async () => {
+    const abandoned = session({ idleMs: 2 * HOUR_MS });
+    sweeperMocks.listSessions.mockReturnValue([abandoned]);
+    const bootSnapshot = resolved({ idleHours: 6 });
+    const live = resolved({ idleHours: 1 });
+
+    const result = await runSweep({
+      resolved: bootSnapshot,
+      getResolved: () => live,
+      onWarn: vi.fn(),
+      nowMs: NOW_MS,
+    });
+
+    expect(sweeperMocks.closeSession).toHaveBeenCalledWith(
+      abandoned.profile,
+      abandoned.userDataDir,
+      expect.any(Object),
+    );
+    expect(result.releases.map((release) => release.tier)).toEqual([1]);
+  });
+
+  it("falls back to the last known config when the live read fails", async () => {
+    sweeperMocks.listSessions.mockReturnValue([session({ idleMs: 2 * HOUR_MS })]);
+    const onWarn = vi.fn();
+
+    const result = await runSweep({
+      resolved: resolved({ idleHours: 6 }),
+      getResolved: () => {
+        throw new Error("config unreadable");
+      },
+      onWarn,
+      nowMs: NOW_MS,
+    });
+
+    expect(onWarn).toHaveBeenCalledWith(expect.stringContaining("last known config"));
+    expect(sweeperMocks.closeSession).not.toHaveBeenCalled();
+    expect(result.releases).toEqual([]);
   });
 });
 

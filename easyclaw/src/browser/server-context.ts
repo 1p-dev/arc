@@ -1,4 +1,5 @@
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
+import { getBrowserAgentActivity } from "./agent-activity.js";
 import { isChromeMcpSessionReady } from "./chrome-mcp.js";
 import { isChromeReachable, resolveOpenClawUserDataDir } from "./chrome.js";
 import type { ResolvedBrowserProfile } from "./config.js";
@@ -19,18 +20,23 @@ import type {
   BrowserRouteContext,
   BrowserTab,
   ContextOptions,
+  NativeBrowserRuntimeInfo,
   ProfileContext,
   ProfileRuntimeState,
   ProfileStatus,
 } from "./server-context.types.js";
+import { hasVisualBrowserBackend } from "./visual-browser-registry.js";
 
 export type {
   BrowserRouteContext,
   BrowserServerState,
   BrowserTab,
+  NativeBrowserRuntimeInfo,
   ProfileContext,
   ProfileRuntimeState,
   ProfileStatus,
+  StopIdleBrowserOptions,
+  StopIdleBrowserResult,
 } from "./server-context.types.js";
 
 export function listKnownProfileNames(state: BrowserServerState): string[] {
@@ -77,14 +83,19 @@ function createProfileContext(
     getProfileState,
   });
 
-  const { ensureBrowserAvailable, isHttpReachable, isReachable, stopRunningBrowser } =
-    createProfileAvailability({
-      opts,
-      profile,
-      state,
-      getProfileState,
-      setProfileRunning,
-    });
+  const {
+    ensureBrowserAvailable,
+    isHttpReachable,
+    isReachable,
+    stopRunningBrowser,
+    stopRunningBrowserIfIdle,
+  } = createProfileAvailability({
+    opts,
+    profile,
+    state,
+    getProfileState,
+    setProfileRunning,
+  });
 
   const { ensureTabAvailable, focusTab, closeTab } = createProfileSelectionOps({
     profile,
@@ -113,6 +124,7 @@ function createProfileContext(
     focusTab,
     closeTab,
     stopRunningBrowser,
+    stopRunningBrowserIfIdle,
     resetProfile,
   };
 }
@@ -223,6 +235,32 @@ export function createBrowserRouteContext(opts: ContextOptions): BrowserRouteCon
     return result;
   };
 
+  const listNativeRuntimes = (nowMs = Date.now()): NativeBrowserRuntimeInfo[] => {
+    const current = state();
+    const runtimes: NativeBrowserRuntimeInfo[] = [];
+    for (const [name, runtime] of current.profiles) {
+      const running = runtime.running;
+      if (!running || runtime.profile.driver !== "openclaw" || !runtime.profile.cdpIsLoopback) {
+        continue;
+      }
+      const lastUsedAtMs = runtime.lastUsedAtMs ?? running.startedAt;
+      const activity = getBrowserAgentActivity(name);
+      runtimes.push({
+        profile: name,
+        userDataDir: running.userDataDir,
+        pid: running.pid,
+        startedAtMs: running.startedAt,
+        lastUsedAtMs,
+        ageMs: Math.max(0, nowMs - running.startedAt),
+        idleMs: Math.max(0, nowMs - lastUsedAtMs),
+        activeCalls: activity.activeCalls,
+        connectionCount: activity.connectionCount,
+        visualBackend: hasVisualBrowserBackend(name),
+      });
+    }
+    return runtimes;
+  };
+
   // Create default profile context for backward compatibility
   const getDefaultContext = () => forProfile();
 
@@ -244,6 +282,7 @@ export function createBrowserRouteContext(opts: ContextOptions): BrowserRouteCon
     state,
     forProfile,
     listProfiles,
+    listNativeRuntimes,
     // Legacy methods delegate to default profile
     ensureBrowserAvailable: () => getDefaultContext().ensureBrowserAvailable(),
     ensureTabAvailable: (targetId) => getDefaultContext().ensureTabAvailable(targetId),
@@ -254,6 +293,7 @@ export function createBrowserRouteContext(opts: ContextOptions): BrowserRouteCon
     focusTab: (targetId) => getDefaultContext().focusTab(targetId),
     closeTab: (targetId) => getDefaultContext().closeTab(targetId),
     stopRunningBrowser: () => getDefaultContext().stopRunningBrowser(),
+    stopRunningBrowserIfIdle: (options) => getDefaultContext().stopRunningBrowserIfIdle(options),
     resetProfile: () => getDefaultContext().resetProfile(),
     mapTabError,
   };

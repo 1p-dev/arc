@@ -24,6 +24,49 @@ export type ProfileRuntimeState = {
     previousProfile: ResolvedBrowserProfile;
     reason: string;
   } | null;
+  /**
+   * When this profile's browser was last needed. Every route that needs the
+   * browser running (agent calls, the UI proxy, handoffs) refreshes it through
+   * ensureBrowserAvailable; status reads never do. Unset until the first such
+   * operation. The idle lifecycle (#621) reads it the way the sweeper reads a
+   * chrome-mcp session's lastUsedAtMs.
+   */
+  lastUsedAtMs?: number;
+};
+
+/**
+ * A running openclaw-driver browser this control server owns, as the idle
+ * lifecycle, the agent's `sessions` view and resource diagnostics see it.
+ */
+export type NativeBrowserRuntimeInfo = {
+  profile: string;
+  userDataDir: string;
+  pid: number;
+  startedAtMs: number;
+  lastUsedAtMs: number;
+  ageMs: number;
+  idleMs: number;
+  /** Browser operations executing for an agent right now. */
+  activeCalls: number;
+  connectionCount: number;
+  /** A visible (observe or human-login) backend is attached; housekeeping never stops it. */
+  visualBackend: boolean;
+};
+
+export type StopIdleBrowserOptions = {
+  /** Stop only the exact browser that was inventoried. */
+  expectedPid?: number;
+  /** Skip when the browser served an operation since it was inventoried. */
+  expectedLastUsedAtMs?: number;
+  /** Skip while an agent call is in flight (default true). */
+  requireInactive?: boolean;
+  /** Why the browser is being stopped; for the log line only. */
+  reason?: "idle-failsafe" | "memory-pressure";
+};
+
+export type StopIdleBrowserResult = {
+  stopped: boolean;
+  skippedReason?: "not-running" | "activity-changed" | "active" | "visual-browser";
 };
 
 export type BrowserServerState = {
@@ -43,6 +86,8 @@ type BrowserProfileActions = {
   focusTab: (targetId: string) => Promise<void>;
   closeTab: (targetId: string) => Promise<void>;
   stopRunningBrowser: () => Promise<{ stopped: boolean }>;
+  /** The idle lifecycle's stop: every guard is re-checked here, against the live record. */
+  stopRunningBrowserIfIdle: (options?: StopIdleBrowserOptions) => Promise<StopIdleBrowserResult>;
   resetProfile: () => Promise<{ moved: boolean; from: string; to?: string }>;
 };
 
@@ -50,6 +95,8 @@ export type BrowserRouteContext = {
   state: () => BrowserServerState;
   forProfile: (profileName?: string) => ProfileContext;
   listProfiles: (signal?: AbortSignal) => Promise<ProfileStatus[]>;
+  /** Side-effect free: the owned openclaw-driver browsers currently running. */
+  listNativeRuntimes: (nowMs?: number) => NativeBrowserRuntimeInfo[];
   // Legacy methods delegate to default profile for backward compatibility
   mapTabError: (err: unknown) => { status: number; message: string } | null;
 } & BrowserProfileActions;

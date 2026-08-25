@@ -49,6 +49,18 @@ const chromeMcpMocks = vi.hoisted(() => ({
 }));
 vi.mock("../../browser/chrome-mcp.js", () => chromeMcpMocks);
 
+// The tool reads the managed browsers through the control service; the service is
+// never started in these tests, and the inventory seam below stands in for it.
+vi.mock("../../browser/control-service.js", () => ({
+  getBrowserControlState: () => null,
+  createBrowserControlContext: () => {
+    throw new Error("browser control service is not started in this test");
+  },
+}));
+const managedBrowserMocks = vi.hoisted(() => ({
+  listNativeBrowserRuntimes: vi.fn((): Array<Record<string, unknown>> => []),
+}));
+
 const browserLoginMocks = vi.hoisted(() => ({
   finishBrowserLogin: vi.fn(async (..._args: unknown[]) => ({
     ok: true,
@@ -252,6 +264,7 @@ function resetBrowserToolMocks() {
   });
   nodesUtilsMocks.listNodes.mockResolvedValue([]);
   chromeMcpMocks.listChromeMcpSessions.mockReturnValue([]);
+  managedBrowserMocks.listNativeBrowserRuntimes.mockReturnValue([]);
   browserToolTesting.setDepsForTest({
     browserAct: browserActionsMocks.browserAct as never,
     browserArmDialog: browserActionsMocks.browserArmDialog as never,
@@ -277,6 +290,7 @@ function resetBrowserToolMocks() {
     loadConfig: configMocks.loadConfig as never,
     listNodes: nodesUtilsMocks.listNodes as never,
     listChromeMcpSessions: chromeMcpMocks.listChromeMcpSessions as never,
+    listNativeBrowserRuntimes: managedBrowserMocks.listNativeBrowserRuntimes as never,
     linkProjectBrowserProfile: projectBrowserProfileMocks.linkProjectBrowserProfile as never,
     listProjectBrowserProfiles: projectBrowserProfileMocks.listProjectBrowserProfiles as never,
     removeBrowserProfileBindings: projectBrowserProfileMocks.removeBrowserProfileBindings as never,
@@ -289,8 +303,7 @@ function resetBrowserToolMocks() {
     isBrowserLoginActive: browserLoginMocks.isBrowserLoginActive as never,
     callGatewayTool: gatewayMocks.callGatewayTool as never,
     browserTabs: browserClientMocks.browserTabs as never,
-    claimTrackedTargetForSession:
-      sessionTabRegistryMocks.claimTrackedTargetForSession as never,
+    claimTrackedTargetForSession: sessionTabRegistryMocks.claimTrackedTargetForSession as never,
     trackSessionBrowserTab: sessionTabRegistryMocks.trackSessionBrowserTab as never,
     untrackSessionBrowserTab: sessionTabRegistryMocks.untrackSessionBrowserTab as never,
   });
@@ -611,6 +624,107 @@ describe("browser tool snapshot maxChars", () => {
       ],
     });
     expect(result?.details).not.toHaveProperty("sessions.0.userDataDir");
+  });
+
+  it("lists the managed profile's running browser as a stoppable owned entry (#621)", async () => {
+    const userDataDir = path.join(CONFIG_DIR, "browser", "openclaw", "user-data");
+    managedBrowserMocks.listNativeBrowserRuntimes.mockReturnValueOnce([
+      {
+        profile: "easy",
+        userDataDir,
+        pid: 4242,
+        startedAtMs: 1_000_000,
+        lastUsedAtMs: 1_500_000,
+        ageMs: 3_600_000,
+        idleMs: 2_700_000,
+        activeCalls: 0,
+        connectionCount: 1,
+        visualBackend: false,
+      },
+    ]);
+    const tool = createBrowserTool();
+
+    const result = await tool.execute?.("call-1", { action: "sessions", target: "host" });
+
+    expect(browserClientMocks.browserStart).not.toHaveBeenCalled();
+    expect(result?.details).toMatchObject({
+      sessions: [
+        {
+          kind: "managed-browser",
+          profile: "easy",
+          transportPid: null,
+          createdAtMs: 1_000_000,
+          lastUsedAtMs: 1_500_000,
+          ageMs: 3_600_000,
+          idleMs: 2_700_000,
+          ready: true,
+          activeCalls: 0,
+          owned: true,
+          held: null,
+          stoppable: true,
+        },
+      ],
+    });
+    expect(JSON.stringify(result?.details)).not.toContain(userDataDir);
+    expect(JSON.stringify(result?.details)).not.toContain("4242");
+  });
+
+  it.each([
+    [
+      "a visible browser is attached",
+      { visualBackend: true, loginActive: false },
+      "visible-browser",
+    ],
+    ["a person holds a login handoff", { visualBackend: false, loginActive: true }, "human-login"],
+    [
+      "an agent call is in flight",
+      { visualBackend: false, loginActive: false, activeCalls: 1 },
+      null,
+    ],
+  ] as const)("marks the managed browser not stoppable while %s", async (_case, input, held) => {
+    browserLoginMocks.isBrowserLoginActive.mockReturnValue(input.loginActive);
+    managedBrowserMocks.listNativeBrowserRuntimes.mockReturnValueOnce([
+      {
+        profile: "easy",
+        userDataDir: path.join(CONFIG_DIR, "browser", "openclaw", "user-data"),
+        pid: 4242,
+        startedAtMs: 1_000_000,
+        lastUsedAtMs: 1_500_000,
+        ageMs: 3_600_000,
+        idleMs: 2_700_000,
+        activeCalls: "activeCalls" in input ? input.activeCalls : 0,
+        connectionCount: 1,
+        visualBackend: input.visualBackend,
+      },
+    ]);
+    const tool = createBrowserTool();
+
+    const result = await tool.execute?.("call-1", { action: "sessions", target: "host" });
+
+    expect(result?.details).toMatchObject({
+      sessions: [{ kind: "managed-browser", profile: "easy", held, stoppable: false }],
+    });
+  });
+
+  it("keeps a managed browser outside the Project out of a restricted inventory", async () => {
+    projectBrowserProfileMocks.listProjectBrowserProfiles.mockReturnValueOnce([
+      { profileName: "client-one" },
+    ] as never);
+    managedBrowserMocks.listNativeBrowserRuntimes.mockReturnValueOnce([
+      { profile: "easy", userDataDir: path.join(CONFIG_DIR, "browser", "openclaw", "user-data") },
+      { profile: "private", userDataDir: path.join(CONFIG_DIR, "browser", "private", "user-data") },
+    ]);
+    const tool = createBrowserTool({
+      sandboxBridgeUrl: "http://127.0.0.1:9999",
+      allowHostControl: false,
+      agentSessionKey: "agent:bay:subagent:a2a-test",
+    });
+
+    const result = await tool.execute?.("call-1", { action: "sessions" });
+
+    expect(result?.details).toMatchObject({
+      sessions: [{ kind: "managed-browser", profile: "easy" }],
+    });
   });
 
   it.each(["node", "sandbox"] as const)(

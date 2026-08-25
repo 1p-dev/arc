@@ -1,12 +1,16 @@
+import path from "node:path";
+import { CONFIG_DIR } from "../utils.js";
 import { getBrowserAgentActivity } from "./agent-activity.js";
+import { isInsideDirectory } from "./chrome-mcp-orphans.js";
 import { createBrowserControlContext, getBrowserControlState } from "./control-service.js";
 import {
   readBrowserResourceDiagnostics,
   type BrowserResourceDiagnostics,
 } from "./resource-diagnostics.js";
-import type { ProfileStatus } from "./server-context.js";
+import type { NativeBrowserRuntimeInfo, ProfileStatus } from "./server-context.js";
 
 type RuntimeProfileStatusReader = () => Promise<ProfileStatus[]>;
+type NativeRuntimeReader = (nowMs: number) => NativeBrowserRuntimeInfo[];
 
 const PROFILE_STATUS_CACHE_TTL_MS = 5_000;
 
@@ -20,7 +24,15 @@ async function listStartedBrowserProfileStatuses(): Promise<ProfileStatus[]> {
   return await createBrowserControlContext().listProfiles();
 }
 
+function listStartedNativeBrowserRuntimes(nowMs: number): NativeBrowserRuntimeInfo[] {
+  if (!getBrowserControlState()) {
+    return [];
+  }
+  return createBrowserControlContext().listNativeRuntimes(nowMs);
+}
+
 let readRuntimeProfileStatuses: RuntimeProfileStatusReader = listStartedBrowserProfileStatuses;
+let readNativeRuntimes: NativeRuntimeReader = listStartedNativeBrowserRuntimes;
 let profileStatusCache: { atMs: number; statuses: ProfileStatus[] } | null = null;
 let profileStatusInFlight: Promise<ProfileStatus[]> | null = null;
 let readerGeneration = 0;
@@ -100,6 +112,7 @@ function mergeAliasProfileRows(
 export function mergeBrowserRuntimeProfileStatuses(
   diagnostics: BrowserResourceDiagnostics,
   statuses: readonly ProfileStatus[],
+  nativeRuntimes: readonly NativeBrowserRuntimeInfo[] = [],
 ): BrowserResourceDiagnostics {
   const profiles = diagnostics.payload.profiles.map((profile) => ({ ...profile }));
   const existingProfileNames = new Set(profiles.map((profile) => profile.profile));
@@ -161,9 +174,30 @@ export function mergeBrowserRuntimeProfileStatuses(
     profile.connectionCount += activity.connectionCount;
     profile.activeCalls += activity.activeCalls;
   }
+  // The managed openclaw-driver browser's own idle reading (#621). The process
+  // rows cannot know it, and an inactive owned browser here is as releasable as
+  // an inactive chrome-mcp session: the release hint has to say so.
+  const managedRoot = path.join(CONFIG_DIR, "browser");
+  let hasInactiveOwnedSession = diagnostics.hasInactiveOwnedSession;
+  for (const runtime of nativeRuntimes) {
+    const row = profiles.find(
+      (profile) => profile.transport === "cdp" && profile.profile === runtime.profile,
+    );
+    if (row) {
+      row.idleMs = row.idleMs === null ? runtime.idleMs : Math.min(row.idleMs, runtime.idleMs);
+    }
+    if (
+      runtime.activeCalls === 0 &&
+      !runtime.visualBackend &&
+      isInsideDirectory(managedRoot, runtime.userDataDir)
+    ) {
+      hasInactiveOwnedSession = true;
+    }
+  }
   profiles.sort((left, right) => left.profile.localeCompare(right.profile));
   return {
     ...diagnostics,
+    hasInactiveOwnedSession,
     payload: {
       ...diagnostics.payload,
       processes: hasUnmeasuredRunningProfile
@@ -184,7 +218,13 @@ export async function readBrowserResourceDiagnosticsWithRuntime(
 ): Promise<BrowserResourceDiagnostics> {
   const diagnostics = readBrowserResourceDiagnostics(nowMs, options);
   const statuses = await readCachedRuntimeProfileStatuses(options.fresh === true);
-  return mergeBrowserRuntimeProfileStatuses(diagnostics, statuses);
+  let nativeRuntimes: NativeBrowserRuntimeInfo[] = [];
+  try {
+    nativeRuntimes = readNativeRuntimes(nowMs);
+  } catch {
+    // A runtime that cannot be read leaves the process-backed reading as the answer.
+  }
+  return mergeBrowserRuntimeProfileStatuses(diagnostics, statuses, nativeRuntimes);
 }
 
 // oxlint-disable-next-line no-underscore-dangle -- Explicit test-only dependency seam.
@@ -194,5 +234,8 @@ export const __testing = {
     readRuntimeProfileStatuses = reader ?? listStartedBrowserProfileStatuses;
     profileStatusCache = null;
     profileStatusInFlight = null;
+  },
+  setNativeRuntimeReaderForTest(reader: NativeRuntimeReader | null) {
+    readNativeRuntimes = reader ?? listStartedNativeBrowserRuntimes;
   },
 };

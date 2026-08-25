@@ -24,8 +24,11 @@ import {
   browserTabs,
 } from "../../browser/client.js";
 import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME } from "../../browser/constants.js";
+import {
+  createBrowserControlContext,
+  getBrowserControlState,
+} from "../../browser/control-service.js";
 import {
   finishBrowserLogin,
   getBrowserLoginStatus,
@@ -38,6 +41,7 @@ import {
 import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "../../browser/paths.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
 import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/proxy-files.js";
+import type { NativeBrowserRuntimeInfo } from "../../browser/server-context.js";
 import {
   claimTrackedTargetForSession,
   trackSessionBrowserTab,
@@ -48,6 +52,7 @@ import {
   resolveBrowserTransportTimeoutMs,
 } from "../../browser/timeouts.js";
 import { loadConfig } from "../../config/config.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   getProjectDefaultBrowserProfile,
   linkProjectBrowserProfile,
@@ -74,6 +79,14 @@ import {
   type NodeListNode,
 } from "./nodes-utils.js";
 
+function listNativeBrowserRuntimes(): NativeBrowserRuntimeInfo[] {
+  // An inventory read never starts the browser control service or a browser.
+  if (!getBrowserControlState()) {
+    return [];
+  }
+  return createBrowserControlContext().listNativeRuntimes();
+}
+
 const browserToolDeps = {
   browserAct,
   browserArmDialog,
@@ -97,6 +110,7 @@ const browserToolDeps = {
   imageResultFromFile,
   loadConfig,
   listChromeMcpSessions,
+  listNativeBrowserRuntimes,
   listNodes,
   linkProjectBrowserProfile,
   listProjectBrowserProfiles,
@@ -119,7 +133,11 @@ const MANAGED_BROWSER_ROOT = path.join(CONFIG_DIR, "browser");
 const log = createSubsystemLogger("browser").child("claim");
 
 function toPublicBrowserSession(session: ChromeMcpSessionInfo) {
+  const owned =
+    typeof session.userDataDir === "string" &&
+    isInsideDirectory(MANAGED_BROWSER_ROOT, session.userDataDir);
   return {
+    kind: "chrome-mcp-session" as const,
     profile: session.profile,
     transportPid: session.transportPid,
     createdAtMs: session.createdAtMs,
@@ -128,9 +146,34 @@ function toPublicBrowserSession(session: ChromeMcpSessionInfo) {
     idleMs: session.idleMs,
     ready: session.ready,
     activeCalls: session.activeCalls,
-    owned:
-      typeof session.userDataDir === "string" &&
-      isInsideDirectory(MANAGED_BROWSER_ROOT, session.userDataDir),
+    owned,
+    held: null,
+    stoppable: owned && session.ready && session.activeCalls === 0,
+  };
+}
+
+/**
+ * The managed profile's own browser, in the same inventory (#621). Before this
+ * the list held chrome-mcp sessions only, so an agent asked to shed load read an
+ * empty list and concluded, correctly by its own rules, that nothing was safe to
+ * stop while an idle managed Chrome held the memory.
+ */
+function toPublicManagedBrowser(runtime: NativeBrowserRuntimeInfo, loginActive: boolean) {
+  const owned = isInsideDirectory(MANAGED_BROWSER_ROOT, runtime.userDataDir);
+  const held = runtime.visualBackend ? "visible-browser" : loginActive ? "human-login" : null;
+  return {
+    kind: "managed-browser" as const,
+    profile: runtime.profile,
+    transportPid: null,
+    createdAtMs: runtime.startedAtMs,
+    lastUsedAtMs: runtime.lastUsedAtMs,
+    ageMs: runtime.ageMs,
+    idleMs: runtime.idleMs,
+    ready: true,
+    activeCalls: runtime.activeCalls,
+    owned,
+    held,
+    stoppable: owned && held === null && runtime.activeCalls === 0,
   };
 }
 
@@ -160,6 +203,7 @@ export const __testing = {
       loadConfig: typeof loadConfig;
       listNodes: typeof listNodes;
       listChromeMcpSessions: typeof listChromeMcpSessions;
+      listNativeBrowserRuntimes: typeof listNativeBrowserRuntimes;
       linkProjectBrowserProfile: typeof linkProjectBrowserProfile;
       listProjectBrowserProfiles: typeof listProjectBrowserProfiles;
       removeBrowserProfileBindings: typeof removeBrowserProfileBindings;
@@ -204,6 +248,8 @@ export const __testing = {
     browserToolDeps.listNodes = overrides?.listNodes ?? listNodes;
     browserToolDeps.listChromeMcpSessions =
       overrides?.listChromeMcpSessions ?? listChromeMcpSessions;
+    browserToolDeps.listNativeBrowserRuntimes =
+      overrides?.listNativeBrowserRuntimes ?? listNativeBrowserRuntimes;
     browserToolDeps.linkProjectBrowserProfile =
       overrides?.linkProjectBrowserProfile ?? linkProjectBrowserProfile;
     browserToolDeps.listProjectBrowserProfiles =
@@ -538,7 +584,7 @@ export function createBrowserTool(opts?: {
       "Tabs belong to the chat that opened them, and to the sub-agents it spawned: addressing another chat's tab is refused, and omitting targetId gives you one of your own tabs (a new one when you have none). Tabs a person opened, or tabs left by an earlier gateway run, belong to nobody and stay usable by anyone.",
       "Use claim with a targetId to take a tab over from another chat when the operator wants this chat to continue on that page. Ask them before claiming and say which page it is: the other chat loses the tab, and if it is mid-task there it will find its page gone. Claiming a tab nobody owns needs no permission. A tab your own chat or one of its sub-agents already holds is yours already, so claiming it changes nothing and takenFromAnotherChat comes back false.",
       "When several Projects run browser work at the same time and the operator wants their windows kept apart as well as their tabs, give each Project its own profile with create_profile + link_profile + set_default_profile. Say first that each extra profile is a separate Chromium and costs roughly 200 MB of memory while it runs, so this suits a few busy Projects rather than every Project.",
-      "Use sessions to inspect cached host browser sessions without starting or attaching one. Release one with stop and its profile.",
+      "Use sessions to inspect the warm host browsers without starting one: the managed profile's running browser and any cached chrome-mcp session, each with idleMs, activeCalls, owned and stoppable. Release one with stop and its profile; a stopped managed browser keeps its logins and relaunches on the next call. Idle browsers are also stopped automatically after the idle limit, sooner under memory pressure.",
       "Sandboxed agents may use `easy` and profiles linked to this Project without broad host-browser access.",
       "Use create_profile, link_profile, set_default_profile and delete_profile to manage them.",
       "Routine browser work should stay unobserved. Use observe only when a person asks to watch, giving them a view-only noVNC link while automation continues on that same visible browser. Use start_login when they need mouse and keyboard control. During human control, status, tabs, snapshots, screenshots and console inspection remain available, but actions that could change the page are blocked. Easy's Hand back signal says the person is finished, releases the interaction lock and wakes this session; use finish_login when the person confirms through chat instead.",
@@ -575,12 +621,24 @@ export function createBrowserTool(opts?: {
           throw new Error("sessions only supports the host browser.");
         }
         const sessions = browserToolDeps.listChromeMcpSessions();
-        const visibleSessions =
-          opts?.allowHostControl === false
-            ? sessions.filter((entry) => isProjectProfile(entry.profile))
-            : sessions;
+        const managedBrowsers = browserToolDeps.listNativeBrowserRuntimes();
+        const restrictToProject = opts?.allowHostControl === false;
+        const visibleSessions = restrictToProject
+          ? sessions.filter((entry) => isProjectProfile(entry.profile))
+          : sessions;
+        const visibleManagedBrowsers = restrictToProject
+          ? managedBrowsers.filter((entry) => isProjectProfile(entry.profile))
+          : managedBrowsers;
         return jsonResult({
-          sessions: visibleSessions.map(toPublicBrowserSession),
+          sessions: [
+            ...visibleManagedBrowsers.map((runtime) =>
+              toPublicManagedBrowser(
+                runtime,
+                browserToolDeps.isBrowserLoginActive(runtime.profile),
+              ),
+            ),
+            ...visibleSessions.map(toPublicBrowserSession),
+          ],
           project: {
             id: projectId,
             defaultProfile: projectDefaultProfile ?? null,

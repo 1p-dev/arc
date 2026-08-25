@@ -2,7 +2,8 @@ import type { Server } from "node:http";
 import { startChromeMcpSweeper, type ChromeMcpSweeper } from "./chrome-mcp-sweeper.js";
 import { resumeChromeMcpSessions, stopAllChromeMcpSessions } from "./chrome-mcp.js";
 import { isPwAiLoaded } from "./pw-ai-state.js";
-import type { BrowserServerState } from "./server-context.js";
+import { refreshResolvedBrowserConfigFromDisk } from "./resolved-config-refresh.js";
+import { type BrowserServerState, createBrowserRouteContext } from "./server-context.js";
 import {
   ensureExtensionRelayForProfiles,
   reapUntrackedBrowserProfiles,
@@ -43,9 +44,29 @@ export async function createBrowserRuntimeState(params: {
   resumeChromeMcpSessions();
 
   try {
+    // The sweeper owns the managed openclaw-driver browsers too (#621): it reads
+    // them from this state and stops them through the profile context, so the
+    // ownership-verified stop and its guards are the ones every other stop uses.
+    const routeContext = createBrowserRouteContext({
+      getState: () => state,
+      refreshConfigFromDisk: true,
+    });
     activeChromeMcpSweeper = startChromeMcpSweeper({
       resolved: params.resolved,
       onWarn: params.onWarn,
+      getResolved: () => {
+        refreshResolvedBrowserConfigFromDisk({
+          current: state,
+          refreshConfigFromDisk: true,
+          mode: "cached",
+        });
+        return state.resolved;
+      },
+      nativeRuntimes: {
+        listRuntimes: (nowMs) => routeContext.listNativeRuntimes(nowMs),
+        stopRuntime: async (profile, options) =>
+          await routeContext.forProfile(profile).stopRunningBrowserIfIdle(options),
+      },
     });
   } catch (err) {
     activeChromeMcpSweeper = null;

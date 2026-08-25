@@ -13,6 +13,10 @@ const chromeMcpMocks = vi.hoisted(() => ({
   resumeChromeMcpSessions: vi.fn(),
   stopAllChromeMcpSessions: vi.fn(async () => {}),
 }));
+const configRefreshMocks = vi.hoisted(() => ({
+  refreshResolvedBrowserConfigFromDisk: vi.fn(),
+  resolveBrowserProfileWithHotReload: vi.fn(() => null),
+}));
 
 vi.mock("./server-lifecycle.js", () => lifecycleMocks);
 vi.mock("./chrome-mcp-sweeper.js", () => ({
@@ -20,6 +24,7 @@ vi.mock("./chrome-mcp-sweeper.js", () => ({
 }));
 vi.mock("./chrome-mcp.js", () => chromeMcpMocks);
 vi.mock("./pw-ai-state.js", () => ({ isPwAiLoaded: vi.fn(() => false) }));
+vi.mock("./resolved-config-refresh.js", () => configRefreshMocks);
 
 let createBrowserRuntimeState: typeof import("./runtime-lifecycle.js").createBrowserRuntimeState;
 let stopBrowserRuntime: typeof import("./runtime-lifecycle.js").stopBrowserRuntime;
@@ -47,12 +52,46 @@ describe("createBrowserRuntimeState", () => {
     });
     expect(state.resolved).toBe(resolved);
     expect(chromeMcpMocks.resumeChromeMcpSessions).toHaveBeenCalledOnce();
-    expect(sweeperMocks.startChromeMcpSweeper).toHaveBeenCalledWith({ resolved, onWarn });
+    expect(sweeperMocks.startChromeMcpSweeper).toHaveBeenCalledWith(
+      expect.objectContaining({ resolved, onWarn }),
+    );
     expect(lifecycleMocks.reapUntrackedBrowserProfiles.mock.invocationCallOrder[0]).toBeLessThan(
       chromeMcpMocks.resumeChromeMcpSessions.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER,
     );
     expect(chromeMcpMocks.resumeChromeMcpSessions.mock.invocationCallOrder[0]).toBeLessThan(
       sweeperMocks.startChromeMcpSweeper.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER,
+    );
+  });
+
+  it("hands the sweeper the managed browsers and the live config (#621)", async () => {
+    const resolved = { profiles: {} } as never;
+    const onWarn = vi.fn();
+
+    const state = await createBrowserRuntimeState({ resolved, port: 18791, onWarn });
+
+    const params = sweeperMocks.startChromeMcpSweeper.mock.calls[0]?.[0] as {
+      getResolved: () => unknown;
+      nativeRuntimes: {
+        listRuntimes: (nowMs: number) => unknown[];
+        stopRuntime: (profile: string, options: object) => Promise<unknown>;
+      };
+    };
+    // The live config: the same refresh the routes use, then the state's copy.
+    const swapped = { profiles: {} } as never;
+    configRefreshMocks.refreshResolvedBrowserConfigFromDisk.mockImplementation(() => {
+      state.resolved = swapped;
+    });
+    expect(params.getResolved()).toBe(swapped);
+    expect(configRefreshMocks.refreshResolvedBrowserConfigFromDisk).toHaveBeenCalledWith({
+      current: state,
+      refreshConfigFromDisk: true,
+      mode: "cached",
+    });
+    // The managed browsers come from this state, and a stop resolves its profile
+    // through the route context so it gets the same guards as an explicit stop.
+    expect(params.nativeRuntimes.listRuntimes(Date.now())).toEqual([]);
+    await expect(params.nativeRuntimes.stopRuntime("missing", {})).rejects.toThrow(
+      'Profile "missing" not found',
     );
   });
 

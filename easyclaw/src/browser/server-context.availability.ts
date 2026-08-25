@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { getBrowserAgentActivity } from "./agent-activity.js";
 import {
   CHROME_MCP_ATTACH_READY_POLL_MS,
   CHROME_MCP_ATTACH_READY_WINDOW_MS,
@@ -25,6 +26,7 @@ import {
 import type { ResolvedBrowserProfile } from "./config.js";
 import { BrowserProfileUnavailableError } from "./errors.js";
 import { getBrowserProfileCapabilities } from "./profile-capabilities.js";
+import { isPwAiLoaded } from "./pw-ai-state.js";
 import {
   CDP_READY_AFTER_LAUNCH_MAX_TIMEOUT_MS,
   CDP_READY_AFTER_LAUNCH_MIN_TIMEOUT_MS,
@@ -35,6 +37,8 @@ import type {
   BrowserServerState,
   ContextOptions,
   ProfileRuntimeState,
+  StopIdleBrowserOptions,
+  StopIdleBrowserResult,
 } from "./server-context.types.js";
 import { hasVisualBrowserBackend, stopVisualBrowserBackend } from "./visual-browser-registry.js";
 
@@ -53,6 +57,7 @@ type AvailabilityOps = {
   isReachable: (timeoutMs?: number) => Promise<boolean>;
   ensureBrowserAvailable: () => Promise<void>;
   stopRunningBrowser: () => Promise<{ stopped: boolean }>;
+  stopRunningBrowserIfIdle: (options?: StopIdleBrowserOptions) => Promise<StopIdleBrowserResult>;
 };
 
 export function createProfileAvailability({
@@ -110,6 +115,14 @@ export function createProfileAvailability({
     });
     stoppingByRunning.set(running, stopping);
     return stopping;
+  };
+
+  // The idle clock for this profile's browser (#621). Strictly increasing, so a
+  // stop that compares its inventoried reading against the live one detects any
+  // use in between, even two within the same millisecond.
+  const markBrowserUsed = (nowMs = Date.now()) => {
+    const profileState = getProfileState();
+    profileState.lastUsedAtMs = Math.max(nowMs, (profileState.lastUsedAtMs ?? 0) + 1);
   };
 
   const attachRunning = (running: NonNullable<ProfileRuntimeState["running"]>) => {
@@ -220,6 +233,10 @@ export function createProfileAvailability({
       await waitForChromeMcpReadyAfterAttach();
       return;
     }
+    // Every operation that needs the browser passes through here; status reads
+    // (GET /, /profiles, the resource monitor) never do, which is what keeps a
+    // browser that is merely being looked at from counting as in use.
+    markBrowserUsed();
     const current = state();
     const remoteCdp = capabilities.isRemote;
     const attachOnly = profile.attachOnly;
@@ -396,10 +413,53 @@ export function createProfileAvailability({
     return { stopped: true };
   };
 
+  const stopRunningBrowserIfIdle = async (
+    options: StopIdleBrowserOptions = {},
+  ): Promise<StopIdleBrowserResult> => {
+    if (capabilities.usesChromeMcp) {
+      return { stopped: false, skippedReason: "not-running" };
+    }
+    const profileState = getProfileState();
+    const running = profileState.running;
+    if (!running) {
+      return { stopped: false, skippedReason: "not-running" };
+    }
+    if (
+      (options.expectedPid !== undefined && options.expectedPid !== running.pid) ||
+      (options.expectedLastUsedAtMs !== undefined &&
+        options.expectedLastUsedAtMs !== profileState.lastUsedAtMs)
+    ) {
+      return { stopped: false, skippedReason: "activity-changed" };
+    }
+    if (hasVisualBrowserBackend(profile.name)) {
+      return { stopped: false, skippedReason: "visual-browser" };
+    }
+    if (
+      options.requireInactive !== false &&
+      getBrowserAgentActivity(profile.name).activeCalls > 0
+    ) {
+      return { stopped: false, skippedReason: "active" };
+    }
+    const idleMs = Math.max(0, Date.now() - (profileState.lastUsedAtMs ?? running.startedAt));
+    log.info(
+      `evt=browser.idle-stop profile="${profile.name}" pid=${running.pid} idleMs=${idleMs} ` +
+        `reason=${options.reason ?? "idle"}`,
+    );
+    await stopOwnedRunning(running);
+    if (getProfileState().running === running) {
+      setProfileRunning(null);
+    }
+    if (isPwAiLoaded()) {
+      await closePlaywrightBrowserConnectionForProfile(profile.cdpUrl);
+    }
+    return { stopped: true };
+  };
+
   return {
     isHttpReachable,
     isReachable,
     ensureBrowserAvailable,
     stopRunningBrowser,
+    stopRunningBrowserIfIdle,
   };
 }
