@@ -159,10 +159,24 @@ export interface RateLimitUpdatedEvent {
   }>;
 }
 
+/** Detail carried by an error frame. OpenAI nests it under `error`; the same
+ *  shape the API uses for `response.failed` (see ResponseObject.error above). */
+export interface ErrorEventDetail {
+  type?: string;
+  code?: string;
+  message?: string;
+  param?: string;
+}
+
 export interface ErrorEvent {
   type: "error";
-  code: string;
-  message: string;
+  /** Where OpenAI actually puts the detail. */
+  error?: ErrorEventDetail;
+  /** A flat frame is tolerated so a genuinely flat error still reads. Optional
+   *  because the wire does not guarantee them -- reading them as required is
+   *  what rendered "undefined (code=undefined)" to a customer on 2026-08-23. */
+  code?: string;
+  message?: string;
   param?: string;
 }
 

@@ -17,6 +17,7 @@ import {
   convertMessagesToInputItems,
   convertTools,
   createOpenAIWebSocketStreamFn,
+  describeProviderErrorFrame,
   hasWsSession,
   releaseWsSession,
 } from "./openai-ws-stream.js";
@@ -1516,5 +1517,290 @@ describe("releaseWsSession / hasWsSession", () => {
 
   it("releaseWsSession is a no-op for unknown sessions", () => {
     expect(() => releaseWsSession("nonexistent-session")).not.toThrow();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// In-flight WebSocket failures
+//
+// Regression cover for the defect a customer hit on 2026-08-23 (prod tenant
+// 5e6f7082, session agent:main:aa:bf6dc9c5…, gateway v0.3.171 / bc11799cd):
+// after `response.create` was sent, an OpenAI error frame ended the turn with
+// `OpenAI WebSocket error: undefined (code=undefined)` — the payload was read
+// from the wrong place, and auto mode never fell back to HTTP on this leg.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("describeProviderErrorFrame", () => {
+  it("reads the nested payload OpenAI actually sends", () => {
+    expect(
+      describeProviderErrorFrame({
+        error: { type: "insufficient_quota", code: "insufficient_quota", message: "no credits" },
+      }),
+    ).toBe(
+      '{"type":"error","error":{"type":"insufficient_quota","code":"insufficient_quota","message":"no credits"}}',
+    );
+  });
+
+  it("tolerates a flat frame so a genuinely flat error still reads", () => {
+    expect(describeProviderErrorFrame({ code: "bad_request", message: "flat" })).toBe(
+      '{"type":"error","error":{"code":"bad_request","message":"flat"}}',
+    );
+  });
+
+  it("returns null rather than rendering absence, for a frame carrying no detail", () => {
+    // The exact 2026-08-23 shape read through the OLD flat accessors.
+    expect(describeProviderErrorFrame({})).toBeNull();
+    expect(describeProviderErrorFrame({ code: undefined, message: undefined })).toBeNull();
+  });
+});
+
+describe("createOpenAIWebSocketStreamFn — in-flight failure (tenant 5e6f7082)", () => {
+  const modelStub = {
+    api: "openai-responses",
+    provider: "openai",
+    id: "gpt-5.6-luna",
+    contextWindow: 128000,
+    maxTokens: 4096,
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    name: "GPT-5.6 Luna",
+  };
+  const contextStub = {
+    systemPrompt: "You are helpful.",
+    messages: [
+      userMsg("where is the pdf fear of loss chriss voss") as Parameters<
+        typeof convertMessagesToInputItems
+      >[0][number],
+    ],
+    tools: [],
+  };
+
+  /** The customer's frame: OpenAI nests the detail under `error`. */
+  const QUOTA_FRAME = {
+    type: "error",
+    error: {
+      type: "insufficient_quota",
+      code: "insufficient_quota",
+      message: "You exceeded your current quota, please check your plan and billing details.",
+    },
+  };
+
+  /** An HTTP fallback that emits its own `start`, so duplicate starts are visible. */
+  function startingStreamSimple() {
+    return vi.fn(() => {
+      const stream = createAssistantMessageEventStream();
+      queueMicrotask(() => {
+        stream.push({ type: "start", partial: makeFakeAssistantMessage("") });
+        stream.push({
+          type: "done",
+          reason: "stop",
+          message: makeFakeAssistantMessage("http fallback response"),
+        });
+        stream.end();
+      });
+      return stream;
+    });
+  }
+
+  beforeEach(() => {
+    MockManager.reset();
+    streamSimpleCalls.length = 0;
+    openAIWsStreamTesting.setDepsForTest({
+      createManager: (() => new MockManager()) as never,
+      streamSimple: mockStreamSimple,
+    });
+  });
+
+  afterEach(() => {
+    openAIWsStreamTesting.setDepsForTest();
+  });
+
+  async function drive(params: {
+    sessionId: string;
+    frames: unknown[];
+    options?: Parameters<ReturnType<typeof createOpenAIWebSocketStreamFn>>[2];
+    signal?: AbortSignal;
+    abortBeforeFrames?: AbortController;
+  }): Promise<Array<Record<string, unknown>>> {
+    const streamFn = createOpenAIWebSocketStreamFn("sk-test", params.sessionId, {
+      ...(params.signal ? { signal: params.signal } : {}),
+    });
+    try {
+      const stream = streamFn(
+        modelStub as Parameters<typeof streamFn>[0],
+        contextStub as Parameters<typeof streamFn>[1],
+        params.options,
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      params.abortBeforeFrames?.abort();
+      for (const frame of params.frames) {
+        MockManager.lastInstance!.simulateEvent(frame);
+      }
+      const events: Array<Record<string, unknown>> = [];
+      for await (const ev of await resolveStream(stream)) {
+        events.push(ev as Record<string, unknown>);
+      }
+      return events;
+    } finally {
+      releaseWsSession(params.sessionId);
+    }
+  }
+
+  it("falls back to HTTP when the server errors after the send, and the turn completes", async () => {
+    const events = await drive({ sessionId: "sess-inflight-error", frames: [QUOTA_FRAME] });
+
+    // The turn is answered rather than killed.
+    expect(streamSimpleCalls).toHaveLength(1);
+    expect(events.some((e) => e.type === "done")).toBe(true);
+    expect(events.some((e) => e.type === "error")).toBe(false);
+    // The stale WS session is torn down so the next turn cannot reuse a
+    // previous_response_id the server never completed.
+    expect(MockManager.lastInstance!.closeCallCount).toBeGreaterThanOrEqual(1);
+    expect(hasWsSession("sess-inflight-error")).toBe(false);
+  });
+
+  it("falls back to HTTP when the socket drops mid-request", async () => {
+    const streamFn = createOpenAIWebSocketStreamFn("sk-test", "sess-inflight-close");
+    try {
+      const stream = streamFn(
+        modelStub as Parameters<typeof streamFn>[0],
+        contextStub as Parameters<typeof streamFn>[1],
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      MockManager.lastInstance!.simulateClose(1006, "connection lost");
+      const events: Array<Record<string, unknown>> = [];
+      for await (const ev of await resolveStream(stream)) {
+        events.push(ev as Record<string, unknown>);
+      }
+      expect(streamSimpleCalls).toHaveLength(1);
+      expect(events.some((e) => e.type === "done")).toBe(true);
+      expect(events.some((e) => e.type === "error")).toBe(false);
+    } finally {
+      releaseWsSession("sess-inflight-close");
+    }
+  });
+
+  it("never renders the absence of a payload as 'undefined' (the customer's exact string)", async () => {
+    // Forced websocket transport surfaces the error instead of falling back,
+    // which is how we read what the terminal message would have said.
+    const events = await drive({
+      sessionId: "sess-inflight-nodetail",
+      frames: [{ type: "error" }],
+      options: { transport: "websocket" } as Parameters<
+        ReturnType<typeof createOpenAIWebSocketStreamFn>
+      >[2],
+    });
+    const serialised = JSON.stringify(events);
+    expect(serialised).not.toContain("undefined");
+    expect(serialised).toContain("no error detail");
+  });
+
+  it("carries the provider's own payload to the classifier when it does not fall back", async () => {
+    const events = await drive({
+      sessionId: "sess-inflight-forced",
+      frames: [QUOTA_FRAME],
+      options: { transport: "websocket" } as Parameters<
+        ReturnType<typeof createOpenAIWebSocketStreamFn>
+      >[2],
+    });
+    expect(streamSimpleCalls).toHaveLength(0);
+    const serialised = JSON.stringify(events);
+    // The bare JSON body form: what errors.ts already classifies and presents.
+    expect(serialised).toContain("insufficient_quota");
+    expect(serialised).toContain("You exceeded your current quota");
+    expect(serialised).not.toContain("undefined");
+  });
+
+  it("carries code and type from a response.failed, not only the message", async () => {
+    const events = await drive({
+      sessionId: "sess-inflight-respfailed",
+      frames: [
+        {
+          type: "response.failed",
+          response: {
+            id: "resp_x",
+            object: "response",
+            created_at: 0,
+            status: "failed",
+            model: "gpt-5.6-luna",
+            output: [],
+            error: { type: "invalid_request_error", code: "model_not_found", message: "no access" },
+          },
+        },
+      ],
+      options: { transport: "websocket" } as Parameters<
+        ReturnType<typeof createOpenAIWebSocketStreamFn>
+      >[2],
+    });
+    const serialised = JSON.stringify(events);
+    expect(serialised).toContain("model_not_found");
+    expect(serialised).toContain("invalid_request_error");
+  });
+
+  // ── Inversions: each guard must be load-bearing, not incidental ────────────
+
+  it("does NOT fall back once content has already streamed (no duplicated answer)", async () => {
+    const events = await drive({
+      sessionId: "sess-inflight-partial",
+      frames: [
+        { type: "response.output_text.delta", delta: "Half an answer" },
+        QUOTA_FRAME,
+      ],
+    });
+    expect(streamSimpleCalls).toHaveLength(0);
+    expect(events.filter((e) => e.type === "text_delta")).toHaveLength(1);
+    const errorEvent = events.find((e) => e.type === "error");
+    expect(errorEvent).toBeDefined();
+    expect(JSON.stringify(errorEvent)).toContain("insufficient_quota");
+  });
+
+  it("does NOT fall back when the caller aborted (a user stop is not a transport fault)", async () => {
+    const controller = new AbortController();
+    const events = await drive({
+      sessionId: "sess-inflight-abort",
+      frames: [],
+      signal: controller.signal,
+      abortBeforeFrames: controller,
+    });
+    expect(streamSimpleCalls).toHaveLength(0);
+    expect(events.some((e) => e.type === "error")).toBe(true);
+  });
+
+  it("suppresses the duplicate leading start on the in-flight fallback", async () => {
+    const streamSimple = startingStreamSimple();
+    openAIWsStreamTesting.setDepsForTest({
+      createManager: (() => new MockManager()) as never,
+      streamSimple: streamSimple as never,
+    });
+    const events = await drive({ sessionId: "sess-inflight-dupstart", frames: [QUOTA_FRAME] });
+    // One start for the turn: the WS one already went out before the failure.
+    expect(events.filter((e) => e.type === "start")).toHaveLength(1);
+    expect(events.some((e) => e.type === "done")).toBe(true);
+  });
+
+  it("does NOT suppress the start when falling back BEFORE one was emitted (connect failure)", async () => {
+    const streamSimple = startingStreamSimple();
+    openAIWsStreamTesting.setDepsForTest({
+      createManager: (() => new MockManager()) as never,
+      streamSimple: streamSimple as never,
+    });
+    MockManager.globalConnectShouldFail = true;
+    try {
+      const streamFn = createOpenAIWebSocketStreamFn("sk-test", "sess-prestart-fallback");
+      const stream = streamFn(
+        modelStub as Parameters<typeof streamFn>[0],
+        contextStub as Parameters<typeof streamFn>[1],
+      );
+      const events: Array<Record<string, unknown>> = [];
+      for await (const ev of await resolveStream(stream)) {
+        events.push(ev as Record<string, unknown>);
+      }
+      // The HTTP stream's own start must survive: nothing emitted one before it.
+      expect(events.filter((e) => e.type === "start")).toHaveLength(1);
+    } finally {
+      MockManager.globalConnectShouldFail = false;
+      releaseWsSession("sess-prestart-fallback");
+    }
   });
 });

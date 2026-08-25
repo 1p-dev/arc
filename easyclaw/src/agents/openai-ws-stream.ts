@@ -769,11 +769,13 @@ async function runWarmUp(params: {
         resolve();
       } else if (event.type === "response.failed") {
         cleanup();
-        const errMsg = event.response?.error?.message ?? "Response failed";
-        reject(new Error(`warm-up failed: ${errMsg}`));
+        const detail =
+          describeProviderErrorFrame({ error: event.response?.error }) ?? "no error detail";
+        reject(new Error(`warm-up failed: ${detail}`));
       } else if (event.type === "error") {
         cleanup();
-        reject(new Error(`warm-up error: ${event.message} (code=${event.code})`));
+        const detail = describeProviderErrorFrame(event) ?? "no error detail";
+        reject(new Error(`warm-up error: ${detail}`));
       }
     });
 
@@ -1049,6 +1051,9 @@ export function createOpenAIWebSocketStreamFn(
 
       // ── 5. Wait for response.completed ───────────────────────────────────
       const capturedContextLength = context.messages.length;
+      // Guards the in-flight HTTP fallback below: once any content has reached
+      // the customer, re-running the turn over HTTP would duplicate it.
+      let streamedContent = false;
 
       await new Promise<void>((resolve, reject) => {
         // Honour abort signal
@@ -1094,11 +1099,20 @@ export function createOpenAIWebSocketStreamFn(
             resolve();
           } else if (event.type === "response.failed") {
             cleanup();
-            const errMsg = event.response?.error?.message ?? "Response failed";
-            reject(new Error(`OpenAI WebSocket response failed: ${errMsg}`));
+            reject(
+              new Error(
+                describeProviderErrorFrame({ error: event.response?.error }) ??
+                  "OpenAI WebSocket response failed with no error detail",
+              ),
+            );
           } else if (event.type === "error") {
             cleanup();
-            reject(new Error(`OpenAI WebSocket error: ${event.message} (code=${event.code})`));
+            reject(
+              new Error(
+                describeProviderErrorFrame(event) ??
+                  "OpenAI WebSocket error frame carried no error detail",
+              ),
+            );
           } else if (event.type === "response.output_text.delta") {
             // Stream partial text updates for responsive UI
             const partialMsg: AssistantMessage = buildAssistantMessageWithZeroUsage({
@@ -1106,6 +1120,7 @@ export function createOpenAIWebSocketStreamFn(
               content: [{ type: "text", text: event.delta }],
               stopReason: "stop",
             });
+            streamedContent = true;
             eventStream.push({
               type: "text_delta",
               contentIndex: 0,
@@ -1113,6 +1128,40 @@ export function createOpenAIWebSocketStreamFn(
               partial: partialMsg,
             });
           }
+        });
+      }).catch(async (err: unknown) => {
+        // The in-flight leg. Connect, warm-up, send and broken-session failures
+        // above all fall back to HTTP; before this, a failure AFTER the send did
+        // not, so one error frame ended the turn with an HTTP path sitting right
+        // there -- the defect a customer hit on 2026-08-23 (tenant 5e6f7082).
+        //
+        // We fall back on ANY post-send failure that has streamed nothing,
+        // rather than trying to sort transport faults from provider rejections:
+        // we send `OpenAI-Beta: responses-websocket=v1`, so a rejection of the
+        // WS beta (or of a model over WS only) is indistinguishable from an
+        // account-wide one by any field in the frame, and HTTP would have served
+        // that turn. When the rejection really is account-wide, HTTP fails with
+        // the same payload and the customer gets the classified error anyway.
+        if (signal?.aborted) {
+          throw err; // a user stop is not a transport fault
+        }
+        if (transport === "websocket") {
+          throw err; // forced WS: surface, never silently change transport
+        }
+        if (streamedContent) {
+          throw err; // partial answer already delivered; a re-run would duplicate it
+        }
+        try {
+          session.manager.close();
+        } catch {
+          /* ignore */
+        }
+        wsRegistry.delete(sessionId);
+        log.warn(
+          `[ws-stream] in-flight WebSocket failure for session=${sessionId}; falling back to HTTP. error=${String(err)}`,
+        );
+        await fallbackToHttp(model, context, options, eventStream, opts.signal, {
+          suppressLeadingStart: true,
         });
       });
     };
@@ -1141,6 +1190,43 @@ export function createOpenAIWebSocketStreamFn(
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Render a provider error frame as a bare JSON error body.
+ *
+ * This is deliberately the exact shape the rest of the platform already
+ * classifies and presents (`pi-embedded-helpers/errors.ts`), so the provider's
+ * own sentence reaches the customer through the one owner of that copy rather
+ * than through wording invented here. Measured on the real modules: as a JSON
+ * body a quota rejection classifies `billing` and prints the "top up or switch
+ * key" card, and a `model_not_found` classifies as itself and benches nothing;
+ * passing the bare message instead classifies quota as `rate_limit`, which is
+ * the #620 shape.
+ *
+ * Reads the nested `error` first (where OpenAI puts it), then a flat frame.
+ * Returns null when the frame carries no detail AT ALL -- the caller then holds
+ * an unattributable transport failure, not a provider rejection, and must never
+ * render the absence as "undefined".
+ */
+export function describeProviderErrorFrame(event: {
+  error?: unknown;
+  code?: unknown;
+  message?: unknown;
+}): string | null {
+  const nested = event.error;
+  if (nested && typeof nested === "object") {
+    return JSON.stringify({ type: "error", error: nested });
+  }
+  const code = typeof event.code === "string" ? event.code : undefined;
+  const message = typeof event.message === "string" ? event.message : undefined;
+  if (message !== undefined || code !== undefined) {
+    return JSON.stringify({
+      type: "error",
+      error: { ...(code !== undefined ? { code } : {}), ...(message !== undefined ? { message } : {}) },
+    });
+  }
+  return null;
+}
+
 /** Build full input items from context (system prompt is passed via `instructions` field). */
 function buildFullInput(context: Context, model: ReplayModelInfo): InputItem[] {
   return convertMessagesToInputItems(context.messages, model);
@@ -1156,10 +1242,20 @@ async function fallbackToHttp(
   options: Parameters<StreamFn>[2],
   eventStream: AssistantMessageEventStreamLike,
   signal?: AbortSignal,
+  opts?: { suppressLeadingStart?: boolean },
 ): Promise<void> {
   const mergedOptions = signal ? { ...options, signal } : options;
   const httpStream = openAIWsStreamDeps.streamSimple(model, context, mergedOptions);
+  // Every other fallback site runs BEFORE the "start" event is pushed; the
+  // in-flight one runs after, so without this the turn emits two starts.
+  let dropLeadingStart = opts?.suppressLeadingStart === true;
   for await (const event of httpStream) {
+    if (dropLeadingStart) {
+      dropLeadingStart = false;
+      if ((event as { type?: unknown }).type === "start") {
+        continue;
+      }
+    }
     eventStream.push(event);
   }
 }
