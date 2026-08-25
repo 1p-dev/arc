@@ -106,3 +106,48 @@ describe("SidebarChatSelectionControls", () => {
     expect(screen.getByRole("button", { name: "Move picker" })).toBeInTheDocument();
   });
 });
+
+describe("sidebar delete progress minimising", () => {
+  const progress = {
+    action: "trash" as const,
+    completed: 2,
+    total: 6,
+    currentTitle: "Some chat",
+    cancelRequested: false,
+    preparing: false,
+  };
+
+  function renderProgress() {
+    return render(
+      <SidebarChatSelectionControls
+        selectedCount={6}
+        busyAction="trash"
+        projectsEnabled={false}
+        destinationProjects={[]}
+        folders={[]}
+        selectedFolderId={null}
+        deleteSelectionOpen={false}
+        deleteProgress={progress}
+        onHide={vi.fn()}
+        onMoveToFolder={vi.fn()}
+        onCreateFolder={vi.fn()}
+        onMoveToProject={vi.fn()}
+        onDeleteSelectionOpenChange={vi.fn()}
+        onConfirmDelete={vi.fn()}
+        onCancelSelection={vi.fn()}
+        onCancelDeleteProgress={vi.fn()}
+      />,
+    );
+  }
+
+  it("can be minimised, the same as a delete run started from Trash", () => {
+    renderProgress();
+
+    // Moving to Trash takes minutes on a big selection; the operator should be
+    // able to put it down rather than watch it or abandon the page.
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Minimise progress" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});

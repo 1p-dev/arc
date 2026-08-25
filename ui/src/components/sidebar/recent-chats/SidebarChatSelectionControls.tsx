@@ -1,4 +1,5 @@
-import { Archive, Folder, FolderInput, Loader2, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Archive, Folder, FolderInput, Loader2, Minus, Trash2, X } from "lucide-react";
 
 import { FolderPicker } from "@/components/sidebar/recent-chats/FolderPicker";
 import { ProjectPicker, type ProjectPickerItem } from "@/components/ProjectPicker";
@@ -23,6 +24,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
+import { useMinimisedBulkProgressToast } from "@/components/MinimisedBulkProgress";
 
 export type SidebarSelectionBusyAction = "hide" | "move" | "trash" | "purge" | null;
 
@@ -73,6 +75,30 @@ export function SidebarChatSelectionControls({
   onCancelDeleteProgress: () => void;
 }) {
   const busy = busyAction !== null;
+  // Folded down rather than dismissed: the run keeps going and stays
+  // cancellable from the toast. Reset when a new run starts so the next delete
+  // opens in front of the operator rather than silently in the corner.
+  const [progressMinimised, setProgressMinimised] = useState(false);
+  const running = deleteProgress !== null;
+  useEffect(() => {
+    if (!running) setProgressMinimised(false);
+  }, [running]);
+  const restoreProgress = useCallback(() => setProgressMinimised(false), []);
+
+  useMinimisedBulkProgressToast(
+    "sidebar-chat-delete-progress",
+    deleteProgress && progressMinimised
+      ? {
+          title: deleteProgress.action === "purge" ? "Deleting chats" : "Moving chats to Trash",
+          destructive: deleteProgress.action === "purge",
+          completed: deleteProgress.completed,
+          total: deleteProgress.total,
+          cancelRequested: deleteProgress.cancelRequested,
+          preparing: deleteProgress.preparing,
+        }
+      : null,
+    restoreProgress,
+  );
   const moveDisabled = (
     selectedCount === 0
     || busy
@@ -198,12 +224,12 @@ export function SidebarChatSelectionControls({
         </AlertDialogContent>
       </AlertDialog>
 
-      <Dialog open={deleteProgress !== null}>
+      <Dialog open={deleteProgress !== null && !progressMinimised} onOpenChange={(open) => { if (!open) setProgressMinimised(true); }}>
         <DialogContent
           className="max-w-sm gap-4 [&>button.absolute]:hidden"
           onPointerDownOutside={(event) => event.preventDefault()}
         >
-          <DialogHeader>
+          <DialogHeader className="relative pr-9">
             <DialogTitle>
               {deleteProgress?.action === "purge" ? "Deleting chats" : "Moving chats to Trash"}
             </DialogTitle>
@@ -219,6 +245,17 @@ export function SidebarChatSelectionControls({
                   ? "Finishing the current chat. Remaining chats will not be changed."
                   : `${deleteProgress?.completed ?? 0} of ${deleteProgress?.total ?? 0} complete. Keep this tab open.`}
             </DialogDescription>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="absolute -right-1 -top-1 h-8 w-8 text-muted-foreground"
+              aria-label="Minimise progress"
+              title="Minimise"
+              onClick={() => setProgressMinimised(true)}
+            >
+              <Minus className="h-4 w-4" />
+            </Button>
           </DialogHeader>
           <div className="space-y-2">
             <Progress
