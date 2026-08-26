@@ -11,7 +11,7 @@ metadata:
 
 # External-service triggers
 
-A clock is not an external service. A scheduled flow declares one manifest row, `{ "kind": "cron", "schedule": "<five-field cron>", "timezone": "<IANA name>" }`, registers active on acceptance and skips readiness entirely.
+A clock is not an external service. A scheduled flow declares one manifest row, `{ "kind": "cron", "schedule": "<five-field cron>", "timezone": "<IANA name>" }`, registers active on acceptance and skips readiness entirely. Until a build is accepted, the source's schedule sentence alone registers a plain-text row that lists active and never fires; the accepted row replaces it.
 
 Prefer webhooks when the service supports them. Use polling only when webhooks are unavailable or the operator chooses it for a recorded reason.
 

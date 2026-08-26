@@ -47,11 +47,17 @@ plugin. On each tick:
   scheduled fire strictly after `lastFiredAt` (or `registeredAt` if
   it has never fired).
 - If that next fire time is already `<= now`, the trigger fires once
-  and `lastFiredAt` advances. Next tick picks up the slot after that.
+  and `lastFiredAt` advances. Next tick picks up the slot after that,
+  so a trigger enabled after sitting disabled fires its oldest missed
+  slot first; the run's `scheduledFor` names the slot.
 - Schedule + timezone come from the row's `schedule` / `timezone`
   fields; a row written with `cron` or `filter.cron` is read as
   `schedule`. A schedule row with no expression at all registers
   disabled with `lastError` starting `unscheduled:`.
+- A flow source whose trigger is a schedule sentence registers a
+  plain-text cron row on its own (`scheduleText` is the sentence, not
+  an expression): it lists `active`, never fires and records no
+  `lastError`, until an accepted build's row replaces it.
 
 A boot log line confirms: `[flow-cron] scheduler started (tick=30000ms)`.
 A fire log line says: `[flow-cron] firing <flowName> trigger <id>
