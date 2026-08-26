@@ -38,6 +38,31 @@ export function parseEngramFailureFromError(error: unknown): EngramFailureClassi
   return parseEngramFailureClassification((error as { engramFailure?: unknown }).engramFailure);
 }
 
+/**
+ * The gateway asked, could not get the question to the run, and gave up
+ * (agency-agent#627). This is a coordinator-side delivery fault, so its scope
+ * is `system` and never `memory_space`: nothing is wrong with the Space, and a
+ * `memory_space` scope here would disable an innocent Space instead.
+ *
+ * Before this existed, the lease-recovery sweep faulted with no classification
+ * at all, which is why the operator notice lost its Classification and
+ * Remediation lines and said only "Engram run missed its health-check
+ * deadline" -- a run that had never been asked anything.
+ */
+export function engramHealthCheckUndeliveredFailure(slug: string): EngramFailureClassification {
+  return {
+    scope: "system",
+    permanence: "transient",
+    category: "health_supervision",
+    code: "health_check_undelivered",
+    reason:
+      `Engram could not deliver its health check to the run for Memory Space ${JSON.stringify(slug)}. ` +
+      `The run did not accept the check within the delivery window, so it could not be confirmed healthy.`,
+    remediation:
+      "No Memory Space action is needed. The run was stopped as a precaution; sleep resumes when the cooldown lapses or an operator clears it.",
+  };
+}
+
 export function isPermanentMemorySpaceFailure(
   failure: EngramFailureClassification | null | undefined,
 ): failure is EngramFailureClassification & {

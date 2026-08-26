@@ -8,7 +8,11 @@ import {
 } from "../memory-spaces/provider.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
 import { readEngramCleanupPrompt } from "./base-prompt.js";
-import { ENGRAM_PERIODIC_CLEANUP_PENDING_KEY } from "./policy.js";
+import {
+  ENGRAM_HEALTH_STEER_ATTEMPTS,
+  ENGRAM_HEALTH_STEER_DELAY_MS,
+  ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
+} from "./policy.js";
 import {
   buildEngramSessionContextEntry,
   loadEngramOwnerRole,
@@ -118,6 +122,13 @@ function buildHealthCheckMessage(message: string): string {
     "- If work can continue safely, call `memory_system_sleep_checkpoint` with an optional concise progress note, then continue the run.",
     "- If work is blocked, call `memory_system_sleep_complete` with a complete structured `failure`, then stop.",
     "A plain-text reply does not acknowledge this health check.",
+    "",
+    // This check now joins a run that is still in progress (agency-agent#627),
+    // so it can land between two of your own tool calls. On 2026-07-23 a model
+    // read an out-of-band health signal as a fault and submitted a completion
+    // failure, which cancelled an innocent sibling run. Say plainly that this
+    // is neither an error nor a new instruction.
+    "This check arrived while your run is still in progress. It is not an error, not a fault report and not a new instruction. Acknowledge it, then carry straight on with the work you were already doing -- do not restart it, do not treat it as a reason to stop, and do not report a failure unless something is genuinely blocking you.",
   ].join("\n");
 }
 
@@ -270,7 +281,16 @@ export function createGatewayEngramRuntimeAdapter(params: {
       const receipt = await params.runtime.sessionInput.deliver({
         sessionKey: request.sessionKey,
         idempotencyKey: request.idempotencyKey,
-        consumeOnClaim: true,
+        // The health turn has to reach a run that is still working, so it goes
+        // in as an interrupt and keeps trying until a steering window opens.
+        // `consumeOnClaim` is deliberately absent: it forbids interrupt mode,
+        // and the stable idempotency key already makes a repeat delivery a
+        // no-op (agency-agent#627).
+        steerMode: "interrupt",
+        steerRetry: {
+          attempts: ENGRAM_HEALTH_STEER_ATTEMPTS,
+          delayMs: ENGRAM_HEALTH_STEER_DELAY_MS,
+        },
         input: {
           kind: "system",
           type: "system-notice",
@@ -287,6 +307,18 @@ export function createGatewayEngramRuntimeAdapter(params: {
         throw new Error(`engram_health_check_delivery_dropped:${request.sessionKey}`);
       }
       return { inputId: receipt.deliveryId };
+    },
+
+    async healthCheckDelivered(request) {
+      const status = await params.runtime.sessionInput.deliveryStatus({
+        sessionKey: request.sessionKey,
+        idempotencyKey: request.idempotencyKey,
+      });
+      // "processed" is the only state that proves the turn reached the run.
+      // "missing" means the receipt has already been pruned, which can only
+      // happen after it was settled, so it counts as delivered too -- failing
+      // the other way would roll the deadline forward forever.
+      return status.status === "processed" || status.status === "missing";
     },
 
     async waitForRun(agentRunId, timeoutMs) {

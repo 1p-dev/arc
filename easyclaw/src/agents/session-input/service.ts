@@ -18,6 +18,8 @@ import type {
   SessionInputDeliveryStatusParams,
   SessionInputDeliveryStatusResult,
   SessionInputRunAuthority,
+  SessionInputSteerMode,
+  SessionInputSteerRetry,
   StoredSessionInputPayload,
 } from "./types.js";
 
@@ -204,6 +206,44 @@ function assertDelivery(delivery: unknown): void {
   }
 }
 
+const MAX_STEER_RETRY_ATTEMPTS = 600;
+const MIN_STEER_RETRY_DELAY_MS = 100;
+const MAX_STEER_RETRY_DELAY_MS = 60_000;
+
+/**
+ * `steerRetry` never reaches the durable payload, so it is validated here and
+ * carried in memory only. Anything malformed is a caller bug, not a delivery
+ * that should silently lose its retries.
+ */
+function assertSteerRetry(
+  value: SessionInputSteerRetry | undefined,
+  steerMode: SessionInputSteerMode | undefined,
+): void {
+  if (value === undefined) return;
+  if (steerMode !== "interrupt") {
+    throw new Error("session input steerRetry is only available in interrupt mode");
+  }
+  if (
+    !Number.isSafeInteger(value.attempts) ||
+    value.attempts < 1 ||
+    value.attempts > MAX_STEER_RETRY_ATTEMPTS
+  ) {
+    throw new Error(
+      `session input steerRetry.attempts must be an integer in 1..${MAX_STEER_RETRY_ATTEMPTS}`,
+    );
+  }
+  if (
+    !Number.isSafeInteger(value.delayMs) ||
+    value.delayMs < MIN_STEER_RETRY_DELAY_MS ||
+    value.delayMs > MAX_STEER_RETRY_DELAY_MS
+  ) {
+    throw new Error(
+      `session input steerRetry.delayMs must be an integer in ` +
+        `${MIN_STEER_RETRY_DELAY_MS}..${MAX_STEER_RETRY_DELAY_MS}`,
+    );
+  }
+}
+
 function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInputParams {
   const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
   const idempotencyKey = cleanRequiredString(params.idempotencyKey, "idempotencyKey");
@@ -231,6 +271,7 @@ function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInp
   if (consumeOnClaim === true && params.steerMode === "interrupt") {
     throw new Error("consumeOnClaim cannot be combined with session input interrupt mode");
   }
+  assertSteerRetry(params.steerRetry, params.steerMode);
   const input = {
     ...params.input,
     text: params.input.text.trim(),
@@ -296,6 +337,24 @@ function defaultRetryDelayMs(attempts: number): number {
   return 30_000;
 }
 
+/** Resolves true when the delay elapsed, false when the worker was aborted. */
+function sleepUnlessAborted(delayMs: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  if (delayMs <= 0) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve(true);
+    }, delayMs);
+    timer.unref?.();
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 async function withTimeout(promise: Promise<void>, timeoutMs: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   try {
@@ -336,6 +395,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   let kickHandle: NodeJS.Immediate | undefined;
   const inFlight = new Map<string, Promise<void>>();
   const inFlightInterrupts = new Map<string, Promise<void>>();
+  // In-process only, by design: a restart loses the budget and the item falls
+  // back to the queued turn exactly as it did before agency-agent#627.
+  const steerRetries = new Map<string, SessionInputSteerRetry>();
   const heartbeatTimers = new Map<string, NodeJS.Timeout>();
   const deliveryControllers = new Map<string, AbortController>();
   const dispatchedDeliveries = new Set<string>();
@@ -385,6 +447,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     });
     if (result.status === "queued" || result.status === "duplicate") {
       if (normalized.steerMode === "interrupt") {
+        // A repeat delivery of the same identity refreshes the budget rather
+        // than stacking a second worker: `kickInterrupt` is a no-op while this
+        // delivery is already in flight, and the running loop reads the map.
+        if (params.steerRetry) steerRetries.set(result.deliveryId, params.steerRetry);
+        else steerRetries.delete(result.deliveryId);
         kickInterrupt(result.deliveryId);
       }
       kick();
@@ -644,58 +711,71 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     heartbeat.unref?.();
     heartbeatTimers.set(item.deliveryId, heartbeat);
 
+    const attemptSteer = (): Promise<"not-active" | "drained" | "ended" | "aborted" | "stopped"> =>
+      new Promise((resolve) => {
+        let settled = false;
+        const settle = (
+          value: "not-active" | "drained" | "ended" | "aborted" | "stopped",
+        ): void => {
+          if (settled) return;
+          settled = true;
+          resolve(value);
+        };
+        controller.signal.addEventListener("abort", () => settle("stopped"), {
+          once: true,
+        });
+        try {
+          const accepted = deps.trySteer(item, {
+            onDrained: () => settle("drained"),
+            onLost: (reason) => settle(reason),
+          });
+          if (accepted) {
+            dispatchedDeliveries.add(item.deliveryId);
+          } else {
+            settle("not-active");
+          }
+        } catch (error) {
+          deps.logger.debug?.(
+            `session input interrupt steer failed; preserving FIFO fallback: deliveryId=${item.deliveryId} ${errorText(error)}`,
+          );
+          settle("not-active");
+        }
+      });
+
     try {
-      try {
-        if (await deps.hasPersisted(item)) {
+      // The claim and its heartbeat are held across every attempt, so a retry
+      // never releases the row back into the FIFO drain mid-loop. Exhausting
+      // the budget lands on exactly the fallback this path always had.
+      let attemptsLeft = steerRetries.get(item.deliveryId)?.attempts ?? 0;
+      for (;;) {
+        try {
+          if (await deps.hasPersisted(item)) {
+            finish(item, "processed");
+            return;
+          }
+        } catch (error) {
+          deps.logger.debug?.(
+            `session input interrupt persistence preflight failed: deliveryId=${item.deliveryId} ${errorText(error)}`,
+          );
+        }
+
+        const outcome = await attemptSteer();
+
+        if (stopped || outcome === "stopped") return;
+        if (outcome === "drained") {
           finish(item, "processed");
           return;
         }
-      } catch (error) {
-        deps.logger.debug?.(
-          `session input interrupt persistence preflight failed: deliveryId=${item.deliveryId} ${errorText(error)}`,
-        );
-      }
-
-      const outcome = await new Promise<"not-active" | "drained" | "ended" | "aborted" | "stopped">(
-        (resolve) => {
-          let settled = false;
-          const settle = (
-            value: "not-active" | "drained" | "ended" | "aborted" | "stopped",
-          ): void => {
-            if (settled) return;
-            settled = true;
-            resolve(value);
-          };
-          controller.signal.addEventListener("abort", () => settle("stopped"), {
-            once: true,
-          });
-          try {
-            const accepted = deps.trySteer(item, {
-              onDrained: () => settle("drained"),
-              onLost: (reason) => settle(reason),
-            });
-            if (accepted) {
-              dispatchedDeliveries.add(item.deliveryId);
-            } else {
-              settle("not-active");
-            }
-          } catch (error) {
-            deps.logger.debug?.(
-              `session input interrupt steer failed; preserving FIFO fallback: deliveryId=${item.deliveryId} ${errorText(error)}`,
-            );
-            settle("not-active");
-          }
-        },
-      );
-
-      if (stopped || outcome === "stopped") return;
-      if (outcome === "drained") {
-        finish(item, "processed");
-        return;
+        if (outcome !== "not-active" || attemptsLeft <= 0) break;
+        attemptsLeft -= 1;
+        const delayMs = steerRetries.get(item.deliveryId)?.delayMs ?? 0;
+        if (!(await sleepUnlessAborted(delayMs, controller.signal))) return;
+        if (stopped) return;
       }
       releaseInterrupt(item);
       kick();
     } finally {
+      steerRetries.delete(item.deliveryId);
       clearInterval(heartbeat);
       heartbeatTimers.delete(item.deliveryId);
       deliveryControllers.delete(item.deliveryId);
@@ -903,6 +983,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       heartbeatTimers.clear();
       for (const controller of deliveryControllers.values()) controller.abort();
       deliveryControllers.clear();
+      steerRetries.clear();
     },
 
     /** Deterministic test/diagnostic seam; ordinary callers only use deliver(). */

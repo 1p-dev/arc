@@ -52,7 +52,7 @@ vi.mock("../infra/resource-monitor.js", () => ({
   getDiskSafeguardStatus: () => ({ active: false }),
 }));
 vi.mock("../logging/subsystem.js", () => ({
-  createSubsystemLogger: () => ({ warn: () => {} }),
+  createSubsystemLogger: () => ({ warn: () => {}, info: () => {}, debug: () => {} }),
 }));
 vi.mock("./capacity.js", () => ({
   getEngramCapacityDecision: async () => ({ paused: false, provider: "test", reason: null }),
@@ -140,6 +140,9 @@ function createAdapter(
     .fn()
     .mockResolvedValue({ inputId: "health:1" }),
   memorySlugs: readonly string[] = [],
+  healthCheckDelivered: EngramRuntimeAdapter["healthCheckDelivered"] = vi
+    .fn()
+    .mockResolvedValue(true),
 ): EngramRuntimeAdapter {
   return {
     listMemorySpaces: () =>
@@ -156,6 +159,7 @@ function createAdapter(
     inspectPending,
     launch: vi.fn().mockResolvedValue({ agentRunId: "agent-run:1" }),
     injectHealthCheck,
+    healthCheckDelivered,
     waitForRun: () => new Promise(() => {}),
   };
 }
@@ -2096,6 +2100,128 @@ describe("Engram coordinator safety loop", () => {
     expect(abortAll).toHaveBeenCalledTimes(1);
     expect(getEngramRun(run.id, db)?.status).toBe("timed_out");
     expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(1);
+  });
+
+  it("holds the reply window open while the health turn is still undelivered", async () => {
+    // agency-agent#627: the reply deadline must measure the model's time to
+    // answer, not the queue's time to deliver. A run that has not been asked
+    // anything cannot be faulted for not answering.
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const injectHealthCheck = vi.fn().mockResolvedValue({ inputId: "health:1" });
+    const healthCheckDelivered = vi.fn().mockResolvedValue(false);
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:legal-memory.md"],
+        hasZoneWork: false,
+      }),
+      injectHealthCheck,
+      [],
+      healthCheckDelivered,
+    );
+    const abortAll = vi.fn();
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+    });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    const supervise = async (at: number) => {
+      vi.setSystemTime(at);
+      await (
+        coordinator as unknown as { superviseHealth(now: number): Promise<void> }
+      ).superviseHealth(Date.now());
+    };
+
+    await supervise(BASE_TIME + 10 * 60_000);
+    expect(injectHealthCheck).toHaveBeenCalledTimes(1);
+    const issuedKey = injectHealthCheck.mock.calls[0]?.[0].idempotencyKey;
+    // The scheduled time, not the deadline: the deadline moves from here and a
+    // moving key would duplicate the check into the transcript.
+    expect(issuedKey).toBe(`engram-health:${run.id}:${BASE_TIME + 10 * 60_000}`);
+
+    // Past the original five-minute window, still undelivered. Before the fix
+    // this is the instant the run was faulted.
+    await supervise(BASE_TIME + 14 * 60_000);
+    expect(abortAll).not.toHaveBeenCalled();
+    expect(getEngramRun(run.id, db)?.status).toBe("running");
+    expect(injectHealthCheck).toHaveBeenCalledTimes(2);
+    expect(injectHealthCheck.mock.calls[1]?.[0].idempotencyKey).toBe(issuedKey);
+    expect(
+      (
+        db
+          .prepare("SELECT health_check_deadline AS d FROM engram_queue WHERE id = ?")
+          .get(run.id) as { d: number } | undefined
+      )?.d,
+    ).toBe(BASE_TIME + 19 * 60_000);
+
+    // Once it lands, the window is the model's own again and stops moving.
+    healthCheckDelivered.mockResolvedValue(true);
+    await supervise(BASE_TIME + 15 * 60_000);
+    expect(injectHealthCheck).toHaveBeenCalledTimes(2);
+    expect(
+      (
+        db
+          .prepare("SELECT health_check_deadline AS d FROM engram_queue WHERE id = ?")
+          .get(run.id) as { d: number } | undefined
+      )?.d,
+    ).toBe(BASE_TIME + 19 * 60_000);
+  });
+
+  it("still fails a run that never accepts its health check, and says so", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const injectHealthCheck = vi.fn().mockResolvedValue({ inputId: "health:1" });
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:legal-memory.md"],
+        hasZoneWork: false,
+      }),
+      injectHealthCheck,
+      [],
+      vi.fn().mockResolvedValue(false),
+    );
+    const notices: unknown[] = [];
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: vi.fn(),
+      notifyOperator: (notice) => {
+        notices.push(notice);
+      },
+    });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    const supervise = async (at: number) => {
+      vi.setSystemTime(at);
+      await (
+        coordinator as unknown as { superviseHealth(now: number): Promise<void> }
+      ).superviseHealth(Date.now());
+    };
+
+    await supervise(BASE_TIME + 10 * 60_000);
+    // Three extensions, then the budget is spent.
+    await supervise(BASE_TIME + 14 * 60_000);
+    await supervise(BASE_TIME + 18 * 60_000);
+    await supervise(BASE_TIME + 22 * 60_000);
+    expect(getEngramRun(run.id, db)?.status).toBe("running");
+    await supervise(BASE_TIME + 26 * 60_000);
+
+    const failed = getEngramRun(run.id, db);
+    expect(failed?.status).toBe("timed_out");
+    // The whole point of the message half: the operator is told what actually
+    // happened, with a classification, and the Memory Space is not blamed.
+    expect(failed?.error).toContain("could not deliver its health check");
+    expect(failed?.failureScope).toBe("system");
+    expect(failed?.failurePermanence).toBe("transient");
+    expect(failed?.failureCode).toBe("health_check_undelivered");
+    expect(notices.at(-1)).toMatchObject({
+      kind: "global_fault",
+      failure: { scope: "system", code: "health_check_undelivered" },
+    });
   });
 
   it("fails closed when an active run has no valid health-check state", async () => {

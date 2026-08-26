@@ -757,7 +757,12 @@ describe("gateway Engram runtime adapter", () => {
       expect.objectContaining({
         sessionKey: request.sessionKey,
         idempotencyKey: request.idempotencyKey,
-        consumeOnClaim: true,
+        // Interrupt mode is what lets the check join a run that is still
+        // working, and it forbids consumeOnClaim (agency-agent#627). The
+        // stable idempotency key is what keeps the retries from duplicating
+        // the check into the transcript.
+        steerMode: "interrupt",
+        steerRetry: expect.objectContaining({ attempts: expect.any(Number) }),
         engramAdmission: admission,
         input: expect.objectContaining({
           kind: "system",
@@ -766,6 +771,13 @@ describe("gateway Engram runtime adapter", () => {
         }),
       }),
     );
+    expect(transport.deliver.mock.calls[0]?.[0]).not.toHaveProperty("consumeOnClaim");
+    // A mid-turn arrival must not read as a fault: 2026-07-23 is the precedent
+    // for a model answering an out-of-band health signal with a completion
+    // failure and taking an innocent sibling run down with it.
+    const text = String(transport.deliver.mock.calls[0]?.[0].input.text);
+    expect(text).toContain("still in progress");
+    expect(text).toContain("carry straight on");
     await expect(adapter.injectHealthCheck(request)).rejects.toThrow(
       `engram_health_check_delivery_dropped:${request.sessionKey}`,
     );

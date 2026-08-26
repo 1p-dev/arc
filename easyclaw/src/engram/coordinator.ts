@@ -24,12 +24,14 @@ import {
   type EngramProviderReadinessDecision,
 } from "./capacity.js";
 import {
+  engramHealthCheckUndeliveredFailure,
   isPermanentMemorySpaceFailure,
   parseEngramFailureClassification,
   parseEngramFailureFromError,
   unclassifiedEngramFailureReason,
 } from "./failure-classification.js";
 import {
+  ENGRAM_HEALTH_DELIVERY_EXTENSIONS,
   ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
   evaluateAutomaticEngramCandidate,
   verifiedEngramProgress,
@@ -55,8 +57,10 @@ import {
   listEngramQueue,
   listEngramQueueForSlugs,
   listEngramRuns,
+  extendEngramHealthCheckDeadline,
   listEngramHealthChecksDue,
   listEngramMissedHealthChecks,
+  listEngramOutstandingHealthChecks,
   markEngramHealthCheckSent,
   markEngramRunning,
   prepareEngramLaunch,
@@ -235,6 +239,14 @@ export class EngramCoordinator {
   private inventoryScanFailureReason: string | null = null;
   private controlGeneration = 0;
   private controlCancellationReason: string | null = null;
+  // Health checks issued but not yet proven delivered, by queue id
+  // (agency-agent#627). Process-local on purpose: after a restart the run is
+  // faulted by ordinary lease recovery anyway, and a lost budget simply means
+  // the deadline stops being held open -- the behaviour before this fix.
+  private readonly outstandingHealthChecks = new Map<
+    string,
+    { idempotencyKey: string; extensionsLeft: number }
+  >();
   private readonly runWatchers = new Map<string, Promise<void>>();
   // Deliberately process-local. A restart before command settlement leaves the
   // durable run active, so normal lease recovery faults it instead of trusting
@@ -899,38 +911,32 @@ export class EngramCoordinator {
       }
       return;
     }
+    if (await this.holdUndeliveredHealthChecks(adapter, now)) return;
+
     for (const due of listEngramHealthChecksDue(now, 100, this.db)) {
       if (this.failureEpisode) return;
       let marked: EngramQueueItem;
+      // Stable across every re-delivery of THIS check: the scheduled time does
+      // not move, the deadline now does. Keeping the deadline in the key would
+      // mint a new identity on each extension and duplicate the check into the
+      // transcript, which is exactly what the idempotency key exists to stop.
+      const idempotencyKey = `engram-health:${due.id}:${due.nextHealthCheckAt}`;
       try {
         marked = markEngramHealthCheckSent(
           { queueId: due.id, leaseOwner: this.ownerId, now },
           this.db,
         );
-        const idempotencyKey = `engram-health:${marked.id}:${marked.healthCheckDeadline}`;
+        this.outstandingHealthChecks.set(marked.id, {
+          idempotencyKey,
+          extensionsLeft: ENGRAM_HEALTH_DELIVERY_EXTENSIONS,
+        });
         await withTimeout(
-          () =>
-            adapter.injectHealthCheck({
-              sessionKey: marked.sessionKey!,
-              idempotencyKey,
-              message:
-                "Gateway health check: confirm this Engram pass is healthy, or report the blocking error.",
-              admission: createEngramHealthAdmission(
-                {
-                  queueId: marked.id,
-                  sessionKey: marked.sessionKey!,
-                  leaseOwner: this.ownerId,
-                  healthCheckDeadline: marked.healthCheckDeadline!,
-                  idempotencyKey,
-                  now: this.now,
-                },
-                this.db,
-              ),
-            }),
+          () => this.deliverHealthCheck(adapter, marked, idempotencyKey),
           HEALTH_CHECK_INJECTION_TIMEOUT_MS,
           "Engram health-check injection",
         );
       } catch (error) {
+        this.outstandingHealthChecks.delete(due.id);
         const stillActive = due.sessionKey
           ? getActiveEngramBySession(due.sessionKey, this.db)
           : null;
@@ -945,6 +951,122 @@ export class EngramCoordinator {
         return;
       }
     }
+  }
+
+  private async deliverHealthCheck(
+    adapter: EngramRuntimeAdapter,
+    queue: EngramQueueItem,
+    idempotencyKey: string,
+  ): Promise<void> {
+    await adapter.injectHealthCheck({
+      sessionKey: queue.sessionKey!,
+      idempotencyKey,
+      message:
+        "Gateway health check: confirm this Engram pass is healthy, or report the blocking error.",
+      // Rebuilt on every attempt, because the capability is bound to the exact
+      // deadline it was minted against and the deadline moves while the turn is
+      // still undelivered.
+      admission: createEngramHealthAdmission(
+        {
+          queueId: queue.id,
+          sessionKey: queue.sessionKey!,
+          leaseOwner: this.ownerId,
+          healthCheckDeadline: queue.healthCheckDeadline!,
+          idempotencyKey,
+          now: this.now,
+        },
+        this.db,
+      ),
+    });
+  }
+
+  /**
+   * Keep an issued-but-undelivered health check from being counted against a
+   * run that is working (agency-agent#627). The reply window measures the
+   * model's time to answer; while the typed turn is still queued behind the
+   * run there is nothing for the model to answer, so the deadline rolls
+   * forward and the delivery is re-attempted under the same identity.
+   *
+   * The budget is bounded, so a run that never accepts a steer -- the genuinely
+   * wedged case -- still dies, and dies saying what actually happened.
+   *
+   * Returns true when it raised a failure episode and the caller must stop.
+   */
+  private async holdUndeliveredHealthChecks(
+    adapter: EngramRuntimeAdapter,
+    now: number,
+  ): Promise<boolean> {
+    const outstandingNow = listEngramOutstandingHealthChecks(now, 100, this.db);
+    // Self-pruning: a checkpoint, a completion or a fault all take the row out
+    // of this list, and its tracking entry goes with it.
+    const stillOutstanding = new Set(outstandingNow.map((item) => item.id));
+    for (const queueId of [...this.outstandingHealthChecks.keys()]) {
+      if (!stillOutstanding.has(queueId)) this.outstandingHealthChecks.delete(queueId);
+    }
+    for (const outstanding of outstandingNow) {
+      if (this.failureEpisode) return true;
+      const tracked = this.outstandingHealthChecks.get(outstanding.id);
+      if (!tracked || !outstanding.sessionKey) continue;
+      let delivered: boolean;
+      try {
+        delivered = await adapter.healthCheckDelivered({
+          sessionKey: outstanding.sessionKey,
+          idempotencyKey: tracked.idempotencyKey,
+        });
+      } catch (error) {
+        // Not knowing is not a reason to fault a working run; the deadline
+        // still stands and the next tick asks again.
+        log.warn(`Engram health-check delivery status unavailable: ${asError(error)}`);
+        continue;
+      }
+      if (delivered) {
+        // Asked and thinking. From here the reply window is the model's own.
+        this.outstandingHealthChecks.delete(outstanding.id);
+        continue;
+      }
+      if (tracked.extensionsLeft <= 0) {
+        const failure = engramHealthCheckUndeliveredFailure(outstanding.slug);
+        await this.failSuspicious(
+          outstanding,
+          failure.reason,
+          "timed_out",
+          failure,
+          outstanding.slug,
+          failure,
+        );
+        this.outstandingHealthChecks.delete(outstanding.id);
+        return true;
+      }
+      let extended: EngramQueueItem;
+      try {
+        extended = extendEngramHealthCheckDeadline(
+          { queueId: outstanding.id, leaseOwner: this.ownerId, now },
+          this.db,
+        );
+      } catch (error) {
+        // The row moved underneath us (checkpointed, completed, faulted). The
+        // next tick reads whatever it became.
+        log.debug(`Engram health-check deadline was not extended: ${asError(error)}`);
+        this.outstandingHealthChecks.delete(outstanding.id);
+        continue;
+      }
+      tracked.extensionsLeft -= 1;
+      log.info(
+        `Engram health check is still undelivered; holding the reply window open: ` +
+          `queueId=${outstanding.id} slug=${outstanding.slug} ` +
+          `extensionsLeft=${tracked.extensionsLeft}`,
+      );
+      try {
+        await withTimeout(
+          () => this.deliverHealthCheck(adapter, extended, tracked.idempotencyKey),
+          HEALTH_CHECK_INJECTION_TIMEOUT_MS,
+          "Engram health-check re-injection",
+        );
+      } catch (error) {
+        log.warn(`Engram health-check re-injection failed: ${asError(error)}`);
+      }
+    }
+    return false;
   }
 
   private async dispatchAvailable(): Promise<void> {

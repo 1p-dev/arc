@@ -7,6 +7,24 @@ export const ENGRAM_PERIODIC_CLEANUP_PENDING_KEY = "cleanup:periodic";
 export const ENGRAM_PERIODIC_CLEANUP_SUCCESS_INTERVAL = 15;
 export const ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS = 14 * 24 * 60 * 60_000;
 
+/**
+ * Health-check delivery (agency-agent#627). A steer is refused whenever the run
+ * is not streaming at that exact instant, which on a working sleep run is most
+ * of the time: the model request is in flight, or a tool is executing. The
+ * observed gap between a tool result and the next streamed token was a few
+ * seconds, so a short, patient retry wins where one attempt loses.
+ */
+export const ENGRAM_HEALTH_STEER_DELAY_MS = 2_000;
+/** Extra attempts after the first: ~2 minutes of patience, then the fallback. */
+export const ENGRAM_HEALTH_STEER_ATTEMPTS = 60;
+/**
+ * How many times the reply deadline may be rolled forward while the health turn
+ * is still undelivered. An undelivered check must not be counted against a run
+ * that is working, but a genuinely wedged run still has to die, so the budget is
+ * bounded rather than open.
+ */
+export const ENGRAM_HEALTH_DELIVERY_EXTENSIONS = 3;
+
 export function withRequiredInitialCleanup(
   memory: EngramMemorySettings,
   pending: EngramPendingWork,

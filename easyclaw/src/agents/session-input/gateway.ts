@@ -661,7 +661,17 @@ export function createGatewaySessionInputDeliveryService(params: {
         : runAuthority
           ? service.deliverWithRunAuthority(canonicalDelivery, runAuthority)
           : service.deliver(canonicalDelivery);
-      if (admission && result.status === "queued") {
+      if (admission && (result.status === "queued" || result.status === "duplicate")) {
+        // A duplicate REPLACES the stored capability rather than discarding it.
+        // An Engram health admission is bound to the exact reply deadline it
+        // was minted against, and that deadline moves while the typed turn is
+        // still undelivered (agency-agent#627). Keeping the first capability
+        // would leave the queued item holding one that no longer validates, so
+        // every later steer would be refused and the retry could never land.
+        const previous = engramAdmissions.get(result.deliveryId);
+        if (previous && previous !== admission) {
+          releaseReservedEngramSessionInputAdmission(previous);
+        }
         engramAdmissions.set(result.deliveryId, admission);
       } else if (admission) {
         releaseReservedEngramSessionInputAdmission(admission);

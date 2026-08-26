@@ -374,6 +374,15 @@ export type EngramRuntimeAdapter = {
     /** Opaque authority for this exact coordinator health input. */
     admission: object;
   }) => Promise<{ inputId: string }>;
+  /**
+   * Has the injected health turn actually reached the run? The reply deadline
+   * measures the model's time to answer, so it may only run once this is true
+   * (agency-agent#627).
+   */
+  healthCheckDelivered: (params: {
+    sessionKey: string;
+    idempotencyKey: string;
+  }) => Promise<boolean>;
   waitForRun: (
     agentRunId: string,
     timeoutMs: number,

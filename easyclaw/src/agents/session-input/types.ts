@@ -66,6 +66,14 @@ export type SessionInputRunDelivery = {
 };
 
 export type SessionInputSteerMode = "allow" | "defer" | "interrupt";
+
+/** Bounded in-process re-attempts of an `interrupt` steer. Never persisted. */
+export type SessionInputSteerRetry = {
+  /** Extra attempts after the first. 1..600. */
+  attempts: number;
+  /** Delay between attempts. 100..60_000 ms. */
+  delayMs: number;
+};
 export type SessionInputRunAuthority = "owner";
 
 export type EnsureSessionInputTargetParams = {
@@ -97,6 +105,18 @@ export type DeliverSessionInputParams = {
    * the item in the same transaction that claims it, before adapter work starts.
    */
   consumeOnClaim?: true;
+  /**
+   * `interrupt` only, and in-process only: this is never persisted, so a
+   * restart simply loses the budget. Bounded re-attempts of the active-run
+   * steer before the item falls back to a queued turn.
+   *
+   * A steer is declined when the run is not streaming at that exact instant --
+   * which on an Engram sleep run is most of the time, because the request is
+   * in flight or a tool is executing (agency-agent#627). One attempt therefore
+   * loses a race it could win a second later. Absent means one attempt, which
+   * is every other interrupt caller's behaviour, byte for byte.
+   */
+  steerRetry?: SessionInputSteerRetry;
   /** In-process only. Opaque authority for a coordinator-owned Engram input. */
   engramAdmission?: object;
 };
