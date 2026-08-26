@@ -35,6 +35,95 @@ export class BrowserTabNotFoundError extends BrowserError {
   }
 }
 
+/** A page whose renderer stops answering CDP; the browser itself is fine. */
+export class BrowserTargetUnresponsiveError extends BrowserError {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, 504, options);
+  }
+}
+
+const OPEN_TABS_LISTED = 8;
+
+function secondsAgo(atMs: number, nowMs: number): string {
+  return `${Math.max(0, Math.round((nowMs - atMs) / 1000))}s ago`;
+}
+
+export function describeOpenTabs(tabs: ReadonlyArray<{ targetId: string; url?: string }>): string {
+  if (tabs.length === 0) {
+    return "Open tabs: none.";
+  }
+  const listed = tabs
+    .slice(0, OPEN_TABS_LISTED)
+    .map((tab) => (tab.url ? `${tab.targetId} ${tab.url}` : tab.targetId))
+    .join("; ");
+  const more = tabs.length > OPEN_TABS_LISTED ? ` (+${tabs.length - OPEN_TABS_LISTED} more)` : "";
+  return `Open tabs: ${listed}${more}.`;
+}
+
+/**
+ * The "tab not found" an agent can act on (#625): which id, what is open, and
+ * whether the gateway itself just replaced the browser that held it. Keeps the
+ * "tab not found" prefix that callers match on.
+ */
+export function describeTabNotFound(params: {
+  targetId: string;
+  tabs: ReadonlyArray<{ targetId: string; url?: string }>;
+  replacedBrowser?: { atMs: number; reason: string } | null;
+  frameOf?: {
+    targetId: string;
+    type: string;
+    url: string;
+    parentId?: string;
+    parentUrl?: string;
+  } | null;
+  nowMs?: number;
+}): string {
+  const nowMs = params.nowMs ?? Date.now();
+  const parts = [`tab not found: "${params.targetId}" is not an open tab in this profile.`];
+  if (params.frameOf) {
+    const what = `${params.frameOf.type} (${params.frameOf.url || "no url"})`;
+    parts.push(
+      params.frameOf.parentId
+        ? `It is an ${what} inside tab ${params.frameOf.parentId}${params.frameOf.parentUrl ? ` ${params.frameOf.parentUrl}` : ""}; snapshot that tab instead, its frames are part of the snapshot.`
+        : `It is a ${what} target, not a tab; snapshot the tab that contains it instead.`,
+    );
+  }
+  if (params.replacedBrowser) {
+    parts.push(
+      `The browser stopped answering and was restarted ${secondsAgo(params.replacedBrowser.atMs, nowMs)} (${params.replacedBrowser.reason}), so every tab it held is gone; open the page again.`,
+    );
+  }
+  parts.push(describeOpenTabs(params.tabs));
+  return parts.join(" ");
+}
+
+/** The same refusal when the page was closed by the wedged-renderer recovery. */
+export function describeRecoveryClosedTab(params: {
+  targetId: string;
+  url: string;
+  atMs: number;
+  nowMs?: number;
+}): string {
+  const nowMs = params.nowMs ?? Date.now();
+  return (
+    `tab not found: page ${params.url || params.targetId} (${params.targetId}) stopped answering and was closed by the browser's recovery ${secondsAgo(params.atMs, nowMs)}. ` +
+    "Open it again and retry; if it hangs again, the page is too heavy for this instance."
+  );
+}
+
+/** A page that will not answer the raw CDP snapshot/screenshot path. */
+export function describeUnresponsivePage(params: {
+  pageLabel: string;
+  waitedMs: number;
+  step: string;
+}): string {
+  const seconds = Math.round(params.waitedMs / 1000);
+  return (
+    `page ${params.pageLabel} is not answering: its renderer gave no reply to ${params.step} within ${seconds}s. ` +
+    'Reload or close that tab (browser action "close" with its targetId) and retry; a page that keeps hanging is too heavy for this instance.'
+  );
+}
+
 export class BrowserTargetOwnedByAnotherSessionError extends BrowserError {
   constructor(
     message = [

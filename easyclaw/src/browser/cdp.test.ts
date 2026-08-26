@@ -4,8 +4,15 @@ import { type WebSocket, WebSocketServer } from "ws";
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
 import { rawDataToString } from "../infra/ws.js";
 import { isWebSocketUrl } from "./cdp.helpers.js";
-import { createTargetViaCdp, evaluateJavaScript, normalizeCdpWsUrl, snapshotAria } from "./cdp.js";
+import {
+  captureScreenshot,
+  createTargetViaCdp,
+  evaluateJavaScript,
+  normalizeCdpWsUrl,
+  snapshotAria,
+} from "./cdp.js";
 import { parseHttpUrl } from "./config.js";
+import { BrowserTargetUnresponsiveError } from "./errors.js";
 import { InvalidBrowserNavigationUrlError } from "./navigation-guard.js";
 
 describe("cdp", () => {
@@ -265,6 +272,13 @@ describe("cdp", () => {
 
   it("captures an aria snapshot via CDP", async () => {
     const wsPort = await startWsServerWithMessages((msg, socket) => {
+      if (msg.method === "Runtime.evaluate") {
+        // The renderer probe that now precedes every raw page exchange (#625).
+        socket.send(
+          JSON.stringify({ id: msg.id, result: { result: { type: "number", value: 1 } } }),
+        );
+        return;
+      }
       if (msg.method === "Accessibility.enable") {
         socket.send(JSON.stringify({ id: msg.id, result: {} }));
         return;
@@ -302,6 +316,70 @@ describe("cdp", () => {
     expect(snap.nodes[1]?.name).toBe("OK");
     expect(snap.nodes[1]?.backendDOMNodeId).toBe(42);
     expect(snap.nodes[1]?.depth).toBe(1);
+  });
+
+  it("fails fast and names the page when the renderer never answers the probe (#625)", async () => {
+    // A wedged renderer: the socket opens, nothing is ever answered.
+    const wsPort = await startWsServerWithMessages(() => {});
+
+    const startedAt = Date.now();
+    const shot = captureScreenshot({
+      wsUrl: `ws://127.0.0.1:${wsPort}`,
+      pageLabel: "https://example.test/editor",
+      probeTimeoutMs: 200,
+    });
+
+    await expect(shot).rejects.toBeInstanceOf(BrowserTargetUnresponsiveError);
+    await expect(shot).rejects.toThrow(
+      /^page https:\/\/example\.test\/editor is not answering: its renderer gave no reply to Runtime\.evaluate within 0s/,
+    );
+    await expect(shot).rejects.toThrow(/Reload or close that tab/);
+    expect(Date.now() - startedAt).toBeLessThan(2000);
+  });
+
+  it("bounds a page command the renderer stops answering after the probe (#625)", async () => {
+    const wsPort = await startWsServerWithMessages((msg, socket) => {
+      if (msg.method === "Runtime.evaluate") {
+        socket.send(
+          JSON.stringify({ id: msg.id, result: { result: { type: "number", value: 1 } } }),
+        );
+      } else if (msg.method === "Page.enable") {
+        socket.send(JSON.stringify({ id: msg.id, result: {} }));
+      }
+      // Page.captureScreenshot is never answered.
+    });
+
+    const shot = captureScreenshot({
+      wsUrl: `ws://127.0.0.1:${wsPort}`,
+      pageLabel: "https://example.test/editor",
+      probeTimeoutMs: 1000,
+      commandTimeoutMs: 200,
+    });
+
+    await expect(shot).rejects.toBeInstanceOf(BrowserTargetUnresponsiveError);
+    await expect(shot).rejects.toThrow(/gave no reply to Page\.captureScreenshot within 0s/);
+  });
+
+  it("captures a screenshot when the renderer answers", async () => {
+    const wsPort = await startWsServerWithMessages((msg, socket) => {
+      const reply = (result: unknown) => socket.send(JSON.stringify({ id: msg.id, result }));
+      if (msg.method === "Runtime.evaluate") {
+        reply({ result: { type: "number", value: 1 } });
+      } else if (msg.method === "Page.enable") {
+        reply({});
+      } else if (msg.method === "Page.captureScreenshot") {
+        reply({ data: Buffer.from("hi").toString("base64") });
+      }
+    });
+
+    const buffer = await captureScreenshot({
+      wsUrl: `ws://127.0.0.1:${wsPort}`,
+      pageLabel: "https://example.test/ok",
+      probeTimeoutMs: 1000,
+      commandTimeoutMs: 1000,
+    });
+
+    expect(buffer.toString("utf8")).toBe("hi");
   });
 
   it("normalizes loopback websocket URLs for remote CDP hosts", () => {

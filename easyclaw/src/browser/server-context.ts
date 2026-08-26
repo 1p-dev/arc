@@ -77,7 +77,7 @@ function createProfileContext(
     profileState.running = running;
   };
 
-  const { listTabs, openTab } = createProfileTabOps({
+  const { listTabs, listTargets, openTab } = createProfileTabOps({
     profile,
     state,
     getProfileState,
@@ -102,6 +102,7 @@ function createProfileContext(
     getProfileState,
     ensureBrowserAvailable,
     listTabs,
+    listTargets,
     openTab,
   });
 

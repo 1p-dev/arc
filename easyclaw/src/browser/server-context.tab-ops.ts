@@ -30,8 +30,17 @@ type TabOpsDeps = {
   getProfileState: () => ProfileRuntimeState;
 };
 
+export type BrowserTargetEntry = {
+  targetId: string;
+  type: string;
+  url: string;
+  parentId?: string;
+};
+
 type ProfileTabOps = {
   listTabs: () => Promise<BrowserTab[]>;
+  /** Every target the browser lists, frames included; for explaining a refused id, never for selection. */
+  listTargets: () => Promise<BrowserTargetEntry[]>;
   openTab: (url: string) => Promise<BrowserTab>;
 };
 
@@ -55,6 +64,7 @@ type CdpTarget = {
   url?: string;
   webSocketDebuggerUrl?: string;
   type?: string;
+  parentId?: string;
 };
 
 export function createProfileTabOps({
@@ -93,15 +103,36 @@ export function createProfileTabOps({
         type?: string;
       }>
     >(appendCdpPath(cdpHttpBase, "/json/list"));
+    return (
+      raw
+        .map((t) => ({
+          targetId: t.id ?? "",
+          title: t.title ?? "",
+          url: t.url ?? "",
+          wsUrl: normalizeWsUrl(t.webSocketDebuggerUrl, profile.cdpUrl),
+          type: t.type,
+        }))
+        // /json/list also carries isolated iframes, workers and service workers, each
+        // with a socket of its own. None of them is a tab: a frame's snapshot is part
+        // of its page's, and a screenshot of one is refused by Chrome. Listing them as
+        // tabs let an agent address one and be told "tab not found" (#625).
+        .filter((t) => Boolean(t.targetId) && (t.type ?? "page") === "page")
+    );
+  };
+
+  const listTargets = async (): Promise<BrowserTargetEntry[]> => {
+    if (!capabilities.supportsJsonTabEndpoints) {
+      return [];
+    }
+    const raw = await fetchJson<CdpTarget[]>(appendCdpPath(cdpHttpBase, "/json/list"));
     return raw
+      .filter((t) => Boolean(t.id))
       .map((t) => ({
         targetId: t.id ?? "",
-        title: t.title ?? "",
+        type: t.type ?? "page",
         url: t.url ?? "",
-        wsUrl: normalizeWsUrl(t.webSocketDebuggerUrl, profile.cdpUrl),
-        type: t.type,
-      }))
-      .filter((t) => Boolean(t.targetId));
+        ...(t.parentId ? { parentId: t.parentId } : {}),
+      }));
   };
 
   const enforceManagedTabLimit = async (keepTargetId: string): Promise<void> => {
@@ -238,6 +269,7 @@ export function createProfileTabOps({
 
   return {
     listTabs,
+    listTargets,
     openTab,
   };
 }

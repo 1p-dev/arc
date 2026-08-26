@@ -42,7 +42,11 @@ vi.mock("../logging/subsystem.js", () => {
   return { createSubsystemLogger: () => makeLogger() };
 });
 
-import { closePlaywrightBrowserConnection, listPagesViaPlaywright } from "./pw-session.js";
+import {
+  closePlaywrightBrowserConnection,
+  getPageForTargetId,
+  listPagesViaPlaywright,
+} from "./pw-session.js";
 
 const attachTimeoutError = () =>
   new Error(
@@ -110,6 +114,26 @@ describe("attach recovery when a page blocks the connection", () => {
     await closePlaywrightBrowserConnection({ cdpUrl });
   });
 
+  it("names a page the recovery closed instead of swapping it for the survivor (#625)", async () => {
+    const wedged = [{ targetId: "t-wedged", url: "https://app.gohighlevel.test/wedged" }];
+    hoisted.connectOverCDP
+      .mockRejectedValueOnce(attachTimeoutError())
+      .mockResolvedValueOnce(fakeBrowser());
+    hoisted.findUnresponsivePageTargets.mockResolvedValue({ checked: 2, unresponsive: wedged });
+    hoisted.closeUnresponsivePageTargets.mockResolvedValue(wedged);
+
+    const cdpUrl = freshCdpUrl();
+    const lookup = getPageForTargetId({ cdpUrl, targetId: "t-wedged" });
+
+    await expect(lookup).rejects.toThrow(
+      /^tab not found: page https:\/\/app\.gohighlevel\.test\/wedged \(t-wedged\) stopped answering and was closed by the browser's recovery/,
+    );
+    await expect(lookup).rejects.toThrow(/Open it again and retry/);
+    // The surviving page is still reachable by its own id.
+    await expect(getPageForTargetId({ cdpUrl, targetId: "target-live" })).resolves.toBeDefined();
+    await closePlaywrightBrowserConnection({ cdpUrl });
+  });
+
   it("never probes a connection that attaches cleanly", async () => {
     hoisted.connectOverCDP.mockResolvedValue(fakeBrowser());
 
@@ -171,9 +195,7 @@ describe("attach recovery when a page blocks the connection", () => {
   it("keeps the original error when the attach fails for another reason", async () => {
     hoisted.connectOverCDP.mockRejectedValue(new Error("connect ECONNREFUSED 127.0.0.1:18800"));
 
-    await expect(listPagesViaPlaywright({ cdpUrl: freshCdpUrl() })).rejects.toThrow(
-      /ECONNREFUSED/,
-    );
+    await expect(listPagesViaPlaywright({ cdpUrl: freshCdpUrl() })).rejects.toThrow(/ECONNREFUSED/);
     expect(hoisted.findUnresponsivePageTargets).not.toHaveBeenCalled();
   });
 

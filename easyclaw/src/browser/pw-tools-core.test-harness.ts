@@ -32,6 +32,10 @@ const sessionMocks = vi.hoisted(() => ({
     return currentRefLocator;
   }),
   rememberRoleRefsForTarget: vi.fn(() => {}),
+  // Pass-through: the real mapping is pinned in pw-session.renderer-diagnosis.test.ts.
+  withRendererDiagnosis: vi.fn(
+    async (params: { run: () => Promise<unknown> }) => await params.run(),
+  ),
 }));
 
 vi.mock("./pw-session.js", () => sessionMocks);

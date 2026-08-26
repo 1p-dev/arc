@@ -51,7 +51,7 @@ describe("pw-tools-core", () => {
     expect(res.buffer.toString()).toBe("E");
     expect(sessionMocks.getPageForTargetId).toHaveBeenCalled();
     expect(page.locator as ReturnType<typeof vi.fn>).toHaveBeenCalledWith("#main");
-    expect(elementScreenshot).toHaveBeenCalledWith({ type: "png" });
+    expect(elementScreenshot).toHaveBeenCalledWith(expect.objectContaining({ type: "png" }));
   });
   it("screenshots a ref locator", async () => {
     const refScreenshot = vi.fn(async () => Buffer.from("R"));
@@ -71,7 +71,7 @@ describe("pw-tools-core", () => {
 
     expect(res.buffer.toString()).toBe("R");
     expect(sessionMocks.refLocator).toHaveBeenCalledWith(page, "76");
-    expect(refScreenshot).toHaveBeenCalledWith({ type: "jpeg" });
+    expect(refScreenshot).toHaveBeenCalledWith(expect.objectContaining({ type: "jpeg" }));
   });
   it("rejects fullPage for element or ref screenshots", async () => {
     setPwToolsCoreCurrentRefLocator({ screenshot: vi.fn(async () => Buffer.from("R")) });

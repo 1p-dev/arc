@@ -68,6 +68,19 @@ type Pending = {
   reject: (err: Error) => void;
 };
 
+/** A CDP command the target never answered within the caller's bound (#625). */
+export class CdpCommandTimeoutError extends Error {
+  readonly method: string;
+  readonly timeoutMs: number;
+
+  constructor(method: string, timeoutMs: number) {
+    super(`CDP command ${method} was not answered within ${timeoutMs}ms`);
+    this.name = "CdpCommandTimeoutError";
+    this.method = method;
+    this.timeoutMs = timeoutMs;
+  }
+}
+
 export type CdpSendFn = (
   method: string,
   params?: Record<string, unknown>,
@@ -124,9 +137,27 @@ export function normalizeCdpHttpBaseForJsonEndpoints(cdpUrl: string): string {
   }
 }
 
-function createCdpSender(ws: WebSocket) {
+function createCdpSender(ws: WebSocket, commandTimeoutMs?: number) {
   let nextId = 1;
   const pending = new Map<number, Pending>();
+  const timers = new Map<number, NodeJS.Timeout>();
+  const bound =
+    typeof commandTimeoutMs === "number" &&
+    Number.isFinite(commandTimeoutMs) &&
+    commandTimeoutMs > 0
+      ? Math.floor(commandTimeoutMs)
+      : undefined;
+
+  const settle = (id: number): Pending | undefined => {
+    const timer = timers.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      timers.delete(id);
+    }
+    const p = pending.get(id);
+    pending.delete(id);
+    return p;
+  };
 
   const send: CdpSendFn = (
     method: string,
@@ -138,11 +169,21 @@ function createCdpSender(ws: WebSocket) {
     ws.send(JSON.stringify(msg));
     return new Promise<unknown>((resolve, reject) => {
       pending.set(id, { resolve, reject });
+      if (bound) {
+        const timer = setTimeout(() => {
+          if (settle(id)) {
+            reject(new CdpCommandTimeoutError(method, bound));
+          }
+        }, bound);
+        timer.unref?.();
+        timers.set(id, timer);
+      }
     });
   };
 
   const closeWithError = (err: Error) => {
-    for (const [, p] of pending) {
+    for (const [id, p] of pending) {
+      settle(id);
       p.reject(err);
     }
     pending.clear();
@@ -163,11 +204,10 @@ function createCdpSender(ws: WebSocket) {
       if (typeof parsed.id !== "number") {
         return;
       }
-      const p = pending.get(parsed.id);
+      const p = settle(parsed.id);
       if (!p) {
         return;
       }
-      pending.delete(parsed.id);
       if (parsed.error?.message) {
         p.reject(new Error(parsed.error.message));
         return;
@@ -247,10 +287,14 @@ export function openCdpWebSocket(
 export async function withCdpSocket<T>(
   wsUrl: string,
   fn: (send: CdpSendFn) => Promise<T>,
-  opts?: { headers?: Record<string, string>; handshakeTimeoutMs?: number },
+  opts?: {
+    headers?: Record<string, string>;
+    handshakeTimeoutMs?: number;
+    commandTimeoutMs?: number;
+  },
 ): Promise<T> {
   const ws = openCdpWebSocket(wsUrl, opts);
-  const { send, closeWithError } = createCdpSender(ws);
+  const { send, closeWithError } = createCdpSender(ws, opts?.commandTimeoutMs);
 
   const openPromise = new Promise<void>((resolve, reject) => {
     ws.once("open", () => resolve());

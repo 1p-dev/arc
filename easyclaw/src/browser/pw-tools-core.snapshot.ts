@@ -18,6 +18,7 @@ import {
   forceDisconnectPlaywrightForTarget,
   getPageForTargetId,
   storeRoleRefsForTarget,
+  withRendererDiagnosis,
 } from "./pw-session.js";
 import { withPageScopedCdpClient } from "./pw-session.page-cdp.js";
 import { DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "./timeouts.js";
@@ -62,9 +63,12 @@ export async function snapshotAiViaPlaywright(opts: {
   });
   ensurePageState(page);
 
-  let snapshot = await page.ariaSnapshot({
-    mode: "ai",
-    timeout: Math.max(500, Math.min(60_000, Math.floor(opts.timeoutMs ?? 5000))),
+  const snapshotTimeoutMs = Math.max(500, Math.min(60_000, Math.floor(opts.timeoutMs ?? 5000)));
+  let snapshot = await withRendererDiagnosis({
+    page,
+    step: "ariaSnapshot",
+    waitedMs: snapshotTimeoutMs,
+    run: () => page.ariaSnapshot({ mode: "ai", timeout: snapshotTimeoutMs }),
   });
   const maxChars = opts.maxChars;
   const limit =
@@ -110,9 +114,11 @@ export async function snapshotRoleViaPlaywright(opts: {
     if (opts.selector?.trim() || opts.frameSelector?.trim()) {
       throw new Error("refs=aria does not support selector/frame snapshots yet.");
     }
-    const snapshot = await page.ariaSnapshot({
-      mode: "ai",
-      timeout: 5000,
+    const snapshot = await withRendererDiagnosis({
+      page,
+      step: "ariaSnapshot",
+      waitedMs: 5000,
+      run: () => page.ariaSnapshot({ mode: "ai", timeout: 5000 }),
     });
     const built = buildRoleSnapshotFromAiSnapshot(snapshot, opts.options);
     storeRoleRefsForTarget({

@@ -32,7 +32,12 @@ import {
 } from "./cdp.helpers.js";
 import { normalizeCdpWsUrl } from "./cdp.js";
 import { getChromeWebSocketUrl } from "./chrome.js";
-import { BrowserTabNotFoundError } from "./errors.js";
+import {
+  BrowserTabNotFoundError,
+  BrowserTargetUnresponsiveError,
+  describeRecoveryClosedTab,
+  describeUnresponsivePage,
+} from "./errors.js";
 import {
   assertBrowserNavigationAllowed,
   assertBrowserNavigationRedirectChainAllowed,
@@ -46,6 +51,61 @@ import {
 } from "./visual-browser-registry.js";
 
 const log = createSubsystemLogger("browser").child("attach");
+
+/**
+ * Pages the wedged-renderer recovery closed, per browser, so the next lookup
+ * of one of them says what happened instead of "tab not found" (#625).
+ * Bounded both ways: a few entries per browser, forgotten after a while.
+ */
+export const RECOVERY_CLOSED_TARGETS_LIMIT = 20;
+export const RECOVERY_CLOSED_TARGETS_TTL_MS = 10 * 60 * 1000;
+type RecoveryClosedTarget = { targetId: string; url: string; atMs: number };
+const recoveryClosedByCdpUrl = new Map<string, RecoveryClosedTarget[]>();
+
+function liveRecoveryClosed(cdpUrl: string, nowMs: number): RecoveryClosedTarget[] {
+  const entries = (recoveryClosedByCdpUrl.get(cdpUrl) ?? []).filter(
+    (entry) => nowMs - entry.atMs < RECOVERY_CLOSED_TARGETS_TTL_MS,
+  );
+  if (entries.length === 0) {
+    recoveryClosedByCdpUrl.delete(cdpUrl);
+  } else {
+    recoveryClosedByCdpUrl.set(cdpUrl, entries);
+  }
+  return entries;
+}
+
+export function rememberRecoveryClosedTargets(
+  cdpUrl: string,
+  targets: ReadonlyArray<{ targetId: string; url: string }>,
+  nowMs = Date.now(),
+): void {
+  if (targets.length === 0) {
+    return;
+  }
+  const key = normalizeCdpUrl(cdpUrl);
+  const entries = liveRecoveryClosed(key, nowMs).filter(
+    (entry) => !targets.some((target) => target.targetId === entry.targetId),
+  );
+  for (const target of targets) {
+    entries.push({ targetId: target.targetId, url: target.url, atMs: nowMs });
+  }
+  recoveryClosedByCdpUrl.set(key, entries.slice(-RECOVERY_CLOSED_TARGETS_LIMIT));
+}
+
+export function findRecoveryClosedTarget(
+  cdpUrl: string,
+  targetId: string,
+  nowMs = Date.now(),
+): RecoveryClosedTarget | null {
+  const wanted = targetId.trim();
+  if (!wanted) {
+    return null;
+  }
+  return (
+    liveRecoveryClosed(normalizeCdpUrl(cdpUrl), nowMs).find((entry) => entry.targetId === wanted) ??
+    null
+  );
+}
 
 export function isCdpAttachTimeoutError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? "");
@@ -469,6 +529,7 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
         wsUrl: browserWsUrl,
         targets: found.unresponsive,
       }).catch(() => []);
+      rememberRecoveryClosedTargets(normalized, closed);
       log.info(
         `evt=browser.attach.recovery cdpUrl=${normalized} closed=${closed.length} ` +
           `pages="${describeUnresponsiveTargets(closed)}"`,
@@ -560,14 +621,90 @@ async function getAllPages(browser: Browser): Promise<Page[]> {
   return pages;
 }
 
-async function pageTargetId(page: Page): Promise<string | null> {
-  const session = await page.context().newCDPSession(page);
+/**
+ * A page-scoped CDP exchange on a wedged renderer never returns, and one such
+ * page used to hang every lookup for every caller until the transport gave up
+ * at 65 s (#625). Bounded; a page that does not answer is simply not matched
+ * this way and falls through to the /json/list URL match.
+ */
+export const PAGE_TARGET_ID_PROBE_TIMEOUT_MS = 3000;
+
+async function withDeadline<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+): Promise<{ ok: true; value: T } | { ok: false }> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<{ ok: false }>((resolve) => {
+    timer = setTimeout(() => resolve({ ok: false }), timeoutMs);
+    timer.unref?.();
+  });
   try {
-    const info = (await session.send("Target.getTargetInfo")) as TargetInfoResponse;
-    const targetId = String(info?.targetInfo?.targetId ?? "").trim();
+    return await Promise.race([promise.then((value) => ({ ok: true as const, value })), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function pageTargetId(page: Page): Promise<string | null> {
+  const opening = page.context().newCDPSession(page);
+  const session = await withDeadline(opening, PAGE_TARGET_ID_PROBE_TIMEOUT_MS);
+  if (!session.ok) {
+    // Detach the session if it ever does arrive; do not wait for it.
+    opening.then((late) => late.detach().catch(() => {})).catch(() => {});
+    return null;
+  }
+  try {
+    const info = await withDeadline(
+      session.value.send("Target.getTargetInfo") as Promise<TargetInfoResponse>,
+      PAGE_TARGET_ID_PROBE_TIMEOUT_MS,
+    );
+    if (!info.ok) {
+      return null;
+    }
+    const targetId = String(info.value?.targetInfo?.targetId ?? "").trim();
     return targetId || null;
   } finally {
-    await session.detach().catch(() => {});
+    session.value.detach().catch(() => {});
+  }
+}
+
+function isPlaywrightTimeout(err: unknown): boolean {
+  if (!(err instanceof Error)) {
+    return false;
+  }
+  return err.name === "TimeoutError" || /Timeout \d+ms exceeded/.test(err.message);
+}
+
+/**
+ * Run a renderer-bound Playwright step; a timeout becomes the same diagnosis
+ * the raw CDP paths give, naming the page and the step (#625).
+ */
+export async function withRendererDiagnosis<T>(params: {
+  page: Page;
+  step: string;
+  waitedMs: number;
+  run: () => Promise<T>;
+}): Promise<T> {
+  try {
+    return await params.run();
+  } catch (err) {
+    if (isPlaywrightTimeout(err)) {
+      let pageLabel = "";
+      try {
+        pageLabel = params.page.url();
+      } catch {
+        pageLabel = "";
+      }
+      throw new BrowserTargetUnresponsiveError(
+        describeUnresponsivePage({
+          pageLabel: pageLabel || "(unknown url)",
+          waitedMs: params.waitedMs,
+          step: params.step,
+        }),
+        { cause: err },
+      );
+    }
+    throw err;
   }
 }
 
@@ -652,9 +789,16 @@ async function resolvePageByTargetIdOrThrow(opts: {
   const { browser } = await connectBrowser(opts.cdpUrl);
   const page = await findPageByTargetId(browser, opts.targetId, opts.cdpUrl);
   if (!page) {
-    throw new BrowserTabNotFoundError();
+    throw tabNotFoundForTarget(opts.cdpUrl, opts.targetId);
   }
   return page;
+}
+
+function tabNotFoundForTarget(cdpUrl: string, targetId: string): BrowserTabNotFoundError {
+  const closed = findRecoveryClosedTarget(cdpUrl, targetId);
+  return closed
+    ? new BrowserTabNotFoundError(describeRecoveryClosedTab(closed))
+    : new BrowserTabNotFoundError();
 }
 
 export async function getPageForTargetId(opts: {
@@ -672,6 +816,11 @@ export async function getPageForTargetId(opts: {
   }
   const found = await findPageByTargetId(browser, opts.targetId, opts.cdpUrl);
   if (!found) {
+    // A page the recovery just closed is never silently swapped for another one.
+    const closed = findRecoveryClosedTarget(opts.cdpUrl, opts.targetId);
+    if (closed) {
+      throw new BrowserTabNotFoundError(describeRecoveryClosedTab(closed));
+    }
     // If Playwright only exposes a single Page, use it as a best-effort fallback.
     if (pages.length === 1) {
       return first;

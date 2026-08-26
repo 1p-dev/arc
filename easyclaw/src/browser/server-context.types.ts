@@ -32,6 +32,12 @@ export type ProfileRuntimeState = {
    * chrome-mcp session's lastUsedAtMs.
    */
   lastUsedAtMs?: number;
+  /**
+   * The last time ensureBrowserAvailable stopped a running browser and launched
+   * another in its place, and why (#625). Read by ensureTabAvailable so a
+   * targetId that died with the old browser is refused with the cause.
+   */
+  lastReplacedRunning?: { atMs: number; pid: number; reason: string } | null;
 };
 
 /**

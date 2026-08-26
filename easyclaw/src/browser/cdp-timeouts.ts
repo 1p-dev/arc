@@ -17,7 +17,24 @@ export const PROFILE_HTTP_REACHABILITY_TIMEOUT_MS = 300;
 export const PROFILE_WS_REACHABILITY_MIN_TIMEOUT_MS = 200;
 export const PROFILE_WS_REACHABILITY_MAX_TIMEOUT_MS = 2000;
 export const PROFILE_ATTACH_RETRY_TIMEOUT_MS = 1200;
+/**
+ * A second look at a browser we hold a live handle for, before it is replaced
+ * (#625). One 300 ms miss on a busy but living browser is not a dead browser;
+ * a dead one (process exited) is still replaced at once.
+ */
+export const PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS = 3000;
 export const PROFILE_POST_RESTART_WS_TIMEOUT_MS = 600;
+/**
+ * The raw snapshot/screenshot paths ask the page renderer for `1` first; a
+ * renderer that cannot answer within this is reported as unresponsive rather
+ * than waited on (#625).
+ */
+export const CDP_RENDERER_PROBE_TIMEOUT_MS = 10_000;
+/**
+ * Any single page-level CDP command on those paths. Sits below the 65 s client
+ * transport ceiling so the diagnosis, not the transport timeout, is what fires.
+ */
+export const CDP_PAGE_COMMAND_TIMEOUT_MS = 45_000;
 export const CHROME_MCP_ATTACH_READY_WINDOW_MS = 8000;
 export const CHROME_MCP_ATTACH_READY_POLL_MS = 200;
 

@@ -8,10 +8,12 @@ import {
   BrowserTabNotFoundError,
   BrowserTargetAmbiguousError,
   BrowserTargetOwnedByAnotherSessionError,
+  describeTabNotFound,
 } from "./errors.js";
 import { getBrowserProfileCapabilities } from "./profile-capabilities.js";
 import type { PwAiModule } from "./pw-ai-module.js";
 import { getPwAiModule } from "./pw-ai-module.js";
+import type { BrowserTargetEntry } from "./server-context.tab-ops.js";
 import type { BrowserTab, ProfileRuntimeState } from "./server-context.types.js";
 import {
   findOtherSessionOwningTarget,
@@ -27,6 +29,7 @@ type SelectionDeps = {
   getProfileState: () => ProfileRuntimeState;
   ensureBrowserAvailable: () => Promise<void>;
   listTabs: () => Promise<BrowserTab[]>;
+  listTargets?: () => Promise<BrowserTargetEntry[]>;
   openTab: (url: string) => Promise<BrowserTab>;
 };
 
@@ -41,10 +44,37 @@ export function createProfileSelectionOps({
   getProfileState,
   ensureBrowserAvailable,
   listTabs,
+  listTargets,
   openTab,
 }: SelectionDeps): SelectionOps {
   const cdpHttpBase = normalizeCdpHttpBaseForJsonEndpoints(profile.cdpUrl);
   const capabilities = getBrowserProfileCapabilities(profile);
+
+  // When an id is not a tab, it may still be a target the browser lists (an
+  // isolated iframe, a worker). Say so, and which tab it belongs to.
+  const findFrameTarget = async (raw: string) => {
+    if (!listTargets) {
+      return null;
+    }
+    const targets = await listTargets().catch(() => [] as BrowserTargetEntry[]);
+    const resolved = resolveTargetIdFromTabs(raw, targets);
+    const target = resolved.ok
+      ? targets.find((entry) => entry.targetId === resolved.targetId)
+      : undefined;
+    if (!target || target.type === "page") {
+      return null;
+    }
+    const parent = target.parentId
+      ? targets.find((entry) => entry.targetId === target.parentId)
+      : undefined;
+    return {
+      targetId: target.targetId,
+      type: target.type,
+      url: target.url,
+      parentId: target.parentId,
+      parentUrl: parent?.url,
+    };
+  };
 
   const claimForSession = (
     targetId: string,
@@ -70,8 +100,15 @@ export function createProfileSelectionOps({
   };
 
   const ensureTabAvailable = async (targetId?: string): Promise<BrowserTab> => {
+    const startedAtMs = Date.now();
     await ensureBrowserAvailable();
     const profileState = getProfileState();
+    // A browser replaced during this very call took every tab with it; a
+    // targetId that no longer resolves is then explained, not just refused.
+    const replacedBrowser =
+      profileState.lastReplacedRunning && profileState.lastReplacedRunning.atMs >= startedAtMs
+        ? profileState.lastReplacedRunning
+        : null;
     // Every chat on the instance shares this profile's browser, so the calling
     // chat is what separates its tabs from everyone else's. Unattributed callers
     // (the UI, a human login handover, internal work) keep the old behaviour.
@@ -121,7 +158,11 @@ export function createProfileSelectionOps({
 
       const sticky = profileState.lastTargetIdBySession?.get(sessionKey)?.trim() || "";
       const stickyResolved = sticky ? resolveById(sticky) : null;
-      if (stickyResolved && stickyResolved !== "AMBIGUOUS" && !ownedByAnotherSession(stickyResolved)) {
+      if (
+        stickyResolved &&
+        stickyResolved !== "AMBIGUOUS" &&
+        !ownedByAnotherSession(stickyResolved)
+      ) {
         return stickyResolved;
       }
 
@@ -144,7 +185,14 @@ export function createProfileSelectionOps({
         throw new BrowserTargetAmbiguousError();
       }
       if (!requested) {
-        throw new BrowserTabNotFoundError();
+        throw new BrowserTabNotFoundError(
+          describeTabNotFound({
+            targetId,
+            tabs: candidates,
+            replacedBrowser,
+            frameOf: await findFrameTarget(targetId),
+          }),
+        );
       }
       const otherOwner = otherOwnerOf(requested);
       if (otherOwner) {
@@ -187,7 +235,9 @@ export function createProfileSelectionOps({
       if (resolved.reason === "ambiguous") {
         throw new BrowserTargetAmbiguousError();
       }
-      throw new BrowserTabNotFoundError();
+      throw new BrowserTabNotFoundError(
+        describeTabNotFound({ targetId, tabs, frameOf: await findFrameTarget(targetId) }),
+      );
     }
     return resolved.targetId;
   };

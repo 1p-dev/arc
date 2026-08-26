@@ -377,6 +377,7 @@ export function registerBrowserAgentSnapshotRoutes(
             fullPage,
             format: type,
             quality: type === "jpeg" ? 85 : undefined,
+            pageLabel: tab.url,
           });
         }
 
@@ -589,7 +590,7 @@ export function registerBrowserAgentSnapshotRoutes(
               });
             });
           })()
-        : snapshotAria({ wsUrl: tab.wsUrl ?? "", limit: plan.limit });
+        : snapshotAria({ wsUrl: tab.wsUrl ?? "", limit: plan.limit, pageLabel: tab.url });
 
       const resolved = await Promise.resolve(snap);
       if (!resolved) {

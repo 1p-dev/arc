@@ -6,6 +6,7 @@ import {
   CHROME_MCP_ATTACH_READY_WINDOW_MS,
   PROFILE_ATTACH_RETRY_TIMEOUT_MS,
   PROFILE_POST_RESTART_WS_TIMEOUT_MS,
+  PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS,
   resolveCdpReachabilityTimeouts,
 } from "./cdp-timeouts.js";
 import {
@@ -125,6 +126,16 @@ export function createProfileAvailability({
     profileState.lastUsedAtMs = Math.max(nowMs, (profileState.lastUsedAtMs ?? 0) + 1);
   };
 
+  const isRunningProcessAlive = (running: NonNullable<ProfileRuntimeState["running"]>) =>
+    running.proc.exitCode == null && running.proc.signalCode == null;
+
+  const recordReplacedRunning = (
+    previous: NonNullable<ProfileRuntimeState["running"]>,
+    reason: string,
+  ) => {
+    getProfileState().lastReplacedRunning = { atMs: Date.now(), pid: previous.pid, reason };
+  };
+
   const attachRunning = (running: NonNullable<ProfileRuntimeState["running"]>) => {
     setProfileRunning(running);
     running.proc.on("exit", () => {
@@ -241,7 +252,29 @@ export function createProfileAvailability({
     const remoteCdp = capabilities.isRemote;
     const attachOnly = profile.attachOnly;
     const profileState = getProfileState();
-    const httpReachable = await isHttpReachable();
+    let httpReachable = await isHttpReachable();
+    // The handle can be cleared underneath us by the exit handler; hold it.
+    const tracked = profileState.running;
+    if (
+      !httpReachable &&
+      !attachOnly &&
+      !remoteCdp &&
+      profile.cdpIsLoopback &&
+      tracked &&
+      isRunningProcessAlive(tracked)
+    ) {
+      // A browser we hold a live handle for is busy, not gone, when one short
+      // probe misses. On 171 that single miss stopped a customer's browser with
+      // the page they were editing in it (#625). Bounded second look; a process
+      // that has exited skips it and is replaced at once.
+      httpReachable = await isHttpReachable(PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS);
+      if (!httpReachable) {
+        log.warn(
+          `evt=browser.unreachable profile="${profile.name}" pid=${tracked.pid} ` +
+            `recheckMs=${PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS} note=process alive, devtools endpoint silent; replacing`,
+        );
+      }
+    }
 
     if (!httpReachable) {
       if ((attachOnly || remoteCdp) && opts.onEnsureAttachTarget) {
@@ -284,6 +317,7 @@ export function createProfileAvailability({
         if (getProfileState().running === previousRunning) {
           setProfileRunning(null);
         }
+        recordReplacedRunning(previousRunning, "cdp-http-unreachable");
       }
       if (hasVisualBrowserBackend(profile.name)) {
         throw new BrowserProfileUnavailableError(
@@ -363,6 +397,7 @@ export function createProfileAvailability({
     if (getProfileState().running === previousRunning) {
       setProfileRunning(null);
     }
+    recordReplacedRunning(previousRunning, "cdp-ws-unreachable");
 
     if (hasVisualBrowserBackend(profile.name)) {
       throw new BrowserProfileUnavailableError(

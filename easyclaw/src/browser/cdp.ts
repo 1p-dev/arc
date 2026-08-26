@@ -1,11 +1,15 @@
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
+import { CDP_PAGE_COMMAND_TIMEOUT_MS, CDP_RENDERER_PROBE_TIMEOUT_MS } from "./cdp-timeouts.js";
 import {
   appendCdpPath,
+  CdpCommandTimeoutError,
+  type CdpSendFn,
   fetchJson,
   isLoopbackHost,
   isWebSocketUrl,
   withCdpSocket,
 } from "./cdp.helpers.js";
+import { BrowserTargetUnresponsiveError, describeUnresponsivePage } from "./errors.js";
 import { assertBrowserNavigationAllowed, withBrowserNavigationPolicy } from "./navigation-guard.js";
 
 export {
@@ -57,13 +61,84 @@ export async function captureScreenshotPng(opts: {
   });
 }
 
-export async function captureScreenshot(opts: {
-  wsUrl: string;
-  fullPage?: boolean;
-  format?: "png" | "jpeg";
-  quality?: number; // jpeg only (0..100)
-}): Promise<Buffer> {
-  return await withCdpSocket(opts.wsUrl, async (send) => {
+type PageResponsivenessOptions = {
+  /** What the page is called in a refusal; the tab's URL where the caller has it. */
+  pageLabel?: string;
+  probeTimeoutMs?: number;
+  commandTimeoutMs?: number;
+};
+
+/**
+ * Ask the renderer for `1` before doing real work on it. A page whose renderer
+ * has stopped answering never replies, and without this the caller sat at the
+ * 65 s transport ceiling with nothing to say (#625).
+ */
+async function probeRendererOrThrow(params: {
+  send: CdpSendFn;
+  pageLabel: string;
+  timeoutMs: number;
+}): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const answered = await Promise.race([
+    params.send("Runtime.evaluate", { expression: "1", returnByValue: true }).then(
+      () => true,
+      // A rejected probe still proves the renderer answered something.
+      () => true,
+    ),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), params.timeoutMs);
+      timer.unref?.();
+    }),
+  ]).finally(() => clearTimeout(timer));
+  if (!answered) {
+    throw new BrowserTargetUnresponsiveError(
+      describeUnresponsivePage({
+        pageLabel: params.pageLabel,
+        waitedMs: params.timeoutMs,
+        step: "Runtime.evaluate",
+      }),
+    );
+  }
+}
+
+/** Run a page-level CDP exchange with the renderer probe and the command bound. */
+async function withResponsivePage<T>(
+  wsUrl: string,
+  options: PageResponsivenessOptions,
+  fn: (send: CdpSendFn) => Promise<T>,
+): Promise<T> {
+  const pageLabel = options.pageLabel?.trim() || wsUrl;
+  const probeTimeoutMs = options.probeTimeoutMs ?? CDP_RENDERER_PROBE_TIMEOUT_MS;
+  const commandTimeoutMs = options.commandTimeoutMs ?? CDP_PAGE_COMMAND_TIMEOUT_MS;
+  try {
+    return await withCdpSocket(
+      wsUrl,
+      async (send) => {
+        await probeRendererOrThrow({ send, pageLabel, timeoutMs: probeTimeoutMs });
+        return await fn(send);
+      },
+      { commandTimeoutMs },
+    );
+  } catch (err) {
+    if (err instanceof CdpCommandTimeoutError) {
+      throw new BrowserTargetUnresponsiveError(
+        describeUnresponsivePage({ pageLabel, waitedMs: err.timeoutMs, step: err.method }),
+        { cause: err },
+      );
+    }
+    throw err;
+  }
+}
+
+export async function captureScreenshot(
+  opts: {
+    wsUrl: string;
+    fullPage?: boolean;
+    format?: "png" | "jpeg";
+    quality?: number; // jpeg only (0..100)
+  } & PageResponsivenessOptions,
+): Promise<Buffer> {
+  return await withResponsivePage(opts.wsUrl, opts, async (send) => {
     await send("Page.enable");
 
     let clip: { x: number; y: number; width: number; height: number; scale: number } | undefined;
@@ -279,12 +354,14 @@ export function formatAriaSnapshot(nodes: RawAXNode[], limit: number): AriaSnaps
   return out;
 }
 
-export async function snapshotAria(opts: {
-  wsUrl: string;
-  limit?: number;
-}): Promise<{ nodes: AriaSnapshotNode[] }> {
+export async function snapshotAria(
+  opts: {
+    wsUrl: string;
+    limit?: number;
+  } & PageResponsivenessOptions,
+): Promise<{ nodes: AriaSnapshotNode[] }> {
   const limit = Math.max(1, Math.min(2000, Math.floor(opts.limit ?? 500)));
-  return await withCdpSocket(opts.wsUrl, async (send) => {
+  return await withResponsivePage(opts.wsUrl, opts, async (send) => {
     await send("Accessibility.enable").catch(() => {});
     const res = (await send("Accessibility.getFullAXTree")) as {
       nodes?: RawAXNode[];

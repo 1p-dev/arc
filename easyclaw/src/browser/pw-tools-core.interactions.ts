@@ -7,6 +7,7 @@ import {
   getPageForTargetId,
   refLocator,
   restoreRoleRefsForTarget,
+  withRendererDiagnosis,
 } from "./pw-session.js";
 import {
   normalizeTimeoutMs,
@@ -499,6 +500,9 @@ export async function waitForViaPlaywright(opts: {
   }
 }
 
+/** A renderer that cannot paint within this is reported, not waited on (#625). */
+export const PLAYWRIGHT_SCREENSHOT_TIMEOUT_MS = 30_000;
+
 export async function takeScreenshotViaPlaywright(opts: {
   cdpUrl: string;
   targetId?: string;
@@ -511,12 +515,18 @@ export async function takeScreenshotViaPlaywright(opts: {
   ensurePageState(page);
   restoreRoleRefsForTarget({ cdpUrl: opts.cdpUrl, targetId: opts.targetId, page });
   const type = opts.type ?? "png";
+  const timeout = PLAYWRIGHT_SCREENSHOT_TIMEOUT_MS;
   if (opts.ref) {
     if (opts.fullPage) {
       throw new Error("fullPage is not supported for element screenshots");
     }
     const locator = refLocator(page, opts.ref);
-    const buffer = await locator.screenshot({ type });
+    const buffer = await withRendererDiagnosis({
+      page,
+      step: "screenshot",
+      waitedMs: timeout,
+      run: () => locator.screenshot({ type, timeout }),
+    });
     return { buffer };
   }
   if (opts.element) {
@@ -524,12 +534,19 @@ export async function takeScreenshotViaPlaywright(opts: {
       throw new Error("fullPage is not supported for element screenshots");
     }
     const locator = page.locator(opts.element).first();
-    const buffer = await locator.screenshot({ type });
+    const buffer = await withRendererDiagnosis({
+      page,
+      step: "screenshot",
+      waitedMs: timeout,
+      run: () => locator.screenshot({ type, timeout }),
+    });
     return { buffer };
   }
-  const buffer = await page.screenshot({
-    type,
-    fullPage: Boolean(opts.fullPage),
+  const buffer = await withRendererDiagnosis({
+    page,
+    step: "screenshot",
+    waitedMs: timeout,
+    run: () => page.screenshot({ type, fullPage: Boolean(opts.fullPage), timeout }),
   });
   return { buffer };
 }

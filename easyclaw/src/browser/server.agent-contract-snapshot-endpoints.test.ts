@@ -30,6 +30,7 @@ describe("browser control server", () => {
     expect(cdpMocks.snapshotAria).toHaveBeenCalledWith({
       wsUrl: "ws://127.0.0.1/devtools/page/abcd1234",
       limit: 1,
+      pageLabel: "https://example.com",
     });
 
     const snapAi = (await realFetch(`${base}/snapshot?format=ai`).then((r) => r.json())) as {
