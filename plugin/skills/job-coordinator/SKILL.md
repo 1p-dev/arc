@@ -511,7 +511,7 @@ A task that has been `claimed` for **under 15 minutes** is not stale. Modern
 planners and compile workers run a single LLM turn for 3-8 minutes; silence
 is not death. Before any `task_fail(reason: "timed out")`:
 
-1. Read the latest `worker_list` row, or point-check it with `worker_status` if the ledger result may have changed. Recent `lastSeenAt` means wait.
+1. Read the latest `worker_list` row, or point-check it with `worker_status` if the ledger result may have changed. Recent `lastSeenAt` means wait. **Check the row is about the task you are asking about.** The ledger holds one row per worker SESSION, pinned to the first task that session ran, and a worker that self-claims a new task does not get a new row. A long-lived worker's row can name a task from days ago, with that task's status and `lastSeenAt` (Zendesk 2666). A row whose task is not yours tells you nothing about your task, in either direction.
 2. `workspace_list_files` on the job's basePath. Partial output means mid-flight.
 3. If those signals are genuinely ambiguous and recent conversation would change the decision, read only a bounded tail with `oc_sessions_history({ sessionKey, limit: 6, includeTools: true })`.
 4. Only after **15 minutes of measured silence** across the available signals, fail with a reason naming what you checked.
