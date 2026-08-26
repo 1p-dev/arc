@@ -23,40 +23,35 @@ export function createWorkspaceCreateTool(context: WorkspaceCallerContext = {}) 
           type: "string",
           description: "Optional short description of the workspace.",
         },
-        project_id: {
-          type: "string",
-          description:
-            "Project id or exact name. Defaults to the current chat's project. Use project_list to choose another.",
-        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
-      const { name, description, project_id } = params as { name: string; description?: string; project_id?: string };
+      const { name, description } = params as { name: string; description?: string };
       try {
-        const requestedProjectId = project_id?.trim() || undefined;
-        // Resolve the creation target with the same resolver the access layer
-        // uses. Creation used to fall back to the Default Project whenever the
-        // caller had no session, while access fails closed to global links for
-        // exactly that caller, so the new Workspace was registered into a
-        // Project the creator was not in: invisible to workspace_list and
-        // undeletable by the id workspace_create had just handed back. Bind
-        // only to a Project the caller named or already sits in.
+        // The Workspace is created in the caller's own Project, and there is no
+        // parameter to place it elsewhere (#629). Resolve that Project with the
+        // same resolver the access layer uses: creation used to fall back to the
+        // Default Project whenever the caller had no session, while access fails
+        // closed to global links for exactly that caller, so the new Workspace
+        // was registered into a Project the creator was not in -- invisible to
+        // workspace_list and undeletable by the id workspace_create had just
+        // handed back. That guard stays; only the cross-project id has gone, so
+        // a caller with no Project context is now told to move rather than to
+        // name one.
         const callerProjectId = resolveWorkspaceCallerProjectId(context);
-        if (!requestedProjectId && !callerProjectId) {
+        if (!callerProjectId) {
           return {
             content: [{
               type: "text",
               text: JSON.stringify({
-                error: "project_id_required",
+                error: "project_context_required",
                 message:
-                  "This caller has no Project context, so a new workspace would be unreachable to it. Pass project_id -- use project_list to choose one.",
+                  "This caller has no Project context, so a new workspace would be unreachable to it. Create it from a chat that is in a Project.",
               }),
             }],
           };
         }
-        const projectIds = resolveCreationProjectIds({
-          projectId: requestedProjectId ?? callerProjectId,
-        });
+        const projectIds = resolveCreationProjectIds({ projectId: callerProjectId });
         const ws = await workspaceCreate({ name, description, isManual: false, projectIds });
         for (const projectId of projectIds) {
           setProjectLink({

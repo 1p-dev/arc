@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   createAgentFromSpec: vi.fn(),
-  resolveCreationProjectIds: vi.fn(() => ["project-client"]),
+  resolveCreationProjectIds: vi.fn((_params: { projectId?: unknown; sessionKey?: string }): string[] => [
+    "project-client",
+  ]),
   assignInitialSessionProject: vi.fn(),
 }));
 
@@ -35,10 +37,10 @@ function success(welcomeMeeting: boolean) {
   };
 }
 
-async function runForge(): Promise<Record<string, unknown>> {
+async function runForge(extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
   const result = await createAgentForgeTool("agent:main:aa:forge-client").execute(
     "call-forge",
-    { name: "Analyst", roleBody: "# Role\nAnalyse." },
+    { name: "Analyst", roleBody: "# Role\nAnalyse.", ...extra },
   );
   return JSON.parse(result.content[0].text) as Record<string, unknown>;
 }
@@ -55,7 +57,6 @@ describe("agent_forge Project sessions", () => {
     const result = await runForge();
 
     expect(mocks.resolveCreationProjectIds).toHaveBeenCalledWith({
-      projectId: undefined,
       sessionKey: "agent:main:aa:forge-client",
     });
     expect(mocks.createAgentFromSpec).toHaveBeenCalledWith(
@@ -71,6 +72,27 @@ describe("agent_forge Project sessions", () => {
       welcomeMeeting: true,
       welcomeUrl: "/chat/agent/analyst/aa/welcome",
     });
+  });
+
+  // `project_id` is gone from the schema and the handler (#629). Nothing
+  // refuses one -- these schemas allow unknown properties, so a model that
+  // still emits it gets no error -- but it must never reach the resolver, which
+  // is the only thing that decides where the agent is filed.
+  it("does not forward a project_id from the arguments", async () => {
+    const result = await runForge({ project_id: "Somewhere Else" });
+
+    expect(mocks.resolveCreationProjectIds).toHaveBeenCalledWith({
+      sessionKey: "agent:main:aa:forge-client",
+    });
+    const [args] = mocks.resolveCreationProjectIds.mock.calls[0] as [
+      { projectId?: unknown; sessionKey?: string },
+    ];
+    expect(args).not.toHaveProperty("projectId", "Somewhere Else");
+    expect(mocks.createAgentFromSpec).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ projectIds: ["project-client"] }),
+    );
+    expect(result).toMatchObject({ created: true });
   });
 
   it("keeps the created agent usable when welcome-chat assignment fails", async () => {

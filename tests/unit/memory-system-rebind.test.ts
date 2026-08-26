@@ -616,12 +616,19 @@ describe("memory_system_create re-create semantics", () => {
 // ---------------------------------------------------------------------------
 
 // The 2026-08-16 shakedown finding: a Space created with an explicit
-// project_id from a chat sitting in another Project succeeds silently, and the
-// caller only learns at recall time that context_search (which follows the
-// chat's Project) cannot see it. Creation with an explicit Project stays an
-// informed choice; the result must say the chat and the Space now disagree.
-describe("memory_system_create cross-project note", () => {
-  it("says when the target Project is not the chat's current Project", async () => {
+// project_id from a chat sitting in another Project succeeded silently, and the
+// caller only learned at recall time that context_search (which follows the
+// chat's Project) could not see it. The tool answered with a note saying the
+// two now disagreed.
+//
+// `project_id` is gone (#629): a project-scoped Space is connected to the
+// calling chat's own Project and nothing in the arguments can send it
+// elsewhere, so the disagreement the note described is no longer reachable
+// through this tool. The note itself is kept in the handler as a backstop --
+// the write has already happened by the time it runs -- but the way to trigger
+// it has been removed, and that is what these assertions now pin.
+describe("memory_system_create Project scope", () => {
+  it("connects a project-scoped Space to the chat's own Project and says nothing about a mismatch", async () => {
     const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
     const here = createProject({ name: "Chat Here" }).id;
     const elsewhere = createProject({ name: "Elsewhere" }).id;
@@ -630,6 +637,8 @@ describe("memory_system_create cross-project note", () => {
     const tool = createMemorySystemCreateTool(undefined, sessionKey);
     const wsN = path.join(stateDir, "ws-note");
 
+    // A stray `project_id` is not refused -- these schemas allow unknown
+    // properties -- but it must not move the Space.
     const crossed = await tool.execute("t", {
       slug: "kb-elsewhere",
       workspace_path: wsN,
@@ -637,11 +646,10 @@ describe("memory_system_create cross-project note", () => {
       project_id: elsewhere,
     }) as any;
     expect(crossed.status).toBe("ok");
-    expect(crossed.outside_current_chat_project).toBe(true);
-    expect(crossed.chat_project_id).toBe(here);
-    expect(String(crossed.message)).toContain('this chat is in project "Chat Here"');
-    expect(String(crossed.message)).toContain('"Elsewhere"');
-    expect(String(crossed.message)).toContain("project_current");
+    expect(crossed.connection).toMatchObject({ scope: "project", projectIds: [here] });
+    expect(crossed.connection.projectIds).not.toContain(elsewhere);
+    expect(crossed.outside_current_chat_project).toBeUndefined();
+    expect(String(crossed.message)).not.toContain("this chat is in project");
 
     const local = await tool.execute("t", {
       slug: "kb-local",
@@ -649,6 +657,7 @@ describe("memory_system_create cross-project note", () => {
       ...CREATE_BODY,
     }) as any;
     expect(local.status).toBe("ok");
+    expect(local.connection).toMatchObject({ scope: "project", projectIds: [here] });
     expect(local.outside_current_chat_project).toBeUndefined();
     expect(String(local.message)).not.toContain("this chat is in project");
   });

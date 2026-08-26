@@ -157,7 +157,7 @@ export function createJobCreateTool(
     name: "job_create",
     label: "Create Job",
     description:
-      "Create a new job. By default, creates a run and durably starts its coordinator in the same tool call (set autoRun: false to create without running). A job with a flowdown-compiler member must be a genuinely fresh compile and include a current typed workflow permit from the operator-present build-chat pre-flight; an existing accepted build returns its original job/run revision target instead of creating a replacement. Missing or stale permits stop creation before anything is written. When workspaces is omitted, the job uses the single resolved Project's default Workspace. An explicit local Workspace wins when it is registered and the caller, coordinator, and every declared worker have manage access in that Project. If any required Workspace access or the Project default is unavailable, creation stops before writing anything and explains how to repair it.",
+      "Create a new job. By default, creates a run and durably starts its coordinator in the same tool call (set autoRun: false to create without running). A job with a flowdown-compiler member must be a genuinely fresh compile and include a current typed workflow permit from the operator-present build-chat pre-flight; an existing accepted build returns its original job/run revision target instead of creating a replacement. Missing or stale permits stop creation before anything is written. The job is created in this chat's Project; to run one in another Project, move the chat with project_current first. When workspaces is omitted, the job uses the Project's default Workspace. An explicit local Workspace wins when it is registered and the caller, coordinator, and every declared worker have manage access in that Project. If any required Workspace access or the Project default is unavailable, creation stops before writing anything and explains how to repair it.",
     parameters: JobCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
@@ -176,7 +176,6 @@ export function createJobCreateTool(
         workspaces?: WorkspaceRef[];
         autoRun?: boolean;
         strategy?: string;
-        project_id?: string;
         workflow?: FlowdownCompileWorkflowRequest;
       };
       const metadata = buildJobMetadata(input);
@@ -226,7 +225,17 @@ export function createJobCreateTool(
       }
       let projectIds: string[];
       try {
-        projectIds = resolveCreationProjectIds({ projectId: input.project_id, sessionKey: callerSessionKey });
+        // The job belongs to the Project of the chat that asked for it, and
+        // there is no parameter to send it elsewhere. A job created into
+        // another Project half-worked: the workers were scoped to it and wrote
+        // fine, but the coordinator is spawned as a child of THIS session and
+        // inherits THIS Project (`inheritSessionProjectId`, subagent-spawn), so
+        // every coordinator-side read of the job's own Workspace came back
+        // `workspace_in_another_project`. The coordinator could not verify what
+        // its workers produced and closed on their word alone (#629). Matching
+        // the two is the whole fix; to run a job in another Project, move the
+        // chat with `project_current` and create it from there.
+        projectIds = resolveCreationProjectIds({ sessionKey: callerSessionKey });
       } catch (error) {
         return {
           content: [{ type: "text", text: JSON.stringify({ error: "project_not_found", message: (error as Error).message }) }],

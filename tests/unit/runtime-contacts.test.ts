@@ -20,7 +20,12 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { bulkMembership } from "../../easyclaw/src/projects/store.js";
+import {
+  bulkMembership,
+  createProject,
+  setSessionProjectId,
+} from "../../easyclaw/src/projects/store.js";
+import { createContactListsManageTool } from "../../plugin/src/runtime/contactsAgentTools.js";
 import {
   DEFAULT_CONTACTS_WORKSPACE_ID,
   addChannel,
@@ -150,6 +155,27 @@ describe("runtime contacts: project-linked lists", () => {
     expect(deleteContactList(created.id)).toBe(true);
     expect(getContactList(created.id)).toBeNull();
     expect(bulkMembership("contact_list")[created.id]).toBeUndefined();
+  });
+
+  // The agent tool files a new list in the calling chat's Project and has no
+  // parameter to place it elsewhere (#629). The UI creates lists through the
+  // `contacts.lists.create` RPC instead, which still carries the operator's
+  // selected Project, so this cut does not touch it.
+  it("files an agent-created list in the calling chat's Project, ignoring a project_id", async () => {
+    const here = createProject({ name: "Contacts Here" }).id;
+    const elsewhere = createProject({ name: "Contacts Elsewhere" }).id;
+    const sessionKey = "agent:main:aa:contacts-chat";
+    setSessionProjectId(sessionKey, here);
+
+    const result = (await createContactListsManageTool(undefined, sessionKey).execute("t", {
+      action: "create",
+      id: "list_from_agent",
+      name: "Agent list",
+      project_id: elsewhere,
+    })) as { status: string };
+
+    expect(result.status).toBe("ok");
+    expect(bulkMembership("contact_list")["list_from_agent"]).toEqual([here]);
   });
 
   it("does not link individual contacts", () => {

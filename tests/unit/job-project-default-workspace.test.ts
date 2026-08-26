@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
-import { createProject, setProjectLink } from "../../plugin/src/projects.js";
+import { createProject, setProjectLink, setSessionProjectId } from "../../plugin/src/projects.js";
 import { createProvisionedProject } from "../../plugin/src/project-setup.js";
 import { listJobs, listRuns } from "../../plugin/src/registry.js";
 import {
@@ -17,6 +17,14 @@ import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";
 
 let directory: string;
 let previousWorkspaceBase: string | undefined;
+
+// A job takes the Project of the chat that created it, so a test that wants a
+// job in a given Project puts its caller session there first (#629). There is
+// no `project_id` to pass, and passing one no longer moves the job.
+function callerIn(projectId: string, sessionKey: string): string {
+  setSessionProjectId(sessionKey, projectId);
+  return sessionKey;
+}
 
 function textBody(result: Awaited<ReturnType<ReturnType<typeof createJobCreateTool>["execute"]>>) {
   const text = result.content.find((item) => item.type === "text")?.text;
@@ -59,7 +67,7 @@ describe("job completion origin", () => {
 describe("job Project default Workspace", () => {
   it("creates the run and starts its coordinator in one tool call", async () => {
     const setup = await createProvisionedProject({ name: "Atomic start" });
-    const callerSessionKey = "agent:main:aa:atomic-job";
+    const callerSessionKey = callerIn(setup.project.id, "agent:main:aa:atomic-job");
     const startCoordinator = vi.fn(async (params: { sessionKey?: string }) => ({
       runId: "coordinator-runtime-run",
       childSessionKey: params.sessionKey!,
@@ -74,7 +82,6 @@ describe("job Project default Workspace", () => {
     ).execute("tool-atomic", {
       title: "Prepare launch",
       description: "Prepare and verify the launch.",
-      project_id: setup.project.id,
     });
 
     expect(startCoordinator).toHaveBeenCalledOnce();
@@ -112,14 +119,13 @@ describe("job Project default Workspace", () => {
 
     const result = await createJobCreateTool(
       "main",
-      "agent:main:aa:failed-start-job",
+      callerIn(setup.project.id, "agent:main:aa:failed-start-job"),
       2,
       "agent:main:aa:failed-start-job",
       startCoordinator,
     ).execute("tool-failed", {
       title: "Cannot launch",
       description: "This coordinator launch will fail.",
-      project_id: setup.project.id,
     });
 
     expect((result as any).details).toMatchObject({
@@ -135,10 +141,9 @@ describe("job Project default Workspace", () => {
 
   it("uses the resolved Project default when no Workspace is supplied", async () => {
     const setup = await createProvisionedProject({ name: "Delivery" });
-    const result = await createJobCreateTool("main", "agent:main:aa:new-job").execute("tool", {
+    const result = await createJobCreateTool("main", callerIn(setup.project.id, "agent:main:aa:new-job")).execute("tool", {
       title: "Prepare launch notes",
       description: "Prepare the launch notes.",
-      project_id: setup.project.id,
       autoRun: false,
     });
     const job = textBody(result);
@@ -164,10 +169,9 @@ describe("job Project default Workspace", () => {
       entityId: explicit.id,
       access: "manage",
     });
-    const result = await createJobCreateTool("main", "agent:main:aa:explicit-job").execute("tool", {
+    const result = await createJobCreateTool("main", callerIn(setup.project.id, "agent:main:aa:explicit-job")).execute("tool", {
       title: "Use chosen files",
       description: "Use the explicitly selected Workspace.",
-      project_id: setup.project.id,
       workspaces: [{ provider: "local", uri: explicit.localPath }],
       autoRun: false,
     });
@@ -188,12 +192,11 @@ describe("job Project default Workspace", () => {
       projectLinkMode: "owner-managed",
     });
 
-    const result = await createJobCreateTool("main", "agent:main:aa:private-workspace-job").execute(
+    const result = await createJobCreateTool("main", callerIn(setup.project.id, "agent:main:aa:private-workspace-job")).execute(
       "tool",
       {
         title: "Do not strand the coordinator",
         description: "The coordinator must be able to write before the job is created.",
-        project_id: setup.project.id,
         workspaces: [{ provider: "local", uri: owned.localPath }],
         autoRun: false,
       },
@@ -219,12 +222,11 @@ describe("job Project default Workspace", () => {
       projectIds: [setup.project.id],
     });
 
-    const result = await createJobCreateTool("main", "agent:main:aa:read-only-job").execute(
+    const result = await createJobCreateTool("main", callerIn(setup.project.id, "agent:main:aa:read-only-job")).execute(
       "tool",
       {
         title: "Do not write here",
         description: "The explicit Workspace is use-only.",
-        project_id: setup.project.id,
         workspaces: [{ provider: "local", uri: explicit.localPath }],
         autoRun: false,
       },
@@ -243,11 +245,10 @@ describe("job Project default Workspace", () => {
 
     const result = await createJobCreateTool(
       "main",
-      "agent:main:aa:unregistered-job",
+      callerIn(setup.project.id, "agent:main:aa:unregistered-job"),
     ).execute("tool", {
       title: "Do not create here",
       description: "The local path is not a registered Workspace.",
-      project_id: setup.project.id,
       workspaces: [{ provider: "local", uri: unregisteredPath }],
       autoRun: false,
     });
@@ -272,12 +273,11 @@ describe("job Project default Workspace", () => {
       access: "manage",
     });
 
-    const result = await createJobCreateTool("main", "agent:main:aa:cross-project-job").execute(
+    const result = await createJobCreateTool("main", callerIn(setup.project.id, "agent:main:aa:cross-project-job")).execute(
       "tool",
       {
         title: "Do not cross Projects",
         description: "The explicit Workspace belongs to another Project.",
-        project_id: setup.project.id,
         workspaces: [{ provider: "local", uri: explicit.localPath }],
         autoRun: false,
       },
@@ -292,10 +292,12 @@ describe("job Project default Workspace", () => {
 
   it("fails closed before creating a job when the Project default is missing", async () => {
     const project = createProject({ name: "Unrepaired" });
-    const result = await createJobCreateTool("main", "agent:main:aa:broken-job").execute("tool", {
+    const result = await createJobCreateTool(
+      "main",
+      callerIn(project.id, "agent:main:aa:broken-job"),
+    ).execute("tool", {
       title: "Cannot start yet",
       description: "The Project has no default Workspace.",
-      project_id: project.id,
       autoRun: false,
     });
 
