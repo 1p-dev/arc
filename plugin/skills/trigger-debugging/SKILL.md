@@ -56,8 +56,11 @@ plugin. On each tick:
   disabled with `lastError` starting `unscheduled:`.
 - A flow source whose trigger is a schedule sentence registers a
   plain-text cron row on its own (`scheduleText` is the sentence, not
-  an expression): it lists `active`, never fires and records no
-  `lastError`, until an accepted build's row replaces it.
+  an expression): it lists `disabled` with `lastError` starting
+  `no_build:`, and enabling or firing it answers `no_build` naming
+  the compile as the next step, until an accepted build's row replaces
+  it. A compiled row whose expression Croner rejects is disabled on
+  the first tick with `lastError` starting `unscheduled:`.
 
 A boot log line confirms: `[flow-cron] scheduler started (tick=30000ms)`.
 A fire log line says: `[flow-cron] firing <flowName> trigger <id>

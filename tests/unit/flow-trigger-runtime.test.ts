@@ -6,6 +6,7 @@ import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
 import {
+  NO_BUILD_TRIGGER_ERROR,
   UNRECOGNISED_TRIGGER_ROW_ERROR,
   UNSCHEDULED_CRON_TRIGGER_ERROR,
   assertCompiledTriggerRowsAcceptable,
@@ -13,6 +14,7 @@ import {
   isFlowScheduleDeclaration,
   legacyCompiledSubscriptionId,
   recordFlowTriggerFire,
+  registerFlowTriggerStatesForFlow,
   setFlowTriggerState,
 } from "../../plugin/src/flowTriggerRegistry.js";
 import { runFlowCronTick } from "../../plugin/src/flowCronScheduler.js";
@@ -43,7 +45,11 @@ import {
   normaliseMessageReceivedEvent,
   registerFlowTriggerGateway,
 } from "../../plugin/src/flowTriggerRuntime.js";
-import { createFlowTriggersSetStateTool } from "../../plugin/src/tools/flow-triggers.js";
+import {
+  bindFireApi,
+  createFlowTriggersSetStateTool,
+  createFlowTriggersTestFireTool,
+} from "../../plugin/src/tools/flow-triggers.js";
 import {
   createProject,
   flowProjectEntityId,
@@ -167,15 +173,20 @@ describe("flow trigger runtime", () => {
 
     expect(listed.ok).toBe(true);
     expect(listed.payload.subscriptions).toHaveLength(1);
+    // A source's schedule sentence is not an expression and there is no build
+    // to run: the row lists disabled, names the next step, and refuses to
+    // activate with no_build on the RPC the UI calls.
     expect(listed.payload.subscriptions[0]).toMatchObject({
       flowName: "trigger-readable",
       workspaceId: "ws_test",
       type: "cron",
-      state: "active",
+      state: "disabled",
+      lastError: NO_BUILD_TRIGGER_ERROR,
       declaration: {
         description: expect.stringContaining("weekday morning"),
       },
     });
+    expect(listed.payload.subscriptions[0].declaration.schedule).toBeUndefined();
 
     const disabled = await api.call("flowdown.triggers.setState", {
       id: listed.payload.subscriptions[0].id,
@@ -187,9 +198,11 @@ describe("flow trigger runtime", () => {
       state: "active",
     });
     expect(reactivated).toMatchObject({
-      ok: true,
-      payload: { subscription: { state: "active" } },
+      ok: false,
+      payload: { message: expect.stringMatching(/^no_build: flow 'trigger-readable' has no accepted compiled build.*Compile and accept the flow \(flow_build\)/) },
     });
+    expect(getDb().prepare("SELECT state FROM flow_trigger_state WHERE id = ?").get(listed.payload.subscriptions[0].id))
+      .toEqual({ state: "disabled" });
   });
 
   it("keeps source-derived external triggers inert before an accepted build", async () => {
@@ -262,10 +275,11 @@ describe("flow trigger runtime", () => {
       id: subscription.id,
       state: "active",
     });
+    // No build answers before readiness: nothing could run this trigger yet.
     expect(activated).toMatchObject({
       ok: false,
       payload: {
-        message: expect.stringContaining("activation_readiness_required"),
+        message: expect.stringContaining("no_build: flow 'trigger-source-only' has no accepted compiled build"),
       },
     });
   });
@@ -426,6 +440,9 @@ describe("flow trigger runtime", () => {
     );
     setEntityProjects("flow", entityId, []);
 
+    // The subject is the fire guard; a source row without a build-registered
+    // schedule now lists disabled by default, so arm it explicitly.
+    setFlowTriggerState({ subscription: sub, state: "active" });
     const fired = await fireCompiledTrigger(api as any, sub, {
       reason: "cron",
       payload: {},
@@ -1398,6 +1415,9 @@ describe("flow trigger runtime", () => {
 
     const api = makeApi();
     const listed = await api.call("flowdown.triggers.list");
+    // The subject is the stale-source guard; the row lists disabled by default
+    // once its build no longer matches, so arm it explicitly first.
+    setFlowTriggerState({ subscription: listed.payload.subscriptions[0], state: "active" });
     const fired = await api.call("flowdown.triggers.testFire", {
       id: listed.payload.subscriptions[0].id,
     });
@@ -1967,5 +1987,133 @@ describe("accept-time trigger row gate", () => {
       /flow_build: triggerSubscriptions\[0\] is not a recognised trigger row \(kind\/type: timer\)\. A schedule row is \{ "kind": "cron"/,
     );
     expect(getDb().prepare("SELECT COUNT(*) AS count FROM flow_builds").get()).toEqual({ count: 0 });
+  });
+});
+
+// Operator ruling (2026-08-26): a schedule declared by a flow source with no
+// accepted build registers disabled until compiled (the flip lives in the
+// load-time default; the transition is the accept-time sweep that already
+// replaces the plain row), and any attempt to activate or fire a trigger whose
+// flow has no build answers no_build with "compile the flow" as the next step
+// -- on the tool, on the RPC, on the fire, never silently.
+describe("triggers before an accepted build (disabled until compiled)", () => {
+  const pluginApi = {
+    logger: { info() {}, warn() {} },
+    runtime: {
+      subagent: {
+        run: async () => ({ runId: "agent_run_1" }),
+        waitForRun: async () => ({ status: "ok" }),
+        getSessionMessages: async () => ({ messages: [] }),
+      },
+    },
+  };
+
+  function sourceOnlyFlow(name: string, prose = "Every weekday at nine in the morning."): string {
+    return writeFlow(name, baseFlow(prose).replace("# Flow: trigger-stale", `# Flow: ${name}`));
+  }
+
+  it("refuses activation on the tool path with no_build, and disabling still works", async () => {
+    sourceOnlyFlow("uncompiled-tool");
+    const api = makeApi();
+    const sub = (await api.call("flowdown.triggers.list")).payload.subscriptions.find((s: any) => s.flowName === "uncompiled-tool");
+    expect(sub).toMatchObject({ type: "cron", state: "disabled", lastError: NO_BUILD_TRIGGER_ERROR });
+    getDb().prepare("UPDATE workspaces SET kind = 'agent', agentId = 'main' WHERE id = ?").run("ws_test");
+    const stateTool = createFlowTriggersSetStateTool(workspaceDir, { agentId: "main" });
+    const activated = JSON.parse((await stateTool.execute("t1", { id: sub.id, state: "active" })).content[0]?.text ?? "{}");
+    expect(activated).toMatchObject({ ok: false, error: expect.stringMatching(/^no_build: flow 'uncompiled-tool' has no accepted compiled build.*flow_build/) });
+    const disabled = JSON.parse((await stateTool.execute("t2", { id: sub.id, state: "disabled" })).content[0]?.text ?? "{}");
+    expect(disabled).toMatchObject({ ok: true, subscription: { state: "disabled" } });
+  });
+
+  it("answers a fire attempt with no_build on the RPC and on the tool", async () => {
+    sourceOnlyFlow("uncompiled-fire");
+    const api = makeApi();
+    const sub = (await api.call("flowdown.triggers.list")).payload.subscriptions.find((s: any) => s.flowName === "uncompiled-fire");
+    const fired = await api.call("flowdown.triggers.testFire", { id: sub.id });
+    expect(fired).toMatchObject({
+      ok: true,
+      payload: { outcome: { ok: false, code: "no_build", error: expect.stringContaining("Compile and accept the flow") } },
+    });
+    getDb().prepare("UPDATE workspaces SET kind = 'agent', agentId = 'main' WHERE id = ?").run("ws_test");
+    bindFireApi(pluginApi as any);
+    const fireTool = createFlowTriggersTestFireTool(workspaceDir, { agentId: "main" });
+    const viaTool = JSON.parse((await fireTool.execute("f1", { id: sub.id })).content[0]?.text ?? "{}");
+    expect(viaTool).toMatchObject({ ok: false, error: expect.stringMatching(/^no_build: .*Compile and accept the flow/) });
+    expect(listRuns({ workspaceId: "ws_test", flowName: "uncompiled-fire" })).toHaveLength(0);
+  });
+
+  it("the accepted build replaces the disabled source row with a cron row in the accept-time state, and that one activates", async () => {
+    const flowPath = sourceOnlyFlow("compiled-later");
+    const api = makeApi();
+    const before = (await api.call("flowdown.triggers.list")).payload.subscriptions.filter((s: any) => s.flowName === "compiled-later");
+    expect(before).toHaveLength(1);
+    expect(before[0]).toMatchObject({ state: "disabled", lastError: NO_BUILD_TRIGGER_ERROR });
+
+    const artifactPath = nodePath.join(tmpDir, "artifact-compiled-later.mjs");
+    nodeFs.writeFileSync(artifactPath, "console.log('compiled later');\n");
+    const row = { kind: "cron", schedule: "0 9 * * 1-5", timezone: "UTC" };
+    const build = createFlowBuild({
+      workspaceId: "ws_test",
+      flowName: "compiled-later",
+      flowPath,
+      sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+      artifact: { command: process.execPath, args: [artifactPath], cwd: tmpDir },
+      compileReport: { triggerSubscriptions: [row] },
+    });
+    // The transition is the accept-time registration: the plain row is swept,
+    // the compiled row lands with the state acceptance resolved for it.
+    const registered = registerFlowTriggerStatesForFlow({
+      workspaceId: "ws_test",
+      flowName: "compiled-later",
+      flowPath,
+      state: resolveAcceptedBuildTriggerState(undefined, build.compileReport),
+      acceptedBuild: build,
+    });
+    expect(registered).toHaveLength(1);
+    const after = (await api.call("flowdown.triggers.list")).payload.subscriptions.filter((s: any) => s.flowName === "compiled-later");
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ type: "cron", state: "active", declaration: { schedule: "0 9 * * 1-5", source: "compiled-build" } });
+    expect(after[0].lastError).toBeUndefined();
+    expect(after[0].id).not.toBe(before[0].id);
+    expect(getDb().prepare("SELECT id FROM flow_trigger_state WHERE flowName = 'compiled-later'").all()).toEqual([{ id: after[0].id }]);
+    // Inversion: with a build, activation is untouched.
+    expect(await api.call("flowdown.triggers.setState", { id: after[0].id, state: "disabled" })).toMatchObject({ ok: true });
+    expect(await api.call("flowdown.triggers.setState", { id: after[0].id, state: "active" }))
+      .toMatchObject({ ok: true, payload: { subscription: { state: "active" } } });
+  });
+
+  it("the scheduler skips a source sentence without throwing, and disables a compiled row whose expression is not cron, with the reason", async () => {
+    // A legacy persisted active state on a source-only row: the tick reads no
+    // expression and leaves it alone -- no Cron throw, no fire, no change.
+    const prosePath = sourceOnlyFlow("prose-active");
+    const api = makeApi();
+    const prose = (await api.call("flowdown.triggers.list")).payload.subscriptions.find((s: any) => s.flowName === "prose-active");
+    setFlowTriggerState({ subscription: prose, state: "active" });
+    const past = new Date(Date.now() - 3 * 60_000);
+    nodeFs.utimesSync(prosePath, past, past);
+
+    const badPath = sourceOnlyFlow("bad-expression", "Every Monday at ten.");
+    const artifactPath = nodePath.join(tmpDir, "artifact-bad-expression.mjs");
+    nodeFs.writeFileSync(artifactPath, "console.log('never');\n");
+    createFlowBuild({
+      workspaceId: "ws_test",
+      flowName: "bad-expression",
+      flowPath: badPath,
+      sourceText: nodeFs.readFileSync(badPath, "utf8"),
+      artifact: { command: process.execPath, args: [artifactPath], cwd: tmpDir },
+      compileReport: { triggerSubscriptions: [{ kind: "cron", schedule: "every monday at ten", timezone: "UTC" }] },
+    });
+    const bad = (await api.call("flowdown.triggers.list")).payload.subscriptions.find((s: any) => s.flowName === "bad-expression");
+    expect(bad).toMatchObject({ type: "cron", state: "active", declaration: { schedule: "every monday at ten" } });
+
+    await runFlowCronTick(pluginApi as any);
+
+    const afterProse = (await api.call("flowdown.triggers.list")).payload.subscriptions.find((s: any) => s.flowName === "prose-active");
+    expect(afterProse).toMatchObject({ state: "active", fireCount: 0 });
+    expect(listRuns({ workspaceId: "ws_test", flowName: "prose-active" })).toHaveLength(0);
+    const afterBad = (await api.call("flowdown.triggers.list")).payload.subscriptions.find((s: any) => s.flowName === "bad-expression");
+    expect(afterBad).toMatchObject({ state: "disabled", fireCount: 0 });
+    expect(afterBad.lastError).toMatch(/^unscheduled: the schedule "every monday at ten" \(UTC\) is not a valid cron expression .*Recompile the flow/);
+    expect(listRuns({ workspaceId: "ws_test", flowName: "bad-expression" })).toHaveLength(0);
   });
 });

@@ -116,7 +116,7 @@ A compile that accepts a broken flow and a compile that rejects a good one are b
 | F.11 | `flow_triggers_list`, then `flow_triggers_set_state` on the small flow, then `flow_triggers_fire` | the run starts from the trigger with reason `trigger`, and the trigger's state is what you set |
 | F.12 | `flow_triggers_unregister_flow` at cleanup | the trigger is gone from the list |
 
-A flow source whose trigger is a schedule sentence registers a plain-text cron row on its own, `active` and inert: the sentence is not a cron expression, nothing fires and no `lastError` is recorded, until an accepted build's row replaces it. A trigger enabled after sitting disabled fires its oldest missed slot first; the run's `scheduledFor` names the slot.
+A flow source whose trigger is a schedule sentence registers a plain-text cron row on its own, `disabled` with `lastError` starting `no_build:`; enabling or firing it answers `no_build`, until an accepted build's row replaces it. A trigger enabled after sitting disabled fires its oldest missed slot first; the run's `scheduledFor` names the slot.
 
 ### Approvals and healing
 

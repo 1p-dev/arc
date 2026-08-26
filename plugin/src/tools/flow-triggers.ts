@@ -243,27 +243,8 @@ export function createFlowTriggersSetStateTool(
         const state = parseState(params.state);
         const subscription = await requireSubscription(id);
         await requireWorkspaceAccess(subscription.workspaceId, context, "manage");
-        // Activating a trigger whose flow has no accepted build arms a
-        // schedule that fires into the void on every slot (the dispatcher
-        // fails each fire until someone recompiles). Refuse up front --
-        // flow_build re-registers declarations once a build is accepted;
-        // external ingress remains disabled until its readiness gate passes.
-        if (state === "active") {
-          const build = getLatestSuccessfulFlowBuild({
-            workspaceId: subscription.workspaceId,
-            flowName: subscription.flowName,
-          });
-          if (!build) {
-            return err(
-              `cannot activate: flow '${subscription.flowName}' has no accepted compiled build, so every fire would fail. Compile and accept it (flow_build), then complete activation readiness for external ingress.`,
-            );
-          }
-          if (!build.artifactAvailable) {
-            return err(
-              `cannot activate: accepted build ${build.id} for flow '${subscription.flowName}' no longer has artifact files on disk. Recompile the flow (flow_build).`,
-            );
-          }
-        }
+        // The no-build and readiness refusals live in
+        // assertFlowTriggerActivationReady, shared with the gateway RPC.
         assertFlowTriggerActivationReady({
           subscription,
           state,
@@ -337,6 +318,9 @@ export function createFlowTriggersTestFireTool(
           payload,
           agentId: typeof params.agentId === "string" ? params.agentId : undefined,
         });
+        if (!outcome.ok) {
+          return err(`${outcome.code ?? "fire_failed"}: ${outcome.error ?? "the trigger did not fire"}`);
+        }
         return ok({ ok: true, outcome });
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e));

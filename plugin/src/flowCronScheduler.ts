@@ -25,7 +25,11 @@ import {
   fireCompiledTrigger,
   getAllFlowTriggerSubscriptions,
 } from "./flowTriggerRuntime.js";
-import { setFlowTriggerState, type FlowTriggerSubscription } from "./flowTriggerRegistry.js";
+import {
+  flowScheduleFromDeclaration,
+  setFlowTriggerState,
+  type FlowTriggerSubscription,
+} from "./flowTriggerRegistry.js";
 
 const TICK_INTERVAL_MS = 30_000;
 
@@ -36,19 +40,20 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// One definition of "the expression this row fires on", shared with the
+// registry: a row the registry lists without a schedule is a row this
+// scheduler never reads.
 function readSchedule(subscription: FlowTriggerSubscription): { expression: string; timezone?: string } | null {
-  const declaration = subscription.declaration;
-  if (!isPlainObject(declaration)) return null;
-  const expression = typeof declaration.schedule === "string" && declaration.schedule.trim()
-    ? declaration.schedule.trim()
-    : typeof declaration.scheduleText === "string" && declaration.scheduleText.trim()
-      ? declaration.scheduleText.trim()
-      : null;
-  if (!expression) return null;
-  const timezone = typeof declaration.timezone === "string" && declaration.timezone.trim()
-    ? declaration.timezone.trim()
-    : undefined;
-  return { expression, timezone };
+  return flowScheduleFromDeclaration(subscription);
+}
+
+/** A parsed schedule, or the parse failure a compiled row carried. */
+function parseSchedule(expression: string, timezone: string | undefined): { job: Cron } | { error: string } {
+  try {
+    return { job: new Cron(expression, timezone ? { timezone } : {}) };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 /**
@@ -63,14 +68,12 @@ function readSchedule(subscription: FlowTriggerSubscription): { expression: stri
  * will pick up the slot after that.
  */
 function findDueSlot(
-  expression: string,
-  timezone: string | undefined,
+  job: Cron,
   previousFireAt: number,
   now: number,
 ): Date | null {
   try {
     const fromDate = previousFireAt > 0 ? new Date(previousFireAt) : new Date(now - 60_000);
-    const job = new Cron(expression, timezone ? { timezone } : {});
     const slot = job.nextRun(fromDate);
     if (!slot) return null;
     if (slot.getTime() > now) return null;
@@ -94,8 +97,18 @@ async function tick(api: OpenClawPluginApi): Promise<void> {
       const schedule = readSchedule(subscription);
       if (!schedule) continue;
 
+      const parsed = parseSchedule(schedule.expression, schedule.timezone);
+      if ("error" in parsed) {
+        // An expression Croner cannot read would be skipped on every tick
+        // forever, silently. Disable the row once, with the reason, so the
+        // list shows why it does not fire; a recompile re-registers it.
+        const lastError = `unscheduled: the schedule "${schedule.expression}"${schedule.timezone ? ` (${schedule.timezone})` : ""} is not a valid cron expression (${parsed.error}), so the trigger was disabled. Recompile the flow with schedule: "<minute hour day month weekday>".`;
+        setFlowTriggerState({ subscription: { ...subscription, lastError }, state: "disabled" });
+        api.logger.warn(`[flow-cron] DISABLED trigger ${subscription.flowName}/${subscription.id}: ${lastError}`);
+        continue;
+      }
       const previousFireAt = subscription.lastFiredAt ?? subscription.registeredAt ?? 0;
-      const slot = findDueSlot(schedule.expression, schedule.timezone, previousFireAt, now);
+      const slot = findDueSlot(parsed.job, previousFireAt, now);
       if (!slot) continue;
 
       api.logger.info(

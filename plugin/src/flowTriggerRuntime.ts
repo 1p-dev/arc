@@ -510,12 +510,26 @@ export function assertFlowTriggerActivationReady(params: {
   ingress: unknown;
   now?: number;
 }): void {
-  if (
-    params.state !== "active"
-    || !flowTriggerRequiresStagedActivation(params.subscription)
-  ) {
-    return;
+  if (params.state !== "active") return;
+  // Activating a trigger whose flow has no accepted build arms a schedule
+  // that fires into the void on every slot. Refuse up front, on every path,
+  // naming the one next step; flow_build re-registers the flow's triggers
+  // once a build is accepted.
+  const build = getLatestSuccessfulFlowBuild({
+    workspaceId: params.subscription.workspaceId,
+    flowName: params.subscription.flowName,
+  });
+  if (!build) {
+    throw new Error(
+      `no_build: flow '${params.subscription.flowName}' has no accepted compiled build, so its triggers cannot run. Compile and accept the flow (flow_build); the accepted build registers its triggers.`,
+    );
   }
+  if (!build.artifactAvailable) {
+    throw new Error(
+      `artifact_missing: accepted build ${build.id} for flow '${params.subscription.flowName}' no longer has artifact files on disk. Recompile the flow (flow_build).`,
+    );
+  }
+  if (!flowTriggerRequiresStagedActivation(params.subscription)) return;
   if (
     typeof params.readinessReportId !== "string"
     || !params.readinessReportId.trim()
@@ -525,11 +539,7 @@ export function assertFlowTriggerActivationReady(params: {
     );
   }
 
-  const build = getLatestSuccessfulFlowBuild({
-    workspaceId: params.subscription.workspaceId,
-    flowName: params.subscription.flowName,
-  });
-  if (!build || !build.artifactAvailable || !build.sourceHash) {
+  if (!build.sourceHash) {
     throw new Error(
       "activation_readiness_stale: the external trigger has no current accepted build with an available artifact",
     );

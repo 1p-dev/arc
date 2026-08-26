@@ -45,8 +45,9 @@ export function isFlowScheduleDeclaration(value: unknown): boolean {
 
 /**
  * The cron expression (and timezone) a schedule row carries, whichever key
- * the compiler used: `schedule` is canonical; `cron`, `filter.cron` and the
- * source-derived `scheduleText` are read as the same thing.
+ * the compiler used: `schedule` is canonical; `cron` and `filter.cron` are
+ * read as the same thing. A source-derived row's `scheduleText` is the
+ * flow's trigger sentence, not an expression, and is not read here.
  */
 export function flowScheduleFromDeclaration(
   value: unknown,
@@ -57,12 +58,18 @@ export function flowScheduleFromDeclaration(
   const expression = trimmedString(declaration.schedule)
     ?? trimmedString(declaration.cron)
     ?? trimmedString(filter.cron)
-    ?? trimmedString(filter.schedule)
-    ?? trimmedString(declaration.scheduleText);
+    ?? trimmedString(filter.schedule);
   if (!expression) return null;
   const timezone = trimmedString(declaration.timezone) ?? trimmedString(filter.timezone);
   return timezone ? { expression, timezone } : { expression };
 }
+
+/**
+ * A schedule declared by a flow source that has no accepted compiled build.
+ * Nothing can run it, so it registers disabled and names the one next step.
+ */
+export const NO_BUILD_TRIGGER_ERROR =
+  "no_build: the flow has no accepted compiled build, so its triggers cannot run. Compile and accept the flow (flow_build); the accepted build registers its triggers.";
 
 /**
  * A compiled row the registry cannot place -- no schedule, no known kind, no
@@ -75,17 +82,26 @@ export const UNRECOGNISED_TRIGGER_ROW_ERROR =
 const KNOWN_COMPILED_KINDS = new Set(["event", "webhook", "poller", "manual"]);
 
 /**
- * Why a compiled row cannot run, or undefined when it can. Read on load and
+ * Why a trigger row cannot run, or undefined when it can. Read on load and
  * persisted at registration, so the list names the repair instead of showing
- * a silently disabled trigger.
+ * a silently disabled trigger. A schedule with no expression is either a
+ * compiled row missing its `schedule` (recompile) or a flow source's schedule
+ * sentence with no accepted build behind it (compile).
  */
-export function compiledTriggerRowDiagnostic(value: unknown): string | undefined {
+export function triggerRowDiagnostic(
+  value: unknown,
+  options: { hasAcceptedBuild?: boolean } = {},
+): string | undefined {
   if (!isPlainObject(value)) return undefined;
   const declaration = isPlainObject(value.declaration) ? value.declaration : value;
-  if (declaration.source !== "compiled-build") return undefined;
-  if (isFlowScheduleDeclaration(declaration)) {
-    return flowScheduleFromDeclaration(declaration) ? undefined : UNSCHEDULED_CRON_TRIGGER_ERROR;
+  const compiled = declaration.source === "compiled-build";
+  if (isFlowScheduleDeclaration(value)) {
+    if (flowScheduleFromDeclaration(value)) return undefined;
+    return compiled || options.hasAcceptedBuild
+      ? UNSCHEDULED_CRON_TRIGGER_ERROR
+      : NO_BUILD_TRIGGER_ERROR;
   }
+  if (!compiled) return undefined;
   if (KNOWN_COMPILED_KINDS.has(lowerString(declaration.kind) ?? "")) return undefined;
   if (trimmedString(declaration.eventType)) return undefined;
   return UNRECOGNISED_TRIGGER_ROW_ERROR;
@@ -197,6 +213,9 @@ export function buildFlowTriggerSubscriptions(params: {
   // external declarations staged disabled.
   const legacyDefaultState = compiled.legacyFallbackAllowed ? "active" : undefined;
   const forceExternalStaging = !compiled.legacyFallbackAllowed;
+  // A build that exists but no longer matches the source is a "recompile"
+  // case, not a "compile" one; the diagnostic tells them apart.
+  const hasAcceptedBuild = compiled.buildExists;
   const declarations = params.declarations ?? [];
   if (declarations.length > 0) {
     return declarations.map((declaration, index) => subscriptionFromDeclaration({
@@ -206,6 +225,7 @@ export function buildFlowTriggerSubscriptions(params: {
       registeredAt,
       defaultState: legacyDefaultState,
       forceExternalStaging,
+      hasAcceptedBuild,
     }));
   }
   if (!triggerText) return [];
@@ -215,6 +235,7 @@ export function buildFlowTriggerSubscriptions(params: {
     registeredAt,
     defaultState: legacyDefaultState,
     forceExternalStaging,
+    hasAcceptedBuild,
   })];
 }
 
@@ -226,6 +247,7 @@ function subscriptionsFromLatestAcceptedBuild(params: {
 }): {
   authoritative: boolean;
   legacyFallbackAllowed: boolean;
+  buildExists: boolean;
   subscriptions: FlowTriggerSubscription[];
 } {
   const build = getLatestSuccessfulFlowBuild({
@@ -236,6 +258,7 @@ function subscriptionsFromLatestAcceptedBuild(params: {
     return {
       authoritative: false,
       legacyFallbackAllowed: false,
+      buildExists: false,
       subscriptions: [],
     };
   }
@@ -249,6 +272,7 @@ function subscriptionsFromLatestAcceptedBuild(params: {
     return {
       authoritative: false,
       legacyFallbackAllowed: legacyBuildMatchesCurrentFlow(build, params.flowPath),
+      buildExists: true,
       subscriptions: [],
     };
   }
@@ -256,6 +280,7 @@ function subscriptionsFromLatestAcceptedBuild(params: {
   return {
     authoritative: true,
     legacyFallbackAllowed: false,
+    buildExists: true,
     subscriptions: subscriptionsFromAcceptedBuild({ ...params, build }),
   };
 }
@@ -362,7 +387,7 @@ export function registerFlowTriggerStatesForFlow(params: {
   return subscriptions.map((subscription) => {
     const persisted = normaliseState(getFlowTriggerState(subscription.id)?.state);
     const requiresActivation = flowTriggerRequiresStagedActivation(subscription);
-    const diagnostic = compiledTriggerRowDiagnostic(subscription);
+    const diagnostic = triggerRowDiagnostic(subscription);
     // Registration starts a new trigger lifecycle. Preserve useful delivery
     // history and counters, but do not let an error from the previous build or
     // registration block readiness for the replacement. A row that cannot run
@@ -372,7 +397,8 @@ export function registerFlowTriggerStatesForFlow(params: {
       : subscription.lastError
         ? { ...subscription, lastError: undefined }
         : subscription;
-    const unscheduled = diagnostic === UNSCHEDULED_CRON_TRIGGER_ERROR;
+    const unscheduled = diagnostic === UNSCHEDULED_CRON_TRIGGER_ERROR
+      || diagnostic === NO_BUILD_TRIGGER_ERROR;
     return setFlowTriggerState({
       subscription: registeredSubscription,
       // Activation evidence is bound to one exact accepted build. A later
@@ -486,6 +512,7 @@ function subscriptionFromPlainText(params: {
   registeredAt: number;
   defaultState?: FlowTriggerRuntimeState;
   forceExternalStaging?: boolean;
+  hasAcceptedBuild?: boolean;
 }): FlowTriggerSubscription {
   const type = inferTriggerType(params.triggerText);
   const declaration: Record<string, unknown> = {
@@ -503,6 +530,7 @@ function subscriptionFromPlainText(params: {
     registeredAt: params.registeredAt,
     defaultState: params.defaultState,
     forceExternalStaging: params.forceExternalStaging,
+    hasAcceptedBuild: params.hasAcceptedBuild,
   });
 }
 
@@ -515,6 +543,7 @@ function subscriptionFromDeclaration(params: {
   registeredAt: number;
   defaultState?: FlowTriggerRuntimeState;
   forceExternalStaging?: boolean;
+  hasAcceptedBuild?: boolean;
 }): FlowTriggerSubscription {
   const raw = params.declaration.raw ?? {};
   const type = typeof raw.type === "string"
@@ -537,6 +566,7 @@ function subscriptionFromDeclaration(params: {
     registeredAt: params.registeredAt,
     defaultState: params.defaultState,
     forceExternalStaging: params.forceExternalStaging,
+    hasAcceptedBuild: params.hasAcceptedBuild,
   });
 }
 
@@ -676,6 +706,7 @@ function hydrateSubscription(params: {
   registeredAt: number;
   defaultState?: FlowTriggerRuntimeState;
   forceExternalStaging?: boolean;
+  hasAcceptedBuild?: boolean;
 }): FlowTriggerSubscription {
   const state = getFlowTriggerState(params.id);
   let persistedState = normaliseState(state?.state);
@@ -693,8 +724,14 @@ function hydrateSubscription(params: {
   // been accepted. Keep them inert by default; accepted-build registration
   // persists the deliberate staged state, and activation readiness is the
   // only path that can later make them active.
+  // A schedule with nothing to fire on (a source's sentence, no accepted
+  // build) is never active by default, whatever a legacy caller asked for.
+  const diagnostic = state?.lastError
+    ? undefined
+    : triggerRowDiagnostic(params, { hasAcceptedBuild: params.hasAcceptedBuild });
+  const inert = diagnostic === NO_BUILD_TRIGGER_ERROR || diagnostic === UNSCHEDULED_CRON_TRIGGER_ERROR;
   const runtimeState = persistedState
-    ?? params.defaultState
+    ?? (inert ? "disabled" : params.defaultState)
     ?? defaultFlowTriggerRegistrationState(params);
   const registeredAt = state?.registeredAt && state.registeredAt > 0
     ? state.registeredAt
@@ -712,7 +749,7 @@ function hydrateSubscription(params: {
     fireCount: Number(state?.fireCount ?? 0),
     lastFiredAt: state?.lastFiredAt ?? undefined,
     lastRunId: state?.lastRunId ?? undefined,
-    lastError: state?.lastError ?? compiledTriggerRowDiagnostic(params.declaration),
+    lastError: state?.lastError ?? diagnostic,
     nextFireAt: null,
   };
 }
