@@ -361,6 +361,15 @@ export type OrchestratorState = {
    * Cleared on the next successful resume dispatch.
    */
   waitingOnProviderUntil?: string;
+  /**
+   * The `lastResumedAt` whose attempt has already been refunded, so a long
+   * outage refunds it once rather than once per 30-second tick. Zendesk 2666:
+   * an attempt spent discovering that a chain is still throttled bought no
+   * work, so it is given back when the very next capacity question says the
+   * chain is exhausted. An attempt that died on the work leaves the chain
+   * healthy, no hold is taken, and nothing is refunded.
+   */
+  refundedResumeAt?: string;
   /** Set when the originating session has been notified of job completion. */
   completionNotifiedAt?: string;
   /** Set when the originating session has been notified that the job was cancelled. */

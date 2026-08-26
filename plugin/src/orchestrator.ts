@@ -631,14 +631,39 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
         : "every account on this job's model chain is unusable and none carries a window: not waiting, escalating through the resume budget",
     );
     if (retryAtIso) {
-      if (job.orchestrator?.waitingOnProviderUntil !== retryAtIso) {
+      // Give back the attempt that bought nothing (Zendesk 2666). Reaching here
+      // means a dispatch has already gone out and the chain is exhausted again,
+      // so that attempt was spent discovering a throttle rather than doing the
+      // work. Keyed on `lastResumedAt`, so a long outage refunds it once rather
+      // than once per thirty-second tick, and floored at zero. A run that died
+      // on the WORK leaves the chain healthy, takes no hold, never reaches this
+      // line, and stays charged.
+      const spentAt = job.orchestrator?.lastResumedAt;
+      const refundDue = !!spentAt && job.orchestrator?.refundedResumeAt !== spentAt;
+      if (refundDue || job.orchestrator?.waitingOnProviderUntil !== retryAtIso) {
         await withJobLock(job.id, async () => {
           const latest = await getJob(job.id);
           if (!latest || latest.status !== "active") return;
-          latest.orchestrator = { ...latest.orchestrator, waitingOnProviderUntil: retryAtIso };
+          const refundHere =
+            !!spentAt
+            && latest.orchestrator?.refundedResumeAt !== spentAt
+            && latest.orchestrator?.lastResumedAt === spentAt;
+          const attempts = latest.orchestrator?.resumeAttempts ?? 0;
+          const refunded = Math.max(0, attempts - 1);
+          latest.orchestrator = {
+            ...latest.orchestrator,
+            waitingOnProviderUntil: retryAtIso,
+            ...(refundHere ? { resumeAttempts: refunded, refundedResumeAt: spentAt } : {}),
+          };
           latest.updatedAt = new Date().toISOString();
           await saveJob(latest);
           syncJobSnapshot(job, latest);
+          if (refundHere) {
+            log.info(
+              { evt: "resume-attempt-refunded", job: job.id, attempts: String(refunded), scope: "chain" },
+              "the last resume died on provider capacity, not on the work: attempt returned to the budget",
+            );
+          }
         });
       }
       return false;
