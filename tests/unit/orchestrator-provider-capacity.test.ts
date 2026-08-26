@@ -218,16 +218,23 @@ describe("resumeJob chain-scoped capacity hold (#505)", () => {
     expect(held?.[0]).toMatchObject({ scope: "chain", chain: CHAIN.join(",") });
   });
 
-  it("does not ask the chain question on the first resume", async () => {
-    // The cost is paid once per reset, never on the first attempt.
+  it("asks the chain question on the FIRST resume too, and holds (2666)", async () => {
+    // This gate used to be skipped until an attempt had already been spent, so
+    // the one dispatch that carries the whole coordinator context -- the one a
+    // task reset fires -- was the only one never asked. On the live tenant that
+    // is the dispatch that went out into a chain already known to be throttled.
     capacity.hold = null;
     capacity.chainHold = { retryAt: Date.now() + 15 * 60_000, chain: CHAIN };
     await saveJob(makeJob({ orchestrator: { needsResume: true, resumeAttempts: 0 } }));
 
     const job = (await getJob(JOB_ID)) as Job;
-    await resumeJob(job, vi.fn(async () => ({ runId: "unused" })), makeLogger());
+    const dispatch = vi.fn(async () => ({ runId: "unused" }));
+    await resumeJob(job, dispatch, makeLogger());
 
-    expect(capacity.chainAsked).toBe(0);
+    expect(capacity.chainAsked).toBe(1);
+    // Held, not dispatched: nothing was spent discovering what the gate knew.
+    expect(dispatch).not.toHaveBeenCalled();
+    expect((await getJob(JOB_ID))?.orchestrator?.resumeAttempts ?? 0).toBe(0);
   });
 
   it("does not ask the chain question when the instance-wide hold already answered", async () => {

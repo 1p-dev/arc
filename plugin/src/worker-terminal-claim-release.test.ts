@@ -130,7 +130,7 @@ describe("#502 the stale sweep tells the truth about how a worker ended", () => 
   // The REAL classifier, not a copy of it: a duplicated implementation would
   // pin the intent while letting the shipped branch drift away underneath.
   const classify = (sessionKey: string | undefined, mins: number) =>
-    classifyStuckClaim({ workerSessionKey: sessionKey, mins }).reason;
+    classifyStuckClaim({ workerSessionKey: sessionKey, taskId: TASK, mins }).reason;
 
   it("a recorded terminal failure is reported as such, with its error", () => {
     arrangeClaimedTask();
@@ -141,7 +141,7 @@ describe("#502 the stale sweep tells the truth about how a worker ended", () => 
       error: TERMINAL_ERROR,
     });
 
-    const classified = classifyStuckClaim({ workerSessionKey: WORKER_SESSION, mins: 15 });
+    const classified = classifyStuckClaim({ workerSessionKey: WORKER_SESSION, taskId: TASK, mins: 15 });
     expect(classified.classification).toBe("worker-terminal-failure");
     const reason = classified.reason;
     expect(reason).toContain("after its worker ended");
@@ -156,5 +156,102 @@ describe("#502 the stale sweep tells the truth about how a worker ended", () => 
     // is the ONE case the old wording was right about.
     const reason = classify(WORKER_SESSION, 15);
     expect(reason).toContain("likely died");
+  });
+});
+
+/**
+ * Zendesk 2666. The ledger is keyed by SESSION and `workerSessionKey` is
+ * UNIQUE, so a long-lived worker carries ONE row for every task it ever runs.
+ * A self-claim does not spawn, so nothing re-points that row: on the live
+ * tenant it still named a task from six days earlier.
+ *
+ * The classifier read that row and answered about the wrong task. These pin
+ * both directions of the mistake -- a stale row must not supply a reason, and
+ * a real one must still be read.
+ */
+describe("2666 a ledger row for a different task is not evidence about this claim", () => {
+  const OLD_TASK = "task-2666-old";
+  const NEW_TASK = "task-2666-new";
+  const OLD_ERROR = "Structural mismatch discovered before any mutation";
+
+  /**
+   * The live shape: one session, a ledger row left over from an earlier task,
+   * and a NEW task self-claimed by the same session. No second spawn, because
+   * a self-claim never calls one -- which is exactly why the row goes stale.
+   */
+  function arrangeReusedWorker(previousOutcome: "error" | "ok"): void {
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO jobs (id, title, description, status, createdAt, updatedAt)
+       VALUES (?, 'job', 'desc', 'active', ?, ?)`,
+    ).run(JOB, now, now);
+    for (const id of [OLD_TASK, NEW_TASK]) {
+      db.prepare(
+        `INSERT INTO tasks (id, jobId, runId, title, description, status, assignedTo, createdBy, createdAt, claimedAt, sessionKey)
+         VALUES (?, ?, 'run-2666', 'do the thing', 'desc', 'claimed', 'worker', 'coordinator', ?, ?, ?)`,
+      ).run(id, JOB, now, now, WORKER_SESSION);
+    }
+    recordWorkerSpawn({
+      jobId: JOB,
+      runId: "run-2666",
+      taskId: OLD_TASK,
+      agentId: "worker",
+      workerSessionKey: WORKER_SESSION,
+    });
+    markWorkerEndedFromHook({
+      targetSessionKey: WORKER_SESSION,
+      runId: "run-2666",
+      outcome: previousOutcome,
+      error: previousOutcome === "error" ? OLD_ERROR : undefined,
+    });
+  }
+
+  it("does not report the PREVIOUS task's error as this task's reason", () => {
+    // The row is `failed` and carries a real error -- for another task. Before
+    // the taskId check this returned worker-terminal-failure quoting it, so a
+    // six-day-old failure was announced as the cause of today's stuck claim.
+    arrangeReusedWorker("error");
+    expect(getWorkerRunBySession(WORKER_SESSION)?.taskId).toBe(OLD_TASK);
+
+    const classified = classifyStuckClaim({
+      workerSessionKey: WORKER_SESSION,
+      taskId: NEW_TASK,
+      mins: 15,
+    });
+
+    expect(classified.classification).toBe("liveness-only");
+    expect(classified.reason).not.toContain(OLD_ERROR);
+  });
+
+  it("still tells the truth about the task the row DOES belong to", () => {
+    // The inversion. Narrowing to this claim must not blind the classifier to
+    // a genuine terminal failure it is entitled to read.
+    arrangeReusedWorker("error");
+
+    const classified = classifyStuckClaim({
+      workerSessionKey: WORKER_SESSION,
+      taskId: OLD_TASK,
+      mins: 15,
+    });
+
+    expect(classified.classification).toBe("worker-terminal-failure");
+    expect(classified.reason).toContain(OLD_ERROR);
+  });
+
+  it("reads the live tenant's shape -- a terminal row from an earlier task -- as liveness-only", () => {
+    // 2666 exactly: the row was `done`, left by a task that finished cleanly
+    // ninety minutes earlier, and the sweep called the new claim a death.
+    // Unchanged by this fix, and pinned so it stays deliberate rather than
+    // accidental.
+    arrangeReusedWorker("ok");
+
+    const classified = classifyStuckClaim({
+      workerSessionKey: WORKER_SESSION,
+      taskId: NEW_TASK,
+      mins: 15,
+    });
+
+    expect(classified.classification).toBe("liveness-only");
   });
 });
