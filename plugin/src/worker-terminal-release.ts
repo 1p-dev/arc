@@ -22,7 +22,7 @@ import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "./coord
 import { getTaggedLogger } from "./log.js";
 import { appendActivity, buildActivity, findClaimedTasksForSession, recordTaskSession, updateTaskFields } from "./registry.js";
 import { clearWorkerInFlight } from "./tools/worker-inflight-tracker.js";
-import { getWorkerRunBySession } from "./worker-ledger.js";
+import { getWorkerRunBySession, workerStatusFromHookOutcome } from "./worker-ledger.js";
 
 const log = getTaggedLogger("worker-terminal-release");
 
@@ -42,6 +42,9 @@ function failureReason(error: string | null | undefined): string {
  */
 export async function releaseClaimsForTerminalWorker(params: {
   workerSessionKey: string | undefined;
+  /** The `subagent_ended` verdict, for the case the ledger cannot answer. */
+  hookOutcome?: string;
+  hookError?: string;
   deliver?: SessionInputDeliverFn;
 }): Promise<Array<{ jobId: string; taskId: string }>> {
   const sessionKey = params.workerSessionKey?.trim();
@@ -51,15 +54,29 @@ export async function releaseClaimsForTerminalWorker(params: {
   // than trusting the event alone, so this stays correct if a later consumer
   // terminalises the row differently.
   const run = getWorkerRunBySession(sessionKey);
-  if (!run || run.status !== "failed") return [];
 
   const claimed = findClaimedTasksForSession(sessionKey);
   if (claimed.length === 0) return [];
 
-  const reason = failureReason(run.error);
-  const released: Array<{ jobId: string; taskId: string }> = [];
+  // Zendesk 2666: `workerSessionKey` is UNIQUE, so a reused worker keeps ONE
+  // row, pinned to the first task it ran, and a self-claim never re-points it.
+  // On the tenant that row was `done` from a task ninety minutes earlier, so a
+  // worker killed by five 429s released nothing and sat claimed for the full
+  // fifteen minutes. The hook that just fired is the only witness to THIS
+  // ending, so it is used where the row cannot speak, and nowhere else.
+  const hookSaysFailed =
+    params.hookOutcome !== undefined
+    && workerStatusFromHookOutcome(params.hookOutcome) === "failed";
+
+  const released: Array<{ jobId: string; taskId: string; reason: string }> = [];
 
   for (const task of claimed) {
+    // When the row IS about this task the narrow contract above stands
+    // unchanged: only a ledger status of `failed` releases it.
+    const rowDescribesThisClaim = run?.taskId === task.id;
+    const endedInFailure = rowDescribesThisClaim ? run?.status === "failed" : hookSaysFailed;
+    if (!endedInFailure) continue;
+    const reason = failureReason(rowDescribesThisClaim ? run?.error : params.hookError);
     const completedAt = new Date().toISOString();
     await updateTaskFields(task.jobId, task.id, { status: "failed", completedAt, result: reason });
     await appendActivity(
@@ -74,19 +91,21 @@ export async function releaseClaimsForTerminalWorker(params: {
       agentId: task.assignedTo ?? "worker",
       message: reason.slice(0, 200),
     });
-    released.push({ jobId: task.jobId, taskId: task.id });
+    released.push({ jobId: task.jobId, taskId: task.id, reason });
     log.warn(
       { evt: "task-released-on-worker-terminal", job: task.jobId, task: task.id, session: sessionKey },
       reason.slice(0, 200),
     );
   }
 
+  if (released.length === 0) return [];
+
   clearWorkerInFlight(sessionKey);
 
   // Wake the coordinator with the TRUE reason, now, rather than leaving it to
   // discover a mislabelled reset a quarter of an hour later. Best-effort: a
   // wake failure must not strand the release that already happened.
-  for (const { jobId, taskId } of released) {
+  for (const { jobId, taskId, reason } of released) {
     try {
       await wakeCoordinatorForTaskEvent({
         jobId,
@@ -104,5 +123,5 @@ export async function releaseClaimsForTerminalWorker(params: {
     }
   }
 
-  return released;
+  return released.map(({ jobId, taskId }) => ({ jobId, taskId }));
 }

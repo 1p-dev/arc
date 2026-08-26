@@ -22,7 +22,14 @@ import { releaseClaimsForTerminalWorker } from "./worker-terminal-release.js";
 /** What the subagent_ended hook does, in order: ledger write, then release. */
 async function endWorker(event: { targetSessionKey: string; runId?: string; outcome: string; error?: string }) {
   markWorkerEndedFromHook(event);
-  return releaseClaimsForTerminalWorker({ workerSessionKey: event.targetSessionKey });
+  // Exactly what hooks/worker-ledger.ts hands it, including the hook's own
+  // verdict -- which is the only witness when the ledger row is about an
+  // earlier task.
+  return releaseClaimsForTerminalWorker({
+    workerSessionKey: event.targetSessionKey,
+    hookOutcome: event.outcome,
+    hookError: event.error,
+  });
 }
 
 const JOB = "job-502";
@@ -253,5 +260,102 @@ describe("2666 a ledger row for a different task is not evidence about this clai
     });
 
     expect(classified.classification).toBe("liveness-only");
+  });
+});
+
+/**
+ * Zendesk 2666, the release half. The worker died on five 429s while holding a
+ * claim, and released nothing: its ledger row was `done` from a task ninety
+ * minutes earlier, so `markWorkerEndedFromHook` returned early on an already
+ * terminal row and the release saw no failure. The task then sat `claimed` for
+ * the full fifteen minutes and recovery guessed.
+ *
+ * The hook that fires IS the witness to this ending. It is trusted only where
+ * the ledger row cannot speak for the claim in hand.
+ */
+describe("2666 a reused worker that dies still releases the task it held", () => {
+  const OLD_TASK = "task-2666-rel-old";
+  const NEW_TASK = "task-2666-rel-new";
+  const THROTTLE_ERROR = "FailoverError: API rate limit reached. Please try again later.";
+
+  /** One session, a terminal row from an earlier task, a newly self-claimed task. */
+  function arrangeReusedWorker(): void {
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO jobs (id, title, description, status, createdAt, updatedAt)
+       VALUES (?, 'job', 'desc', 'active', ?, ?)`,
+    ).run(JOB, now, now);
+    db.prepare(
+      `INSERT INTO tasks (id, jobId, runId, title, description, status, assignedTo, createdBy, createdAt, claimedAt, sessionKey)
+       VALUES (?, ?, 'run-2666', 'earlier work', 'desc', 'done', 'worker', 'coordinator', ?, ?, ?)`,
+    ).run(OLD_TASK, JOB, now, now, WORKER_SESSION);
+    db.prepare(
+      `INSERT INTO tasks (id, jobId, runId, title, description, status, assignedTo, createdBy, createdAt, claimedAt, sessionKey)
+       VALUES (?, ?, 'run-2666', 'the reconciliation', 'desc', 'claimed', 'worker', 'coordinator', ?, ?, ?)`,
+    ).run(NEW_TASK, JOB, now, now, WORKER_SESSION);
+    recordWorkerSpawn({
+      jobId: JOB,
+      runId: "run-2666",
+      taskId: OLD_TASK,
+      agentId: "worker",
+      workerSessionKey: WORKER_SESSION,
+    });
+    // The earlier task finished cleanly, leaving the row terminal.
+    markWorkerEndedFromHook({ targetSessionKey: WORKER_SESSION, runId: "run-2666", outcome: "ok" });
+  }
+
+  it("fails the claim with the hook's error when the ledger row is about an earlier task", async () => {
+    arrangeReusedWorker();
+    expect(getWorkerRunBySession(WORKER_SESSION)?.taskId).toBe(OLD_TASK);
+
+    await endWorker({
+      targetSessionKey: WORKER_SESSION,
+      runId: "run-2666-b",
+      outcome: "error",
+      error: THROTTLE_ERROR,
+    });
+
+    const task = getDb().prepare(`SELECT status, result FROM tasks WHERE id = ?`).get(NEW_TASK) as {
+      status: string;
+      result: string | null;
+    };
+    expect(task.status).toBe("failed");
+    expect(task.result ?? "").toContain("rate limit");
+    expect(findClaimedTasksForSession(WORKER_SESSION)).toHaveLength(0);
+  });
+
+  it("a clean end still releases nothing, stale row or not", async () => {
+    // The inversion that matters most: trusting the hook must not mean
+    // trusting it to say "failed" when it said the opposite.
+    arrangeReusedWorker();
+
+    await endWorker({ targetSessionKey: WORKER_SESSION, runId: "run-2666-b", outcome: "ok" });
+
+    expect(findClaimedTasksForSession(WORKER_SESSION)).toHaveLength(1);
+  });
+
+  it("a kill or reset still releases nothing -- those have their own paths", async () => {
+    arrangeReusedWorker();
+
+    await endWorker({ targetSessionKey: WORKER_SESSION, runId: "run-2666-b", outcome: "killed" });
+
+    expect(findClaimedTasksForSession(WORKER_SESSION)).toHaveLength(1);
+  });
+
+  it("keeps the narrow contract when the row DOES describe the claim", async () => {
+    // #502's rule, unchanged: a row about this very task decides on its own
+    // status, and the hook does not get a vote.
+    arrangeClaimedTask();
+
+    await releaseClaimsForTerminalWorker({
+      workerSessionKey: WORKER_SESSION,
+      hookOutcome: "error",
+      hookError: THROTTLE_ERROR,
+    });
+
+    // The row for TASK is `spawning`, not `failed`, so nothing is released even
+    // though the hook claims a failure.
+    expect(findClaimedTasksForSession(WORKER_SESSION)).toHaveLength(1);
   });
 });

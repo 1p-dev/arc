@@ -30,7 +30,11 @@ export function installWorkerLedgerHooks(api: OpenClawPluginApi): void {
     // to mislabel. Ordered after the ledger write and guarded separately: the
     // release READS the row that call just made, and a release failure must
     // not cost the ledger its record.
-    void releaseClaimsForTerminalWorker({ workerSessionKey: event?.targetSessionKey }).catch((err) => {
+    void releaseClaimsForTerminalWorker({
+      workerSessionKey: event?.targetSessionKey,
+      hookOutcome: event?.outcome,
+      hookError: event?.error ?? event?.reason,
+    }).catch((err) => {
       api.logger.warn(`worker-ledger: task claim release failed: ${(err as Error)?.message ?? err}`);
     });
   });
