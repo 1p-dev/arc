@@ -407,7 +407,7 @@ operator "the worker finished" — check the orchestration DB:
 
 ```
 job_status({jobId})
-// → check tasks[].status for the task you dispatched.
+// → check taskBoard[].status for the task you dispatched.
 //   - 'claimed' / 'active' → announce is a false positive; keep waiting
 //   - 'done' / 'failed' → announce is real; act on the result
 ```

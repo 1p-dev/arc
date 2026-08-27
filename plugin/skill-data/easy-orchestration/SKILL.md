@@ -83,7 +83,7 @@ Here, **trusted caller** means main, coordinator or an ordinary worker. Support,
 | Tool | Who uses it | What it does |
 |------|-------------|--------------|
 | `job_create` | Trusted caller | Creates a job and initial Run, then starts its coordinator in the same call. `description` (required) is the coordinator's whole brief; `shortDescription` is a list label only. Refuses with `description_required` if the brief is missing. Always creates the job in the calling chat's project. |
-| `job_list` / `job_status` | Trusted caller | Lists jobs or returns one job's summary and task states |
+| `job_list` / `job_status` | Trusted caller | Lists jobs, or summarises one: identity and workspace, task and run counts, the attention state with its recommended actions, any run awaiting completion, and a one-line board of every task. The job brief, run instructions, task descriptions, results and messages are opt-in via `detail: ["tasks" | "runs" | "messages"]` or `taskId` |
 | `job_run` | Trusted caller | Starts a separate batch or resumes an existing run with `resumeRunId` |
 | `job_cancel` | Trusted caller | **Starts** cancelling a live job: writes the cancelled state and asks the coordinator and workers to stop. It returns before they have stopped, so confirm with `job_status` rather than trusting the response. Reversible with `job_resume` -- it destroys no run, task, session or workspace |
 | `job_resume` | Trusted caller | Requests a coordinator resume for ANY job, including a cancelled one, whose runs, tasks and workers it revives. Refuses only a job in `pending-review`, which needs `job_provide_input` |

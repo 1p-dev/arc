@@ -1,4 +1,4 @@
-import { JobIdInput } from "../tool-schemas.js";
+import { JobStatusInput } from "../tool-schemas.js";
 import { getJob, listMessages, listRuns, listTasks } from "../registry.js";
 import type { Job } from "../types.js";
 import { getAgentProfile } from "../agent-registry.js";
@@ -131,11 +131,25 @@ export function createJobStatusTool() {
     name: "job_status",
     label: "Job Status",
     description:
-      "Get current job, stored run lifecycle, task progress, attention and recent messages. " +
+      "Summary of a job: identity and workspace, task and run counts, the attention state with its recommended actions, any run awaiting completion, and a one-line board of every task. " +
+      "It does NOT return the job brief, run instructions, task descriptions, results or messages -- ask for those with `detail` or `taskId` when you actually need them. " +
       "An active run with taskProgressStatus=done still requires run_complete.",
-    parameters: JobIdInput,
+    parameters: JobStatusInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { jobId } = params as { jobId: string };
+      // A single string is accepted as well as an array: a model that reads
+      // `"tasks" | "runs" | "messages"` in the description will send one.
+      const rawDetail = (params as { detail?: unknown }).detail;
+      const detail = new Set<string>(
+        Array.isArray(rawDetail)
+          ? rawDetail.filter((value): value is string => typeof value === "string")
+          : typeof rawDetail === "string"
+            ? [rawDetail]
+            : [],
+      );
+      const requestedTaskId = typeof (params as { taskId?: unknown }).taskId === "string"
+        ? ((params as { taskId: string }).taskId).trim()
+        : "";
 
       const job = await getJob(jobId);
       if (!job) {
@@ -239,20 +253,99 @@ export function createJobStatusTool() {
         };
       });
 
+      // The summary is the answer. The whole job document used to come back on
+      // every call -- the brief, every run repeating it as `instruction`, every
+      // task's description, result and logs, and the last ten messages. A
+      // coordinator polling a large job kept a full copy in its transcript each
+      // time, and on one 202-task job that was ~77k characters per call, 86
+      // times in a single thread. What the coordinator acts on is the attention
+      // state, the runs awaiting completion and the board; the prose it already
+      // wrote is what it least needs read back to it.
+      const primaryWorkspace = enrichedJob.workspaces?.[0];
+      const summaryJob = {
+        id: enrichedJob.id,
+        slug: enrichedJob.slug,
+        title: enrichedJob.title,
+        status: enrichedJob.status,
+        createdAt: enrichedJob.createdAt,
+        updatedAt: enrichedJob.updatedAt,
+        // The reconciled run order stays. It is a handful of ids, and it is the
+        // authoritative order rather than the denormalised one stored on the
+        // job, which is a distinction a previous fix exists to preserve.
+        runs: enrichedJob.runs,
+        workspace: primaryWorkspace
+          ? {
+              workspaceId: primaryWorkspace.workspaceId ?? null,
+              uri: primaryWorkspace.uri ?? null,
+              path: primaryWorkspace.path ?? null,
+            }
+          : null,
+        // Who is on the team stays: an assignment decision needs the roster,
+        // and it is a handful of ids.
+        team: {
+          coordinator: enrichedJob.team.coordinator.agentId,
+          members: enrichedMembers.map((member) => ({ agentId: member.agentId, role: member.role })),
+        },
+      };
+
+      const taskBoard = enrichedTasks.map((task) => ({
+        id: task.id,
+        title: task.title,
+        status: task.status,
+        ...(task.assignedTo ? { assignedTo: task.assignedTo } : {}),
+        // The tail is enough to tell two workers apart and to match a row in
+        // the worker ledger; the whole key is ~90 characters of repetition.
+        ...(task.sessionKey ? { session: task.sessionKey.slice(-12) } : {}),
+        ...(task.dependsOn?.length ? { dependsOn: task.dependsOn } : {}),
+        // Both engagement fields stay, spelled exactly as the coordinator skill
+        // documents them -- including `operatorEngaged: false`, which is how it
+        // is told to notice the window ageing out. They exist only on claimed
+        // tasks and cost two short values there.
+        ...((task as { operatorEngaged?: boolean }).operatorEngaged !== undefined
+          ? {
+              operatorEngaged: (task as { operatorEngaged?: boolean }).operatorEngaged,
+              operatorEngagedAt: (task as { operatorEngagedAt?: string }).operatorEngagedAt,
+            }
+          : {}),
+        ...(task.recoveryAttempts ? { recoveryAttempts: task.recoveryAttempts } : {}),
+      }));
+
+      const runBoard = orderedRuns.map((run) => ({
+        id: run.id,
+        status: run.status,
+        taskProgressStatus: run.taskProgressStatus,
+        order: run.order,
+        taskCount: run.tasks.length,
+      }));
+
+      const payload: Record<string, unknown> = {
+        job: summaryJob,
+        attention: buildAttentionState(enrichedJob),
+        runsAwaitingCompletion,
+        tasks: tasksByStatus,
+        runsByStatus,
+        runs: runBoard,
+        taskBoard,
+      };
+
+      if (requestedTaskId) {
+        const found = enrichedTasks.find((task) => task.id === requestedTaskId);
+        payload.task = found ?? { error: "task_not_found", taskId: requestedTaskId };
+      }
+      if (detail.has("tasks")) payload.taskList = enrichedTasks;
+      if (detail.has("runs")) payload.runDetail = orderedRuns;
+      if (detail.has("messages")) payload.recentMessages = messages.slice(-10);
+
+      if (!requestedTaskId && detail.size === 0) {
+        payload.more =
+          "Summary only. For task descriptions, results and artifacts call job_status with detail: [\"tasks\"] " +
+          "(or taskId for one task); detail: [\"runs\"] adds run instructions, plans and summaries; " +
+          "detail: [\"messages\"] adds the last 10 job messages. The job brief is in the coordinator's own " +
+          "instruction and is not repeated here.";
+      }
+
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            job: enrichedJob,
-            attention: buildAttentionState(enrichedJob),
-            runs: orderedRuns,
-            runsByStatus,
-            runsAwaitingCompletion,
-            tasks: tasksByStatus,
-            taskList: enrichedTasks,
-            recentMessages: messages.slice(-10),
-          }, null, 2),
-        }],
+        content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
       };
     },
   };
