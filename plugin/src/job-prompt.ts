@@ -319,7 +319,11 @@ export async function buildJobResumePrompt(
     "",
     taskLines || "No pending tasks.",
     "",
-    "Descriptions above are clipped. `job_status({ jobId, taskId })` returns any one task in full.",
+    // Only when there is something above to be clipped. On a board with no
+    // pending tasks the sentence refers to nothing.
+    ...(taskLines
+      ? ["Descriptions above are clipped. `job_status({ jobId, taskId })` returns any one task in full."]
+      : []),
     "Check `job_status` and `worker_list({ jobId, runId, includeTerminal: true })` before acting. Prefer resuming an existing worker session over spawning a replacement.",
   );
 

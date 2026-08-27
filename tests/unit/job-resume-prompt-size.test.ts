@@ -99,6 +99,13 @@ describe("coordinator resume prompt size", () => {
     expect(prompt).toContain("job_status({ jobId, taskId })");
   });
 
+  it("does not point at a clip when there is nothing above to clip", async () => {
+    const prompt = await buildJobResumePrompt(buildJob(), []);
+
+    expect(prompt).toContain("No pending tasks.");
+    expect(prompt).not.toContain("Descriptions above are clipped");
+  });
+
   it("leaves a short description whole rather than adding an ellipsis to it", async () => {
     const short = { ...buildPendingTask(1), description: "Check the footer." };
     const prompt = await buildJobResumePrompt(buildJob(), [short]);
