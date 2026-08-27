@@ -20,21 +20,14 @@
 // "Delete" button calls; this tool gives an LLM-callable surface with
 // safety pre-checks and batch support that the raw RPC lacks.
 
-import * as fs from "node:fs/promises";
-import * as path from "node:path";
 
 import { deleteJob, getJob } from "../registry.js";
+import type { WorkspaceOutcome } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
 
 const log = getTaggedLogger("job-delete");
 
 /** What happened to a job's directory on disk. */
-type WorkspaceOutcome =
-  | { path: string; state: "removed" }
-  | { path: string; state: "kept"; reason: "not empty" }
-  | { path: string; state: "absent" }
-  | { path: string; state: "unknown"; error: string };
-
 type DeleteOutcome =
   | { jobId: string; status: "deleted"; title?: string; workspaces?: WorkspaceOutcome[] }
   | { jobId: string; status: "skipped"; reason: string; jobStatus?: string }
@@ -116,17 +109,15 @@ export function createJobDeleteTool() {
             });
             continue;
           }
-          // Settle the directory BEFORE the rows go: once the job is deleted
-          // its workspace refs are gone and there is nothing left to resolve
-          // the path from.
-          const workspaces = await settleJobWorkspaces(job);
+          // The directory settle lives in `deleteJob` itself now, so the RPC
+          // route gets it too (#642). This tool just reports what came back.
           const result = await deleteJob(jobId);
           if (result.deleted) {
             outcomes.push({
               jobId,
               status: "deleted",
               title: job.title,
-              ...(workspaces.length ? { workspaces } : {}),
+              ...(result.workspaces?.length ? { workspaces: result.workspaces } : {}),
             });
             log.info(
               { evt: "job-deleted", job: jobId, by: "tool", reason: reason.slice(0, 200) },
@@ -167,38 +158,6 @@ export function createJobDeleteTool() {
   };
 }
 
-/**
- * Deleting a job's ROWS never touched its directory, so every deleted job left
- * its workers' output behind, invisible to anything that reasons about jobs
- * because the job is gone. Five survived a five-job teardown during the 0.3.175
- * shakedown and had to be removed by hand.
- *
- * Deleting the files outright would be the wrong default -- they are the
- * workers' output and nothing else has a copy -- so the rule is: remove the
- * directory when it is EMPTY (nothing to lose), and otherwise keep it and say
- * where it is. An operator reclaiming space then knows what to go and look at,
- * which is the thing the silent version never told them.
- */
-async function settleJobWorkspaces(job: { workspaces?: Array<{ provider?: string; uri?: string; path?: string }> }): Promise<WorkspaceOutcome[]> {
-  const outcomes: WorkspaceOutcome[] = [];
-  for (const workspace of job.workspaces ?? []) {
-    if (workspace.provider !== "local" || !workspace.uri || !workspace.path) continue;
-    const directory = path.join(workspace.uri, workspace.path);
-    try {
-      const entries = await fs.readdir(directory);
-      if (entries.length === 0) {
-        await fs.rmdir(directory);
-        outcomes.push({ path: directory, state: "removed" });
-      } else {
-        outcomes.push({ path: directory, state: "kept", reason: "not empty" });
-      }
-    } catch (err: any) {
-      if (err?.code === "ENOENT") outcomes.push({ path: directory, state: "absent" });
-      else outcomes.push({ path: directory, state: "unknown", error: err?.message ?? String(err) });
-    }
-  }
-  return outcomes;
-}
 
 function errorContent(code: string, message: string) {
   return {
