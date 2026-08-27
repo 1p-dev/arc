@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
-import { buildJobResumePrompt } from "../../plugin/src/job-prompt.js";
-import type { Job, Task } from "../../plugin/src/types.js";
+import { buildJobResumePrompt, buildJobSystemPrompt } from "../../plugin/src/job-prompt.js";
+import type { Job, Run, Task } from "../../plugin/src/types.js";
 
 /**
  * The resume prompt is injected on EVERY coordinator wake, so whatever it
@@ -112,5 +112,49 @@ describe("coordinator resume prompt size", () => {
 
     expect(prompt).toContain("Description: Check the footer.");
     expect(prompt).not.toContain("Check the footer....");
+  });
+});
+
+/**
+ * Truncated model-facing text says so, and says where the rest is.
+ *
+ * The Living Plan excerpt was capped at 600 characters with a bare "\n..." and
+ * nothing else. An ellipsis alone reads as the end of a short plan rather than
+ * as a cut, and a coordinator that believes it has the whole plan does not go
+ * and read the file. Operator rule: if it is truncated, say so.
+ */
+describe("job system prompt plan excerpt", () => {
+  function run(): Run {
+    return {
+      id: "77777777-7777-4777-8777-777777777777",
+      jobId: "33333333-3333-4333-8333-333333333333",
+      instruction: "Do the work.",
+      createdAt: new Date().toISOString(),
+      status: "active",
+      tasks: [],
+      dependsOn: [],
+      order: 0,
+    } as Run;
+  }
+
+  // The excerpt is taken from ## Status / ## Phases / ## Operator Decisions.
+  const section = (body: string) => `## Status\n\n${body}\n`;
+
+  it("says the excerpt was truncated and where the whole plan is", async () => {
+    const long = section("Reconcile every section against the approved reference. ".repeat(30));
+    const prompt = await buildJobSystemPrompt(buildJob(), run(), "captain", long);
+
+    expect(prompt).toContain("## Living Plan (current)");
+    expect(prompt).toContain("This excerpt is truncated at 600 characters.");
+    expect(prompt).toContain("`workspace_read_file` on `plan.md`");
+  });
+
+  it("says nothing about truncation when the whole excerpt fits", async () => {
+    const short = section("Two short lines.\nNothing else outstanding.");
+    const prompt = await buildJobSystemPrompt(buildJob(), run(), "captain", short);
+
+    expect(prompt).toContain("## Living Plan (current)");
+    expect(prompt).toContain("Two short lines.");
+    expect(prompt).not.toContain("truncated at 600 characters");
   });
 });

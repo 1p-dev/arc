@@ -191,9 +191,19 @@ export async function buildJobSystemPrompt(job: Job, run: Run, strategy: string,
       if (collecting) statusAndPhases.push(line);
     }
     const excerpt = statusAndPhases.join("\n").trim();
-    const capped = excerpt.length > 600 ? excerpt.slice(0, 600) + "\n..." : excerpt;
+    // Say that it was cut, and where the rest is. An ellipsis alone reads as the
+    // end of a short plan, and a coordinator that believes it has the whole plan
+    // will not go and read the file.
+    const truncated = excerpt.length > 600;
+    const capped = truncated ? excerpt.slice(0, 600) + "\n..." : excerpt;
     if (capped) {
       sections.push("", "## Living Plan (current)", "", capped);
+      if (truncated) {
+        sections.push(
+          "",
+          "This excerpt is truncated at 600 characters. `workspace_read_file` on `plan.md` in the workspace returns the whole plan.",
+        );
+      }
       sections.push("", "PLAN MANAGEMENT: After each task completes, check `plan.md` in the workspace (`workspace_read_file`). If the worker didn't update it, update it yourself. When the operator gives direction, record it in the Operator Decisions section.");
     }
   }
