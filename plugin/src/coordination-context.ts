@@ -182,9 +182,15 @@ function extractPlanContext(plan: string | undefined, taskTitle: string): string
 
   if (parts.length === 0) return "";
   const excerpt = parts.join("\n").trim();
-  // Cap at 800 chars to keep worker context lean
-  const capped = excerpt.length > 800 ? excerpt.slice(0, 800) + "\n..." : excerpt;
-  return `\n\n## Plan Context\n\n${capped}`;
+  // Cap at 800 chars to keep worker context lean -- and say so. A bare ellipsis
+  // reads as the end of a short plan, so a worker that believes it has the whole
+  // plan will not go and read the file.
+  const truncated = excerpt.length > 800;
+  const capped = truncated ? excerpt.slice(0, 800) + "\n..." : excerpt;
+  const notice = truncated
+    ? "\n\nThis excerpt is truncated at 800 characters. `workspace_read_file` on `plan.md` in the workspace returns the whole plan."
+    : "";
+  return `\n\n## Plan Context\n\n${capped}${notice}`;
 }
 
 /**
