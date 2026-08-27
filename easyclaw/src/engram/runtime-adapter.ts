@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { resolveSessionFilePath } from "../config/sessions.js";
 import { dbReadUpdatedAt } from "../config/sessions/sessions-db.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
 import {
@@ -185,18 +188,68 @@ function assertAllAdmittedPendingStillExist(
 }
 
 /**
- * The session store's `updated_at` for one key. It moves on every transcript
- * write -- a tool result, a completed assistant message, a system entry -- and
- * on nothing else: a model mid-generation writes nothing until the message
- * completes. That is what ENGRAM_RUN_IDLE_LIMIT_MS is sized against.
+ * The later of two timestamps that mean "this session did something": the
+ * transcript file's mtime and the store's `updated_at`.
+ *
+ * Only the first moves on every write. The store's `updated_at` is stamped by
+ * turn PREPARATION (`persist-session-entry`), run start and run end -- not by
+ * the transcript appends a working run makes between them. Read alone it froze
+ * at 09:31:48Z for a whole 28-minute run on mai (agency-agent#627): the last
+ * thing that had prepared a turn was the health check's own queued fallback,
+ * and every extension after that saw `idleSeconds` climb by 300. The mtime is
+ * the signal; the store is kept as a floor for a transcript that cannot be
+ * read.
  */
-function readSessionActivityFromStore(sessionKey: string): number | null {
-  const loaded = loadSessionEntry(sessionKey);
-  if (!loaded.storePath) return null;
-  const updatedAt = dbReadUpdatedAt(loaded.storePath, loaded.canonicalKey);
-  return typeof updatedAt === "number" && Number.isFinite(updatedAt) && updatedAt > 0
-    ? updatedAt
-    : null;
+export function latestSessionActivityAt(params: {
+  transcriptMtimeMs?: number | null;
+  updatedAt?: number | null;
+}): number | null {
+  const candidates = [params.transcriptMtimeMs, params.updatedAt].filter(
+    (value): value is number => typeof value === "number" && Number.isFinite(value) && value > 0,
+  );
+  return candidates.length > 0 ? Math.max(...candidates) : null;
+}
+
+type SessionActivityDeps = {
+  loadSessionEntry: typeof loadSessionEntry;
+  dbReadUpdatedAt: typeof dbReadUpdatedAt;
+  resolveSessionFilePath: typeof resolveSessionFilePath;
+  statMtimeMs: (file: string) => number;
+};
+
+const defaultSessionActivityDeps: SessionActivityDeps = {
+  loadSessionEntry,
+  dbReadUpdatedAt,
+  resolveSessionFilePath,
+  statMtimeMs: (file) => fs.statSync(file).mtimeMs,
+};
+
+/** Production reader; the deps seam exists so a test can append to a real file. */
+export function readSessionActivityFromStore(
+  sessionKey: string,
+  deps: SessionActivityDeps = defaultSessionActivityDeps,
+): number | null {
+  const loaded = deps.loadSessionEntry(sessionKey);
+  const sessionId = loaded.entry?.sessionId;
+  let transcriptMtimeMs: number | null = null;
+  if (sessionId && loaded.storePath) {
+    try {
+      const transcriptPath = deps.resolveSessionFilePath(
+        sessionId,
+        loaded.entry?.sessionFile ? { sessionFile: loaded.entry.sessionFile } : undefined,
+        { sessionsDir: path.dirname(loaded.storePath) },
+      );
+      transcriptMtimeMs = deps.statMtimeMs(transcriptPath);
+    } catch {
+      // An unreadable transcript proves nothing either way; fall back to the store.
+    }
+  }
+  return latestSessionActivityAt({
+    transcriptMtimeMs,
+    updatedAt: loaded.storePath
+      ? (deps.dbReadUpdatedAt(loaded.storePath, loaded.canonicalKey) ?? null)
+      : null,
+  });
 }
 
 export function createGatewayEngramRuntimeAdapter(params: {

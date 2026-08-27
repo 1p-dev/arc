@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   MEMORY_SPACE_BASELINE_VERSION,
@@ -8,7 +11,11 @@ import {
 import type { PluginRuntime } from "../plugins/runtime/types.js";
 import { ENGRAM_NEW_SPACE_CLEANUP_MARKER } from "./base-prompt.js";
 import { ENGRAM_PERIODIC_CLEANUP_PENDING_KEY } from "./policy.js";
-import { createGatewayEngramRuntimeAdapter } from "./runtime-adapter.js";
+import {
+  createGatewayEngramRuntimeAdapter,
+  latestSessionActivityAt,
+  readSessionActivityFromStore,
+} from "./runtime-adapter.js";
 import { targetBindingFromMemorySpaceSnapshot } from "./target-binding.js";
 import type { EngramLaunchRequest } from "./types.js";
 
@@ -781,6 +788,75 @@ describe("gateway Engram runtime adapter", () => {
     await expect(adapter.injectHealthCheck(request)).rejects.toThrow(
       `engram_health_check_delivery_dropped:${request.sessionKey}`,
     );
+  });
+
+  it("takes the transcript mtime as the activity signal, with the store only as a floor", () => {
+    // agency-agent#627: the store's updated_at is stamped by turn preparation
+    // and run start/end, not by transcript appends. A working run's mtime runs
+    // ahead of it for the whole run; a run whose transcript cannot be read
+    // still has the store's figure; a session with neither has nothing.
+    expect(
+      latestSessionActivityAt({
+        transcriptMtimeMs: 1_700_000_500_000,
+        updatedAt: 1_700_000_000_000,
+      }),
+    ).toBe(1_700_000_500_000);
+    expect(latestSessionActivityAt({ transcriptMtimeMs: null, updatedAt: 1_700_000_000_000 })).toBe(
+      1_700_000_000_000,
+    );
+    expect(
+      latestSessionActivityAt({
+        transcriptMtimeMs: 1_700_000_000_000,
+        updatedAt: 1_700_000_500_000,
+      }),
+    ).toBe(1_700_000_500_000);
+    expect(latestSessionActivityAt({ transcriptMtimeMs: 0, updatedAt: undefined })).toBeNull();
+  });
+
+  it("moves the activity reading when the transcript is appended while updated_at stands still", () => {
+    // The shape of the live defect (agency-agent#627): the store's updated_at
+    // was stamped once by the health check's own queued fallback and never
+    // again, while the run appended 335 entries. The reading must follow the
+    // file, not the row.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "engram-activity-"));
+    const transcript = path.join(dir, "session.jsonl");
+    fs.writeFileSync(transcript, "{}\n");
+    const updatedAt = 1_700_000_000_000;
+    fs.utimesSync(transcript, new Date(updatedAt), new Date(updatedAt));
+    const deps = {
+      loadSessionEntry: () => ({
+        cfg: {},
+        storePath: path.join(dir, "sessions.db"),
+        store: undefined,
+        entry: { sessionId: "s-1", sessionFile: transcript },
+        canonicalKey: "agent:engram:sleep:x:1",
+        legacyKey: undefined,
+      }),
+      dbReadUpdatedAt: () => updatedAt,
+      resolveSessionFilePath: () => transcript,
+      statMtimeMs: (file: string) => fs.statSync(file).mtimeMs,
+    } as unknown as NonNullable<Parameters<typeof readSessionActivityFromStore>[1]>;
+    try {
+      expect(readSessionActivityFromStore("agent:engram:sleep:x:1", deps)).toBe(updatedAt);
+
+      // The run writes; the row does not.
+      fs.appendFileSync(transcript, "{}\n");
+      const appendedAt = updatedAt + 12 * 60_000;
+      fs.utimesSync(transcript, new Date(appendedAt), new Date(appendedAt));
+      expect(readSessionActivityFromStore("agent:engram:sleep:x:1", deps)).toBe(appendedAt);
+
+      // A transcript that cannot be read falls back to the row rather than to nothing.
+      expect(
+        readSessionActivityFromStore("agent:engram:sleep:x:1", {
+          ...deps,
+          statMtimeMs: () => {
+            throw new Error("ENOENT");
+          },
+        }),
+      ).toBe(updatedAt);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("reads session activity through the injected reader and passes null through", async () => {
