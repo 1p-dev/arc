@@ -213,6 +213,19 @@ function sendRemoteControlShortcut(rfb, keysym, code) {
   rfb.sendKey(0xffe3, "ControlLeft", false);
 }
 
+// Copying OUT is allowed while watching, but noVNC drops sendKey whenever
+// viewOnly is set. JavaScript runs this block atomically, so the operator never
+// gains input: the flag is restored before any event can be handled.
+function sendRemoteCopyShortcut(rfb) {
+  const wasViewOnly = rfb.viewOnly;
+  try {
+    rfb.viewOnly = false;
+    sendRemoteControlShortcut(rfb, 0x0063, "KeyC");
+  } finally {
+    rfb.viewOnly = wasViewOnly;
+  }
+}
+
 async function pasteIntoRemoteBrowser(rfb, text) {
   updateRemoteClipboard(rfb, text);
   await new Promise((resolve) => window.setTimeout(resolve, REMOTE_CLIPBOARD_SETTLE_MS));
@@ -223,13 +236,18 @@ async function pasteIntoRemoteBrowser(rfb, text) {
 }
 
 async function copyRemoteTextToSystemClipboard(text) {
-  if (!allowInput || !text || typeof navigator.clipboard?.writeText !== "function") return;
+  if (!text) return;
+  if (typeof navigator.clipboard?.writeText !== "function") {
+    send("clipboard-blocked", { intent: "copy" });
+    return;
+  }
   try {
     await navigator.clipboard.writeText(text);
     send("copied");
   } catch {
-    // The wide-preview Copy button remains available when browser permissions
-    // block automatic clipboard writes.
+    // Say the write was refused. Swallowing it leaves the operator holding a
+    // stale clipboard and pasting the wrong value into a credential field.
+    send("clipboard-blocked", { intent: "copy" });
   }
 }
 
@@ -318,12 +336,11 @@ window.addEventListener(
   "keydown",
   (event) => {
     if (
-      !allowInput ||
       event.repeat ||
       (!event.ctrlKey && !event.metaKey) ||
       !UI.connected ||
       !UI.rfb ||
-      UI.rfb.viewOnly
+      (event.code !== "KeyC" && event.code !== "KeyV")
     ) {
       return;
     }
@@ -332,7 +349,14 @@ window.addEventListener(
       event.preventDefault();
       event.stopImmediatePropagation();
       expectRemoteCopy();
-      sendRemoteControlShortcut(rfb, 0x0063, "KeyC");
+      sendRemoteCopyShortcut(rfb);
+      return;
+    }
+    if (!allowInput || rfb.viewOnly) {
+      // Pasting INTO the remote browser is input, so it stays with whoever holds
+      // control -- but say so rather than swallowing the shortcut, which reads as
+      // a dead paste and sends people back to typing secrets by hand (#640).
+      send("clipboard-needs-control", { intent: "paste" });
       return;
     }
     if (event.code !== "KeyV") return;

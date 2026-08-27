@@ -215,7 +215,9 @@ describe("UrlPreviewPane", () => {
       screen.queryByRole("button", { name: "Tell agent browser step is done" }),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Paste into browser" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Copy from browser" })).not.toBeInTheDocument();
+    // Copy OUT is allowed while watching (#640): the viewer can lift a credential
+    // off the page without taking control. Paste IN still needs control.
+    expect(screen.getByRole("button", { name: "Copy from browser" })).toBeInTheDocument();
     expect(screen.getByText("View only")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Take control of browser" })).toBeInTheDocument();
     expect(screen.getByTitle("URL Preview")).toHaveAttribute(
@@ -424,6 +426,107 @@ describe("UrlPreviewPane", () => {
     act(() => window.dispatchEvent(pastedEvent));
 
     expect(screen.getByText("Pasted")).toBeInTheDocument();
+  });
+
+  it("lets a view-only viewer copy out of the embedded browser (#640)", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { readText: vi.fn(), writeText } });
+    render(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/token/?mode=observe"
+        onClose={() => {}}
+      />,
+    );
+    const frame = screen.getByTitle("URL Preview") as HTMLIFrameElement;
+    fireEvent.load(frame);
+    const clipboardEvent = new MessageEvent("message", {
+      data: {
+        channel: "easy.browser.clipboard.v1",
+        action: "remote-text",
+        text: "wp-application-password",
+      },
+      origin: "https://gateway.example",
+    });
+    Object.defineProperty(clipboardEvent, "source", { value: frame.contentWindow });
+    act(() => window.dispatchEvent(clipboardEvent));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy from browser" }));
+      await Promise.resolve();
+    });
+
+    expect(writeText).toHaveBeenCalledWith("wp-application-password");
+    expect(screen.getByText("Copied")).toBeInTheDocument();
+  });
+
+  it("keeps paste into the browser behind control, and says so (#640)", () => {
+    render(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/token/?mode=observe"
+        onClose={() => {}}
+      />,
+    );
+    const frame = screen.getByTitle("URL Preview") as HTMLIFrameElement;
+    fireEvent.load(frame);
+    // The inversion of the copy case: paste has no button here at all...
+    expect(screen.queryByRole("button", { name: "Paste into browser" })).not.toBeInTheDocument();
+    // ...and the shortcut inside the viewer is answered with a reason.
+    const needsControl = new MessageEvent("message", {
+      data: {
+        channel: "easy.browser.clipboard.v1",
+        action: "clipboard-needs-control",
+        intent: "paste",
+      },
+      origin: "https://gateway.example",
+    });
+    Object.defineProperty(needsControl, "source", { value: frame.contentWindow });
+    act(() => window.dispatchEvent(needsControl));
+
+    expect(screen.getByText("Take control to paste into the browser")).toBeInTheDocument();
+  });
+
+  it("surfaces a blocked clipboard write rather than swallowing it (#640)", () => {
+    render(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/token/vnc.html?resize=remote"
+        onClose={() => {}}
+      />,
+    );
+    const frame = screen.getByTitle("URL Preview") as HTMLIFrameElement;
+    fireEvent.load(frame);
+    const blocked = new MessageEvent("message", {
+      data: {
+        channel: "easy.browser.clipboard.v1",
+        action: "clipboard-blocked",
+        intent: "copy",
+      },
+      origin: "https://gateway.example",
+    });
+    Object.defineProperty(blocked, "source", { value: frame.contentWindow });
+    act(() => window.dispatchEvent(blocked));
+
+    expect(screen.getByText("This browser blocked clipboard access")).toBeInTheDocument();
+  });
+
+  it("still gives the ordinary empty-clipboard refusal, not a control notice (inversion)", async () => {
+    render(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/token/vnc.html?resize=remote"
+        onClose={() => {}}
+      />,
+    );
+    const frame = screen.getByTitle("URL Preview") as HTMLIFrameElement;
+    fireEvent.load(frame);
+    // Control is held: the copy button exists and its empty-clipboard refusal is
+    // the ordinary one, never the take-control notice.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy from browser" }));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Copy text in the remote browser first")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Take control to copy from the browser"),
+    ).not.toBeInTheDocument();
   });
 
   it("copies remote browser clipboard text to the local clipboard", async () => {
