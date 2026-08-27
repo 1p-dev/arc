@@ -66,6 +66,19 @@ export function createJobCancelTool(
     parameters: JobCancelInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { jobId, reason } = params as { jobId: string; reason: string };
+      // `reason` is schema-required and is dereferenced below, but the schema is
+      // not enforced on every path that reaches this tool. A missing one used to
+      // throw on `reason.slice` PART-WAY THROUGH the cancellation, after runs and
+      // tasks were already written -- leaving the board cancelled, the worker
+      // ledger untouched and no stop delivered. Refuse before anything is
+      // written, and say which field is missing.
+      if (typeof reason !== "string" || !reason.trim()) {
+        return json({
+          status: "error",
+          error: "reason_required",
+          message: "`reason` is required -- a short note saying why the job is being cancelled. Nothing was cancelled.",
+        });
+      }
       const job = await getJob(jobId);
       if (!job) return json({ status: "error", error: "not_found", message: `Job ${jobId} not found.` });
       if (job.status !== "active") {
@@ -94,20 +107,66 @@ export function createJobCancelTool(
         }
       }
 
+      // The durable state -- runs, tasks, the job row and the worker ledger --
+      // is written as one contiguous block, BEFORE any delivery. Cancellation
+      // cannot be a database transaction (the stops are messages to other
+      // sessions, which can fail on their own), but the part that IS durable
+      // must never be left half-applied: a throw after the board was cancelled
+      // and before the ledger was closed reads as "the workers are still
+      // running", which is exactly the state a failed cancel produced.
+      //
+      // Anything below that is per-item and fallible -- an audit line, one
+      // ledger row, one stop -- records its failure and lets the rest proceed.
+      // A cancellation that reaches nine workers out of ten and says so beats
+      // one that abandons the sequence on the first bad row.
+      const workers = listWorkerRuns({ jobId, includeTerminal: false, limit: 500 });
       await saveRuns(jobId, runs);
       await saveTasks(jobId, tasks);
-      for (const taskId of cancelledTaskIds) {
-        await appendActivity(jobId, buildActivity(jobId, taskId, "cancelled", "orchestrator", reason.slice(0, 120), callerSessionKey));
+
+      const stateWarnings: Array<{ step: string; target?: string; error: string }> = [];
+      for (const worker of workers) {
+        try {
+          markWorkerTerminal({
+            workerSessionKey: worker.workerSessionKey,
+            status: "cancelled",
+            error: reason.slice(0, 500),
+          });
+        } catch (err) {
+          stateWarnings.push({
+            step: "worker_ledger",
+            target: worker.workerSessionKey,
+            error: (err as Error)?.message ?? String(err),
+          });
+        }
       }
 
-      const workers = listWorkerRuns({ jobId, includeTerminal: false, limit: 500 });
+      job.status = "cancelled";
+      job.orchestrator = {
+        ...job.orchestrator,
+        needsResume: false,
+        needsResumeReason: undefined,
+        needsResumeSince: undefined,
+        bailedOutAt: undefined,
+        needsOperatorAt: undefined,
+        needsOperatorReason: undefined,
+        operatorAlertedAt: undefined,
+        operatorBubbleAt: undefined,
+        pendingReview: undefined,
+        cancellationReason: reason,
+      };
+      job.updatedAt = now;
+      await saveJob(job);
+
+      for (const taskId of cancelledTaskIds) {
+        try {
+          await appendActivity(jobId, buildActivity(jobId, taskId, "cancelled", "orchestrator", reason.slice(0, 120), callerSessionKey));
+        } catch (err) {
+          stateWarnings.push({ step: "activity", target: taskId, error: (err as Error)?.message ?? String(err) });
+        }
+      }
+
       const stopMessages: Array<{ workerSessionKey: string; runId?: string; status?: string; error?: string }> = [];
       for (const worker of workers) {
-        markWorkerTerminal({
-          workerSessionKey: worker.workerSessionKey,
-          status: "cancelled",
-          error: reason.slice(0, 500),
-        });
         const stopText = [
           `Job ${jobId} has been cancelled by ${callerSessionKey ?? "unknown session"}.`,
           `Reason: ${reason}`,
@@ -175,23 +234,6 @@ export function createJobCancelTool(
           stopMessages.push({ workerSessionKey: worker.workerSessionKey, error: (err as Error)?.message ?? String(err) });
         }
       }
-
-      job.status = "cancelled";
-      job.orchestrator = {
-        ...job.orchestrator,
-        needsResume: false,
-        needsResumeReason: undefined,
-        needsResumeSince: undefined,
-        bailedOutAt: undefined,
-        needsOperatorAt: undefined,
-        needsOperatorReason: undefined,
-        operatorAlertedAt: undefined,
-        operatorBubbleAt: undefined,
-        pendingReview: undefined,
-        cancellationReason: reason,
-      };
-      job.updatedAt = now;
-      await saveJob(job);
 
       // Stop the COORDINATOR too, not just the workers.
       //
@@ -334,6 +376,11 @@ export function createJobCancelTool(
         // failed attempts are still reported, in `coordinatorStops`.
         coordinatorsStopped: coordinatorStops.filter((stop) => stop.error === undefined).length,
         coordinatorStops,
+        // Durable writes that failed WITHOUT stopping the cancellation. Absent
+        // when everything landed. A caller that sees these should re-read
+        // job_status and call job_cancel again: the tool is safe to repeat, and
+        // repeating is how a partially written ledger gets closed.
+        ...(stateWarnings.length ? { stateWarnings } : {}),
       });
     },
   };
