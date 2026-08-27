@@ -6,6 +6,7 @@
 // at RUNTIME -- the type-only import below is erased and adds no dependency).
 
 import type { MountMirrorWarning, SyncDirection, SyncOperationStatus } from "../types.js";
+import { truncateForModel } from "../truncate-for-model.js";
 
 // ---------------------------------------------------------------------------
 // Sync-error classification -- raw rclone output is operator/debug material;
@@ -201,7 +202,7 @@ export function classifySyncError(raw: string | undefined | null): ClassifiedSyn
   }
   return {
     kind: "unknown",
-    message: `Failed — ${detail.slice(0, 140)}${detail.length > 140 ? "…" : ""}`,
+    message: `Failed — ${truncateForModel(detail, 140, { what: "detail" })}`,
     detail,
   };
 }

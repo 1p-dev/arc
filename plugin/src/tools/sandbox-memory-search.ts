@@ -50,6 +50,7 @@ import {
 import { resolveFoldEndpointCredential } from "../fold-endpoint-credentials.js";
 import { listSharesForAgent, getShare } from "../sandbox-workspaces.js";
 import { workspaceGet } from "./workspace-manager.js";
+import { truncateForModel } from "../truncate-for-model.js";
 
 // ── Limits ───────────────────────────────────────────────────────────
 
@@ -549,7 +550,9 @@ async function searchOneSystem(
             ...(sectionLines ? { lines: sectionLines } : {}),
             // Rangeless sections (non-file memories) keep their title rather
             // than being dropped; `lines` stays parseable for get_file.
-            ...(!sectionLines && s.title ? { title: s.title.slice(0, 60) } : {}),
+            ...(!sectionLines && s.title
+              ? { title: truncateForModel(s.title, 60, { what: "title" }) }
+              : {}),
             score: s.combined_score ?? s.score,
             ...(sectionSnippet ? { snippet: sectionSnippet } : {}),
           };

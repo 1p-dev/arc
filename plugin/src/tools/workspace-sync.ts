@@ -26,6 +26,7 @@ import type {
   SyncOperationStatus,
   WorkspaceRemote,
 } from "../types.js";
+import { truncateForModel } from "../truncate-for-model.js";
 
 type OAuthTokenResponse = {
   access_token: string;
@@ -649,10 +650,11 @@ function rcloneCoreCommandFailure(output: unknown): string | undefined {
   if (!output || typeof output !== "object") return undefined;
   const result = output as RcloneCoreCommandResult;
   if (result.error !== true) return undefined;
-  return redactGoogleWorkspaceDriveSecrets(
-    result.result?.trim() || "sync_failed",
-    [],
-  ).slice(0, 600);
+  return truncateForModel(
+    redactGoogleWorkspaceDriveSecrets(result.result?.trim() || "sync_failed", []),
+    600,
+    { what: "sync error" },
+  );
 }
 
 function htmlResponse(title: string, body: string): string {
@@ -1585,7 +1587,9 @@ export async function refreshSyncOperation(
           ? redactGoogleWorkspaceDriveSecrets(stats.lastError.trim(), [])
           : "";
         if (lastError && !errorText.includes(lastError)) {
-          errorText = `${errorText}: ${lastError}`.slice(0, 600);
+          errorText = truncateForModel(`${errorText}: ${lastError}`, 600, {
+            what: "sync error",
+          });
         }
       } catch {
         // stats group may already be expired; keep the terse error

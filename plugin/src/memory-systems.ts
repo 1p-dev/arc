@@ -50,6 +50,7 @@ import {
 import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "./projects.js";
 import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
 import { projectWorkspaceOwnershipById } from "./project-workspace-scope.js";
+import { truncateForModel } from "./truncate-for-model.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -450,7 +451,7 @@ export function purposeFromReadme(readme: string | null): string | null {
     if (trimmed.length === 0) continue;
     if (trimmed.startsWith("#")) continue; // skip headings
     // Strip simple markdown for the routing purpose
-    return trimmed.replace(/[*_`]/g, "").slice(0, 280);
+    return truncateForModel(trimmed.replace(/[*_`]/g, ""), 280, { what: "summary" });
   }
   return null;
 }
@@ -465,7 +466,7 @@ export function titleFromReadme(readme: string | null): string | null {
   for (const line of body.split("\n")) {
     const m = /^#{1,6}\s+(.+?)\s*$/.exec(line);
     if (m) {
-      const t = m[1].replace(/[*_`]/g, "").trim().slice(0, 120);
+      const t = truncateForModel(m[1].replace(/[*_`]/g, "").trim(), 120, { what: "title" });
       return t.length > 0 ? t : null;
     }
   }

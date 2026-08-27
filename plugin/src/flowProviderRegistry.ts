@@ -5,6 +5,7 @@ import type { SQLInputValue } from "node:sqlite";
 import { getDb } from "./db.js";
 import { newId } from "./flowRegistry.js";
 import { workspaceList } from "./tools/workspace-manager.js";
+import { truncateForModel } from "./truncate-for-model.js";
 
 export type FlowProviderKind = "cron" | "poller" | "webhook" | "listener" | "channel-message";
 export type FlowProviderState = "draft" | "active" | "disabled";
@@ -761,7 +762,7 @@ function firstPlainParagraph(markdown: string): string {
   const paragraph = paragraphs
     .map((text) => text.replace(/`([^`]+)`/g, "$1").replace(/\s+/g, " ").trim())
     .find((text) => text.length > 0);
-  return paragraph ? paragraph.slice(0, 300) : "";
+  return paragraph ? truncateForModel(paragraph, 300, { what: "description" }) : "";
 }
 
 function parseSimpleYaml(lines: string[]): Record<string, unknown> {

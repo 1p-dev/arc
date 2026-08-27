@@ -4,6 +4,7 @@ import type { Job, Run, Task, WorkspaceRef } from "./types.js";
 import { buildExecWrapper } from "./sandbox.js";
 import { buildAgentSelectionBlock } from "./agent-registry.js";
 import { resolveJobProjectScope } from "./job-project-scope.js";
+import { truncateForModel } from "./truncate-for-model.js";
 
 // ---------------------------------------------------------------------------
 // Prompt template loader
@@ -194,16 +195,12 @@ export async function buildJobSystemPrompt(job: Job, run: Run, strategy: string,
     // Say that it was cut, and where the rest is. An ellipsis alone reads as the
     // end of a short plan, and a coordinator that believes it has the whole plan
     // will not go and read the file.
-    const truncated = excerpt.length > 600;
-    const capped = truncated ? excerpt.slice(0, 600) + "\n..." : excerpt;
+    const capped = truncateForModel(excerpt, 600, {
+      what: "excerpt",
+      howToGetTheRest: "`workspace_read_file` on `plan.md` in the workspace returns the whole plan.",
+    });
     if (capped) {
       sections.push("", "## Living Plan (current)", "", capped);
-      if (truncated) {
-        sections.push(
-          "",
-          "This excerpt is truncated at 600 characters. `workspace_read_file` on `plan.md` in the workspace returns the whole plan.",
-        );
-      }
       sections.push("", "PLAN MANAGEMENT: After each task completes, check `plan.md` in the workspace (`workspace_read_file`). If the worker didn't update it, update it yourself. When the operator gives direction, record it in the Operator Decisions section.");
     }
   }
@@ -282,9 +279,12 @@ export async function buildJobResumePrompt(
       // recognise the task and can fetch the rest on demand -- see the line
       // under "Pending Tasks" below.
       if (t.description) {
-        parts.push(`  Description: ${t.description.slice(0, 200)}${t.description.length > 200 ? "..." : ""}`);
+        parts.push(
+          `  Description: ${truncateForModel(t.description, 200, { what: "description" })}`,
+        );
       }
-      if (t.plan) parts.push(`  Approved plan: ${t.plan.slice(0, 200)}${t.plan.length > 200 ? "..." : ""}`);
+      if (t.plan)
+        parts.push(`  Approved plan: ${truncateForModel(t.plan, 200, { what: "plan" })}`);
       if (t.dependsOn.length > 0) parts.push(`  Depends on: ${t.dependsOn.join(", ")}`);
       parts.push("  Workspaces:");
       parts.push(formatTaskWorkspaceRefs(t, job.workspaces).split("\n").map((line) => `  ${line}`).join("\n"));

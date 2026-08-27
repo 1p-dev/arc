@@ -16,6 +16,7 @@ export { deriveRunStatus } from "./job-safety.js";
 import { saveJob } from "./registry.js";
 import { initLocalWorkspace } from "./workspace.js";
 import type { Job, Run, Task, WorkspaceRef } from "./types.js";
+import { truncateForModel } from "./truncate-for-model.js";
 
 export function workspaceErrorMessage(error: unknown): string {
   if (!(error instanceof Error)) return "workspace_operation_failed";
@@ -185,12 +186,11 @@ function extractPlanContext(plan: string | undefined, taskTitle: string): string
   // Cap at 800 chars to keep worker context lean -- and say so. A bare ellipsis
   // reads as the end of a short plan, so a worker that believes it has the whole
   // plan will not go and read the file.
-  const truncated = excerpt.length > 800;
-  const capped = truncated ? excerpt.slice(0, 800) + "\n..." : excerpt;
-  const notice = truncated
-    ? "\n\nThis excerpt is truncated at 800 characters. `workspace_read_file` on `plan.md` in the workspace returns the whole plan."
-    : "";
-  return `\n\n## Plan Context\n\n${capped}${notice}`;
+  const capped = truncateForModel(excerpt, 800, {
+    what: "excerpt",
+    howToGetTheRest: "`workspace_read_file` on `plan.md` in the workspace returns the whole plan.",
+  });
+  return `\n\n## Plan Context\n\n${capped}`;
 }
 
 /**
