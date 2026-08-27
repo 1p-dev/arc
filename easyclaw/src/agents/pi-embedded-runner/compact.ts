@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { resolveSentryPrompt } from "../../auto-reply/sentry.js";
 import type { ReasoningLevel, ThinkLevel } from "../../auto-reply/thinking.js";
+import { curatedContextWindow } from "../../catalog/curated-models.js";
 import { resolveChannelCapabilities } from "../../config/channel-capabilities.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
@@ -53,7 +54,10 @@ import type { ExecElevatedDefaults } from "../bash-tools.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../bootstrap-files.js";
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../channel-tools.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
-import { estimateCompactionImmutablePromptTokens } from "../compaction-boundaries.js";
+import {
+  estimateCompactionImmutablePromptTokens,
+  providerImmutablePrefixTokens,
+} from "../compaction-boundaries.js";
 import {
   resolveCompactionPolicy,
   resolveCompactorInputBudget,
@@ -1577,19 +1581,58 @@ export async function compactEmbeddedPiSessionDirect(
               : undefined,
           compactor: { provider, id: modelId },
         });
-        // The same quantity attempt.ts estimates, in the compacting model's own
-        // currency. This used to be `Buffer.byteLength(systemPrompt)` -- a byte
-        // count used as a token count, roughly 4x the truth on a 4.7+ Claude --
-        // which ate the window before any history was considered.
-        const immutablePromptTokens = Math.min(
-          Number.MAX_SAFE_INTEGER,
+        // The AGENT's immutable prompt, in the AGENT's currency -- not the
+        // compactor's (agency-agent#634). Two sources, in order:
+        //
+        // The provider's own count, when the thread was measured on a model
+        // that reports cache accounting. Exact, in the real tokeniser, and the
+        // ONLY source that works on the managed path, where the prompt built
+        // here is the compactor's base-promptless one with tools shed (plan
+        // 12) and any estimate of the agent's prompt is structurally 0.
+        //
+        // Otherwise the estimate, which is the same quantity attempt.ts
+        // computes. It used to be `Buffer.byteLength(systemPrompt)` -- a byte
+        // count used as a token count, roughly 4x the truth on a 4.7+ Claude.
+        const measuredImmutablePromptTokens =
+          /* secret-scan-ok -- token count */ providerImmutablePrefixTokens(originalMessages);
+        const estimatedImmutablePromptTokens =
           /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
             systemPrompt: systemPromptOverride(),
             tools: session.agent.state.tools ?? [],
             charsPerToken: resolveCompactionCharsPerToken({ provider, id: modelId }),
-          }),
+          });
+        const immutablePromptSourceKind =
+          measuredImmutablePromptTokens !== undefined ? "provider_cache" : "estimate";
+        const immutablePromptTokens = Math.min(
+          Number.MAX_SAFE_INTEGER,
+          measuredImmutablePromptTokens ?? estimatedImmutablePromptTokens,
         );
         let effectiveImmutablePromptTokens = immutablePromptTokens;
+        // The window the AGENT will continue in, not the compactor's
+        // (agency-agent#634). Callers on the automatic path already name it;
+        // the manual `/compact` path does not, and falling back to `ctxInfo`
+        // sized the cut against the compactor's window -- 372,000 against an
+        // agent's 200,000 on mai. The measuring model is the agent's own, from
+        // the same provenance the trust verdict reads.
+        const measuringModel =
+          headerSessionEntry?.usageModelProvider && headerSessionEntry.usageModel
+            ? { provider: headerSessionEntry.usageModelProvider, id: headerSessionEntry.usageModel }
+            : undefined;
+        const agentContextWindowTokens =
+          params.tokenBudget ??
+          (measuringModel
+            ? resolveContextWindowInfo({
+                cfg: params.config,
+                provider: measuringModel.provider,
+                modelId: measuringModel.id,
+                modelContextWindow: curatedContextWindow(
+                  measuringModel.provider,
+                  measuringModel.id,
+                ),
+                defaultTokens: DEFAULT_CONTEXT_TOKENS,
+              }).tokens
+            : undefined) ??
+          ctxInfo.tokens;
         // The public /compact path reaches this function with force=true. Apply
         // Easy's model-relative cut there as well, otherwise Pi falls back to
         // its fixed keepRecentTokens default and small-window manual compaction
@@ -1607,7 +1650,7 @@ export async function compactEmbeddedPiSessionDirect(
           // capacity. A prefix larger than one request is now the compactor's
           // problem to solve, not the caller's to pre-empt.
           const policy = resolveCompactionPolicy({
-            contextWindowTokens: params.tokenBudget ?? ctxInfo.tokens,
+            contextWindowTokens: agentContextWindowTokens,
             configuredReserveTokens,
             configuredKeepRecentTokens,
             immutablePromptTokens,
@@ -1629,6 +1672,7 @@ export async function compactEmbeddedPiSessionDirect(
             `[compaction-policy] mechanism=${mechanism} outcome=${policy.ok ? "compact" : policy.reason} ` +
               `contextWindow=${policy.contextWindowTokens} observedContext=${policy.observedContextTokens ?? "unknown"} ` +
               `immutablePrompt=${policy.immutablePromptTokens} immutablePromptSource=${policy.immutablePromptSource} ` +
+              `immutablePromptFrom=${immutablePromptSourceKind} agentWindow=${agentContextWindowTokens} ` +
               `observedTrust=${sourceTrust.reason} ` +
               `compactableTranscript=${policy.compactableTranscriptTokens} ` +
               `reserveConfigured=${policy.configuredReserveTokens} reserveEffective=${policy.effectiveReserveTokens} ` +

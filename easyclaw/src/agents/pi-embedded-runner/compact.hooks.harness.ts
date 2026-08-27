@@ -88,6 +88,8 @@ export const estimateTokensMock = vi.fn((_message?: unknown) => 10);
 export const getCompactionReserveTokensMock = vi.fn(() => 1_000);
 export const getCompactionKeepRecentTokensMock = vi.fn(() => 20_000);
 export const applyCompactionSettingsOverridesMock = vi.fn();
+/** The session-store row compact.ts reads for the thread's measuring model. */
+export const getSessionEntryMock = vi.fn((): unknown => undefined);
 export const sessionMessages: unknown[] = [
   { role: "user", content: "hello", timestamp: 1 },
   { role: "assistant", content: [{ type: "text", text: "hi" }], timestamp: 2 },
@@ -233,6 +235,8 @@ export function resetCompactHooksHarnessMocks(): void {
   getCompactionKeepRecentTokensMock.mockReset();
   getCompactionKeepRecentTokensMock.mockReturnValue(20_000);
   applyCompactionSettingsOverridesMock.mockReset();
+  getSessionEntryMock.mockReset();
+  getSessionEntryMock.mockReturnValue(undefined);
   sessionMessages.splice(
     0,
     sessionMessages.length,
@@ -293,6 +297,14 @@ export async function loadCompactHooksHarness(): Promise<{
 
   vi.doMock("../../plugins/hook-runner-global.js", () => ({
     getGlobalHookRunner: () => hookRunner,
+  }));
+
+  // Original plus one override, never a hand-listed subset: this module has a
+  // wide export surface that compact.ts's graph reads at load, and a partial
+  // factory here is what broke the attempt harness on a widened graph.
+  vi.doMock("../../config/sessions.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../../config/sessions.js")>()),
+    getSessionEntry: getSessionEntryMock,
   }));
 
   vi.doMock("../../engram/admission.js", () => ({
@@ -430,7 +442,17 @@ export async function loadCompactHooksHarness(): Promise<{
   }));
 
   vi.doMock("../context-window-guard.js", () => ({
-    resolveContextWindowInfo: vi.fn(() => ({ tokens: 128_000 })),
+    // A function of its input, not a constant: compact.ts resolves TWO windows
+    // (the compactor's, from the runtime model, and the agent's, from the
+    // thread's measuring model), and a constant makes them indistinguishable
+    // to every test. The fake runtime model carries no window, so the
+    // compactor's call still lands on 128,000 exactly as before.
+    resolveContextWindowInfo: vi.fn((params: { modelContextWindow?: number }) => ({
+      tokens:
+        typeof params?.modelContextWindow === "number" && params.modelContextWindow > 0
+          ? params.modelContextWindow
+          : 128_000,
+    })),
   }));
 
   vi.doMock("../bootstrap-files.js", () => ({
