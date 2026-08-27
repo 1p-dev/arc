@@ -265,7 +265,15 @@ export async function buildJobResumePrompt(
   const taskLines = pendingTasks
     .map((t) => {
       const parts = [`- [${t.status}] "${t.title}" (ID: ${t.id}, Run: ${t.runId})`];
-      if (t.description) parts.push(`  Description: ${t.description}`);
+      // Clipped for the same reason `plan` below is: this prompt is injected
+      // on EVERY resume, so a long pending board is re-persisted in the
+      // transcript each time a coordinator wakes. 53 of these in one prod
+      // thread averaged 4,047 characters. The coordinator keeps enough to
+      // recognise the task and can fetch the rest on demand -- see the line
+      // under "Pending Tasks" below.
+      if (t.description) {
+        parts.push(`  Description: ${t.description.slice(0, 200)}${t.description.length > 200 ? "..." : ""}`);
+      }
       if (t.plan) parts.push(`  Approved plan: ${t.plan.slice(0, 200)}${t.plan.length > 200 ? "..." : ""}`);
       if (t.dependsOn.length > 0) parts.push(`  Depends on: ${t.dependsOn.join(", ")}`);
       parts.push("  Workspaces:");
@@ -311,6 +319,7 @@ export async function buildJobResumePrompt(
     "",
     taskLines || "No pending tasks.",
     "",
+    "Descriptions above are clipped. `job_status({ jobId, taskId })` returns any one task in full.",
     "Check `job_status` and `worker_list({ jobId, runId, includeTerminal: true })` before acting. Prefer resuming an existing worker session over spawning a replacement.",
   );
 
