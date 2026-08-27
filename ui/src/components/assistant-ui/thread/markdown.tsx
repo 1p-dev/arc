@@ -46,11 +46,14 @@ const mediaSanitizeSchema = {
   },
   protocols: {
     ...defaultSchema.protocols,
-    // Allow workspace:// and artifact:// alongside defaults for links and media
+    // Allow workspace://, artifact:// and preview-url:// alongside defaults for
+    // links and media. A protocol missing here has its href stripped, and the
+    // link renders as plain text with nothing to click (#645).
     href: [
       ...(defaultSchema.protocols?.href ?? []),
       "workspace",
       "artifact",
+      "preview-url",
       "easy-chat-location",
     ],
     src: ["http", "https", "workspace"],
