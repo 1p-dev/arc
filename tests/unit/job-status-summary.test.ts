@@ -156,7 +156,7 @@ describe("job_status summary", () => {
       id: JOB_ID,
       title: "Approved Build Reconciliation",
       status: "active",
-      workspace: { workspaceId: "ws-1", path: "jobs/2026/Aug/reconciliation" },
+      workspaces: [{ workspaceId: "ws-1", uri: "/workspaces/acme", path: "jobs/2026/Aug/reconciliation" }],
     });
     expect(body.job.team).toMatchObject({ coordinator: "coordinator" });
     expect(body.attention).toHaveProperty("recommendedActions");
@@ -172,6 +172,11 @@ describe("job_status summary", () => {
     });
     expect(body.runs[0]).toMatchObject({ id: RUN_ID, status: "active", taskCount: 0 });
     expect(String(body.more)).toContain("detail");
+    // `job.workspaces[0].uri` and `.path` are how callers locate plan.md and the
+    // job directory -- an agent test reads exactly that. Pinned so a later trim
+    // of this payload cannot collapse the list to a single object again.
+    expect(body.job.workspaces[0].uri).toBe("/workspaces/acme");
+    expect(body.job.workspaces[0].path).toBe("jobs/2026/Aug/reconciliation");
   });
 
   it("returns the prose only when it is asked for", async () => {

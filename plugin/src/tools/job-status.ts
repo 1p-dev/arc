@@ -261,7 +261,6 @@ export function createJobStatusTool() {
       // times in a single thread. What the coordinator acts on is the attention
       // state, the runs awaiting completion and the board; the prose it already
       // wrote is what it least needs read back to it.
-      const primaryWorkspace = enrichedJob.workspaces?.[0];
       const summaryJob = {
         id: enrichedJob.id,
         slug: enrichedJob.slug,
@@ -273,13 +272,13 @@ export function createJobStatusTool() {
         // authoritative order rather than the denormalised one stored on the
         // job, which is a distinction a previous fix exists to preserve.
         runs: enrichedJob.runs,
-        workspace: primaryWorkspace
-          ? {
-              workspaceId: primaryWorkspace.workspaceId ?? null,
-              uri: primaryWorkspace.uri ?? null,
-              path: primaryWorkspace.path ?? null,
-            }
-          : null,
+        // The workspace list passes through as it is. It carries no prose --
+        // provider, uri, workspaceId, path, an optional label -- and callers
+        // read `job.workspaces[0].uri` and `.path` to locate plan.md and the
+        // job directory. Collapsing it to a single `workspace` object, which is
+        // what a first pass here did, silently drops every workspace after the
+        // first and breaks those callers for no saving worth having.
+        workspaces: enrichedJob.workspaces,
         // Who is on the team stays: an assignment decision needs the roster,
         // and it is a handful of ids.
         team: {
