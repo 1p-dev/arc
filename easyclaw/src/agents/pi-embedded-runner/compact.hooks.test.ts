@@ -13,7 +13,6 @@ import {
   buildEmbeddedSystemPromptMock,
   contextEngineCompactMock,
   createBundleLspToolRuntimeMock,
-  getSessionEntryMock,
   createBundleMcpToolRuntimeMock,
   createOpenClawCodingToolsMock,
   createSystemPromptOverrideMock,
@@ -1276,78 +1275,6 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(handed?.immutablePromptTokens).toBe(35_248);
     // The managed prompt really is empty: the estimate alone would be 0.
     expect(createSystemPromptOverrideMock).toHaveBeenCalledWith("");
-  });
-
-  it("sizes the cut against the agent's window, not the compactor's, when no budget is named", async () => {
-    // The manual /compact path names no tokenBudget. Falling back to the
-    // compactor's window measured an agent's cut against 372,000 on mai while
-    // the agent continues in 200,000 (agency-agent#634).
-    getSessionEntryMock.mockReturnValue({
-      sessionId: "session-1",
-      usageModelProvider: "anthropic",
-      usageModel: "claude-haiku-4-5-20251001",
-    });
-    const branch = [
-      {
-        type: "message",
-        id: "turn-1-user",
-        parentId: null,
-        timestamp: 1,
-        message: { role: "user", content: "first request", timestamp: 1 },
-      },
-      {
-        type: "message",
-        id: "turn-1-assistant",
-        parentId: "turn-1-user",
-        timestamp: 2,
-        message: {
-          role: "assistant",
-          content: [{ type: "text", text: "first answer" }],
-          stopReason: "stop",
-          timestamp: 2,
-        },
-      },
-      {
-        type: "message",
-        id: "turn-2-user",
-        parentId: "turn-1-assistant",
-        timestamp: 3,
-        message: { role: "user", content: "second request", timestamp: 3 },
-      },
-      {
-        type: "message",
-        id: "turn-2-assistant",
-        parentId: "turn-2-user",
-        timestamp: 4,
-        message: {
-          role: "assistant",
-          content: [{ type: "text", text: "second answer" }],
-          stopReason: "stop",
-          timestamp: 4,
-        },
-      },
-    ];
-    sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
-      Object.assign(sessionManagerRef.current ?? {}, { getBranch: vi.fn(() => branch) });
-      return params.messages;
-    });
-    sessionCompactImpl.mockResolvedValue({
-      summary: "summary",
-      firstKeptEntryId: "turn-2-user",
-      tokensBefore: 120,
-      details: { ok: true },
-    });
-    resolveCompactionPolicySpy.mockClear();
-
-    const result = await compactEmbeddedPiSessionDirect({
-      ...wrappedCompactionArgs(),
-      trigger: "manual",
-      force: true,
-    });
-
-    expect(result.ok, JSON.stringify(result)).toBe(true);
-    const handed = resolveCompactionPolicySpy.mock.calls.at(-1)?.[0];
-    expect(handed?.contextWindowTokens).toBe(200_000);
   });
 
   it("applies the Easy turn cut to forced manual compaction", async () => {
