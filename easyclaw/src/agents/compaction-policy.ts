@@ -78,6 +78,8 @@ export type CompactionPolicyDiagnostics = {
   observedContextTokens?: number;
   immutablePromptTokens: number;
   immutablePromptSource: "caller" | "observed_minus_transcript";
+  /** Whether the observed measurement was in the compacting model's currency and could refine the caller. */
+  observedMeasurementTrusted?: boolean;
   compactableTranscriptTokens: number;
   configuredReserveTokens: number;
   effectiveReserveTokens: number;
@@ -173,9 +175,18 @@ export function resolveCompactionPolicy(params: {
   contextWindowTokens: number;
   configuredReserveTokens: number;
   configuredKeepRecentTokens: number;
-  /** Caller estimate. Observed-minus-transcript refines it when a larger observation exists. */
+  /** Caller estimate. Observed-minus-transcript refines it when a larger, TRUSTED observation exists. */
   immutablePromptTokens: number;
   observedContextTokens?: number;
+  /**
+   * Whether `observedContextTokens` was measured in the compacting model's
+   * tokeniser family. `observed - transcript` is only a token count when both
+   * sides share a currency; across a family boundary it inflated the
+   * immutable prompt 4x on a prod tenant (planning/compaction/11). Absent
+   * means trusted -- same-model compaction is the common case and the
+   * refinement is legitimate there; never default this to false.
+   */
+  observedMeasurementTrusted?: boolean;
   /** Oldest to newest raw branch turns. Incomplete spans form a protected verbatim suffix. */
   compactableTurns: readonly CompactableTurnSpan[];
   /** Overflow recovery may reduce the keep preference to the newest complete turn. */
@@ -194,8 +205,9 @@ export function resolveCompactionPolicy(params: {
       ? Math.floor(params.observedContextTokens)
       : undefined;
   const callerImmutablePromptTokens = nonNegativeInteger(params.immutablePromptTokens);
+  const observedMeasurementTrusted = params.observedMeasurementTrusted !== false;
   const observedImmutablePromptTokens =
-    observedContextTokens === undefined
+    observedContextTokens === undefined || !observedMeasurementTrusted
       ? undefined
       : Math.max(0, observedContextTokens - compactableTranscriptTokens);
   const useObservedImmutablePrompt =
@@ -234,6 +246,7 @@ export function resolveCompactionPolicy(params: {
     ...(observedContextTokens !== undefined ? { observedContextTokens } : {}),
     immutablePromptTokens,
     immutablePromptSource,
+    ...(observedContextTokens !== undefined ? { observedMeasurementTrusted } : {}),
     compactableTranscriptTokens,
     configuredReserveTokens,
     configuredKeepRecentTokens,

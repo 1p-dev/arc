@@ -275,9 +275,21 @@ export async function loadCompactHooksHarness(): Promise<{
   getApiProvider: typeof import("../pi-api-registry.js").getApiProvider;
   unregisterApiProviders: typeof import("../pi-api-registry.js").unregisterApiProviders;
   onSessionTranscriptUpdate: typeof import("../../sessions/transcript-events.js").onSessionTranscriptUpdate;
+  /** The real policy resolver, wrapped so a test can read what compact.ts handed it. */
+  resolveCompactionPolicySpy: ReturnType<
+    typeof vi.fn<typeof import("../compaction-policy.js").resolveCompactionPolicy>
+  >;
 }> {
   resetCompactHooksHarnessMocks();
   vi.resetModules();
+
+  const compactionPolicy =
+    await vi.importActual<typeof import("../compaction-policy.js")>("../compaction-policy.js");
+  const resolveCompactionPolicySpy = vi.fn(compactionPolicy.resolveCompactionPolicy);
+  vi.doMock("../compaction-policy.js", () => ({
+    ...compactionPolicy,
+    resolveCompactionPolicy: resolveCompactionPolicySpy,
+  }));
 
   vi.doMock("../../plugins/hook-runner-global.js", () => ({
     getGlobalHookRunner: () => hookRunner,
@@ -656,5 +668,6 @@ export async function loadCompactHooksHarness(): Promise<{
     getApiProvider: apiRegistry.getApiProvider,
     unregisterApiProviders: apiRegistry.unregisterApiProviders,
     onSessionTranscriptUpdate: transcriptEvents.onSessionTranscriptUpdate,
+    resolveCompactionPolicySpy,
   };
 }

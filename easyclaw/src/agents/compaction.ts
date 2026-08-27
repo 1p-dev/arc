@@ -1,10 +1,10 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ProviderHeaders } from "@earendil-works/pi-ai";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import {
   estimateTokens,
   serializeConversation,
 } from "@earendil-works/pi-coding-agent/core/compaction";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { curatedTokenizerFamily } from "../catalog/curated-models.js";
 import type { AgentCompactionIdentifierPolicy } from "../config/types.agent-defaults.js";
@@ -219,7 +219,9 @@ export class CompactionCheckpointInvalidError extends Error {
  * against different models, and a mid-operation change would size one chunk
  * against one tokenizer and the next against another.
  */
-export function resolveCompactionCharsPerToken(model?: ExtensionContext["model"]): number {
+export function resolveCompactionCharsPerToken(
+  model?: Pick<NonNullable<ExtensionContext["model"]>, "provider" | "id"> | null,
+): number {
   const provider = model?.provider;
   const id = model?.id;
   if (!provider || !id) {

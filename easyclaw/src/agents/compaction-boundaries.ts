@@ -65,19 +65,26 @@ function safeJsonStringify(value: unknown): string {
   }
 }
 
-/** Mirrors Pi's first-call prefix estimate: final system text plus full offered tools. */
+/**
+ * Mirrors Pi's first-call prefix estimate: final system text plus full offered
+ * tools. `charsPerToken` lets a caller that knows the compacting model's
+ * tokeniser family estimate in that family's currency
+ * (`resolveCompactionCharsPerToken`); absent, the fixed estimate stands, which
+ * is what attempt.ts still uses.
+ */
 export function estimateCompactionImmutablePromptTokens(params: {
   systemPrompt: string;
   tools: readonly AgentTool[];
+  charsPerToken?: number;
 }): number {
+  const charsPerToken =
+    typeof params.charsPerToken === "number" && params.charsPerToken > 0
+      ? params.charsPerToken
+      : CHARS_PER_TOKEN_ESTIMATE;
   const systemPromptTokens =
-    /* secret-scan-ok -- token count */ Math.ceil(
-      params.systemPrompt.length / CHARS_PER_TOKEN_ESTIMATE,
-    );
+    /* secret-scan-ok -- token count */ Math.ceil(params.systemPrompt.length / charsPerToken);
   const toolTokens =
-    params.tools.length > 0
-      ? Math.ceil(safeJsonStringify(params.tools).length / CHARS_PER_TOKEN_ESTIMATE)
-      : 0;
+    params.tools.length > 0 ? Math.ceil(safeJsonStringify(params.tools).length / charsPerToken) : 0;
   return systemPromptTokens + toolTokens;
 }
 
