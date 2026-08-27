@@ -432,14 +432,18 @@ export class EngramCoordinator {
       return;
     }
     const now = this.now();
-    const recovery = recoverExpiredEngramLeases(now, this.db);
+    const recovery = recoverExpiredEngramLeases(now, this.db, this.ownerId);
     if (recovery.failureEvents.length > 0) {
       const first = recovery.failureEvents[0]!;
       const reason =
         recovery.failureEvents.length === 1
           ? first.reason
           : `${recovery.failureEvents.length} Engram runs missed their lease or health-check deadline.`;
-      await this.failRecoveredLaunch(first.slug, reason);
+      await this.failRecoveredLaunch(
+        first.slug,
+        reason,
+        recovery.failureEvents.length === 1 ? first.failure : undefined,
+      );
       return;
     }
     if (recovery.requeuedQueueIds.length > 0) {
@@ -1939,10 +1943,11 @@ export class EngramCoordinator {
   private async failRecoveredLaunch(
     slug: string,
     reason: string,
+    failure?: EngramFailureClassification,
   ): Promise<EngramCoordinatorSettings> {
     if (this.failureEpisode) return (await this.failureEpisode).settings;
     this.invalidateActiveLaunches(reason);
-    this.failureEpisode = this.applyRecoveredLaunchFailure(slug, reason);
+    this.failureEpisode = this.applyRecoveredLaunchFailure(slug, reason, failure);
     try {
       return (await this.failureEpisode).settings;
     } finally {
@@ -1954,6 +1959,7 @@ export class EngramCoordinator {
   private async applyRecoveredLaunchFailure(
     slug: string,
     reason: string,
+    failure?: EngramFailureClassification,
   ): Promise<EngramFailureEpisodeResult> {
     const settings = getEngramCoordinatorSettings(this.db);
     await Promise.resolve()
@@ -1963,7 +1969,7 @@ export class EngramCoordinator {
       .catch((error) => {
         log.warn(`failed to abort active Engram sessions: ${asError(error)}`);
       });
-    await this.notifyFault(slug, reason, settings);
+    await this.notifyFault(slug, reason, settings, failure);
     this.emitUpdate();
     return { applied: true, settings };
   }

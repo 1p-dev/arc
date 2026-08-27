@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
-import { isPermanentMemorySpaceFailure } from "./failure-classification.js";
 import {
+  engramRecoveredLeaseFailure,
+  isPermanentMemorySpaceFailure,
+} from "./failure-classification.js";
+import {
+  ENGRAM_HEALTH_LEASE_GRACE_MS,
   ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
   engramCleanupModeFromPendingKeys,
   isPeriodicEngramCleanupDue,
@@ -1671,7 +1675,8 @@ export function markEngramRunning(
   try {
     const coordinator = getEngramCoordinatorSettings(db);
     const nextHealthCheckAt = startedAt + coordinator.healthCheckIntervalMinutes * MINUTE_MS;
-    const leaseExpiresAt = nextHealthCheckAt + coordinator.healthReplyMinutes * MINUTE_MS;
+    const leaseExpiresAt =
+      nextHealthCheckAt + coordinator.healthReplyMinutes * MINUTE_MS + ENGRAM_HEALTH_LEASE_GRACE_MS;
     const marked = db
       .prepare(
         `UPDATE engram_queue
@@ -1808,7 +1813,8 @@ export function recordEngramCheckpoint(
   try {
     const coordinator = getEngramCoordinatorSettings(db);
     const nextHealthCheckAt = now + coordinator.healthCheckIntervalMinutes * MINUTE_MS;
-    const leaseExpiresAt = nextHealthCheckAt + coordinator.healthReplyMinutes * MINUTE_MS;
+    const leaseExpiresAt =
+      nextHealthCheckAt + coordinator.healthReplyMinutes * MINUTE_MS + ENGRAM_HEALTH_LEASE_GRACE_MS;
     const checkpointed = db
       .prepare(
         `UPDATE engram_queue
@@ -1842,6 +1848,7 @@ export function markEngramHealthCheckSent(
   try {
     const coordinator = getEngramCoordinatorSettings(db);
     const deadline = now + coordinator.healthReplyMinutes * MINUTE_MS;
+    const leaseExpiresAt = deadline + ENGRAM_HEALTH_LEASE_GRACE_MS;
     const marked = db
       .prepare(
         `UPDATE engram_queue
@@ -1852,7 +1859,7 @@ export function markEngramHealthCheckSent(
             AND health_check_deadline IS NULL
             AND lease_expires_at IS NOT NULL AND lease_expires_at > ?`,
       )
-      .run(deadline, deadline, now, params.queueId, owner, now, now);
+      .run(deadline, leaseExpiresAt, now, params.queueId, owner, now, now);
     if (Number(marked.changes) !== 1) throw new Error("engram_health_check_claim_lost");
     const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
       | QueueRow
@@ -1885,6 +1892,7 @@ export function extendEngramHealthCheckDeadline(
   try {
     const coordinator = getEngramCoordinatorSettings(db);
     const deadline = now + coordinator.healthReplyMinutes * MINUTE_MS;
+    const leaseExpiresAt = deadline + ENGRAM_HEALTH_LEASE_GRACE_MS;
     const extended = db
       .prepare(
         `UPDATE engram_queue
@@ -1893,7 +1901,7 @@ export function extendEngramHealthCheckDeadline(
             AND next_health_check_at IS NULL
             AND health_check_deadline IS NOT NULL AND health_check_deadline > ?`,
       )
-      .run(deadline, deadline, now, params.queueId, owner, now);
+      .run(deadline, leaseExpiresAt, now, params.queueId, owner, now);
     if (Number(extended.changes) !== 1) throw new Error("engram_health_check_claim_lost");
     const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
       | QueueRow
@@ -2584,12 +2592,24 @@ function recoverEngramRowsInTransaction(
       : foreignOwner
         ? "Engram run interrupted by gateway restart"
         : "Engram run missed its health-check deadline";
+    // Classified rather than left NULL, so the operator notice carries a
+    // reason and a remediation. `system` always: a lease that expired is the
+    // coordinator's problem, never the Memory Space's, and a `memory_space`
+    // scope here would disable an innocent Space.
+    const failure = engramRecoveredLeaseFailure({
+      slug: queue.slug,
+      foreignOwner,
+      ambiguousLaunch,
+      reason,
+    });
     const faulted = faultQueueRowInTransaction(
       queue,
       reason,
       foreignOwner ? "failed" : "timed_out",
       now,
       db,
+      false,
+      failure,
     );
     result.faultedRunIds.push(...faulted.runIds);
     if (faulted.orphaned) result.orphanedQueueIds.push(queue.id);
@@ -2597,6 +2617,7 @@ function recoverEngramRowsInTransaction(
       slug: queue.slug,
       reason,
       runId: faulted.runIds[0] ?? null,
+      failure,
     });
   }
   return result;
@@ -2657,6 +2678,7 @@ export function recoverEngramLeases(
 export function recoverExpiredEngramLeases(
   now = Date.now(),
   db: DatabaseSync = getEasyDb(),
+  currentOwner: string | null = null,
 ): EngramLeaseRecovery {
   let result: EngramLeaseRecovery;
   db.exec("BEGIN IMMEDIATE");
@@ -2669,7 +2691,10 @@ export function recoverExpiredEngramLeases(
           ORDER BY lease_expires_at, id`,
       )
       .all(now) as QueueRow[];
-    result = recoverEngramRowsInTransaction(expired, now, null, db);
+    // The owner matters. Passing null made `foreignOwner` permanently false, so
+    // a row left behind by a previous gateway process was reported as this
+    // coordinator's own missed deadline (agency-agent#627).
+    result = recoverEngramRowsInTransaction(expired, now, currentOwner, db);
     const failureReason =
       result.failureEvents.length === 1
         ? result.failureEvents[0]!.reason

@@ -290,7 +290,13 @@ export type EngramLeaseRecovery = {
   requeuedQueueIds: string[];
   faultedRunIds: string[];
   orphanedQueueIds: string[];
-  failureEvents: Array<{ slug: string; reason: string; runId: string | null }>;
+  failureEvents: Array<{
+    slug: string;
+    reason: string;
+    runId: string | null;
+    /** Classified so the operator notice carries a reason and a remediation. */
+    failure?: EngramFailureClassification;
+  }>;
 };
 
 export type EngramRun = {

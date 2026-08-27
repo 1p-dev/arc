@@ -24,6 +24,18 @@ export const ENGRAM_HEALTH_STEER_ATTEMPTS = 60;
  * bounded rather than open.
  */
 export const ENGRAM_HEALTH_DELIVERY_EXTENSIONS = 3;
+/**
+ * How far the run lease outlives the reply deadline it protects.
+ *
+ * They used to be set to the same instant, and `healthTick` runs the expired-
+ * lease sweep BEFORE the health supervisor with the same clock. The sweep
+ * therefore always won the tie, so every reply-window miss was reported in the
+ * sweep's generic words -- "Engram run missed its health-check deadline" --
+ * and the supervisor's accurate branch was unreachable. The grace lets the
+ * supervisor speak first while still leaving a genuinely orphaned lease to be
+ * recovered a moment later.
+ */
+export const ENGRAM_HEALTH_LEASE_GRACE_MS = 30_000;
 
 export function withRequiredInitialCleanup(
   memory: EngramMemorySettings,

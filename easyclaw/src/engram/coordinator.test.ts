@@ -489,7 +489,9 @@ describe("Engram coordinator safety loop", () => {
     const caller = { agentId: "engram", sessionKey: run.sessionKey };
     const admittedBeforeExpiry = coordinator.beginOperation(caller);
 
-    vi.setSystemTime(BASE_TIME + 15 * 60_000 + 1);
+    // Past the reply deadline AND its lease grace (agency-agent#627): the lease
+    // now outlives the deadline it protects, and revocation follows the lease.
+    vi.setSystemTime(BASE_TIME + 15 * 60_000 + 30_000 + 1);
 
     expect(coordinator.getActiveTarget(caller)).toBeNull();
     expect(() => coordinator.beginOperation(caller)).toThrow("engram_active_target_not_found");

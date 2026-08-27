@@ -757,7 +757,10 @@ describe("Engram coordinator store", () => {
       lastCheckpointAt: BASE_TIME,
       nextHealthCheckAt: BASE_TIME + 10 * 60_000,
       healthCheckDeadline: null,
-      leaseExpiresAt: BASE_TIME + 15 * 60_000,
+      // The reply deadline plus its grace. Setting the lease to the deadline
+      // exactly let the expired-lease sweep win every tie and report a missed
+      // reply in its own generic words (agency-agent#627).
+      leaseExpiresAt: BASE_TIME + 15 * 60_000 + 30_000,
     });
   });
 
@@ -767,7 +770,7 @@ describe("Engram coordinator store", () => {
     const { queueId } = startRun(db, "health-settings", "health-settings-run", "owner");
     expect(listEngramQueue({}, db).items[0]).toMatchObject({
       nextHealthCheckAt: BASE_TIME + 10 * 60_000,
-      leaseExpiresAt: BASE_TIME + 15 * 60_000,
+      leaseExpiresAt: BASE_TIME + 15 * 60_000 + 30_000,
     });
 
     expect(() => updateEngramCoordinatorSettings({ healthCheckIntervalMinutes: 11 }, db)).toThrow(
@@ -782,7 +785,7 @@ describe("Engram coordinator store", () => {
     expect(listEngramQueue({}, db).items[0]).toMatchObject({
       nextHealthCheckAt: null,
       healthCheckDeadline: BASE_TIME + 15 * 60_000,
-      leaseExpiresAt: BASE_TIME + 15 * 60_000,
+      leaseExpiresAt: BASE_TIME + 15 * 60_000 + 30_000,
     });
   });
 
@@ -1380,7 +1383,9 @@ describe("Engram coordinator store", () => {
     expect(awaitingReply).toMatchObject({
       nextHealthCheckAt: null,
       healthCheckDeadline: deadline,
-      leaseExpiresAt: deadline,
+      // The lease outlives the deadline it protects, so the health supervisor
+      // gets to speak before the lease sweep does.
+      leaseExpiresAt: deadline + 30_000,
     });
     expect(listEngramMissedHealthChecks(deadline - 1, 10, db)).toEqual([]);
     expect(listEngramMissedHealthChecks(deadline, 10, db).map((item) => item.id)).toEqual([
@@ -1399,14 +1404,18 @@ describe("Engram coordinator store", () => {
       lastCheckpointAt: checkpointAt,
       nextHealthCheckAt: checkpointAt + 10 * 60_000,
       healthCheckDeadline: null,
-      leaseExpiresAt: checkpointAt + 15 * 60_000,
+      leaseExpiresAt: checkpointAt + 15 * 60_000 + 30_000,
     });
     expect(() =>
       recordEngramCheckpoint({ queueId, leaseOwner: "wrong", now: checkpointAt }, db),
     ).toThrow("engram_checkpoint_claim_lost");
   });
 
-  it("settles a missed health-check deadline as one recoverable failure event", () => {
+  it("lets the health supervisor see a missed reply before the lease sweep does", () => {
+    // agency-agent#627: the lease used to expire at the same instant as the
+    // reply deadline, and `healthTick` runs the sweep first, so every missed
+    // reply was reported in the sweep's generic words and the supervisor's
+    // accurate branch was unreachable. The grace reverses that order.
     const db = createDb();
     seedSpaces(db, ["silent"]);
     const { queueId } = startRun(db, "silent", "silent-run", "health-owner");
@@ -1414,7 +1423,30 @@ describe("Engram coordinator store", () => {
     const deadline = firstCheckAt + 5 * 60_000;
     markEngramHealthCheckSent({ queueId, leaseOwner: "health-owner", now: firstCheckAt }, db);
 
-    expect(recoverExpiredEngramLeases(deadline, db)).toEqual({
+    // At the deadline the supervisor owns it and the sweep takes nothing.
+    expect(listEngramMissedHealthChecks(deadline, 10, db).map((item) => item.id)).toEqual([
+      queueId,
+    ]);
+    expect(recoverExpiredEngramLeases(deadline, db, "health-owner")).toEqual({
+      requeuedQueueIds: [],
+      faultedRunIds: [],
+      orphanedQueueIds: [],
+      failureEvents: [],
+    });
+    expect(getEngramRun("silent-run", db)?.status).toBe("running");
+
+    // Once the grace lapses the sweep still recovers it, and now says what
+    // kind of failure it was instead of leaving the classification NULL.
+    const failure = {
+      scope: "system",
+      permanence: "transient",
+      category: "health_supervision",
+      code: "run_lease_expired",
+      reason: "Engram run missed its health-check deadline",
+      remediation:
+        'No Memory Space action is needed. The run for "silent" was stopped because its lease lapsed before it could be confirmed healthy.',
+    };
+    expect(recoverExpiredEngramLeases(deadline + 30_000, db, "health-owner")).toEqual({
       requeuedQueueIds: [],
       faultedRunIds: ["silent-run"],
       orphanedQueueIds: [],
@@ -1423,18 +1455,50 @@ describe("Engram coordinator store", () => {
           slug: "silent",
           reason: "Engram run missed its health-check deadline",
           runId: "silent-run",
+          failure,
         },
       ],
     });
     expect(getEngramRun("silent-run", db)).toMatchObject({
       status: "timed_out",
       error: "Engram run missed its health-check deadline",
+      failureScope: "system",
+      failurePermanence: "transient",
+      failureCode: "run_lease_expired",
     });
     expect(getEngramMemorySettings("silent", db)).toMatchObject({
       sleepEnabled: true,
       faultReason: "Engram run missed its health-check deadline",
     });
     expect(listActiveEngramQueueItems(db)).toEqual([]);
+  });
+
+  it("does not blame this coordinator for a run left behind by a previous one", () => {
+    // Passing no owner made `foreignOwner` permanently false, so a restart
+    // leftover was reported as this coordinator's own missed deadline.
+    const db = createDb();
+    seedSpaces(db, ["restarted"]);
+    const { queueId } = startRun(db, "restarted", "restarted-run", "old-owner");
+    const lease = (
+      db.prepare("SELECT lease_expires_at AS at FROM engram_queue WHERE id = ?").get(queueId) as {
+        at: number;
+      }
+    ).at;
+
+    const recovered = recoverExpiredEngramLeases(lease + 1, db, "new-owner");
+    expect(recovered.failureEvents).toEqual([
+      {
+        slug: "restarted",
+        reason: "Engram run interrupted by gateway restart",
+        runId: "restarted-run",
+        failure: expect.objectContaining({
+          scope: "system",
+          permanence: "transient",
+          code: "gateway_restart",
+        }),
+      },
+    ]);
+    expect(getEngramRun("restarted-run", db)?.status).toBe("failed");
   });
 
   it("rolls back terminal history when the corresponding active queue row is missing", () => {
@@ -1613,6 +1677,7 @@ describe("Engram coordinator store", () => {
           slug: "expired-launch",
           reason: "Prepared Engram launch lease expired before ownership was confirmed",
           runId: `engram-launch:${prepared.id}`,
+          failure: expect.objectContaining({ scope: "system", code: "launch_lease_expired" }),
         },
       ],
     });
@@ -1664,11 +1729,13 @@ describe("Engram coordinator store", () => {
           slug: "prepared",
           reason: "Prepared Engram launch interrupted by gateway restart",
           runId: `engram-launch:${prepared.id}`,
+          failure: expect.objectContaining({ scope: "system", code: "gateway_restart" }),
         },
         {
           slug: "running",
           reason: "Engram run interrupted by gateway restart",
           runId: "interrupted-run",
+          failure: expect.objectContaining({ scope: "system", code: "gateway_restart" }),
         },
       ],
     });
