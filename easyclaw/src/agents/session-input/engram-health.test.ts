@@ -608,3 +608,57 @@ describe("Engram health check reaches a run that is still working (agency-agent#
     }
   });
 });
+
+describe("Engram health-check steer diagnostics (agency-agent#627)", () => {
+  it("logs at info, with the reason and the queue id, when the run refuses the steer", async () => {
+    const db = createDb();
+    const health = prepareRunningHealthCheck(db);
+    mocks.loadSessionEntry.mockReturnValue({
+      cfg: { agents: { list: [{ id: "engram" }] } },
+      entry: { sessionId: "engram-refused-session" },
+      canonicalKey: health.sessionKey,
+      storePath: "missing-sessions.db",
+    });
+    // The real gate reports its reason through onRejected; the mocked steer
+    // stands in for `steerEmbeddedPiMessages` refusing with not_streaming.
+    mocks.steerSystemEntryIntoActiveRun.mockImplementation((_sessionId, _entry, opts) => {
+      (opts as { onRejected?: (reason: string) => void } | undefined)?.onRejected?.(
+        "not_streaming",
+      );
+      return false;
+    });
+
+    const info = vi.fn();
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn(), info },
+      subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
+      runFromStoredAuthority: vi.fn(async () => ({ runId: "health-follow-up" })),
+    });
+
+    service.start();
+    await service.deliver({
+      sessionKey: health.sessionKey,
+      idempotencyKey: health.idempotencyKey,
+      steerMode: "interrupt",
+      steerRetry: { attempts: 1, delayMs: 100 },
+      engramAdmission: health.capability,
+      input: {
+        kind: "system",
+        type: "system-notice",
+        text: "Gateway health check",
+        data: { kind: "engram-health-check" },
+        suppressAssistantDisplay: true,
+      },
+    });
+    await service.waitForIdle();
+    service.stop();
+
+    const line = info.mock.calls
+      .map((call) => String(call[0]))
+      .find((text) => text.includes("engram health check declined to steer"));
+    expect(line).toBeDefined();
+    expect(line).toContain("reason=not_streaming");
+    expect(line).toContain(`queueId=${health.marked.id}`);
+  });
+});

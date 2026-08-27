@@ -228,10 +228,22 @@ function resolveTranscriptPath(sessionKey: string): string | undefined {
   }
 }
 
+function isEngramHealthCheck(item: QueuedSessionInput): boolean {
+  const input = item.payload.input;
+  return input.kind === "system" && input.data?.kind === "engram-health-check";
+}
+
+/** The queue row this check belongs to, from `engram-health:<queueId>:<issuedAt>`. */
+function engramHealthCheckQueueId(item: QueuedSessionInput): string | undefined {
+  const parts = item.idempotencyKey.split(":");
+  return parts[0] === "engram-health" ? parts[1] : undefined;
+}
+
 function steerQueuedSessionInputIntoActiveRun(params: {
   sessionId: string;
   item: QueuedSessionInput;
   callbacks: SessionInputSteerCallbacks;
+  onSteerRejected?: (reason: string) => void;
 }): boolean {
   const { sessionId, item, callbacks } = params;
   const input = item.payload.input;
@@ -253,6 +265,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     onDrained: callbacks.onDrained,
     onLost: callbacks.onLost,
     ...(item.payload.origin ? { origin: item.payload.origin } : {}),
+    ...(params.onSteerRejected ? { onRejected: params.onSteerRejected } : {}),
   });
 }
 
@@ -340,6 +353,21 @@ export function createGatewaySessionInputDeliveryService(params: {
         sessionId,
         item,
         callbacks: guardedCallbacks,
+        // An Engram health check that cannot reach its run is the whole of
+        // agency-agent#627, and it used to leave no trace above debug level.
+        // One info line, with the reason and the queue id, makes the next
+        // occurrence a pod-log diagnosis instead of transcript archaeology.
+        ...(isEngramHealthCheck(item)
+          ? {
+              onSteerRejected: (reason: string) => {
+                params.logger.info?.(
+                  `engram health check declined to steer: reason=${reason} ` +
+                    `queueId=${engramHealthCheckQueueId(item) ?? "unknown"} ` +
+                    `sessionKey=${item.sessionKey} deliveryId=${item.deliveryId}`,
+                );
+              },
+            }
+          : {}),
       });
     },
     runTurn: async (item, signal, onDispatchStart) => {
