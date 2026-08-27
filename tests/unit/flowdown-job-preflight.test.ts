@@ -51,6 +51,7 @@ import { JobCreateInput, JobRunInput } from "../../plugin/src/tool-schemas.js";
 import { createFlowdownCheckCapabilitiesTool } from "../../plugin/src/tools/flowdown-check-capabilities.js";
 import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";
 import { createJobCreateTool } from "../../plugin/src/tools/job-create.js";
+import { setSessionProjectId } from "../../plugin/src/projects.js";
 import { createJobRunTool } from "../../plugin/src/tools/job-run.js";
 import {
   createJobProvideInputTool,
@@ -272,7 +273,36 @@ function createSignedFlow(options: {
   };
 }
 
+/**
+ * Put a caller session in the flow's Project before it creates a job.
+ *
+ * A compile job can only be requested from a chat that is ALREADY in the flow
+ * workspace's Project, and that is not a convention -- it is enforced a step
+ * earlier than job_create. `flowdown_check_capabilities` is the only source of
+ * the `dispatchPermit` a workflow job requires, and it resolves the flow through
+ * the caller's own Workspace access (`resolveAgentFlowPath`, same call
+ * `verifyFlowdownWorkflowRequest` makes). Verified live on mai: the same flow,
+ * same workspace id, asked from a chat inside its Project answers `ready: true`,
+ * and asked from a chat in another Project answers
+ * `workspace_in_another_project`. So a permit for a flow in Project B simply
+ * cannot be obtained from a chat in Project A, and a job carrying one can only
+ * come from a chat in B.
+ *
+ * This fixture used to leave its caller sessions unassigned -- resolving to
+ * Default Project -- and steer the job with `job_create`'s `project_id`, which
+ * has since been removed (#629). That combination (caller context claiming one
+ * Project, session saying another) is a shape the runtime cannot produce
+ * either: `OpenClawPluginToolContext` carries no `projectId` at all, so
+ * `workspaceCallerContext` always leaves it undefined and the session is the
+ * only source. Assigning the session is the real shape.
+ */
+function callerIn(sessionKey: string): string {
+  setSessionProjectId(sessionKey, setup.project.id);
+  return sessionKey;
+}
+
 function jobTool(sessionKey: string) {
+  callerIn(sessionKey);
   return createJobCreateTool(
     "main",
     sessionKey,
@@ -290,7 +320,6 @@ async function createFlowdownJob(
   const result = await jobTool("agent:main:aa:flowdown-preflight").execute("create-flowdown", {
     title: "Compile pre-flight example",
     description: "Compile the reviewed Flowdown source.",
-    project_id: setup.project.id,
     members: [{ agentId: "flowdown-compiler", role: "compiler" }],
     workflow,
     autoRun: false,
@@ -306,7 +335,7 @@ async function createRunningFlowdownJob(
   runId: string;
   coordinatorSessionKey: string;
 }> {
-  const callerSessionKey = `agent:main:aa:flowdown-${suffix}`;
+  const callerSessionKey = callerIn(`agent:main:aa:flowdown-${suffix}`);
   const result = await createJobCreateTool(
     "main",
     callerSessionKey,
@@ -321,7 +350,6 @@ async function createRunningFlowdownJob(
   ).execute(`create-${suffix}`, {
     title: `Compile ${suffix}`,
     description: "Compile the exact operator-reviewed Flowdown source.",
-    project_id: setup.project.id,
     members: [{ agentId: "flowdown-compiler", role: "compiler" }],
     workflow,
   });
@@ -763,7 +791,6 @@ Do it.
     const result = await jobTool("agent:main:aa:missing-flowdown-preflight").execute("missing", {
       title: "Compile without pre-flight",
       description: "This must stop before job creation.",
-      project_id: setup.project.id,
       members: [{ agentId: "flowdown-compiler", role: "compiler" }],
       autoRun: false,
     });
@@ -1263,7 +1290,6 @@ Do it.
     const rawArguments = {
       title: "Compile validated generic event",
       description: "Compile the reviewed generic event source.",
-      project_id: setup.project.id,
       members: [{ agentId: "flowdown-compiler", role: "compiler" }],
       workflow: fixture.workflow,
       autoRun: false,
@@ -1327,7 +1353,6 @@ Do it.
     const result = await jobTool("agent:main:aa:ordinary-job").execute("ordinary", {
       title: "Prepare ordinary report",
       description: "Prepare a report without Flowdown compilation.",
-      project_id: setup.project.id,
       autoRun: false,
     });
     const job = resultJson(result);
@@ -1337,7 +1362,7 @@ Do it.
   });
 
   it("keeps ordinary corrections on the original run without Flowdown metadata", async () => {
-    const callerSessionKey = "agent:main:aa:ordinary-correction";
+    const callerSessionKey = callerIn("agent:main:aa:ordinary-correction");
     const created = await createJobCreateTool(
       "main",
       callerSessionKey,
@@ -1998,7 +2023,7 @@ Do it.
 
   it("routes an accepted Flowdown coordinator as reasoning work", async () => {
     const fixture = createSignedFlow();
-    const sessionKey = "agent:main:aa:flowdown-coordinator-route";
+    const sessionKey = callerIn("agent:main:aa:flowdown-coordinator-route");
     const startCoordinator = vi.fn(async (params: { sessionKey?: string }) => ({
       runId: "coordinator-provider-run",
       childSessionKey: params.sessionKey!,
@@ -2014,7 +2039,6 @@ Do it.
     ).execute("flowdown-route", {
       title: "Compile routed example",
       description: "Compile the reviewed Flowdown source.",
-      project_id: setup.project.id,
       members: [{ agentId: "flowdown-compiler", role: "compiler" }],
       workflow: fixture.workflow,
     });
@@ -2918,7 +2942,7 @@ Use the selected wait primitive.
 
   it("rejects flow_build when the sealed source changes after worker spawn", async () => {
     const fixture = createSignedFlow();
-    const callerSessionKey = "agent:main:aa:sealed-flowdown-build";
+    const callerSessionKey = callerIn("agent:main:aa:sealed-flowdown-build");
     const created = await createJobCreateTool(
       "main",
       callerSessionKey,
@@ -2933,7 +2957,6 @@ Use the selected wait primitive.
     ).execute("create-sealed-flowdown", {
       title: "Compile sealed Flowdown source",
       description: "Compile the exact operator-reviewed source.",
-      project_id: setup.project.id,
       members: [{ agentId: "flowdown-compiler", role: "compiler" }],
       workflow: fixture.workflow,
     });
