@@ -139,7 +139,13 @@ describe("system message model context", () => {
     expect(messageText(result!)).toContain("[Response interrupted by user]");
   });
 
-  it("rolls up only keys that opt into a model context limit", () => {
+  // The request's history IS the transcript: it changes only by delete, rewind
+  // or compaction, never because a later entry arrived. Until 2026-08-27 an
+  // entry with a rollupKey and a modelContextLimit had its older copies removed
+  // from the MIDDLE of this array while the transcript kept them, which lost the
+  // model content the operator could still see and moved the provider's cache
+  // prefix on every arrival. These four tests previously asserted the removal.
+  it("keeps every keyed entry the transcript holds, whatever limit it carries", () => {
     const ordinary = { role: "user", content: "operator message", timestamp: 2 } as AgentMessage;
 
     const result = finalizeSystemMessagesForModel([
@@ -156,16 +162,17 @@ describe("system message model context", () => {
     ]);
     const texts = result.map(messageText);
 
-    expect(result).toHaveLength(5);
-    expect(texts.some((text) => text.includes("Old configured state"))).toBe(false);
+    expect(result).toHaveLength(6);
+    // The limit no longer removes the older copy -- it is display grouping only.
+    expect(texts.some((text) => text.includes("Old configured state"))).toBe(true);
     expect(texts.some((text) => text.includes("Old audit event"))).toBe(true);
     expect(texts.some((text) => text.includes("Latest audit event"))).toBe(true);
     expect(texts.some((text) => text.includes("Unkeyed notice"))).toBe(true);
     expect(texts.some((text) => text.includes("Latest configured state"))).toBe(true);
-    expect(result[2]).toBe(ordinary);
+    expect(result[3]).toBe(ordinary);
   });
 
-  it("rolls legacy start/end keys into one latest live-voice state", () => {
+  it("keeps every legacy voice and speak-back state, not just the newest", () => {
     const result = finalizeSystemMessagesForModel([
       systemMessage({ text: "Old Speak-back state", rollupKey: "mode:speak-back" }),
       systemMessage({ text: "Old voice start", rollupKey: "voice:call-started" }),
@@ -176,23 +183,27 @@ describe("system message model context", () => {
     ]);
     const texts = result.map(messageText);
 
-    expect(result).toHaveLength(2);
-    expect(texts.some((text) => text.includes("Old Speak-back state"))).toBe(false);
-    expect(texts.some((text) => text.includes("Old voice start"))).toBe(false);
-    expect(texts.some((text) => text.includes("Old voice end"))).toBe(false);
-    expect(texts[0]).toContain("Latest Speak-back state");
-    expect(texts.some((text) => text.includes("Latest voice start"))).toBe(false);
-    expect(texts[1]).toContain("Latest voice end");
+    expect(result).toHaveLength(6);
+    for (const kept of [
+      "Old Speak-back state",
+      "Old voice start",
+      "Old voice end",
+      "Latest Speak-back state",
+      "Latest voice start",
+      "Latest voice end",
+    ]) {
+      expect(texts.some((text) => text.includes(kept))).toBe(true);
+    }
   });
 
-  it("removes the hidden assistant paired with a superseded voice start", () => {
+  it("keeps the hidden assistant paired with an earlier voice start", () => {
     const result = finalizeSystemMessagesForModel([
       systemMessage({
-        text: "Superseded voice start",
+        text: "Earlier voice start",
         rollupKey: "voice:call-state",
         modelContextLimit: 1,
       }),
-      hiddenInternalAssistant("Superseded hidden prime reply"),
+      hiddenInternalAssistant("Earlier hidden prime reply"),
       systemMessage({
         text: "Current voice end",
         rollupKey: "voice:call-state",
@@ -200,19 +211,22 @@ describe("system message model context", () => {
       }),
     ]);
 
-    expect(result).toHaveLength(1);
-    expect(messageText(result[0]!)).toContain("Current voice end");
-    expect(result.some((message) => messageText(message).includes("Superseded"))).toBe(false);
+    // Removing a superseded entry used to take its paired hidden assistant with
+    // it, widening the divergence to a pair. Both now survive.
+    expect(result).toHaveLength(3);
+    expect(messageText(result[0]!)).toContain("Earlier voice start");
+    expect(messageText(result[1]!)).toBe("Earlier hidden prime reply");
+    expect(messageText(result[2]!)).toContain("Current voice end");
   });
 
-  it("retains the hidden assistant paired with the current voice start", () => {
+  it("keeps both hidden assistants when two voice starts are in history", () => {
     const result = finalizeSystemMessagesForModel([
       systemMessage({
-        text: "Superseded voice start",
+        text: "Earlier voice start",
         rollupKey: "voice:call-state",
         modelContextLimit: 1,
       }),
-      hiddenInternalAssistant("Superseded hidden prime reply"),
+      hiddenInternalAssistant("Earlier hidden prime reply"),
       systemMessage({
         text: "Current voice start",
         rollupKey: "voice:call-state",
@@ -221,10 +235,86 @@ describe("system message model context", () => {
       hiddenInternalAssistant("Current hidden prime reply"),
     ]);
 
-    expect(result).toHaveLength(2);
-    expect(messageText(result[0]!)).toContain("Current voice start");
-    expect(messageText(result[1]!)).toBe("Current hidden prime reply");
-    expect(result[1]).not.toHaveProperty("openclawDisplay");
+    expect(result).toHaveLength(4);
+    expect(messageText(result[2]!)).toContain("Current voice start");
+    expect(messageText(result[3]!)).toBe("Current hidden prime reply");
+    expect(result[3]).not.toHaveProperty("openclawDisplay");
+  });
+
+  // The defect this reversal exists for, stated as the fixture that measured it.
+  // Before: a second arrival removed the first from the middle, so the array the
+  // model saw diverged from the previous turn's at the elided position and the
+  // cache prefix moved from there. After: the model-bound array is the
+  // transcript, so turn N's array is a strict PREFIX of turn N+1's.
+  it("leaves the model-bound array a strict prefix of itself across an arrival", () => {
+    const reminder = (n: number): AgentMessage =>
+      systemMessage({
+        text: `Reminder ${n}`,
+        rollupKey: "memory:conversation-reminder",
+        modelContextLimit: 1,
+      });
+
+    // A transcript only ever grows at the END, so the turn-N history is a
+    // literal prefix of the turn-N+1 history. The claim under test is that the
+    // adapter PRESERVES that property -- the roll-up used to break it by
+    // removing the earlier reminder from the middle.
+    const turnN: AgentMessage[] = [
+      { role: "user", content: "question 0", timestamp: 0 } as AgentMessage,
+      reminder(1),
+      { role: "user", content: "question 1", timestamp: 1 } as AgentMessage,
+      { role: "user", content: "question 2", timestamp: 2 } as AgentMessage,
+    ];
+    const turnNPlus1: AgentMessage[] = [
+      ...turnN,
+      reminder(2),
+      { role: "user", content: "question 3", timestamp: 3 } as AgentMessage,
+    ];
+
+    const beforeArrival = prepareSystemMessagesForModel(turnN);
+    const afterArrival = prepareSystemMessagesForModel(turnNPlus1);
+
+    // Nothing was taken out of the middle: every message of the earlier array is
+    // still at the same index, so the cached prefix survives the arrival.
+    expect(afterArrival.length).toBeGreaterThan(beforeArrival.length);
+    for (let index = 0; index < beforeArrival.length; index += 1) {
+      expect(messageText(afterArrival[index]!)).toBe(messageText(beforeArrival[index]!));
+    }
+    const texts = afterArrival.map(messageText);
+    expect(texts.some((text) => text.includes("Reminder 1"))).toBe(true);
+    expect(texts.some((text) => text.includes("Reminder 2"))).toBe(true);
+  });
+
+  // team-chat-guidance is the highest-volume rolled-up kind in the field (58
+  // copies on one measured thread), so it is the one where keeping every copy
+  // could plausibly confuse an agent about which message it is answering.
+  it("keeps every team-chat guidance block with the newest teammate message last", () => {
+    const result = finalizeSystemMessagesForModel([
+      systemMessage({
+        text: "Guidance for message 1",
+        type: "team-chat-guidance",
+        rollupKey: "team-chat-guidance:thread-1",
+        modelContextLimit: 1,
+      }),
+      { role: "user", content: "teammate message 1", timestamp: 1 } as AgentMessage,
+      systemMessage({
+        text: "Guidance for message 2",
+        type: "team-chat-guidance",
+        rollupKey: "team-chat-guidance:thread-1",
+        modelContextLimit: 1,
+      }),
+      { role: "user", content: "teammate message 2", timestamp: 2 } as AgentMessage,
+    ]);
+    const texts = result.map(messageText);
+
+    expect(result).toHaveLength(4);
+    expect(texts.some((text) => text.includes("Guidance for message 1"))).toBe(true);
+    expect(texts.some((text) => text.includes("Guidance for message 2"))).toBe(true);
+    // Ordering is what makes answering the newest natural: the live half of this
+    // claim is the shakedown's team-chat arm, not a unit test.
+    expect(texts[texts.length - 1]).toContain("teammate message 2");
+    expect(texts.indexOf("teammate message 2")).toBeGreaterThan(
+      texts.findIndex((text) => text.includes("Guidance for message 2")),
+    );
   });
 
   it("explains the first surviving message after history limiting", () => {

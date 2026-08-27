@@ -236,7 +236,12 @@ describe("sanitizeSessionHistory", () => {
     expect(result).toEqual(mockMessages);
   });
 
-  it("rolls out a superseded voice prime pair before stripping display metadata", async () => {
+  // Reversed 2026-08-27: the request's history is the transcript and changes
+  // only by delete, rewind or compaction. An earlier voice state and its paired
+  // hidden reply are no longer dropped because a later state arrived -- doing so
+  // removed content from the MIDDLE of the model-bound array and moved the
+  // provider's cache prefix on every arrival. Display metadata is still stripped.
+  it("keeps an earlier voice prime pair while stripping display metadata", async () => {
     setNonGoogleModelApi();
     const messages = castAgentMessages([
       {
@@ -274,12 +279,17 @@ describe("sanitizeSessionHistory", () => {
 
     const result = await sanitizeAnthropicHistory({ messages });
 
-    expect(result).toHaveLength(1);
+    expect(result).toHaveLength(3);
     expect(result[0]?.role).toBe("user");
+    // Stripping display metadata is unchanged -- that is transport hygiene, not
+    // a history mutation.
     expect(result).not.toContainEqual(
       expect.objectContaining({ openclawDisplay: expect.anything() }),
     );
-    expect(JSON.stringify(result)).not.toContain("Superseded");
+    // ...but the earlier state and its hidden reply are both still present.
+    expect(JSON.stringify(result)).toContain("Superseded voice start");
+    expect(JSON.stringify(result)).toContain("Superseded hidden prime reply");
+    expect(JSON.stringify(result)).toContain("Current voice end");
   });
 
   it("passes simple user-only history through for openai-responses", async () => {
