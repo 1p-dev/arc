@@ -1550,6 +1550,59 @@ describe("Engram coordinator store", () => {
     });
   });
 
+  // agency-agent#644. An accepted fault used to leave these columns NULL, so a
+  // reader could not tell "the run cleared nothing" from "nobody wrote it
+  // down" -- and the first reading of the customer's data took the NULLs at
+  // face value. The run reported what was still pending; record it.
+  it("records what was still pending when a run's own fault is settled", () => {
+    const db = createDb();
+    seedSpaces(db, ["probe"]);
+    const work = startRun(db, "probe", "probe-run", "owner:probe", 60_000, [
+      "inbox/a.md",
+      "inbox/b.md",
+    ]);
+
+    recordEngramFailureEpisode(
+      {
+        triggerQueueId: work.queueId,
+        reason: "Engram reported completion without a verified reduction in pending work.",
+        status: "failed",
+        // What the run said was still pending: `a` cleared, `b` left, plus one
+        // that arrived while it worked.
+        pendingSnapshotAfter: ["inbox/b.md", "inbox/arrived.md"],
+        now: BASE_TIME,
+      },
+      db,
+    );
+
+    const run = getEngramRun(work.run.id, db);
+    expect(run).toMatchObject({ status: "failed", pendingBefore: 2, pendingAfter: 2 });
+    expect(run?.inboxItemsCleared).toEqual(["a.md"]);
+    expect(run?.inboxItemsRemaining).toEqual(["b.md"]);
+  });
+
+  it("still records nothing when the fault had no snapshot to offer", () => {
+    const db = createDb();
+    seedSpaces(db, ["swept"]);
+    const work = startRun(db, "swept", "swept-run", "owner:swept", 60_000, ["inbox/a.md"]);
+
+    recordEngramFailureEpisode(
+      {
+        triggerQueueId: work.queueId,
+        reason: "Engram run missed its health-check deadline",
+        status: "timed_out",
+        now: BASE_TIME,
+      },
+      db,
+    );
+
+    // A lease sweep knows nothing about what the run had done. NULL here is
+    // honest; it is only dishonest when the run DID report and we dropped it.
+    const run = getEngramRun(work.run.id, db);
+    expect(run).toMatchObject({ status: "timed_out", pendingAfter: null });
+    expect(run?.inboxItemsCleared ?? null).toBeNull();
+  });
+
   it("faults a running queue by updating its actual run record", () => {
     const db = createDb();
     seedSpaces(db, ["legal"]);

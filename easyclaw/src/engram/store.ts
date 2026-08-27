@@ -2363,6 +2363,14 @@ function faultQueueRowInTransaction(
   db: DatabaseSync,
   disableSpace = false,
   failure?: EngramFailureClassification,
+  /**
+   * What was still pending when the run reported completion, for a fault the
+   * run itself accepted. Only `finishEngramRun` used to record this, and a
+   * fault settled through a failure episode never reaches it -- so the
+   * after-columns were NULL on every faulted run and a reader could not tell
+   * "the run cleared nothing" from "nobody wrote it down" (agency-agent#644).
+   */
+  pendingSnapshotAfter?: readonly string[] | null,
 ): { runIds: string[]; orphaned: boolean } {
   const error = reason.slice(0, 2000);
   const nowText = new Date(now).toISOString();
@@ -2396,6 +2404,42 @@ function faultQueueRowInTransaction(
           failure?.code ?? null,
           queue.id,
         );
+      if (pendingSnapshotAfter) {
+        // A second statement rather than widening the one above: when no
+        // snapshot is supplied the write must stay exactly as it was, and
+        // folding NULLs into the main UPDATE would erase rather than skip.
+        // `pending_after` is derived from the array, never taken on trust --
+        // a length mismatch must not be able to throw inside a failure
+        // episode, which is the one path that has to finish.
+        const cleared = clearedPendingItems(
+          pendingSnapshot,
+          pendingSnapshotAfter,
+          inboxItemFromPendingKey,
+        );
+        const remaining = remainingPendingItems(
+          pendingSnapshot,
+          pendingSnapshotAfter,
+          inboxItemFromPendingKey,
+        );
+        const organizeCleared = clearedPendingItems(
+          pendingSnapshot,
+          pendingSnapshotAfter,
+          organizeOnceItemFromPendingKey,
+        );
+        db.prepare(
+          `UPDATE engram_runs
+              SET pending_after = ?, inbox_items_cleared_json = ?,
+                  inbox_items_remaining_json = ?, organize_once_items_cleared_json = ?
+            WHERE queue_id = ? AND id IN (${runIds.map(() => "?").join(", ")})`,
+        ).run(
+          pendingSnapshotAfter.length,
+          JSON.stringify(cleared),
+          JSON.stringify(remaining),
+          JSON.stringify(organizeCleared),
+          queue.id,
+          ...runIds,
+        );
+      }
       if (Number(updated.changes) !== runIds.length) {
         throw new Error("engram_run_fault_settlement_lost");
       }
@@ -2510,6 +2554,13 @@ export function recordEngramFailureEpisode(
     reason: string;
     status: "failed" | "timed_out";
     failure?: EngramFailureClassification;
+    /**
+     * What was still pending when the run reported completion, for a fault the
+     * run accepted rather than one swept up after it. Recorded on the trigger's
+     * own run rows so the fault is diagnosable from the database instead of
+     * from the run's transcript on the instance (agency-agent#644).
+     */
+    pendingSnapshotAfter?: readonly string[] | null;
     now?: number;
     cooldownMs?: number;
   },
@@ -2561,6 +2612,9 @@ export function recordEngramFailureEpisode(
       db,
       false,
       params.failure,
+      // Only the TRIGGER's run gets the snapshot. The siblings cancelled below
+      // did not report anything, so there is nothing true to record for them.
+      params.pendingSnapshotAfter ?? null,
     );
     const cancelledRunIds: string[] = [];
     const siblingReason = `Cancelled because another Engram run triggered the global safety cooldown: ${reason}`;

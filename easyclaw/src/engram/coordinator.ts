@@ -1750,7 +1750,19 @@ export class EngramCoordinator {
     outcome: EngramCompletionOutcome,
   ): Promise<void> {
     if (!isPermanentMemorySpaceFailure(outcome.failure)) {
-      await this.failSuspicious(trigger, outcome.message, "failed", outcome.failure);
+      // The run told us what was still pending; carry it through so the row
+      // records it. Status stays "failed" -- whether an accepted fault should
+      // read `faulted` instead is an open question on agency-agent#644 and is
+      // not being decided in passing here.
+      await this.failSuspicious(
+        trigger,
+        outcome.message,
+        "failed",
+        outcome.failure,
+        undefined,
+        undefined,
+        outcome.pendingSnapshotAfter ?? null,
+      );
       return;
     }
 
@@ -1853,6 +1865,12 @@ export class EngramCoordinator {
     failure?: EngramFailureClassification,
     noticeSlug?: string,
     noticeFailure?: EngramFailureClassification,
+    /**
+     * Only for a fault the run itself accepted, where the run told us what was
+     * still pending. A lease sweep or a stalled run has nothing to offer here
+     * and must keep passing nothing (agency-agent#644).
+     */
+    pendingSnapshotAfter?: readonly string[] | null,
   ): Promise<EngramFailureEpisodeResult> {
     if (this.failureEpisode) return await this.failureEpisode;
     if (!this.activeQueueItems().some((item) => item.id === trigger.id)) {
@@ -1866,6 +1884,7 @@ export class EngramCoordinator {
       failure,
       noticeSlug,
       noticeFailure,
+      pendingSnapshotAfter,
     );
     try {
       return await this.failureEpisode;
@@ -1956,11 +1975,19 @@ export class EngramCoordinator {
     failure?: EngramFailureClassification,
     noticeSlug?: string,
     noticeFailure?: EngramFailureClassification,
+    pendingSnapshotAfter?: readonly string[] | null,
   ): Promise<EngramFailureEpisodeResult> {
     let transition: ReturnType<typeof recordEngramFailureEpisode>;
     try {
       transition = recordEngramFailureEpisode(
-        { triggerQueueId: trigger.id, reason, status, failure, now: this.now() },
+        {
+          triggerQueueId: trigger.id,
+          reason,
+          status,
+          failure,
+          pendingSnapshotAfter,
+          now: this.now(),
+        },
         this.db,
       );
     } catch (error) {
