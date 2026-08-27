@@ -30,6 +30,7 @@ const BROWSER_CLIPBOARD_CHANNEL = "easy.browser.clipboard.v1";
 const COPY_NEEDS_CONTROL_NOTICE = "Take control to copy from the browser";
 const PASTE_NEEDS_CONTROL_NOTICE = "Take control to paste into the browser";
 const CLIPBOARD_BLOCKED_NOTICE = "This browser blocked clipboard access";
+const EMPTY_REMOTE_CLIPBOARD_NOTICE = "Copy text in the remote browser first";
 
 type BrowserLoginDownload = {
   name: string;
@@ -252,6 +253,7 @@ export default function UrlPreviewPane({
   const [remoteClipboardText, setRemoteClipboardText] = useState<string | null>(null);
   const [browserDownloads, setBrowserDownloads] = useState<BrowserLoginDownload[]>([]);
   const clipboardNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const parentCopyRequestedRef = useRef(false);
   const fileEventTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const browserViewOnlyRef = useRef(initialBrowserViewOnly);
   const browserTransitionRef = useRef(0);
@@ -272,7 +274,7 @@ export default function UrlPreviewPane({
   }, []);
 
   const postClipboardMessage = useCallback(
-    (message: { action: "paste" | "sync"; text?: string }) => {
+    (message: { action: "paste" | "sync" | "copy"; text?: string }) => {
       const frameWindow = iframeRef.current?.contentWindow;
       if (!frameWindow || !browserFrameOrigin) {
         throw new Error("The browser window is not ready");
@@ -371,7 +373,7 @@ export default function UrlPreviewPane({
     }
     if (remoteClipboardText === null || remoteClipboardText.length === 0) {
       postClipboardMessage({ action: "sync" });
-      showClipboardNotice("Copy text in the remote browser first");
+      showClipboardNotice(EMPTY_REMOTE_CLIPBOARD_NOTICE);
       return;
     }
     setClipboardBusy("copy");
@@ -601,11 +603,41 @@ export default function UrlPreviewPane({
         );
       } else if (message.action === "clipboard-blocked") {
         showClipboardNotice(CLIPBOARD_BLOCKED_NOTICE);
+      } else if (message.action === "copy-result") {
+        if (!parentCopyRequestedRef.current) return;
+        parentCopyRequestedRef.current = false;
+        const text = typeof message.text === "string" ? message.text : "";
+        if (!text) {
+          showClipboardNotice(EMPTY_REMOTE_CLIPBOARD_NOTICE);
+          return;
+        }
+        setRemoteClipboardText(text);
+        void writeSystemClipboard(text).then(
+          () => showClipboardNotice("Copied"),
+          () => showClipboardNotice(CLIPBOARD_BLOCKED_NOTICE),
+        );
       }
     };
     window.addEventListener("message", handleClipboardMessage);
     return () => window.removeEventListener("message", handleClipboardMessage);
   }, [browserFrameOrigin, showClipboardNotice]);
+
+  useEffect(() => {
+    if (!browserFrameOrigin || block || !browserViewOnly) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || event.code !== "KeyC" || (!event.ctrlKey && !event.metaKey)) return;
+      // Never take over a copy of something selected on this page.
+      if ((window.getSelection?.()?.toString() ?? "") !== "") return;
+      parentCopyRequestedRef.current = true;
+      try {
+        postClipboardMessage({ action: "copy" });
+      } catch {
+        parentCopyRequestedRef.current = false;
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [block, browserFrameOrigin, browserViewOnly, postClipboardMessage]);
 
   // Draggable controls (same pattern as FilePreviewPane)
   const controlsRef = useRef<HTMLDivElement>(null);

@@ -390,6 +390,24 @@ window.addEventListener("message", (event) => {
     return;
   }
 
+  if (message.action === "copy") {
+    // The wide preview asks for this when the person presses Ctrl+C while
+    // watching: the shield keeps focus out of this frame, so the parent runs
+    // the local write and we only fetch what the remote holds.
+    const rfb = UI.rfb;
+    if (!rfb || !UI.connected) {
+      send("copy-result", { text: "" });
+      return;
+    }
+    clearLocalCopyRequest();
+    sendRemoteCopyShortcut(rfb);
+    window.setTimeout(
+      () => send("copy-result", { text: clipboardText() }),
+      REMOTE_COPY_FALLBACK_MS,
+    );
+    return;
+  }
+
   if (message.action === "view-only") {
     applyInputMode(false);
     return;

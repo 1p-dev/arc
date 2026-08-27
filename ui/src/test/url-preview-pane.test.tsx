@@ -459,6 +459,72 @@ describe("UrlPreviewPane", () => {
     expect(screen.getByText("Copied")).toBeInTheDocument();
   });
 
+  it("copies from the remote browser on Ctrl+C while watching (#640)", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { readText: vi.fn(), writeText } });
+    render(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/token/?mode=observe"
+        onClose={() => {}}
+      />,
+    );
+    const frame = screen.getByTitle("URL Preview") as HTMLIFrameElement;
+    const postMessage = vi.spyOn(frame.contentWindow!, "postMessage");
+    fireEvent.load(frame);
+
+    // The view-only shield keeps focus out of the viewer, so the shortcut only
+    // ever reaches this page -- it has to ask the bridge to run the copy.
+    fireEvent.keyDown(window, { code: "KeyC", ctrlKey: true });
+    expect(postMessage).toHaveBeenCalledWith(
+      { channel: "easy.browser.clipboard.v1", action: "copy" },
+      "https://gateway.example",
+    );
+
+    const result = new MessageEvent("message", {
+      data: {
+        channel: "easy.browser.clipboard.v1",
+        action: "copy-result",
+        text: "wp-application-password",
+      },
+      origin: "https://gateway.example",
+    });
+    Object.defineProperty(result, "source", { value: frame.contentWindow });
+    await act(async () => {
+      window.dispatchEvent(result);
+      await Promise.resolve();
+    });
+
+    expect(writeText).toHaveBeenCalledWith("wp-application-password");
+    expect(screen.getByText("Copied")).toBeInTheDocument();
+  });
+
+  it("leaves Ctrl+C alone when something on the page is selected (inversion)", () => {
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      clipboard: { readText: vi.fn(), writeText: vi.fn() },
+    });
+    render(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/token/?mode=observe"
+        onClose={() => {}}
+      />,
+    );
+    const frame = screen.getByTitle("URL Preview") as HTMLIFrameElement;
+    const postMessage = vi.spyOn(frame.contentWindow!, "postMessage");
+    fireEvent.load(frame);
+    postMessage.mockClear();
+    vi.spyOn(window, "getSelection").mockReturnValue({
+      toString: () => "text the person selected in the chat",
+    } as unknown as Selection);
+
+    fireEvent.keyDown(window, { code: "KeyC", ctrlKey: true });
+
+    expect(postMessage).not.toHaveBeenCalledWith(
+      { channel: "easy.browser.clipboard.v1", action: "copy" },
+      "https://gateway.example",
+    );
+  });
+
   it("keeps paste into the browser behind control, and says so (#640)", () => {
     render(
       <UrlPreviewPane
