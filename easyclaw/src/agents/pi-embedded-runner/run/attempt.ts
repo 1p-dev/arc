@@ -197,6 +197,7 @@ import { dropThinkingBlocks } from "../thinking.js";
 import { collectAllowedToolNames } from "../tool-name-allowlist.js";
 import { installToolResultContextGuard } from "../tool-result-context-guard.js";
 import { splitSdkTools } from "../tool-split.js";
+import { withEphemeralModelContent, withTrailingModelContext } from "../trailing-model-context.js";
 import { recordSessionLoad, wrapStreamFnTurnTiming } from "../turn-timing.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
 import { flushPendingToolResultsAfterIdle } from "../wait-for-idle-before-flush.js";
@@ -248,6 +249,7 @@ import {
   prepareInputSystemEntryRetryForModel,
   runInputSystemEntryBatchTurn,
   runInputSystemEntryTurn,
+  SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE,
 } from "./input-system-entry.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
@@ -1647,6 +1649,10 @@ export async function resolvePromptBuildHookResult(params: {
     appendFinalSystemContext: joinPresentTextSegments([
       promptBuildResult?.appendFinalSystemContext,
       legacyResult?.appendFinalSystemContext,
+    ]),
+    appendTrailingModelContext: joinPresentTextSegments([
+      promptBuildResult?.appendTrailingModelContext,
+      legacyResult?.appendTrailingModelContext,
     ]),
     // G1 patch (tiered-tools-visibility): pass the per-turn tools filter
     // through. Only meaningful on the "tools" phase; ignored elsewhere.
@@ -3530,6 +3536,25 @@ export async function runEmbeddedAttempt(
                 );
             }
           }
+
+          // Per-turn context whose VALUE changes between turns (a coordinator's
+          // job counters today) rides at the END of the model-bound message
+          // array, never in the cached system prompt. Deliberately outside the
+          // mid-turn-prompt gate above: this is not prompt composition, and an
+          // agent with a suppressed base prompt still gets its own context.
+          // Model-only -- appended to the provider Context and never handed to
+          // SessionManager, so a per-turn value cannot grow the transcript.
+          // See trailing-model-context.ts.
+          const trailingModelContext = hookResult?.appendTrailingModelContext?.trim();
+          if (trailingModelContext) {
+            const innerStreamFn = activeSession.agent.streamFunction;
+            activeSession.agent.streamFunction = (model, context, options) =>
+              innerStreamFn(
+                model,
+                withTrailingModelContext(context, trailingModelContext),
+                options,
+              );
+          }
         }
 
         if (!engramCompactionSession) {
@@ -3817,6 +3842,19 @@ export async function runEmbeddedAttempt(
               });
               if (retryMessages !== activeSession.agent.state.messages) {
                 activeSession.agent.state.messages = retryMessages;
+                // The notice lives only in the model-bound copy, so this
+                // message's text no longer matches the persisted one. Register
+                // it as ephemeral and the shared placement rule keeps the final
+                // cache breakpoint off it. See trailing-model-context.ts.
+                const innerStreamFn = activeSession.agent.streamFunction;
+                activeSession.agent.streamFunction = (model, context, options) =>
+                  innerStreamFn(
+                    model,
+                    withEphemeralModelContent(context, [
+                      SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE,
+                    ]),
+                    options,
+                  );
               }
             }
             fallbackSystemEntry = prepareGuardedFallbackContinuation({

@@ -1573,6 +1573,19 @@ export type PluginHookBeforePromptBuildResult = {
    */
   appendFinalSystemContext?: string;
   /**
+   * Per-turn context delivered at the END of the model-bound message array
+   * instead of in the system prompt, and never persisted to the transcript.
+   *
+   * Use this for anything whose VALUE changes between turns of one session --
+   * live counters, status lines, anything recomputed per turn. In the system
+   * prompt such text invalidates every message token behind it (Anthropic
+   * caches tools -> system -> messages), which cost a live tenant $4.40 a turn
+   * for a 41-character job-counter line. At the tail it costs only its own
+   * tokens. Static text belongs in `appendFinalSystemContext`, where it is
+   * cached. See `agents/pi-embedded-runner/trailing-model-context.ts`.
+   */
+  appendTrailingModelContext?: string;
+  /**
    * G1 patch (tiered-tools-visibility): per-turn filter for the API tools array.
    * Applied after the existing per-agent allow/deny policy resolves but BEFORE
    * effectiveTools is built and handed to the SDK. Lets plugins subset the
@@ -1597,6 +1610,7 @@ export const PLUGIN_PROMPT_MUTATION_RESULT_FIELDS = [
   "prependSystemContext",
   "appendSystemContext",
   "appendFinalSystemContext",
+  "appendTrailingModelContext",
   "tools",
 ] as const satisfies readonly (keyof PluginHookBeforePromptBuildResult)[];
 

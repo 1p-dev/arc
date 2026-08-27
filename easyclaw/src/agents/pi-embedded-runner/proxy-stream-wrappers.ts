@@ -3,6 +3,7 @@ import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
 import { getFinalSystemContextForCache } from "./system-prompt-cache-context.js";
+import { getEphemeralModelContent } from "./trailing-model-context.js";
 const KILOCODE_FEATURE_HEADER = "X-KILOCODE-FEATURE";
 const KILOCODE_FEATURE_DEFAULT = "openclaw";
 const KILOCODE_FEATURE_ENV_VAR = "KILOCODE_FEATURE";
@@ -281,6 +282,110 @@ function splitFinalSystemContextCacheBlock(
   }
 }
 
+/** The object-shaped content blocks of a payload message, in order. */
+function messageContentBlocks(message: Record<string, unknown>): Array<Record<string, unknown>> {
+  if (!Array.isArray(message.content)) {
+    return [];
+  }
+  return message.content.filter(
+    (block): block is Record<string, unknown> =>
+      Boolean(block) && typeof block === "object" && !Array.isArray(block),
+  );
+}
+
+/** True when this message carries any of the turn's ephemeral wire texts. */
+function isEphemeralMessage(
+  message: Record<string, unknown>,
+  ephemeralTexts: readonly string[],
+): boolean {
+  const carries = (text: string): boolean => {
+    if (typeof message.content === "string") {
+      return message.content.includes(text);
+    }
+    return messageContentBlocks(message).some(
+      (block) => typeof block.text === "string" && block.text.includes(text),
+    );
+  };
+  return ephemeralTexts.some(carries);
+}
+
+/**
+ * Put the final message cache breakpoint on the last STABLE message.
+ *
+ * The payload allows four breakpoints and the message-array cache exists only
+ * as the prefix ending at the last one, so that marker must sit on content that
+ * will be byte-identical next turn. Ephemeral, model-only injections are not:
+ * marking one caches text that is gone next turn, the next request cannot match
+ * that entry, and it falls back to the system breakpoint — losing the entire
+ * message cache every turn the injection fires.
+ *
+ * So: strip the marker from any trailing ephemeral messages and re-place it on
+ * the newest non-ephemeral user-role message, carrying the same TTL. The
+ * ephemeral tail then sits after the cached prefix and costs only its own
+ * tokens.
+ *
+ * A no-op when the turn registered no ephemeral content, which is every
+ * ordinary turn — the existing placement is untouched.
+ */
+function placeFinalMessageCacheMarkerOnStableContent(
+  payload: Record<string, unknown>,
+  ephemeralTexts: readonly string[] | undefined,
+): void {
+  if (!ephemeralTexts?.length || !Array.isArray(payload.messages)) {
+    return;
+  }
+
+  let released: AnthropicCacheControl | undefined;
+  let stableUserMessage: Record<string, unknown> | undefined;
+
+  for (let index = payload.messages.length - 1; index >= 0; index -= 1) {
+    const candidate = payload.messages[index];
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+      continue;
+    }
+    const message = candidate as Record<string, unknown>;
+    if (message.role !== "user") {
+      continue;
+    }
+    if (isEphemeralMessage(message, ephemeralTexts)) {
+      // Remember the TTL we are taking off so the stable site inherits it
+      // rather than a re-derived default, then clear it.
+      for (const block of messageContentBlocks(message)) {
+        const control = normalizeAnthropicCacheControl(block.cache_control);
+        if (control && (!released || control.ttl === "1h")) {
+          released = control;
+        }
+        delete block.cache_control;
+      }
+      continue;
+    }
+    stableUserMessage = message;
+    break;
+  }
+
+  if (!stableUserMessage) {
+    // Nothing stable to mark (a first turn whose only user content is
+    // ephemeral). Leaving the messages unmarked is correct: the system
+    // breakpoint still caches the prompt, and there is no prefix worth
+    // caching behind it yet.
+    return;
+  }
+
+  const cacheControl = released ?? findAnthropicPayloadCacheControl(payload);
+  if (!cacheControl) {
+    return;
+  }
+  if (typeof stableUserMessage.content === "string" && stableUserMessage.content.length > 0) {
+    stableUserMessage.content = [
+      { type: "text", text: stableUserMessage.content, cache_control: { ...cacheControl } },
+    ];
+    return;
+  }
+  if (Array.isArray(stableUserMessage.content)) {
+    markLastEntryWithAnthropicCacheControl(stableUserMessage.content, cacheControl);
+  }
+}
+
 function findBedrockPayloadCachePoint(
   payload: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
@@ -351,6 +456,7 @@ export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | unde
 
     const originalOnPayload = options?.onPayload;
     const finalSystemContext = getFinalSystemContextForCache(context);
+    const ephemeralModelContent = getEphemeralModelContent(context);
     return underlying(model, context, {
       ...options,
       onPayload: (payload) => {
@@ -380,6 +486,7 @@ export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | unde
         if (Array.isArray(tools)) {
           markLastEntryEphemeral(tools);
         }
+        placeFinalMessageCacheMarkerOnStableContent(obj, ephemeralModelContent);
         return originalOnPayload?.(payload, model);
       },
     });
@@ -420,6 +527,7 @@ function createAnthropicCacheControlWrapper(
     }
     const originalOnPayload = options?.onPayload;
     const finalSystemContext = getFinalSystemContextForCache(context);
+    const ephemeralModelContent = getEphemeralModelContent(context);
     return underlying(model, context, {
       ...options,
       onPayload: (payload) => {
@@ -451,6 +559,7 @@ function createAnthropicCacheControlWrapper(
             }
           }
         }
+        placeFinalMessageCacheMarkerOnStableContent(payloadObj, ephemeralModelContent);
         return originalOnPayload?.(payload, model);
       },
     });

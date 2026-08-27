@@ -9,6 +9,7 @@ import {
   createOpenRouterWrapper,
 } from "./proxy-stream-wrappers.js";
 import { withFinalSystemContextForCache } from "./system-prompt-cache-context.js";
+import { withTrailingModelContext } from "./trailing-model-context.js";
 
 describe("proxy stream wrappers", () => {
   it("adds OpenRouter attribution headers to stream options", () => {
@@ -87,6 +88,125 @@ describe("proxy stream wrappers", () => {
     void wrapped(model, { messages: [] }, { onPayload: (payload) => (observed = payload) });
 
     expect(observed).toEqual({ messages: [] });
+  });
+
+  // #631. The message-array cache exists ONLY as the prefix ending at the last
+  // cache breakpoint, and that marker goes on the last user-role message --
+  // exactly where ephemeral per-turn content lands. Marking ephemeral text
+  // caches something that is gone next turn: the next request cannot match the
+  // entry and falls back to the system breakpoint, losing the whole message
+  // cache. Moving volatile text out of the system prompt without moving the
+  // marker changes nothing measurable, so this is the acceptance line.
+  describe("final message cache breakpoint placement", () => {
+    const anthropicModel = {
+      api: "anthropic",
+      provider: "anthropic",
+      id: "claude-sonnet-4-5",
+    } as Model<"anthropic">;
+
+    const payloadWithTrailingEntry = (trailingText: string) => ({
+      system: [{ type: "text", text: "base prompt", cache_control: { type: "ephemeral" } }],
+      messages: [
+        { role: "user", content: [{ type: "text", text: "stable question" }] },
+        { role: "assistant", content: [{ type: "text", text: "stable answer" }] },
+        {
+          role: "user",
+          content: [{ type: "text", text: trailingText, cache_control: { type: "ephemeral" } }],
+        },
+      ],
+      tools: [{ name: "tool_a" }],
+    });
+
+    const runDirectAnthropic = (context: Context, payload: Record<string, unknown>) => {
+      let observed: unknown;
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.(payload, {} as Model<"anthropic">);
+        return createAssistantMessageEventStream();
+      };
+      const wrapped = createAnthropicToolsCacheWrapper(baseStreamFn);
+      void wrapped(anthropicModel, context, { onPayload: (p) => (observed = p) });
+      return observed as { messages: Array<Record<string, any>> };
+    };
+
+    it("keeps the marker off an ephemeral trailing entry and puts it on the last stable message", () => {
+      const context = withTrailingModelContext(
+        { messages: [] },
+        '[Job "Rollout" status: 1 pending, 0 in progress, 0 done, 0 failed]',
+      );
+      const trailingText =
+        '[system] [Job "Rollout" status: 1 pending, 0 in progress, 0 done, 0 failed]';
+      const observed = runDirectAnthropic(context, payloadWithTrailingEntry(trailingText));
+
+      // The volatile entry must carry no breakpoint at all...
+      expect(observed.messages[2].content[0].cache_control).toBeUndefined();
+      // ...and the newest stable user message must carry it instead.
+      expect(observed.messages[0].content[0].cache_control).toEqual({ type: "ephemeral" });
+    });
+
+    it("hands the released TTL to the stable message rather than re-deriving a default", () => {
+      const context = withTrailingModelContext({ messages: [] }, "counters");
+      const payload = payloadWithTrailingEntry("[system] counters");
+      (payload.messages[2] as any).content[0].cache_control = { type: "ephemeral", ttl: "1h" };
+      const observed = runDirectAnthropic(context, payload);
+
+      expect(observed.messages[2].content[0].cache_control).toBeUndefined();
+      expect(observed.messages[0].content[0].cache_control).toEqual({
+        type: "ephemeral",
+        ttl: "1h",
+      });
+    });
+
+    it("leaves an ordinary turn's placement untouched when nothing ephemeral was registered", () => {
+      const payload = payloadWithTrailingEntry("an ordinary last user message");
+      const observed = runDirectAnthropic({ messages: [] }, payload);
+
+      // No ephemeral content this turn: the last user message keeps its marker
+      // and the first is not promoted.
+      expect(observed.messages[2].content[0].cache_control).toEqual({ type: "ephemeral" });
+      expect(observed.messages[0].content[0].cache_control).toBeUndefined();
+    });
+
+    it("marks nothing when every user message this turn is ephemeral", () => {
+      const context = withTrailingModelContext({ messages: [] }, "counters");
+      const observed = runDirectAnthropic(context, {
+        system: [{ type: "text", text: "base prompt", cache_control: { type: "ephemeral" } }],
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "[system] counters", cache_control: { type: "ephemeral" } },
+            ],
+          },
+        ],
+        tools: [{ name: "tool_a" }],
+      });
+
+      expect(observed.messages[0].content[0].cache_control).toBeUndefined();
+    });
+
+    it("applies the same rule on the OpenRouter Anthropic path", () => {
+      const context = withTrailingModelContext({ messages: [] }, "counters");
+      const payload = payloadWithTrailingEntry("[system] counters");
+      let observed: unknown;
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.(payload, {} as Model<"openai-completions">);
+        return createAssistantMessageEventStream();
+      };
+      const wrapped = createOpenRouterSystemCacheWrapper(baseStreamFn);
+      void wrapped(
+        {
+          api: "openai-completions",
+          provider: "openrouter",
+          id: "anthropic/claude-sonnet-4.5",
+        } as Model<"openai-completions">,
+        context,
+        { onPayload: (p) => (observed = p) },
+      );
+
+      const messages = (observed as { messages: Array<Record<string, any>> }).messages;
+      expect(messages[2].content[0].cache_control).toBeUndefined();
+      expect(messages[0].content[0].cache_control).toEqual({ type: "ephemeral" });
+    });
   });
 
   describe("cache_control on tool definitions", () => {

@@ -61,6 +61,13 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "mode-change", // a conversation mode was enabled or disabled
   "team-chat-guidance", // hidden delivery guidance paired with an incoming teammate message
   "engram-session-context", // context and admitted work injected for an Engram turn
+  // Per-turn agent context (today: a coordinator's job counters) appended to the
+  // MODEL-bound message array only. Never persisted, so it never reaches the
+  // transcript, the UI, or a later compaction sizing pass; it exists so volatile
+  // per-turn text stays out of the cached system prompt. See
+  // `agents/pi-embedded-runner/trailing-model-context.ts`. Cannot start a turn,
+  // so it needs no `engram/runtime-policy.ts` tool classification.
+  "agent-turn-context",
   "system-notice", // catch-all operator/system message
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
   "resource-pressure", // container memory pressure changed (resource monitor, #138)
