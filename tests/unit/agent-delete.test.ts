@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, getDb } from "../../plugin/src/db.js";
 import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
+import { configureEngramCoordinatorClient } from "../../plugin/src/engram-coordinator-bridge.js";
 
 // agent_delete — the safe, CONFIRM-LOCKED delete path (there was none: the
 // admin TOOL surface had create/update/inspect only, and hand-editing
@@ -72,6 +73,25 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  // Agent teardown now removes each Space's coordinator row before unregistering
+  // it (#643), so the teardown path needs a coordinator client. Without one it
+  // fails closed and `memory_space_registrations` reports not-ok -- which is the
+  // correct product behaviour, but it is not what these tests are about.
+  configureEngramCoordinatorClient({
+    getMemoryStates: async () => [],
+    triggerSleep: async () => {
+      throw new Error("not used in agent-delete tests");
+    },
+    updateMemorySettings: async () => {
+      throw new Error("not used in agent-delete tests");
+    },
+    deleteMemory: async (slug: string) => ({
+      slug,
+      memorySettingsDeleted: true,
+      queueItemSettled: false,
+      cancelledRunId: null,
+    }),
+  } as never);
   dbRuntime.openError = undefined;
   sandboxRuntime.deprovisionSandboxUser.mockClear();
   configRuntime.writeError = undefined;
