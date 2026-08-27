@@ -20,6 +20,7 @@ const hookMocks = vi.hoisted(() => ({
 }));
 
 let cfg: Record<string, unknown> = {};
+const requiredArgsToolCalls: Array<Record<string, unknown>> = [];
 let lastCreateOpenClawToolsContext: Record<string, unknown> | undefined;
 
 // Perf: keep this suite pure unit. Mock heavyweight config/session modules.
@@ -113,6 +114,20 @@ vi.mock("../agents/openclaw-tools.js", async (importOriginal) => {
       name: "sessions_send",
       parameters: { type: "object", properties: {} },
       execute: async () => ({ ok: true }),
+    },
+    {
+      // Mirrors job_cancel (#638): declares required fields and dereferences
+      // one of them, so a hole reaches it as `undefined` and it throws.
+      name: "required_args_test",
+      parameters: {
+        type: "object",
+        properties: { jobId: { type: "string" }, reason: { type: "string" } },
+        required: ["jobId", "reason"],
+      },
+      execute: async (_id: string, params: Record<string, unknown>) => {
+        requiredArgsToolCalls.push(params);
+        return { ok: true, reason: (params.reason as string).slice(0, 4) };
+      },
     },
     {
       name: "gateway",
@@ -263,6 +278,15 @@ beforeEach(() => {
 const resolveGatewayToken = (): string => TEST_GATEWAY_TOKEN;
 const gatewayAuthHeaders = () => ({ authorization: `Bearer ${resolveGatewayToken()}` });
 
+const allowRequiredArgsToolForMain = () => {
+  cfg = {
+    ...cfg,
+    agents: {
+      list: [{ id: "main", default: true, tools: { allow: ["required_args_test"] } }],
+    },
+  };
+};
+
 const allowAgentsListForMain = () => {
   cfg = {
     ...cfg,
@@ -398,6 +422,84 @@ describe("POST /tools/invoke", () => {
         }),
       }),
     );
+  });
+
+  // #638. The agent-facing dispatch path validates against the tool's own
+  // `parameters`; this loopback path did not, so the same tool had two contracts
+  // depending on how it was called. A missing required field reached the handler
+  // as `undefined` and surfaced as an opaque "tool execution failed" naming
+  // neither the tool, the field, nor the fact that a parameter was missing --
+  // indistinguishable from the tool being broken, and after whatever partial
+  // state the handler managed before it threw.
+  describe("required-field enforcement", () => {
+    beforeEach(() => {
+      requiredArgsToolCalls.length = 0;
+    });
+
+    it("refuses a missing required field by name, before the handler runs", async () => {
+      allowRequiredArgsToolForMain();
+      const res = await invokeToolAuthed({
+        tool: "required_args_test",
+        args: { jobId: "job-1" },
+        sessionKey: "main",
+      });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.ok).toBe(false);
+      expect(body.error.message).toContain("required_args_test");
+      expect(body.error.message).toContain("reason");
+      expect(body.error.message).toContain("missing required parameter");
+      // The whole point: the handler never saw the hole.
+      expect(requiredArgsToolCalls).toHaveLength(0);
+    });
+
+    it("names every missing field, not just the first", async () => {
+      allowRequiredArgsToolForMain();
+      const res = await invokeToolAuthed({
+        tool: "required_args_test",
+        args: {},
+        sessionKey: "main",
+      });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error.message).toContain("missing required parameters");
+      expect(body.error.message).toContain("jobId");
+      expect(body.error.message).toContain("reason");
+      expect(requiredArgsToolCalls).toHaveLength(0);
+    });
+
+    it("runs the tool when every required field is present", async () => {
+      allowRequiredArgsToolForMain();
+      const res = await invokeToolAuthed({
+        tool: "required_args_test",
+        args: { jobId: "job-1", reason: "because" },
+        sessionKey: "main",
+      });
+
+      expect(res.status).toBe(200);
+      expect(requiredArgsToolCalls).toHaveLength(1);
+    });
+
+    it("still accepts an unknown extra property (#629 boundary, deliberately untouched)", async () => {
+      allowRequiredArgsToolForMain();
+      const res = await invokeToolAuthed({
+        tool: "required_args_test",
+        args: { jobId: "job-1", reason: "because", project_id: "somewhere-else" },
+        sessionKey: "main",
+      });
+
+      expect(res.status).toBe(200);
+      expect(requiredArgsToolCalls).toHaveLength(1);
+    });
+
+    it("leaves a tool that declares no required fields alone", async () => {
+      allowAgentsListForMain();
+      const res = await invokeAgentsListAuthed({ sessionKey: "main" });
+
+      expect(res.status).toBe(200);
+    });
   });
 
   it("opts direct gateway tool invocation into gateway subagent binding", async () => {
