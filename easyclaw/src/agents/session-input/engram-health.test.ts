@@ -522,6 +522,48 @@ describe("Engram health check reaches a run that is still working (agency-agent#
     expect(queuedTurn).toHaveBeenCalledOnce();
   });
 
+  it("stops retrying the moment the target itself rejects the steer", async () => {
+    // A plain refusal means "not streaming right now" and is worth waiting
+    // out. A THROWN steer means the admission is dead -- the run was aborted
+    // -- and on mai the first fix hammered that every two seconds for ninety
+    // seconds (agency-agent#627).
+    const db = createDb();
+    const health = prepareRunningHealthCheck(db);
+    mocks.loadSessionEntry.mockReturnValue({
+      cfg: { agents: { list: [{ id: "engram" }] } },
+      entry: { sessionId: "engram-aborted-session" },
+      canonicalKey: health.sessionKey,
+      storePath: "missing-sessions.db",
+    });
+    let attempts = 0;
+    mocks.steerSystemEntryIntoActiveRun.mockImplementation(() => {
+      attempts += 1;
+      if (attempts === 1) return false;
+      throw new Error("engram_admission_prepared_run_not_active");
+    });
+
+    const queuedTurn = vi.fn(async () => ({ runId: "health-follow-up" }));
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn() },
+      subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
+      runFromStoredAuthority: queuedTurn,
+    });
+
+    service.start();
+    await service.deliver({
+      ...healthDelivery(health),
+      steerRetry: { attempts: 50, delayMs: 100 },
+    });
+    await service.waitForIdle();
+    service.stop();
+
+    // One refusal, one throw, done -- plus the FIFO path's own single attempt.
+    // Not fifty-one.
+    expect(mocks.steerSystemEntryIntoActiveRun).toHaveBeenCalledTimes(3);
+    expect(queuedTurn).toHaveBeenCalledOnce();
+  });
+
   it("makes a repeat delivery of the same check a no-op", async () => {
     const db = createDb();
     const health = prepareRunningHealthCheck(db);

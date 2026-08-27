@@ -39,27 +39,28 @@ export function parseEngramFailureFromError(error: unknown): EngramFailureClassi
 }
 
 /**
- * The gateway asked, could not get the question to the run, and gave up
- * (agency-agent#627). This is a coordinator-side delivery fault, so its scope
- * is `system` and never `memory_space`: nothing is wrong with the Space, and a
- * `memory_space` scope here would disable an innocent Space instead.
+ * A health check went unanswered AND the run's session has written nothing for
+ * longer than the idle limit (agency-agent#627). The unanswered probe alone is
+ * not evidence: it can only join the run between model turns, and a long
+ * generation blocks it for minutes. Silence is the evidence.
  *
- * Before this existed, the lease-recovery sweep faulted with no classification
- * at all, which is why the operator notice lost its Classification and
- * Remediation lines and said only "Engram run missed its health-check
- * deadline" -- a run that had never been asked anything.
+ * `system`, never `memory_space`: an unresponsive run is the coordinator's
+ * problem, and a `memory_space` scope here would disable an innocent Space.
+ * Before this the lease sweep faulted with no classification at all, which is
+ * why the operator notice lost its Classification and Remediation lines.
  */
-export function engramHealthCheckUndeliveredFailure(slug: string): EngramFailureClassification {
+export function engramRunSilentFailure(slug: string, idleMs: number): EngramFailureClassification {
+  const minutes = Math.max(1, Math.round(idleMs / 60_000));
   return {
     scope: "system",
     permanence: "transient",
     category: "health_supervision",
-    code: "health_check_undelivered",
+    code: "run_silent",
     reason:
-      `Engram could not deliver its health check to the run for Memory Space ${JSON.stringify(slug)}. ` +
-      `The run did not accept the check within the delivery window, so it could not be confirmed healthy.`,
+      `Engram run for Memory Space ${JSON.stringify(slug)} did not acknowledge the gateway health check ` +
+      `and has written nothing for ${minutes} minutes.`,
     remediation:
-      "No Memory Space action is needed. The run was stopped as a precaution; sleep resumes when the cooldown lapses or an operator clears it.",
+      "No Memory Space action is needed. The run was stopped as unresponsive; sleep resumes when the cooldown lapses or an operator clears it.",
   };
 }
 

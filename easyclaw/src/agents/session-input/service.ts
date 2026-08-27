@@ -711,11 +711,13 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     heartbeat.unref?.();
     heartbeatTimers.set(item.deliveryId, heartbeat);
 
-    const attemptSteer = (): Promise<"not-active" | "drained" | "ended" | "aborted" | "stopped"> =>
+    const attemptSteer = (): Promise<
+      "not-active" | "rejected" | "drained" | "ended" | "aborted" | "stopped"
+    > =>
       new Promise((resolve) => {
         let settled = false;
         const settle = (
-          value: "not-active" | "drained" | "ended" | "aborted" | "stopped",
+          value: "not-active" | "rejected" | "drained" | "ended" | "aborted" | "stopped",
         ): void => {
           if (settled) return;
           settled = true;
@@ -738,7 +740,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           deps.logger.debug?.(
             `session input interrupt steer failed; preserving FIFO fallback: deliveryId=${item.deliveryId} ${errorText(error)}`,
           );
-          settle("not-active");
+          settle("rejected");
         }
       });
 
@@ -766,6 +768,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           finish(item, "processed");
           return;
         }
+        // Only a plain refusal ("not streaming right now") is worth another
+        // try. A THROWN steer means the target itself rejected the input --
+        // an Engram admission that is no longer valid, a session that is gone
+        // -- and waiting changes nothing (agency-agent#627: ninety seconds of
+        // two-second hammering against a run that had already been aborted).
         if (outcome !== "not-active" || attemptsLeft <= 0) break;
         attemptsLeft -= 1;
         const delayMs = steerRetries.get(item.deliveryId)?.delayMs ?? 0;

@@ -140,9 +140,7 @@ function createAdapter(
     .fn()
     .mockResolvedValue({ inputId: "health:1" }),
   memorySlugs: readonly string[] = [],
-  healthCheckDelivered: EngramRuntimeAdapter["healthCheckDelivered"] = vi
-    .fn()
-    .mockResolvedValue(true),
+  sessionActivityAt: EngramRuntimeAdapter["sessionActivityAt"] = vi.fn(async () => Date.now()),
 ): EngramRuntimeAdapter {
   return {
     listMemorySpaces: () =>
@@ -159,7 +157,7 @@ function createAdapter(
     inspectPending,
     launch: vi.fn().mockResolvedValue({ agentRunId: "agent-run:1" }),
     injectHealthCheck,
-    healthCheckDelivered,
+    sessionActivityAt,
     waitForRun: () => new Promise(() => {}),
   };
 }
@@ -2039,7 +2037,7 @@ describe("Engram coordinator safety loop", () => {
     expect(normalState.maxConcurrent).toBe(2);
   });
 
-  it("injects a check after ten minutes and requires a tool checkpoint within five", async () => {
+  it("injects a check after ten minutes and faults an unanswered check once the run falls silent", async () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory"]);
     const injectHealthCheck = vi.fn().mockResolvedValue({ inputId: "health:1" });
@@ -2051,6 +2049,11 @@ describe("Engram coordinator safety loop", () => {
         hasZoneWork: false,
       }),
       injectHealthCheck,
+      [],
+      // The session's last write is the checkpoint at ten minutes and nothing
+      // after it. An unanswered check alone no longer faults a run
+      // (agency-agent#627); fifteen minutes of silence does.
+      vi.fn(async () => BASE_TIME + 10 * 60_000),
     );
     const abortAll = vi.fn();
     const coordinator = new EngramCoordinator({
@@ -2104,14 +2107,34 @@ describe("Engram coordinator safety loop", () => {
     expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(1);
   });
 
-  it("holds the reply window open while the health turn is still undelivered", async () => {
-    // agency-agent#627: the reply deadline must measure the model's time to
-    // answer, not the queue's time to deliver. A run that has not been asked
-    // anything cannot be faulted for not answering.
+  /**
+   * The watchdog rebuilt on activity (agency-agent#627). These drive
+   * `superviseHealth` on the coordinator's REAL five-second tick rather than
+   * hand-stepped minutes: the first fix counted ticks, its "three extensions"
+   * lasted twenty seconds on mai, and a hand-stepped test passed it anyway.
+   */
+  const TICK_MS = 5_000;
+  async function tickUntil(coordinator: EngramCoordinator, from: number, until: number) {
+    for (let at = from; at <= until; at += TICK_MS) {
+      vi.setSystemTime(at);
+      await (
+        coordinator as unknown as { superviseHealth(now: number): Promise<void> }
+      ).superviseHealth(Date.now());
+    }
+  }
+  const deadlineOf = (db: DatabaseSync, id: string) =>
+    (
+      db.prepare("SELECT health_check_deadline AS d FROM engram_queue WHERE id = ?").get(id) as
+        | { d: number | null }
+        | undefined
+    )?.d;
+
+  it("keeps an active run alive on a real five-second tick when its health check goes unanswered", async () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory"]);
     const injectHealthCheck = vi.fn().mockResolvedValue({ inputId: "health:1" });
-    const healthCheckDelivered = vi.fn().mockResolvedValue(false);
+    // The session keeps writing: activity is always thirty seconds ago.
+    const sessionActivityAt = vi.fn(async () => Date.now() - 30_000);
     const adapter = createAdapter(
       () => ({
         hasWork: true,
@@ -2121,7 +2144,7 @@ describe("Engram coordinator safety loop", () => {
       }),
       injectHealthCheck,
       [],
-      healthCheckDelivered,
+      sessionActivityAt,
     );
     const abortAll = vi.fn();
     const coordinator = new EngramCoordinator({
@@ -2130,52 +2153,28 @@ describe("Engram coordinator safety loop", () => {
       abortAllEngramSessions: abortAll,
     });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
-    const supervise = async (at: number) => {
-      vi.setSystemTime(at);
-      await (
-        coordinator as unknown as { superviseHealth(now: number): Promise<void> }
-      ).superviseHealth(Date.now());
-    };
 
-    await supervise(BASE_TIME + 10 * 60_000);
-    expect(injectHealthCheck).toHaveBeenCalledTimes(1);
-    const issuedKey = injectHealthCheck.mock.calls[0]?.[0].idempotencyKey;
-    // The scheduled time, not the deadline: the deadline moves from here and a
-    // moving key would duplicate the check into the transcript.
-    expect(issuedKey).toBe(`engram-health:${run.id}:${BASE_TIME + 10 * 60_000}`);
+    // Twenty minutes past the first check, 240 ticks, no checkpoint ever.
+    await tickUntil(coordinator, BASE_TIME + 10 * 60_000, BASE_TIME + 30 * 60_000);
 
-    // Past the original five-minute window, still undelivered. Before the fix
-    // this is the instant the run was faulted.
-    await supervise(BASE_TIME + 14 * 60_000);
     expect(abortAll).not.toHaveBeenCalled();
     expect(getEngramRun(run.id, db)?.status).toBe("running");
-    expect(injectHealthCheck).toHaveBeenCalledTimes(2);
-    expect(injectHealthCheck.mock.calls[1]?.[0].idempotencyKey).toBe(issuedKey);
-    expect(
-      (
-        db
-          .prepare("SELECT health_check_deadline AS d FROM engram_queue WHERE id = ?")
-          .get(run.id) as { d: number } | undefined
-      )?.d,
-    ).toBe(BASE_TIME + 19 * 60_000);
-
-    // Once it lands, the window is the model's own again and stops moving.
-    healthCheckDelivered.mockResolvedValue(true);
-    await supervise(BASE_TIME + 15 * 60_000);
-    expect(injectHealthCheck).toHaveBeenCalledTimes(2);
-    expect(
-      (
-        db
-          .prepare("SELECT health_check_deadline AS d FROM engram_queue WHERE id = ?")
-          .get(run.id) as { d: number } | undefined
-      )?.d,
-    ).toBe(BASE_TIME + 19 * 60_000);
+    // Extended at 15, 20, 25 and 30 minutes: by the clock, not by the tick.
+    // 240 ticks, four extensions.
+    const keys = injectHealthCheck.mock.calls.map((call) => call[0].idempotencyKey);
+    expect(keys).toHaveLength(5);
+    expect(new Set(keys).size).toBe(1);
+    expect(keys[0]).toBe(`engram-health:${run.id}:${BASE_TIME + 10 * 60_000}`);
+    expect(deadlineOf(db, run.id)).toBe(BASE_TIME + 35 * 60_000);
+    expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(0);
   });
 
-  it("still fails a run that never accepts its health check, and says so", async () => {
+  it("faults a run that has gone silent, by the clock, and says so", async () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory"]);
     const injectHealthCheck = vi.fn().mockResolvedValue({ inputId: "health:1" });
+    // Last transcript write at twelve minutes, then nothing, ever.
+    const lastWrite = BASE_TIME + 12 * 60_000;
     const adapter = createAdapter(
       () => ({
         hasWork: true,
@@ -2185,7 +2184,7 @@ describe("Engram coordinator safety loop", () => {
       }),
       injectHealthCheck,
       [],
-      vi.fn().mockResolvedValue(false),
+      vi.fn(async () => lastWrite),
     );
     const notices: unknown[] = [];
     const coordinator = new EngramCoordinator({
@@ -2197,33 +2196,54 @@ describe("Engram coordinator safety loop", () => {
       },
     });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
-    const supervise = async (at: number) => {
-      vi.setSystemTime(at);
-      await (
-        coordinator as unknown as { superviseHealth(now: number): Promise<void> }
-      ).superviseHealth(Date.now());
-    };
 
-    await supervise(BASE_TIME + 10 * 60_000);
-    // Three extensions, then the budget is spent.
-    await supervise(BASE_TIME + 14 * 60_000);
-    await supervise(BASE_TIME + 18 * 60_000);
-    await supervise(BASE_TIME + 22 * 60_000);
+    // Idle 3, 8 and 13 minutes at the 15-, 20- and 25-minute deadlines: alive.
+    await tickUntil(coordinator, BASE_TIME + 10 * 60_000, BASE_TIME + 25 * 60_000);
     expect(getEngramRun(run.id, db)?.status).toBe("running");
-    await supervise(BASE_TIME + 26 * 60_000);
 
+    // Idle 18 minutes at the 30-minute deadline: dead.
+    await tickUntil(coordinator, BASE_TIME + 25 * 60_000 + TICK_MS, BASE_TIME + 30 * 60_000);
     const failed = getEngramRun(run.id, db);
     expect(failed?.status).toBe("timed_out");
-    // The whole point of the message half: the operator is told what actually
-    // happened, with a classification, and the Memory Space is not blamed.
-    expect(failed?.error).toContain("could not deliver its health check");
+    expect(failed?.finishedAt).toBe(BASE_TIME + 30 * 60_000);
+    expect(failed?.error).toContain("written nothing for 18 minutes");
+    expect(failed?.error).not.toContain("undelivered");
     expect(failed?.failureScope).toBe("system");
     expect(failed?.failurePermanence).toBe("transient");
-    expect(failed?.failureCode).toBe("health_check_undelivered");
+    expect(failed?.failureCode).toBe("run_silent");
     expect(notices.at(-1)).toMatchObject({
       kind: "global_fault",
-      failure: { scope: "system", code: "health_check_undelivered" },
+      failure: { scope: "system", permanence: "transient", code: "run_silent" },
     });
+  });
+
+  it("falls back to the run's own stamps when the session has no record", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:legal-memory.md"],
+        hasZoneWork: false,
+      }),
+      vi.fn().mockResolvedValue({ inputId: "health:1" }),
+      [],
+      vi.fn(async () => null),
+    );
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: vi.fn(),
+    });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+
+    // Started at BASE_TIME, never checkpointed, no session row: at the first
+    // deadline it has been silent for fifteen minutes by its own stamps, so a
+    // missing record cannot keep a dead run alive.
+    await tickUntil(coordinator, BASE_TIME + 10 * 60_000, BASE_TIME + 15 * 60_000);
+    expect(getEngramRun(run.id, db)?.status).toBe("timed_out");
+    expect(getEngramRun(run.id, db)?.failureCode).toBe("run_silent");
   });
 
   it("fails closed when an active run has no valid health-check state", async () => {

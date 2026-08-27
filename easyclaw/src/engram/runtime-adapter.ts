@@ -1,3 +1,5 @@
+import { dbReadUpdatedAt } from "../config/sessions/sessions-db.js";
+import { loadSessionEntry } from "../gateway/session-utils.js";
 import {
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
   getMemorySpaceProvider,
@@ -182,14 +184,32 @@ function assertAllAdmittedPendingStillExist(
   }
 }
 
+/**
+ * The session store's `updated_at` for one key. It moves on every transcript
+ * write -- a tool result, a completed assistant message, a system entry -- and
+ * on nothing else: a model mid-generation writes nothing until the message
+ * completes. That is what ENGRAM_RUN_IDLE_LIMIT_MS is sized against.
+ */
+function readSessionActivityFromStore(sessionKey: string): number | null {
+  const loaded = loadSessionEntry(sessionKey);
+  if (!loaded.storePath) return null;
+  const updatedAt = dbReadUpdatedAt(loaded.storePath, loaded.canonicalKey);
+  return typeof updatedAt === "number" && Number.isFinite(updatedAt) && updatedAt > 0
+    ? updatedAt
+    : null;
+}
+
 export function createGatewayEngramRuntimeAdapter(params: {
   runtime: EngramRuntimeTransport;
   getProvider?: () => MemorySpaceProvider;
   loadOwnerRole?: EngramOwnerRoleLoader;
   loadCleanupPrompt?: () => string;
   now?: () => number;
+  /** Test seam. Production reads the session store. */
+  readSessionActivity?: (sessionKey: string) => number | null | Promise<number | null>;
 }): EngramRuntimeAdapter {
   const provider = params.getProvider ?? getMemorySpaceProvider;
+  const readSessionActivity = params.readSessionActivity ?? readSessionActivityFromStore;
   const ownerRole = params.loadOwnerRole ?? loadEngramOwnerRole;
   const cleanupPrompt = params.loadCleanupPrompt ?? readEngramCleanupPrompt;
   const now = params.now ?? Date.now;
@@ -309,16 +329,8 @@ export function createGatewayEngramRuntimeAdapter(params: {
       return { inputId: receipt.deliveryId };
     },
 
-    async healthCheckDelivered(request) {
-      const status = await params.runtime.sessionInput.deliveryStatus({
-        sessionKey: request.sessionKey,
-        idempotencyKey: request.idempotencyKey,
-      });
-      // "processed" is the only state that proves the turn reached the run.
-      // "missing" means the receipt has already been pruned, which can only
-      // happen after it was settled, so it counts as delivered too -- failing
-      // the other way would roll the deadline forward forever.
-      return status.status === "processed" || status.status === "missing";
+    async sessionActivityAt(sessionKey) {
+      return await readSessionActivity(sessionKey);
     },
 
     async waitForRun(agentRunId, timeoutMs) {

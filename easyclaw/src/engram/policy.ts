@@ -9,21 +9,23 @@ export const ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS = 14 * 24 * 60 * 60_000;
 
 /**
  * Health-check delivery (agency-agent#627). A steer is refused whenever the run
- * is not streaming at that exact instant, which on a working sleep run is most
- * of the time: the model request is in flight, or a tool is executing. The
- * observed gap between a tool result and the next streamed token was a few
- * seconds, so a short, patient retry wins where one attempt loses.
+ * is not streaming at that exact instant. On mai a single model generation ran
+ * for 2 min 19 s with every two-second attempt refused, so the window is only
+ * BETWEEN turns, not "most of the time". Delivery is therefore opportunistic:
+ * the retry gives the probe a fair chance to land in a gap, and liveness is
+ * judged from the run's own activity, never from whether the probe landed.
  */
 export const ENGRAM_HEALTH_STEER_DELAY_MS = 2_000;
 /** Extra attempts after the first: ~2 minutes of patience, then the fallback. */
 export const ENGRAM_HEALTH_STEER_ATTEMPTS = 60;
 /**
- * How many times the reply deadline may be rolled forward while the health turn
- * is still undelivered. An undelivered check must not be counted against a run
- * that is working, but a genuinely wedged run still has to die, so the budget is
- * bounded rather than open.
+ * How long a run may go without writing anything to its session before an
+ * unanswered health check is treated as a stall. Wall clock, deliberately: the
+ * first fix counted coordinator ticks (five seconds each) and killed a healthy
+ * run twenty seconds after asking. A session that is still writing is alive
+ * whether or not the typed probe ever reached it.
  */
-export const ENGRAM_HEALTH_DELIVERY_EXTENSIONS = 3;
+export const ENGRAM_RUN_IDLE_LIMIT_MS = 15 * 60_000;
 /**
  * How far the run lease outlives the reply deadline it protects.
  *

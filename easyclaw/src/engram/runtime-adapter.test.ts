@@ -783,6 +783,26 @@ describe("gateway Engram runtime adapter", () => {
     );
   });
 
+  it("reads session activity through the injected reader and passes null through", async () => {
+    const snapshot = memorySnapshot();
+    const harness = providerHarness(snapshot);
+    const transport = runtimeHarness();
+    const readSessionActivity = vi.fn((sessionKey: string) =>
+      sessionKey.endsWith(":alive") ? 1_700_000_000_000 : null,
+    );
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+      readSessionActivity,
+    });
+
+    await expect(adapter.sessionActivityAt("agent:engram:sleep:x:alive")).resolves.toBe(
+      1_700_000_000_000,
+    );
+    await expect(adapter.sessionActivityAt("agent:engram:sleep:x:gone")).resolves.toBeNull();
+    expect(readSessionActivity).toHaveBeenCalledTimes(2);
+  });
+
   it("forwards each bounded wait to the gateway transport exactly once", async () => {
     const snapshot = memorySnapshot();
     const harness = providerHarness(snapshot);

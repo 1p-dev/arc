@@ -16,6 +16,7 @@ import {
   claimNextEngram,
   completeEngramScheduleMigrationAfterInventory,
   enqueueEngram,
+  extendEngramHealthCheckDeadline,
   faultEngramQueueItem,
   finishEngramRun,
   getActiveEngramBySession,
@@ -1471,6 +1472,37 @@ describe("Engram coordinator store", () => {
       faultReason: "Engram run missed its health-check deadline",
     });
     expect(listActiveEngramQueueItems(db)).toEqual([]);
+  });
+
+  it("extends a lapsed reply deadline for a run the supervisor has judged alive", () => {
+    // agency-agent#627: the deadline has normally already passed when the
+    // coordinator decides, from the session's own activity, to hold the window
+    // open. A run whose check is not outstanding cannot be extended.
+    const db = createDb();
+    seedSpaces(db, ["alive"]);
+    const { queueId } = startRun(db, "alive", "alive-run", "health-owner");
+    expect(() =>
+      extendEngramHealthCheckDeadline({ queueId, leaseOwner: "health-owner", now: BASE_TIME }, db),
+    ).toThrow("engram_health_check_claim_lost");
+
+    const firstCheckAt = BASE_TIME + 10 * 60_000;
+    const deadline = firstCheckAt + 5 * 60_000;
+    markEngramHealthCheckSent({ queueId, leaseOwner: "health-owner", now: firstCheckAt }, db);
+
+    const lapsedBy = 7_000;
+    const extended = extendEngramHealthCheckDeadline(
+      { queueId, leaseOwner: "health-owner", now: deadline + lapsedBy },
+      db,
+    );
+    expect(extended).toMatchObject({
+      nextHealthCheckAt: null,
+      healthCheckDeadline: deadline + lapsedBy + 5 * 60_000,
+      leaseExpiresAt: deadline + lapsedBy + 5 * 60_000 + 30_000,
+    });
+    expect(listEngramMissedHealthChecks(deadline + lapsedBy, 10, db)).toEqual([]);
+    expect(() =>
+      extendEngramHealthCheckDeadline({ queueId, leaseOwner: "wrong", now: deadline }, db),
+    ).toThrow("engram_health_check_claim_lost");
   });
 
   it("does not blame this coordinator for a run left behind by a previous one", () => {

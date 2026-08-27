@@ -296,6 +296,9 @@ export function createGatewaySessionInputDeliveryService(params: {
 }) {
   const store = params.store ?? createSessionInputQueueStore(getEasyDb());
   const engramAdmissions = new Map<string, object>();
+  // Last refusal reason logged per delivery, so the retry's every-two-seconds
+  // refusals during one long model turn do not each cost an info line.
+  const steerRefusalsLogged = new Map<string, string>();
   const releaseEngramAdmission = (deliveryId: string) => {
     const admission = engramAdmissions.get(deliveryId);
     engramAdmissions.delete(deliveryId);
@@ -360,11 +363,17 @@ export function createGatewaySessionInputDeliveryService(params: {
         ...(isEngramHealthCheck(item)
           ? {
               onSteerRejected: (reason: string) => {
-                params.logger.info?.(
+                const line =
                   `engram health check declined to steer: reason=${reason} ` +
-                    `queueId=${engramHealthCheckQueueId(item) ?? "unknown"} ` +
-                    `sessionKey=${item.sessionKey} deliveryId=${item.deliveryId}`,
-                );
+                  `queueId=${engramHealthCheckQueueId(item) ?? "unknown"} ` +
+                  `sessionKey=${item.sessionKey} deliveryId=${item.deliveryId}`;
+                if (steerRefusalsLogged.get(item.deliveryId) === reason) {
+                  params.logger.debug?.(line);
+                  return;
+                }
+                if (steerRefusalsLogged.size > 1_000) steerRefusalsLogged.clear();
+                steerRefusalsLogged.set(item.deliveryId, reason);
+                params.logger.info?.(line);
               },
             }
           : {}),

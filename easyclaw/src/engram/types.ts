@@ -381,14 +381,12 @@ export type EngramRuntimeAdapter = {
     admission: object;
   }) => Promise<{ inputId: string }>;
   /**
-   * Has the injected health turn actually reached the run? The reply deadline
-   * measures the model's time to answer, so it may only run once this is true
-   * (agency-agent#627).
+   * When the run's session last wrote anything, as epoch milliseconds, or null
+   * when it has no record. The liveness signal for a run whose health check
+   * went unanswered (agency-agent#627): a session that is still writing is
+   * alive whether or not the typed probe ever reached it.
    */
-  healthCheckDelivered: (params: {
-    sessionKey: string;
-    idempotencyKey: string;
-  }) => Promise<boolean>;
+  sessionActivityAt: (sessionKey: string) => Promise<number | null>;
   waitForRun: (
     agentRunId: string,
     timeoutMs: number,

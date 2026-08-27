@@ -1873,14 +1873,15 @@ export function markEngramHealthCheckSent(
 }
 
 /**
- * Roll an outstanding health check's reply deadline forward because the typed
- * turn has not been delivered to the run yet (agency-agent#627).
+ * Roll an unanswered health check's reply deadline forward because the run is
+ * demonstrably still alive (agency-agent#627): its session is still being
+ * written. The typed probe can only join the run between model turns, so an
+ * unanswered check is not evidence of a stall; silence is, and the caller
+ * decides that from the session's own activity before calling this.
  *
- * The clock must measure the model's time to answer, not the queue's time to
- * deliver. Before this, the deadline was armed the instant the coordinator
- * decided to ask, so a run that was never asked was faulted for not replying.
- * The lease moves with the deadline so the recovery sweep keeps agreeing with
- * the health supervisor, and the caller bounds how often this may happen.
+ * The deadline may already have lapsed -- that is the normal case here. The
+ * lease moves with the deadline so the recovery sweep keeps agreeing with the
+ * health supervisor.
  */
 export function extendEngramHealthCheckDeadline(
   params: { queueId: string; leaseOwner: string; now?: number },
@@ -1899,7 +1900,8 @@ export function extendEngramHealthCheckDeadline(
             SET health_check_deadline = ?, lease_expires_at = ?, updated_at = ?
           WHERE id = ? AND status = 'running' AND lease_owner = ?
             AND next_health_check_at IS NULL
-            AND health_check_deadline IS NOT NULL AND health_check_deadline > ?`,
+            AND health_check_deadline IS NOT NULL
+            AND lease_expires_at IS NOT NULL AND lease_expires_at > ?`,
       )
       .run(deadline, leaseExpiresAt, now, params.queueId, owner, now);
     if (Number(extended.changes) !== 1) throw new Error("engram_health_check_claim_lost");
@@ -1927,30 +1929,6 @@ export function listEngramHealthChecksDue(
           WHERE status = 'running' AND next_health_check_at IS NOT NULL
             AND next_health_check_at <= ? AND health_check_deadline IS NULL
           ORDER BY next_health_check_at, id
-          LIMIT ?`,
-      )
-      .all(now, boundedLimit) as QueueRow[]
-  ).map(queueFromRow);
-}
-
-/**
- * Health checks that have been issued and are still inside their reply window.
- * The coordinator uses these to tell "asked and thinking" from "not asked yet"
- * (agency-agent#627); only the second may roll the deadline forward.
- */
-export function listEngramOutstandingHealthChecks(
-  now = Date.now(),
-  limit = 100,
-  db: DatabaseSync = getEasyDb(),
-): EngramQueueItem[] {
-  const boundedLimit = positiveInteger(limit, "limit", 1, 200);
-  return (
-    db
-      .prepare(
-        `SELECT * FROM engram_queue
-          WHERE status = 'running' AND next_health_check_at IS NULL
-            AND health_check_deadline IS NOT NULL AND health_check_deadline > ?
-          ORDER BY health_check_deadline, id
           LIMIT ?`,
       )
       .all(now, boundedLimit) as QueueRow[]
