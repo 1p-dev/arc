@@ -2098,10 +2098,21 @@ describe("Engram coordinator safety loop", () => {
     ).superviseHealth(Date.now());
     expect(injectHealthCheck).toHaveBeenCalledTimes(2);
 
+    // Unanswered at 25 minutes but only fifteen minutes silent: left alone.
     vi.setSystemTime(BASE_TIME + 25 * 60_000);
     await (
       coordinator as unknown as { superviseHealth(now: number): Promise<void> }
     ).superviseHealth(Date.now());
+    expect(abortAll).not.toHaveBeenCalled();
+    expect(getEngramRun(run.id, db)?.status).toBe("running");
+
+    // Thirty minutes silent at the 40-minute deadline: faulted.
+    for (const minute of [30, 35, 40]) {
+      vi.setSystemTime(BASE_TIME + minute * 60_000);
+      await (
+        coordinator as unknown as { superviseHealth(now: number): Promise<void> }
+      ).superviseHealth(Date.now());
+    }
     expect(abortAll).toHaveBeenCalledTimes(1);
     expect(getEngramRun(run.id, db)?.status).toBe("timed_out");
     expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(1);
@@ -2197,16 +2208,18 @@ describe("Engram coordinator safety loop", () => {
     });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
 
-    // Idle 3, 8 and 13 minutes at the 15-, 20- and 25-minute deadlines: alive.
-    await tickUntil(coordinator, BASE_TIME + 10 * 60_000, BASE_TIME + 25 * 60_000);
+    // Idle 3, 8, 13, 18, 23 and 28 minutes at the 15- to 40-minute deadlines:
+    // alive. A full-length 128k generation is ~20 minutes of silence and must
+    // never be faulted.
+    await tickUntil(coordinator, BASE_TIME + 10 * 60_000, BASE_TIME + 40 * 60_000);
     expect(getEngramRun(run.id, db)?.status).toBe("running");
 
-    // Idle 18 minutes at the 30-minute deadline: dead.
-    await tickUntil(coordinator, BASE_TIME + 25 * 60_000 + TICK_MS, BASE_TIME + 30 * 60_000);
+    // Idle 33 minutes at the 45-minute deadline: dead.
+    await tickUntil(coordinator, BASE_TIME + 40 * 60_000 + TICK_MS, BASE_TIME + 45 * 60_000);
     const failed = getEngramRun(run.id, db);
     expect(failed?.status).toBe("timed_out");
-    expect(failed?.finishedAt).toBe(BASE_TIME + 30 * 60_000);
-    expect(failed?.error).toContain("written nothing for 18 minutes");
+    expect(failed?.finishedAt).toBe(BASE_TIME + 45 * 60_000);
+    expect(failed?.error).toContain("written nothing for 33 minutes");
     expect(failed?.error).not.toContain("undelivered");
     expect(failed?.failureScope).toBe("system");
     expect(failed?.failurePermanence).toBe("transient");
@@ -2238,10 +2251,12 @@ describe("Engram coordinator safety loop", () => {
     });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
 
-    // Started at BASE_TIME, never checkpointed, no session row: at the first
-    // deadline it has been silent for fifteen minutes by its own stamps, so a
-    // missing record cannot keep a dead run alive.
-    await tickUntil(coordinator, BASE_TIME + 10 * 60_000, BASE_TIME + 15 * 60_000);
+    // Started at BASE_TIME, never checkpointed, no session row: by its own
+    // stamps it has been silent for thirty minutes at the 30-minute deadline,
+    // so a missing record cannot keep a dead run alive.
+    await tickUntil(coordinator, BASE_TIME + 10 * 60_000, BASE_TIME + 25 * 60_000);
+    expect(getEngramRun(run.id, db)?.status).toBe("running");
+    await tickUntil(coordinator, BASE_TIME + 25 * 60_000 + TICK_MS, BASE_TIME + 30 * 60_000);
     expect(getEngramRun(run.id, db)?.status).toBe("timed_out");
     expect(getEngramRun(run.id, db)?.failureCode).toBe("run_silent");
   });

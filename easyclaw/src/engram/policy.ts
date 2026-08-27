@@ -22,10 +22,26 @@ export const ENGRAM_HEALTH_STEER_ATTEMPTS = 60;
  * How long a run may go without writing anything to its session before an
  * unanswered health check is treated as a stall. Wall clock, deliberately: the
  * first fix counted coordinator ticks (five seconds each) and killed a healthy
- * run twenty seconds after asking. A session that is still writing is alive
- * whether or not the typed probe ever reached it.
+ * run twenty seconds after asking.
+ *
+ * Sized against the longest HEALTHY silence, which is one full-length model
+ * generation: `updated_at` moves on every transcript write and on nothing
+ * else, and a model mid-generation writes nothing until the message completes.
+ * Nothing in the stack bounds that generation. The Anthropic and OpenAI SDK
+ * timeouts (ten minutes) are armed around `fetch` and cleared when it
+ * resolves, i.e. when the HEADERS arrive; the streamed body is unbounded. The
+ * runner's own first-content timeout bounds time-to-first-token only. So the
+ * bound is `max_tokens / throughput`: the catalog gives opus-5, sonnet-5 and
+ * codex 128,000 output tokens, and mai measured 103-113 tok/s, so a full-length
+ * generation is ~20 minutes. Thirty clears it at >= 71 tok/s.
+ *
+ * The customer's complaint was healthy runs killed while working, so a false
+ * "silent" fault is the worse error, and a genuinely wedged run lingering
+ * thirty minutes instead of fifteen is a cost we take. A stalled stream is
+ * bounded by nothing else, so faulting it as silent here is not just
+ * acceptable but the only thing that would ever end it.
  */
-export const ENGRAM_RUN_IDLE_LIMIT_MS = 15 * 60_000;
+export const ENGRAM_RUN_IDLE_LIMIT_MS = 30 * 60_000;
 /**
  * How far the run lease outlives the reply deadline it protects.
  *
