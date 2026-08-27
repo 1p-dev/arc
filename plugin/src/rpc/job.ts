@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import { getTaggedLogger } from "../log.js";
 
 import type { MailboxMessage, Run, WorkspaceRef } from "../types.js";
 import {
@@ -148,6 +149,8 @@ export function filterOperatorInboxJobsByProject<T extends { id: string }>(
   return jobs.filter((job) => allowedJobIds.has(job.id));
 }
 
+const log = getTaggedLogger("job-rpc");
+
 export function registerJobRpcs(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("job.ping", async ({ respond }: any) => {
     const jobs = await listJobs();
@@ -216,14 +219,59 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
     }
   });
 
+  // The operator-facing delete. This is the path the UI's Delete Job button
+  // takes, so it carries the same guards as the `job_delete` tool -- #642 found
+  // it carrying none of them: it deleted a job with a live run, silently, and
+  // returned a bare boolean. The lesson from its sibling #635/#636 pair is that
+  // whatever a delete must ALWAYS do belongs beside the rows (see `deleteJob`);
+  // what remains here is the part that is a POLICY about who may delete what,
+  // and that has to agree between the two callers rather than exist in one.
   api.registerGatewayMethod("job.delete", async ({ params, respond }: any) => {
-    const { jobId } = params as { jobId: string };
-    if (!jobId) { respond(false, { error: "missing jobId" }); return; }
+    const { jobId, reason } = params as { jobId?: string; reason?: string };
+    if (!jobId) { respond(true, { ok: false, error: "invalid", message: "jobId is required." }); return; }
+    // A reason before anything is read or written, so the audit line exists even
+    // for a delete that is then refused.
+    if (typeof reason !== "string" || !reason.trim()) {
+      respond(true, {
+        ok: false,
+        error: "reason_required",
+        message: "A reason is required so the deletion can be audited later. Nothing was deleted.",
+      });
+      return;
+    }
     try {
+      const job = await getJob(jobId);
+      if (!job) {
+        respond(true, { ok: false, error: "not_found", message: `No job ${jobId}.` });
+        return;
+      }
+      if (job.status === "active") {
+        // Name the run. "The job is active" sends an operator looking; the run
+        // id tells them what to cancel. #637 made cancel safe to reach for.
+        const activeRuns = (await listRuns(jobId))
+          .filter((run) => run.status === "active")
+          .map((run) => run.id);
+        respond(true, {
+          ok: false,
+          error: "job_active",
+          jobStatus: job.status,
+          activeRuns,
+          message: activeRuns.length
+            ? `Job "${job.title}" still has ${activeRuns.length === 1 ? "an active run" : "active runs"}: ${activeRuns.join(", ")}. Cancel the job first, then delete it.`
+            : `Job "${job.title}" is still active. Cancel or close it first, then delete it.`,
+        });
+        return;
+      }
       const result = await deleteJob(jobId);
-      respond(true, result);
+      log.info(
+        { evt: "job-deleted", job: jobId, by: "rpc", reason: reason.slice(0, 200) },
+        job.title,
+      );
+      // `deleted` stays for existing readers; `ok` is the discriminator the UI
+      // uses for close and run-delete, so all three refusals read the same way.
+      respond(true, { ok: result.deleted, ...result });
     } catch (err: any) {
-      respond(false, { message: err?.message ?? "Failed to delete job" });
+      respond(true, { ok: false, error: "delete_failed", message: err?.message ?? "Failed to delete job" });
     }
   });
 

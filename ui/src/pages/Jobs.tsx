@@ -593,10 +593,14 @@ export default function Jobs() {
   }
 
   const deleteJob = async () => {
-    const confirmed = window.confirm(`Delete job "${job.title}"?\n\nThis removes the job and all its tasks, runs, messages, and activity.`);
+    const confirmed = window.confirm(`Delete job "${job.title}"?\n\nThis removes the job and all its tasks, runs, messages, and activity.\n\nThe job's folder is removed only if it is empty; if the workers wrote anything it is kept and its path is reported.`);
     if (!confirmed) return;
-    const ok = await api.deleteJob(job.id);
-    if (ok) navigate("/jobs");
+    const res = await api.deleteJob(job.id, "Deleted from the job page by the operator");
+    if (res.ok) { navigate("/jobs"); return; }
+    // A live job is now refused rather than deleted from under its own workers
+    // (#642). The server names the run to cancel, so show what it said.
+    const failed = res as { ok: false; error: string; message?: string };
+    window.alert(`Couldn't delete the job.${failed.message ? `\n\n${failed.message}` : ""}`);
   };
 
   const renderJobHeaderActions = () => (

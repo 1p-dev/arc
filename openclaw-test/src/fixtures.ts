@@ -163,7 +163,9 @@ export async function cleanupJob(
   jobId: string,
 ): Promise<void> {
   try {
-    await client.request("job.delete", { jobId });
+    // `reason` is required since #642 -- the operator-facing delete asks for one
+    // so the deletion can be audited later, and that applies to the harness too.
+    await client.request("job.delete", { jobId, reason: "test cleanup (openclaw-test fixture)" });
   } catch {
     // Best-effort cleanup -- job might already be gone
   }
