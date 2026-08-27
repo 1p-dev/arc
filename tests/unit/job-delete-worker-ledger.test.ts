@@ -1,10 +1,11 @@
 /**
- * Deleting a job deletes its worker ledger.
+ * Deleting a job deletes its worker ledger. Deleting a run deletes that run's.
  *
  * `deleteJob` cleared activities, messages, flow-compile dispatches, tasks, runs
  * and project links inside one transaction — and left `job_worker_runs` alone.
  * On one dev box that came to **244 rows whose job no longer exists**, every one
- * of them terminal.
+ * of them terminal. `deleteRun` had the same hole, and it is the UI's "Delete
+ * Run" action, so the rows accumulated by two routes.
  *
  * Two costs, and the second is the one that bites later: the table grows
  * monotonically with every job ever deleted, and any diagnostic asking "are
@@ -19,7 +20,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
-import { deleteJob, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
+import { deleteJob, deleteRun, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
 import { listWorkerRuns, recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
 import type { Job, Run, Task } from "../../plugin/src/types.js";
 
@@ -119,7 +120,18 @@ describe("job_delete and the worker ledger", () => {
     expect(listWorkerRuns({ jobId: JOB_ID, includeTerminal: true })).toEqual([]);
   });
 
-  it("leaves no orphan behind", async () => {
+  it("deleteRun takes only that run's worker rows", async () => {
+    expect(await deleteRun(JOB_ID, RUN_A)).toEqual({ deleted: true });
+
+    // One gone, one left -- the other run is untouched.
+    expect(ledgerRows()).toBe(1);
+    const remaining = listWorkerRuns({ jobId: JOB_ID, includeTerminal: true });
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].runId).toBe(RUN_B);
+  });
+
+  it("leaves no orphan behind by either route", async () => {
+    await deleteRun(JOB_ID, RUN_A);
     await deleteJob(JOB_ID);
 
     const orphans = getDb()
