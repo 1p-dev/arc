@@ -151,11 +151,30 @@ export function evaluateAutomaticEngramCandidate(params: {
   };
 }
 
+/**
+ * Did this run clear the work it was ADMITTED for?
+ *
+ * It used to ask a different question -- "is what remains a shrunken subset of
+ * what we started with" -- which fails the moment a new inbox item arrives while
+ * the run is working. On a Memory Space taking notes continuously that is
+ * unavoidable, and it faulted runs that had finished everything in front of
+ * them (agency-agent#644). Proof from mai run `dc27ddd6`: pendingBefore 6,
+ * pendingAfter 1, faulted. Six to one passed the count clause, so only the
+ * subset clause could have failed it, so the single remaining key was not one
+ * of the six. The run's own summary said `processed: 6, remaining: 0`.
+ *
+ * So keys that were never admitted are ignored. They are not evidence about
+ * this run: nobody promised the inbox would stand still for ten minutes.
+ *
+ * Everything else is unchanged. A run that clears nothing still fails, a run
+ * that clears some of its admitted work still passes, and an empty admitted set
+ * still fails.
+ */
 export function verifiedEngramProgress(
   before: readonly string[],
   after: readonly string[],
 ): boolean {
-  if (after.length >= before.length) return false;
-  const original = new Set(before);
-  return after.every((key) => original.has(key));
+  const admitted = new Set(before);
+  const admittedStillPending = after.filter((key) => admitted.has(key));
+  return admittedStillPending.length < before.length;
 }

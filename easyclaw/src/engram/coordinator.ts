@@ -2478,6 +2478,17 @@ export class EngramCoordinator {
     }
     if (!cleanupRequired && !verifiedEngramProgress(active.pendingSnapshot, pending.pendingKeys)) {
       const reason = "Engram reported completion without a verified reduction in pending work.";
+      // Say WHICH keys, and which of them arrived after the run was admitted.
+      // Without this the fault is only diagnosable by reading the run's own
+      // transcript on the instance, because the after-snapshot is not persisted
+      // on a faulted finish (agency-agent#644).
+      const admitted = new Set(active.pendingSnapshot);
+      const arrived = pending.pendingKeys.filter((key) => !admitted.has(key));
+      log.warn(
+        `${reason} slug=${active.slug} admitted=${active.pendingSnapshot.length} ` +
+          `stillPending=${pending.pendingKeys.length} arrivedDuringRun=${arrived.length} ` +
+          `arrived=${JSON.stringify(arrived.slice(0, 10))}`,
+      );
       return accept({
         status: "faulted",
         pendingAfter,
