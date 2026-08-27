@@ -150,9 +150,13 @@ So on a resuming turn, before you carry on:
 2. If it is **`needs_attention`** (a `needs_operator` / `resume_budget_exhausted`
    flag) AND you are taking ownership and continuing the work -> clear it
    with `job_resume(jobId, reason: "<what you're now doing>")`. That clears
-   `bailedOutAt` / `needsOperatorAt` / `operatorAlertedAt` and returns the
-   job to a clean working state. `job_status`'s `recommendedActions` gives
-   you the exact call.
+   `needsOperatorAt` / `operatorAlertedAt` and returns the job to a clean
+   working state. `job_status`'s `recommendedActions` gives you the exact call.
+   **It does not refill your resume budget and it does not lift a bail-out** --
+   those are the operator's to reset, and only an operator resume clears them.
+   So calling this in a loop does not buy you more attempts: if you keep waking
+   and failing, the job bails out to the operator as intended. Clear the flag
+   because you are genuinely continuing, not to get another turn.
 3. If it is **`needs_input`** (a `pending_review` flag) -> do NOT call
    job_resume; it refuses pending-review. That clears only when the operator
    answers via `job_provide_input`. Just continue; it resolves itself.
