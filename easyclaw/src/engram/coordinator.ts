@@ -43,6 +43,7 @@ import {
   cancelQueuedEngramById,
   claimNextEngram,
   countActiveEngrams,
+  deleteEngramMemory,
   disableEngramMemoryAfterScanFailure,
   enqueueEngram,
   finishEngramRun,
@@ -88,6 +89,7 @@ import type {
   EngramLegacyMemorySpace,
   EngramMemoryCoordinatorState,
   EngramMemorySettings,
+  EngramMemoryDeletion,
   EngramMemorySettingsPatch,
   EngramOperatorFaultNotice,
   EngramOperationLease,
@@ -2024,6 +2026,7 @@ export class EngramCoordinator {
       triggerEngramSleep: ({ slug }) => this.trigger(slug),
       getEngramMemoryStates: (slugs) => this.getMemoryStates(slugs),
       getEngramMemorySettings: (slug) => getEngramMemorySettings(slug, this.db),
+      deleteEngramMemorySpace: (slug) => this.deleteMemory(slug),
       updateEngramMemorySettings: (slug, patch) => this.updateMemorySettings(slug, patch),
       getEngramCoordinatorStatus: (input) => this.snapshot(input),
     };
@@ -2720,6 +2723,31 @@ export class EngramCoordinator {
     this.emitUpdate();
     this.kick();
     return settings;
+  }
+
+  /**
+   * Delete a Memory Space from the coordinator, settling anything in flight.
+   *
+   * The session is aborted BEFORE the row that tracks it. A cancelled queue row
+   * with a live sleep agent still behind it is precisely the orphan this exists
+   * to prevent, and the queue row is the only handle on that session.
+   */
+  async deleteMemory(slug: string): Promise<EngramMemoryDeletion> {
+    const normalized = slug.trim();
+    if (!normalized) throw new Error("slug_required");
+    const reason = "The Memory Space was deleted.";
+    const sessionKeys = new Set(
+      this.activeQueueItems()
+        .filter((item) => item.slug === normalized)
+        .map((item) => item.sessionKey)
+        .filter((key): key is string => Boolean(key)),
+    );
+    if (sessionKeys.size > 0) {
+      await this.abortSessionsBounded(reason, sessionKeys, "Engram delete session abort");
+    }
+    const result = deleteEngramMemory(normalized, reason, Date.now(), this.db);
+    this.emitUpdate();
+    return result;
   }
 
   updateMemorySettings(slug: string, patch: EngramMemorySettingsPatch): EngramMemorySettings {

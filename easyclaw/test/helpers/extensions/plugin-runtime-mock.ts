@@ -41,6 +41,7 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
       getMemoryStates: vi.fn() as unknown as PluginRuntime["engram"]["getMemoryStates"],
       triggerSleep: vi.fn() as unknown as PluginRuntime["engram"]["triggerSleep"],
       updateMemorySettings: vi.fn() as unknown as PluginRuntime["engram"]["updateMemorySettings"],
+      deleteMemory: vi.fn() as unknown as PluginRuntime["engram"]["deleteMemory"],
     },
     memorySpaces: {
       registerProvider: vi.fn() as unknown as PluginRuntime["memorySpaces"]["registerProvider"],

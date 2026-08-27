@@ -1,6 +1,7 @@
 import type { PluginRuntime } from "openclaw/plugin-sdk";
 import {
   type EngramMemoryCoordinatorState,
+  type EngramMemoryDeletion,
   type EngramMemorySettings,
   type EngramSleepTriggerResult,
 } from "openclaw/plugin-sdk/engram";
@@ -15,7 +16,7 @@ import {
 
 type EngramCoordinatorClient = Pick<
   PluginRuntime["engram"],
-  "getMemoryStates" | "triggerSleep" | "updateMemorySettings"
+  "getMemoryStates" | "triggerSleep" | "updateMemorySettings" | "deleteMemory"
 >;
 
 let coordinatorClient: EngramCoordinatorClient | null = null;
@@ -165,10 +166,24 @@ export async function triggerCoordinatedSleep(
   return await requireCoordinatorClient().triggerSleep({ slug });
 }
 
-export async function disableCoordinatedSleepForDeletion(
+/**
+ * Remove a Memory Space from the gateway coordinator as part of deleting it.
+ *
+ * This replaces an earlier `disableCoordinatedSleepForDeletion`, which only set
+ * `sleepEnabled: false` and left the row in place. That was a half-measure in
+ * two ways: the row still outlived the Space forever, and only the
+ * `memory_systems.delete` RPC ever called it -- the `memory_system_delete` tool
+ * did not, so a Space deleted by an agent left a coordinator row that was still
+ * marked enabled (agency-agent#643).
+ *
+ * Call this BEFORE unregistering the Space, while the registry row still
+ * resolves, and AFTER any filesystem work: the coordinator delete and the
+ * unregister then sit next to each other with the smallest possible window
+ * between them.
+ */
+export async function deleteCoordinatedMemory(
   slug: string,
-): Promise<EngramMemorySettings> {
+): Promise<EngramMemoryDeletion> {
   const row = requireMemorySystem(slug);
-  await readCoordinatorStates([row.slug]);
-  return await requireCoordinatorClient().updateMemorySettings(slug, { sleepEnabled: false });
+  return await requireCoordinatorClient().deleteMemory(row.slug);
 }

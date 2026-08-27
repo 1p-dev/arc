@@ -30,6 +30,7 @@ import {
   type MemorySystemSettings,
 } from "../memory-systems.js";
 import {
+  deleteCoordinatedMemory,
   readCoordinatedMemoryState,
   readCoordinatedMemoryStates,
   readCoordinatedMemorySettings,
@@ -481,6 +482,26 @@ export function createMemorySystemDeleteTool() {
         if (!row) return err("not_found", `memory system not found: ${slug}`);
         const trash = params.trash === true;
 
+        // Coordinator row first, before anything on disk moves. If this fails
+        // the Space is untouched and the delete can simply be retried; doing it
+        // after the trash would leave a registered Space whose system_root no
+        // longer exists, and an unresolvable root faults its Space on every
+        // Engram scan (issue #342). Until agency-agent#643 this tool made no
+        // coordinator call at all, so every Space an agent deleted left an
+        // `engram_memory_settings` row behind, still marked sleep-enabled.
+        let coordinator: Awaited<ReturnType<typeof deleteCoordinatedMemory>>;
+        try {
+          coordinator = await deleteCoordinatedMemory(slug);
+        } catch (e: any) {
+          // Fail rather than orphan. A Space you can retry deleting beats a
+          // coordinator row that nothing can ever remove, so say plainly that
+          // nothing was unregistered and that the retry is the fix.
+          return err(
+            "coordinator_unreachable",
+            `coordinator unreachable; the Space was not unregistered, delete again when the gateway is up (${e?.message ?? e})`,
+          );
+        }
+
         let trashed_to: string | null = null;
         if (trash) {
           try {
@@ -496,7 +517,13 @@ export function createMemorySystemDeleteTool() {
         }
 
         const removed = deleteMemorySystem(slug);
-        log("delete", { slug, unregistered: removed, trashed_to });
+        log("delete", {
+          slug,
+          unregistered: removed,
+          trashed_to,
+          coordinator_row_deleted: coordinator.memorySettingsDeleted,
+          queue_item_settled: coordinator.queueItemSettled,
+        });
         if (removed) emitMemorySystemsUpdated(slug, { action: "delete", trashed_to });
         return ok({
           slug,

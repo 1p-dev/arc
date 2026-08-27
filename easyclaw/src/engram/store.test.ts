@@ -13,6 +13,7 @@ import {
 import {
   cancelActiveEngram,
   clearEngramCircuitCooldown,
+  deleteEngramMemory,
   claimNextEngram,
   completeEngramScheduleMigrationAfterInventory,
   enqueueEngram,
@@ -1821,5 +1822,83 @@ describe("Engram coordinator store", () => {
       offset: 2,
     });
     expect(listEngramQueue({ limit: 1_000 }, db).limit).toBe(200);
+  });
+});
+
+describe("deleteEngramMemory", () => {
+  it("removes the coordinator row so a deleted Memory Space leaves nothing behind", () => {
+    const db = createDb();
+    seedSpaces(db, ["alpha", "beta"]);
+    expect(getEngramMemorySettings("alpha", db)).not.toBeNull();
+
+    const result = deleteEngramMemory("alpha", "The Memory Space was deleted.", Date.now(), db);
+
+    expect(result).toMatchObject({
+      slug: "alpha",
+      memorySettingsDeleted: true,
+      queueItemSettled: false,
+      cancelledRunId: null,
+    });
+    // The row is the whole point: before agency-agent#643 it survived the
+    // delete forever, still marked sleep-enabled.
+    expect(getEngramMemorySettings("alpha", db)).toBeNull();
+    const remaining = db
+      .prepare("SELECT count(*) AS n FROM engram_memory_settings WHERE slug = ?")
+      .get("alpha") as { n: number };
+    expect(Number(remaining.n)).toBe(0);
+    // Neighbours are untouched.
+    expect(getEngramMemorySettings("beta", db)).not.toBeNull();
+  });
+
+  it("settles a queued row instead of letting the cascade drop it silently", () => {
+    const db = createDb();
+    seedSpaces(db, ["alpha"]);
+    const queued = enqueue(db, "alpha");
+    expect(listEngramQueue({ limit: 10 }, db).items).toHaveLength(1);
+
+    const result = deleteEngramMemory("alpha", "The Memory Space was deleted.", Date.now(), db);
+
+    expect(result.queueItemSettled).toBe(true);
+    expect(result.memorySettingsDeleted).toBe(true);
+    expect(listEngramQueue({ limit: 10 }, db).items).toHaveLength(0);
+
+    // Settled, not vanished: the queue row leaves a cancelled run behind it.
+    // `engram_queue.slug` is ON DELETE CASCADE, so deleting the settings row
+    // alone would have removed this row with no record that it ever existed.
+    const runs = listEngramRuns({ limit: 10 }, db).items;
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ slug: "alpha", status: "cancelled" });
+    expect(runs[0]!.queueId).toBe(queued.id);
+    expect(result.cancelledRunId).toBe(runs[0]!.id);
+  });
+
+  it("settles a running row and closes its open run", () => {
+    const db = createDb();
+    seedSpaces(db, ["alpha"]);
+    const { run } = startRun(db, "alpha", "run-alpha");
+    expect(getEngramRun(run.id, db)?.status).toBe("running");
+
+    const result = deleteEngramMemory("alpha", "The Memory Space was deleted.", Date.now(), db);
+
+    expect(result.queueItemSettled).toBe(true);
+    expect(result.cancelledRunId).toBe(run.id);
+    // The open run is closed rather than left running forever with no queue
+    // row and no Memory Space behind it.
+    const settled = getEngramRun(run.id, db);
+    expect(settled?.status).toBe("cancelled");
+    expect(settled?.finishedAt).not.toBeNull();
+    expect(listActiveEngramQueueItems(db)).toHaveLength(0);
+    expect(getEngramMemorySettings("alpha", db)).toBeNull();
+  });
+
+  it("reports no deletion for a slug that was never registered", () => {
+    const db = createDb();
+    seedSpaces(db, ["alpha"]);
+
+    const result = deleteEngramMemory("ghost", "The Memory Space was deleted.", Date.now(), db);
+
+    expect(result.memorySettingsDeleted).toBe(false);
+    expect(result.queueItemSettled).toBe(false);
+    expect(getEngramMemorySettings("alpha", db)).not.toBeNull();
   });
 });

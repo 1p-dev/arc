@@ -19,6 +19,7 @@ import type {
   EngramFailurePermanence,
   EngramFailureScope,
   EngramLeaseRecovery,
+  EngramMemoryDeletion,
   EngramLegacyMemorySpace,
   EngramMemorySettings,
   EngramPage,
@@ -2093,6 +2094,64 @@ export function cancelActiveEngram(
   }
   return runId ? getEngramRun(runId, db) : null;
 }
+
+/**
+ * Remove a Memory Space from the coordinator: its `engram_memory_settings` row
+ * and any queue row for the same slug, in ONE transaction.
+ *
+ * Deleting the settings row on its own is not enough and is not safe.
+ * `engram_queue.slug` carries `ON DELETE CASCADE`, so a bare settings delete
+ * silently drops a live queue row without writing a run -- the sleep agent keeps
+ * working with nothing left to settle it. Any queue row is therefore cancelled
+ * first through the ordinary cancellation path, which records the `cancelled`
+ * run and its daily history before the row goes.
+ *
+ * Settling it here also removes a route into the global safety cooldown. Left
+ * alone, an active row for a Space that has gone is discovered by the next scan
+ * and put through `failSuspicious` ("The target Memory Space disappeared from
+ * the registry during its active Engram run"), which advances the consecutive
+ * failure counter behind the 24h cooldown (agency-agent#627).
+ *
+ * Before agency-agent#643 nothing removed this row at all: `memory_system_delete`
+ * unregistered the Space plugin-side, trashed the folder, and left the
+ * coordinator row behind with `sleep_enabled = 1` forever. Those orphans are
+ * inert, because the scan skips slugs that are no longer registered, but they
+ * accumulate on every Space anyone deletes.
+ */
+export function deleteEngramMemory(
+  slug: string,
+  reason: string,
+  now = Date.now(),
+  db: DatabaseSync = getEasyDb(),
+): EngramMemoryDeletion {
+  const normalized = requireNonEmpty(slug, "slug");
+  const cancellationReason = requireNonEmpty(reason, "cancellation_reason");
+  const finishedAt = requireTimestamp(now, "now");
+  let result: EngramMemoryDeletion;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const queue = db.prepare("SELECT * FROM engram_queue WHERE slug = ?").get(normalized) as
+      | QueueRow
+      | undefined;
+    const cancelledRunId = queue
+      ? cancelQueueRowInTransaction(queue, cancellationReason, finishedAt, db)
+      : null;
+    const removed = db
+      .prepare("DELETE FROM engram_memory_settings WHERE slug = ?")
+      .run(normalized);
+    result = {
+      slug: normalized,
+      memorySettingsDeleted: Number(removed.changes ?? 0) > 0,
+      queueItemSettled: Boolean(queue),
+      cancelledRunId,
+    };
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return result;
+}
+
 
 export function finishEngramRun(
   params: {

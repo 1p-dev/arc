@@ -228,6 +228,14 @@ export type EngramSleepTriggerInput = {
   slug: string;
 };
 
+/** What a coordinator-side Memory Space deletion actually settled. */
+export type EngramMemoryDeletion = {
+  slug: string;
+  memorySettingsDeleted: boolean;
+  queueItemSettled: boolean;
+  cancelledRunId: string | null;
+};
+
 export type EngramQueueItem = {
   id: string;
   slug: string;
