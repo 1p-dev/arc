@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const testPaths = vi.hoisted(() => ({ customSkillsDir: "" }));
 
-vi.mock("../../plugin/src/openclaw-paths.js", async (importOriginal) => ({
+vi.mock("openclaw/plugin-sdk/easy-paths", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getCustomSkillsDir: () => testPaths.customSkillsDir,
 }));

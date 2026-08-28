@@ -11,7 +11,7 @@
 
 import { createRequire } from "node:module";
 import { mutateConfigFile, SKIP_WRITE } from "./config-write.js";
-import { statePath } from "./openclaw-paths.js";
+import { statePath } from "openclaw/plugin-sdk/easy-paths";
 
 const require = createRequire(import.meta.url);
 

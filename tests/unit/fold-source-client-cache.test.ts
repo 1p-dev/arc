@@ -26,14 +26,15 @@ import {
   resetFoldSourceCredentialStoreForTests,
 } from "../../plugin/src/fold-source-credentials.js";
 import { getFoldSourcesService } from "../../plugin/src/fold-sources/default-service.js";
-import { setStateDir } from "../../plugin/src/openclaw-paths.js";
 import { createProject } from "../../plugin/src/projects.js";
 
 let directory: string;
+let savedStateDir: string | undefined;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "fold-source-client-cache-"));
-  setStateDir(directory);
+  savedStateDir = process.env.OPENCLAW_STATE_DIR;
+  process.env.OPENCLAW_STATE_DIR = directory;
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   resetFoldSourceCredentialStoreForTests();
@@ -48,6 +49,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  if (savedStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+  else process.env.OPENCLAW_STATE_DIR = savedStateDir;
   clearFoldSourceClientCache("manual-fold:cache-test");
   resetFoldSourceCredentialStoreForTests();
   closeVaultRuntimeForTests();

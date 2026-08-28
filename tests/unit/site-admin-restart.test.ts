@@ -17,11 +17,9 @@ vi.mock("openclaw/plugin-sdk/gateway-restart", () => ({
   scheduleGatewaySigusr1Restart: (opts: unknown) => sched.schedule(opts),
 }));
 
-import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
 import { createSiteAdminTool } from "../../plugin/src/tools/site-admin.js";
 
 let tempDir: string;
-let previousStateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 
 function parse(result: unknown): Record<string, any> {
@@ -44,13 +42,11 @@ const baseScheduled = {
 
 beforeAll(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "site-admin-restart-"));
-  previousStateDir = getStateDir();
   for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH"]) {
     savedEnv[key] = process.env[key];
   }
   process.env.OPENCLAW_STATE_DIR = tempDir;
   process.env.OPENCLAW_CONFIG_PATH = path.join(tempDir, "openclaw.json");
-  setStateDir(tempDir);
 });
 
 afterAll(() => {
@@ -58,7 +54,6 @@ afterAll(() => {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
-  setStateDir(previousStateDir);
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 

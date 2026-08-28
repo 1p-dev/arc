@@ -337,7 +337,7 @@ function resolveOpenclawHome(
 
 /**
  * The workspace root deliberately lives under $HOME, not the state dir
- * (`plugin/src/openclaw-paths.ts` documents the exception) — on k8s the two
+ * (`src/canon/paths.ts` documents the exception) — on k8s the two
  * can be different PVC mounts, so it is a separate statfs target. Mirrors
  * `resolveDefaultAgentWorkspaceDir` in agents/workspace.ts (not imported:
  * infra must not depend on the agents layer).

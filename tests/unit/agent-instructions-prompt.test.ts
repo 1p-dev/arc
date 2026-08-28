@@ -26,7 +26,7 @@ const state = vi.hoisted(() => ({
   agentsFileEnabled: true,
 }));
 
-vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getConfigPath: () => nodePath.join(state.stateDir, "openclaw.json"),
   getStateDir: () => state.stateDir,
   getWorkspacesDir: () => state.workspacesDir,

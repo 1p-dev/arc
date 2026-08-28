@@ -38,7 +38,7 @@ import {
 // module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
 import { listOpenWaits } from "./runtime/runWaits.js";
 import { getDb } from "./db.js";
-import { statePath } from "./openclaw-paths.js";
+import { statePath } from "openclaw/plugin-sdk/easy-paths";
 import {
   assertFlowBuildArtifactIntegrity,
   isImmutableFlowBuildArtifactDirectory,

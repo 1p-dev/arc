@@ -29,7 +29,7 @@ import {
   normaliseCanonicalAuthProfileStore,
   reconcileCanonicalAuthProfileStore,
 } from "../shared/filesystem-migrations.mjs";
-import { configHomePath, getCanonicalAuthDir, statePath } from "./openclaw-paths.js";
+import { configHomePath, getCanonicalAuthDir, statePath } from "openclaw/plugin-sdk/easy-paths";
 
 const AUTH_PROFILE_FILENAME = "auth-profiles.json";
 

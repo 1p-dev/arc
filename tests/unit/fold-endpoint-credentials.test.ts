@@ -20,7 +20,6 @@ import {
   readFoldSourceCredential,
   resetFoldSourceCredentialStoreForTests,
 } from "../../plugin/src/fold-source-credentials.js";
-import { setStateDir } from "../../plugin/src/openclaw-paths.js";
 import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,
@@ -36,8 +35,8 @@ describe("Fold endpoint credential migration", () => {
     stateDir = await mkdtemp(path.join(os.tmpdir(), "easy-fold-endpoint-vault-"));
     configPath = path.join(stateDir, "openclaw.json");
     await mkdir(stateDir, { recursive: true });
-    setStateDir(stateDir);
     for (const name of [
+      "OPENCLAW_STATE_DIR",
       "OPENCLAW_CONFIG_PATH",
       "EASY_VAULT_INSTALLATION_PROFILE",
       "FOLD_URL",
@@ -46,6 +45,7 @@ describe("Fold endpoint credential migration", () => {
     ]) {
       savedEnv[name] = process.env[name];
     }
+    process.env.OPENCLAW_STATE_DIR = stateDir;
     process.env.OPENCLAW_CONFIG_PATH = configPath;
     process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
     process.env.FOLD_URL = "https://fold.example.test";

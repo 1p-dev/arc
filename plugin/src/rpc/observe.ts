@@ -7,7 +7,7 @@ import {
   listConfiguredAgentWorkspaces,
   resolveAgentWorkspaceDir,
 } from "../agent-workspace.js";
-import { getWorkspacesDir } from "../openclaw-paths.js";
+import { getWorkspacesDir } from "openclaw/plugin-sdk/easy-paths";
 
 /**
  * observe.* — trace viewer surface over our existing prompt-capture data.

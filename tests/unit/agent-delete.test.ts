@@ -3,7 +3,6 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, getDb } from "../../plugin/src/db.js";
-import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
 import { configureEngramCoordinatorClient } from "../../plugin/src/engram-coordinator-bridge.js";
 
 // agent_delete — the safe, CONFIRM-LOCKED delete path (there was none: the
@@ -20,7 +19,6 @@ import { configureEngramCoordinatorClient } from "../../plugin/src/engram-coordi
 //   - never touches workspace/session/memory data
 
 let stateDir: string;
-let previousResolvedStateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 
 const dbRuntime = vi.hoisted(() => ({ openError: undefined as Error | undefined }));
@@ -55,12 +53,10 @@ vi.mock("../../plugin/src/tools/agent-create.js", async (importOriginal) => ({
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-"));
-  previousResolvedStateDir = getStateDir();
   for (const k of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) {
     savedEnv[k] = process.env[k];
   }
   process.env.OPENCLAW_STATE_DIR = stateDir;
-  setStateDir(stateDir);
   delete process.env.OPENCLAW_CONFIG_PATH;
   // Vitest defaults agentFilesMode() to "off"; force the real default ("only")
   // so the file-layer deletion path is what's under test.
@@ -121,7 +117,6 @@ afterAll(() => {
   // Release the SQLite handle before removing the temp dir; on Windows an open
   // orchestration.db can't be unlinked (EBUSY) and the cleanup would throw.
   closeDb();
-  setStateDir(previousResolvedStateDir);
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 

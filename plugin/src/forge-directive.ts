@@ -11,7 +11,7 @@
  */
 
 import * as nodePath from "path";
-import { getConfigHome } from "./openclaw-paths.js";
+import { getConfigHome } from "openclaw/plugin-sdk/easy-paths";
 
 export const forgeActiveSessions = new Map<string, number>();
 

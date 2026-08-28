@@ -6,7 +6,7 @@ import {
 } from "openclaw/plugin-sdk/agent-runtime";
 
 import { composeAgentsIntoConfig } from "./config-write.js";
-import { getConfigPath } from "./openclaw-paths.js";
+import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 
 type AgentEntry = {
   id?: string;

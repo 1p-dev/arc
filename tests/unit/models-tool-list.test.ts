@@ -91,7 +91,7 @@ vi.mock("../../plugin/src/onboard-auth.js", () => ({
   checkOnboardStatus: () => ({ providers: [{ provider: "anthropic" }, { provider: "zai" }] }),
 }));
 
-vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getStateDir: () => "/tmp/state",
 }));
 

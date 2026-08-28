@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } from "node:path";
-import { getConfigPath } from "./openclaw-paths.js";
+import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 import {
   resolveDefaultEmailAccountId,
   sendRuntimeChannelMessage,

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const paths = vi.hoisted(() => ({ configPath: "" }));
 
-vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getConfigPath: () => paths.configPath,
 }));
 

@@ -1,7 +1,7 @@
 import * as nodePath from "path";
 import * as fs from "node:fs/promises";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { workspaceStatePath } from "../openclaw-paths.js";
+import { workspaceStatePath } from "openclaw/plugin-sdk/easy-paths";
 import { resolveDefaultAgentWorkspaceDirSync } from "../agent-workspace.js";
 
 import { getBuildInfo } from "../build-info.js";

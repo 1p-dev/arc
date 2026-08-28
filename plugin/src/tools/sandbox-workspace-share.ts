@@ -14,7 +14,7 @@
  */
 import { composeAgentsIntoConfig } from "../config-write.js";
 import * as fs from "fs/promises";
-import { getConfigPath } from "../openclaw-paths.js";
+import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 
 import { assertOwnerOrThrow } from "../agent-ownership.js";
 import { workspaceGet } from "./workspace-manager.js";

@@ -26,7 +26,7 @@ import { promisify } from "util";
 import * as fs from "fs/promises";
 
 import { composeAgentsIntoConfig } from "./config-write.js";
-import { getConfigPath } from "./openclaw-paths.js";
+import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 
 const execFile = promisify(execFileCb);
 

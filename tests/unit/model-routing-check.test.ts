@@ -41,7 +41,7 @@ beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "model-routing-check-"));
   configPath = nodePath.join(tmpDir, "openclaw.json");
   // After the 2026-06-07 paths-central-resolver refactor, checkAndFixModelRouting
-  // resolves openclaw.json via getConfigPath() in plugin/src/openclaw-paths.ts,
+  // resolves openclaw.json via getConfigPath() from the gateway canon (easy-paths seam),
   // which prefers OPENCLAW_CONFIG_PATH over <stateDir>/openclaw.json. The test's
   // `stateDir` param is retained for logging only; we point the resolver at the
   // per-test tmp file by setting the env var here.

@@ -2,12 +2,12 @@ import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
 import { createHash } from "crypto";
-import { getWorkspacesDir } from "./openclaw-paths.js";
+import { resolveEasyWorkspaceBase } from "openclaw/plugin-sdk/easy-paths";
 import type { Workspace, WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
 
+/** The workspace base (`WORKSPACE_BASE_PATH`, else the conventional root): the canon's. */
 export function resolveWorkspaceBase(): string {
-  const env = process.env.WORKSPACE_BASE_PATH?.trim();
-  return env && env.length > 0 ? env : getWorkspacesDir();
+  return resolveEasyWorkspaceBase();
 }
 
 const WORKSPACE_BASE = resolveWorkspaceBase();

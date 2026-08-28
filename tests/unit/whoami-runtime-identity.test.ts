@@ -18,7 +18,7 @@ vi.mock("../../plugin/src/onboard-auth.js", () => ({
   backfillAccountProfiles: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getStateDir: () => "<state-dir>",
 }));
 

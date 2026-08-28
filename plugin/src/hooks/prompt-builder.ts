@@ -3,7 +3,7 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import type { DiskSafeguardStatus } from "openclaw/plugin-sdk/resource-monitor";
-import { configHomePath, getConfigPath, getStateDir } from "../openclaw-paths.js";
+import { configHomePath, getConfigPath, getStateDir } from "openclaw/plugin-sdk/easy-paths";
 import {
   resolveAgentWorkspaceDirSync,
   resolveDefaultAgentId,

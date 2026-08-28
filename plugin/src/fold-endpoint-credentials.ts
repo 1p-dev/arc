@@ -6,7 +6,7 @@ import {
   getVaultInstallationProfile,
   releaseVaultMigration,
 } from "openclaw/plugin-sdk/vault";
-import { getConfigPath, statePath } from "./openclaw-paths.js";
+import { getConfigPath, statePath } from "openclaw/plugin-sdk/easy-paths";
 import {
   readFoldSourceCredential,
   setFoldSourceCredential,

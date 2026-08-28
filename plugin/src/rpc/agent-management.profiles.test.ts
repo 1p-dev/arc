@@ -17,7 +17,7 @@ const configPath = join(tmp, "openclaw.json");
 
 const AGENTS = ["alpha", "beta", "gamma"];
 
-vi.mock("../openclaw-paths.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getConfigPath: () => configPath,
   getWorkspacesDir: () => tmp,
 }));

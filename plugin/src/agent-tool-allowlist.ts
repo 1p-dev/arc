@@ -24,7 +24,7 @@ import { promises as fsp, readFileSync, statSync } from "node:fs";
 import { isActiveSandboxMode } from "./agent-sandbox.js";
 import { composeAgentsIntoConfig } from "./config-write.js";
 import { getTool, isOwnerOnlyTool } from "./tool-registry.js";
-import { getConfigPath } from "./openclaw-paths.js";
+import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";

@@ -35,11 +35,11 @@ vi.mock("../../plugin/src/workspace.js", () => ({
   writeWorkspaceFileFromLocalPath: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getStateDir: () => state.managedRoot,
 }));
 
-vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getConfigPath: () => nodePath.join(state.managedRoot, "openclaw.json"),
   statePath: (...parts: string[]) => nodePath.join(state.managedRoot, ...parts),
 }));

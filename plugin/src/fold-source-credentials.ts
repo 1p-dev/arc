@@ -16,7 +16,7 @@ import {
   optionalFoldSourceCredentialRef,
   parseFoldSourceCredentialRef,
 } from "./fold-sources/types.js";
-import { getStateDir, statePath } from "./openclaw-paths.js";
+import { getStateDir, statePath } from "openclaw/plugin-sdk/easy-paths";
 
 const SOURCE_TYPE = "fold-source";
 let migrationPromise: Promise<void> | null = null;

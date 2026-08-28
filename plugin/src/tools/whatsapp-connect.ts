@@ -21,7 +21,7 @@ import * as path from "path";
 import { resolveManagedEasyTmpDir } from "openclaw/plugin-sdk/infra-runtime";
 import { resolveCredentialLayout } from "openclaw/plugin-sdk/state-paths";
 import { serveFilePath, removeServedFile } from "./serve-file.js";
-import { getConfigPath, getStateDir, statePath } from "../openclaw-paths.js";
+import { getConfigPath, getStateDir, statePath } from "openclaw/plugin-sdk/easy-paths";
 
 
 // ── Dynamic import of whatsapp extension ─────────────────────────────────

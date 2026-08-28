@@ -38,7 +38,7 @@ import {
   type AccessJson,
   type MemorySystemSettings,
 } from "./memory-systems.js";
-import { getWorkspacesDir, workspaceDir } from "./openclaw-paths.js";
+import { getWorkspacesDir, workspaceDir } from "openclaw/plugin-sdk/easy-paths";
 import {
   getAgentWorkspacePathSync,
   workspaceFindByLocalPath,

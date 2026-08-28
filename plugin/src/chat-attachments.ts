@@ -12,7 +12,7 @@ import {
   createEasySessionTranscriptHeader,
   CURRENT_EASY_SESSION_VERSION,
 } from "openclaw/plugin-sdk/session-transcript";
-import { getStateDir } from "./openclaw-paths.js";
+import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
 import {
   loadSessionMeta,
   parseAgentIdFromKey,

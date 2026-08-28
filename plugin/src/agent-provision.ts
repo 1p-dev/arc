@@ -14,7 +14,7 @@ import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "./config-
 import * as fs from "fs/promises";
 import { existsSync } from "fs";
 import * as path from "path";
-import { getConfigPath, statePath, workspaceDir } from "./openclaw-paths.js";
+import { getConfigPath, statePath, workspaceDir } from "openclaw/plugin-sdk/easy-paths";
 import {
   resolveAgentWorkspaceDirSync,
   resolveDefaultAgentId,

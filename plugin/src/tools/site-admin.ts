@@ -30,12 +30,11 @@ import {
   type ConfigDiff,
 } from "./config-diff.js";
 
-// The config path is resolved lazily through openclaw-paths so it honours
+// The config path is resolved lazily through the gateway canon so it honours
 // OPENCLAW_CONFIG_PATH and OPENCLAW_STATE_DIR (k8s tenants put the real file at
 // `<state-dir>/openclaw.json`, NOT `~/.openclaw/openclaw.json`). Use the getter
-// at every read/write site, never cache the value -- setStateDir() may not have
-// run yet when this module is first imported.
-import { getConfigPath, getStateDir } from "../openclaw-paths.js";
+// at every read/write site, never cache the value.
+import { getConfigPath, getStateDir } from "openclaw/plugin-sdk/easy-paths";
 import { resolveDefaultAgentWorkspaceDirSync } from "../agent-workspace.js";
 import {
   acquireConfigLock,

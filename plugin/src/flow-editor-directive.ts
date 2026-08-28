@@ -8,7 +8,7 @@
  */
 
 import * as nodePath from "path";
-import { getConfigHome } from "./openclaw-paths.js";
+import { getConfigHome } from "openclaw/plugin-sdk/easy-paths";
 import { sessionIndexGet } from "./session-index.js";
 
 export interface FlowEditorSessionState {

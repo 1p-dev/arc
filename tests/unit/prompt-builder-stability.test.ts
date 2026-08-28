@@ -40,7 +40,7 @@ const promptMocks = vi.hoisted(() => ({
   resolveSkill: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getConfigPath: () => "/state/openclaw.json",
   getStateDir: () => "/state",
   getWorkspacesDir: () => "/workspaces",

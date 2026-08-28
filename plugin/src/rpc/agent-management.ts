@@ -7,7 +7,7 @@ import {
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { getConfigPath, getWorkspacesDir } from "../openclaw-paths.js";
+import { getConfigPath, getWorkspacesDir } from "openclaw/plugin-sdk/easy-paths";
 
 import { registerAgentToolsRpc } from "../tools/agent-tools-rpc.js";
 import { emitSessionIndexUpdated } from "../events/publishers.js";

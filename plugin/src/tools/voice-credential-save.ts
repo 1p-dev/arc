@@ -21,7 +21,7 @@ import {
   validateVoiceCredential,
 } from "../voice-credentials.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "../voice-config.js";
-import { getStateDir } from "../openclaw-paths.js";
+import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
 
 type VoiceProviderDefaults = {
   sttModel: string;

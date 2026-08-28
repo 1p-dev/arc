@@ -22,7 +22,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { getWorkspacesDir, workspaceStatePath } from "../openclaw-paths.js";
+import { getWorkspacesDir, workspaceStatePath } from "openclaw/plugin-sdk/easy-paths";
 import { updateAgentFieldsSafely } from "./site-admin.js";
 
 const WORKSPACE_STATE_VERSION = 1;

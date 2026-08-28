@@ -10,7 +10,7 @@ import { createDomainEventStoreSink } from "./store.js";
 import { createWorkspaceSyncSink } from "./workspace-sync.js";
 import { emitAgentsUpdated, emitSkillsUpdated } from "./publishers.js";
 import { bootTimeSync } from "openclaw/plugin-sdk/easy-infra";
-import { configHomePath, getConfigPath } from "../openclaw-paths.js";
+import { configHomePath, getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 
 // Recursive watchers on skill / session trees consume one kernel inotify
 // watch per subdirectory. Without filtering, descending into `.git/`,

@@ -1,6 +1,6 @@
 import * as fs from "fs/promises";
 import { composeAgentsIntoConfig } from "../config-write.js";
-import { getConfigPath } from "../openclaw-paths.js";
+import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 import { createAgentCreateTool } from "../tools/agent-create.js";
 import { emitAgentsUpdated } from "../events/publishers.js";
 import { applyPackToAgent, type ApplyPackResult, type ForgeLogger } from "./apply-pack.js";

@@ -23,7 +23,7 @@ import {
 } from "../onboard-auth.js";
 import { getSessionContextUsage } from "../session-context-usage.js";
 import { resolveProviderDisplay } from "../provider-display.js";
-import { getStateDir } from "../openclaw-paths.js";
+import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
 import {
   automaticRoutingStatus,
   findRoutingUnavailable,

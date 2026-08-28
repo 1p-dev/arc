@@ -15,7 +15,7 @@
  */
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config-write.js";
 import * as fs from "fs/promises";
-import { getConfigPath } from "../openclaw-paths.js";
+import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 import {
   ensureOrdinaryAgentRuntimeTools,
   isRetainedAgentToolPolicy,

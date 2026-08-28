@@ -1,5 +1,5 @@
 import nodePath from "node:path";
-import { configHomePath, getConfigHome } from "../openclaw-paths.js";
+import { configHomePath, getConfigHome } from "openclaw/plugin-sdk/easy-paths";
 import nodeFs from "node:fs";
 import type { PluginRuntime } from "openclaw/plugin-sdk";
 import { parseFlow } from "../../../flowdown/lib/parser.js";

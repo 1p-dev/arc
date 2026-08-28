@@ -30,7 +30,7 @@ import {
 import { getEffectiveToolsConfig } from "./prompt-config.js";
 import type { PromptConfig } from "./prompt-config.js";
 import { listTools } from "./tool-registry.js";
-import { getStateDir } from "./openclaw-paths.js";
+import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
 import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "./conversation-modes.js";
 import {
   readAgentToolAllowlistSync,

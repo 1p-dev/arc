@@ -25,7 +25,7 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
-import { getStateDir, statePath } from "./openclaw-paths.js";
+import { getStateDir, statePath } from "openclaw/plugin-sdk/easy-paths";
 import { sessionIndexGetLastExternalUserAt } from "./session-index.js";
 
 /**

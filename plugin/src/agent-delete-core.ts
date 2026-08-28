@@ -15,7 +15,7 @@
 import * as fs from "fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import * as nodePath from "path";
-import { getWorkspacesDir, statePath } from "./openclaw-paths.js";
+import { getWorkspacesDir, statePath } from "openclaw/plugin-sdk/easy-paths";
 import { partitionBindingsForDeletedAgent } from "openclaw/plugin-sdk/config-runtime";
 import { mutateConfigFile, SKIP_WRITE } from "./config-write.js";
 import { deleteLinksForEntity } from "./projects.js";

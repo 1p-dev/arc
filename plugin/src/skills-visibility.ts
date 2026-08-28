@@ -19,7 +19,7 @@ import {
   type SearchableSkill,
 } from "./skills-sync.js";
 import { readFileCached } from "openclaw/plugin-sdk/easy-infra";
-import { configHomePath, getCustomSkillsDir } from "./openclaw-paths.js";
+import { configHomePath, getCustomSkillsDir } from "openclaw/plugin-sdk/easy-paths";
 import { hasActiveVoiceCall, VOICE_SKILL } from "./voice-sessions.js";
 import { shouldUseSpeakBackMode, SPEAK_BACK_SKILL } from "./conversation-modes.js";
 import { getLoadedSkills } from "./session-skill-state.js";

@@ -44,7 +44,7 @@ import {
   type SkillNotesLimitExceeded,
 } from "openclaw/plugin-sdk/projects";
 import { writeFileAtomic } from "openclaw/plugin-sdk/easy-infra";
-import { getConfigHome, getCustomSkillsDir, statePath } from "./openclaw-paths.js";
+import { getConfigHome, getCustomSkillsDir, statePath } from "openclaw/plugin-sdk/easy-paths";
 
 /** Notes read from the applicable homes. A project body is exclusive. */
 export interface SkillNoteSources {

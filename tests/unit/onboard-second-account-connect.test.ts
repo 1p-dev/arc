@@ -25,7 +25,7 @@ const cliProjection = vi.hoisted(() => ({ provisionCliFromCanonical: vi.fn() }))
 
 vi.mock("openclaw/plugin-sdk/provider-auth", () => coreAuth);
 vi.mock("openclaw/plugin-sdk/claude-cli", () => cliProjection);
-vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getCanonicalAuthDir: () => paths.canonicalDir,
   getConfigPath: () => `${paths.stateDir}/openclaw.json`,
   getStateDir: () => paths.stateDir,

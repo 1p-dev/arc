@@ -32,7 +32,7 @@ vi.mock("openclaw/plugin-sdk/skill-catalog", () => ({
   },
 }));
 
-vi.mock("../../plugin/src/openclaw-paths.js", async (importOriginal) => ({
+vi.mock("openclaw/plugin-sdk/easy-paths", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getCustomSkillsDir: () => testPaths.customSkillsDir,
 }));

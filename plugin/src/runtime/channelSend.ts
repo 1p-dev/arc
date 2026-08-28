@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { getConfigPath } from "../openclaw-paths.js";
+import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 
 type RuntimeChannelSendParams = {
   channel: string;

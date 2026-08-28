@@ -3,7 +3,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import type { FlowArtifactSpec } from "./flowArtifactRunner.js";
-import { statePath } from "./openclaw-paths.js";
+import { statePath } from "openclaw/plugin-sdk/easy-paths";
 
 export interface StagedFlowBuildArtifact {
   readonly sourceCwd: string;

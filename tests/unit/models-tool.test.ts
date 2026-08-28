@@ -95,7 +95,7 @@ vi.mock("../../plugin/src/session-context-usage.js", () => ({
 vi.mock("../../plugin/src/provider-display.js", () => ({
   resolveProviderDisplay: (provider: string) => ({ name: provider }),
 }));
-vi.mock("../../plugin/src/openclaw-paths.js", () => ({ getStateDir: () => "state" }));
+vi.mock("openclaw/plugin-sdk/easy-paths", () => ({ getStateDir: () => "state" }));
 vi.mock("../../plugin/src/tools/model-billing.js", () => ({
   isSubscriptionServed: () => false,
 }));

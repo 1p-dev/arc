@@ -12,7 +12,7 @@ const fixture = vi.hoisted(() => ({
   emit: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getStateDir: () => fixture.stateDir,
 }));
 vi.mock("../../plugin/src/tools/debug-utils.js", () => ({

@@ -15,12 +15,23 @@ import {
   statePath,
   workspaceDir,
   workspaceStatePath,
-} from "../../plugin/src/openclaw-paths.js";
+} from "openclaw/plugin-sdk/easy-paths";
+import {
+  resolveEasyCanonicalAuthDir,
+  resolveEasyConfigHome,
+  resolveEasyConfigPath,
+  resolveEasyCustomSkillsDir,
+  resolveEasyStateDir,
+  resolveEasyWorkspacesDir,
+} from "../../easyclaw/src/canon/paths.js";
+import { resolveCanonicalConfigPath, resolveStateDir } from "../../easyclaw/src/config/paths.js";
 
 /**
- * Characterisation of the plugin's path resolver at the boundary that survives
- * the move into the gateway canon: the answers it gives on the two layouts the
- * platform actually runs.
+ * The plugin's path helpers at the boundary that survived the move into the
+ * gateway canon: the names the plugin imports through the `easy-paths` seam,
+ * and the answers they give on the two layouts the platform actually runs.
+ * The last block is the parity pin: every old name answers exactly as the
+ * canon and as the gateway's own resolvers (`config/paths.ts`).
  *
  *   bare metal (mai, host.example.com): no OPENCLAW_STATE_DIR -- the state dir IS the config
  *                           home, `~/.openclaw`.
@@ -196,5 +207,39 @@ describe("env overrides are read the gateway's way (trim, ~-expand, resolve)", (
     const { stateDir } = layoutK8s();
     process.env.OPENCLAW_CONFIG_PATH = "   ";
     expect(getConfigPath()).toBe(path.join(stateDir, "openclaw.json"));
+  });
+});
+
+describe("parity: the plugin's names, the canon and the gateway's resolvers agree", () => {
+  it("on bare metal", () => {
+    layoutBareMetal();
+    expect(getStateDir()).toBe(resolveEasyStateDir());
+    expect(getStateDir()).toBe(resolveStateDir());
+    expect(getConfigPath()).toBe(resolveEasyConfigPath());
+    expect(getConfigPath()).toBe(resolveCanonicalConfigPath());
+    expect(getConfigHome()).toBe(resolveEasyConfigHome());
+    expect(getWorkspacesDir()).toBe(resolveEasyWorkspacesDir());
+    expect(getCustomSkillsDir()).toBe(resolveEasyCustomSkillsDir());
+    expect(getCanonicalAuthDir()).toBe(resolveEasyCanonicalAuthDir());
+  });
+
+  it("on k8s", () => {
+    layoutK8s();
+    expect(getStateDir()).toBe(resolveEasyStateDir());
+    expect(getStateDir()).toBe(resolveStateDir());
+    expect(getConfigPath()).toBe(resolveEasyConfigPath());
+    expect(getConfigPath()).toBe(resolveCanonicalConfigPath());
+    expect(getConfigHome()).toBe(resolveEasyConfigHome());
+    expect(getWorkspacesDir()).toBe(resolveEasyWorkspacesDir());
+    expect(getCustomSkillsDir()).toBe(resolveEasyCustomSkillsDir());
+    expect(getCanonicalAuthDir()).toBe(resolveEasyCanonicalAuthDir());
+  });
+
+  it("with the env overrides padded and ~-valued", () => {
+    layoutK8s();
+    process.env.OPENCLAW_STATE_DIR = "  ~/state  ";
+    process.env.OPENCLAW_CONFIG_PATH = " ~/cfg/openclaw.json ";
+    expect(getStateDir()).toBe(resolveStateDir());
+    expect(getConfigPath()).toBe(resolveCanonicalConfigPath());
   });
 });

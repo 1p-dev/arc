@@ -40,11 +40,9 @@ vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
   };
 });
 
-import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
 import { createSiteAdminTool } from "../../plugin/src/tools/site-admin.js";
 
 let tempDir: string;
-let previousStateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 
 function writeAgent(agent: Record<string, any>): void {
@@ -67,14 +65,12 @@ function parse(result: { content: Array<{ type: string; text?: string }> }): any
 
 beforeAll(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "site-admin-result-"));
-  previousStateDir = getStateDir();
   for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) {
     savedEnv[key] = process.env[key];
   }
   process.env.OPENCLAW_STATE_DIR = tempDir;
   process.env.OPENCLAW_CONFIG_PATH = path.join(tempDir, "openclaw.json");
   process.env.OPENCLAW_AGENT_FILES = "only";
-  setStateDir(tempDir);
   runtime.configPath = process.env.OPENCLAW_CONFIG_PATH;
   runtime.stateDir = tempDir;
 });
@@ -84,7 +80,6 @@ afterAll(() => {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
-  setStateDir(previousStateDir);
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 

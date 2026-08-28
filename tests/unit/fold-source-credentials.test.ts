@@ -15,7 +15,6 @@ import {
   revokeFoldSourceCredentialGrant,
   withFoldSourceCredential,
 } from "../../plugin/src/fold-source-credentials.js";
-import { setStateDir } from "../../plugin/src/openclaw-paths.js";
 import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,
@@ -39,6 +38,7 @@ function operatorContext(projectId = PROJECT_ID) {
 describe("Fold source credentials", () => {
   let stateDir: string;
   let previousVaultProfile: string | undefined;
+  let previousStateDir: string | undefined;
 
   beforeEach(async () => {
     // Pin the vault installation profile: it decides whether the legacy
@@ -49,7 +49,8 @@ describe("Fold source credentials", () => {
     previousVaultProfile = process.env.EASY_VAULT_INSTALLATION_PROFILE;
     process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
     stateDir = await mkdtemp(path.join(os.tmpdir(), "easy-fold-source-credentials-"));
-    setStateDir(stateDir);
+    previousStateDir = process.env.OPENCLAW_STATE_DIR;
+    process.env.OPENCLAW_STATE_DIR = stateDir;
     resetFoldSourceCredentialStoreForTests();
     setVaultRuntimeOptionsForTests({
       dbPath: path.join(stateDir, "vault.db"),
@@ -62,6 +63,8 @@ describe("Fold source credentials", () => {
   });
 
   afterEach(async () => {
+    if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+    else process.env.OPENCLAW_STATE_DIR = previousStateDir;
     if (previousVaultProfile === undefined) {
       delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
     } else {

@@ -9,7 +9,7 @@
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config-write.js";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { getConfigPath, getWorkspacesDir } from "../openclaw-paths.js";
+import { getConfigPath, getWorkspacesDir } from "openclaw/plugin-sdk/easy-paths";
 import { avatarPoolDir } from "../agent-provision.js";
 import { emitAgentsUpdated } from "../events/publishers.js";
 

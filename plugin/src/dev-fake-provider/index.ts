@@ -16,7 +16,7 @@
 
 import { mutateConfigFile, SKIP_WRITE } from "../config-write.js";
 import * as path from "node:path";
-import { statePath, workspaceDir as workspaceDirFor } from "../openclaw-paths.js";
+import { statePath, workspaceDir as workspaceDirFor } from "openclaw/plugin-sdk/easy-paths";
 
 import {
   DEV_FAKE_MODELS,
@@ -47,7 +47,7 @@ export function isDevFakeProviderEnabled(): boolean {
   return (process.env.EASY_DEV_FAKE_PROVIDER ?? "").trim() === "1";
 }
 
-// Path helpers: config + agent dir come from the openclaw-paths state-dir
+// Path helpers: config + agent dir come from the gateway canon state-dir
 // helper (so OPENCLAW_STATE_DIR / OPENCLAW_CONFIG_PATH overrides are honoured),
 // while workspaces stay HOME-relative to match openclaw's default workspace
 // resolver (see openclaw/src/agents/workspace.ts).

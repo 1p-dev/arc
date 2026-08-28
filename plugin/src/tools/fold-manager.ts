@@ -10,7 +10,6 @@ import * as fs from "node:fs";
 import { getDb } from "../db.js";
 import { reindexFoldProject, type FoldReindexActionResult } from "../fold-runtime/reindex.js";
 import { getFoldClient, getFoldBaseUrl, isFoldConfigured, type FoldProject, type FoldProjectStats, type FoldSearchResult, type FoldNotifyChangesResponse, type FoldMemory, type FoldHealthResponse } from "./fold-client.js";
-import { resolveWorkspaceBase } from "../workspace.js";
 
 // Normalise a subdir param: strip leading/trailing slashes, reject "..", reject empty.
 function normaliseSubdir(subdir: string | undefined): string | undefined {
@@ -41,22 +40,11 @@ export async function foldHealth(): Promise<FoldHealthResponse> {
   return client.health();
 }
 
-// ---------------------------------------------------------------------------
-// Path translation: agency-agent sees workspaces at e.g. /home/node/.openclaw/workspaces,
-// but Fold's container mounts the same directory at a different path (e.g. /data/workspaces).
-// FOLD_WORKSPACE_PREFIX overrides the base path sent to Fold.
-// ---------------------------------------------------------------------------
-
-export function toFoldPath(localPath: string): string {
-  const foldPrefix = process.env.FOLD_WORKSPACE_PREFIX?.trim();
-  if (!foldPrefix) return localPath;
-
-  const base = resolveWorkspaceBase();
-  if (!localPath.startsWith(base)) return localPath;
-
-  const relative = localPath.slice(base.length); // e.g. "/my-workspace"
-  return path.posix.join(foldPrefix, relative);
-}
+// Path translation between the gateway's workspace tree and the path Fold
+// sees is the canon's (easyclaw/src/canon/paths.ts): re-exported so the
+// consumers that reach it through this module keep working.
+import { toFoldPath } from "openclaw/plugin-sdk/easy-paths";
+export { toFoldPath };
 
 // Path containment for Fold root_paths. Fold stores POSIX roots, but on a
 // prefix-less deploy `toFoldPath` returns the local path verbatim — which uses

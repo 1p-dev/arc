@@ -1,5 +1,5 @@
 import * as nodePath from "path";
-import { configHomePath } from "../openclaw-paths.js";
+import { configHomePath } from "openclaw/plugin-sdk/easy-paths";
 import * as fs from "fs/promises";
 import { spawn } from "child_process";
 import type { PackSourceHandle, AgentSpec } from "./agent-spec.js";

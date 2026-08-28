@@ -25,7 +25,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { getConfigPath, statePath } from "../openclaw-paths.js";
+import { getConfigPath, statePath } from "openclaw/plugin-sdk/easy-paths";
 import { getDb, sqlParams } from "../db.js";
 import type { FlowArtifactSpec } from "../flowArtifactRunner.js";
 import {

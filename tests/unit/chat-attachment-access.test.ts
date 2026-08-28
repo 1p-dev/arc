@@ -21,7 +21,7 @@ vi.mock("openclaw/plugin-sdk/media-understanding-runtime", () => ({
   transcribeAudioFileWithProvider: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getStateDir: vi.fn(),
 }));
 vi.mock("../../plugin/src/tools/debug-utils.js", () => ({

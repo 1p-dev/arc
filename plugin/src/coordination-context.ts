@@ -9,7 +9,7 @@ import * as fs from "fs/promises";
 import { statSync } from "node:fs";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import * as path from "path";
-import { getStateDir, statePath } from "./openclaw-paths.js";
+import { getStateDir, statePath } from "openclaw/plugin-sdk/easy-paths";
 import { buildSandboxConstraints } from "./sandbox.js";
 import { getDb } from "./db.js";
 export { deriveRunStatus } from "./job-safety.js";

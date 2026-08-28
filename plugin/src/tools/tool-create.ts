@@ -33,7 +33,7 @@ import { isAgentSandboxed } from "../agent-sandbox.js";
 import { reprovisionSandboxTargets } from "../agent-reprovision.js";
 import * as fs from "fs";
 import { composeAgentsIntoConfig } from "../config-write.js";
-import { getConfigPath } from "../openclaw-paths.js";
+import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 import { isToolReachableBySandboxAgent } from "openclaw/plugin-sdk/sandbox";
 
 const OWNER_AGENT = "main";

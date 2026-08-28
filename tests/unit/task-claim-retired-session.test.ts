@@ -25,7 +25,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
-import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
 import { retireClearedFlowdownStages } from "../../plugin/src/flowdownWorkflowReplacement.js";
 import { createProject, linkEntity } from "../../plugin/src/projects.js";
 import { getTask, insertRun, insertTask, saveJob } from "../../plugin/src/registry.js";
@@ -50,7 +49,6 @@ let directory: string;
 let previousConfigPath: string | undefined;
 let previousAgentFiles: string | undefined;
 let previousStateDir: string | undefined;
-let previousResolvedStateDir = "";
 
 function registerTestAgent(agentId: string): void {
   const agentDir = join(directory, "agents", agentId);
@@ -170,9 +168,7 @@ beforeEach(async () => {
   previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
   previousAgentFiles = process.env.OPENCLAW_AGENT_FILES;
   previousStateDir = process.env.OPENCLAW_STATE_DIR;
-  previousResolvedStateDir = getStateDir();
   process.env.OPENCLAW_STATE_DIR = directory;
-  setStateDir(directory);
   process.env.OPENCLAW_CONFIG_PATH = join(directory, "openclaw.json");
   process.env.OPENCLAW_AGENT_FILES = "only";
   writeFileSync(process.env.OPENCLAW_CONFIG_PATH, "{}\n");
@@ -194,7 +190,6 @@ afterEach(() => {
   else process.env.OPENCLAW_AGENT_FILES = previousAgentFiles;
   if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
   else process.env.OPENCLAW_STATE_DIR = previousStateDir;
-  setStateDir(previousResolvedStateDir);
   rmSync(directory, { recursive: true, force: true });
 });
 

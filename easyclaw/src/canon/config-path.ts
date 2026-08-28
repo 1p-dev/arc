@@ -8,16 +8,14 @@
  * process-lifecycle conveniences (import-time constants, gateway port, OAuth
  * dir) that are not this fact.
  *
- * Copies that cannot import this module are pinned by source-reading parity
- * tests in config-path.test.ts: `plugin/src/openclaw-paths.ts` (a cross-package
- * import would pull the plugin into the gateway graph for a pin's worth of
- * value) and `plugin/scripts/docker-setup.mjs` (a boot script that runs before
- * any TypeScript exists). Their three KNOWN divergences -- raw vs trimmed and
- * `~`-expanded OPENCLAW_CONFIG_PATH, no legacy candidates plugin-side, and the
- * preflight's own `/data/state` default -- are pinned AS divergences: this
- * landing changes no behaviour, and closing them is a separate ruled fix
- * (defect candidates 2 and 3 in planning/single-source-of-truth/
- * config-write-map.md).
+ * The one copy that cannot import this module is pinned by a source-reading
+ * parity test in config-path.test.ts: `plugin/scripts/docker-setup.mjs`, a boot
+ * script that runs before any TypeScript exists. Its two KNOWN divergences --
+ * no legacy candidates, and its own `/data/state` default -- are pinned AS
+ * divergences: closing them is a separate ruled fix (defect candidate 3 in
+ * planning/single-source-of-truth/config-write-map.md). The plugin's former
+ * copy is gone: plugin code resolves through `./paths.ts` via the `easy-paths`
+ * seam, and the env-override drift it carried (#647) was closed first.
  *
  * Background: planning/single-source-of-truth/config-write-map.md (fact
  * "live config path resolution"), sections/config-write-authority.md D1/D2,

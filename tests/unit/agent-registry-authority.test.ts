@@ -9,7 +9,6 @@ import {
   type AgentProfile,
 } from "../../plugin/src/agent-registry.js";
 import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
-import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
 
 function profile(agentId: string): AgentProfile {
   return {
@@ -27,7 +26,6 @@ let directory = "";
 let previousConfigPath: string | undefined;
 let previousAgentFiles: string | undefined;
 let previousStateDir: string | undefined;
-let previousResolvedStateDir = "";
 
 function writeRegistered(ids: string[]): void {
   const agentsRoot = path.join(directory, "agents");
@@ -59,9 +57,7 @@ beforeEach(() => {
   previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
   previousAgentFiles = process.env.OPENCLAW_AGENT_FILES;
   previousStateDir = process.env.OPENCLAW_STATE_DIR;
-  previousResolvedStateDir = getStateDir();
   process.env.OPENCLAW_STATE_DIR = directory;
-  setStateDir(directory);
   process.env.OPENCLAW_CONFIG_PATH = path.join(directory, "openclaw.json");
   process.env.OPENCLAW_AGENT_FILES = "only";
   clearAgentProfileCache();
@@ -74,7 +70,6 @@ afterEach(() => {
   else process.env.OPENCLAW_AGENT_FILES = previousAgentFiles;
   if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
   else process.env.OPENCLAW_STATE_DIR = previousStateDir;
-  setStateDir(previousResolvedStateDir);
   clearAgentProfileCache();
   fs.rmSync(directory, { recursive: true, force: true });
 });

@@ -32,7 +32,7 @@ import {
   TOOLS_PROVISIONING,
   TOOLS_SANDBOX_ADMIN,
 } from "../agent-tool-groups.js";
-import { getConfigPath } from "../openclaw-paths.js";
+import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 import { isOwnerOnlyTool } from "../tool-registry.js";
 
 /**

@@ -30,7 +30,7 @@
 import * as fsSync from "node:fs";
 import * as path from "path";
 import { composeAgentsIntoConfig, readAgentEntryFile } from "../config-write.js";
-import { getConfigPath, statePath } from "../openclaw-paths.js";
+import { getConfigPath, statePath } from "openclaw/plugin-sdk/easy-paths";
 import { isCoreAgentId } from "../agent-provision.js";
 import { partitionBindingsForDeletedAgent } from "openclaw/plugin-sdk/config-runtime";
 import { isAgentSandboxed } from "../agent-sandbox.js";

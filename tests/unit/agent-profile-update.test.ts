@@ -2,7 +2,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
 
 // agent_profile_update — the sanctioned capability-profile write path
 // (routing card: strengths / description / capabilities / antiPatterns /
@@ -15,13 +14,10 @@ import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
 //   - `previous` in the response carries the old values for verification
 
 let stateDir: string;
-let previousResolvedStateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-profile-update-"));
-  previousResolvedStateDir = getStateDir();
-  setStateDir(stateDir);
   for (const k of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) savedEnv[k] = process.env[k];
   process.env.OPENCLAW_STATE_DIR = stateDir;
   delete process.env.OPENCLAW_CONFIG_PATH;
@@ -38,7 +34,6 @@ afterAll(async () => {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
   }
-  setStateDir(previousResolvedStateDir);
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 

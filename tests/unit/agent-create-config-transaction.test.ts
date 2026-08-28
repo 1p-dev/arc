@@ -2,7 +2,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
 
 const configWrite = vi.hoisted(() => ({
   mutateConfigFile: vi.fn(),
@@ -52,7 +51,6 @@ vi.mock("../../plugin/src/agent-delete-core.js", async (importOriginal) => ({
 }));
 
 let stateDir: string;
-let previousStateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 
 function configPath() {
@@ -80,14 +78,12 @@ function parse(result: { content: Array<{ text: string }> }) {
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-create-config-transaction-"));
-  previousStateDir = getStateDir();
   for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) {
     savedEnv[key] = process.env[key];
   }
   process.env.OPENCLAW_STATE_DIR = stateDir;
   process.env.OPENCLAW_AGENT_FILES = "only";
   delete process.env.OPENCLAW_CONFIG_PATH;
-  setStateDir(stateDir);
 });
 
 beforeEach(() => {
@@ -117,7 +113,6 @@ afterAll(() => {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
-  setStateDir(previousStateDir);
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 

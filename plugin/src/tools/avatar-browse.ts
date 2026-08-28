@@ -30,7 +30,7 @@ import * as path from "path";
 import { createHash } from "crypto";
 import { avatarPoolDir } from "../agent-provision.js";
 import { composeAgentsIntoConfig } from "../config-write.js";
-import { getConfigPath, getWorkspacesDir } from "../openclaw-paths.js";
+import { getConfigPath, getWorkspacesDir } from "openclaw/plugin-sdk/easy-paths";
 
 type PoolGender = "male" | "female" | "androgynous";
 

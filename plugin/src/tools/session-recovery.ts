@@ -42,7 +42,7 @@ import {
   readTranscript,
   resolveSessionFile,
 } from "./debug-utils.js";
-import { getStateDir } from "../openclaw-paths.js";
+import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

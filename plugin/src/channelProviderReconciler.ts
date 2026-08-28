@@ -27,7 +27,7 @@
 
 import * as fsSync from "node:fs";
 import { mutateConfigFile } from "./config-write.js";
-import { getConfigPath } from "./openclaw-paths.js";
+import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 import {
   listFlowProvidersByManagedBy,
   setFlowProviderState,

@@ -14,7 +14,7 @@
 // accumulate.
 
 import * as fs from "node:fs";
-import { statePath } from "../openclaw-paths.js";
+import { statePath } from "openclaw/plugin-sdk/easy-paths";
 
 const SubagentRunsInput = {
   type: "object",
