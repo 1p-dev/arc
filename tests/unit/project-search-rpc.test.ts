@@ -11,7 +11,7 @@ vi.mock("../../plugin/src/events/search-indexer.js", () => ({
   triggerSearchIndexerFullReindex: vi.fn(),
 }));
 
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { createProject, linkEntity } from "../../plugin/src/projects.js";
 import { registerSearchAndEventsRpcs } from "../../plugin/src/rpc/search-events.js";
 import { sessionIndexSetProjectId } from "../../plugin/src/session-index.js";

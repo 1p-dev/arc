@@ -67,7 +67,7 @@ import {
   linkEntity,
 } from "../../plugin/src/projects.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
 import {
   removeFlowBuildArtifactDirectory,

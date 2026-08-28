@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { workspaceGet } from "../../plugin/src/tools/workspace-manager.js";
 
 describe("workspaceGet reference resolution", () => {

@@ -23,13 +23,13 @@ beforeEach(async () => {
   delete process.env.FOLD_URL;
   delete process.env.FOLD_TOKEN;
 
-  const { closeDb, setDbPathForTests } = await import("../../plugin/src/db.js");
+  const { closeDb, setDbPathForTests } = await import("openclaw/plugin-sdk/easy-orchestration-db");
   closeDb();
   setDbPathForTests(dbPath);
 });
 
 afterEach(async () => {
-  const { closeDb, setDbPathForTests } = await import("../../plugin/src/db.js");
+  const { closeDb, setDbPathForTests } = await import("openclaw/plugin-sdk/easy-orchestration-db");
   closeDb();
   setDbPathForTests(null);
   fs.rmSync(stateDir, { recursive: true, force: true });
@@ -177,7 +177,7 @@ describe("memory-system registry identity", () => {
   it("rejects physical-root aliases and fails target binding closed for existing ambiguity", async ({
     skip,
   }) => {
-    const { getDb } = await import("../../plugin/src/db.js");
+    const { getDb } = await import("openclaw/plugin-sdk/easy-orchestration-db");
     const { getMemorySystem, registerMemorySystem } = await import(
       "../../plugin/src/memory-systems.js"
     );
@@ -340,7 +340,7 @@ describe("memory-system registry identity", () => {
     insert.run("legacy-b", "workspace-b", "root-b", timestamp, timestamp);
     legacyDb.close();
 
-    const { closeDb, getDb } = await import("../../plugin/src/db.js");
+    const { closeDb, getDb } = await import("openclaw/plugin-sdk/easy-orchestration-db");
     const db = getDb();
     const firstRead = db.prepare(
       "SELECT slug, memory_id, binding_version FROM memory_systems ORDER BY slug",

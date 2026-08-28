@@ -1,8 +1,9 @@
 // Contacts directory — CRUD + lookups.
 //
 // Backs target resolution for `ask_human` / `notify_human` and the
-// agent-facing contact_* tools. The schema lives in plugin/src/db.ts
-// (tables `contacts` + `contact_channels`); this module is the only
+// agent-facing contact_* tools. The schema lives in the gateway's
+// easy-db/orchestration-schema.ts (tables `contacts` + `contact_channels`);
+// this module is the only
 // place that writes or reads those tables outside of the schema
 // migration itself. See planning/runtime/CONTACTS.md § 2.
 //
@@ -22,7 +23,7 @@
 //     structural validation.
 
 import { randomUUID } from "node:crypto";
-import { getDb, sqlParams } from "../db.js";
+import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { deleteLinksForEntity, ensureEntityLinked } from "../projects.js";
 import type { Contact, ContactChannel, ContactKind, ContactList, ContactRef } from "./types.js";
 

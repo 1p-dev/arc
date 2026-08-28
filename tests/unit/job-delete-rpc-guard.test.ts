@@ -23,7 +23,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { saveJob, saveRuns } from "../../plugin/src/registry.js";
 import { registerJobRpcs } from "../../plugin/src/rpc/job.js";
 import type { Job, Run } from "openclaw/plugin-sdk/easy-orchestration";

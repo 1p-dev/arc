@@ -1326,7 +1326,7 @@ describe("orchestration database path recovery", () => {
     } finally {
       sourceCheck.close();
     }
-    const { resolveOrchestrationDbPath } = await import("../../plugin/src/db.js");
+    const { resolveOrchestrationDbPath } = await import("openclaw/plugin-sdk/easy-orchestration-db");
     expect(resolveOrchestrationDbPath({ stateDir })).toBe(target);
   });
 
@@ -1352,7 +1352,7 @@ describe("orchestration database path recovery", () => {
     expect(fs.readFileSync(source, "utf8")).toBe("not a database");
     expect(fs.existsSync(target)).toBe(false);
     expect(JSON.parse(fs.readFileSync(marker, "utf8"))).toMatchObject({ failed: 1 });
-    const { resolveOrchestrationDbPath } = await import("../../plugin/src/db.js");
+    const { resolveOrchestrationDbPath } = await import("openclaw/plugin-sdk/easy-orchestration-db");
     expect(resolveOrchestrationDbPath({ stateDir })).toBe(target);
   });
 
@@ -1365,7 +1365,7 @@ describe("orchestration database path recovery", () => {
     fs.mkdirSync(path.dirname(legacy), { recursive: true });
     fs.writeFileSync(legacy, "legacy", "utf8");
 
-    const { resolveOrchestrationDbPath } = await import("../../plugin/src/db.js");
+    const { resolveOrchestrationDbPath } = await import("openclaw/plugin-sdk/easy-orchestration-db");
     expect(resolveOrchestrationDbPath({ stateDir })).toBe(canonical);
 
     fs.mkdirSync(path.dirname(canonical), { recursive: true });

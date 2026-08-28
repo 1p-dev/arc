@@ -19,7 +19,7 @@ vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
   })),
 }));
 
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import {
   getSessionContextUsage,
   recordSessionCompactionPolicy,

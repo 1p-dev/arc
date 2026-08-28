@@ -1,4 +1,4 @@
-import { getDb } from "../db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { workspaceSyncAll } from "../tools/workspace-manager.js";
 import { classifySyncError } from "../tools/workspace-mounts.js";
 import { refreshSyncOperation, rcloneRc } from "../tools/workspace-sync.js";

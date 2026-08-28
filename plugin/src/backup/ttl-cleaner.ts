@@ -6,7 +6,7 @@
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { dataDir } from "../db.js";
+import { dataDir } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { writeAudit } from "./audit.js";
 import {
   deleteExport,

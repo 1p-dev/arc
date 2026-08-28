@@ -30,7 +30,7 @@ vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
   workspaceFindByLocalPath: vi.fn(async () => null),
   ensureNamedWorkspaceForLocalPath: vi.fn(async () => ({ id: "ws-test", isDefault: true })),
 }));
-vi.mock("../../plugin/src/db.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-orchestration-db", () => ({
   getDb: () => ({ prepare: () => ({ run: vi.fn() }) }),
 }));
 vi.mock("../../plugin/src/agent-ownership.js", () => ({

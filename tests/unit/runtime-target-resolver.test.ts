@@ -33,7 +33,7 @@ vi.mock("openclaw/plugin-sdk/conversation-runtime", () => ({
   resolveConversationBindingRecord: bindingMock.resolveConversationBindingRecord,
 }));
 
-import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
+import { setDbPathForTests, closeDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import {
   DEFAULT_CONTACTS_WORKSPACE_ID,
   addChannel,

@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { buildJobCancellationTurn, buildJobCompletionTurn } from "../../plugin/src/job-completion-turn.js";
 import { resolveJobOperatorSession } from "../../plugin/src/job-operator-address.js";
 import { getJob, saveJob } from "../../plugin/src/registry.js";

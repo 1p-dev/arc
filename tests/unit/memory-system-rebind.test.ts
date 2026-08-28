@@ -2,7 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDb, DEFAULT_PROJECT_ID, getDb } from "../../plugin/src/db.js";
+import { closeDb, getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { DEFAULT_PROJECT_ID } from "openclaw/plugin-sdk/projects";
 import {
   readSettingsForSleep,
   zonePolicyForPath,

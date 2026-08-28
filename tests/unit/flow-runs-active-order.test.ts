@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { DEFAULT_PROJECT_ID, closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { DEFAULT_PROJECT_ID } from "openclaw/plugin-sdk/projects";
 import { createRun, listRuns } from "../../plugin/src/flowRegistry.js";
 import type { FlowRunStatus } from "openclaw/plugin-sdk/easy-orchestration";
 

@@ -24,7 +24,7 @@ import {
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
 import { upsertFoldSource } from "../../easyclaw/src/context-sources/store.js";
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import {
   getContextSourceResourceBindings,
   getAgentMemorySystemSourceIds,

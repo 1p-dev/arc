@@ -14,7 +14,7 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { getDb, sqlParams } from "../db.js";
+import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import type { EntityType, ManifestEntity } from "./manifest.js";
 import { depId } from "./manifest.js";
 import { redactSecrets } from "./redact.js";

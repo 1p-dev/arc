@@ -8,7 +8,7 @@ import {
   syncSources,
   type ContextSource,
 } from "../context-sources.js";
-import { getDb } from "../db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { getFoldBaseUrl, FoldApiError, type FoldClient, type FoldProject, type FoldProjectHealthResponse, type FoldProjectPauseDetails, type FoldProjectTokenUsageDay, type FoldProjectTokenUsageRange, type FoldProjectTokenUsageTotals } from "../tools/fold-client.js";
 import { listMemorySystems, type MemorySystemRow } from "../memory-systems.js";
 import {

@@ -31,7 +31,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { createProject, linkEntity } from "../../plugin/src/projects.js";
 import { checkJob } from "../../plugin/src/orchestrator.js";
 import {

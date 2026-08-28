@@ -14,7 +14,7 @@
 
 import { createHash, randomUUID } from "crypto";
 import { isAgentSandboxed } from "../agent-sandbox.js";
-import { getDb, sqlParams } from "../db.js";
+import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { AliasTimeoutError, invokeAliasTarget, isAliasableTarget } from "./alias-targets.js";
 import type { DynamicToolDefinition, HttpMethod } from "./schema.js";
 import { buildAliasArgs, extractTemplateTokens, referencedSecretNames, resolveFixedOrigin } from "./schema.js";

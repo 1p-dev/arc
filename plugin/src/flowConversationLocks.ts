@@ -25,7 +25,7 @@
  * fire-and-forget so reads stay sync.
  */
 
-import { getDb } from "./db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import {
   createConversationBindingRecord,
   unbindConversationBindingRecord,

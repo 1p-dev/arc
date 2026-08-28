@@ -18,7 +18,7 @@
  * simply START WORKING as grants under the proxy tools -- no migration; the
  * legacy `mountPath` column is ignored (kept in the schema so old rows load).
  */
-import { getDb, sqlParams } from "./db.js";
+import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { workspaceGet } from "./tools/workspace-manager.js";
 import type { Workspace } from "openclaw/plugin-sdk/easy-orchestration";
 

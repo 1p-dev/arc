@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bisyncSessionName } from "../../plugin/src/tools/workspace-mounts.js";
 import { rcloneHasBisyncBaseline, workspaceSync, workspaceSyncMount } from "../../plugin/src/tools/workspace-sync.js";
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { recordSyncBaseline } from "../../plugin/src/sync-baselines.js";
 
 // #556. Our own answer to "has this pair baselined?" is "is there a `done` row",

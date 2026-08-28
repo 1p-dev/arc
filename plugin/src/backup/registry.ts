@@ -1,6 +1,6 @@
 // CRUD for backup_exports, backup_export_parts, and backup_imports tables.
 
-import { getDb, sqlParams } from "../db.js";
+import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 
 // ---------------------------------------------------------------------------

@@ -27,7 +27,7 @@ import {
   readProjectSkillFile,
   resolveProjectSkillDirectory,
 } from "../../easyclaw/src/plugin-sdk/projects.js";
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import * as pluginProjects from "../../plugin/src/projects.js";
 import { createProject, setSessionProjectId } from "../../plugin/src/projects.js";
 import {

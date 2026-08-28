@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { getDb } from "./db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 
 export type ProjectWorkspaceOwnership = {
   standalone: boolean;

@@ -24,7 +24,7 @@ import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/d
 import { upsertFoldSource } from "../../easyclaw/src/context-sources/store.js";
 import { getContextConnectionsService } from "../../plugin/src/context-connections/default-service.js";
 import { listSources } from "../../plugin/src/context-sources.js";
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { setGlobalMemoryAccess, setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
 import { createProject, setGlobalLink, setProjectLink } from "../../plugin/src/projects.js";
 

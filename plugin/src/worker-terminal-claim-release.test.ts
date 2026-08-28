@@ -13,7 +13,7 @@
  * through the plugin harness.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeDb, getDb, setDbPathForTests } from "./db.js";
+import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { findClaimedTasksForSession } from "./registry.js";
 import { getWorkerRunBySession, markWorkerEndedFromHook, recordWorkerSpawn } from "./worker-ledger.js";
 import { classifyStuckClaim } from "./orchestrator.js";

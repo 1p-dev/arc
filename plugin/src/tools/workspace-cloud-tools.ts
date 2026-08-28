@@ -14,7 +14,7 @@ import { readdir } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { isOAuthProvider, type OAuthProvider, type SyncDirection, type Workspace, type WorkspaceRemote } from "openclaw/plugin-sdk/easy-orchestration";
-import { getDb } from "../db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import {
   ensureDefaultWorkspace,
   workspaceMountAdd,

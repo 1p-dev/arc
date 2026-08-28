@@ -33,7 +33,7 @@ import { createDevFakeServer } from "./server.js";
 import { reconcileDevFakeRouting } from "./routing.js";
 import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
 import { ensureAuthProfileSymlink } from "../auth-profiles-link.js";
-import { getDb } from "../db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 
 type Logger = { info: (m: string) => void; warn: (m: string) => void };
 

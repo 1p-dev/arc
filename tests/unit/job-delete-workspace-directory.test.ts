@@ -19,7 +19,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { saveJob } from "../../plugin/src/registry.js";
 import { createJobDeleteTool } from "../../plugin/src/tools/job-delete.js";
 import type { Job } from "openclaw/plugin-sdk/easy-orchestration";

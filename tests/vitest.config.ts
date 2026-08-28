@@ -50,7 +50,7 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/skill-catalog.ts"),
       },
       {
-        // plugin/src/db.ts imports DEFAULT_PROJECT_ID from here, so without the
+        // The plugin's stores import DEFAULT_PROJECT_ID from here, so without the
         // alias every suite that touches the plugin DB dies at import with
         // "Cannot find package 'openclaw/plugin-sdk/projects'". Source rather
         // than dist: this is a constants surface, and pointing at src keeps it

@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
+import { setDbPathForTests, closeDb, getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import {
   askOperator,
   claimOperatorRequestAction,

@@ -37,7 +37,7 @@ import {
 // Static import is safe: runWaits imports only db + types (no back-edge to this
 // module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
 import { listOpenWaits } from "./runtime/runWaits.js";
-import { getDb } from "./db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { statePath } from "openclaw/plugin-sdk/easy-paths";
 import {
   assertFlowBuildArtifactIntegrity,

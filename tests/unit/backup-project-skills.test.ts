@@ -40,7 +40,7 @@ import {
   getDb,
   setDbPathForTests,
   sqlParams,
-} from "../../plugin/src/db.js";
+} from "openclaw/plugin-sdk/easy-orchestration-db";
 import { listSources } from "../../plugin/src/context-sources.js";
 import {
   createProject,

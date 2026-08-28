@@ -18,7 +18,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
+import { setDbPathForTests, closeDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import {
   bulkMembership,

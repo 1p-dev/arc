@@ -17,7 +17,8 @@ import {
   type SessionEntry,
 } from "openclaw/plugin-sdk/config-runtime";
 
-import { DEFAULT_PROJECT_ID, getDb as getOrchestrationDb, sqlParams } from "./db.js";
+import { getDb as getOrchestrationDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { DEFAULT_PROJECT_ID } from "openclaw/plugin-sdk/projects";
 import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
 
 const getDb = getChatCatalogDb;

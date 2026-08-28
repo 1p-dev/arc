@@ -14,7 +14,7 @@
  * stay revivable, and the superseded stage must not.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeDb, setDbPathForTests } from "./db.js";
+import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { retireClearedFlowdownStages } from "./flowdownWorkflowReplacement.js";
 import {
   getWorkerRunBySession,

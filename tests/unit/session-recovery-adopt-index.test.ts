@@ -41,7 +41,7 @@ vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
   },
 }));
 
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { sessionIndexGet } from "../../plugin/src/session-index.js";
 import { createSessionsAdoptTool } from "../../plugin/src/tools/session-recovery.js";
 

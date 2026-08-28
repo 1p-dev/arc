@@ -7,7 +7,7 @@ import { rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import yauzl from "yauzl";
-import { dataDir, getDb } from "../db.js";
+import { dataDir, getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { getMemorySystem } from "../memory-systems.js";
 import type { CollisionResolution } from "./apply.js";
 import { getApplier, hasApplier } from "./apply.js";

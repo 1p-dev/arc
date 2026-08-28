@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { getDb, sqlParams } from "./db.js";
+import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
 
 export type FlowdownCompileDispatchStage = "planner" | "compiler";

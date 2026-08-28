@@ -26,7 +26,7 @@ vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
 
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { systemForwardingPolicy } from "../../easyclaw/src/sessions/system-entry.js";
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { createProject, getSessionProjectId } from "../../plugin/src/projects.js";
 import {
   assignInitialSessionProject,

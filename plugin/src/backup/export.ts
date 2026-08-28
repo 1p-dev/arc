@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { dataDir } from "../db.js";
+import { dataDir } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { writeAudit } from "./audit.js";
 import { resolveSelection } from "./deps.js";
 import {

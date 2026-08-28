@@ -94,7 +94,7 @@ export async function deprovisionSandboxUser(agentId: string): Promise<void> {
 import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
 import { avatarAssetsDir, WORKER_PLUGIN_TOOLS } from "../agent-provision.js";
 import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "./workspace-manager.js";
-import { getDb } from "../db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { persistPreloadSkills, persistAgentProfile } from "openclaw/plugin-sdk/easy-agents";
 import { setAgentOwner } from "../agent-ownership.js";
 import { deleteLinksForEntity, ensureEntityLinked } from "../projects.js";

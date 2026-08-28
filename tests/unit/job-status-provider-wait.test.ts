@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
 import { saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
 import type { Job, OrchestratorState } from "openclaw/plugin-sdk/easy-orchestration";

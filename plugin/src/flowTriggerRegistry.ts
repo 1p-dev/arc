@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { Cron } from "croner";
-import { getDb } from "./db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import type { TriggerDeclaration } from "../../flowdown/lib/types.js";
 import { inferTriggerType } from "../../flowdown/lib/triggerInference.js";
 import {

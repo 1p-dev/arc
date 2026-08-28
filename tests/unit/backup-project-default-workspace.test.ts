@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, dataDir, getDb, setDbPathForTests, sqlParams } from "../../plugin/src/db.js";
+import { closeDb, dataDir, getDb, setDbPathForTests, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
 import {
   applyImport,

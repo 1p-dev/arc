@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import type { TaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { checkJob } from "../../plugin/src/orchestrator.js";
 import { resumeTriggerStillApplies } from "../../plugin/src/orchestrator-reconciliation.js";

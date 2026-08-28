@@ -15,7 +15,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb, getDb, backfillSyncBaselinesOnce } from "../../plugin/src/db.js";
+import { setDbPathForTests, closeDb, getDb, backfillSyncBaselinesOnce } from "openclaw/plugin-sdk/easy-orchestration-db";
 import {
   forgetSyncStateForMount,
   forgetSyncStateForRemote,

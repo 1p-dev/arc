@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import type { LintResult } from "../../flowdown/lib/types.js";
-import { getDb } from "./db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 
 export type FlowdownSemanticLintStatus = "pending" | "pass" | "fail" | "incomplete";
 

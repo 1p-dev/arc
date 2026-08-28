@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
-import { getDb } from "./db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { newId } from "./flowRegistry.js";
 import { workspaceList } from "./tools/workspace-manager.js";
 import { truncateForModel } from "./truncate-for-model.js";

@@ -10,11 +10,10 @@ import {
 } from "../../easyclaw/src/easy-db/database.js";
 
 import {
-  DEFAULT_PROJECT_ID,
   closeDb,
   getDb,
   setDbPathForTests,
-} from "../../plugin/src/db.js";
+} from "openclaw/plugin-sdk/easy-orchestration-db";
 import {
   assertEntityType,
   bulkMembership,
@@ -39,7 +38,7 @@ import {
   unlinkEntity,
   updateProject,
 } from "../../plugin/src/projects.js";
-import { clearProjectEntityPresenceChecks } from "openclaw/plugin-sdk/projects";
+import { DEFAULT_PROJECT_ID, clearProjectEntityPresenceChecks } from "openclaw/plugin-sdk/projects";
 import {
   sessionIndexBulkUpsert,
   sessionIndexCount,

@@ -25,7 +25,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { getDb } from "./db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { FoldApiError, isFoldConfigured, getFoldClient } from "./tools/fold-client.js";
 
 type Log = { info?: (msg: string) => void; warn?: (msg: string) => void };

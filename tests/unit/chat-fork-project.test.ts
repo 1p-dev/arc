@@ -55,7 +55,7 @@ vi.mock("../../plugin/src/events/publishers.js", () => ({
   emitSessionIndexUpdated: mocks.emitSessionIndexUpdated,
 }));
 
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { registerChatRpcs } from "../../plugin/src/rpc/chat.js";
 
 let directory: string;

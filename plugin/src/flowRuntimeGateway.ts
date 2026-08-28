@@ -27,7 +27,7 @@ import {
 } from "./runtime/recipientGate.js";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { getDb } from "./db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { DEFAULT_FLOW_SHAPE, type FlowRun, type FlowShape } from "../../flowdown/lib/types.js";
 import { parseFlow } from "../../flowdown/lib/parser.js";
 import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";

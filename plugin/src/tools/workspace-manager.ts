@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { getDb, sqlParams } from "../db.js";
+import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { forgetSyncStateForMount, forgetSyncStateForWorkspace } from "../sync-baselines.js";
 import {
   deleteLinksForEntity,

@@ -41,7 +41,7 @@ import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
   sqlParams,
-} from "./db.js";
+} from "openclaw/plugin-sdk/easy-orchestration-db";
 import {
   MEMORY_SPACE_RECALL_READ_GUIDANCE,
   newMemorySpaceRecallIndex,

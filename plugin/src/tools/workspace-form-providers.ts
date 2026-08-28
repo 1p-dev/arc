@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { getDb } from "../db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { FORM_PROVIDERS, isFormProvider } from "openclaw/plugin-sdk/easy-orchestration";
 import { makeRemoteName, rcloneRc } from "./workspace-sync.js";
 import type { FormProvider, WorkspaceRemote } from "openclaw/plugin-sdk/easy-orchestration";

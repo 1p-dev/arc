@@ -27,7 +27,7 @@ import {
   reapPassthroughSessionsOnce,
   type PassthroughReaperDependencies,
 } from "../../plugin/src/passthrough-reaper.js";
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import {
   upsertCompactionReport,
   type CompactionReportRecord,

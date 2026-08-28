@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDb, getDb, markSyncBaselinesAuthoritative, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, markSyncBaselinesAuthoritative, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { recordSyncBaseline } from "../../plugin/src/sync-baselines.js";
 import { pruneSyncOperations } from "../../plugin/src/sync-operations-retention.js";
 import { refreshSyncOperation, workspaceMountHasSuccessfulSync, workspaceSync } from "../../plugin/src/tools/workspace-sync.js";

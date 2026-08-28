@@ -14,7 +14,7 @@
 // and the artifact, not a security boundary.
 
 import type { SQLInputValue } from "node:sqlite";
-import { getDb, sqlParams } from "../db.js";
+import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 
 // One-time table creation: we add it here to keep all v4 schema in
 // runtime/. Idempotent CREATE TABLE IF NOT EXISTS.

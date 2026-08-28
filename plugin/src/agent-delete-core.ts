@@ -163,7 +163,7 @@ export async function teardownAgentRegistration(params: {
 
   let db: DatabaseSync | null = null;
   try {
-    const { getDb } = await import("./db.js");
+    const { getDb } = await import("openclaw/plugin-sdk/easy-orchestration-db");
     db = getDb();
   } catch (err) {
     record("plugin_db_open", false, String(err));

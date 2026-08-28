@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { getDb, sqlParams } from "./db.js";
+import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { emitJobUpdated } from "./events/publishers.js";
 import type { WorkerRun, WorkerRunStatus } from "openclaw/plugin-sdk/easy-orchestration";
 

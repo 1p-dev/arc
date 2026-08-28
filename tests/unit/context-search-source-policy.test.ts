@@ -45,7 +45,7 @@ import {
   listSources,
   upsertSource,
 } from "../../plugin/src/context-sources.js";
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { createProject, setSessionProjectId } from "../../plugin/src/projects.js";
 import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
 import {

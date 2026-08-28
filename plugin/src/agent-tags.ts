@@ -3,7 +3,7 @@
  * Tags are simple strings attached to agents; tag_order controls tab display order.
  */
 
-import { getDb, repairRequiredSystemAgentTagsInDb } from "./db.js";
+import { getDb, repairRequiredSystemAgentTagsInDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { setSystemAgentIds } from "openclaw/plugin-sdk/projects";
 import {
   ENGRAM_AGENT_ID,

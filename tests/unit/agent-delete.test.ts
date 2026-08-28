@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDb, getDb } from "../../plugin/src/db.js";
+import { closeDb, getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { configureEngramCoordinatorClient } from "../../plugin/src/engram-coordinator-bridge.js";
 
 // agent_delete — the safe, CONFIRM-LOCKED delete path (there was none: the
@@ -30,8 +30,8 @@ const configRuntime = vi.hoisted(() => ({
   writeError: undefined as unknown,
 }));
 
-vi.mock("../../plugin/src/db.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../plugin/src/db.js")>();
+vi.mock("openclaw/plugin-sdk/easy-orchestration-db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/easy-orchestration-db")>();
   return {
     ...actual,
     getDb: (...args: Parameters<typeof actual.getDb>) => {

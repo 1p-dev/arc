@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb, getDb, dataDir, sqlParams } from "../../plugin/src/db.js";
+import { setDbPathForTests, closeDb, getDb, dataDir, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { configureSkillApplyRoot } from "../../plugin/src/backup/apply.js";
 import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
 import {

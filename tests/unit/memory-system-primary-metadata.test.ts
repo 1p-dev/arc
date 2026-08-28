@@ -17,12 +17,12 @@ beforeAll(async () => {
   delete process.env.FOLD_URL;
   delete process.env.FOLD_TOKEN;
 
-  const { setDbPathForTests } = await import("../../plugin/src/db.js");
+  const { setDbPathForTests } = await import("openclaw/plugin-sdk/easy-orchestration-db");
   setDbPathForTests(path.join(stateDir, "orchestration.db"));
 });
 
 afterAll(async () => {
-  const { closeDb, setDbPathForTests } = await import("../../plugin/src/db.js");
+  const { closeDb, setDbPathForTests } = await import("openclaw/plugin-sdk/easy-orchestration-db");
   closeDb();
   setDbPathForTests(null);
   for (const [key, value] of Object.entries(savedEnv)) {
@@ -67,7 +67,7 @@ function seedContracts(systemRoot: string, owner: string): void {
 
 describe("primary-agent Memory Space metadata", () => {
   it("backfills only exact roots and one unambiguous core alias", async () => {
-    const { getDb } = await import("../../plugin/src/db.js");
+    const { getDb } = await import("openclaw/plugin-sdk/easy-orchestration-db");
     const {
       backfillPrimaryAgentMemoryMetadata,
       getMemorySystem,
@@ -174,7 +174,7 @@ describe("primary-agent Memory Space metadata", () => {
   });
 
   it("marks only the first owner-agent memory as primary during creation", async () => {
-    const { getDb } = await import("../../plugin/src/db.js");
+    const { getDb } = await import("openclaw/plugin-sdk/easy-orchestration-db");
     const { getMemorySystem, readSettings } = await import("../../plugin/src/memory-systems.js");
     const { getGlobalMemoryConnection, listProjectsForEntity } = await import("../../plugin/src/projects.js");
     const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");

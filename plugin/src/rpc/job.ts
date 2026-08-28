@@ -43,7 +43,7 @@ import { resumeJob } from "../orchestrator.js";
 import { resumeBudgetExhausted, clearOperatorAttention } from "../job-safety.js";
 import { createTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { buildJobResumePrompt } from "../job-prompt.js";
-import { getDb, sqlParams } from "../db.js";
+import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
 import {
   workspaceFindByLocalPath,

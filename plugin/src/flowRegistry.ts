@@ -9,7 +9,7 @@
  */
 
 import { randomUUID, randomBytes } from "crypto";
-import { getDb } from "./db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import type { SQLInputValue } from "node:sqlite";
 import { emitFlowRunUpdated, emitFlowRunCancelled } from "./events/publishers.js";
 import {

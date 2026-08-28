@@ -68,7 +68,7 @@ vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
 }));
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { registerMemorySystemsRpcs } from "../../plugin/src/rpc/memory-systems.js";
 import {
   createMemorySystemGetTool,

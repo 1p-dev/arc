@@ -1,6 +1,7 @@
 import { getChatCatalogDb as getDb } from "openclaw/plugin-sdk/chat-catalog";
 
-import { DEFAULT_PROJECT_ID, sqlParams } from "./db.js";
+import { sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { DEFAULT_PROJECT_ID } from "openclaw/plugin-sdk/projects";
 import {
   CHAT_TRASH_TYPE,
   reconcileChatMissingFromRuntime,

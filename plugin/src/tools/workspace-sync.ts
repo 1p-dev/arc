@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { bisyncSessionName } from "./workspace-mounts.js";
-import { getDb } from "../db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import {
   hasSyncBaselineForMount,
   hasSyncBaselineForPair,

@@ -7,7 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { SQLInputValue } from "node:sqlite";
-import { getDb, sqlParams } from "../db.js";
+import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import type {
   AskKind,
   PendingAsk,

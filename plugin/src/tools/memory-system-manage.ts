@@ -700,7 +700,7 @@ export function createMemorySystemRescanTool() {
         let skipped_duplicates: { slug: string; path: string; registered_root: string }[] = [];
         if (!one) {
           const known = new Set(listMemorySystems().map((r) => r.slug));
-          const { getDb } = await import("../db.js");
+          const { getDb } = await import("openclaw/plugin-sdk/easy-orchestration-db");
           const wsRows = getDb().prepare("SELECT localPath FROM workspaces").all() as Array<{ localPath: string | null }>;
           const paths = wsRows.map((w) => w.localPath).filter((p): p is string => typeof p === "string" && p.length > 0);
           const report = scanForMemorySystems(paths);

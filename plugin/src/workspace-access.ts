@@ -15,7 +15,7 @@ import {
   type EffectiveProjectResourceAccess,
 } from "./project-resource-access.js";
 import { workspaceGet, workspaceList } from "./tools/workspace-manager.js";
-import { getDb } from "./db.js";
+import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { listMemorySystems } from "./memory-systems.js";
 import { resolveMemorySystemAccess } from "./memory-system-access.js";
 import {
