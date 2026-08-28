@@ -155,6 +155,15 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-orchestration-db.ts"),
       },
       {
+        // Migration seam for the domain event bus, its publishers, its SQLite
+        // store and the throttled maintenance pass. Source rather than dist:
+        // the suites that double it need the real module behind
+        // `importOriginal`, and a bus is a singleton, so a suite must reach
+        // the same one the code under test publishes to.
+        find: /^openclaw\/plugin-sdk\/easy-domain-events$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-domain-events.ts"),
+      },
+      {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
         find: /^openclaw\/plugin-sdk\/provider-availability$/,

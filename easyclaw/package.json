@@ -701,6 +701,10 @@
       "types": "./dist/plugin-sdk/easy-orchestration-db.d.ts",
       "default": "./dist/plugin-sdk/easy-orchestration-db.js"
     },
+    "./plugin-sdk/easy-domain-events": {
+      "types": "./dist/plugin-sdk/easy-domain-events.d.ts",
+      "default": "./dist/plugin-sdk/easy-domain-events.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },
