@@ -15,6 +15,10 @@ export function registerMaintenanceCommands(program: Command) {
   // beside a live tenant's real one, taking the instance down. The command stays registered
   // so it reports why rather than looking like a broken install. Do not re-wire it to
   // `doctorCommand` without re-auditing every write path that command still performs.
+  //
+  // The one thing it still does is READ-ONLY: list the files sitting where the platform's
+  // layout says nothing should be (config/stray-state-files.ts), so an operator can act on
+  // them. It changes nothing.
   program
     .command("doctor")
     .description("Disabled: health checks are handled by the platform")
@@ -29,6 +33,9 @@ export function registerMaintenanceCommands(program: Command) {
               "Use the platform's own tooling, or report the problem to support.",
           ),
         );
+        const { formatStrayStateFilesReport, listStrayStateFiles } =
+          await import("../../config/stray-state-files.js");
+        defaultRuntime.log(formatStrayStateFilesReport(listStrayStateFiles()));
       });
     });
 
