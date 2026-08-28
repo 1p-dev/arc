@@ -53,7 +53,7 @@ const ALLOWLIST: Record<string, string> = {
   "easyclaw/src/context-sources/store.ts":
     "one-time legacy Fold-sources import marker. Pre-dates this runner; R2 section 4 retires it.",
   "easyclaw/src/engram/store.ts":
-    "engram_settings_import_v1, and the engram_schedule_defaults_v25 handoff written by easy-db/schema.ts and consumed here. Both are gateway-side in easy_meta and pre-date this runner; note the plugin's separate engram_quieter_schedule_v1 in db.ts is a DIFFERENT marker owned by chunk 02.",
+    "engram_settings_import_v1, a one-time import marker in easy_meta that pre-dates this runner. The engram_schedule_defaults_v25 handoff that used to be named here was deleted on 2026-08-29; the plugin's similarly-named engram_quieter_schedule_v1 lives in db.ts and belongs to chunk 02.",
   "easyclaw/src/memory/manager-sync-ops.ts":
     "the memory-index database, not the orchestration store. Its meta table holds one index-metadata blob under a single key and marks no migration.",
   "plugin/src/db.ts":

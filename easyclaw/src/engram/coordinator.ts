@@ -73,7 +73,6 @@ import {
   recoverExpiredEngramLeases,
   recoverEngramLeases,
   clearEngramCircuitCooldown,
-  completeEngramScheduleMigrationAfterInventory,
   reenableEngramCircuit,
   syncEngramMemoryInventory,
   updateEngramCoordinatorSettings,
@@ -494,7 +493,6 @@ export class EngramCoordinator {
     }
     importLegacyEngramSettings(spaces, this.db);
     syncEngramMemoryInventory(spaces, this.db);
-    completeEngramScheduleMigrationAfterInventory(spaces.length, this.db);
     if (await this.failRemovedActiveMemorySpace(spaces)) return;
     if (await this.failChangedActiveTarget(adapter)) return;
     const registered = new Set(spaces.map((space) => space.slug.trim()).filter(Boolean));
@@ -2598,7 +2596,6 @@ export class EngramCoordinator {
       const spaces = await adapter.listMemorySpaces();
       importLegacyEngramSettings(spaces, this.db);
       syncEngramMemoryInventory(spaces, this.db);
-      completeEngramScheduleMigrationAfterInventory(spaces.length, this.db);
       memory = getEngramMemorySettings(normalized, this.db);
       space = spaces.find((candidate) => candidate.slug.trim() === normalized);
     }
@@ -2675,7 +2672,6 @@ export class EngramCoordinator {
       const spaces = await this.runtimeAdapter().listMemorySpaces();
       importLegacyEngramSettings(spaces, this.db);
       syncEngramMemoryInventory(spaces, this.db);
-      completeEngramScheduleMigrationAfterInventory(spaces.length, this.db);
       settings = listEngramMemorySettingsForSlugs(normalized, this.db);
     }
 

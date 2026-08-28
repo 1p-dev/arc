@@ -4,7 +4,6 @@ import {
   ENGRAM_DEFAULT_THRESHOLD_MINUTES,
   ENGRAM_RUN_DAILY_HISTORY_LIMIT,
   ENGRAM_RUN_DETAIL_HISTORY_LIMIT,
-  ENGRAM_SCHEDULE_MIGRATION_META_KEY,
 } from "../engram/types.js";
 import {
   DEFAULT_PROJECT_AGENT_IDS,
@@ -14,7 +13,6 @@ import {
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
-const ENGRAM_QUIETER_SCHEDULE_SCHEMA_VERSION = 25;
 const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;
 const MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION =
   BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION + 1;
@@ -1381,22 +1379,6 @@ export function migrateEasyDb(db: DatabaseSync): void {
       .prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'")
       .get() as { value: string } | undefined;
     const lockedSchemaVersion = Number(lockedVersionRow?.value ?? 0);
-    // Version 25 deliberately resets every existing per-space schedule,
-    // including customised values. This is a one-time fleet-wide reduction in
-    // automatic run frequency; later operator edits survive normal migrations.
-    if (
-      !Number.isFinite(lockedSchemaVersion) ||
-      lockedSchemaVersion < ENGRAM_QUIETER_SCHEDULE_SCHEMA_VERSION
-    ) {
-      db.prepare(
-        `UPDATE engram_memory_settings
-            SET threshold_files = ?, threshold_minutes = ?, updated_at = ?`,
-      ).run(ENGRAM_DEFAULT_THRESHOLD_FILES, ENGRAM_DEFAULT_THRESHOLD_MINUTES, now);
-      db.prepare(
-        `INSERT INTO easy_meta (key, value) VALUES (?, 'pending')
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      ).run(ENGRAM_SCHEDULE_MIGRATION_META_KEY);
-    }
     if (
       !Number.isFinite(lockedSchemaVersion) ||
       lockedSchemaVersion < EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION

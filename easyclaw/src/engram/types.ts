@@ -20,7 +20,6 @@ export const ENGRAM_RUN_DETAIL_HISTORY_LIMIT = 200;
 export const ENGRAM_RUN_DAILY_HISTORY_LIMIT = 200;
 export const ENGRAM_DEFAULT_THRESHOLD_FILES = 15;
 export const ENGRAM_DEFAULT_THRESHOLD_MINUTES = 48 * 60;
-export const ENGRAM_SCHEDULE_MIGRATION_META_KEY = "engram_schedule_defaults_v25";
 export const ENGRAM_BASELINE_MAINTENANCE_RECHECK_MS = 24 * 60 * 60 * 1_000;
 
 export type EngramBaselineMaintenanceStatus =

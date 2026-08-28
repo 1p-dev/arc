@@ -15,7 +15,6 @@ import {
   clearEngramCircuitCooldown,
   deleteEngramMemory,
   claimNextEngram,
-  completeEngramScheduleMigrationAfterInventory,
   enqueueEngram,
   extendEngramHealthCheckDeadline,
   faultEngramQueueItem,
@@ -47,7 +46,6 @@ import {
   updateEngramCoordinatorSettings,
   updateEngramMemorySettings,
 } from "./store.js";
-import { ENGRAM_DEFAULT_THRESHOLD_FILES, ENGRAM_DEFAULT_THRESHOLD_MINUTES } from "./types.js";
 
 const openDatabases: DatabaseSync[] = [];
 const BASE_TIME = Date.parse("2026-07-21T12:00:00.000Z");
@@ -212,9 +210,8 @@ describe("Engram coordinator store", () => {
     expect(listEngramQueue({}, db).items[0]?.targetBinding).not.toHaveProperty("zoneRootsExplicit");
   });
 
-  it("imports legacy state once with current schedule defaults and preserves fault fields", () => {
+  it("imports legacy state once, keeping each space's own schedule and fault fields", () => {
     const db = createDb();
-    expect(completeEngramScheduleMigrationAfterInventory(0, db)).toBe(false);
     const legacy = {
       slug: "travel-memory",
       title: "Travel",
@@ -231,8 +228,8 @@ describe("Engram coordinator store", () => {
       slug: legacy.slug,
       title: legacy.title,
       sleepEnabled: legacy.sleepEnabled,
-      thresholdFiles: ENGRAM_DEFAULT_THRESHOLD_FILES,
-      thresholdMinutes: ENGRAM_DEFAULT_THRESHOLD_MINUTES,
+      thresholdFiles: legacy.thresholdFiles,
+      thresholdMinutes: legacy.thresholdMinutes,
       discoveredAt: legacy.createdAt,
       lastSleepAt: legacy.lastSleepAt,
       lastStartedAt: legacy.lastStartedAt,
@@ -242,7 +239,6 @@ describe("Engram coordinator store", () => {
     };
 
     expect(importLegacyEngramSettings([legacy], db)).toEqual({ imported: 1, discovered: 1 });
-    expect(completeEngramScheduleMigrationAfterInventory(1, db)).toBe(true);
     expect(getEngramMemorySettings(legacy.slug, db)).toMatchObject(expected);
 
     expect(
@@ -252,8 +248,9 @@ describe("Engram coordinator store", () => {
       ),
     ).toEqual({ imported: 0, discovered: 1 });
     expect(getEngramMemorySettings(legacy.slug, db)).toMatchObject(expected);
+    // An operator-owned schedule is never overwritten by a later import.
     updateEngramMemorySettings(legacy.slug, { thresholdFiles: 21, thresholdMinutes: 1_440 }, db);
-    expect(completeEngramScheduleMigrationAfterInventory(1, db)).toBe(false);
+    expect(importLegacyEngramSettings([legacy], db)).toEqual({ imported: 0, discovered: 1 });
     expect(getEngramMemorySettings(legacy.slug, db)).toMatchObject({
       thresholdFiles: 21,
       thresholdMinutes: 1_440,

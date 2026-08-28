@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { ENGRAM_SCHEDULE_MIGRATION_META_KEY } from "../engram/types.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 import { migrateEasyDb } from "./schema.js";
@@ -410,91 +409,6 @@ describe("easy.db schema", () => {
         )
         .get(),
     ).toEqual({ threshold_files: 15, threshold_minutes: 2_880 });
-    db.close();
-  });
-
-  it("resets every existing Memory Space to the quieter sleep schedule once", () => {
-    const { DatabaseSync } = requireNodeSqlite();
-    const db = new DatabaseSync(":memory:");
-
-    // Model an actual v24 database. CREATE TABLE IF NOT EXISTS cannot change
-    // these old SQLite defaults, so production inserts must not depend on them.
-    db.exec(`
-      CREATE TABLE easy_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      INSERT INTO easy_meta (key, value) VALUES ('schema_version', '24');
-      CREATE TABLE engram_memory_settings (
-        slug              TEXT PRIMARY KEY,
-        title             TEXT,
-        sleep_enabled     INTEGER NOT NULL DEFAULT 1,
-        threshold_files   INTEGER NOT NULL DEFAULT 10,
-        threshold_minutes INTEGER NOT NULL DEFAULT 60,
-        discovered_at     TEXT,
-        last_sleep_at     TEXT,
-        last_started_at   TEXT,
-        fault_at          TEXT,
-        fault_reason      TEXT,
-        successful_runs_since_cleanup INTEGER NOT NULL DEFAULT 0,
-        last_cleanup_attempt_at TEXT,
-        last_cleanup_completed_at TEXT,
-        initial_cleanup_pending INTEGER NOT NULL DEFAULT 1,
-        migrated_at       TEXT NOT NULL,
-        updated_at        TEXT NOT NULL
-      );
-    `);
-    const insert = db.prepare(
-      `INSERT INTO engram_memory_settings
-         (slug, threshold_files, threshold_minutes, migrated_at, updated_at)
-       VALUES (?, ?, ?, '2026-07-21T00:00:00.000Z', '2026-07-21T00:00:00.000Z')`,
-    );
-    insert.run("default-schedule", 10, 60);
-    insert.run("custom-schedule", 37, 720);
-
-    migrateEasyDb(db);
-    expect(
-      db
-        .prepare("SELECT value FROM easy_meta WHERE key = ?")
-        .get(ENGRAM_SCHEDULE_MIGRATION_META_KEY),
-    ).toEqual({ value: "pending" });
-    expect(
-      db
-        .prepare(
-          `SELECT slug, threshold_files, threshold_minutes
-             FROM engram_memory_settings ORDER BY slug`,
-        )
-        .all(),
-    ).toEqual([
-      { slug: "custom-schedule", threshold_files: 15, threshold_minutes: 2_880 },
-      { slug: "default-schedule", threshold_files: 15, threshold_minutes: 2_880 },
-    ]);
-    expect(
-      db
-        .prepare(
-          `SELECT baseline_maintenance_version, baseline_checked_version,
-                  baseline_checked_at, baseline_status
-             FROM engram_memory_settings WHERE slug = 'custom-schedule'`,
-        )
-        .get(),
-    ).toEqual({
-      baseline_maintenance_version: 0,
-      baseline_checked_version: 0,
-      baseline_checked_at: null,
-      baseline_status: null,
-    });
-
-    db.prepare(
-      `UPDATE engram_memory_settings
-          SET threshold_files = 21, threshold_minutes = 1440
-        WHERE slug = 'custom-schedule'`,
-    ).run();
-    migrateEasyDb(db);
-    expect(
-      db
-        .prepare(
-          `SELECT threshold_files, threshold_minutes
-             FROM engram_memory_settings WHERE slug = 'custom-schedule'`,
-        )
-        .get(),
-    ).toEqual({ threshold_files: 21, threshold_minutes: 1_440 });
     db.close();
   });
 
