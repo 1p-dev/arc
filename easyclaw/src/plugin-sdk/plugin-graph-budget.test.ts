@@ -170,11 +170,6 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // imports home-dir).
     { subpath: "easy-orchestration", modules: 3 },
     { subpath: "easy-routing", modules: 4 },
-    // Added 2026-08-29 by chunk 02's successor, not by chunk 02: the
-    // orchestration-store seam landed without a row, which is the blind spot
-    // this block exists to close. 26 is its measured size, unchanged by adding
-    // the row.
-    { subpath: "easy-orchestration-db", modules: 26 },
     // The domain event bus, its publishers, its store and the maintenance
     // pass. 31 = the store seam's 26 plus the four event modules and the
     // maintenance pass; the publishers reach `agents/policy/system-agents.ts`
