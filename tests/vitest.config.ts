@@ -120,6 +120,13 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-orchestration.ts"),
       },
       {
+        // Migration seam for the platform layout fact (canon/paths.ts): every
+        // state, config, workspace, skills and Fold path the plugin resolves.
+        // Source rather than dist, same reason.
+        find: /^openclaw\/plugin-sdk\/easy-paths$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-paths.ts"),
+      },
+      {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
         find: /^openclaw\/plugin-sdk\/provider-availability$/,
