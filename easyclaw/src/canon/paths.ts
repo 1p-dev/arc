@@ -87,8 +87,23 @@ export function resolveEasyConfigPath(env: Env = process.env): string {
  * the state dir: on a k8s tenant the two diverge, and mixing them up stays
  * invisible until it reaches one.
  */
-export function resolveEasyConfigHome(env: Env = process.env): string {
-  return resolvePreferredConfigHome(() => resolveRequiredHomeDir(env, os.homedir), env);
+export function resolveEasyConfigHome(
+  env: Env = process.env,
+  homedir: () => string = os.homedir,
+): string {
+  return resolvePreferredConfigHome(() => resolveRequiredHomeDir(env, homedir), env);
+}
+
+/**
+ * The config home under a home directory the caller has ALREADY resolved.
+ *
+ * For the callers that are handed an explicit home and must not let the
+ * environment override it -- `config/credential-paths.ts` resolves the legacy
+ * credentials root from a home a scoped run supplies, and passing that through
+ * `resolveEasyConfigHome` would let HOME win over it (#553).
+ */
+export function easyConfigHomeUnder(home: string, env: Env = process.env): string {
+  return resolvePreferredConfigHome(() => home, env);
 }
 
 /** A path under the config home. */
