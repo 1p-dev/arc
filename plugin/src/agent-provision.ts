@@ -10,7 +10,7 @@
  * files are never overwritten.
  */
 
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "./config-write.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
 import * as fs from "fs/promises";
 import { existsSync } from "fs";
 import * as path from "path";

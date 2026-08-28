@@ -87,7 +87,7 @@ vi.mock("../../plugin/src/agent-sandbox.js", () => ({
   isAgentSandboxed: () => promptState.sandboxed,
 }));
 
-vi.mock("../../plugin/src/config-write.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-config", () => ({
   readAgentEntryFile: () => undefined,
 }));
 

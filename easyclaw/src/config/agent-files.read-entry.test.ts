@@ -2,11 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
-import {
-  readAgentEntryFile,
-  registeredAgentIdsFromConfig,
-} from "../../plugin/src/config-write.js";
+import { registeredAgentIdsFromConfig } from "../plugin-sdk/easy-config.js";
+import { readAgentEntryFile } from "./agent-files.js";
 
 // readAgentEntryFile is the tools-phase hook's source for a jailed agent's
 // persisted allowlist. The hook ctx carries NO config (easyclaw's

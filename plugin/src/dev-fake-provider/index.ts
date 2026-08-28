@@ -14,7 +14,7 @@
 // Config writes use the shared config transaction so concurrent boot writers
 // cannot erase one another's changes.
 
-import { mutateConfigFile, SKIP_WRITE } from "../config-write.js";
+import { mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
 import * as path from "node:path";
 import { statePath, workspaceDir as workspaceDirFor } from "openclaw/plugin-sdk/easy-paths";
 

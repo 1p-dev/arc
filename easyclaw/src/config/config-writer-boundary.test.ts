@@ -491,7 +491,6 @@ describe("production config writer boundary", () => {
     const pluginRoot = path.join(REPO_ROOT, "plugin", "src");
     const rawWriterCallers: string[] = [];
     for (const filePath of await listProductionCodeFiles(pluginRoot)) {
-      if (filePath === path.join(pluginRoot, "config-atomic-write.ts")) continue;
       const source = await fs.readFile(filePath, "utf8");
       if (/\bwriteConfigAtomic(?:Sync)?\s*\(/u.test(source)) {
         rawWriterCallers.push(path.relative(REPO_ROOT, filePath));
@@ -599,7 +598,7 @@ describe("production config writer boundary", () => {
       path.join(EASYCLAW_ROOT, "src", "commands", "doctor-config-preflight.ts"),
       path.join(EASYCLAW_ROOT, "src", "config", "io.ts"),
       path.join(EASYCLAW_ROOT, "src", "config", "io-recovery.ts"),
-      path.join(REPO_ROOT, "plugin", "src", "config-atomic-write.ts"),
+      path.join(EASYCLAW_ROOT, "src", "config", "legacy-config-copy.ts"),
       path.join(REPO_ROOT, "plugin", "src", "onboard-auth.ts"),
     ]);
     const offenders: string[] = [];

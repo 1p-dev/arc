@@ -9,7 +9,7 @@ const configWrite = vi.hoisted(() => ({
   skip: Symbol.for("agent-create-config-transaction.skip"),
 }));
 
-vi.mock("../../plugin/src/config-write.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-config", () => ({
   composeAgentsIntoConfig: (config: Record<string, unknown>) => config,
   mutateConfigFile: configWrite.mutateConfigFile,
   SKIP_WRITE: configWrite.skip,

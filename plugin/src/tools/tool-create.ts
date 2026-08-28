@@ -32,7 +32,7 @@ import type { DynamicToolDefinition } from "../dynamic-tools/schema.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
 import { reprovisionSandboxTargets } from "../agent-reprovision.js";
 import * as fs from "fs";
-import { composeAgentsIntoConfig } from "../config-write.js";
+import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
 import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 import { isToolReachableBySandboxAgent } from "openclaw/plugin-sdk/sandbox";
 

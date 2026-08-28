@@ -22,7 +22,7 @@ vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getWorkspacesDir: () => tmp,
 }));
 
-vi.mock("../config-write.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-config", () => ({
   composeAgentsIntoConfig: (config: unknown) => config,
   registeredAgentIdsFromConfig: (config: { agents?: { list?: Array<{ id: string }> } } | null) =>
     (config?.agents?.list ?? []).map((a) => a.id),

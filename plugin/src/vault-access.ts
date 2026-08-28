@@ -1,6 +1,6 @@
 import type { VaultAccessRequest, VaultAuthorizationContext } from "openclaw/plugin-sdk/vault";
 import { isAgentSandboxed } from "./agent-sandbox.js";
-import { composeAgentsIntoConfig } from "./config-write.js";
+import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
 import { resolveProjectIdByIdOrName } from "./projects.js";
 import { resolveActiveProjectId } from "./skill-resolution.js";
 

@@ -6,7 +6,7 @@
  * Downloads the image if needed and writes it as avatar.webp to the agent's workspace.
  */
 
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config-write.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { getConfigPath, getWorkspacesDir } from "openclaw/plugin-sdk/easy-paths";

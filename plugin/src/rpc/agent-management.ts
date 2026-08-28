@@ -3,7 +3,7 @@ import {
   mutateConfigFile,
   registeredAgentIdsFromConfig,
   SKIP_WRITE,
-} from "../config-write.js";
+} from "openclaw/plugin-sdk/easy-config";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";

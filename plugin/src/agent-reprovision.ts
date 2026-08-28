@@ -16,7 +16,7 @@
  */
 import { applyDynamicTools, resolveTools, sameResolvedConfig } from "./agent-groups.js";
 import { isActiveSandboxMode, isAgentSandboxed } from "./agent-sandbox.js";
-import { mutateConfigFile, SKIP_WRITE } from "./config-write.js";
+import { mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
 import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
 
 type Logger = { info: (m: string) => void; warn: (m: string) => void };

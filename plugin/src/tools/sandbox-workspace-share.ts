@@ -12,7 +12,7 @@
  * Owner-gated: the calling agent must be the owner of the target
  * sandboxed agent (`ownerAgentId`, default "main").
  */
-import { composeAgentsIntoConfig } from "../config-write.js";
+import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
 import * as fs from "fs/promises";
 import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 

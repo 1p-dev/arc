@@ -15,7 +15,7 @@ const interleave = vi.hoisted(() => ({
   configPath: "",
   actualMutateConfigFile: undefined as
     | undefined
-    | typeof import("../../plugin/src/config-write.js").mutateConfigFile,
+    | typeof import("openclaw/plugin-sdk/easy-config").mutateConfigFile,
   onPackMutation: undefined as undefined | (() => void),
   onRawConfigWrite: undefined as undefined | (() => void),
 }));
@@ -44,8 +44,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-vi.mock("../../plugin/src/config-write.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../plugin/src/config-write.js")>();
+vi.mock("openclaw/plugin-sdk/easy-config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/easy-config")>();
   interleave.actualMutateConfigFile = actual.mutateConfigFile;
   const mutateConfigFile: typeof actual.mutateConfigFile = async (mutator, options) => {
     interleave.onPackMutation?.();
@@ -103,7 +103,7 @@ beforeEach(async () => {
   resetConfigRuntime();
   interleave.onPackMutation = undefined;
   interleave.onRawConfigWrite = undefined;
-  await import("../../plugin/src/config-write.js");
+  await import("openclaw/plugin-sdk/easy-config");
 });
 
 afterEach(async () => {

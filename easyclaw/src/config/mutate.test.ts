@@ -1,21 +1,13 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as configRuntime from "openclaw/plugin-sdk/config-runtime";
-import type { ConfigWriteLease } from "openclaw/plugin-sdk/config-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import {
-  clearConfigCache,
-  clearConfigSnapshotCache,
-  clearRuntimeConfigSnapshot,
-  setRuntimeConfigSnapshotRefreshHandler,
-} from "../../easyclaw/src/config/io.js";
-import {
-  resetFileLockStateForTest,
-  resolveFileLockPath,
-} from "../../easyclaw/src/plugin-sdk/file-lock.js";
-import { acquireConfigLock, mutateConfigFile, SKIP_WRITE } from "../../plugin/src/config-write.js";
+import { resetFileLockStateForTest, resolveFileLockPath } from "../plugin-sdk/file-lock.js";
+import * as io from "./io.js";
+import { clearConfigCache, clearConfigSnapshotCache, clearRuntimeConfigSnapshot } from "./io.js";
+import { acquireConfigLock, mutateConfigFile, SKIP_WRITE } from "./mutate.js";
+import * as writeTransaction from "./write-transaction.js";
+import type { ConfigWriteLease } from "./write-transaction.js";
 
 // The config write lock: an in-process FIFO turn queue (promise-chain handoff,
 // no polling) fronting the shared hard-link owner-file protocol. The queue exists because at
@@ -23,7 +15,7 @@ import { acquireConfigLock, mutateConfigFile, SKIP_WRITE } from "../../plugin/sr
 // 50ms timer polls slipped by seconds per handoff (an 18.8s wait for a no-op
 // write on the 0.3.120 boot trace). These tests pin the handoff order, the
 // timeout behaviour (a timed-out waiter must not wedge the queue), and the
-// plugin/core lease interoperability.
+// plugin-shaped/core lease interoperability.
 
 let dir: string;
 const savedEnv: Record<string, string | undefined> = {};
@@ -70,7 +62,7 @@ function snapshotPersistedFiles(): Record<string, string> {
 }
 
 function resetConfigRuntime(): void {
-  setRuntimeConfigSnapshotRefreshHandler(null);
+  io.setRuntimeConfigSnapshotRefreshHandler(null);
   clearRuntimeConfigSnapshot();
   clearConfigCache();
   clearConfigSnapshotCache();
@@ -164,7 +156,7 @@ describe("acquireConfigLock", () => {
     await releaseFirst();
     expect(fs.existsSync(lockFile())).toBe(true);
     await expect(
-      configRuntime.withConfigWriteLease(
+      writeTransaction.withConfigWriteLease(
         { configPath: configPath(), timeoutMs: 80 },
         async () => undefined,
       ),
@@ -177,7 +169,7 @@ describe("acquireConfigLock", () => {
     const release = await acquireConfigLock(5000, "plugin-holder");
 
     await expect(
-      configRuntime.withConfigWriteLease(
+      writeTransaction.withConfigWriteLease(
         {
           configPath: configPath(),
           lease: release.lease as ConfigWriteLease,
@@ -186,7 +178,7 @@ describe("acquireConfigLock", () => {
       ),
     ).resolves.toBe(release.lease);
     await expect(
-      configRuntime.withConfigWriteLease(
+      writeTransaction.withConfigWriteLease(
         { configPath: configPath(), timeoutMs: 80 },
         async () => undefined,
       ),
@@ -194,7 +186,7 @@ describe("acquireConfigLock", () => {
 
     await release();
     await expect(
-      configRuntime.withConfigWriteLease(
+      writeTransaction.withConfigWriteLease(
         { configPath: configPath(), timeoutMs: 500 },
         async () => "next",
       ),
@@ -203,23 +195,21 @@ describe("acquireConfigLock", () => {
 
   it("classifies a compromised outer release after mutateConfigFile's core write returned", async () => {
     const refresh = vi.fn(async () => true);
-    setRuntimeConfigSnapshotRefreshHandler({ refresh });
-    const realWriteConfigFile = configRuntime.writeConfigFile;
-    const writeSpy = vi
-      .spyOn(configRuntime, "writeConfigFile")
-      .mockImplementation(async (...args) => {
-        await realWriteConfigFile(...args);
-        const ownerPath = lockFile();
-        const successorOwner = {
-          ...(JSON.parse(fs.readFileSync(ownerPath, "utf-8")) as Record<string, unknown>),
-          generation: "successor-generation-fixture",
-        };
-        fs.unlinkSync(ownerPath);
-        fs.writeFileSync(ownerPath, JSON.stringify(successorOwner), {
-          encoding: "utf-8",
-          flag: "wx",
-        });
+    io.setRuntimeConfigSnapshotRefreshHandler({ refresh });
+    const realWriteConfigFile = io.writeConfigFile;
+    const writeSpy = vi.spyOn(io, "writeConfigFile").mockImplementation(async (...args) => {
+      await realWriteConfigFile(...args);
+      const ownerPath = lockFile();
+      const successorOwner = {
+        ...(JSON.parse(fs.readFileSync(ownerPath, "utf-8")) as Record<string, unknown>),
+        generation: "successor-generation-fixture",
+      };
+      fs.unlinkSync(ownerPath);
+      fs.writeFileSync(ownerPath, JSON.stringify(successorOwner), {
+        encoding: "utf-8",
+        flag: "wx",
       });
+    });
 
     let mutationFailure: unknown;
     try {

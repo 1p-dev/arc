@@ -1,15 +1,14 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { writeLegacyConfigCopySync as writeConfigAtomicSync } from "./legacy-config-copy.js";
 
-const paths = vi.hoisted(() => ({ configPath: "" }));
-
-vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
-  getConfigPath: () => paths.configPath,
-}));
-
-import { writeConfigAtomicSync } from "../../plugin/src/config-atomic-write.js";
+// The live config is named through the environment, the way the canon
+// resolves it, so the liveness refusal below is exercised on the real
+// resolver rather than a double.
+const paths = { configPath: "" };
+let savedConfigPath: string | undefined;
 
 let root: string;
 
@@ -26,10 +25,14 @@ function expectLiveTargetRefused(targetPath: string): void {
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "legacy-config-writer-"));
   paths.configPath = path.join(root, "openclaw.json");
+  savedConfigPath = process.env.OPENCLAW_CONFIG_PATH;
+  process.env.OPENCLAW_CONFIG_PATH = paths.configPath;
   fs.writeFileSync(paths.configPath, '{"winner":"live"}\n', "utf8");
 });
 
 afterEach(() => {
+  if (savedConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
+  else process.env.OPENCLAW_CONFIG_PATH = savedConfigPath;
   fs.rmSync(root, { recursive: true, force: true });
 });
 

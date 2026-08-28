@@ -626,7 +626,7 @@ function isSecretPath(relPath: string): boolean {
 
 import { readFileSync } from "node:fs";
 import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
-import { composeAgentsIntoConfig } from "../config-write.js";
+import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
 
 interface OpenClawAgentEntry {
   id: string;

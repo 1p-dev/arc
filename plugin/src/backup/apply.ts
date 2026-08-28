@@ -8,7 +8,7 @@
 // overwritten contains secret fields, the existing secret values are
 // preserved — the import never wipes live credentials.
 
-import { composeAgentsIntoConfig, mutateConfigFile } from "../config-write.js";
+import { composeAgentsIntoConfig, mutateConfigFile } from "openclaw/plugin-sdk/easy-config";
 import {
   readdirSync,
   readFileSync,

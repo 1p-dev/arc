@@ -46,7 +46,7 @@
 //
 // Idempotent: subsequent runs on a fresh config are no-ops.
 
-import { mutateConfigFile, SKIP_WRITE } from "./config-write.js";
+import { mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
 import {
   CURATED_ANTHROPIC_MODELS,
   CURATED_CODEX_MODELS,

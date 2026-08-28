@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { agentApplier, type ApplyContext } from "../../plugin/src/backup/apply.js";
 import type { ManifestEntity } from "../../plugin/src/backup/manifest.js";
-import { mutateConfigFile } from "../../plugin/src/config-write.js";
+import { mutateConfigFile } from "openclaw/plugin-sdk/easy-config";
 
 let root: string;
 let configPath: string;

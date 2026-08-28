@@ -437,6 +437,32 @@ export function listAgentEntryFiles(
 }
 
 /**
+ * Read ONE agent's registration file and return the inner `agent` entry, or
+ * undefined if absent, unreadable, invalid, or not the agent the directory
+ * names. The targeted counterpart to listAgentEntryFiles for callers that hold
+ * an agent id but no config object -- the tools-phase prompt hook, whose ctx
+ * carries no config, so composing ctx.config there can never resolve a
+ * file-backed agent. A bad file is the caller's non-answer, not an error.
+ */
+export function readAgentEntryFile(
+  agentId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): AgentEntry | undefined {
+  if (!isValidAgentId(agentId) || agentId !== normalizeAgentId(agentId)) return undefined;
+  try {
+    const raw = fs.readFileSync(agentFilePath(agentId, env), "utf-8");
+    const agent = (JSON.parse(raw) as { agent?: unknown })?.agent;
+    const validated = AgentEntrySchema.safeParse(agent);
+    if (!validated.success) return undefined;
+    const entry = validated.data as AgentEntry;
+    if (!isValidAgentId(entry.id) || entry.id !== normalizeAgentId(entry.id)) return undefined;
+    return entry.id === agentId ? entry : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Merge per-agent files into cfg.agents.list. File wins by id (replaced in
  * place, array order preserved); file-only agents are appended sorted by id.
  * Returns the input untouched (same reference) when the gate is off or no

@@ -8,7 +8,7 @@
  * install the runtime guard.
  */
 
-import { mutateConfigFile, SKIP_WRITE } from "./config-write.js";
+import { mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
 
 /** Tools that should never be available to agents. */
 export const DENIED_TOOLS: string[] = [

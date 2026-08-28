@@ -2,29 +2,26 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
+import { resetFileLockStateForTest } from "../plugin-sdk/file-lock.js";
+import { agentFilesMode, stripAgentsListForDisk } from "./agent-files.js";
 import {
   clearConfigCache,
   clearConfigSnapshotCache,
   clearRuntimeConfigSnapshot,
   setRuntimeConfigSnapshotRefreshHandler,
-} from "../../easyclaw/src/config/io.js";
-import { resetFileLockStateForTest } from "../../easyclaw/src/plugin-sdk/file-lock.js";
+} from "./io.js";
 import {
   acquireConfigLock,
-  agentFilesMode,
   composeAgentsIntoConfig,
   mutateConfigFile,
   SKIP_WRITE,
-  stripAgentsListForDisk,
-} from "../../plugin/src/config-write.js";
+} from "./mutate.js";
 
 /**
- * Characterisation of the plugin's config-write helpers at the boundary that
- * survives the move into the gateway: the composed view a mutator sees, the
+ * The live-config mutation helpers at the boundary the plugin used them at: the composed view a mutator sees, the
  * disk projection, the agent-files mode table and the mutate transaction's
  * observable outcomes. The lock protocol and the single-file reader are pinned
- * in config-write-lock.test.ts and config-write-agent-entry-file.test.ts.
+ * in mutate.test.ts and agent-files.read-entry.test.ts.
  *
  * One case is written with the gateway's semantic and marked as an expected
  * failure: the plugin's compose keeps a file-only agent whose explicit agentDir
@@ -125,7 +122,14 @@ describe("composeAgentsIntoConfig", () => {
     writeAgentFile("main", { id: "main", name: "Main from file" });
     writeAgentFile("zed", { id: "zed" });
     writeAgentFile("alpha", { id: "alpha" });
-    const cfg = { agents: { list: [{ id: "scout", name: "Scout" }, { id: "main", name: "Main" }] } };
+    const cfg = {
+      agents: {
+        list: [
+          { id: "scout", name: "Scout" },
+          { id: "main", name: "Main" },
+        ],
+      },
+    };
     const composed = composeAgentsIntoConfig(cfg);
     expect(composed).not.toBe(cfg);
     expect(composed.agents.list.map((entry: { id: string }) => entry.id)).toEqual([
@@ -150,7 +154,7 @@ describe("composeAgentsIntoConfig", () => {
 
   it("composes onto a config with no agents key at all", () => {
     writeAgentFile("good", { id: "good" });
-    const composed = composeAgentsIntoConfig({ gateway: { port: 1 } });
+    const composed = composeAgentsIntoConfig({ gateway: { port: 1 } } as Record<string, any>);
     expect(composed.agents.list.map((entry: { id: string }) => entry.id)).toEqual(["good"]);
     expect(composed.gateway).toEqual({ port: 1 });
   });
@@ -166,20 +170,22 @@ describe("composeAgentsIntoConfig", () => {
 
 describe("stripAgentsListForDisk", () => {
   it("removes only the list in files-only mode, keeping the other agents keys", () => {
-    const cfg = { agents: { list: [{ id: "main" }], defaults: { model: "x" } }, gateway: { port: 1 } };
+    const cfg = {
+      agents: { list: [{ id: "main" }], defaults: { model: "x" } },
+      gateway: { port: 1 },
+    } as any;
     const stripped = stripAgentsListForDisk(cfg);
     expect(stripped).toEqual({ agents: { defaults: { model: "x" } }, gateway: { port: 1 } });
     expect(cfg.agents.list).toHaveLength(1);
   });
 
-  it("is the same reference outside files-only mode, without a list, or for null", () => {
-    const cfg = { agents: { list: [{ id: "main" }] } };
+  it("is the same reference outside files-only mode or without a list", () => {
+    const cfg = { agents: { list: [{ id: "main" }] } } as any;
     process.env.OPENCLAW_AGENT_FILES = "dual";
     expect(stripAgentsListForDisk(cfg)).toBe(cfg);
     process.env.OPENCLAW_AGENT_FILES = "only";
-    const noList = { agents: { defaults: {} } };
+    const noList = { agents: { defaults: {} } } as any;
     expect(stripAgentsListForDisk(noList)).toBe(noList);
-    expect(stripAgentsListForDisk(null)).toBeNull();
   });
 });
 
@@ -197,7 +203,9 @@ describe("mutateConfigFile", () => {
     const onDisk = JSON.parse(fs.readFileSync(configPath(), "utf-8"));
     expect(onDisk.gateway).toEqual({ port: 18790 });
     expect(onDisk.agents?.list).toBeUndefined();
-    const agentFile = JSON.parse(fs.readFileSync(path.join(dir, "agents", "scout", "agent.json"), "utf-8"));
+    const agentFile = JSON.parse(
+      fs.readFileSync(path.join(dir, "agents", "scout", "agent.json"), "utf-8"),
+    );
     expect(agentFile.agent).toMatchObject({ id: "scout", name: "Scout" });
   });
 

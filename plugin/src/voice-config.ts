@@ -5,7 +5,7 @@
  * in a `voice-config.json` file inside the agent's workspace directory.
  */
 
-import { composeAgentsIntoConfig } from "./config-write.js";
+import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
 import * as fs from "fs";
 import * as path from "path";
 import { getConfigPath, getStateDir, getWorkspacesDir } from "openclaw/plugin-sdk/easy-paths";

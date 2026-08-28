@@ -1,7 +1,20 @@
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { uniqueTempPath } from "openclaw/plugin-sdk/easy-infra";
-import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
+/**
+ * Atomic write of a NON-live legacy config copy.
+ *
+ * The live config has exactly one writer, the transaction behind
+ * `writeConfigFile` (lease, CAS, validation, agent-file staging, backup ring,
+ * runtime refresh). This helper exists only for onboarding's best-effort
+ * `clawdbot.json` / secondary-state copies, which the gateway never serves on
+ * an Easy host, and it refuses the live config and every symlink or hard-link
+ * alias of it before creating a temp file. Retiring the legacy copies
+ * altogether is an input-compatibility question for the normalizer table
+ * (.local/plugin-migration/R2-migrations, section 6), not a move.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { resolveEasyConfigPath } from "../canon/paths.js";
+import { uniqueTempPath } from "../infra/atomic-write.js";
 
 function canonicalTargetPath(filePath: string): string {
   try {
@@ -30,17 +43,8 @@ function pathsAlias(left: string, right: string): boolean {
   return canonicalTargetPath(left) === canonicalTargetPath(right);
 }
 
-/**
- * Atomically persist a non-live legacy config copy.
- *
- * The canonical gateway config must use mutateConfigFile so its source graph,
- * agent files, runtime snapshot, and concurrent writers remain one transaction.
- * This synchronous helper exists only for onboarding's three best-effort
- * clawdbot.json / secondary-state copies. It rejects the live config and every
- * symlink or hard-link alias of it before creating a temp file.
- */
-export function writeConfigAtomicSync(configPath: string, config: unknown): void {
-  const canonicalPath = getConfigPath();
+export function writeLegacyConfigCopySync(configPath: string, config: unknown): void {
+  const canonicalPath = resolveEasyConfigPath();
   if (pathsAlias(configPath, canonicalPath)) {
     throw new Error("legacy config writer refused the canonical live config target");
   }

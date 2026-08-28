@@ -5,7 +5,7 @@ import {
   resolveDefaultAgentId as resolveGatewayDefaultAgentId,
 } from "openclaw/plugin-sdk/agent-runtime";
 
-import { composeAgentsIntoConfig } from "./config-write.js";
+import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
 import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 
 type AgentEntry = {

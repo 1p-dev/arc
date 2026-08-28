@@ -90,7 +90,7 @@ vi.mock("../../plugin/src/tools-visibility.js", () => ({
 vi.mock("../../plugin/src/agent-sandbox.js", () => ({
   isAgentSandboxed: () => state.sandboxed,
 }));
-vi.mock("../../plugin/src/config-write.js", () => ({ readAgentEntryFile: () => undefined }));
+vi.mock("openclaw/plugin-sdk/easy-config", () => ({ readAgentEntryFile: () => undefined }));
 vi.mock("../../plugin/src/tools-prompt-builder.js", () => ({
   buildHintedToolsSection: () => "",
   buildToolsetsSection: () => "",

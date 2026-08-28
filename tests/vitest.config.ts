@@ -127,6 +127,13 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-paths.ts"),
       },
       {
+        // Migration seam for the live-config mutation helpers (mutateConfigFile
+        // over the gateway's one write transaction). Source rather than dist,
+        // same reason.
+        find: /^openclaw\/plugin-sdk\/easy-config$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-config.ts"),
+      },
+      {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
         find: /^openclaw\/plugin-sdk\/provider-availability$/,

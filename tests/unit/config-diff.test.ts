@@ -7,7 +7,7 @@ import {
   unpersistedAgentIds,
   withoutGeneratedConfigMeta,
 } from "../../plugin/src/tools/config-diff.js";
-import { stripAgentsListForDisk } from "../../plugin/src/config-write.js";
+import { stripAgentsListForDisk } from "openclaw/plugin-sdk/easy-config";
 
 // #73: the config writer reports back what changed (the diff alert) on every
 // write, including a size-drop signal that flags likely data loss.

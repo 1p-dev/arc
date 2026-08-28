@@ -23,12 +23,10 @@ vi.mock("../../plugin/src/auth-profiles-link.js", () => ({
   ensureAuthProfileSymlinks: vi.fn(),
   isAuthSingleStore: () => true,
 }));
-vi.mock("../../plugin/src/config-write.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-config", () => ({
   composeAgentsIntoConfig: (config: unknown) => config,
   mutateConfigFile: vi.fn(async () => true),
   SKIP_WRITE: Symbol("skip-write"),
-}));
-vi.mock("../../plugin/src/config-atomic-write.js", () => ({
   writeConfigAtomicSync: vi.fn(),
 }));
 vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({

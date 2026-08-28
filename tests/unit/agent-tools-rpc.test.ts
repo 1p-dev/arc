@@ -39,8 +39,8 @@ vi.mock("../../plugin/src/agent-tool-config.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../../plugin/src/config-write.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../plugin/src/config-write.js")>();
+vi.mock("openclaw/plugin-sdk/easy-config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/easy-config")>();
   return {
     ...actual,
     mutateConfigFile: async (mutator: (config: Record<string, unknown>) => unknown) => {

@@ -684,6 +684,10 @@
       "types": "./dist/plugin-sdk/easy-paths.d.ts",
       "default": "./dist/plugin-sdk/easy-paths.js"
     },
+    "./plugin-sdk/easy-config": {
+      "types": "./dist/plugin-sdk/easy-config.d.ts",
+      "default": "./dist/plugin-sdk/easy-config.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

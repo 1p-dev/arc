@@ -25,7 +25,7 @@ import { resolveSkillVisibility } from "../skills-visibility.js";
 import { resolveSkillWithContext } from "../skill-resolution.js";
 import { gatherToolVisibilityTurnInputs, resolveToolVisibility } from "../tools-visibility.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
-import { readAgentEntryFile } from "../config-write.js";
+import { readAgentEntryFile } from "openclaw/plugin-sdk/easy-config";
 import { buildHintedToolsSection, buildToolsetsSection } from "../tools-prompt-builder.js";
 import {
   buildCacheOrderedSkillSections,

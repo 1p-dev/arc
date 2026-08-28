@@ -25,7 +25,7 @@ import { execFile as execFileCb } from "child_process";
 import { promisify } from "util";
 import * as fs from "fs/promises";
 
-import { composeAgentsIntoConfig } from "./config-write.js";
+import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
 import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 
 const execFile = promisify(execFileCb);
