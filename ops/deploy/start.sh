@@ -28,6 +28,44 @@ export EASY_INTERNAL_SECRET="${EASY_INTERNAL_SECRET:-${Sidecar__InternalSecret:-
 export EASY_ADMIN_API_URL="${EASY_ADMIN_API_URL:-${Sidecar__AdminApiUrl:-${SIDECAR_ADMIN_API_URL:-}}}"
 export EASY_ADMIN_INSTANCE_TOKEN="${EASY_ADMIN_INSTANCE_TOKEN:-${Sidecar__InstanceToken:-${SIDECAR_INSTANCE_TOKEN:-${Sidecar__AdminInstanceToken:-${SIDECAR_ADMIN_INSTANCE_TOKEN:-}}}}}" # secret-scan-ok: env mapping only
 
+# ── Easy naming transition ─────────────────────────────────────────
+# The same idea one step further out: a chart or compose file may set either
+# spelling of a tenant-facing name. The EASY_* one is canonical and wins; the
+# OPENCLAW_* one is what most of the gateway still reads, so it is exported
+# from the Easy name whenever that carries a value. Everything downstream --
+# the vault classification below, docker-setup.mjs, the gateway itself -- then
+# sees one answer, which is the whole point: the canon resolver reads the three
+# PATH pairs itself, and a name mapped here differently from the way the canon
+# reads it would be a split brain.
+#
+# The pair list is owned by easyclaw/src/canon/env-names.ts and this copy is
+# pinned to it by easyclaw/src/canon/start-sh-env-mapping.test.ts; the
+# behaviour is proven by ops/deploy/start-sh-env-mapping-harness.sh. An absent
+# name stays absent: nothing here ever exports an empty value.
+# >>> easy-env-mapping (extracted by start-sh-env-mapping-harness.sh)
+map_easy_env() {
+    _easy_name="$1"
+    _legacy_name="$2"
+    eval "_easy_value=\${$_easy_name-}"
+    if [ -n "$_easy_value" ]; then
+        eval "export $_legacy_name=\"\$_easy_value\""
+    fi
+}
+
+map_easy_env EASY_STATE_DIR OPENCLAW_STATE_DIR
+map_easy_env EASY_CONFIG_PATH OPENCLAW_CONFIG_PATH
+map_easy_env EASY_HOME OPENCLAW_HOME
+map_easy_env EASY_WORKSPACE_DIR OPENCLAW_WORKSPACE_DIR
+map_easy_env EASY_GATEWAY_TOKEN OPENCLAW_GATEWAY_TOKEN # secret-scan-ok: env mapping only
+map_easy_env EASY_PUBLIC_URL OPENCLAW_PUBLIC_URL
+map_easy_env EASY_GATEWAY_PUBLIC_URL OPENCLAW_GATEWAY_PUBLIC_URL
+map_easy_env EASY_EXTENSIONS OPENCLAW_EXTENSIONS
+map_easy_env EASY_BUNDLED_PLUGINS_DIR OPENCLAW_BUNDLED_PLUGINS_DIR
+map_easy_env EASY_UPDATE_GATE OPENCLAW_UPDATE_GATE
+map_easy_env EASY_VAULT_KEY_FILE OPENCLAW_VAULT_KEY_FILE
+map_easy_env EASY_VAULT_AUTO_INIT OPENCLAW_VAULT_AUTO_INIT
+# <<< easy-env-mapping
+
 # Classify the installation before this script creates any persistent state.
 # Existing or uncertain volumes keep their legacy execution contract. A truly
 # empty volume starts vault-native. The gateway treats this marker as immutable.
