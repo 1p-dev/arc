@@ -3,7 +3,6 @@ import * as os from "os";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
-import { backfillChatCatalogueTranscriptMetadataOnce } from "openclaw/plugin-sdk/chat-catalog";
 
 // Boot + glue: each helper owns its block end-to-end. The slim register()
 // below is just a top-to-bottom orchestration of these calls.
@@ -37,11 +36,6 @@ import { registerOnboardRpcs } from "./src/rpc/onboard.js";
 import { registerChatRpcs } from "./src/rpc/chat.js";
 import { registerSessionIndexRpcs } from "./src/rpc/session-index.js";
 import { sessionIndexReassignProject } from "./src/session-index.js";
-import {
-  CHAT_CATALOGUE_TRASH_MIGRATION_REPORT_PATH,
-  runLegacyChatCatalogueMigrationOnce,
-} from "./src/chat-trash-migration.js";
-import { emitSessionIndexUpdated } from "./src/events/publishers.js";
 import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerContextConnectionsRpcs } from "./src/rpc/context-connections.js";
 import { registerFoldSourcesRpcs } from "./src/rpc/fold-sources.js";
@@ -204,99 +198,6 @@ const teamOrchestration = {
     // [orch]/[task-claim]/etc. log lines without threading the logger
     // through every helper. See plugin/src/log.ts.
     setGlobalPluginLogger(api.logger);
-
-    // register() and bootTimeSync() run synchronously on the gateway's single
-    // JavaScript thread. Keep this migration above every hook, RPC and tool
-    // registration, and never move it into bootRun, a Promise or another
-    // deferred path. That ordering is the migration's TOCTOU exclusion: no
-    // SessionStore writer can become observable until the attempt finishes.
-    // The migration reads the legacy database only, revalidates every
-    // authority, then commits catalogue, Trash and its v2 marker in one target
-    // transaction. Every finished attempt writes an atomic state-directory
-    // report, so unresolved historical rows remain available to admins but
-    // never force the full scan to run on every later boot.
-    if (!(globalThis as any).__chatCatalogueTrashMigrationV2Started) {
-      (globalThis as any).__chatCatalogueTrashMigrationV2Started = true;
-      try {
-        const result = bootTimeSync("chat-catalogue:migrate-v2", () =>
-          runLegacyChatCatalogueMigrationOnce(stateDir),
-        );
-        const reasonSummary =
-          result.reasons
-            .slice(0, 8)
-            .map((reason) => reason.replace(/\s+/g, " ").slice(0, 200))
-            .join(",") || "none";
-        const reportPath = nodePath.join(stateDir, CHAT_CATALOGUE_TRASH_MIGRATION_REPORT_PATH);
-        if (result.alreadyAttempted) {
-          api.logger?.info?.(
-            `[chat-catalogue] migration v2 previous-attempt report present; full scan skipped: completed=${result.completed} recoverable=${result.classifications.recoverable_orphan} conflicts=${result.classifications.conflict} probeErrors=${result.classifications.probe_error} reasons=${reasonSummary} report=${reportPath}`,
-          );
-        } else if (result.quarantineCheckpointWritten) {
-          api.logger?.warn?.(
-            `[chat-catalogue] migration v2 made its one-time best-effort pass and quarantined unresolved historical rows after importing the safe catalogue: active=${result.classifications.active} trash=${result.classifications.safe_trash} stale=${result.classifications.stale_absent} recoverable=${result.classifications.recoverable_orphan} conflicts=${result.classifications.conflict} reasons=${reasonSummary} report=${reportPath}`,
-          );
-        } else if (result.alreadyQuarantined) {
-          api.logger?.info?.(
-            `[chat-catalogue] migration v2 quarantine checkpoint present; full scan skipped: recoverable=${result.classifications.recoverable_orphan} conflicts=${result.classifications.conflict}`,
-          );
-        } else if (!result.completed) {
-          api.logger?.warn?.(
-            `[chat-catalogue] migration v2 made its one-time best-effort pass but could not complete every row: active=${result.classifications.active} trash=${result.classifications.safe_trash} stale=${result.classifications.stale_absent} recoverable=${result.classifications.recoverable_orphan} conflicts=${result.classifications.conflict} probeErrors=${result.classifications.probe_error} reasons=${reasonSummary} report=${reportPath}`,
-          );
-        } else if (!result.alreadyCompleted) {
-          api.logger?.info?.(
-            `[chat-catalogue] migration v2 complete: active=${result.importedActive} trash=${result.importedTrash} stale=${result.classifications.stale_absent} unchanged=${result.unchanged} report=${reportPath}`,
-          );
-        }
-        if (result.affectedSessionKeys.length > 0) {
-          emitSessionIndexUpdated("*", {
-            action: "trash_bulk",
-            trashType: "chat",
-            sessionKeys: result.trashSessionKeys,
-            searchDeleteSessionKeys: result.trashSessionKeys,
-            searchReindexSessionKeys: result.activeSessionKeys,
-          });
-        }
-      } catch (error) {
-        api.logger?.warn?.(
-          `[chat-catalogue] migration v2 failed without changing legacy data: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    }
-
-    if (!(globalThis as any).__chatCatalogueTranscriptMetadataBackfillV1Started) {
-      (globalThis as any).__chatCatalogueTranscriptMetadataBackfillV1Started = true;
-      try {
-        const result = bootTimeSync("chat-catalogue:backfill-transcript-metadata-v1", () =>
-          backfillChatCatalogueTranscriptMetadataOnce(stateDir),
-        );
-        const reasonSummary = result.reasons.slice(0, 8).join(",") || "none";
-        if (result.alreadyAttempted) {
-          api.logger?.info?.(
-            `[chat-catalogue] transcript metadata backfill v1 previous attempt present: completed=${result.completed} repaired=${result.repaired} titlesRestored=${result.titlesRestored} skipped=${result.skipped} reasons=${reasonSummary}`,
-          );
-        } else if (!result.completed) {
-          api.logger?.warn?.(
-            `[chat-catalogue] transcript metadata backfill v1 completed a bounded partial pass: candidates=${result.candidates} scanned=${result.scanned} repaired=${result.repaired} titlesRestored=${result.titlesRestored} unchanged=${result.unchanged} skipped=${result.skipped} reasons=${reasonSummary}`,
-          );
-        } else {
-          api.logger?.info?.(
-            `[chat-catalogue] transcript metadata backfill v1 complete: candidates=${result.candidates} scanned=${result.scanned} repaired=${result.repaired} titlesRestored=${result.titlesRestored} unchanged=${result.unchanged}`,
-          );
-        }
-        if (result.affectedSessionKeys.length > 0) {
-          emitSessionIndexUpdated("*", {
-            action: "reindex",
-            sessionKeys: result.affectedSessionKeys,
-            updated: result.repaired,
-          });
-        }
-      } catch (error) {
-        api.logger?.warn?.(
-          `[chat-catalogue] transcript metadata backfill v1 failed without changing transcripts or runtime state: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    }
 
     bootTimeSync("register:agent-tools", () => registerAgentTools(api));
 

@@ -54,16 +54,12 @@ const ALLOWLIST: Record<string, string> = {
     "one-time legacy Fold-sources import marker. Pre-dates this runner; R2 section 4 retires it.",
   "easyclaw/src/engram/store.ts":
     "engram_settings_import_v1 and the engram_quieter_schedule_v1 handoff. Pre-date this runner; R2 section 4 retires them.",
-  "easyclaw/src/chat-catalog/transcript-metadata-backfill.ts":
-    "chat_catalogue_transcript_metadata_backfill_v1, a boot-once marker that pre-dates this runner. The fleet has passed it; R2 section 4 deletes it.",
   "easyclaw/src/memory/manager-sync-ops.ts":
     "the memory-index database, not the orchestration store. Its meta table holds one index-metadata blob under a single key and marks no migration.",
   "plugin/src/db.ts":
     "the orchestration store's own migrator plus its json_imported, sync_baselines_backfill_v1, title_source_backfill_v1 and agent_tags_seeded markers. Chunk 02 takes ownership of the file; R2 section 4 deletes the marker migrations.",
   "plugin/src/tools/workspace-manager.ts":
     "workspace_migration_v1 in the orchestration store. Pre-dates this runner; R2 section 4 deletes it.",
-  "plugin/src/chat-trash-migration.ts":
-    "the chat-catalogue v2 markers and its attempt-report path. R2 section 4 deletes it, and the plugin never gets another migration (IMPORTANT.md rule 5).",
   "plugin/src/skills-sync.ts":
     "migration-of-custom-skills.done and forge-skills-workspace-sweep.done, plus a cache and a sync hash kept in the same folder. R2 section 4 deletes the two markers.",
   "plugin/src/skill-notes.ts":
