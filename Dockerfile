@@ -469,7 +469,7 @@ COPY --chown=node:node flowdown/runtime /app/team-orchestration/flowdown/runtime
 COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
 # Version-tagged release notes read by the main-update skill at runtime.
 # Distinct from plugin/updates/ (the silent before_prompt_build channel).
-COPY --chown=node:node updates /app/team-orchestration/version-updates
+COPY --chown=node:node ops/updates /app/team-orchestration/version-updates
 
 # Build minified plugin bundle and remove source files. Keep prod-only
 # node_modules: externalised deps (sharp, ws, ...) are NOT in the bundle and
