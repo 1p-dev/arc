@@ -145,7 +145,6 @@ import {
   initializeVaultInstallationProfile,
 } from "../vault/installation-profile.js";
 import { syncManagedGroqCredential } from "../vault/managed-infrastructure-credentials.js";
-import { runAutomaticVaultBootMigration } from "../vault/migration/boot.js";
 import {
   claimVaultMigration,
   completeVaultMigration,
@@ -652,13 +651,14 @@ async function startOwnedGatewayServer(
     }
   }
 
-  // Existing customers move known active credentials into the encrypted vault
-  // before the first runtime secret snapshot is prepared. The version marker is
-  // persisted in vault.db; a safe failure leaves it pending and preserves any
-  // untouched legacy source for a later boot retry.
-  const runVaultBootMigration =
+  // Keep the managed infrastructure credential in step with its ENV source on
+  // every boot: it is a reconciler, not a migration, so it takes no claim and
+  // re-reads each time. The one-time legacy credential mirror that used to run
+  // beside it was deleted on 2026-08-29. The environment name below is kept as
+  // it is because it is an existing test contract.
+  const runVaultBootCredentialSync =
     process.env.VITEST !== "1" || process.env.OPENCLAW_TEST_VAULT_BOOT_MIGRATION === "1";
-  if (runVaultBootMigration) {
+  if (runVaultBootCredentialSync) {
     try {
       const managedGroq = await syncManagedGroqCredential({ env: process.env });
       if (managedGroq.status === "synced") {
@@ -672,24 +672,6 @@ async function startOwnedGatewayServer(
       // and synchronization retries on the next boot.
       log.warn(`gateway: managed Groq credential synchronization deferred: ${String(err)}`);
     }
-
-    const migration = await runAutomaticVaultBootMigration({
-      config: configSnapshot.config,
-      env: process.env,
-      profile: vaultInstallation.profile,
-    });
-    if (migration.status === "completed") {
-      log.info(
-        `gateway: automatic vault migration completed (imported=${migration.imported} rotated=${migration.rotated} conflicts=${migration.conflicts} reviewRequired=${migration.reviewRequired})`,
-      );
-      configSnapshot = await readGatewayBootConfigSnapshot();
-      assertValidGatewayStartupConfigSnapshot(configSnapshot);
-    } else if (migration.status === "deferred") {
-      log.warn(
-        `gateway: automatic vault migration deferred (${migration.reason}); verified changes remain safe and the migration will retry next boot`,
-      );
-    }
-
   }
 
   let secretsDegradedMode: "last-known-good" | "disabled-consumers" | null = null;
