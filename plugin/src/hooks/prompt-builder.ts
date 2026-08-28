@@ -47,7 +47,8 @@ import {
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../runtime/promptHook.js";
 import { getPreloadSkills } from "../agent-registry.js";
 import { getLatestUserText, hasSiteContextMarker } from "../prompt-helpers.js";
-import { buildMainUpdateDirective } from "../update-gate.js";
+import { buildMainUpdateDirective } from "openclaw/plugin-sdk/update-gate";
+import { resolveShippedUpdatesDir } from "../updates.js";
 import { getBuildInfo } from "../build-info.js";
 import { buildComponentVersionsSection } from "../component-versions.js";
 import { buildSystemPathPromptSections } from "../system-paths-prompt.js";
@@ -365,6 +366,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         updateGateDirective = await buildMainUpdateDirective({
           mainWorkspace: mainWs,
           currentVersion,
+          shippedUpdatesDir: resolveShippedUpdatesDir(),
           sessionKey,
         });
       } catch {

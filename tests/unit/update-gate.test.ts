@@ -7,34 +7,36 @@ import {
   checkUpdateGate,
   clearUpdateGate,
   listPendingUpdateVersions,
-  resolveShippedUpdatesDir,
   readUpdateStatus,
   seedUpdateDbIfMissing,
   updateDbPath,
-} from "../../plugin/src/update-gate.js";
+} from "openclaw/plugin-sdk/update-gate";
+// The gate is gateway-owned; the release notes are plugin-shipped content, so
+// the plugin still owns resolving where they are and passes it in.
+import { resolveShippedUpdatesDir } from "../../plugin/src/updates.js";
 
 let tmpDir: string;
+// Private per test: the gate takes this directory as an argument, so nothing
+// here depends on what this checkout happens to ship.
 let shippedUpdatesDir: string;
-let hadShippedUpdatesDir = false;
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "update-gate-"));
-  shippedUpdatesDir = resolveShippedUpdatesDir();
-  hadShippedUpdatesDir = fs.existsSync(shippedUpdatesDir);
+  shippedUpdatesDir = fs.mkdtempSync(path.join(os.tmpdir(), "update-gate-notes-"));
 });
 
 afterEach(() => {
   try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
-  if (!hadShippedUpdatesDir) {
-    try { fs.rmSync(shippedUpdatesDir, { recursive: true, force: true }); } catch {}
-  } else {
-    try { fs.rmSync(path.join(shippedUpdatesDir, "2099"), { recursive: true, force: true }); } catch {}
-  }
+  try { fs.rmSync(shippedUpdatesDir, { recursive: true, force: true }); } catch {}
 });
 
 function readDb() {
   return JSON.parse(fs.readFileSync(updateDbPath(tmpDir), "utf-8"));
 }
+
+/** For the cases that deliberately hit the missing-directory path: the warning
+ *  is asserted in its own test, and swallowed everywhere else. */
+const silentLogger = { info() {}, warn() {} };
 
 describe("checkUpdateGate", () => {
   it("seeds a missing update-db.json without running the pending-update check", async () => {
@@ -55,6 +57,7 @@ describe("checkUpdateGate", () => {
     const result = await checkUpdateGate({
       mainWorkspace: tmpDir,
       currentVersion: "0.2.19",
+      shippedUpdatesDir,
       logger: { info() {}, warn() {} },
     });
 
@@ -64,6 +67,7 @@ describe("checkUpdateGate", () => {
     const status = await readUpdateStatus({
       mainWorkspace: tmpDir,
       currentVersion: "0.2.19",
+      shippedUpdatesDir,
     });
     expect(status.pending).toBe(false);
     expect(status.lastVersion).toBe("0.2.19");
@@ -81,6 +85,7 @@ describe("checkUpdateGate", () => {
     const result = await checkUpdateGate({
       mainWorkspace: tmpDir,
       currentVersion: "0.2.18",
+      shippedUpdatesDir,
       logger: { info() {}, warn() {} },
     });
 
@@ -218,29 +223,29 @@ describe("listPendingUpdateVersions version window", () => {
 
   it("includes a note strictly newer than lastVersion", async () => {
     shipNote("0.2.18");
-    await expect(listPendingUpdateVersions("0.2.17", "0.2.19")).resolves.toEqual(["0.2.18"]);
+    await expect(listPendingUpdateVersions("0.2.17", "0.2.19", shippedUpdatesDir)).resolves.toEqual(["0.2.18"]);
   });
 
   it("excludes a note equal to lastVersion (the lower bound is exclusive)", async () => {
     shipNote("0.2.18");
-    await expect(listPendingUpdateVersions("0.2.18", "0.2.19")).resolves.toEqual([]);
+    await expect(listPendingUpdateVersions("0.2.18", "0.2.19", shippedUpdatesDir)).resolves.toEqual([]);
   });
 
   it("includes a note equal to currentVersion (the upper bound is inclusive)", async () => {
     shipNote("0.2.19");
-    await expect(listPendingUpdateVersions("0.2.17", "0.2.19")).resolves.toEqual(["0.2.19"]);
+    await expect(listPendingUpdateVersions("0.2.17", "0.2.19", shippedUpdatesDir)).resolves.toEqual(["0.2.19"]);
   });
 
   it("excludes a note newer than currentVersion (notes shipped ahead of the build)", async () => {
     shipNote("0.3.0");
-    await expect(listPendingUpdateVersions("0.2.17", "0.2.19")).resolves.toEqual([]);
+    await expect(listPendingUpdateVersions("0.2.17", "0.2.19", shippedUpdatesDir)).resolves.toEqual([]);
   });
 
   it("orders by semver, not by the order the filenames are read", async () => {
     shipNote("0.2.9");
     shipNote("0.2.10");
     shipNote("0.2.2");
-    await expect(listPendingUpdateVersions("0.2.1", "0.2.19")).resolves.toEqual([
+    await expect(listPendingUpdateVersions("0.2.1", "0.2.19", shippedUpdatesDir)).resolves.toEqual([
       "0.2.2",
       "0.2.9",
       "0.2.10",
@@ -251,25 +256,57 @@ describe("listPendingUpdateVersions version window", () => {
     shipNote("0.2.18");
     fs.writeFileSync(path.join(shippedUpdatesDir, "2099", "README.md"), "not a version\n");
     fs.writeFileSync(path.join(shippedUpdatesDir, "2099", "0.2.17.txt"), "not markdown\n");
-    await expect(listPendingUpdateVersions("0.2.1", "0.2.19")).resolves.toEqual(["0.2.18"]);
+    await expect(listPendingUpdateVersions("0.2.1", "0.2.19", shippedUpdatesDir)).resolves.toEqual(["0.2.18"]);
   });
 
   it("treats an absent shipped directory as no pending updates, never an error", async () => {
-    // Asserted rather than assumed: on a checkout that ships the directory this
-    // fails and says so, instead of passing without exercising the ENOENT path.
-    expect(fs.existsSync(shippedUpdatesDir)).toBe(false);
-    await expect(listPendingUpdateVersions("0.0.1", "9.9.9")).resolves.toEqual([]);
+    const absent = path.join(shippedUpdatesDir, "does-not-exist");
+    // Asserted rather than assumed, so the case cannot pass without reaching
+    // the ENOENT path it exists to pin.
+    expect(fs.existsSync(absent)).toBe(false);
+    await expect(
+      listPendingUpdateVersions("0.0.1", "9.9.9", absent, silentLogger),
+    ).resolves.toEqual([]);
+  });
+
+  it("treats an unset shipped directory the same way, rather than throwing", async () => {
+    await expect(listPendingUpdateVersions("0.0.1", "9.9.9", "", silentLogger)).resolves.toEqual(
+      [],
+    );
+  });
+
+  it("says so in the log when the directory is missing, so a wiring fault is not silent", async () => {
+    const warnings: string[] = [];
+    const absent = path.join(shippedUpdatesDir, "does-not-exist");
+    await listPendingUpdateVersions("0.0.1", "9.9.9", absent, {
+      info() {},
+      warn: (m) => warnings.push(m),
+    });
+    await listPendingUpdateVersions("0.0.1", "9.9.9", "", {
+      info() {},
+      warn: (m) => warnings.push(m),
+    });
+    // The behaviour above is indistinguishable from a release that genuinely
+    // ships no notes, so the log line is the only thing separating "nothing to
+    // do" from "the gate has been wired to a directory that does not exist".
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain(absent);
+    for (const warning of warnings) expect(warning).toContain("[update-gate]");
   });
 });
 
 /**
- * The resolver walks `..` from the module's own runtime location, so the notes
- * are only ever found when the module sits one level below the directory the
- * deploy copies them into (Dockerfile: `COPY updates
+ * The plugin still owns finding the notes, because the notes are plugin content.
+ * Its resolver walks `..` from its own runtime location, so they are found only
+ * while the resolving module sits one level below the directory the deploy
+ * copies them into (Dockerfile: `COPY updates
  * /app/team-orchestration/version-updates`, next to the bundle at
- * `/app/team-orchestration/dist/`). Nothing else asserts that adjacency, and
- * losing it is silent: the gate finds zero notes, auto-clears, and no operator
- * ever sees a release note again.
+ * `/app/team-orchestration/dist/`).
+ *
+ * Nothing else asserts that adjacency and losing it is silent, which is exactly
+ * why the gate itself no longer derives the path: compiled into the gateway the
+ * same walk resolves a directory no tenant has, the gate finds zero notes,
+ * auto-clears, and no operator ever sees a release note again.
  */
 describe("resolveShippedUpdatesDir deploy shape", () => {
   it("resolves version-updates beside the plugin manifest, not inside the source tree", () => {

@@ -17,28 +17,23 @@ import {
   clearUpdateGate,
   readUpdateStatus,
   refreshUpdateLockIfMine,
-  resolveShippedUpdatesDir,
   updateDbPath,
   UPDATE_LOCK_STALE_MS,
-} from "../../plugin/src/update-gate.js";
+} from "openclaw/plugin-sdk/update-gate";
 
 let tmpDir: string;
+// The gate takes the shipped-notes directory as an argument, so each test owns
+// a private one. Nothing here depends on what this checkout happens to ship.
 let shippedUpdatesDir: string;
-let hadShippedUpdatesDir = false;
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "update-gate-lock-"));
-  shippedUpdatesDir = resolveShippedUpdatesDir();
-  hadShippedUpdatesDir = fs.existsSync(shippedUpdatesDir);
+  shippedUpdatesDir = fs.mkdtempSync(path.join(os.tmpdir(), "update-gate-lock-notes-"));
 });
 
 afterEach(() => {
   try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
-  if (!hadShippedUpdatesDir) {
-    try { fs.rmSync(shippedUpdatesDir, { recursive: true, force: true }); } catch {}
-  } else {
-    try { fs.rmSync(path.join(shippedUpdatesDir, "2098"), { recursive: true, force: true }); } catch {}
-  }
+  try { fs.rmSync(shippedUpdatesDir, { recursive: true, force: true }); } catch {}
 });
 
 function readDb() {
@@ -327,7 +322,7 @@ describe("buildMainUpdateDirective with the lock", () => {
   it("fires normally when no lock exists", async () => {
     arrangePending();
     writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0) });
-    const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18", sessionKey: SESSION_A });
+    const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18", shippedUpdatesDir, sessionKey: SESSION_A });
     expect(d).toContain("## Platform update pending");
     expect(d).toContain("skills_load");
   });
@@ -344,7 +339,7 @@ describe("buildMainUpdateDirective with the lock", () => {
         lastSeenAt: isoAgo(60_000),
       },
     });
-    const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18", sessionKey: SESSION_B });
+    const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18", shippedUpdatesDir, sessionKey: SESSION_B });
     expect(d).toContain("already being handled in another chat");
     expect(d).not.toContain("Shipped updates folder");
     expect(d).toContain("cannot stick");
@@ -363,7 +358,7 @@ describe("buildMainUpdateDirective with the lock", () => {
         lastSeenAt: old,
       },
     });
-    const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18", sessionKey: SESSION_A });
+    const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18", shippedUpdatesDir, sessionKey: SESSION_A });
     expect(d).toContain("## Platform update pending");
     expect(readDb().inProgress.lastSeenAt).not.toBe(old);
   });
@@ -385,6 +380,7 @@ describe("buildMainUpdateDirective with the lock", () => {
     const d = await buildMainUpdateDirective({
       mainWorkspace: tmpDir,
       currentVersion: TARGET_VERSION,
+      shippedUpdatesDir,
       sessionKey: SESSION_A,
     });
 
@@ -406,7 +402,7 @@ describe("buildMainUpdateDirective with the lock", () => {
         lastSeenAt: isoAgo(UPDATE_LOCK_STALE_MS + 60_000),
       },
     });
-    const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18", sessionKey: SESSION_B });
+    const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18", shippedUpdatesDir, sessionKey: SESSION_B });
     expect(d).toContain("## Platform update pending");
     expect(d).toContain("went quiet");
   });
@@ -423,7 +419,7 @@ describe("buildMainUpdateDirective with the lock", () => {
         lastSeenAt: isoAgo(0),
       },
     });
-    const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18" });
+    const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18", shippedUpdatesDir });
     expect(d).toContain("## Platform update pending");
     expect(d).not.toContain("already being handled");
   });
@@ -439,7 +435,7 @@ describe("buildMainUpdateDirective with the lock", () => {
         lastSeenAt: isoAgo(0),
       },
     });
-    const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18", sessionKey: SESSION_B });
+    const d = await buildMainUpdateDirective({ mainWorkspace: tmpDir, currentVersion: "0.2.18", shippedUpdatesDir, sessionKey: SESSION_B });
     expect(d).toBe("");
   });
 });
@@ -456,7 +452,7 @@ describe("readUpdateStatus inProgress", () => {
         lastSeenAt: isoAgo(0),
       },
     });
-    let status = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: "0.2.18" });
+    let status = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: "0.2.18", shippedUpdatesDir });
     expect(status.inProgress?.sessionKey).toBe(SESSION_A);
 
     writeDb({
@@ -469,7 +465,7 @@ describe("readUpdateStatus inProgress", () => {
         lastSeenAt: isoAgo(UPDATE_LOCK_STALE_MS + 60_000),
       },
     });
-    status = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: "0.2.18" });
+    status = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: "0.2.18", shippedUpdatesDir });
     expect(status.inProgress).toBeNull();
   });
 
@@ -488,6 +484,7 @@ describe("readUpdateStatus inProgress", () => {
     const status = await readUpdateStatus({
       mainWorkspace: tmpDir,
       currentVersion: TARGET_VERSION,
+      shippedUpdatesDir,
     });
 
     expect(status.inProgress).toBeNull();
@@ -507,6 +504,7 @@ describe("readUpdateStatus inProgress", () => {
     const status = await readUpdateStatus({
       mainWorkspace: tmpDir,
       currentVersion: TARGET_VERSION,
+      shippedUpdatesDir,
     });
 
     expect(status.inProgress).toBeNull();
@@ -528,18 +526,18 @@ describe("canonical walkthrough session", () => {
   it("mints once and returns the same key to every later read", async () => {
     writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0) });
 
-    const first = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION });
+    const first = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION, shippedUpdatesDir });
     expect(first.pending).toBe(true);
     expect(first.walkthroughSessionKey).toMatch(/^agent:main:aa:[0-9a-f-]{36}$/);
 
-    const second = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION });
+    const second = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION, shippedUpdatesDir });
     expect(second.walkthroughSessionKey).toBe(first.walkthroughSessionKey);
     expect(readDb().walkthroughSession.targetVersion).toBe(TARGET_VERSION);
   });
 
   it("preserves the rest of the db when it mints", async () => {
     writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0), clearedReason: "prior-run" });
-    await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION });
+    await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION, shippedUpdatesDir });
     const db = readDb();
     expect(db.lastVersion).toBe("0.1.4");
     expect(db.clearedReason).toBe("prior-run");
@@ -547,10 +545,10 @@ describe("canonical walkthrough session", () => {
 
   it("gives each release its own session", async () => {
     writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0) });
-    const first = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION });
+    const first = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION, shippedUpdatesDir });
 
     fs.writeFileSync(path.join(shippedUpdatesDir, "2098", "0.2.19.md"), "next update\n");
-    const next = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: "0.2.19" });
+    const next = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: "0.2.19", shippedUpdatesDir });
 
     expect(next.walkthroughSessionKey).not.toBe(first.walkthroughSessionKey);
     expect(readDb().walkthroughSession.targetVersion).toBe("0.2.19");
@@ -558,7 +556,7 @@ describe("canonical walkthrough session", () => {
 
   it("retires the session when the walkthrough records a terminal result", async () => {
     writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0) });
-    await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION });
+    await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION, shippedUpdatesDir });
     expect(readDb().walkthroughSession).toBeDefined();
 
     await clearUpdateGate({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION });
@@ -567,7 +565,7 @@ describe("canonical walkthrough session", () => {
 
   it("mints nothing while no update is pending", async () => {
     writeDb({ lastVersion: TARGET_VERSION, updatedAt: isoAgo(0) });
-    const status = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION });
+    const status = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION, shippedUpdatesDir });
     expect(status.pending).toBe(false);
     expect(status.walkthroughSessionKey).toBeNull();
     expect(readDb().walkthroughSession).toBeUndefined();
@@ -581,6 +579,7 @@ describe("canonical walkthrough session", () => {
     const { walkthroughSessionKey } = await readUpdateStatus({
       mainWorkspace: tmpDir,
       currentVersion: TARGET_VERSION,
+      shippedUpdatesDir,
     });
 
     const claim = await beginUpdateWalkthrough({
@@ -593,6 +592,7 @@ describe("canonical walkthrough session", () => {
     const afterReload = await readUpdateStatus({
       mainWorkspace: tmpDir,
       currentVersion: TARGET_VERSION,
+      shippedUpdatesDir,
     });
     expect(afterReload.walkthroughSessionKey).toBe(walkthroughSessionKey);
     expect(afterReload.inProgress?.sessionKey).toBe(walkthroughSessionKey);
@@ -603,6 +603,7 @@ describe("canonical walkthrough session", () => {
     const { walkthroughSessionKey } = await readUpdateStatus({
       mainWorkspace: tmpDir,
       currentVersion: TARGET_VERSION,
+      shippedUpdatesDir,
     });
     await beginUpdateWalkthrough({
       mainWorkspace: tmpDir,

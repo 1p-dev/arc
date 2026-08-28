@@ -16,7 +16,7 @@ import {
   clearUpdateGate,
   UPDATE_LOCK_STALE_MS,
   type UpdateCompletionOutcome,
-} from "../update-gate.js";
+} from "openclaw/plugin-sdk/update-gate";
 import { getBuildInfo } from "../build-info.js";
 import { emitAgentsUpdated } from "../events/publishers.js";
 import {

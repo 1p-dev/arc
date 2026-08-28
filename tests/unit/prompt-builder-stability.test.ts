@@ -149,7 +149,7 @@ vi.mock("../../plugin/src/agent-registry.js", () => ({
   getPreloadSkills: () => [],
 }));
 
-vi.mock("../../plugin/src/update-gate.js", () => ({
+vi.mock("openclaw/plugin-sdk/update-gate", () => ({
   buildMainUpdateDirective: async () => "",
 }));
 

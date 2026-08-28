@@ -6,7 +6,8 @@ import { resolveDefaultAgentWorkspaceDirSync } from "../agent-workspace.js";
 
 import { getBuildInfo } from "../build-info.js";
 import { ensureGatewayWarmup, getGatewayWarmupState } from "../gateway-warmup.js";
-import { clearUpdateGate, compareSemver, readUpdateStatus, skipUpdateGate, updateDbPath } from "../update-gate.js";
+import { clearUpdateGate, compareSemver, readUpdateStatus, skipUpdateGate, updateDbPath } from "openclaw/plugin-sdk/update-gate";
+import { resolveShippedUpdatesDir } from "../updates.js";
 import { ensureOnboardingKickoff } from "./onboarding-kickoff.js";
 
 type DevUpdatePreview = {
@@ -131,7 +132,12 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
         ?? defaultWorkspace();
       const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
         ?? getBuildInfo().version;
-      const status = await readUpdateStatus({ mainWorkspace: mainWs, currentVersion });
+      const status = await readUpdateStatus({
+        mainWorkspace: mainWs,
+        currentVersion,
+        shippedUpdatesDir: resolveShippedUpdatesDir(),
+        logger: api.logger,
+      });
       respond(true, status);
     } catch (err: any) {
       respond(false, { message: err?.message ?? "update.status failed" });

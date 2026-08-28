@@ -65,6 +65,14 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/test-model.ts"),
       },
       {
+        // The update gate, now gateway-owned; the plugin's boot check, prompt
+        // directive, update.* RPCs and site_admin actions reach it through this
+        // seam. Source rather than dist so the gate's tests run against the
+        // implementation the gateway actually ships.
+        find: /^openclaw\/plugin-sdk\/update-gate$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/update-gate.ts"),
+      },
+      {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
         find: /^openclaw\/plugin-sdk\/provider-availability$/,

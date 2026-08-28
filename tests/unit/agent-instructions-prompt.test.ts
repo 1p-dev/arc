@@ -136,7 +136,7 @@ vi.mock("../../plugin/src/runtime/promptHook.js", () => ({
   renderPendingAsksSection: () => "",
 }));
 vi.mock("../../plugin/src/agent-registry.js", () => ({ getPreloadSkills: () => [] }));
-vi.mock("../../plugin/src/update-gate.js", () => ({ buildMainUpdateDirective: async () => "" }));
+vi.mock("openclaw/plugin-sdk/update-gate", () => ({ buildMainUpdateDirective: async () => "" }));
 vi.mock("../../plugin/src/build-info.js", () => ({ getBuildInfo: () => ({ version: "test" }) }));
 vi.mock("../../plugin/src/component-versions.js", () => ({
   buildComponentVersionsSection: () => "",
