@@ -41,6 +41,37 @@ const outputPath = path.join(pluginRoot, "templates", "packs", "_gallery-index.j
 
 const tmpFile = path.join(tmpdir(), `agency-gallery-index-${process.pid}-${Date.now()}.cjs`);
 
+// The registry resolves the user-templates dir through the gateway's path
+// canon (`openclaw/plugin-sdk/easy-paths`). This script runs at BUILD time,
+// outside any gateway -- there is no `openclaw` package to resolve here, and
+// the index only keeps bundled templates anyway -- so the seam is replaced
+// by a stub whose config home is a directory that does not exist. The loader
+// treats a missing user-templates dir as "no user templates", which is the
+// truth at build time. Any other plugin-sdk import that reaches this bundle
+// fails the build here, before the image does.
+const buildTimeConfigHome = path.join(tmpdir(), `agency-gallery-index-${process.pid}-no-config-home`);
+const stubEasyPathsPlugin = {
+  name: "stub-easy-paths-at-build-time",
+  setup(build) {
+    build.onResolve({ filter: /^openclaw\/plugin-sdk\/easy-paths$/ }, (args) => ({
+      path: args.path,
+      namespace: "easy-paths-build-stub",
+    }));
+    build.onLoad({ filter: /.*/, namespace: "easy-paths-build-stub" }, () => ({
+      contents: `
+        const path = require("node:path");
+        const home = ${JSON.stringify(buildTimeConfigHome)};
+        module.exports = {
+          getConfigHome: () => home,
+          configHomePath: (...segments) => path.join(home, ...segments),
+        };
+      `,
+      loader: "js",
+      resolveDir: pluginRoot,
+    }));
+  },
+};
+
 await esbuild.build({
   entryPoints: [registrySrc],
   bundle: true,
@@ -56,6 +87,7 @@ await esbuild.build({
     "child_process", "node:crypto", "node:fs", "node:fs/promises", "node:os",
     "node:path", "node:url", "process", "node:process",
   ],
+  plugins: [stubEasyPathsPlugin],
   logLevel: "warning",
 });
 
