@@ -16,7 +16,7 @@ import * as path from "path";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { resolveManagedEasyTmpDir } from "openclaw/plugin-sdk/infra-runtime";
 import { workspaceGet } from "./tools/workspace-manager.js";
-import { getStateDir } from "./tools/debug-utils.js";
+import { getStateDir } from "./openclaw-paths.js";
 import { getConfigPath, statePath } from "./openclaw-paths.js";
 import {
   listVoiceCredentials,

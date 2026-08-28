@@ -18,7 +18,7 @@
  */
 import * as fsp from "fs/promises";
 import * as path from "path";
-import { getStateDir } from "../tools/debug-utils.js";
+import { getStateDir } from "../openclaw-paths.js";
 
 type GatewayApi = {
   registerGatewayMethod: (method: string, handler: (ctx: any) => any) => void;

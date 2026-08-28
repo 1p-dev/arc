@@ -29,7 +29,7 @@ vi.mock("../../plugin/src/workspace.js", () => ({
   writeWorkspaceFileFromLocalPath: mocks.writeWorkspaceFileFromLocalPath,
 }));
 
-vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
+vi.mock("../../plugin/src/openclaw-paths.js", () => ({
   getStateDir: () => state.managedRoot,
 }));
 

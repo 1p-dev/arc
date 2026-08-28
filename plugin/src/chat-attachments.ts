@@ -12,8 +12,8 @@ import {
   createEasySessionTranscriptHeader,
   CURRENT_EASY_SESSION_VERSION,
 } from "openclaw/plugin-sdk/session-transcript";
+import { getStateDir } from "./openclaw-paths.js";
 import {
-  getStateDir,
   loadSessionMeta,
   parseAgentIdFromKey,
   resolveSessionFile,

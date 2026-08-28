@@ -13,7 +13,7 @@ import {
   type VaultService,
   type VaultStoredItem,
 } from "openclaw/plugin-sdk/vault";
-import { getStateDir } from "../tools/debug-utils.js";
+import { getStateDir } from "../openclaw-paths.js";
 
 const SOURCE_TYPE = "dynamic-tool-secret";
 const INTEGRATION_ID = "dynamic-tools";

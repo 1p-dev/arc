@@ -15,7 +15,7 @@
 import * as fs from "fs";
 import * as fsp from "fs/promises";
 import * as path from "path";
-import { getStateDir } from "./tools/debug-utils.js";
+import { getStateDir } from "./openclaw-paths.js";
 
 type TitleMap = Record<string, string>;
 

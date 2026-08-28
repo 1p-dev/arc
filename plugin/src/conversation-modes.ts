@@ -4,7 +4,7 @@ import * as path from "path";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import { appendSystemEntry, type AppendSystemEntryResult } from "openclaw/plugin-sdk/system-entry";
 
-import { getStateDir } from "./tools/debug-utils.js";
+import { getStateDir } from "./openclaw-paths.js";
 import { hasActiveVoiceCall } from "./voice-sessions.js";
 
 export const SPEAK_BACK_MODE = "speak-back" as const;

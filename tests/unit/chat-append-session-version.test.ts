@@ -22,8 +22,10 @@ const mocks = vi.hoisted(() => ({
   })),
 }));
 
-vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
+vi.mock("../../plugin/src/openclaw-paths.js", () => ({
   getStateDir: () => state.stateDir,
+}));
+vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
   loadSessionMeta: mocks.loadSessionMeta,
   parseAgentIdFromKey: mocks.parseAgentIdFromKey,
   resolveSessionFile: mocks.resolveSessionFile,

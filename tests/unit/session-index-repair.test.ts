@@ -12,9 +12,11 @@ const fixture = vi.hoisted(() => ({
   emit: vi.fn(),
 }));
 
+vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+  getStateDir: () => fixture.stateDir,
+}));
 vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
   loadSessionStore: async () => fixture.store,
-  getStateDir: () => fixture.stateDir,
   parseAgentIdFromKey: (key: string) => key.split(":")[1] || "main",
 }));
 

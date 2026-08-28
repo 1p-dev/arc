@@ -29,7 +29,9 @@ const { appendSystemEntry, entries, hasActiveVoiceCall, SessionStore } = vi.hois
 
 vi.mock("openclaw/plugin-sdk/config-runtime", () => ({ SessionStore }));
 vi.mock("openclaw/plugin-sdk/system-entry", () => ({ appendSystemEntry }));
-vi.mock("../../plugin/src/tools/debug-utils.js", () => ({ getStateDir: () => "/state" }));
+vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+  getStateDir: () => "/state",
+}));
 vi.mock("../../plugin/src/voice-sessions.js", () => ({ hasActiveVoiceCall }));
 
 import {
