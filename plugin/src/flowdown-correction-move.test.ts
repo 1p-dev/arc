@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, getDb, setDbPathForTests } from "./db.js";
 import { createFlowBuild, getFlowBuild } from "./flowBuildRegistry.js";
 import { describeFlowdownCorrectionMove } from "./flowdownCorrectionMove.js";
-import type { Job } from "./types.js";
+import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
 
 const WS = "ws_613";
 const FLOW = "inbox-day-count";

@@ -26,7 +26,7 @@ import {
 } from "../../plugin/src/registry.js";
 import { findMissingDeclaredOutputs } from "../../plugin/src/tools/task-complete.js";
 import { TaskCompleteInput } from "../../plugin/src/tool-schemas.js";
-import type { Job, Task } from "../../plugin/src/types.js";
+import type { Job, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 const JOB = "job-atomic-test";
 

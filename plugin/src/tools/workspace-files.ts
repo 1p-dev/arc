@@ -2,7 +2,7 @@ import * as fs from "fs/promises";
 import { resolveSessionProjectWorkspaceSync } from "../session-media-workspace.js";
 import { lstatSync, realpathSync } from "fs";
 import * as path from "path";
-import type { WorkspaceRef } from "../types.js";
+import type { WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
 import {
   ensureDefaultWorkspace,
   workspaceDelete,

@@ -9,7 +9,7 @@ import {
 import type {
   FlowdownJobDispatchPermit,
   FlowdownPrebuildReadinessRecord,
-} from "./types.js";
+} from "openclaw/plugin-sdk/easy-orchestration";
 
 type StoredFlowdownDispatchPermit = FlowdownJobDispatchPermit & {
   flowPath: string;

@@ -16,7 +16,7 @@ import { verifyFlowdownRevisionBase } from "./flowdownRevision.js";
 import type {
   FlowdownCompileWorkflow,
   FlowdownCompileWorkflowRequest,
-} from "./types.js";
+} from "openclaw/plugin-sdk/easy-orchestration";
 import type { WorkspaceCallerContext } from "./workspace-access.js";
 import { checkFlowdownCredentialIdentities } from "./flowdownCredentialIdentity.js";
 import { listFlowConnectionCapabilities } from "./flowArtifactRunner.js";

@@ -2,7 +2,7 @@ import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { TaskCompleteInput } from "../tool-schemas.js";
 import { getJob, listRuns, listTasks, recordTaskSession, saveJob, updateTaskFields, appendActivity, buildActivity } from "../registry.js";
-import type { Job } from "../types.js";
+import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import {

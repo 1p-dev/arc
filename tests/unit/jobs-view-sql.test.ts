@@ -22,7 +22,7 @@ import {
   saveTasks,
   type JobView,
 } from "../../plugin/src/registry.js";
-import type { Job, Run, Task } from "../../plugin/src/types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 const VIEWS: JobView[] = [
   "all", "active", "working", "needs_input", "paused",

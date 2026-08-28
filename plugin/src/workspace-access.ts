@@ -1,4 +1,4 @@
-import type { Workspace } from "./types.js";
+import type { Workspace } from "openclaw/plugin-sdk/easy-orchestration";
 import path from "node:path";
 import {
   getGlobalLink,

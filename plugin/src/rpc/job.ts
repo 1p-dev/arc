@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 
-import type { MailboxMessage, Run, WorkspaceRef } from "../types.js";
+import type { MailboxMessage, Run, WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
 import {
   appendActivity,
   appendJobRunId,

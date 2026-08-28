@@ -19,7 +19,7 @@ import type {
   Run,
   SandboxConfig,
   WorkspaceRef,
-} from "../types.js";
+} from "openclaw/plugin-sdk/easy-orchestration";
 import { linkEntity } from "../projects.js";
 import { resolveProjectDefaultWorkspace } from "../project-setup.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../workspace-access.js";

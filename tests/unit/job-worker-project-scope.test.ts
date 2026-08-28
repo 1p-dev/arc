@@ -20,7 +20,7 @@ import {
 import { claimTaskInternal } from "../../plugin/src/tools/task-claim.js";
 import { createTaskSpawnWorkerTool } from "../../plugin/src/tools/task-spawn-worker.js";
 import type { AgentProfile } from "../../plugin/src/agent-registry.js";
-import type { Job, Run, Task } from "../../plugin/src/types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 const PROJECT_AGENT = "project-agent";
 const OTHER_PROJECT_AGENT = "other-project-agent";

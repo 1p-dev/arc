@@ -17,7 +17,7 @@
 // rows). The guard fires only when we can prove a cross-lane intrusion.
 
 import { listRuns } from "../registry.js";
-import type { Run, Task } from "../types.js";
+import type { Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 export interface AuthoriseResult {
   ok: boolean;

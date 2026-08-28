@@ -22,7 +22,7 @@ import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { saveJob } from "../../plugin/src/registry.js";
 import { createJobDeleteTool } from "../../plugin/src/tools/job-delete.js";
-import type { Job } from "../../plugin/src/types.js";
+import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
 
 const BASE = "jobs/2026/Aug/probe";
 

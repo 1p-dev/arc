@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { TaskApprovePlanInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, updateTaskFields } from "../registry.js";
 import { planLifecycleRejection } from "./task-plan-routing.js";
-import type { MailboxMessage } from "../types.js";
+import type { MailboxMessage } from "openclaw/plugin-sdk/easy-orchestration";
 
 export function createTaskApprovePlanTool(agentId?: string) {
   return {

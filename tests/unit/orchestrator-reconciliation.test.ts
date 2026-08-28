@@ -16,7 +16,7 @@ import {
   createJobProvideInputTool,
   createJobRequestInputTool,
 } from "../../plugin/src/tools/job-operator-input.js";
-import type { Job, Run, Task } from "../../plugin/src/types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-orchestrator-reconciliation";
 const RUN_ID = "run-orchestrator-reconciliation";

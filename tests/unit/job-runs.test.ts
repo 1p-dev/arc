@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { orderJobRuns } from "../../plugin/src/job-runs.js";
-import type { Run } from "../../plugin/src/types.js";
+import type { Run } from "openclaw/plugin-sdk/easy-orchestration";
 
 function run(id: string, createdAt: string): Run {
   return {

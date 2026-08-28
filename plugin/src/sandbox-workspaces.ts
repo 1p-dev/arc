@@ -20,7 +20,7 @@
  */
 import { getDb, sqlParams } from "./db.js";
 import { workspaceGet } from "./tools/workspace-manager.js";
-import type { Workspace } from "./types.js";
+import type { Workspace } from "openclaw/plugin-sdk/easy-orchestration";
 
 export interface SandboxWorkspaceShare {
   agentId: string;

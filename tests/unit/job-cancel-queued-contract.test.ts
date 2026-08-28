@@ -31,7 +31,7 @@ import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
 import { createTaskAddTool } from "../../plugin/src/tools/task-add.js";
 import { getJob, listRuns, listTasks, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
 import { recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
-import type { Job, Run, Task } from "../../plugin/src/types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-cancel-queued";
 const RUN_ID = "run-a";

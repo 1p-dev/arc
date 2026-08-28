@@ -30,7 +30,7 @@ import {
   wasSessionInterruptedByOperator,
 } from "./operator-engagement.js";
 import { runDbMaintenance } from "./events/store.js";
-import type { Job, Task, TaskResumeNudge } from "./types.js";
+import type { Job, Task, TaskResumeNudge } from "openclaw/plugin-sdk/easy-orchestration";
 import {
   queueJobCancellationTurn,
   queueJobCompletionTurn,
@@ -932,7 +932,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
  */
 async function reapZombieRuns(
   job: Job,
-  runs: import("./types.js").Run[],
+  runs: import("openclaw/plugin-sdk/easy-orchestration").Run[],
   tasks: Task[],
   subagentRun: SubagentRun | undefined,
   log: TaggedLogger,

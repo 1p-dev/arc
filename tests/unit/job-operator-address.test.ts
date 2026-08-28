@@ -18,7 +18,7 @@ import { resolveJobOperatorSession } from "../../plugin/src/job-operator-address
 import { getJob, saveJob } from "../../plugin/src/registry.js";
 import { createJobProvideInputTool, createJobRequestInputTool } from "../../plugin/src/tools/job-operator-input.js";
 import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
-import type { Job } from "../../plugin/src/types.js";
+import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-525";
 const OLD_CHAT = "agent:main:aa:chat-that-created-it";

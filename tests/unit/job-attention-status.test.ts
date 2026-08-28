@@ -19,7 +19,7 @@ import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
 import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
 import { createRunCompleteTool } from "../../plugin/src/tools/run-complete.js";
 import { createTaskCompleteTool } from "../../plugin/src/tools/task-complete.js";
-import type { Job, Run, Task } from "../../plugin/src/types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 let dir: string;
 

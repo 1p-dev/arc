@@ -28,7 +28,7 @@
 // bespoke sentence in each tool, so the three tools cannot drift apart and the
 // table is testable as a pure function (context in, decision out).
 
-import type { Task } from "../types.js";
+import type { Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 export type TaskStatus = Task["status"];
 

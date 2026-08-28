@@ -4,7 +4,7 @@ import { appendActivity, buildActivity, getJob, listRuns, listTasks, insertRun, 
 import { withJobLock } from "../job-mutex.js";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { authoriseRunMutation, refusedContent } from "./task-authorise.js";
-import type { Run, Task } from "../types.js";
+import type { Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";
 
 const log = getTaggedLogger("task-add");

@@ -28,7 +28,7 @@ import {
 } from "../../plugin/src/projects.js";
 import { insertRun, saveJob } from "../../plugin/src/registry.js";
 import { createProjectCurrentTool } from "../../plugin/src/tools/project-current.js";
-import type { Job, Run } from "../../plugin/src/types.js";
+import type { Job, Run } from "openclaw/plugin-sdk/easy-orchestration";
 import { recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
 
 let directory: string;

@@ -2,7 +2,7 @@ import fs from "node:fs";
 
 import { getLatestSuccessfulFlowBuild } from "./flowBuildRegistry.js";
 import { parseFlow } from "../../flowdown/lib/parser.js";
-import type { Job } from "./types.js";
+import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
 
 /**
  * The one legal move out of "the accepted build is wrong" (#613).

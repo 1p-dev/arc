@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { TaskFailInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, updateTaskFields } from "../registry.js";
-import type { MailboxMessage } from "../types.js";
+import type { MailboxMessage } from "openclaw/plugin-sdk/easy-orchestration";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";

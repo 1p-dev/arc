@@ -23,7 +23,7 @@ describe("clearOperatorAttention", () => {
       // unrelated fields that MUST survive
       completionNotifiedAt: "2026-06-23T13:33:36.949Z",
       resumeAttempts: 2,
-    } as NonNullable<import("../../plugin/src/types.js").Job["orchestrator"]>);
+    } as NonNullable<import("openclaw/plugin-sdk/easy-orchestration").Job["orchestrator"]>);
 
     expect(out.needsOperatorAt).toBeUndefined();
     expect(out.needsOperatorReason).toBeUndefined();

@@ -39,7 +39,7 @@
  */
 
 import { listRuns, listTasks, saveRuns, saveTasks } from "./registry.js";
-import type { Run, Task } from "./types.js";
+import type { Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 import { reviveCancelledWorkerRuns } from "./worker-ledger.js";
 
 export type JobReviveSummary = {

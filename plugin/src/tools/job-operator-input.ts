@@ -42,7 +42,7 @@ import type {
   FlowdownCompileWorkflowRequest,
   FlowdownEmergentInputEvidence,
   Job,
-} from "../types.js";
+} from "openclaw/plugin-sdk/easy-orchestration";
 import type { WorkspaceCallerContext } from "../workspace-access.js";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
 import { replaceFlowdownJobWorkflow } from "../flowdownWorkflowReplacement.js";

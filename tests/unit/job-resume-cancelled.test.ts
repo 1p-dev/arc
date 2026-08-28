@@ -7,7 +7,7 @@ import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
 import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
 import { getJob, listRuns, listTasks, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
 import { listWorkerRuns, recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
-import type { Job, Run, Task } from "../../plugin/src/types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-resume-cancelled";
 const RUN_ID = "run-resume-cancelled";

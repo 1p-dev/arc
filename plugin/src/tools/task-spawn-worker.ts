@@ -45,7 +45,7 @@ import { parseFlow } from "../../../flowdown/lib/parser.js";
 
 import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
 import { getJob, listTasks, recordTaskSession } from "../registry.js";
-import type { Job } from "../types.js";
+import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { governorCheck } from "../resource-governor.js";
 import { authoriseRunMutation } from "./task-authorise.js";

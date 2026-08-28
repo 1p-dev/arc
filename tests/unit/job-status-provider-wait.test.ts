@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
 import { saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
-import type { Job, OrchestratorState } from "../../plugin/src/types.js";
+import type { Job, OrchestratorState } from "openclaw/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-status-provider-wait";
 

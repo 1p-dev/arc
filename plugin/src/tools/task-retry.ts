@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { TaskRetryInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, updateTaskFields } from "../registry.js";
-import type { MailboxMessage } from "../types.js";
+import type { MailboxMessage } from "openclaw/plugin-sdk/easy-orchestration";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { describeFlowdownCorrectionMove } from "../flowdownCorrectionMove.js";

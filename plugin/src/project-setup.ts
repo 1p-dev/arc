@@ -20,7 +20,7 @@ import {
   type ProjectAvatar,
 } from "./projects.js";
 import { isStandaloneProjectWorkspaceId } from "./project-workspace-scope.js";
-import type { Workspace } from "./types.js";
+import type { Workspace } from "openclaw/plugin-sdk/easy-orchestration";
 import { resolveWorkspaceBase } from "./workspace.js";
 import {
   ensureDefaultWorkspace,

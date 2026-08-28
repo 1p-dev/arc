@@ -1,6 +1,6 @@
 import * as fs from "fs/promises";
 import * as path from "path";
-import type { Job, Run, Task, WorkspaceRef } from "./types.js";
+import type { Job, Run, Task, WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
 import { buildExecWrapper } from "./sandbox.js";
 import { buildAgentSelectionBlock } from "./agent-registry.js";
 import { resolveJobProjectScope } from "./job-project-scope.js";

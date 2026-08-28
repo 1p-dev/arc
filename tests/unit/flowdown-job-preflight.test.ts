@@ -80,7 +80,7 @@ import type {
   FlowdownOperatorPreflightPermit,
   FlowdownPrebuildReadinessRecord,
   Task,
-} from "../../plugin/src/types.js";
+} from "openclaw/plugin-sdk/easy-orchestration";
 
 const CHANNEL_SOURCE = `# Flow: preflight-example
 

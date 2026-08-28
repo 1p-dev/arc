@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { getDb } from "./db.js";
 import { verifyFlowdownPrebuildReadinessRecord } from "./flowdownOperatorPreflight.js";
-import type { FlowdownPrebuildReadinessRecord } from "./types.js";
+import type { FlowdownPrebuildReadinessRecord } from "openclaw/plugin-sdk/easy-orchestration";
 
 export const FLOWDOWN_READINESS_JOB_CREATE_MAX_AGE_MS = 2 * 60 * 60_000;
 const MAX_FUTURE_SKEW_MS = 5 * 60_000;

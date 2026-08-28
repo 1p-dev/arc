@@ -14,7 +14,7 @@ import {
   emitWorkspaceFilesUpdated,
   emitWorkspaceUpdated,
 } from "../events/publishers.js";
-import type { SyncDirection, SyncOperationStatus, Workspace, WorkspaceMountPoint } from "../types.js";
+import type { SyncDirection, SyncOperationStatus, Workspace, WorkspaceMountPoint } from "openclaw/plugin-sdk/easy-orchestration";
 import { resolveWorkspaceBase } from "../workspace.js";
 import {
   pollOperationToCompletion,

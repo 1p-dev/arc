@@ -37,7 +37,7 @@ import {
 } from "../../plugin/src/worker-ledger.js";
 import type { AgentProfile } from "../../plugin/src/agent-registry.js";
 import type { FlowdownCompileDispatch } from "../../plugin/src/flowdownCompileDispatchRegistry.js";
-import type { Job, Run, Task } from "../../plugin/src/types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 const WORKER = "flowdown-compiler";
 const JOB_ID = "66666666-6666-4666-8666-666666666666";

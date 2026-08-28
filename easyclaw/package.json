@@ -676,6 +676,10 @@
       "types": "./dist/plugin-sdk/easy-gateway.d.ts",
       "default": "./dist/plugin-sdk/easy-gateway.js"
     },
+    "./plugin-sdk/easy-orchestration": {
+      "types": "./dist/plugin-sdk/easy-orchestration.d.ts",
+      "default": "./dist/plugin-sdk/easy-orchestration.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

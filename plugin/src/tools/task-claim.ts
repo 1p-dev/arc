@@ -6,7 +6,7 @@ import { validateJobAgentMembership } from "../job-project-scope.js";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { governorCheck } from "../resource-governor.js";
 import { resolveJobPlanLocation } from "../job-plan-progress.js";
-import type { Job } from "../types.js";
+import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
 import { getWorkerRunBySession, resumeWorkerSessionForActiveClaim } from "../worker-ledger.js";
 
 const log = getTaggedLogger("task-claim");
@@ -68,7 +68,7 @@ async function buildPlanContext(job: Job): Promise<
 export type ClaimTaskResult =
   | {
       ok: true;
-      task: import("../types.js").Task;
+      task: import("openclaw/plugin-sdk/easy-orchestration").Task;
       plan: Awaited<ReturnType<typeof buildPlanContext>>;
       delegated: boolean;
     }

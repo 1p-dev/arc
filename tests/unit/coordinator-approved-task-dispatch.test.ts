@@ -50,7 +50,7 @@ import { createTaskSubmitPlanTool } from "../../plugin/src/tools/task-submit-pla
 import { planLifecycleRejection } from "../../plugin/src/tools/task-plan-routing.js";
 import type { AgentProfile } from "../../plugin/src/agent-registry.js";
 import type { TaggedLogger } from "openclaw/plugin-sdk/easy-infra";
-import type { Job, Run, Task } from "../../plugin/src/types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "55555555-5555-4555-8555-555555555555";
 const RUN_ID = "66666666-6666-4666-8666-666666666666";

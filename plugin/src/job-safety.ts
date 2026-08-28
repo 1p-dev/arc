@@ -7,7 +7,7 @@
  * behaviour is consistent and honours per-job config.
  */
 
-import type { Job, Run, Task } from "./types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 /**
  * Per-job cap on automatic coordinator resume attempts. A job may set

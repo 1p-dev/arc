@@ -10,7 +10,7 @@ import {
   recordSyncBaseline,
 } from "../sync-baselines.js";
 import { getJob } from "../registry.js";
-import { OAUTH_PROVIDERS } from "../types.js";
+import { OAUTH_PROVIDERS } from "openclaw/plugin-sdk/easy-orchestration";
 import {
   redactGoogleWorkspaceDriveSecrets,
   resolveGoogleWorkspaceDriveFs,
@@ -25,7 +25,7 @@ import type {
   SyncOperation,
   SyncOperationStatus,
   WorkspaceRemote,
-} from "../types.js";
+} from "openclaw/plugin-sdk/easy-orchestration";
 import { truncateForModel } from "../truncate-for-model.js";
 
 type OAuthTokenResponse = {

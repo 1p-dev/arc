@@ -1,6 +1,6 @@
 import { saveJob } from "../registry.js";
 import { clearOperatorAttention, clearTerminalNotifications } from "../job-safety.js";
-import type { Job } from "../types.js";
+import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
 
 /**
  * Re-open a non-active job because new work (a follow-up / revision task or a

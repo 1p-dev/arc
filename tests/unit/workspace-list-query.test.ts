@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   selectWorkspacesForList,
 } from "../../plugin/src/rpc/workspace-list-query.js";
-import type { Workspace } from "../../plugin/src/types.js";
+import type { Workspace } from "openclaw/plugin-sdk/easy-orchestration";
 
 function workspace(
   id: string,

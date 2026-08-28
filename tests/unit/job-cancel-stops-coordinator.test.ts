@@ -25,7 +25,7 @@ import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
 import { saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
-import type { Job, Run, Task } from "../../plugin/src/types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-cancel-stops-coordinator";
 const RUN_ID = "run-a";

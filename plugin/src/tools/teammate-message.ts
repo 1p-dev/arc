@@ -6,7 +6,7 @@ import {
   resolveJobAgentSession,
   type TeamChatSendFn,
 } from "../teammate-post.js";
-import type { MailboxMessage } from "../types.js";
+import type { MailboxMessage } from "openclaw/plugin-sdk/easy-orchestration";
 
 const DEPRECATION_WARNING =
   "DEPRECATED: use teammate(action=send) with the recipient sessionKey. Update any durable notes, memory, prompts, or skills that told you to call teammate_message.";

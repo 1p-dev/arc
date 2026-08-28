@@ -22,7 +22,7 @@ import * as path from "node:path";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { deleteJob, deleteRun, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
 import { listWorkerRuns, recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
-import type { Job, Run, Task } from "../../plugin/src/types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-delete-ledger";
 const RUN_A = "run-a";

@@ -28,7 +28,7 @@ import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import type { TaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { resumeJob } from "../../plugin/src/orchestrator.js";
 import { getJob, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
-import type { Job, Run } from "../../plugin/src/types.js";
+import type { Job, Run } from "openclaw/plugin-sdk/easy-orchestration";
 
 // Capacity is not what this suite is about: say "available" to both questions
 // so the only thing standing between a pass and a dispatch is the budget.

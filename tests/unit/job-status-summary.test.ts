@@ -8,7 +8,7 @@ import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/d
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { appendMessage, insertRun, insertTask, saveJob } from "../../plugin/src/registry.js";
 import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
-import type { Job, MailboxMessage, Run, Task } from "../../plugin/src/types.js";
+import type { Job, MailboxMessage, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 /**
  * `job_status` answers with a summary, and the bulk is opt-in.

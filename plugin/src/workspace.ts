@@ -3,7 +3,7 @@ import * as fsSync from "fs";
 import * as path from "path";
 import { createHash } from "crypto";
 import { getWorkspacesDir } from "./openclaw-paths.js";
-import type { Workspace, WorkspaceRef } from "./types.js";
+import type { Workspace, WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
 
 export function resolveWorkspaceBase(): string {
   const env = process.env.WORKSPACE_BASE_PATH?.trim();

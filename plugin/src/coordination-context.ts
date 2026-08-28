@@ -15,7 +15,7 @@ import { getDb } from "./db.js";
 export { deriveRunStatus } from "./job-safety.js";
 import { saveJob } from "./registry.js";
 import { initLocalWorkspace } from "./workspace.js";
-import type { Job, Run, Task, WorkspaceRef } from "./types.js";
+import type { Job, Run, Task, WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
 import { truncateForModel } from "./truncate-for-model.js";
 
 export function workspaceErrorMessage(error: unknown): string {

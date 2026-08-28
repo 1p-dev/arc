@@ -3,7 +3,7 @@ import { clearFlowdownCompileDispatches, refreshFlowdownCompileDispatches } from
 import { consumeIssuedFlowdownJobDispatchPermit } from "./flowdownDispatchPermitRegistry.js";
 import { persistJobRecord, publishJobSaved } from "./registry.js";
 import { rollbackClaim } from "./tools/task-claim.js";
-import type { FlowdownCompileWorkflow, Job } from "./types.js";
+import type { FlowdownCompileWorkflow, Job } from "openclaw/plugin-sdk/easy-orchestration";
 import { isWorkerTerminal, listWorkerRuns, markWorkerTerminal } from "./worker-ledger.js";
 
 export type FlowdownWorkflowReplacementMode = "clear-stages" | "refresh-active-stage";

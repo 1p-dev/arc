@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DEFAULT_PROJECT_ID, closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { createRun, listRuns } from "../../plugin/src/flowRegistry.js";
-import type { FlowRunStatus } from "../../plugin/src/types.js";
+import type { FlowRunStatus } from "openclaw/plugin-sdk/easy-orchestration";
 
 let dir: string;
 

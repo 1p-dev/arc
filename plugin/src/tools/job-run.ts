@@ -13,7 +13,7 @@ import type {
   FlowdownCompileWorkflow,
   FlowdownCompileWorkflowRequest,
   Run,
-} from "../types.js";
+} from "openclaw/plugin-sdk/easy-orchestration";
 import { listProjectsForEntity } from "../projects.js";
 import type { WorkspaceCallerContext } from "../workspace-access.js";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";

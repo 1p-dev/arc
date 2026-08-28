@@ -21,7 +21,7 @@ import { ensureDefaultWorkspace, getAgentWorkspaceIdSync } from "./workspace-man
 import { emitWorkspaceFilesUpdated } from "../events/publishers.js";
 import { listVoiceCredentials, resolveVoiceCredentials } from "../voice-credentials.js";
 import { getAgentVoiceConfig } from "../voice-config.js";
-import type { WorkspaceRef } from "../types.js";
+import type { WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
 import {
   requireWorkspaceAccess,
   type WorkspaceCallerContext,

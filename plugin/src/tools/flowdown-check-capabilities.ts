@@ -32,7 +32,7 @@ import { inspectCurrentFlowdownSemanticLint } from "../flowdownSemanticLintRegis
 import type {
   FlowdownJobDispatchPermit,
   FlowdownPrebuildReadinessRecord,
-} from "../types.js";
+} from "openclaw/plugin-sdk/easy-orchestration";
 
 export { inspectFlowdownOperatorPreflight };
 export type { FlowdownOperatorPreflight };

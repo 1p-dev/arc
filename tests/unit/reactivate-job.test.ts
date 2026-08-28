@@ -11,7 +11,7 @@ import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
 import { appendJobRunId, getJob, insertRun, saveJob } from "../../plugin/src/registry.js";
 import { reactivateJobIfNeeded } from "../../plugin/src/tools/reactivate-job.js";
-import type { Job, Run } from "../../plugin/src/types.js";
+import type { Job, Run } from "openclaw/plugin-sdk/easy-orchestration";
 
 function mkJob(over: Partial<Job> = {}): Job {
   return {

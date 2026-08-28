@@ -28,7 +28,7 @@ import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { resumeJob } from "../../plugin/src/orchestrator.js";
 import { getJob, listRuns, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
-import type { Job, Run, Task } from "../../plugin/src/types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-resume-dead-run";
 const RUN_ID = "run-dead";

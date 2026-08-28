@@ -9,7 +9,7 @@ import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { getJob, saveJob } from "../../plugin/src/registry.js";
 import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
 import { resumeBudgetExhausted } from "../../plugin/src/job-safety.js";
-import type { Job } from "../../plugin/src/types.js";
+import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
 
 /**
  * The resume budget and the bail-out gate belong to the operator (#632).

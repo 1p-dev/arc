@@ -23,7 +23,7 @@ import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
 import { createRunCompleteTool } from "../../plugin/src/tools/run-complete.js";
 import { parsePlanCheckboxes } from "../../plugin/src/job-plan-progress.js";
 import { getJob, listMessages, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
-import type { Job, Run, Task } from "../../plugin/src/types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-plan-gate";
 const RUN_ID = "run-plan-gate";

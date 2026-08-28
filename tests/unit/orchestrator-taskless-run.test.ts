@@ -7,7 +7,7 @@ import type { TaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { checkJob } from "../../plugin/src/orchestrator.js";
 import { resumeTriggerStillApplies } from "../../plugin/src/orchestrator-reconciliation.js";
 import { getJob, listMessages, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
-import type { Job, Run, Task } from "../../plugin/src/types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 // The coordinator's transcript decides whether the orchestrator believes a
 // session exists (zombie reaper) and whether it is mid-turn (liveness). Both

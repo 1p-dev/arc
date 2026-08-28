@@ -3,7 +3,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { getJob, listActivities, listRuns, listTasks } from "../registry.js";
 import { workspaceGet, workspaceList } from "../tools/workspace-manager.js";
-import type { Job, Run, Task, TaskActivity } from "../types.js";
+import type { Job, Run, Task, TaskActivity } from "openclaw/plugin-sdk/easy-orchestration";
 
 export type SearchDocumentType = "job" | "task" | "workspace_file";
 

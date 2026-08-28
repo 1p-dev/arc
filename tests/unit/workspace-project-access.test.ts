@@ -57,7 +57,7 @@ import { createFlowdownLintTool } from "../../plugin/src/tools/flowdown-lint.js"
 import { createFlowCompilationNotesTool } from "../../plugin/src/tools/flow-compilation-notes.js";
 import { createSaveMemoryTool } from "../../plugin/src/tools/save-memory.js";
 import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
-import type { Workspace } from "../../plugin/src/types.js";
+import type { Workspace } from "openclaw/plugin-sdk/easy-orchestration";
 
 let directory: string;
 let previousWorkspaceBase: string | undefined;

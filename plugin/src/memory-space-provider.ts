@@ -40,7 +40,7 @@ import {
 } from "./projects.js";
 import { handleSearchWithHits } from "./tools/context-search.js";
 import { workspaceList } from "./tools/workspace-manager.js";
-import type { WorkspaceRef } from "./types.js";
+import type { WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
 import {
   createWorkspaceDirectory,
   deleteWorkspaceDirectory,

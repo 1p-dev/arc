@@ -12,7 +12,7 @@
 // its question), and is set only by those tools -- never by the orchestrator's
 // own timer resume, which has no operator behind it.
 
-import type { Job } from "./types.js";
+import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
 
 export type JobOperatorAddress = Pick<Job, "operatorSession" | "createdBySession">;
 

@@ -22,7 +22,7 @@ import {
 } from "../../plugin/src/tools/workspace-cloud-tools.js";
 import { createWorkspaceWriteFileTool } from "../../plugin/src/tools/workspace-files.js";
 import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";
-import type { Workspace } from "../../plugin/src/types.js";
+import type { Workspace } from "openclaw/plugin-sdk/easy-orchestration";
 
 /**
  * The helpers behind these warnings have their own unit tests. This file covers

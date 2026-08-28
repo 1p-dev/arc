@@ -9,7 +9,7 @@ import {
   resolveDefaultAgentId,
 } from "../agent-workspace.js";
 
-import type { Run } from "../types.js";
+import type { Run } from "openclaw/plugin-sdk/easy-orchestration";
 import {
   STANDARD_BOOTSTRAP_FILES,
   FORCE_DISABLED_FILES,

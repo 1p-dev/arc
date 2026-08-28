@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { RunCreateInput } from "../tool-schemas.js";
 import { getJob, listRuns, insertRun, appendJobRunId } from "../registry.js";
-import type { Run } from "../types.js";
+import type { Run } from "openclaw/plugin-sdk/easy-orchestration";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";
 
 export function createRunCreateTool() {

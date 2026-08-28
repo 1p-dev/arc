@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { buildJobResumePrompt, buildJobSystemPrompt } from "../../plugin/src/job-prompt.js";
-import type { Job, Run, Task } from "../../plugin/src/types.js";
+import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 /**
  * The resume prompt is injected on EVERY coordinator wake, so whatever it

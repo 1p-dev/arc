@@ -12,7 +12,7 @@ import {
   resolveNestedMemorySystemRoots,
   type MemorySystemRow,
 } from "./memory-systems.js";
-import type { WorkspaceRef } from "./types.js";
+import type { WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
 import { createWorkspaceDirectory } from "./workspace.js";
 
 type BaselineLayout = "modern" | "legacy-wrapped" | "legacy-root";
