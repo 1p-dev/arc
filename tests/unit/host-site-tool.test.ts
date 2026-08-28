@@ -35,7 +35,13 @@ vi.mock("../../plugin/src/workspace-access.js", () => ({
     };
   },
 }));
-vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+  // Full surface: this seam carries both the loopback client and the subagent
+  // backends, so a factory naming only what this file stubs would blank the
+  // rest for every other importer in the graph. Entries below override these.
+  withLoopbackGateway: vi.fn(),
+  connectGatewayClient: vi.fn(),
+  LoopbackGatewayClient: class {},
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({ run: async () => ({}), close: async () => undefined }),
   shouldFallbackToLoopbackSubagent: () => false,

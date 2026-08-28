@@ -1,4 +1,4 @@
-import { withLoopbackGateway } from "../gateway-loopback.js";
+import { withLoopbackGateway } from "openclaw/plugin-sdk/easy-gateway";
 
 export interface ResolvedSessionEffort {
   thinkingLevel: string;

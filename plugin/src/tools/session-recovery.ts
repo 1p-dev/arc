@@ -24,14 +24,14 @@
  *         surface and update the skill to call that instead.
  * - Either way, grep for `TEMPORARY-#74-RECOVERY-TOOLS` to find the three
  *   removal sites: this file, the register lines in plugin/index.ts, and
- *   the `export` markers in plugin/src/subagentRuntimeFallback.ts.
+ *   the `export` markers in easyclaw/src/gateway/loopback/client.ts.
  *
  * Authentication: the plugin process is given OPENCLAW_GATEWAY_TOKEN at
- * boot. Using the same loopback pattern as subagentRuntimeFallback keeps
+ * boot. Using the same loopback pattern as the shared client keeps
  * the auth path identical and avoids reinventing the device-key dance.
  */
 
-import { withLoopbackGateway, type LoopbackGatewayClient } from "../gateway-loopback.js";
+import { withLoopbackGateway, type LoopbackGatewayClient } from "openclaw/plugin-sdk/easy-gateway";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import { getTrashItem } from "openclaw/plugin-sdk/chat-catalog";
 import { emitSessionIndexUpdated } from "../events/publishers.js";
@@ -101,7 +101,7 @@ interface SessionsReloadPayload {
   cache?: SessionsCacheStatusPayload["cache"];
 }
 
-/** Loopback rationale + lifecycle live in gateway-loopback.ts (shared helper). */
+/** Loopback rationale + lifecycle live in easyclaw/src/gateway/loopback/client.ts. */
 const withGateway = <T>(fn: (client: LoopbackGatewayClient) => Promise<T>): Promise<T> =>
   withLoopbackGateway(fn);
 

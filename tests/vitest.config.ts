@@ -108,6 +108,12 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-sessions.ts"),
       },
       {
+        // Migration seam for the loopback gateway client the plugin used to
+        // own. Source rather than dist, same reason.
+        find: /^openclaw\/plugin-sdk\/easy-gateway$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-gateway.ts"),
+      },
+      {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
         find: /^openclaw\/plugin-sdk\/provider-availability$/,

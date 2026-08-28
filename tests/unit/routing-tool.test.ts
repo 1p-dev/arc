@@ -10,7 +10,15 @@ let unavailable: Array<{ modelKey: string; reason: string }>;
 let diagnostics: Array<Record<string, unknown>>;
 let setError: Error | null;
 
-vi.mock("../../plugin/src/gateway-loopback.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+  // Full surface: this seam carries both the loopback client and the subagent
+  // backends, so a factory naming only what this file stubs would blank the
+  // rest for every other importer in the graph. Entries below override these.
+  connectGatewayClient: vi.fn(),
+  LoopbackGatewayClient: class {},
+  createPluginSubagentBackend: vi.fn(),
+  shouldFallbackToLoopbackSubagent: vi.fn(() => false),
+  createLoopbackGatewaySubagentBackend: vi.fn(),
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
     fn({
       request: async (method: string, params: Record<string, unknown>) => {

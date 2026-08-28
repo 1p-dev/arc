@@ -37,7 +37,15 @@ vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("openclaw/plugin-sdk/config-runtime")>()),
   ...configRuntime,
 }));
-vi.mock("../../plugin/src/gateway-loopback.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+  // Full surface: this seam carries both the loopback client and the subagent
+  // backends, so a factory naming only what this file stubs would blank the
+  // rest for every other importer in the graph. Entries below override these.
+  connectGatewayClient: vi.fn(),
+  LoopbackGatewayClient: class {},
+  createPluginSubagentBackend: vi.fn(),
+  shouldFallbackToLoopbackSubagent: vi.fn(() => false),
+  createLoopbackGatewaySubagentBackend: vi.fn(),
   withLoopbackGateway: vi.fn(),
 }));
 

@@ -672,6 +672,10 @@
       "types": "./dist/plugin-sdk/easy-sessions.d.ts",
       "default": "./dist/plugin-sdk/easy-sessions.js"
     },
+    "./plugin-sdk/easy-gateway": {
+      "types": "./dist/plugin-sdk/easy-gateway.d.ts",
+      "default": "./dist/plugin-sdk/easy-gateway.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

@@ -1,4 +1,7 @@
-import { GatewayClient } from "openclaw/plugin-sdk/gateway-runtime";
+// The two backends behind the flow-runtime and host-site fallback: the
+// in-process runtime one, and the loopback-gateway one used when the caller has
+// no gateway request scope. The client itself lives in ./client.ts.
+import { connectGatewayClient } from "./client.js";
 
 type SubagentRunRequest = {
   sessionKey: string;
@@ -116,89 +119,4 @@ export async function createLoopbackGatewaySubagentBackend(params: {
       client.close();
     },
   };
-}
-
-/**
- * Open a one-shot loopback gateway client authenticated as an admin operator.
- * Exposed for the temporary session-recovery tools in `tools/session-recovery.ts`
- * (agency-agent/agency-agent#74). Drop the `export` back to default visibility
- * when those tools are removed.
- */
-export async function connectGatewayClient(params: {
-  url: string;
-  token?: string;
-  requestTimeoutMs: number;
-}): Promise<LoopbackGatewayClient> {
-  const client = new LoopbackGatewayClient(params);
-  await client.connect();
-  return client;
-}
-
-export class LoopbackGatewayClient {
-  private client: GatewayClient | null = null;
-  private connected = false;
-
-  constructor(private readonly options: {
-    url: string;
-    token?: string;
-    requestTimeoutMs: number;
-  }) {}
-
-  connect(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      let timer: ReturnType<typeof setTimeout> | null = null;
-      const finish = (err?: Error) => {
-        if (settled) return;
-        settled = true;
-        if (timer) clearTimeout(timer);
-        if (err) {
-          this.client?.stop();
-          reject(err);
-          return;
-        }
-        this.connected = true;
-        resolve();
-      };
-      timer = setTimeout(() => {
-        finish(new Error("loopback gateway client connect timed out"));
-      }, this.options.requestTimeoutMs);
-
-      // GatewayClient owns the canonical <state>/identity/device.json identity,
-      // current signature protocol, and device-token persistence. Keeping those
-      // responsibilities here previously created a second "node" system device.
-      this.client = new GatewayClient({
-        url: this.options.url,
-        token: this.options.token, // secret-scan-ok
-        requestTimeoutMs: this.options.requestTimeoutMs,
-        clientName: "gateway-client",
-        clientDisplayName: "Easy Internal Network",
-        clientVersion: "0.1.0",
-        mode: "backend",
-        role: "operator",
-        scopes: ["operator.admin", "operator.read", "operator.write", "operator.approvals"],
-        caps: ["tool-events"],
-        onHelloOk: () => finish(),
-        onConnectError: (err) => finish(err),
-        onClose: (code, reason) => {
-          this.connected = false;
-          if (!settled) {
-            finish(new Error(`loopback gateway closed: ${code} ${reason}`.trim()));
-          }
-        },
-      });
-      this.client.start();
-    });
-  }
-
-  request<T>(method: string, params: Record<string, unknown> = {}, opts: { timeoutMs?: number | null } = {}): Promise<T> {
-    if (!this.connected || !this.client) throw new Error("loopback gateway is not connected");
-    return this.client.request<T>(method, params, opts);
-  }
-
-  close(): void {
-    this.client?.stop();
-    this.client = null;
-    this.connected = false;
-  }
 }

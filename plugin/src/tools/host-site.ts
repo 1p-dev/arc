@@ -52,7 +52,7 @@ import {
   createPluginSubagentBackend,
   createLoopbackGatewaySubagentBackend,
   shouldFallbackToLoopbackSubagent,
-} from "../subagentRuntimeFallback.js";
+} from "openclaw/plugin-sdk/easy-gateway";
 import {
   requireWorkspaceBasePathAccess,
   type WorkspaceCallerContext,

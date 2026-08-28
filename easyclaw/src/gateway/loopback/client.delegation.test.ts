@@ -15,7 +15,7 @@ const gatewayMock = vi.hoisted(() => ({
   }>,
 }));
 
-vi.mock("openclaw/plugin-sdk/gateway-runtime", () => ({
+vi.mock("../client.js", () => ({
   GatewayClient: class {
     readonly request = vi.fn(async () => ({ ok: true }));
     readonly start: ReturnType<typeof vi.fn>;
@@ -28,7 +28,7 @@ vi.mock("openclaw/plugin-sdk/gateway-runtime", () => ({
   },
 }));
 
-import { connectGatewayClient } from "../../plugin/src/subagentRuntimeFallback.js";
+import { connectGatewayClient } from "./client.js";
 
 describe("loopback gateway fallback", () => {
   beforeEach(() => {

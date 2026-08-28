@@ -31,7 +31,7 @@ import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
-} from "./subagentRuntimeFallback.js";
+} from "openclaw/plugin-sdk/easy-gateway";
 import { startDiskSafeguardOrchestrationHandler } from "./disk-safeguard-orchestration.js";
 
 const SOURCE: OperatorRequestSource = { kind: "agent", agentId: "system" };

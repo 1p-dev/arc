@@ -3,7 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Capture every gateway RPC the tool issues, with canned responses.
 const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
 
-vi.mock("../../plugin/src/gateway-loopback.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+  // Full surface: this seam carries both the loopback client and the subagent
+  // backends, so a factory naming only what this file stubs would blank the
+  // rest for every other importer in the graph. Entries below override these.
+  connectGatewayClient: vi.fn(),
+  LoopbackGatewayClient: class {},
+  createPluginSubagentBackend: vi.fn(),
+  shouldFallbackToLoopbackSubagent: vi.fn(() => false),
+  createLoopbackGatewaySubagentBackend: vi.fn(),
   withLoopbackGateway: async (fn: (c: unknown) => Promise<unknown>) =>
     fn({
       request: async (method: string, params: Record<string, unknown>) => {

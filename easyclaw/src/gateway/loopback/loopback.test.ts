@@ -26,7 +26,7 @@ const constructed = vi.hoisted(() => [] as ClientOptions[]);
 const behaviour = vi.hoisted(() => ({ mode: "hello" as "hello" | "error" | "silent" }));
 const stopped = vi.hoisted(() => ({ count: 0 }));
 
-vi.mock("openclaw/plugin-sdk/gateway-runtime", () => ({
+vi.mock("../client.js", () => ({
   GatewayClient: class {
     constructor(public options: ClientOptions) {
       constructed.push(options);
@@ -46,12 +46,12 @@ vi.mock("openclaw/plugin-sdk/gateway-runtime", () => ({
   },
 }));
 
-const { withLoopbackGateway } = await import("../../plugin/src/gateway-loopback.js");
+const { withLoopbackGateway } = await import("./client.js");
 const {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
-} = await import("../../plugin/src/subagentRuntimeFallback.js");
+} = await import("./subagent-backend.js");
 
 const ENV_KEYS = [
   "OPENCLAW_GATEWAY_PORT",

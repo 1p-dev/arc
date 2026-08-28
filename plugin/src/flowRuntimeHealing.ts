@@ -14,7 +14,7 @@ import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
-} from "./subagentRuntimeFallback.js";
+} from "openclaw/plugin-sdk/easy-gateway";
 
 export interface RequestFlowRunHealingParams {
   runId: string;

@@ -110,7 +110,7 @@ import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
-} from "./subagentRuntimeFallback.js";
+} from "openclaw/plugin-sdk/easy-gateway";
 import {
   parseSkillNames,
   resolveSkillsForRun,

@@ -40,7 +40,7 @@ import {
   type ReadinessTriggerSnapshot,
   type WebhookReadinessSnapshot,
 } from "../flowReadiness.js";
-import { withLoopbackGateway } from "../gateway-loopback.js";
+import { withLoopbackGateway } from "openclaw/plugin-sdk/easy-gateway";
 import type { WorkspaceCallerContext } from "../workspace-access.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
 import { resolveAgentFlowPath } from "./flowdown-lint.js";

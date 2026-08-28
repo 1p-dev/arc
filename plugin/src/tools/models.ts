@@ -31,7 +31,7 @@ import { checkOnboardStatus } from "../onboard-auth.js";
 import { getSessionContextUsage } from "../session-context-usage.js";
 import { resolveProviderDisplay } from "../provider-display.js";
 import { getStateDir } from "../openclaw-paths.js";
-import { withLoopbackGateway } from "../gateway-loopback.js";
+import { withLoopbackGateway } from "openclaw/plugin-sdk/easy-gateway";
 import { isSubscriptionServed } from "./model-billing.js";
 import {
   automaticRoutingStatus,
