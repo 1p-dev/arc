@@ -26,12 +26,26 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resolveHomeRelativePath, resolveRequiredHomeDir } from "../infra/home-dir.js";
+import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV, readEasyEnv } from "./env-names.js";
 
 // Support historical (and occasionally misspelled) legacy state dirs.
 export const LEGACY_STATE_DIRNAMES = [".clawdbot", ".moldbot"] as const;
 export const NEW_STATE_DIRNAME = ".openclaw";
 export const CONFIG_FILENAME = "openclaw.json";
 export const LEGACY_CONFIG_FILENAMES = ["clawdbot.json", "moldbot.json"] as const;
+
+/**
+ * The Easy spellings, preferred WHEN THEY ALREADY EXIST (R1 stage 1).
+ *
+ * Nothing here creates either one, and neither is the default: on an install
+ * that has only the old names -- which is every install alive today -- every
+ * answer below is the answer the gateway gave before the rename began. The
+ * one-time move onto these names is stage 3, marker-gated, in the gateway
+ * process, inside a rollback window; doing it here instead would strand the
+ * previous image, which reads only the old names.
+ */
+export const EASY_STATE_DIRNAME = ".easy";
+export const EASY_CONFIG_FILENAME = "easy.json";
 
 function resolveDefaultHomeDir(): string {
   return resolveRequiredHomeDir(process.env, os.homedir);
@@ -50,6 +64,58 @@ function newStateDir(homedir: () => string = resolveDefaultHomeDir): string {
   return path.join(homedir(), NEW_STATE_DIRNAME);
 }
 
+function easyStateDir(homedir: () => string = resolveDefaultHomeDir): string {
+  return path.join(homedir(), EASY_STATE_DIRNAME);
+}
+
+function existsQuietly(candidate: string): boolean {
+  try {
+    return fs.existsSync(candidate);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The home-relative config home: `~/.easy` when it already exists, else
+ * `~/.openclaw`. Creates nothing, and never answers `~/.easy` on an install
+ * that does not have one.
+ *
+ * `resolveNewStateDir` stays the CANONICAL `~/.openclaw` on purpose: it is the
+ * destination `infra/state-migrations.ts` moves a legacy tree to, and moving
+ * onto the Easy name is stage 3's decision, not a side effect of this one.
+ */
+export function resolvePreferredConfigHome(
+  homedir: () => string = resolveDefaultHomeDir,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  if (env.OPENCLAW_TEST_FAST === "1") {
+    return newStateDir(homedir);
+  }
+  const easyDir = easyStateDir(homedir);
+  return existsQuietly(easyDir) ? easyDir : newStateDir(homedir);
+}
+
+/**
+ * The config filename inside `dir`: `easy.json` when it already exists there,
+ * else `openclaw.json`. Creates nothing; a directory with neither still answers
+ * `openclaw.json`, so a first boot writes the name every install already has.
+ */
+export function resolveConfigFilenameIn(
+  dir: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  if (env.OPENCLAW_TEST_FAST === "1") {
+    return CONFIG_FILENAME;
+  }
+  return existsQuietly(path.join(dir, EASY_CONFIG_FILENAME)) ? EASY_CONFIG_FILENAME : CONFIG_FILENAME;
+}
+
+/** Config filenames in preference order for one directory: Easy, current, legacy. */
+function configFilenames(): string[] {
+  return [EASY_CONFIG_FILENAME, CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES];
+}
+
 export function resolveLegacyStateDir(homedir: () => string = resolveDefaultHomeDir): string {
   return legacyStateDirs(homedir)[0] ?? newStateDir(homedir);
 }
@@ -64,15 +130,15 @@ export function resolveNewStateDir(homedir: () => string = resolveDefaultHomeDir
 
 /**
  * State directory for mutable data (sessions, logs, caches).
- * Can be overridden via OPENCLAW_STATE_DIR.
- * Default: ~/.openclaw
+ * Can be overridden via EASY_STATE_DIR, or OPENCLAW_STATE_DIR.
+ * Default: an existing ~/.easy, else ~/.openclaw
  */
 export function resolveStateDir(
   env: NodeJS.ProcessEnv = process.env,
   homedir: () => string = envHomedir(env),
 ): string {
   const effectiveHomedir = () => resolveRequiredHomeDir(env, homedir);
-  const override = env.OPENCLAW_STATE_DIR?.trim();
+  const override = readEasyEnv(env, EASY_STATE_DIR_ENV);
   if (override) {
     return resolveUserPath(override, env, effectiveHomedir);
   }
@@ -80,22 +146,12 @@ export function resolveStateDir(
   if (env.OPENCLAW_TEST_FAST === "1") {
     return newDir;
   }
-  const legacyDirs = legacyStateDirs(effectiveHomedir);
-  const hasNew = fs.existsSync(newDir);
-  if (hasNew) {
-    return newDir;
-  }
-  const existingLegacy = legacyDirs.find((dir) => {
-    try {
-      return fs.existsSync(dir);
-    } catch {
-      return false;
-    }
-  });
-  if (existingLegacy) {
-    return existingLegacy;
-  }
-  return newDir;
+  const candidates = [
+    easyStateDir(effectiveHomedir),
+    newDir,
+    ...legacyStateDirs(effectiveHomedir),
+  ];
+  return candidates.find(existsQuietly) ?? newDir;
 }
 
 function resolveUserPath(
@@ -108,18 +164,19 @@ function resolveUserPath(
 
 /**
  * Config file path (JSON or JSON5).
- * Can be overridden via OPENCLAW_CONFIG_PATH.
- * Default: ~/.openclaw/openclaw.json (or $OPENCLAW_STATE_DIR/openclaw.json)
+ * Can be overridden via EASY_CONFIG_PATH, or OPENCLAW_CONFIG_PATH.
+ * Default: `<stateDir>/easy.json` when that exists, else
+ * `<stateDir>/openclaw.json`.
  */
 export function resolveCanonicalConfigPath(
   env: NodeJS.ProcessEnv = process.env,
   stateDir: string = resolveStateDir(env, envHomedir(env)),
 ): string {
-  const override = env.OPENCLAW_CONFIG_PATH?.trim();
+  const override = readEasyEnv(env, EASY_CONFIG_PATH_ENV);
   if (override) {
     return resolveUserPath(override, env, envHomedir(env));
   }
-  return path.join(stateDir, CONFIG_FILENAME);
+  return path.join(stateDir, resolveConfigFilenameIn(stateDir, env));
 }
 
 /**
@@ -134,13 +191,7 @@ export function resolveConfigPathCandidate(
     return resolveCanonicalConfigPath(env, resolveStateDir(env, homedir));
   }
   const candidates = resolveDefaultConfigCandidates(env, homedir);
-  const existing = candidates.find((candidate) => {
-    try {
-      return fs.existsSync(candidate);
-    } catch {
-      return false;
-    }
-  });
+  const existing = candidates.find(existsQuietly);
   if (existing) {
     return existing;
   }
@@ -155,36 +206,30 @@ export function resolveConfigPath(
   stateDir: string = resolveStateDir(env, envHomedir(env)),
   homedir: () => string = envHomedir(env),
 ): string {
-  const override = env.OPENCLAW_CONFIG_PATH?.trim();
+  const override = readEasyEnv(env, EASY_CONFIG_PATH_ENV);
   if (override) {
     return resolveUserPath(override, env, homedir);
   }
   if (env.OPENCLAW_TEST_FAST === "1") {
     return path.join(stateDir, CONFIG_FILENAME);
   }
-  const stateOverride = env.OPENCLAW_STATE_DIR?.trim();
-  const candidates = [
-    path.join(stateDir, CONFIG_FILENAME),
-    ...LEGACY_CONFIG_FILENAMES.map((name) => path.join(stateDir, name)),
-  ];
-  const existing = candidates.find((candidate) => {
-    try {
-      return fs.existsSync(candidate);
-    } catch {
-      return false;
-    }
-  });
+  const stateOverride = readEasyEnv(env, EASY_STATE_DIR_ENV);
+  const candidates = configFilenames().map((name) => path.join(stateDir, name));
+  const existing = candidates.find(existsQuietly);
   if (existing) {
     return existing;
   }
+  // No candidate exists, `easy.json` among them, so the canonical name is the
+  // one a first write should create.
+  const fallback = path.join(stateDir, CONFIG_FILENAME);
   if (stateOverride) {
-    return path.join(stateDir, CONFIG_FILENAME);
+    return fallback;
   }
   const defaultStateDir = resolveStateDir(env, homedir);
   if (path.resolve(stateDir) === path.resolve(defaultStateDir)) {
     return resolveConfigPathCandidate(env, homedir);
   }
-  return path.join(stateDir, CONFIG_FILENAME);
+  return fallback;
 }
 
 /**
@@ -197,7 +242,7 @@ export function resolveDefaultConfigCandidates(
   options: { includeFallbacksWhenExplicit?: boolean } = {},
 ): string[] {
   const effectiveHomedir = () => resolveRequiredHomeDir(env, homedir);
-  const explicit = env.OPENCLAW_CONFIG_PATH?.trim();
+  const explicit = readEasyEnv(env, EASY_CONFIG_PATH_ENV);
   const candidates: string[] = [];
   if (explicit) {
     candidates.push(resolveUserPath(explicit, env, effectiveHomedir));
@@ -206,17 +251,19 @@ export function resolveDefaultConfigCandidates(
     }
   }
 
-  const openclawStateDir = env.OPENCLAW_STATE_DIR?.trim();
-  if (openclawStateDir) {
-    const resolved = resolveUserPath(openclawStateDir, env, effectiveHomedir);
-    candidates.push(path.join(resolved, CONFIG_FILENAME));
-    candidates.push(...LEGACY_CONFIG_FILENAMES.map((name) => path.join(resolved, name)));
+  const stateDirOverride = readEasyEnv(env, EASY_STATE_DIR_ENV);
+  if (stateDirOverride) {
+    const resolved = resolveUserPath(stateDirOverride, env, effectiveHomedir);
+    candidates.push(...configFilenames().map((name) => path.join(resolved, name)));
   }
 
-  const defaultDirs = [newStateDir(effectiveHomedir), ...legacyStateDirs(effectiveHomedir)];
+  const defaultDirs = [
+    easyStateDir(effectiveHomedir),
+    newStateDir(effectiveHomedir),
+    ...legacyStateDirs(effectiveHomedir),
+  ];
   for (const dir of defaultDirs) {
-    candidates.push(path.join(dir, CONFIG_FILENAME));
-    candidates.push(...LEGACY_CONFIG_FILENAMES.map((name) => path.join(dir, name)));
+    candidates.push(...configFilenames().map((name) => path.join(dir, name)));
   }
   return candidates;
 }

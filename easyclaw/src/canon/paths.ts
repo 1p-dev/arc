@@ -3,14 +3,21 @@
  *
  * Easy keeps two roots on purpose, and they coincide only on bare metal:
  *
- *   the STATE DIR   -- `OPENCLAW_STATE_DIR`, else the config home. Mutable
- *                      runtime state: the live config file, per-agent
- *                      registration and session stores, the databases.
- *                      `/data/state` on a k8s tenant, `~/.openclaw` on mai.
- *   the CONFIG HOME -- `~/.openclaw` under the effective home (`OPENCLAW_HOME`,
- *                      else HOME). The intentionally HOME-managed trees:
+ *   the STATE DIR   -- `EASY_STATE_DIR` (or `OPENCLAW_STATE_DIR`), else the
+ *                      config home. Mutable runtime state: the live config
+ *                      file, per-agent registration and session stores, the
+ *                      databases. `/data/state` on a k8s tenant, the config
+ *                      home on mai.
+ *   the CONFIG HOME -- an existing `~/.easy`, else `~/.openclaw`, under the
+ *                      effective home (`EASY_HOME`, or `OPENCLAW_HOME`, else
+ *                      HOME). The intentionally HOME-managed trees:
  *                      workspaces, synced and custom skills, skill-data,
  *                      agent templates, extensions, the canonical auth store.
+ *
+ * Both names work everywhere and mean the same thing (R1 stage 1): the Easy
+ * spelling is preferred, the old one accepted, and nothing here creates a tree
+ * or a file under the new name -- `./env-names.ts` owns the pairs, and
+ * `./config-path.ts` owns the two "preferred when present" rules.
  *
  * A path check that passes on mai therefore proves nothing about k8s. Every
  * consumer, gateway or plugin, picks the root its artefact actually lives in
@@ -31,7 +38,11 @@
 import os from "node:os";
 import path from "node:path";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
-import { resolveCanonicalConfigPath, resolveNewStateDir, resolveStateDir } from "./config-path.js";
+import {
+  resolveCanonicalConfigPath,
+  resolvePreferredConfigHome,
+  resolveStateDir,
+} from "./config-path.js";
 
 type Env = NodeJS.ProcessEnv;
 
@@ -71,12 +82,13 @@ export function resolveEasyConfigPath(env: Env = process.env): string {
 }
 
 /**
- * The config home, `~/.openclaw` under the effective home (`OPENCLAW_HOME`,
- * else HOME, else the OS home). NOT the state dir: on a k8s tenant the two
- * diverge, and mixing them up stays invisible until it reaches one.
+ * The config home under the effective home (`EASY_HOME`, else `OPENCLAW_HOME`,
+ * else HOME, else the OS home): an existing `~/.easy`, else `~/.openclaw`. NOT
+ * the state dir: on a k8s tenant the two diverge, and mixing them up stays
+ * invisible until it reaches one.
  */
 export function resolveEasyConfigHome(env: Env = process.env): string {
-  return resolveNewStateDir(() => resolveRequiredHomeDir(env, os.homedir));
+  return resolvePreferredConfigHome(() => resolveRequiredHomeDir(env, os.homedir), env);
 }
 
 /** A path under the config home. */

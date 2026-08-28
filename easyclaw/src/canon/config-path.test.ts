@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import * as oldHome from "../config/paths.js";
 import {
   CONFIG_FILENAME,
+  EASY_CONFIG_FILENAME,
+  EASY_STATE_DIRNAME,
   LEGACY_CONFIG_FILENAMES,
   LEGACY_STATE_DIRNAMES,
   NEW_STATE_DIRNAME,
@@ -125,15 +127,17 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
 
     const env = envWithHome(home, { OPENCLAW_STATE_DIR: stateDir });
     const resolvedState = path.resolve(stateDir);
+    // Newest name first in every directory, and the Easy home before the
+    // OpenClaw one (R1 stage 1). Only an EXISTING candidate is ever returned,
+    // so on an install without the Easy names this list answers as it always
+    // did -- the cases above pin that.
+    const filenames = [EASY_CONFIG_FILENAME, CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES];
+    const inDir = (dir: string) => filenames.map((name) => path.join(dir, name));
     const expected = [
-      path.join(resolvedState, CONFIG_FILENAME),
-      ...LEGACY_CONFIG_FILENAMES.map((name) => path.join(resolvedState, name)),
-      path.join(home, NEW_STATE_DIRNAME, CONFIG_FILENAME),
-      ...LEGACY_CONFIG_FILENAMES.map((name) => path.join(home, NEW_STATE_DIRNAME, name)),
-      ...LEGACY_STATE_DIRNAMES.flatMap((dir) => [
-        path.join(home, dir, CONFIG_FILENAME),
-        ...LEGACY_CONFIG_FILENAMES.map((name) => path.join(home, dir, name)),
-      ]),
+      ...inDir(resolvedState),
+      ...inDir(path.join(home, EASY_STATE_DIRNAME)),
+      ...inDir(path.join(home, NEW_STATE_DIRNAME)),
+      ...LEGACY_STATE_DIRNAMES.flatMap((dir) => inDir(path.join(home, dir))),
     ];
     expect(resolveDefaultConfigCandidates(env)).toEqual(expected);
   });
@@ -161,5 +165,17 @@ describe("canon config-path: container preflight source pin", () => {
     for (const legacy of [...LEGACY_STATE_DIRNAMES, ...LEGACY_CONFIG_FILENAMES]) {
       expect(source).not.toContain(legacy);
     }
+  });
+
+  it("PINNED DIVERGENCE: knows only the OpenClaw spellings, and runs after start.sh maps them", () => {
+    // R1 stage 1: the preflight has no Easy names of its own. It does not need
+    // them -- ops/deploy/start.sh exports OPENCLAW_STATE_DIR and
+    // OPENCLAW_CONFIG_PATH from the Easy spellings before invoking it, and the
+    // start.sh env-mapping harness proves that. If the preflight is ever
+    // invoked from somewhere that has not mapped, this pin is the reminder.
+    for (const easyName of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", EASY_CONFIG_FILENAME]) {
+      expect(source).not.toContain(easyName);
+    }
+    expect(readRepoFile("ops/deploy/start.sh")).toContain("docker-setup.mjs");
   });
 });
