@@ -1,13 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { EASY_STATE_DIR_ENV, readEasyEnv } from "./canon/env-names.js";
+import { resolveEasyConfigHome } from "./canon/paths.js";
 import { resolveCredentialLayout } from "./config/credential-paths.js";
 import { logVerbose, shouldLogVerbose } from "./globals.js";
-import {
-  resolveEffectiveHomeDir,
-  resolveHomeRelativePath,
-  resolveRequiredHomeDir,
-} from "./infra/home-dir.js";
+import { resolveEffectiveHomeDir, resolveHomeRelativePath } from "./infra/home-dir.js";
 import { isPlainObject } from "./infra/plain-object.js";
 
 export async function ensureDir(dir: string) {
@@ -283,24 +281,24 @@ export function resolveUserPath(
   return resolveHomeRelativePath(input, { env, homedir });
 }
 
+/**
+ * The directory this process keeps its own trees in: the state dir override
+ * when there is one, else the canon's config home.
+ *
+ * KNOWN DIVERGENCE from `resolveEasyStateDir`, pinned in
+ * canon/home-importers.test.ts: this never answers a legacy `~/.clawdbot`, and
+ * never did. The two agree on every Easy host; closing the gap is a behaviour
+ * change on a legacy install, not part of collapsing onto the canon.
+ */
 export function resolveConfigDir(
   env: NodeJS.ProcessEnv = process.env,
   homedir: () => string = os.homedir,
 ): string {
-  const override = env.OPENCLAW_STATE_DIR?.trim();
+  const override = readEasyEnv(env, EASY_STATE_DIR_ENV);
   if (override) {
     return resolveUserPath(override, env, homedir);
   }
-  const newDir = path.join(resolveRequiredHomeDir(env, homedir), ".openclaw");
-  try {
-    const hasNew = fs.existsSync(newDir);
-    if (hasNew) {
-      return newDir;
-    }
-  } catch {
-    // best-effort
-  }
-  return newDir;
+  return resolveEasyConfigHome(env, homedir);
 }
 
 export function resolveHomeDir(): string | undefined {
