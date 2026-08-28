@@ -1,3 +1,4 @@
+import { migration as updateDbVersionNormalise } from "./2026-08-28-update-db-version-normalise.js";
 import type { EasyMigration } from "./types.js";
 
 /**
@@ -10,4 +11,4 @@ import type { EasyMigration } from "./types.js";
  * Empty is the normal state: a migration lives here only between the release
  * that introduces it and the release that retires it (see README.md).
  */
-export const EASY_MIGRATIONS: readonly EasyMigration[] = [];
+export const EASY_MIGRATIONS: readonly EasyMigration[] = [updateDbVersionNormalise];
