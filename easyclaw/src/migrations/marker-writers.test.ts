@@ -58,8 +58,6 @@ const ALLOWLIST: Record<string, string> = {
     "the memory-index database, not the orchestration store. Its meta table holds one index-metadata blob under a single key and marks no migration.",
   "plugin/src/db.ts":
     "the orchestration store's own migrator plus its json_imported, sync_baselines_backfill_v1, title_source_backfill_v1 and agent_tags_seeded markers. Chunk 02 takes ownership of the file; R2 section 4 deletes the marker migrations.",
-  "plugin/src/tools/workspace-manager.ts":
-    "workspace_migration_v1 in the orchestration store. Pre-dates this runner; R2 section 4 deletes it.",
   "plugin/src/skills-sync.ts":
     "migration-of-custom-skills.done and forge-skills-workspace-sweep.done, plus a cache and a sync hash kept in the same folder. R2 section 4 deletes the two markers.",
   "plugin/src/skill-notes.ts":
