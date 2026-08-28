@@ -3,7 +3,7 @@ import {
   _resetUnknownRoleWarningsForTests,
   resolveAgentTools,
 } from "../../plugin/src/agent-provision.js";
-import { setGlobalPluginLogger } from "../../plugin/src/log.js";
+import { setGlobalPluginLogger } from "openclaw/plugin-sdk/easy-infra";
 
 /**
  * #574, as ruled by the operator: an unrecognised role on the non-sandbox

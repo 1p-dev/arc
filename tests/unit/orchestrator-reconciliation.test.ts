@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
-import type { TaggedLogger } from "../../plugin/src/log.js";
+import type { TaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { checkJob, resumeJob } from "../../plugin/src/orchestrator.js";
 import {
   getJob,

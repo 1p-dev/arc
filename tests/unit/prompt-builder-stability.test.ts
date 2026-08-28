@@ -104,11 +104,9 @@ vi.mock("../../plugin/src/disk-safeguard-seam.js", () => ({
   readCachedDiskSafeguardStatus: promptMocks.readDiskSafeguard,
 }));
 
-vi.mock("../../plugin/src/prompt-source.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-routing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-routing")>()),
   detectPromptSource: () => "webchat",
-}));
-
-vi.mock("../../plugin/src/session-key-channel.js", () => ({
   resolveGatewayChannelForPrompt: () => "webchat",
 }));
 
@@ -192,12 +190,14 @@ vi.mock("../../plugin/src/sandbox.js", () => ({
   buildSandboxStatusLine: () => "",
 }));
 
-vi.mock("../../plugin/src/turn-timing.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-agents")>()),
   recordPromptBuildPhase: () => undefined,
   turnTimingEnabled: () => false,
 }));
 
-vi.mock("../../plugin/src/file-cache.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-infra", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-infra")>()),
   readFileCached: async () => null,
 }));
 

@@ -16,7 +16,8 @@ const mocks = vi.hoisted(() => ({
   writeWorkspaceFileFromLocalPath: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/managed-temp.js", () => ({
+vi.mock("openclaw/plugin-sdk/infra-runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/infra-runtime")>()),
   resolveManagedEasyTmpDir: () => state.managedRoot,
 }));
 
