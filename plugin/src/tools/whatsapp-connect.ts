@@ -18,7 +18,7 @@
 import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
-import { resolveManagedEasyTmpDir } from "../managed-temp.js";
+import { resolveManagedEasyTmpDir } from "openclaw/plugin-sdk/infra-runtime";
 import { resolveCredentialLayout } from "openclaw/plugin-sdk/state-paths";
 import { serveFilePath, removeServedFile } from "./serve-file.js";
 import { getConfigPath, getStateDir, statePath } from "../openclaw-paths.js";

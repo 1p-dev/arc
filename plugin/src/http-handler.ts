@@ -14,7 +14,7 @@ import {
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
-import { resolveManagedEasyTmpDir } from "./managed-temp.js";
+import { resolveManagedEasyTmpDir } from "openclaw/plugin-sdk/infra-runtime";
 import { workspaceGet } from "./tools/workspace-manager.js";
 import { getStateDir } from "./tools/debug-utils.js";
 import { getConfigPath, statePath } from "./openclaw-paths.js";

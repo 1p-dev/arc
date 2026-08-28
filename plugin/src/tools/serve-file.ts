@@ -17,7 +17,7 @@ import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
-import { resolveManagedEasyTmpDir } from "../managed-temp.js";
+import { resolveManagedEasyTmpDir } from "openclaw/plugin-sdk/infra-runtime";
 
 import { tryServeMountedSite, tryServeMountedSitePost } from "./host-site.js";
 

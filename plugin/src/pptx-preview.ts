@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promis
 import { basename, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { resolveManagedEasyTmpDir } from "./managed-temp.js";
+import { resolveManagedEasyTmpDir } from "openclaw/plugin-sdk/infra-runtime";
 
 const execFileAsync = promisify(execFile);
 
