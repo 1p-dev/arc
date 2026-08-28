@@ -23,7 +23,6 @@ import {
 import type { DedupeEntry } from "./server-shared.js";
 import { formatError } from "./server-utils.js";
 import { setBroadcastHealthUpdate } from "./server/health-state.js";
-import { backfillUsageFromTranscripts } from "./usage-db/backfill.js";
 import { pruneUsageEvents } from "./usage-db/store.js";
 
 export function startGatewayMaintenanceTimers(params: {
@@ -63,7 +62,6 @@ export function startGatewayMaintenanceTimers(params: {
   tempCleanup: ReturnType<typeof setInterval>;
   usageRetention: ReturnType<typeof setInterval>;
   orphanIndexSweep: ReturnType<typeof setInterval>;
-  usageBackfillKickoff: ReturnType<typeof setTimeout>;
 } {
   setBroadcastHealthUpdate((snap: SlimHealthSummary) => {
     params.broadcast("health", snap, {
@@ -269,15 +267,6 @@ export function startGatewayMaintenanceTimers(params: {
   // stays, because it is free clearance wherever the box is already busy.
   const orphanIndexSweep = setInterval(runOrphanIndexSweep, ORPHAN_INDEX_SWEEP_INTERVAL_MS);
 
-  // One-shot history import into the usage store, deliberately off the boot
-  // path: a marker makes almost every boot a no-op, and the first boot after
-  // this ships walks the transcripts once, streaming and yielding as it goes.
-  const usageBackfillKickoff = setTimeout(() => {
-    void backfillUsageFromTranscripts().catch((err) => {
-      params.logHealth.error(`usage backfill failed: ${formatError(err)}`);
-    });
-  }, 60_000);
-
   if (typeof params.mediaCleanupTtlMs !== "number") {
     return {
       tickInterval,
@@ -288,7 +277,6 @@ export function startGatewayMaintenanceTimers(params: {
       tempCleanup,
       usageRetention,
       orphanIndexSweep,
-      usageBackfillKickoff,
     };
   }
 
@@ -325,6 +313,5 @@ export function startGatewayMaintenanceTimers(params: {
     tempCleanup,
     usageRetention,
     orphanIndexSweep,
-    usageBackfillKickoff,
   };
 }
