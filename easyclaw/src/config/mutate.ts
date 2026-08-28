@@ -16,11 +16,11 @@
  * read and write when it owns a validation and backup flow of its own.
  */
 
-import { readdirSync } from "node:fs";
 import fs from "node:fs/promises";
 import { resolveEasyConfigPath } from "../canon/paths.js";
-import { agentFilesMode, readAgentEntryFile, resolveAgentsDir } from "./agent-files.js";
+import { composeAgentsListFromFiles } from "./agent-files.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
+import type { OpenClawConfig } from "./types.js";
 import { type ConfigWriteLease, withConfigWriteLease } from "./write-transaction.js";
 
 export type ConfigLockRelease = (() => Promise<void>) & { readonly lease: ConfigWriteLease };
@@ -88,47 +88,19 @@ export async function acquireConfigLock(
 /** Return this from a mutateConfigFile mutator to abort without writing. */
 export const SKIP_WRITE: unique symbol = Symbol("skip-config-write");
 
-function readAgentEntryFilesRaw(): Record<string, any>[] {
-  const entries: Record<string, any>[] = [];
-  let dirs: import("node:fs").Dirent[];
-  try {
-    dirs = readdirSync(resolveAgentsDir(), { withFileTypes: true });
-  } catch {
-    return entries;
-  }
-  for (const dirent of dirs) {
-    if (!dirent.isDirectory()) continue;
-    const agent = readAgentEntryFile(dirent.name);
-    if (agent) entries.push(agent as Record<string, any>);
-  }
-  return entries;
-}
-
 /**
- * Merge per-agent registration files into a raw disk-read config (file wins
- * by id, in place; file-only agents appended sorted by id). Every read of the
- * raw file that consumes `agents.list` passes through this: in files-only mode
- * the on-disk config has no list, so a raw read sees zero agents. No-op when
- * the gate is off or no files exist.
+ * Merge per-agent registration files into a raw disk-read config: the
+ * gateway's own compose (file wins by id, in place; file-only agents appended
+ * sorted by id; a file-only agent whose explicit agentDir collides with another
+ * agent's is skipped, as the runtime skips it). Every read of the raw file
+ * that consumes `agents.list` passes through this: in files-only mode the
+ * on-disk config has no list, so a raw read sees zero agents. Tolerates the
+ * null config a hook context may hand over -- throwing here turns into a
+ * silently-swallowed fallback.
  */
 export function composeAgentsIntoConfig<T extends Record<string, any> | null>(config: T): T {
-  // `== null` catches undefined too -- hook contexts pass configs they may
-  // not hold, and throwing here turns into a silently-swallowed fallback.
-  if (config == null || agentFilesMode() === "off") return config;
-  const files = readAgentEntryFilesRaw();
-  if (files.length === 0) return config;
-  const byId = new Map(files.map((agent) => [String(agent.id), agent]));
-  const list: Record<string, any>[] = Array.isArray(config.agents?.list) ? config.agents.list : [];
-  const merged = list.map((entry: Record<string, any>) => {
-    const fileEntry = entry?.id ? byId.get(String(entry.id)) : undefined;
-    if (fileEntry) {
-      byId.delete(String(entry.id));
-      return fileEntry;
-    }
-    return entry;
-  });
-  merged.push(...[...byId.values()].sort((a, b) => String(a.id).localeCompare(String(b.id))));
-  return { ...config, agents: { ...config.agents, list: merged } } as T;
+  if (config == null) return config;
+  return composeAgentsListFromFiles(config as OpenClawConfig) as T;
 }
 
 /**

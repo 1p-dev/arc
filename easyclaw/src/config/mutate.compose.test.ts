@@ -23,10 +23,9 @@ import {
  * observable outcomes. The lock protocol and the single-file reader are pinned
  * in mutate.test.ts and agent-files.read-entry.test.ts.
  *
- * One case is written with the gateway's semantic and marked as an expected
- * failure: the plugin's compose keeps a file-only agent whose explicit agentDir
- * collides with another agent's, where the gateway's own compose skips it
- * (config-write audit D6). The collapse commit beside this pin flips it.
+ * The collision case pins the collapse of the plugin's former compose onto the
+ * gateway's (config-write audit D6): a file-only agent whose explicit agentDir
+ * collides with another agent's is skipped, as the runtime skips it.
  */
 
 let dir: string;
@@ -159,7 +158,7 @@ describe("composeAgentsIntoConfig", () => {
     expect(composed.gateway).toEqual({ port: 1 });
   });
 
-  it.fails("skips a file-only agent whose explicit agentDir collides with another agent's", () => {
+  it("skips a file-only agent whose explicit agentDir collides with another agent's", () => {
     writeAgentFile("clone", { id: "clone", agentDir: path.join(dir, "agents", "main") });
     const composed = composeAgentsIntoConfig({
       agents: { list: [{ id: "main", agentDir: path.join(dir, "agents", "main") }] },
