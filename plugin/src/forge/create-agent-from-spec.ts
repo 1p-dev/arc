@@ -2,7 +2,7 @@ import * as fs from "fs/promises";
 import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
 import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 import { createAgentCreateTool } from "../tools/agent-create.js";
-import { emitAgentsUpdated } from "../events/publishers.js";
+import { emitAgentsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import { applyPackToAgent, type ApplyPackResult, type ForgeLogger } from "./apply-pack.js";
 import { materialisePack, specPackSource, PackVerifyError } from "./pack-source.js";
 import type { AgentSpec } from "./agent-spec.js";

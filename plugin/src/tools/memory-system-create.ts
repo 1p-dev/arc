@@ -51,7 +51,7 @@ import {
   repairedMemorySpaceWriteContract,
   writeContractRequiresEngramCleanup,
 } from "../memory-system-scaffold.js";
-import { emitMemorySystemsUpdated } from "../events/publishers.js";
+import { emitMemorySystemsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "./workspace-manager.js";
 import {
   deleteGlobalMemoryConnection,

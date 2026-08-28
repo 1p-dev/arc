@@ -11,7 +11,7 @@
 import { randomUUID, randomBytes } from "crypto";
 import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import type { SQLInputValue } from "node:sqlite";
-import { emitFlowRunUpdated, emitFlowRunCancelled } from "./events/publishers.js";
+import { emitFlowRunUpdated, emitFlowRunCancelled } from "openclaw/plugin-sdk/easy-domain-events";
 import {
   DEFAULT_FLOW_SHAPE,
   type FlowRun,

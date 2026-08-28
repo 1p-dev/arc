@@ -37,8 +37,8 @@ vi.mock("../engram-coordinator-bridge.js", async (importOriginal) => ({
   deleteCoordinatedMemory,
 }));
 
-vi.mock("../events/publishers.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../events/publishers.js")>()),
+vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-domain-events")>()),
   emitMemorySystemsUpdated: vi.fn(),
 }));
 

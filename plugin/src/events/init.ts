@@ -3,12 +3,12 @@ import * as nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 import chokidar, { type FSWatcher as ChokidarWatcher } from "chokidar";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { initializeDomainEventBus, registerDomainEventSink } from "./bus.js";
+import { initializeDomainEventBus, registerDomainEventSink } from "openclaw/plugin-sdk/easy-domain-events";
 import { startWorkspaceWatcher, type WorkspaceWatcherStats } from "./workspace-watcher.js";
 import { createSearchIndexerSink } from "./search-indexer.js";
-import { createDomainEventStoreSink } from "./store.js";
+import { createDomainEventStoreSink } from "openclaw/plugin-sdk/easy-domain-events";
 import { createWorkspaceSyncSink } from "./workspace-sync.js";
-import { emitAgentsUpdated, emitSkillsUpdated } from "./publishers.js";
+import { emitAgentsUpdated, emitSkillsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import { bootTimeSync } from "openclaw/plugin-sdk/easy-infra";
 import { configHomePath, getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 

@@ -59,7 +59,7 @@ import {
   emitJobDeleted,
   emitJobUpdated,
   emitWorkspaceFilesUpdated,
-} from "../events/publishers.js";
+} from "openclaw/plugin-sdk/easy-domain-events";
 import { findOwningWorkspaceIdForLocalPath } from "../events/search-documents.js";
 import { maybeRecordUpload, base64ByteLength } from "../large-upload-tracker.js";
 import { createTaskAddTool } from "../tools/task-add.js";

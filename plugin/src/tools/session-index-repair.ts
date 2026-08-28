@@ -52,7 +52,7 @@ import {
   sessionIndexRepairSessionIds,
   type SessionIndexSessionIdRepairEntry,
 } from "../session-index.js";
-import { emitSessionIndexUpdated } from "../events/publishers.js";
+import { emitSessionIndexUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 
 const DEFAULT_MAX_FIXES = 200;
 const HARD_CEILING_MAX_FIXES = 5000;

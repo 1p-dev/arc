@@ -29,7 +29,7 @@ import {
   isOperatorEngaged,
   wasSessionInterruptedByOperator,
 } from "./operator-engagement.js";
-import { runDbMaintenance } from "./events/store.js";
+import { runDbMaintenance } from "openclaw/plugin-sdk/easy-domain-events";
 import type { Job, Task, TaskResumeNudge } from "openclaw/plugin-sdk/easy-orchestration";
 import {
   queueJobCancellationTurn,

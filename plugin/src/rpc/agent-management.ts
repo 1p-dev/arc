@@ -10,7 +10,7 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { getConfigPath, getWorkspacesDir } from "openclaw/plugin-sdk/easy-paths";
 
 import { registerAgentToolsRpc } from "../tools/agent-tools-rpc.js";
-import { emitSessionIndexUpdated } from "../events/publishers.js";
+import { emitSessionIndexUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import {
   sessionIndexGet,
   sessionIndexSetKind,

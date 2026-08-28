@@ -30,7 +30,7 @@ import {
   triggerCoordinatedSleep,
   writeCoordinatedMemorySettings,
 } from "../engram-coordinator-bridge.js";
-import { emitMemorySystemsUpdated } from "../events/publishers.js";
+import { emitMemorySystemsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import {
   getGlobalMemoryAccess,
   listGlobalMemoryAccesses,

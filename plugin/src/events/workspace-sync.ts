@@ -1,7 +1,7 @@
 import type { PluginLogger } from "openclaw/plugin-sdk";
 import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { workspaceSyncAll } from "../tools/workspace-manager.js";
-import type { DomainEvent, DomainEventSink } from "./types.js";
+import type { DomainEvent, DomainEventSink } from "openclaw/plugin-sdk/easy-domain-events";
 
 type WorkspaceFileAction = "upload" | "mkdir" | "delete" | "rename" | "move";
 type WorkspaceFileOrigin = "user" | "sync" | "system";

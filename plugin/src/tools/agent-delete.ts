@@ -36,7 +36,7 @@ import { partitionBindingsForDeletedAgent } from "openclaw/plugin-sdk/config-run
 import { isAgentSandboxed } from "../agent-sandbox.js";
 import { listMemorySystems } from "../memory-systems.js";
 import { teardownAgentRegistration } from "../agent-delete-core.js";
-import { emitAgentsUpdated } from "../events/publishers.js";
+import { emitAgentsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 
 function jsonText(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };

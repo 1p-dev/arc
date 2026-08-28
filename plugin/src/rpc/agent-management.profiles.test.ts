@@ -47,7 +47,13 @@ vi.mock("../agent-registry.js", () => ({
 
 // Siblings registered by the same module; not under test here.
 vi.mock("../tools/agent-tools-rpc.js", () => ({ registerAgentToolsRpc: () => {} }));
-vi.mock("../events/publishers.js", () => ({ emitSessionIndexUpdated: vi.fn() }));
+vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+  // importOriginal plus overrides: the seam carries the whole bus, the
+  // publishers and the store, and a factory naming only what this file stubs
+  // would blank the rest for every other importer in the graph.
+  ...(await importOriginal<Record<string, unknown>>()),
+  emitSessionIndexUpdated: vi.fn(),
+}));
 vi.mock("../session-index.js", () => ({ sessionIndexGet: vi.fn(), sessionIndexSetKind: vi.fn() }));
 vi.mock("../session-title-authority.js", () => ({ seedAuthoritativeSessionTitle: vi.fn() }));
 vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({

@@ -10,7 +10,7 @@ import {
   workspaceUpdate,
 } from "./workspace-manager.js";
 import { mountShadowConflict } from "./workspace-mount-shadow.js";
-import { emitWorkspaceFilesUpdated } from "../events/publishers.js";
+import { emitWorkspaceFilesUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import {
   deleteWorkspaceFile,
   listWorkspaceDirectory,

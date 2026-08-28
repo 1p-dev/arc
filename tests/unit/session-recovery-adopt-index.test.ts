@@ -31,7 +31,13 @@ vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
 
 vi.mock("openclaw/plugin-sdk/easy-session-files", () => transcript);
 
-vi.mock("../../plugin/src/events/publishers.js", () => events);
+vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+  // importOriginal plus overrides: the seam carries the whole bus, the
+  // publishers and the store, and a factory naming only what this file stubs
+  // would blank the rest for every other importer in the graph.
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...events,
+}));
 
 vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
   SessionStore: {

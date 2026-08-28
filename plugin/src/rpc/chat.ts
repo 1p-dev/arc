@@ -13,7 +13,7 @@ import {
   requireChatAttachmentRefsAccess,
   transcribeAudioAttachmentRefs,
 } from "../chat-attachments.js";
-import { emitSessionIndexUpdated } from "../events/publishers.js";
+import { emitSessionIndexUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../session-index.js";
 import { hasDynamicSurface } from "openclaw/plugin-sdk/easy-sessions";
 

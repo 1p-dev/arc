@@ -8,7 +8,7 @@ import {
   refreshSurface,
   RPC_ATTACHABLE_SURFACES,
 } from "openclaw/plugin-sdk/easy-sessions";
-import { emitSessionIndexRead } from "../events/publishers.js";
+import { emitSessionIndexRead } from "openclaw/plugin-sdk/easy-domain-events";
 import { sessionIndexMarkRead } from "../session-index.js";
 
 /**

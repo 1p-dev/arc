@@ -1,6 +1,6 @@
 import { appendSystemEntry, type AppendSystemEntryResult } from "openclaw/plugin-sdk/system-entry";
 
-import { emitSessionIndexUpdated } from "./events/publishers.js";
+import { emitSessionIndexUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import { getProject, getSessionProjectId } from "./projects.js";
 import {
   sessionIndexGet,

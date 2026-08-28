@@ -17,7 +17,7 @@ import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
  * retention (#463). Phase 1 of #467 wrote this table alongside the log and
  * compared the two on every read, live, for ten days with no disagreement.
  * Phase 2 made it the authority: the log is now honestly age-prunable and the
- * floor is gone (sync-operations-retention.ts).
+ * floor is gone (easyclaw/src/infra/db-maintenance/sync-operations-retention.ts).
  *
  * ## Why our own record is still needed when rclone can be asked
  *
@@ -46,7 +46,7 @@ import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 
 /**
  * Unit separator. MUST stay identical to the `char(31)` the backfill SQL below
- * uses, and to the group key in sync-operations-retention.ts: a key written at
+ * uses, and to the group key in the gateway's sync-operations-retention.ts: a key written at
  * runtime has to match the one the backfill produced for the same pair, or the
  * two would never line up. Written as an escape rather than a literal control
  * byte so it survives editing and stays visible in review.

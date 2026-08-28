@@ -18,7 +18,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { emitMemorySystemsUpdated } from "./events/publishers.js";
+import { emitMemorySystemsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "./memory-system-primary.js";
 import {
   ensureNewMemorySpaceDirectories,

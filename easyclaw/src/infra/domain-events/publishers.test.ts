@@ -263,6 +263,61 @@ describe("session-index publishers", () => {
   });
 });
 
+/**
+ * A passthrough run must not drive session-index consumers.
+ *
+ * Fold's file summaries execute as `agent:passthrough:*` through the gateway's
+ * /v1/chat/completions. One reindex burst on instance.example.com produced ~70 of
+ * them in seven minutes, and each fired session_start / message / session_end,
+ * so every connected client refetched its whole sessions list per event and the
+ * search indexer reingested a transcript nobody can open.
+ *
+ * These sessions are hidden from every list already, so suppressing the event
+ * changes nothing a user can see. The cases below pin both halves: passthrough
+ * stays silent, and ordinary sessions keep publishing exactly as before.
+ */
+describe("session_index.updated passthrough suppression", () => {
+  it("publishes nothing for a passthrough session", () => {
+    emitSessionIndexUpdated("agent:passthrough:openai:abc123", {
+      action: "message",
+      agentId: "passthrough",
+    });
+    expect(bus.published).toEqual([]);
+  });
+
+  it("suppresses every action a passthrough run produces", () => {
+    // The burst was start/message/end per run, not one event per run.
+    for (const action of ["session_start", "message", "session_end", "after_compaction"]) {
+      emitSessionIndexUpdated("agent:passthrough:openai:run-1", { action });
+    }
+    expect(bus.published).toEqual([]);
+  });
+
+  it("still publishes for an ordinary session", () => {
+    emitSessionIndexUpdated("agent:main:main", { action: "message", agentId: "main" });
+    expect(bus.published).toHaveLength(1);
+    expect(only()).toMatchObject({
+      type: "session_index.updated",
+      entityId: "agent:main:main",
+    });
+  });
+
+  it("keeps the bulk repair wildcard working", () => {
+    // session-index-repair.ts publishes with "*" to mean "the whole index
+    // moved". It is not a session key, so a prefix guard must not swallow it.
+    expect(bus.published).toHaveLength(0);
+    emitSessionIndexUpdated("*", { action: "repair" });
+    expect(only()).toMatchObject({ entityId: "*" });
+  });
+
+  it("does not suppress an agent whose id merely starts with the same letters", () => {
+    // `agent:passthrough-audit:*` is a different agent. Guarding on the bare
+    // id rather than the `agent:<id>:` prefix would silence it by accident.
+    emitSessionIndexUpdated("agent:passthrough-audit:main", { action: "message" });
+    expect(bus.published).toHaveLength(1);
+  });
+});
+
 describe("chat compaction publishers", () => {
   it("emitChatCompactionStart", () => {
     emitChatCompactionStart("agent:main:main", { trigger: "overflow" });

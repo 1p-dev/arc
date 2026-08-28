@@ -34,7 +34,7 @@
 import { withLoopbackGateway, type LoopbackGatewayClient } from "openclaw/plugin-sdk/easy-gateway";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import { getTrashItem } from "openclaw/plugin-sdk/chat-catalog";
-import { emitSessionIndexUpdated } from "../events/publishers.js";
+import { emitSessionIndexUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import { sessionIndexBulkUpsert } from "../session-index.js";
 import { loadSessionMeta, parseAgentIdFromKey, readTranscript, resolveSessionFile } from "openclaw/plugin-sdk/easy-session-files";
 import { getStateDir } from "openclaw/plugin-sdk/easy-paths";

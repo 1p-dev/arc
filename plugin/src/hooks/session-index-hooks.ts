@@ -22,7 +22,7 @@ import {
   emitChatCompactionEnd,
   emitChatCompactionStart,
   emitSessionIndexUpdated,
-} from "../events/publishers.js";
+} from "openclaw/plugin-sdk/easy-domain-events";
 import { autoTouchForSession as autoTouchForSessionV4 } from "../runtime/dispatcher.js";
 import { derivePromptTokensFromRawUsage } from "./last-call-usage.js";
 

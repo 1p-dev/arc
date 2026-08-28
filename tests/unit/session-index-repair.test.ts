@@ -25,7 +25,11 @@ vi.mock("../../plugin/src/session-index.js", () => ({
   sessionIndexRepairSessionIds: fixture.repair,
 }));
 
-vi.mock("../../plugin/src/events/publishers.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+  // importOriginal plus overrides: the seam carries the whole bus, the
+  // publishers and the store, and a factory naming only what this file stubs
+  // would blank the rest for every other importer in the graph.
+  ...(await importOriginal<Record<string, unknown>>()),
   emitSessionIndexUpdated: fixture.emit,
 }));
 

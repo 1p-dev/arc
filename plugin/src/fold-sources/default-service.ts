@@ -188,7 +188,7 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
     },
 
     async emitUpdated(projectIds, payload) {
-      const { emitContextConnectionsUpdated } = await import("../events/publishers.js");
+      const { emitContextConnectionsUpdated } = await import("openclaw/plugin-sdk/easy-domain-events");
       emitContextConnectionsUpdated(projectIds, { ...payload, entityType: "source" });
     },
   });

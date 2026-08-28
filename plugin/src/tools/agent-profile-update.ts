@@ -19,7 +19,7 @@
  * Registered in TOOLS_PROVISIONING (owner tier, never sandbox-reachable).
  */
 
-import { emitAgentsUpdated } from "../events/publishers.js";
+import { emitAgentsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 
 function jsonText(data: unknown) {

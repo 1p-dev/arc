@@ -11,7 +11,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { getConfigPath, getWorkspacesDir } from "openclaw/plugin-sdk/easy-paths";
 import { avatarPoolDir } from "../agent-provision.js";
-import { emitAgentsUpdated } from "../events/publishers.js";
+import { emitAgentsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 
 const AVATAR_FILENAME = "avatar.webp";
 

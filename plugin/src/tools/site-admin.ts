@@ -18,7 +18,7 @@ import {
   type UpdateCompletionOutcome,
 } from "openclaw/plugin-sdk/update-gate";
 import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
-import { emitAgentsUpdated } from "../events/publishers.js";
+import { emitAgentsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import {
   diffConfig,
   diffUnretainedRequest,

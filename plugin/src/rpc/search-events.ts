@@ -7,8 +7,8 @@ import {
   triggerSearchIndexerFullReindex,
   type SearchQueryParams,
 } from "../events/search-indexer.js";
-import { getLatestDomainEventSeq, listDomainEventsSince } from "../events/store.js";
-import type { DomainEventType } from "../events/types.js";
+import { getLatestDomainEventSeq, listDomainEventsSince } from "openclaw/plugin-sdk/easy-domain-events";
+import type { DomainEventType } from "openclaw/plugin-sdk/easy-domain-events";
 import { projectMembershipSet } from "../projects.js";
 import { sessionIndexProjectMembershipSet } from "../session-index.js";
 

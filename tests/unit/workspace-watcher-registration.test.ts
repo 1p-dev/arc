@@ -32,16 +32,18 @@ vi.mock("chokidar", () => ({
   },
 }));
 
-vi.mock("../../plugin/src/events/bus.js", () => ({
+// One factory, not two: the bus and the publishers are one seam now, so a
+// second vi.mock on the same specifier would simply replace the first and the
+// captured subscriber would never be set. importOriginal plus overrides,
+// because the seam also carries the store and the maintenance pass.
+vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   subscribeDomainEvents: (callback: (event: Record<string, unknown>) => void) => {
     capturedSubscriber = callback;
     return () => {
       capturedSubscriber = null;
     };
   },
-}));
-
-vi.mock("../../plugin/src/events/publishers.js", () => ({
   emitWorkspaceFilesUpdated: () => undefined,
 }));
 

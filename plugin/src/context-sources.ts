@@ -26,7 +26,7 @@ import {
 } from "openclaw/plugin-sdk/context-sources";
 
 import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { emitContextConnectionsUpdated } from "./events/publishers.js";
+import { emitContextConnectionsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import {
   FoldClient,
   getFoldBaseUrl,

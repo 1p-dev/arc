@@ -13,7 +13,7 @@ import {
   emitWorkspaceDeleted,
   emitWorkspaceFilesUpdated,
   emitWorkspaceUpdated,
-} from "../events/publishers.js";
+} from "openclaw/plugin-sdk/easy-domain-events";
 import type { SyncDirection, SyncOperationStatus, Workspace, WorkspaceMountPoint } from "openclaw/plugin-sdk/easy-orchestration";
 import { resolveWorkspaceBase } from "../workspace.js";
 import {

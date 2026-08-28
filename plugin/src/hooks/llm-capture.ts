@@ -10,7 +10,7 @@ import {
   summariseTools,
 } from "../prompt-capture.js";
 import { workspaceList } from "../tools/workspace-manager.js";
-import { emitWorkspaceFilesUpdated } from "../events/publishers.js";
+import { emitWorkspaceFilesUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import {
   clearFailures,
   detectToolFailure,

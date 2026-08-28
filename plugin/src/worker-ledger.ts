@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { emitJobUpdated } from "./events/publishers.js";
+import { emitJobUpdated } from "openclaw/plugin-sdk/easy-domain-events";
 import type { WorkerRun, WorkerRunStatus } from "openclaw/plugin-sdk/easy-orchestration";
 
 const TERMINAL_WORKER_STATUSES = new Set<WorkerRunStatus>(["done", "failed", "cancelled", "retired"]);
