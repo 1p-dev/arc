@@ -19,7 +19,7 @@ usage() {
 Usage: sudo bash scripts/install-easy-docs.sh [options]
 
 Options:
-  --source <dir>        tools/easy-docs to install from (default: alongside this script)
+  --source <dir>        services/easy-docs to install from (default: alongside this script)
   --prefix <dir>        Install root (default: /opt/easy-docs)
   --bin-dir <dir>       Where the two wrappers are linked (default: /usr/local/bin)
   --gateway-user <user> User whose PATH is checked at the end (default: SUDO_USER)
@@ -74,7 +74,7 @@ done
 
 if [[ -z "$SOURCE_DIR" ]]; then
   SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-  SOURCE_DIR="${SCRIPT_DIR}/../tools/easy-docs"
+  SOURCE_DIR="${SCRIPT_DIR}/../services/easy-docs"
 fi
 [[ -d "$SOURCE_DIR" ]] || fail "source directory not found: $SOURCE_DIR"
 SOURCE_DIR="$(cd -- "$SOURCE_DIR" && pwd)"

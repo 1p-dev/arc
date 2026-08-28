@@ -251,12 +251,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Python runs in an isolated venv; runtime customer packages in /data/state/tools
 # cannot shadow these pinned document dependencies. This named stage is also the
 # exact image-level test target used before a full gateway build.
-COPY tools/easy-docs/package.json tools/easy-docs/package-lock.json tools/easy-docs/requirements.txt /opt/easy-docs/
+COPY services/easy-docs/package.json services/easy-docs/package-lock.json services/easy-docs/requirements.txt /opt/easy-docs/
 RUN --mount=type=cache,id=easy-docs-npm-cache,target=/root/.npm \
     cd /opt/easy-docs && npm ci --omit=dev
 RUN python3 -m venv /opt/easy-docs/.venv \
     && /opt/easy-docs/.venv/bin/pip install --no-cache-dir -r /opt/easy-docs/requirements.txt
-COPY tools/easy-docs /opt/easy-docs
+COPY services/easy-docs /opt/easy-docs
 RUN chmod 755 /opt/easy-docs/cli.mjs /opt/easy-docs/pdf_ops.py /opt/easy-docs/bin/* /opt/easy-docs/test/*.py /opt/easy-docs/test/*.mjs \
     && ln -sf /opt/easy-docs/bin/easy-docs /usr/local/bin/easy-docs \
     && ln -sf /opt/easy-docs/bin/markitdown /usr/local/bin/markitdown \

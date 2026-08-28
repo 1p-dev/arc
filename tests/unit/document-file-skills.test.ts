@@ -55,7 +55,7 @@ describe("PDF and presentation skill graph", () => {
       "libreoffice-impress libreoffice-draw pandoc weasyprint imagemagick",
     );
     expect(dockerfile).toContain("poppler-utils qpdf ocrmypdf tesseract-ocr");
-    expect(dockerfile).toContain("COPY tools/easy-docs /opt/easy-docs");
+    expect(dockerfile).toContain("COPY services/easy-docs /opt/easy-docs");
     expect(dockerfile).toContain("node /opt/easy-docs/test/smoke.mjs");
   });
 });
