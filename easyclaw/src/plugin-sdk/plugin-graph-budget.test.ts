@@ -182,7 +182,13 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     },
     {
       subpath: "easy-sessions",
-      modules: 8679,
+      // 8,679 measured by chunk 01; +5 measured by chunk 02 (2026-08-28): the orchestration
+      // store's three files (easy-db/orchestration-store, -schema, -store-path), reached
+      // because infra/webhook-endpoints now uses the store's one connection instead of its
+      // own, plus platform/build-info (the store stamps the build that has the file) and
+      // agents/policy/system-agents (the migrator repairs the System tag), both imported by
+      // nothing else in this graph.
+      modules: 8684,
       // KNOWN EXCEPTION, measured 2026-08-28 and reported rather than patched over. 8,679
       // modules is the 2026-08-13 incident's own number. surface-presence imports the
       // gateway's system-entry writer, and that writer's graph reaches every channel

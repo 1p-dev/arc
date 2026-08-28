@@ -12,14 +12,14 @@ import {
   resolveEndpoint,
   revokeEndpoint,
   setEndpointEnabled,
-  setWebhookDbPathForTests,
   upsertEndpoint,
   WebhookEndpointNameInUseError,
 } from "./webhook-endpoints.js";
+import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
 
 describe("webhook endpoints registry (Plan 04, gateway-owned)", () => {
-  beforeEach(() => setWebhookDbPathForTests(":memory:"));
-  afterEach(() => setWebhookDbPathForTests(null));
+  beforeEach(() => setOrchestrationDbPathForTests(":memory:"));
+  afterEach(() => setOrchestrationDbPathForTests(null));
 
   it("creates and resolves an active endpoint", () => {
     const a = createEndpoint({

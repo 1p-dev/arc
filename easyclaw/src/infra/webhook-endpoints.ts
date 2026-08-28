@@ -6,109 +6,18 @@
 // show ALL of them -- including the gateway /hooks endpoints the Flowdown
 // webhook surfaces never saw.
 //
-// This lives in easyclaw (the gateway) rather than the plugin so the gateway
-// /hooks handler + config reconcile can call it DIRECTLY -- no cross-package
-// bridge. The table sits in the shared orchestration DB
-// (`<state>/jobs/orchestration.db`, the same file the plugin uses), opened on a
-// gateway-owned connection; the gateway OWNS the schema for this one table. The
-// plugin's `webhook.list` reads the same rows via the plugin-sdk re-export
+// This lives in easyclaw (the gateway) so the gateway /hooks handler + config
+// reconcile can call it DIRECTLY -- no cross-package bridge. The table sits in
+// the orchestration store (`easy-db/orchestration-store.ts`, the gateway's one
+// connection to `<state>/jobs/orchestration.db`); its DDL is in the store's one
+// migrator (`easy-db/orchestration-schema.ts`), and this module owns the rows.
+// The plugin's `webhook.list` reads the same rows via the plugin-sdk re-export
 // (plugin -> easyclaw, the allowed direction).
 //
 // Build spec: planning/scheduling-automation/04-unified-webhooks.md section 11.
 
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { resolveStateDir } from "../config/paths.js";
-
-const require = createRequire(import.meta.url);
-
-// ---------------------------------------------------------------------------
-// DB access (gateway-owned connection to the shared orchestration DB)
-// ---------------------------------------------------------------------------
-
-let _db: DatabaseSync | null = null;
-let _dbPathOverride: string | null = null;
-
-function dbPath(): string {
-  if (_dbPathOverride) return _dbPathOverride;
-  // Same file the plugin's db.ts uses: <state>/jobs/orchestration.db. Both
-  // packages resolve the canonical openclaw state dir, so this is identical.
-  return join(resolveStateDir(), "jobs", "orchestration.db");
-}
-
-/** Test-only: route the registry DB (e.g. ":memory:") and drop the cached handle. */
-export function setWebhookDbPathForTests(path: string | null): void {
-  if (_db) {
-    try {
-      _db.close();
-    } catch {
-      /* ignore */
-    }
-    _db = null;
-  }
-  _dbPathOverride = path;
-}
-
-function getDb(): DatabaseSync {
-  if (_db) return _db;
-  const p = dbPath();
-  if (p !== ":memory:") {
-    const dir = dirname(p);
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  }
-  const { DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite");
-  _db = new DatabaseSync(p);
-  // Cooperate with the plugin's connection to the same file: WAL + a busy
-  // timeout so overlapping writers wait instead of failing SQLITE_BUSY.
-  try {
-    _db.exec("PRAGMA journal_mode = WAL");
-    _db.exec("PRAGMA busy_timeout = 5000");
-    _db.exec("PRAGMA synchronous = NORMAL");
-  } catch {
-    /* pragmas are advisory */
-  }
-  ensureSchema(_db);
-  return _db;
-}
-
-function ensureSchema(db: DatabaseSync): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS webhook_endpoints (
-      id            TEXT PRIMARY KEY,
-      name          TEXT NOT NULL,
-      kind          TEXT NOT NULL,
-      target        TEXT NOT NULL DEFAULT '{}',
-      source        TEXT NOT NULL,
-      owner         TEXT,
-      creator       TEXT,
-      auth          TEXT NOT NULL DEFAULT '{"mode":"path"}',
-      enabled       INTEGER NOT NULL DEFAULT 1,
-      oneShot       INTEGER NOT NULL DEFAULT 0,
-      contentTypes  TEXT NOT NULL DEFAULT '[]',
-      maxBytes      INTEGER NOT NULL DEFAULT 1048576,
-      ipAllowlist   TEXT,
-      createdAt     INTEGER NOT NULL,
-      expiresAt     INTEGER,
-      revokedAt     INTEGER,
-      revokedReason TEXT,
-      lastFiredAt   INTEGER,
-      fireCount     INTEGER NOT NULL DEFAULT 0,
-      lastError     TEXT
-    );
-    CREATE INDEX IF NOT EXISTS idx_whk_kind    ON webhook_endpoints(kind);
-    CREATE INDEX IF NOT EXISTS idx_whk_source  ON webhook_endpoints(source);
-    CREATE INDEX IF NOT EXISTS idx_whk_expires ON webhook_endpoints(expiresAt);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_whk_name_active
-      ON webhook_endpoints(name) WHERE revokedAt IS NULL;
-  `);
-}
-
-function sqlParams(...values: unknown[]): SQLInputValue[] {
-  return values.map((v) => (v === undefined ? null : v)) as SQLInputValue[];
-}
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 
 // ---------------------------------------------------------------------------
 // Types

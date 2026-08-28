@@ -7,26 +7,26 @@
  * concrete cost is #467's: `sync_baselines` became the record, and a build from
  * before that re-baselines live pairs. One way, no rescue.
  *
- * Failing-first on the refusal cases: before the gate, `getDb()` opens a
+ * Failing-first on the refusal cases: before the gate, `getOrchestrationDb()` opens a
  * version-2 store without complaint and creates its whole schema in it.
  *
- * These drive the real `getDb()` over a real file, because the behaviour under
+ * These drive the real `getOrchestrationDb()` over a real file, because the behaviour under
  * test is what happens to the file. An in-memory store cannot be handed from
  * one build to another, which is the entire scenario.
  */
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRequire } from "node:module";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ORCHESTRATION_STORE_VERSION,
   OrchestrationStoreVersionError,
-  closeDb,
-  getDb,
-  setDbPathForTests,
-} from "../../plugin/src/db.js";
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "./orchestration-store.js";
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync: Sqlite } = require("node:sqlite") as typeof import("node:sqlite");
@@ -37,12 +37,12 @@ let dbFile: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "easy-store-version-"));
   dbFile = join(dir, "orchestration.db");
-  setDbPathForTests(dbFile);
+  setOrchestrationDbPathForTests(dbFile);
 });
 
 afterEach(() => {
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -75,13 +75,15 @@ function recordedStoreVersion(): unknown {
 
 describe("#576 orchestration store version gate", () => {
   it("refuses a store written by a newer build, and leaves it untouched", () => {
-    writeStoreRecording(JSON.stringify({ version: ORCHESTRATION_STORE_VERSION + 1, build: "9.9.9" }));
+    writeStoreRecording(
+      JSON.stringify({ version: ORCHESTRATION_STORE_VERSION + 1, build: "9.9.9" }),
+    );
     const before = tableNames();
     expect(before).toEqual(["meta"]);
 
     let thrown: unknown;
     try {
-      getDb();
+      getOrchestrationDb();
     } catch (error) {
       thrown = error;
     }
@@ -114,7 +116,7 @@ describe("#576 orchestration store version gate", () => {
 
     let thrown: unknown;
     try {
-      getDb();
+      getOrchestrationDb();
     } catch (error) {
       thrown = error;
     }
@@ -135,20 +137,20 @@ describe("#576 orchestration store version gate", () => {
 
   it("opens a store this build wrote, and one from an older build", () => {
     writeStoreRecording(JSON.stringify({ version: ORCHESTRATION_STORE_VERSION }));
-    expect(() => getDb()).not.toThrow();
+    expect(() => getOrchestrationDb()).not.toThrow();
     expect(tableNames()).toContain("jobs");
 
-    closeDb();
-    setDbPathForTests(null);
+    closeOrchestrationDb();
+    setOrchestrationDbPathForTests(null);
     dbFile = join(dir, "older.db");
-    setDbPathForTests(dbFile);
+    setOrchestrationDbPathForTests(dbFile);
     writeStoreRecording(JSON.stringify({ version: ORCHESTRATION_STORE_VERSION - 1 }));
-    expect(() => getDb()).not.toThrow();
+    expect(() => getOrchestrationDb()).not.toThrow();
     expect(recordedStoreVersion()).toMatchObject({ version: ORCHESTRATION_STORE_VERSION });
   });
 
   it("stamps a fresh store with the version and the build that wrote it", () => {
-    getDb();
+    getOrchestrationDb();
     const stamped = recordedStoreVersion() as {
       version: number;
       build: string;
@@ -171,7 +173,7 @@ describe("#576 orchestration store version gate", () => {
     db.prepare("INSERT INTO meta (key, value) VALUES ('json_imported', ?)").run("2026-01-01");
     db.close();
 
-    expect(() => getDb()).not.toThrow();
+    expect(() => getOrchestrationDb()).not.toThrow();
     expect(recordedStoreVersion()).toMatchObject({ version: ORCHESTRATION_STORE_VERSION });
   });
 
@@ -182,7 +184,7 @@ describe("#576 orchestration store version gate", () => {
     db.exec("CREATE TABLE tag_order (tag TEXT PRIMARY KEY, position INTEGER NOT NULL DEFAULT 0)");
     db.close();
 
-    expect(() => getDb()).not.toThrow();
+    expect(() => getOrchestrationDb()).not.toThrow();
     expect(tableNames()).toContain("meta");
     expect(recordedStoreVersion()).toMatchObject({ version: ORCHESTRATION_STORE_VERSION });
   });
@@ -191,7 +193,7 @@ describe("#576 orchestration store version gate", () => {
     writeStoreRecording(
       JSON.stringify({ version: ORCHESTRATION_STORE_VERSION, build: "earlier", commit: "earlier" }),
     );
-    expect(() => getDb()).not.toThrow();
+    expect(() => getOrchestrationDb()).not.toThrow();
     // Written on every open so a store that changes hands says so.
     const stamped = recordedStoreVersion() as { version: number; build: string; commit: string };
     expect(stamped.version).toBe(ORCHESTRATION_STORE_VERSION);
@@ -201,16 +203,16 @@ describe("#576 orchestration store version gate", () => {
 
   it("accepts a bare number from another writer of the key, and gates on it", () => {
     writeStoreRecording(String(ORCHESTRATION_STORE_VERSION));
-    expect(() => getDb()).not.toThrow();
-    closeDb();
-    setDbPathForTests(null);
+    expect(() => getOrchestrationDb()).not.toThrow();
+    closeOrchestrationDb();
+    setOrchestrationDbPathForTests(null);
 
     dbFile = join(dir, "bare-newer.db");
-    setDbPathForTests(dbFile);
+    setOrchestrationDbPathForTests(dbFile);
     writeStoreRecording(String(ORCHESTRATION_STORE_VERSION + 1));
     let thrown: unknown;
     try {
-      getDb();
+      getOrchestrationDb();
     } catch (error) {
       thrown = error;
     }
@@ -220,7 +222,7 @@ describe("#576 orchestration store version gate", () => {
 
   it("refuses before the pragmas, so a refused store keeps its journal mode", () => {
     writeStoreRecording(JSON.stringify({ version: ORCHESTRATION_STORE_VERSION + 1 }));
-    expect(() => getDb()).toThrow(OrchestrationStoreVersionError);
+    expect(() => getOrchestrationDb()).toThrow(OrchestrationStoreVersionError);
 
     // "Not modified" has to be true of the FILE: switching a rollback journal
     // to WAL rewrites it, and would leave a -wal beside a store we promised

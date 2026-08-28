@@ -10,6 +10,7 @@ import {
   resolveDefaultConfigCandidates,
   resolveStateDir,
 } from "../config/paths.js";
+import { resolveOrchestrationDbPath } from "../easy-db/orchestration-store-path.js";
 import { resolveBoundaryPath, type ResolvedBoundaryPathKind } from "./boundary-path.js";
 import { sameFileIdentity } from "./file-identity.js";
 import {
@@ -243,7 +244,7 @@ function buildDefaultProtectedPathSpecs(params: {
     ...sqlitePathSpecs(path.join(stateDir, "easy.db"), "gateway data store"),
     ...sqlitePathSpecs(path.join(stateDir, "routing.db"), "model routing store"),
     ...sqlitePathSpecs(path.join(stateDir, "team-chat.db"), "team chat store"),
-    ...sqlitePathSpecs(path.join(stateDir, "jobs", "orchestration.db"), "orchestration store"),
+    ...sqlitePathSpecs(resolveOrchestrationDbPath({ stateDir }), "orchestration store"),
     ...sqlitePathSpecs(
       path.join(stateDir, "resource-monitor", "history.db"),
       "resource history store",

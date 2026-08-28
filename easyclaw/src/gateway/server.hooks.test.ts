@@ -5,8 +5,8 @@ import { drainSystemEvents, peekSystemEvents } from "../infra/system-events.js";
 import {
   createEndpoint,
   setEndpointEnabled,
-  setWebhookDbPathForTests,
 } from "../infra/webhook-endpoints.js";
+import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
 import { DEDUPE_TTL_MS } from "./server-constants.js";
 import {
   cronIsolatedRun,
@@ -709,11 +709,11 @@ describe("gateway server hooks", () => {
   // they take the registry branch rather than the shared-bearer one.
   describe("agent-created registry endpoints on /webhooks", () => {
     const withRegistry = async (run: () => Promise<void>) => {
-      setWebhookDbPathForTests(":memory:");
+      setOrchestrationDbPathForTests(":memory:");
       try {
         await run();
       } finally {
-        setWebhookDbPathForTests(null);
+        setOrchestrationDbPathForTests(null);
       }
     };
 

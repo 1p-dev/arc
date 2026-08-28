@@ -14,17 +14,17 @@ import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getEasyDb, resolveEasyDbPath } from "../../easyclaw/src/easy-db/database.js";
+import { getEasyDb, resolveEasyDbPath } from "./database.js";
 import {
-  checkpointWalTruncate as checkpointOrchestrationWal,
-  closeDb as closeOrchestrationDb,
-  dataDir as orchestrationDataDir,
+  checkpointOrchestrationWal,
+  closeOrchestrationDb,
   flowScratchpadDir,
-  getDb as getOrchestrationDb,
+  getOrchestrationDb,
+  orchestrationDataDir,
   resolveOrchestrationDbPath,
-  setDbPathForTests as setOrchestrationDbPathForTests,
+  setOrchestrationDbPathForTests,
   sqlParams,
-} from "../../plugin/src/db.js";
+} from "./orchestration-store.js";
 
 let dir: string;
 let dbFile: string;
@@ -39,8 +39,11 @@ beforeEach(() => {
 afterEach(() => {
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
-  if (savedStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = savedStateDir;
+  if (savedStateDir === undefined) {
+    delete process.env.OPENCLAW_STATE_DIR;
+  } else {
+    process.env.OPENCLAW_STATE_DIR = savedStateDir;
+  }
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -125,7 +128,9 @@ describe("orchestration store: one connection", () => {
   });
 
   it("truncates the WAL file back to nothing on checkpoint", () => {
-    for (let i = 0; i < 200; i += 1) insertJob(`job-${i}`);
+    for (let i = 0; i < 200; i += 1) {
+      insertJob(`job-${i}`);
+    }
     const wal = `${dbFile}-wal`;
     expect(existsSync(wal)).toBe(true);
     expect(statSync(wal).size).toBeGreaterThan(0);

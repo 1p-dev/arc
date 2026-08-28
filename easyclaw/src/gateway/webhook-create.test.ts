@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import type { DeliveryTargetResolution } from "../cron/isolated-agent/delivery-target.js";
-import { getEndpointByName, setWebhookDbPathForTests } from "../infra/webhook-endpoints.js";
+import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
+import { getEndpointByName } from "../infra/webhook-endpoints.js";
 import { createWebhookEndpoint, type WebhookCreateDeps } from "./webhook-create.js";
 
 const cfg = { hooks: { enabled: true, token: "tok" } } as unknown as OpenClawConfig;
@@ -23,8 +24,8 @@ function deps(over: Partial<WebhookCreateDeps> = {}): WebhookCreateDeps {
 }
 
 describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
-  beforeEach(() => setWebhookDbPathForTests(":memory:"));
-  afterEach(() => setWebhookDbPathForTests(null));
+  beforeEach(() => setOrchestrationDbPathForTests(":memory:"));
+  afterEach(() => setOrchestrationDbPathForTests(null));
 
   it("fails closed when OPENCLAW_PUBLIC_URL is unset", async () => {
     const r = await createWebhookEndpoint(

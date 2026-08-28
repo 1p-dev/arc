@@ -18,16 +18,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { REQUIRED_SYSTEM_AGENT_IDS, SYSTEM_AGENT_TAG } from "../agents/policy/system-agents.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
-  REQUIRED_SYSTEM_AGENT_IDS,
-  SYSTEM_AGENT_TAG,
-} from "../../easyclaw/src/agents/policy/system-agents.js";
-import { DEFAULT_PROJECT_ID } from "../../easyclaw/src/projects/types.js";
-import {
-  closeDb as closeOrchestrationDb,
-  getDb as getOrchestrationDb,
-  setDbPathForTests as setOrchestrationDbPathForTests,
-} from "../../plugin/src/db.js";
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "./orchestration-store.js";
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync: Sqlite } = require("node:sqlite") as typeof import("node:sqlite");
@@ -80,6 +77,7 @@ export const ORCHESTRATION_TABLES = [
   "task_sessions",
   "tasks",
   "trash_index",
+  "webhook_endpoints",
   "webhook_registrations",
   "workspace_mount_points",
   "workspace_remotes",
@@ -149,7 +147,9 @@ describe("orchestration schema: a fresh store", () => {
 
   it("stamps the flowdown schema version and seeds the main contact list", () => {
     const db = getOrchestrationDb();
-    expect(db.prepare("SELECT value FROM meta WHERE key = 'flowdown_schema_version'").get()).toEqual({
+    expect(
+      db.prepare("SELECT value FROM meta WHERE key = 'flowdown_schema_version'").get(),
+    ).toEqual({
       value: "1",
     });
     expect(db.prepare("SELECT id, name FROM contact_lists").all()).toEqual([
@@ -246,7 +246,11 @@ describe("orchestration schema: upgrading an older store", () => {
     writeOlderStore();
     const db = getOrchestrationDb();
     expect(
-      db.prepare("SELECT sessionKey, unreadAgentCount, projectId FROM session_index ORDER BY sessionKey").all(),
+      db
+        .prepare(
+          "SELECT sessionKey, unreadAgentCount, projectId FROM session_index ORDER BY sessionKey",
+        )
+        .all(),
     ).toEqual([
       { sessionKey: "s-read", unreadAgentCount: 0, projectId: DEFAULT_PROJECT_ID },
       { sessionKey: "s-unread", unreadAgentCount: 1, projectId: DEFAULT_PROJECT_ID },
@@ -265,9 +269,9 @@ describe("orchestration schema: upgrading an older store", () => {
     }
     expect(rows[0].memory_id).not.toBe(rows[1].memory_id);
     // Idempotent: a second open keeps the identities it minted.
-    const again = reopen()
-      .prepare("SELECT memory_id FROM memory_systems ORDER BY slug")
-      .all() as { memory_id: string }[];
+    const again = reopen().prepare("SELECT memory_id FROM memory_systems ORDER BY slug").all() as {
+      memory_id: string;
+    }[];
     expect(again.map((r) => r.memory_id)).toEqual(rows.map((r) => r.memory_id));
   });
 
@@ -290,7 +294,9 @@ describe("orchestration schema: upgrading an older store", () => {
     db = reopen();
     expect(
       db
-        .prepare("SELECT id, acceptedRevision, supersededBy, supersededAt FROM flow_builds ORDER BY id")
+        .prepare(
+          "SELECT id, acceptedRevision, supersededBy, supersededAt FROM flow_builds ORDER BY id",
+        )
         .all(),
     ).toEqual([
       { id: "b-new", acceptedRevision: 2, supersededBy: null, supersededAt: null },
@@ -313,7 +319,11 @@ describe("orchestration schema: repairs at every open", () => {
     ).run();
     db = reopen();
     expect(
-      db.prepare("SELECT status, error, completedAt FROM flow_semantic_lint_results WHERE id = 'lint-1'").get(),
+      db
+        .prepare(
+          "SELECT status, error, completedAt FROM flow_semantic_lint_results WHERE id = 'lint-1'",
+        )
+        .get(),
     ).toMatchObject({
       status: "incomplete",
       error: "Semantic lint was interrupted before completion.",
@@ -328,12 +338,12 @@ describe("orchestration schema: repairs at every open", () => {
     let db = getOrchestrationDb();
     const systemRows = () =>
       db
-        .prepare("SELECT agentId, tag FROM agent_tags WHERE lower(tag) = 'system' ORDER BY agentId, tag")
+        .prepare(
+          "SELECT agentId, tag FROM agent_tags WHERE lower(tag) = 'system' ORDER BY agentId, tag",
+        )
         .all();
     expect(systemRows()).toEqual(
-      [...REQUIRED_SYSTEM_AGENT_IDS]
-        .sort()
-        .map((agentId) => ({ agentId, tag: SYSTEM_AGENT_TAG })),
+      REQUIRED_SYSTEM_AGENT_IDS.toSorted().map((agentId) => ({ agentId, tag: SYSTEM_AGENT_TAG })),
     );
 
     // An operator (or an older writer) leaves a lower-case duplicate and drops
@@ -346,13 +356,11 @@ describe("orchestration schema: repairs at every open", () => {
 
     db = reopen();
     expect(systemRows()).toEqual(
-      [...REQUIRED_SYSTEM_AGENT_IDS]
-        .sort()
-        .map((agentId) => ({ agentId, tag: SYSTEM_AGENT_TAG })),
+      REQUIRED_SYSTEM_AGENT_IDS.toSorted().map((agentId) => ({ agentId, tag: SYSTEM_AGENT_TAG })),
     );
-    expect(db.prepare("SELECT tag, position FROM tag_order WHERE lower(tag) = 'system'").all()).toEqual([
-      { tag: SYSTEM_AGENT_TAG, position: 7 },
-    ]);
+    expect(
+      db.prepare("SELECT tag, position FROM tag_order WHERE lower(tag) = 'system'").all(),
+    ).toEqual([{ tag: SYSTEM_AGENT_TAG, position: 7 }]);
   });
 
   it("seeds the default tag layout once, and never resurrects a tag the operator removed", () => {
@@ -363,13 +371,19 @@ describe("orchestration schema: repairs at every open", () => {
       { tag: SYSTEM_AGENT_TAG, position: 2 },
     ]);
     expect(
-      db.prepare("SELECT agentId, tag FROM agent_tags WHERE tag IN ('Management', 'Workers') ORDER BY tag, agentId").all(),
+      db
+        .prepare(
+          "SELECT agentId, tag FROM agent_tags WHERE tag IN ('Management', 'Workers') ORDER BY tag, agentId",
+        )
+        .all(),
     ).toEqual([
       { agentId: "coordinator", tag: "Management" },
       { agentId: "main", tag: "Management" },
       { agentId: "general", tag: "Workers" },
     ]);
-    expect(db.prepare("SELECT 1 AS hit FROM meta WHERE key = 'agent_tags_seeded'").get()).toEqual({ hit: 1 });
+    expect(db.prepare("SELECT 1 AS hit FROM meta WHERE key = 'agent_tags_seeded'").get()).toEqual({
+      hit: 1,
+    });
 
     db.prepare("DELETE FROM tag_order WHERE tag = 'Management'").run();
     db.prepare("DELETE FROM agent_tags WHERE tag = 'Management'").run();
@@ -377,9 +391,15 @@ describe("orchestration schema: repairs at every open", () => {
     db = reopen();
     // The marker is the whole point: a seed that re-ran would put a deleted
     // grouping back on every boot.
-    expect(db.prepare("SELECT 1 AS hit FROM tag_order WHERE tag = 'Management'").get()).toBeUndefined();
-    expect(db.prepare("SELECT 1 AS hit FROM agent_tags WHERE tag = 'Management'").get()).toBeUndefined();
-    expect(db.prepare("SELECT tag FROM tag_order WHERE tag = 'Workers'").get()).toEqual({ tag: "Workers" });
+    expect(
+      db.prepare("SELECT 1 AS hit FROM tag_order WHERE tag = 'Management'").get(),
+    ).toBeUndefined();
+    expect(
+      db.prepare("SELECT 1 AS hit FROM agent_tags WHERE tag = 'Management'").get(),
+    ).toBeUndefined();
+    expect(db.prepare("SELECT tag FROM tag_order WHERE tag = 'Workers'").get()).toEqual({
+      tag: "Workers",
+    });
   });
 });
 
@@ -398,11 +418,20 @@ describe("orchestration schema: marker-gated one-time migrations (deleted in the
     );
 
     let db = getOrchestrationDb();
-    expect(db.prepare("SELECT id, title FROM jobs").all()).toEqual([{ id: "job-1", title: "Imported" }]);
-    expect(db.prepare("SELECT id, jobId FROM tasks").all()).toEqual([{ id: "task-1", jobId: "job-1" }]);
-    expect(db.prepare("SELECT 1 AS hit FROM meta WHERE key = 'json_imported'").get()).toEqual({ hit: 1 });
+    expect(db.prepare("SELECT id, title FROM jobs").all()).toEqual([
+      { id: "job-1", title: "Imported" },
+    ]);
+    expect(db.prepare("SELECT id, jobId FROM tasks").all()).toEqual([
+      { id: "task-1", jobId: "job-1" },
+    ]);
+    expect(db.prepare("SELECT 1 AS hit FROM meta WHERE key = 'json_imported'").get()).toEqual({
+      hit: 1,
+    });
 
-    writeFileSync(join(dir, "job-2.json"), JSON.stringify({ id: "job-2", title: "Late", description: "" }));
+    writeFileSync(
+      join(dir, "job-2.json"),
+      JSON.stringify({ id: "job-2", title: "Late", description: "" }),
+    );
     db = reopen();
     expect(db.prepare("SELECT id FROM jobs ORDER BY id").all()).toEqual([{ id: "job-1" }]);
   });
@@ -423,7 +452,9 @@ describe("orchestration schema: marker-gated one-time migrations (deleted in the
     db = reopen();
     expect(
       db
-        .prepare("SELECT sessionKey, titleSource, titleSetByUser FROM session_index ORDER BY sessionKey")
+        .prepare(
+          "SELECT sessionKey, titleSource, titleSetByUser FROM session_index ORDER BY sessionKey",
+        )
         .all(),
     ).toEqual([
       { sessionKey: "auto-named", titleSource: "auto", titleSetByUser: 0 },
@@ -433,9 +464,13 @@ describe("orchestration schema: marker-gated one-time migrations (deleted in the
     ]);
 
     // Marker-gated: a later change to the flags is not re-derived.
-    db.prepare("UPDATE session_index SET titleSetByAuto = 1, titleSource = NULL WHERE sessionKey = 'unknown'").run();
+    db.prepare(
+      "UPDATE session_index SET titleSetByAuto = 1, titleSource = NULL WHERE sessionKey = 'unknown'",
+    ).run();
     db = reopen();
-    expect(db.prepare("SELECT titleSource FROM session_index WHERE sessionKey = 'unknown'").get()).toEqual({
+    expect(
+      db.prepare("SELECT titleSource FROM session_index WHERE sessionKey = 'unknown'").get(),
+    ).toEqual({
       titleSource: null,
     });
   });

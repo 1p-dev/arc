@@ -9,8 +9,8 @@ import type { OpenClawConfig } from "../config/config.js";
 import {
   getEndpointByName,
   listActiveEndpointsBySource,
-  setWebhookDbPathForTests,
 } from "../infra/webhook-endpoints.js";
+import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
 import { reconcileWebhookEndpointsFromConfig } from "./webhook-endpoint-sync.js";
 
 const withHooks = (enabled: boolean): OpenClawConfig =>
@@ -23,8 +23,8 @@ const withHooks = (enabled: boolean): OpenClawConfig =>
   }) as unknown as OpenClawConfig;
 
 describe("reconcileWebhookEndpointsFromConfig (hooks enable/disable)", () => {
-  beforeEach(() => setWebhookDbPathForTests(":memory:"));
-  afterEach(() => setWebhookDbPathForTests(null));
+  beforeEach(() => setOrchestrationDbPathForTests(":memory:"));
+  afterEach(() => setOrchestrationDbPathForTests(null));
 
   it("registers the built-ins and operator mappings as enabled rows when hooks are on", () => {
     reconcileWebhookEndpointsFromConfig(withHooks(true));
