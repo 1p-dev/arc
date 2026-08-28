@@ -147,6 +147,14 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-session-files.ts"),
       },
       {
+        // Migration seam for the orchestration store: the gateway's one
+        // connection to jobs/orchestration.db, its version gate and its
+        // migrator. Source rather than dist so every plugin-lane suite that
+        // opens the store runs against the code the gateway actually ships.
+        find: /^openclaw\/plugin-sdk\/easy-orchestration-db$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-orchestration-db.ts"),
+      },
+      {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
         find: /^openclaw\/plugin-sdk\/provider-availability$/,

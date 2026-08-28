@@ -697,6 +697,10 @@
       "types": "./dist/plugin-sdk/easy-session-files.d.ts",
       "default": "./dist/plugin-sdk/easy-session-files.js"
     },
+    "./plugin-sdk/easy-orchestration-db": {
+      "types": "./dist/plugin-sdk/easy-orchestration-db.d.ts",
+      "default": "./dist/plugin-sdk/easy-orchestration-db.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },
