@@ -16,3 +16,4 @@ export * from "../agents/tools/policy/agent-groups.js";
 export * from "../agents/tools/policy/tool-hard-exclusions.js";
 export * from "../agents/tools/policy/visibility.js";
 export * from "../agents/tools/policy/turn-allow-list.js";
+export * from "../agents/tools/policy/owner-only.js";

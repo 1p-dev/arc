@@ -20,6 +20,7 @@
  * tool is a no-op -- detected and skipped.
  */
 
+import { isOwnerOnlyToolName as isGatewayOwnerOnlyToolName } from "openclaw/plugin-sdk/tool-policy";
 import { loadTools } from "../tools-visibility.js";
 import { getTool, isOwnerOnlyTool } from "../tool-registry.js";
 import { getToolset, listToolsets } from "../toolsets.js";
@@ -311,14 +312,20 @@ export function createToolsLoadTool(
         // a name that returns "Tool X not found" at call time forever, and a
         // recovery tools_load then no-ops on alreadyPresent -> permanent deadlock
         // (the live bug). Refuse the load up-front instead of lying with
-        // status:ok. Mirrors the dispatch gate exactly (senderIsOwner !== true =>
-        // stripped). See planning/tools/tool-loading-move-to-easyclaw.md.
+        // status:ok. The verdict is the UNION of the plugin registry's
+        // ownerOnly flag (dynamics and recorded builtins) and the gateway's
+        // own name-level set through the tool-policy seam, so this refusal
+        // and the dispatch gate read one owner and cannot drift the way the
+        // hand-kept mirror could (senderIsOwner !== true => stripped).
+        // See planning/tools/tool-loading-move-to-easyclaw.md.
+        const isOwnerOnlyForLoad = (name: string) =>
+          isOwnerOnlyTool(name) || isGatewayOwnerOnlyToolName(name);
         const isOwner = registrationSenderIsOwner === true;
         let ownerOnlyBlocked: string[] = [];
         if (!isOwner) {
-          ownerOnlyBlocked = toLoad.filter((name) => isOwnerOnlyTool(name));
+          ownerOnlyBlocked = toLoad.filter(isOwnerOnlyForLoad);
           if (ownerOnlyBlocked.length > 0) {
-            toLoad = toLoad.filter((name) => !isOwnerOnlyTool(name));
+            toLoad = toLoad.filter((name) => !isOwnerOnlyForLoad(name));
             if (toLoad.length === 0 && acceptedToolsets.length === 0) {
               const one = ownerOnlyBlocked.length === 1;
               const runOrigin = deliveryContext?.channel?.trim();

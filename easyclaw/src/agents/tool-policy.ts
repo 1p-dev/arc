@@ -29,16 +29,11 @@ function wrapOwnerOnlyToolExecution(tool: AnyAgentTool, senderIsOwner: boolean):
   };
 }
 
-const OWNER_ONLY_TOOL_NAME_FALLBACKS = new Set<string>([
-  "whatsapp_login",
-  "cron",
-  "gateway",
-  "nodes",
-]);
-
-export function isOwnerOnlyToolName(name: string) {
-  return OWNER_ONLY_TOOL_NAME_FALLBACKS.has(normalizeToolName(name));
-}
+// The name-level owner-only set moved to tools/policy/owner-only.ts (one
+// owner, shared with the plugin's tools_load through the tool-policy seam);
+// re-exported here for the existing importers.
+import { isOwnerOnlyToolName } from "./tools/policy/owner-only.js";
+export { isOwnerOnlyToolName };
 
 function isOwnerOnlyTool(tool: AnyAgentTool) {
   return tool.ownerOnly === true || isOwnerOnlyToolName(tool.name);
