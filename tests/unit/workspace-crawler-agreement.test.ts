@@ -34,7 +34,7 @@ vi.mock("../../plugin/src/registry.js", () => ({
 }));
 
 const { buildWorkspaceFileSearchScope } = await import("../../plugin/src/events/search-documents.js");
-const { iterateWorkspaceScopes } = await import("../../search-indexer/src/sources/plugin-db.js");
+const { iterateWorkspaceScopes } = await import("../../services/search-indexer/src/sources/plugin-db.js");
 
 let root = "";
 let dbPath = "";

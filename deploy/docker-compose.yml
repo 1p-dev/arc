@@ -213,7 +213,7 @@ services:
   # ── Search stack ──────────────────────────────────────
   search-indexer:
     build:
-      context: ../search-indexer
+      context: ../services/search-indexer
     restart: unless-stopped
     networks:
       - agency

@@ -266,7 +266,7 @@ describe("compaction reports store", () => {
   it("serialises the exact wire shape the search-indexer parses", () => {
     // GET /sessions/:key/reports (sessions-history-http.ts) returns these
     // records verbatim, and the search-indexer mirrors this shape in
-    // parseReportRow (search-indexer/src/gateway-client.ts). This is the
+    // parseReportRow (services/search-indexer/src/gateway-client.ts). This is the
     // cross-package contract: when the record lost reportEntryId on
     // 2026-08-04 without the indexer following, every full reindex failed
     // with report_entry_id_invalid until 2026-08-16. If this test breaks,

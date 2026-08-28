@@ -47,7 +47,7 @@ cd search-indexer && npm run test:contract
 
 ## Where this lives, and why
 
-The contract sits inside `search-indexer/` rather than at the repo root because it is consumer-driven and because the search-indexer image builds with this package directory as its Docker context. Keeping it here means the image can run the consumer test as a build gate (`npm run test:contract`, wired into the Dockerfile) without widening the build context to the whole repository. The gateway's test reaches in by relative path; the easyclaw image never needs the contract, since `easyclaw/**/*.test.ts` is dockerignored.
+The contract sits inside `services/search-indexer/` rather than at the repo root because it is consumer-driven and because the search-indexer image builds with this package directory as its Docker context. Keeping it here means the image can run the consumer test as a build gate (`npm run test:contract`, wired into the Dockerfile) without widening the build context to the whole repository. The gateway's test reaches in by relative path; the easyclaw image never needs the contract, since `easyclaw/**/*.test.ts` is dockerignored.
 
 That build gate is deliberately one file. It replays recorded payloads through the real client, needs no network, database or gateway, and takes about a second. Resist adding the rest of the suite to it: it is a smoke check on the wire contract, and a slow gate is one people delete.
 

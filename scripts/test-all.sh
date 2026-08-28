@@ -175,7 +175,7 @@ add_lane ui                  ui                   "npm test"
 add_lane plugin              plugin               "npm test"
 add_lane tests-unit          tests                "npm run test:unit"
 add_lane plugin-email        plugin-email-channel "npm test"
-add_lane search-indexer      search-indexer       "npm test"
+add_lane search-indexer      services/search-indexer "npm test"
 if [ "$WITH_E2E" = "1" ]; then
   add_lane easyclaw-e2e      easyclaw "pnpm test:e2e"
 fi
@@ -190,7 +190,7 @@ add_tc tc-ui           ui                   "npm run typecheck"
 add_tc tc-plugin       plugin               "npm run typecheck"
 add_tc tc-tests        tests                "npm run typecheck"
 add_tc tc-email        plugin-email-channel "npm run typecheck"
-add_tc tc-searchidx    search-indexer       "npm run typecheck"
+add_tc tc-searchidx    services/search-indexer "npm run typecheck"
 
 # Some packages are red before anyone arrives. Failing the whole run on a
 # pre-existing error teaches people to ignore the run, so each package carries

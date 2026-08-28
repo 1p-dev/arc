@@ -11,7 +11,7 @@
  *
  * So this test asserts the shape EXACTLY, against a contract file the consumer
  * suite reads too. If you change what these endpoints emit, this test fails:
- * update search-indexer/contracts/gateway-session-reader/contract.json, and the
+ * update services/search-indexer/contracts/gateway-session-reader/contract.json, and the
  * search-indexer contract test will then tell you whether its parser needs to
  * move with you. Do not relax an `exact` node to make this pass.
  */
@@ -32,9 +32,9 @@ import {
 } from "./test-helpers.server.js";
 // The contract lives with the consumer (it is consumer-driven, and the
 // search-indexer image builds from its own package directory). The checker is
-// shared with search-indexer/src/__tests__/gateway-reader-contract.test.ts
+// shared with services/search-indexer/src/__tests__/gateway-reader-contract.test.ts
 // so the two services cannot drift in how they read the contract.
-import { checkShape } from "../../../search-indexer/contracts/gateway-session-reader/check-shape.mjs";
+import { checkShape } from "../../../services/search-indexer/contracts/gateway-session-reader/check-shape.mjs";
 
 installGatewayTestHooks();
 
@@ -170,7 +170,7 @@ describe("gateway session-reader wire contract", () => {
           violations,
           `live /${name} response broke the session-reader contract:\n  ${violations.join(
             "\n  ",
-          )}\n\nUpdate search-indexer/contracts/gateway-session-reader/contract.json, then run the ` +
+          )}\n\nUpdate services/search-indexer/contracts/gateway-session-reader/contract.json, then run the ` +
             `search-indexer contract test to see whether its parser must change too.`,
         ).toEqual([]);
       }

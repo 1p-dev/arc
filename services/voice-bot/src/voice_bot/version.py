@@ -10,7 +10,7 @@ voice-bot/Dockerfile):
 At runtime get_version() reports the stamped tag for releases, and for the
 0.0.0 sentinel (or a missing file, e.g. a pure local run) falls back to a
 date-stamp dev version in M.D.HHMM form, e.g. "6.8.2306". This mirrors the
-search-indexer (search-indexer/src/server.ts) so both non-release components
+search-indexer (services/search-indexer/src/server.ts) so both non-release components
 read the same way: a real tag on k8s, a date build otherwise.
 
 The gateway pulls this over the tunnel `auth_ok` handshake and shows it on the

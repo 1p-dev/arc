@@ -1,5 +1,6 @@
 # Root .dockerignore — applies to builds with context "." (gateway Dockerfile,
-# Dockerfile.ui). services/voice-bot/ and search-indexer/ build with their own
+# Dockerfile.ui). services/voice-bot/ and services/search-indexer/ build with their
+# own
 # subdirectory contexts and keep their own ignore files.
 
 # VCS internals. Build info comes from the BUILD_COMMIT/BUILD_VERSION args.
@@ -39,7 +40,7 @@ engram/
 planning/
 wrapper/
 services/voice-bot/
-search-indexer/
+services/search-indexer/
 debug/
 scripts/
 # Exception: the gateway Dockerfile COPYs the claw-stream wrapper into
