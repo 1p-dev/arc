@@ -173,6 +173,9 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     { subpath: "easy-paths", modules: 5 },
     { subpath: "easy-infra", modules: 7 },
     { subpath: "easy-platform", modules: 7 },
+    // The orchestration store, its migrator and their leaf dependencies; reaches no
+    // channel extension. Measured 2026-08-29 with the metafile method above.
+    { subpath: "easy-orchestration-db", modules: 26 },
     { subpath: "easy-gateway", modules: 380 },
     // 3,486 is most of the anthropic entry's own 4,200 ceiling. Both of these reach it
     // through the config graph, which pulls the plugin runtime; neither reaches a channel
