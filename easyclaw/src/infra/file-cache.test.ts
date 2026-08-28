@@ -27,7 +27,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...mocked, default: mocked };
 });
 
-const { readFileCached } = await import("../../plugin/src/file-cache.js");
+const { readFileCached } = await import("./file-cache.js");
 
 let dir: string;
 let fileSeq = 0;

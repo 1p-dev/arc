@@ -1,6 +1,6 @@
 import * as nodePath from "node:path";
 
-import { readFileCached } from "./file-cache.js";
+import { readFileCached } from "openclaw/plugin-sdk/easy-infra";
 import { getPrimaryAgentMemorySystem, type MemorySystemRow } from "./memory-systems.js";
 
 export const PRIMARY_MEMORY_READ_NOTE =
