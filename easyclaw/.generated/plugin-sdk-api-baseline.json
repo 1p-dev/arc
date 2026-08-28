@@ -397,7 +397,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 979,
+            "line": 980,
             "path": "src/plugins/types.ts"
           }
         },
@@ -415,7 +415,7 @@
           "exportName": "OpenClawPluginApi",
           "kind": "type",
           "source": {
-            "line": 1342,
+            "line": 1343,
             "path": "src/plugins/types.ts"
           }
         },
@@ -424,7 +424,7 @@
           "exportName": "OpenClawPluginConfigSchema",
           "kind": "type",
           "source": {
-            "line": 90,
+            "line": 91,
             "path": "src/plugins/types.ts"
           }
         },
@@ -433,7 +433,7 @@
           "exportName": "PluginLogger",
           "kind": "type",
           "source": {
-            "line": 61,
+            "line": 62,
             "path": "src/plugins/types.ts"
           }
         },
@@ -451,7 +451,7 @@
           "exportName": "ProviderAuthContext",
           "kind": "type",
           "source": {
-            "line": 170,
+            "line": 171,
             "path": "src/plugins/types.ts"
           }
         },
@@ -460,7 +460,7 @@
           "exportName": "ProviderAuthResult",
           "kind": "type",
           "source": {
-            "line": 155,
+            "line": 156,
             "path": "src/plugins/types.ts"
           }
         },
@@ -469,7 +469,7 @@
           "exportName": "ProviderRuntimeModel",
           "kind": "type",
           "source": {
-            "line": 310,
+            "line": 311,
             "path": "src/plugins/types.ts"
           }
         },
@@ -523,7 +523,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 961,
+            "line": 962,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3414,7 +3414,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 979,
+            "line": 980,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3432,7 +3432,7 @@
           "exportName": "OpenClawPluginApi",
           "kind": "type",
           "source": {
-            "line": 1342,
+            "line": 1343,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3441,7 +3441,7 @@
           "exportName": "OpenClawPluginCommandDefinition",
           "kind": "type",
           "source": {
-            "line": 1096,
+            "line": 1097,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3450,7 +3450,7 @@
           "exportName": "OpenClawPluginConfigSchema",
           "kind": "type",
           "source": {
-            "line": 90,
+            "line": 91,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3459,7 +3459,7 @@
           "exportName": "OpenClawPluginDefinition",
           "kind": "type",
           "source": {
-            "line": 1324,
+            "line": 1325,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3468,7 +3468,7 @@
           "exportName": "OpenClawPluginService",
           "kind": "type",
           "source": {
-            "line": 1313,
+            "line": 1314,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3477,7 +3477,7 @@
           "exportName": "OpenClawPluginServiceContext",
           "kind": "type",
           "source": {
-            "line": 1305,
+            "line": 1306,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3486,7 +3486,7 @@
           "exportName": "OpenClawPluginToolContext",
           "kind": "type",
           "source": {
-            "line": 105,
+            "line": 106,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3495,7 +3495,7 @@
           "exportName": "OpenClawPluginToolFactory",
           "kind": "type",
           "source": {
-            "line": 135,
+            "line": 136,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3504,7 +3504,7 @@
           "exportName": "PluginCommandContext",
           "kind": "type",
           "source": {
-            "line": 994,
+            "line": 995,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3513,7 +3513,7 @@
           "exportName": "PluginInteractiveTelegramHandlerContext",
           "kind": "type",
           "source": {
-            "line": 1125,
+            "line": 1126,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3522,7 +3522,7 @@
           "exportName": "PluginLogger",
           "kind": "type",
           "source": {
-            "line": 61,
+            "line": 62,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3540,7 +3540,7 @@
           "exportName": "ProviderAugmentModelCatalogContext",
           "kind": "type",
           "source": {
-            "line": 586,
+            "line": 587,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3549,7 +3549,7 @@
           "exportName": "ProviderAuthContext",
           "kind": "type",
           "source": {
-            "line": 170,
+            "line": 171,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3558,7 +3558,7 @@
           "exportName": "ProviderAuthDoctorHintContext",
           "kind": "type",
           "source": {
-            "line": 461,
+            "line": 462,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3567,7 +3567,7 @@
           "exportName": "ProviderAuthMethod",
           "kind": "type",
           "source": {
-            "line": 248,
+            "line": 249,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3576,7 +3576,7 @@
           "exportName": "ProviderAuthMethodNonInteractiveContext",
           "kind": "type",
           "source": {
-            "line": 232,
+            "line": 233,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3585,7 +3585,7 @@
           "exportName": "ProviderAuthResult",
           "kind": "type",
           "source": {
-            "line": 155,
+            "line": 156,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3594,7 +3594,7 @@
           "exportName": "ProviderBuildMissingAuthMessageContext",
           "kind": "type",
           "source": {
-            "line": 514,
+            "line": 515,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3603,7 +3603,7 @@
           "exportName": "ProviderBuiltInModelSuppressionContext",
           "kind": "type",
           "source": {
-            "line": 530,
+            "line": 531,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3612,7 +3612,7 @@
           "exportName": "ProviderBuiltInModelSuppressionResult",
           "kind": "type",
           "source": {
-            "line": 539,
+            "line": 540,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3621,7 +3621,7 @@
           "exportName": "ProviderCacheTtlEligibilityContext",
           "kind": "type",
           "source": {
-            "line": 502,
+            "line": 503,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3630,7 +3630,7 @@
           "exportName": "ProviderCatalogContext",
           "kind": "type",
           "source": {
-            "line": 269,
+            "line": 270,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3639,7 +3639,7 @@
           "exportName": "ProviderCatalogResult",
           "kind": "type",
           "source": {
-            "line": 292,
+            "line": 293,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3648,7 +3648,7 @@
           "exportName": "ProviderDefaultThinkingPolicyContext",
           "kind": "type",
           "source": {
-            "line": 563,
+            "line": 564,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3657,7 +3657,7 @@
           "exportName": "ProviderDiscoveryContext",
           "kind": "type",
           "source": {
-            "line": 602,
+            "line": 603,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3666,7 +3666,7 @@
           "exportName": "ProviderFetchUsageSnapshotContext",
           "kind": "type",
           "source": {
-            "line": 442,
+            "line": 443,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3675,7 +3675,7 @@
           "exportName": "ProviderModernModelPolicyContext",
           "kind": "type",
           "source": {
-            "line": 573,
+            "line": 574,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3684,7 +3684,7 @@
           "exportName": "ProviderNormalizeResolvedModelContext",
           "kind": "type",
           "source": {
-            "line": 353,
+            "line": 354,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3693,7 +3693,7 @@
           "exportName": "ProviderPreparedRuntimeAuth",
           "kind": "type",
           "source": {
-            "line": 389,
+            "line": 390,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3702,7 +3702,7 @@
           "exportName": "ProviderPrepareDynamicModelContext",
           "kind": "type",
           "source": {
-            "line": 344,
+            "line": 345,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3711,7 +3711,7 @@
           "exportName": "ProviderPrepareExtraParamsContext",
           "kind": "type",
           "source": {
-            "line": 475,
+            "line": 476,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3720,7 +3720,7 @@
           "exportName": "ProviderPrepareRuntimeAuthContext",
           "kind": "type",
           "source": {
-            "line": 368,
+            "line": 369,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3729,7 +3729,7 @@
           "exportName": "ProviderResolvedUsageAuth",
           "kind": "type",
           "source": {
-            "line": 429,
+            "line": 430,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3738,7 +3738,7 @@
           "exportName": "ProviderResolveDynamicModelContext",
           "kind": "type",
           "source": {
-            "line": 327,
+            "line": 328,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3747,7 +3747,7 @@
           "exportName": "ProviderResolveUsageAuthContext",
           "kind": "type",
           "source": {
-            "line": 410,
+            "line": 411,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3756,7 +3756,7 @@
           "exportName": "ProviderRuntimeModel",
           "kind": "type",
           "source": {
-            "line": 310,
+            "line": 311,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3765,7 +3765,7 @@
           "exportName": "ProviderThinkingPolicyContext",
           "kind": "type",
           "source": {
-            "line": 551,
+            "line": 552,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3783,7 +3783,7 @@
           "exportName": "ProviderWrapStreamFnContext",
           "kind": "type",
           "source": {
-            "line": 492,
+            "line": 493,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3828,7 +3828,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 961,
+            "line": 962,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4275,7 +4275,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 979,
+            "line": 980,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4293,7 +4293,7 @@
           "exportName": "OpenClawPluginApi",
           "kind": "type",
           "source": {
-            "line": 1342,
+            "line": 1343,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4302,7 +4302,7 @@
           "exportName": "OpenClawPluginCommandDefinition",
           "kind": "type",
           "source": {
-            "line": 1096,
+            "line": 1097,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4311,7 +4311,7 @@
           "exportName": "OpenClawPluginConfigSchema",
           "kind": "type",
           "source": {
-            "line": 90,
+            "line": 91,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4320,7 +4320,7 @@
           "exportName": "OpenClawPluginDefinition",
           "kind": "type",
           "source": {
-            "line": 1324,
+            "line": 1325,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4329,7 +4329,7 @@
           "exportName": "OpenClawPluginService",
           "kind": "type",
           "source": {
-            "line": 1313,
+            "line": 1314,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4338,7 +4338,7 @@
           "exportName": "OpenClawPluginServiceContext",
           "kind": "type",
           "source": {
-            "line": 1305,
+            "line": 1306,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4347,7 +4347,7 @@
           "exportName": "PluginCommandContext",
           "kind": "type",
           "source": {
-            "line": 994,
+            "line": 995,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4356,7 +4356,7 @@
           "exportName": "PluginInteractiveTelegramHandlerContext",
           "kind": "type",
           "source": {
-            "line": 1125,
+            "line": 1126,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4365,7 +4365,7 @@
           "exportName": "PluginLogger",
           "kind": "type",
           "source": {
-            "line": 61,
+            "line": 62,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4374,7 +4374,7 @@
           "exportName": "ProviderAugmentModelCatalogContext",
           "kind": "type",
           "source": {
-            "line": 586,
+            "line": 587,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4383,7 +4383,7 @@
           "exportName": "ProviderAuthContext",
           "kind": "type",
           "source": {
-            "line": 170,
+            "line": 171,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4392,7 +4392,7 @@
           "exportName": "ProviderAuthDoctorHintContext",
           "kind": "type",
           "source": {
-            "line": 461,
+            "line": 462,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4401,7 +4401,7 @@
           "exportName": "ProviderAuthMethod",
           "kind": "type",
           "source": {
-            "line": 248,
+            "line": 249,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4410,7 +4410,7 @@
           "exportName": "ProviderAuthMethodNonInteractiveContext",
           "kind": "type",
           "source": {
-            "line": 232,
+            "line": 233,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4419,7 +4419,7 @@
           "exportName": "ProviderAuthResult",
           "kind": "type",
           "source": {
-            "line": 155,
+            "line": 156,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4428,7 +4428,7 @@
           "exportName": "ProviderBuildMissingAuthMessageContext",
           "kind": "type",
           "source": {
-            "line": 514,
+            "line": 515,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4437,7 +4437,7 @@
           "exportName": "ProviderBuiltInModelSuppressionContext",
           "kind": "type",
           "source": {
-            "line": 530,
+            "line": 531,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4446,7 +4446,7 @@
           "exportName": "ProviderBuiltInModelSuppressionResult",
           "kind": "type",
           "source": {
-            "line": 539,
+            "line": 540,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4455,7 +4455,7 @@
           "exportName": "ProviderCacheTtlEligibilityContext",
           "kind": "type",
           "source": {
-            "line": 502,
+            "line": 503,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4464,7 +4464,7 @@
           "exportName": "ProviderCatalogContext",
           "kind": "type",
           "source": {
-            "line": 269,
+            "line": 270,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4473,7 +4473,7 @@
           "exportName": "ProviderCatalogResult",
           "kind": "type",
           "source": {
-            "line": 292,
+            "line": 293,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4482,7 +4482,7 @@
           "exportName": "ProviderDefaultThinkingPolicyContext",
           "kind": "type",
           "source": {
-            "line": 563,
+            "line": 564,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4491,7 +4491,7 @@
           "exportName": "ProviderDiscoveryContext",
           "kind": "type",
           "source": {
-            "line": 602,
+            "line": 603,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4500,7 +4500,7 @@
           "exportName": "ProviderFetchUsageSnapshotContext",
           "kind": "type",
           "source": {
-            "line": 442,
+            "line": 443,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4509,7 +4509,7 @@
           "exportName": "ProviderModernModelPolicyContext",
           "kind": "type",
           "source": {
-            "line": 573,
+            "line": 574,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4518,7 +4518,7 @@
           "exportName": "ProviderNormalizeResolvedModelContext",
           "kind": "type",
           "source": {
-            "line": 353,
+            "line": 354,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4527,7 +4527,7 @@
           "exportName": "ProviderPreparedRuntimeAuth",
           "kind": "type",
           "source": {
-            "line": 389,
+            "line": 390,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4536,7 +4536,7 @@
           "exportName": "ProviderPrepareDynamicModelContext",
           "kind": "type",
           "source": {
-            "line": 344,
+            "line": 345,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4545,7 +4545,7 @@
           "exportName": "ProviderPrepareExtraParamsContext",
           "kind": "type",
           "source": {
-            "line": 475,
+            "line": 476,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4554,7 +4554,7 @@
           "exportName": "ProviderPrepareRuntimeAuthContext",
           "kind": "type",
           "source": {
-            "line": 368,
+            "line": 369,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4563,7 +4563,7 @@
           "exportName": "ProviderResolvedUsageAuth",
           "kind": "type",
           "source": {
-            "line": 429,
+            "line": 430,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4572,7 +4572,7 @@
           "exportName": "ProviderResolveDynamicModelContext",
           "kind": "type",
           "source": {
-            "line": 327,
+            "line": 328,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4581,7 +4581,7 @@
           "exportName": "ProviderResolveUsageAuthContext",
           "kind": "type",
           "source": {
-            "line": 410,
+            "line": 411,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4590,7 +4590,7 @@
           "exportName": "ProviderRuntimeModel",
           "kind": "type",
           "source": {
-            "line": 310,
+            "line": 311,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4599,7 +4599,7 @@
           "exportName": "ProviderThinkingPolicyContext",
           "kind": "type",
           "source": {
-            "line": 551,
+            "line": 552,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4608,7 +4608,7 @@
           "exportName": "ProviderWrapStreamFnContext",
           "kind": "type",
           "source": {
-            "line": 492,
+            "line": 493,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4617,7 +4617,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 961,
+            "line": 962,
             "path": "src/plugins/types.ts"
           }
         }

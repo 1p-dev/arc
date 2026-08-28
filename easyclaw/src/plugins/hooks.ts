@@ -165,6 +165,45 @@ function getHooksForNameAndPlugin<K extends PluginHookName>(
 }
 
 /**
+ * G1 patch (tiered-tools-visibility): merge two tool filters from sequential
+ * before_prompt_build plugins. allow shrinks (intersection), deny grows (union).
+ * If neither side set anything, the result is undefined so we don't leak
+ * an empty filter that would drop every tool.
+ *
+ * Module-scope and exported because the attempt site applies the SAME
+ * semantics when combining the gateway decider's allow list (computed from
+ * `toolVisibilityInputs`) with any plain `tools` filters other plugins set.
+ */
+export const mergeBeforePromptBuildToolsFilter = (
+  accFilter: PluginHookBeforePromptBuildResult["tools"],
+  nextFilter: PluginHookBeforePromptBuildResult["tools"],
+): PluginHookBeforePromptBuildResult["tools"] => {
+  if (!accFilter && !nextFilter) {
+    return undefined;
+  }
+  const accAllow = accFilter?.allow;
+  const nextAllow = nextFilter?.allow;
+  let allow: string[] | undefined;
+  if (accAllow && nextAllow) {
+    const nextSet = new Set(nextAllow);
+    allow = accAllow.filter((name) => nextSet.has(name));
+  } else if (accAllow || nextAllow) {
+    allow = (accAllow ?? nextAllow)?.slice();
+  }
+  const deny =
+    accFilter?.deny || nextFilter?.deny
+      ? Array.from(new Set([...(accFilter?.deny ?? []), ...(nextFilter?.deny ?? [])]))
+      : undefined;
+  if (!allow && !deny) {
+    return undefined;
+  }
+  return {
+    ...(allow ? { allow } : {}),
+    ...(deny ? { deny } : {}),
+  };
+};
+
+/**
  * Create a hook runner for a specific registry.
  */
 export function createHookRunner(registry: PluginRegistry, options: HookRunnerOptions = {}) {
@@ -179,41 +218,6 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     modelOverride: acc?.modelOverride ?? next.modelOverride,
     providerOverride: acc?.providerOverride ?? next.providerOverride,
   });
-
-  /**
-   * G1 patch (tiered-tools-visibility): merge two tool filters from sequential
-   * before_prompt_build plugins. allow shrinks (intersection), deny grows (union).
-   * If neither side set anything, the result is undefined so we don't leak
-   * an empty filter that would drop every tool.
-   */
-  const mergeBeforePromptBuildToolsFilter = (
-    accFilter: PluginHookBeforePromptBuildResult["tools"],
-    nextFilter: PluginHookBeforePromptBuildResult["tools"],
-  ): PluginHookBeforePromptBuildResult["tools"] => {
-    if (!accFilter && !nextFilter) {
-      return undefined;
-    }
-    const accAllow = accFilter?.allow;
-    const nextAllow = nextFilter?.allow;
-    let allow: string[] | undefined;
-    if (accAllow && nextAllow) {
-      const nextSet = new Set(nextAllow);
-      allow = accAllow.filter((name) => nextSet.has(name));
-    } else if (accAllow || nextAllow) {
-      allow = (accAllow ?? nextAllow)?.slice();
-    }
-    const deny =
-      accFilter?.deny || nextFilter?.deny
-        ? Array.from(new Set([...(accFilter?.deny ?? []), ...(nextFilter?.deny ?? [])]))
-        : undefined;
-    if (!allow && !deny) {
-      return undefined;
-    }
-    return {
-      ...(allow ? { allow } : {}),
-      ...(deny ? { deny } : {}),
-    };
-  };
 
   const mergeBeforePromptBuild = (
     acc: PluginHookBeforePromptBuildResult | undefined,
@@ -244,6 +248,11 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     // allow = intersection (every plugin must allow it for the tool to survive),
     // deny  = union (any plugin can drop a tool).
     tools: mergeBeforePromptBuildToolsFilter(acc?.tools, next.tools),
+    // Tool-visibility inputs are gathered by exactly one plugin (the one that
+    // owns the agent surface); first defined wins, matching modelOverride.
+    // The gateway's decider output is intersected with plain `tools` filters
+    // at the attempt site, so cross-plugin semantics are unchanged.
+    toolVisibilityInputs: acc?.toolVisibilityInputs ?? next.toolVisibilityInputs,
   });
 
   const mergeSubagentSpawningResult = (

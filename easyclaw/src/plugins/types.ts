@@ -14,6 +14,7 @@ import type {
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import type { ProviderCapabilities } from "../agents/provider-capabilities.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
+import type { ToolVisibilityTurnInputs } from "../agents/tools/policy/turn-allow-list.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import type {
@@ -1602,6 +1603,17 @@ export type PluginHookBeforePromptBuildResult = {
     allow?: string[];
     deny?: string[];
   };
+  /**
+   * Tool-visibility INPUTS gathered by the plugin on the "tools" phase. The
+   * DECISION (which names, in which order) is owned by the gateway:
+   * `resolveTurnAllowList` in `agents/tools/policy/turn-allow-list.ts` is
+   * called at the allow-order intersection site, and its output is combined
+   * with any plain `tools` filters from other plugins under the same
+   * intersection/union semantics. Prefer this over computing `tools.allow`
+   * when the filter expresses per-agent tool visibility; `tools` remains for
+   * plugins that genuinely add their own allow/deny clamps.
+   */
+  toolVisibilityInputs?: ToolVisibilityTurnInputs;
 };
 
 export const PLUGIN_PROMPT_MUTATION_RESULT_FIELDS = [
@@ -1612,6 +1624,7 @@ export const PLUGIN_PROMPT_MUTATION_RESULT_FIELDS = [
   "appendFinalSystemContext",
   "appendTrailingModelContext",
   "tools",
+  "toolVisibilityInputs",
 ] as const satisfies readonly (keyof PluginHookBeforePromptBuildResult)[];
 
 type MissingPluginPromptMutationResultFields = Exclude<

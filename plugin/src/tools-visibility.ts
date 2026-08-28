@@ -25,6 +25,7 @@ import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import {
   resolveToolVisibilityFromInputs,
   type ResolvedToolVisibility,
+  type ToolVisibilityTurnInputs,
 } from "openclaw/plugin-sdk/tool-policy";
 import { getEffectiveToolsConfig } from "./prompt-config.js";
 import type { PromptConfig } from "./prompt-config.js";
@@ -159,6 +160,33 @@ export async function clearLoadedTools(agentId: string, sessionKey: string): Pro
 // ---------------------------------------------------------------------------
 // Resolution
 // ---------------------------------------------------------------------------
+
+/**
+ * Gather the plugin-held visibility inputs for the gateway's per-turn allow
+ * decider (`resolveTurnAllowList`). The tools phase of the prompt-builder
+ * hook hands this over as `toolVisibilityInputs`; the DECISION happens in
+ * the gateway at the attempt site. Serialisable (arrays, never Sets).
+ * The jail floor (`sandboxFloor`) is the hook's to add: it reads the
+ * persisted sandbox allowlist through plugin config paths.
+ */
+export function gatherToolVisibilityTurnInputs(
+  config: PromptConfig,
+  agentId: string,
+  sessionKey: string,
+  isSandbox: boolean = false,
+): ToolVisibilityTurnInputs {
+  const allowlist = readAgentToolAllowlistSync(agentId);
+  return {
+    agentId,
+    isSandbox,
+    effective: getEffectiveToolsConfig(config, agentId, isSandbox),
+    allowlist: allowlist === null ? null : [...allowlist],
+    toolPolicy: readAgentToolPolicySync(agentId),
+    loadedTools: getLoadedTools(agentId, sessionKey),
+    registryToolNames: listTools().map((tool) => tool.name),
+    modeForcedTools: shouldUseSpeakBackMode(agentId, sessionKey) ? [SPEAK_BACK_TOOL] : [],
+  };
+}
 
 /**
  * Resolve which tools go into each tier for a given agent and config.

@@ -23,7 +23,7 @@ import {
 import { resolveRoleHint } from "../role-resolvers.js";
 import { resolveSkillVisibility } from "../skills-visibility.js";
 import { resolveSkillWithContext } from "../skill-resolution.js";
-import { resolveToolVisibility } from "../tools-visibility.js";
+import { gatherToolVisibilityTurnInputs, resolveToolVisibility } from "../tools-visibility.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
 import { readAgentEntryFile } from "../config-write.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "../tools-prompt-builder.js";
@@ -66,7 +66,7 @@ import {
 } from "../coordination-context.js";
 import { buildSandboxStatusLine } from "../sandbox.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../turn-timing.js";
-import { readFileCached } from "../file-cache.js";
+import { readFileCached } from "openclaw/plugin-sdk/easy-infra";
 import { readCachedDiskSafeguardStatus } from "../disk-safeguard-seam.js";
 import {
   buildPersistentInstructionsSection,
@@ -110,9 +110,10 @@ function buildDiskSafeguardDirective(status: DiskSafeguardStatus): string {
  * Register the `before_prompt_build` hook on the EasyClaw plugin API.
  *
  * Two phases are handled in a single callback (EasyClaw fires both):
- *   1. `phase === "tools"`: returns `{ tools: { allow } }` so the per-turn
- *      API tools list is filtered to only force-loaded tools (plus mediator
- *      tools when this session has open pending asks).
+ *   1. `phase === "tools"`: returns `{ toolVisibilityInputs }` -- the
+ *      gathered visibility inputs. The gateway decides the per-turn allow
+ *      list from them (resolveTurnAllowList, agents/tools/policy/) at the
+ *      attempt-site intersection; this phase decides nothing.
  *   2. `phase === "context"` (default): builds the system prompt for this
  *      turn. Custom builder mode (the default since the cutover) returns
  *      `{ systemPrompt: ... }`. Legacy fallback returns
@@ -172,9 +173,13 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     const isFirstTurn = !event.messages || event.messages.length === 0;
 
     // G1 patch (tiered-tools-visibility): "tools" phase fires early, before
-    // EasyClaw builds effectiveTools. We return only the per-turn API tools
-    // filter here; the prompt context is built on the "context" phase below.
-    // See planning/tiered-tools-visibility/README.md.
+    // EasyClaw builds effectiveTools. Since chunk 07 stage-one step 2 this
+    // phase DECIDES NOTHING: it gathers the visibility inputs the plugin
+    // still holds (prompt config, stored-policy allowlist, session loads,
+    // registry names, speak-back mode, the persisted jail floor) and returns
+    // them as `toolVisibilityInputs`. The gateway computes the allow list
+    // from them (resolveTurnAllowList, agents/tools/policy/) at the
+    // attempt-site intersection. See planning/tiered-tools-visibility/README.md.
     if (event.phase === "tools") {
       try {
         const agentEntry = (runtimeConfig?.agents?.list ?? []).find(
@@ -207,7 +212,12 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         // file-backed agents like a jailed `test` are NOT in the raw
         // ctx.config.agents.list, so agentEntry?.sandbox is undefined there.
         const isSandbox = isAgentSandboxed(agentId);
-        let allow: string[];
+        const visibilityInputs = gatherToolVisibilityTurnInputs(
+          promptConfig,
+          agentId,
+          sessionKey,
+          isSandbox,
+        );
         if (isSandbox) {
           // The jail floor lives on the agent's config entry. The tools-phase
           // hook ctx carries NO config (easyclaw builds earlyHookCtx without a
@@ -235,38 +245,16 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
             }
           }
           const persistedAllow = (sb.allow && sb.allow.length > 0 ? sb.allow : globalAllow) ?? [];
-          const deny = new Set(sb.deny ?? []);
-          // Jailed load list + targeted sandbox_ dynamics via the (now-live)
-          // sandbox branch of getEffectiveToolsConfig (TOOLS_JAILED_KERNEL),
-          // so a jailed agent always has a usable floor even if the persisted
-          // allowlist can't be read.
-          //
-          // When the persisted jail allowlist IS readable it is the authority:
-          // clamp the list to it, keeping only the agent's own sandbox_ tools
-          // (dynamics registered for this agent, which never appear in a
-          // persisted allowlist), then union the persisted list back on for
-          // onboarding_complete / suggestion_record / sandbox_search etc.
-          // Without the clamp, an operator who narrowed one agent's allowlist
-          // would still see the full floor advertised and the model would pick
-          // a tool the fail-closed invoke gate then refuses. EasyClaw's
-          // baseTools intersection is the backstop -- it keeps only names in
-          // the jail-filtered constructed array, so this can never widen the
-          // jail.
-          const sandboxVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey, true);
-          const persistedAllowSet = new Set(persistedAllow);
-          const kernel = sandboxVisibility.forceLoaded
-            .map((t) => t.name)
-            .filter(
-              (n) =>
-                persistedAllowSet.size === 0 ||
-                persistedAllowSet.has(n) ||
-                n.startsWith("sandbox_"),
-            );
-          // Stable order keeps the prompt-prefix cache hot across sessions.
-          allow = [...new Set([...kernel, ...persistedAllow])].filter((n) => !deny.has(n));
-        } else {
-          const visibility = resolveToolVisibility(promptConfig, agentId, sessionKey);
-          allow = visibility.forceLoaded.map((t) => t.name);
+          // The jail-floor clamp (kernel filtered to the persisted allowlist
+          // with `sandbox_` dynamics kept, unioned with the persisted list,
+          // minus deny) is the DECIDER's job: resolveTurnAllowList applies it
+          // in the gateway from this floor. EasyClaw's baseTools intersection
+          // remains the backstop -- it keeps only names in the jail-filtered
+          // constructed array, so the handover can never widen the jail.
+          visibilityInputs.sandboxFloor = {
+            persistedAllow: [...persistedAllow],
+            deny: [...(sb.deny ?? [])],
+          };
         }
 
         // Flow Runtime v4 — when this session has open pending asks
@@ -282,8 +270,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         // PENDING_FLOW_ASKS prompt injection. See
         // planning/flowdown-v5/SKELETON.md § 10.
 
-        if (allow.length === 0) return {};
-        return { tools: { allow } };
+        return { toolVisibilityInputs: visibilityInputs };
       } catch (err) {
         console.warn(`[tools-visibility] tools phase failed: ${(err as Error).message}`);
         return {};

@@ -140,6 +140,8 @@ import { createTestHarnessContextWrapper } from "../../test-harness/stream-wrapp
 import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveEffectiveToolFsWorkspaceOnly } from "../../tool-fs-policy.js";
 import { isOwnerOnlyToolName, normalizeToolName } from "../../tool-policy.js";
+import { resolveTurnAllowList } from "../../tools/policy/turn-allow-list.js";
+import { mergeBeforePromptBuildToolsFilter } from "../../../plugins/hooks.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
@@ -1657,6 +1659,9 @@ export async function resolvePromptBuildHookResult(params: {
     // G1 patch (tiered-tools-visibility): pass the per-turn tools filter
     // through. Only meaningful on the "tools" phase; ignored elsewhere.
     tools: promptBuildResult?.tools,
+    // Tool-visibility inputs gathered by the plugin on the "tools" phase; the
+    // gateway decides from them (resolveTurnAllowList) at the attempt site.
+    toolVisibilityInputs: promptBuildResult?.toolVisibilityInputs,
   };
 }
 
@@ -2074,21 +2079,36 @@ export async function runEmbeddedAttempt(
     // context from messages branch on `event.phase === "context"` and skip this
     // phase. See planning/tiered-tools-visibility/README.md and
     // plugin/patches/README.md for the full design.
-    const toolsFilter: PluginHookBeforePromptBuildResult["tools"] = engramPromptBuild
+    const toolsPhaseResult = engramPromptBuild
       ? undefined
-      : (
-          await resolvePromptBuildHookResult({
-            prompt: params.prompt,
-            messages: [],
-            hookCtx: promptHookCtx,
-            hookRunner,
-            legacyBeforeAgentStartResult: undefined,
-            phase: "tools",
-          }).catch((err) => {
-            log.warn(`before_prompt_build (tools phase) failed: ${String(err)}`);
-            return undefined as unknown as PluginHookBeforePromptBuildResult;
-          })
-        )?.tools;
+      : await resolvePromptBuildHookResult({
+          prompt: params.prompt,
+          messages: [],
+          hookCtx: promptHookCtx,
+          hookRunner,
+          legacyBeforeAgentStartResult: undefined,
+          phase: "tools",
+        }).catch((err) => {
+          log.warn(`before_prompt_build (tools phase) failed: ${String(err)}`);
+          return undefined as unknown as PluginHookBeforePromptBuildResult;
+        });
+    // The gateway is the ONE decider of the per-turn allow list: the plugin's
+    // tools phase gathers visibility inputs and the decision happens here
+    // (agents/tools/policy/turn-allow-list.ts). An empty decider output means
+    // "no filter from the visibility decider", exactly the old `return {}`.
+    // Plain `tools` filters from other plugins keep their contract: allow
+    // intersects, deny unions, via the same merge the hook runner applies.
+    const toolsFilter: PluginHookBeforePromptBuildResult["tools"] = (() => {
+      const inputs = toolsPhaseResult?.toolVisibilityInputs;
+      if (!inputs) {
+        return toolsPhaseResult?.tools;
+      }
+      const decidedAllow = resolveTurnAllowList(inputs);
+      if (decidedAllow.length === 0) {
+        return toolsPhaseResult?.tools;
+      }
+      return mergeBeforePromptBuildToolsFilter({ allow: decidedAllow }, toolsPhaseResult?.tools);
+    })();
     const baseTools = (() => {
       if (!toolsFilter) {
         return tools;
