@@ -11,12 +11,15 @@
 // and starts wind-down timers, and neither belongs in a unit test.
 
 import { beforeEach, describe, expect, it } from "vitest";
+import * as os from "node:os";
+import * as path from "node:path";
 import {
   bootRecord,
   bootRun,
   bootStartOffsetMs,
   bootTime,
   bootTimeSync,
+  heapSnapshotPath,
   setBootLogger,
 } from "./boot-profiler.js";
 
@@ -220,5 +223,15 @@ describe("bootStartOffsetMs", () => {
     const offset = bootStartOffsetMs();
     expect(typeof offset).toBe("number");
     expect(offset).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("heapSnapshotPath", () => {
+  it("resolves through the OS temp directory rather than a literal", () => {
+    expect(heapSnapshotPath(1600)).toBe(path.join(os.tmpdir(), "heap-peak-1600MB.heapsnapshot"));
+  });
+
+  it("rounds the reading, so the name is a file name and not a float", () => {
+    expect(path.basename(heapSnapshotPath(1523.7))).toBe("heap-peak-1524MB.heapsnapshot");
   });
 });

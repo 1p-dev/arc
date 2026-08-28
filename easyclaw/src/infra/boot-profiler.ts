@@ -56,6 +56,16 @@ const MAX_SAMPLES = 8192;
 const MAX_TABLE_PRINTS = 5;
 const REPORT_PATH = nodePath.join(os.tmpdir(), "easy-boot-timing.json");
 
+/**
+ * Where a peak heap snapshot lands. Resolved through os.tmpdir() like the JSON
+ * report above rather than written as a literal: instances lay out their
+ * filesystems differently, and a path that exists on one host proves nothing
+ * about another.
+ */
+export function heapSnapshotPath(rssMb: number): string {
+  return nodePath.join(os.tmpdir(), `heap-peak-${Math.round(rssMb)}MB.heapsnapshot`);
+}
+
 type BootLogger = {
   info?: (msg: string) => void;
   warn?: (msg: string) => void;
@@ -212,7 +222,7 @@ function ensureSampler(st: ProfilerState): void {
       void (async () => {
         try {
           const v8 = await import("node:v8");
-          const p = `/tmp/heap-peak-${Math.round(r)}MB.heapsnapshot`;
+          const p = heapSnapshotPath(r);
           v8.writeHeapSnapshot(p);
           st.logger.info?.(`[heap] PEAK snapshot at rss=${r}MB written: ${p}`);
         } catch (err) {
