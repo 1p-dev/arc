@@ -2,7 +2,7 @@ import { ensureAuthProfileStore, listProfilesForProvider } from "../agents/auth-
 import { hasUsableCustomProviderApiKey, resolveEnvApiKey } from "../agents/model-auth.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { resolveDefaultModelForAgent } from "../agents/model-selection.js";
-import type { OpenClawConfig } from "../config/config.js";
+import { setRuntimeConfigSnapshot, type OpenClawConfig } from "../config/config.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { buildProviderAuthRecoveryHint } from "./provider-auth-guidance.js";
 
@@ -16,6 +16,13 @@ export async function warnIfModelConfigLooksOff(
     agentId: options?.agentId,
   });
   const warnings: string[] = [];
+  // Pin the runtime config snapshot before the catalogue is built. Curated
+  // registration reads the operator's cloud-ollama key from the snapshot as its
+  // last source (pi-model-discovery.ts), and this CLI path never pinned one, so
+  // the snapshot was null and a config-only key registered nothing. It was
+  // masked by the credentials file until the boot scrub that mirrored the key
+  // there was retired. Chunk 11 owns these commands: keep this pin.
+  setRuntimeConfigSnapshot(config, config);
   const catalog = await loadModelCatalog({
     config,
     useCache: false,

@@ -1,0 +1,64 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { clearRuntimeConfigSnapshot, getRuntimeConfigSnapshot } from "../config/config.js";
+
+// Capture the runtime config snapshot AS THE CATALOGUE IS BUILT. That is the
+// moment curated registration reads it for the cloud-ollama key, so it is the
+// only moment worth asserting: a pin that lands after this call is no pin.
+const seen: Array<{ apiKey?: unknown } | undefined> = [];
+vi.mock("../agents/model-catalog.js", () => ({
+  loadModelCatalog: vi.fn(async () => {
+    const providers = getRuntimeConfigSnapshot()?.models?.providers as
+      | Record<string, { apiKey?: unknown } | undefined>
+      | undefined;
+    seen.push(providers?.["cloud-ollama"]);
+    return [];
+  }),
+}));
+
+const CONFIG_KEY = "test-config-cloud-ollama"; // secret-scan-ok: fixture
+const cfg = {
+  models: { providers: { "cloud-ollama": { apiKey: CONFIG_KEY } } },
+} as never;
+
+beforeEach(() => {
+  seen.length = 0;
+  clearRuntimeConfigSnapshot();
+});
+
+describe("CLI paths that build a model catalogue pin the config snapshot first", () => {
+  it("promptDefaultModel exposes a config-only cloud-ollama key to curated registration", async () => {
+    const { promptDefaultModel } = await import("./model-picker.js");
+    await promptDefaultModel({
+      config: cfg,
+      prompter: { select: async () => "__manual__", text: async () => "" },
+    } as never).catch(() => undefined);
+    expect(seen[0]).toMatchObject({ apiKey: CONFIG_KEY });
+  });
+
+  it("promptModelAllowlist exposes it too", async () => {
+    const { promptModelAllowlist } = await import("./model-picker.js");
+    await promptModelAllowlist({
+      config: cfg,
+      prompter: { select: async () => "", text: async () => "", multiselect: async () => [] },
+    } as never).catch(() => undefined);
+    expect(seen[0]).toMatchObject({ apiKey: CONFIG_KEY });
+  });
+
+  it("warnIfModelConfigLooksOff exposes it too", async () => {
+    const { warnIfModelConfigLooksOff } = await import("./auth-choice.model-check.js");
+    await warnIfModelConfigLooksOff(cfg, {
+      note: async () => {},
+      select: async () => "",
+      text: async () => "",
+    } as never).catch(() => undefined);
+    expect(seen[0]).toMatchObject({ apiKey: CONFIG_KEY });
+  });
+
+  // Without the pins the snapshot is null at catalogue time, so every case above
+  // sees undefined. This states that plainly, so a future reader knows the three
+  // assertions are about the pin and not about the mock.
+  it("would see nothing if the snapshot were not pinned before the catalogue call", () => {
+    clearRuntimeConfigSnapshot();
+    expect(getRuntimeConfigSnapshot()).toBeNull();
+  });
+});

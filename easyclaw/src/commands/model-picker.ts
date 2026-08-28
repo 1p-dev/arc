@@ -2,6 +2,7 @@ import { ensureAuthProfileStore, listProfilesForProvider } from "../agents/auth-
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { hasUsableCustomProviderApiKey, resolveEnvApiKey } from "../agents/model-auth.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
+import { setRuntimeConfigSnapshot } from "../config/config.js";
 import {
   buildAllowedModelSet,
   buildModelAliasIndex,
@@ -212,6 +213,13 @@ export async function promptDefaultModel(
   const resolvedKey = modelKey(resolved.provider, resolved.model);
   const configuredKey = configuredRaw ? resolvedKey : "";
 
+  // Pin the runtime config snapshot before the catalogue is built. Curated
+  // registration reads the operator's cloud-ollama key from the snapshot as its
+  // last source (pi-model-discovery.ts), and this CLI path never pinned one, so
+  // the snapshot was null and a config-only key registered nothing. It was
+  // masked by the credentials file until the boot scrub that mirrored the key
+  // there was retired. Chunk 11 owns these commands: keep this pin.
+  setRuntimeConfigSnapshot(cfg, cfg);
   const catalog = await loadModelCatalog({ config: cfg, useCache: false });
   if (catalog.length === 0) {
     return promptManualModel({
@@ -456,6 +464,13 @@ export async function promptModelAllowlist(params: {
     ? initialSeeds.filter((key) => allowedKeySet.has(key))
     : initialSeeds;
 
+  // Pin the runtime config snapshot before the catalogue is built. Curated
+  // registration reads the operator's cloud-ollama key from the snapshot as its
+  // last source (pi-model-discovery.ts), and this CLI path never pinned one, so
+  // the snapshot was null and a config-only key registered nothing. It was
+  // masked by the credentials file until the boot scrub that mirrored the key
+  // there was retired. Chunk 11 owns these commands: keep this pin.
+  setRuntimeConfigSnapshot(cfg, cfg);
   const catalog = await loadModelCatalog({ config: cfg, useCache: false });
   if (catalog.length === 0 && allowedKeys.length === 0) {
     const raw = await params.prompter.text({
