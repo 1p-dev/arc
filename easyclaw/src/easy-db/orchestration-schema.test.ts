@@ -57,6 +57,7 @@ export const ORCHESTRATION_TABLES = [
   "flow_provider_state",
   "flow_providers",
   "flow_readiness_reports",
+  "flow_run_state",
   "flow_run_waits",
   "flow_runs",
   "flow_semantic_lint_results",

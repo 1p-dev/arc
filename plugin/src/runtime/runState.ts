@@ -16,28 +16,13 @@
 import type { SQLInputValue } from "node:sqlite";
 import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 
-// One-time table creation: we add it here to keep all v4 schema in
-// runtime/. Idempotent CREATE TABLE IF NOT EXISTS.
-let _schemaReady = false;
-function ensureSchema(): void {
-  if (_schemaReady) return;
-  getDb().exec(`
-    CREATE TABLE IF NOT EXISTS flow_run_state (
-      runId       TEXT NOT NULL,
-      key         TEXT NOT NULL,
-      value       TEXT NOT NULL,        -- JSON-serialised
-      updatedAt   TEXT NOT NULL,
-      PRIMARY KEY (runId, key)
-    );
-    CREATE INDEX IF NOT EXISTS idx_flow_run_state_run ON flow_run_state(runId);
-  `);
-  _schemaReady = true;
-}
+// The flow_run_state table is created by the orchestration store's one
+// migrator (easyclaw/src/easy-db/orchestration-schema.ts) at open, like every
+// other table in the store; this module only reads and writes it.
 
 export type StateGetResult = { exists: boolean; value: unknown };
 
 export function getState(runId: string, key: string): StateGetResult {
-  ensureSchema();
   const row = getDb()
     .prepare("SELECT value FROM flow_run_state WHERE runId = ? AND key = ?")
     .get(runId, key) as { value?: string } | undefined;
@@ -50,7 +35,6 @@ export function getState(runId: string, key: string): StateGetResult {
 }
 
 export function setState(runId: string, key: string, value: unknown): void {
-  ensureSchema();
   const now = new Date().toISOString();
   getDb()
     .prepare(
@@ -63,7 +47,6 @@ export function setState(runId: string, key: string, value: unknown): void {
 }
 
 export function deleteState(runId: string, key: string): boolean {
-  ensureSchema();
   const result = getDb()
     .prepare("DELETE FROM flow_run_state WHERE runId = ? AND key = ?")
     .run(...sqlParams(runId, key));
@@ -72,7 +55,6 @@ export function deleteState(runId: string, key: string): boolean {
 
 /** Inspection helper for diagnostics. Not exposed to artifacts. */
 export function listStateKeys(runId: string): string[] {
-  ensureSchema();
   const rows = getDb()
     .prepare("SELECT key FROM flow_run_state WHERE runId = ? ORDER BY key")
     .all(runId) as Array<{ key: string }>;

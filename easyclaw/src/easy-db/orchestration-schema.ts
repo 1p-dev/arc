@@ -1444,6 +1444,18 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_flow_run_waits_awakeAt  ON flow_run_waits(awakeAt);
     CREATE INDEX IF NOT EXISTS idx_flow_run_waits_run      ON flow_run_waits(runId);
 
+    -- flow_run_state: per-run K/V state (rt.state.get / set / delete), keyed
+    -- by (runId, key); the value is JSON-serialised. Read and written by
+    -- runtime/runState.ts.
+    CREATE TABLE IF NOT EXISTS flow_run_state (
+      runId       TEXT NOT NULL,
+      key         TEXT NOT NULL,
+      value       TEXT NOT NULL,
+      updatedAt   TEXT NOT NULL,
+      PRIMARY KEY (runId, key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_flow_run_state_run ON flow_run_state(runId);
+
     -- webhook_registrations: every rt.webhook.register call. Maps a
     -- public URL path segment to a flow run's open await. The HTTP
     -- ingress handler reads this table to look up the correlationId and
