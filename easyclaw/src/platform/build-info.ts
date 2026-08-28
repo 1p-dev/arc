@@ -1,0 +1,122 @@
+/**
+ * The platform's build identity: version, commit and build time.
+ *
+ * One owner (operator ruling, 2026-08-28: "the platform version is from the
+ * gateway now"). The VERSION is the gateway's stamped package.json, the same
+ * fact `src/version.ts` resolves for the CLI banner and the runtime service
+ * version; the commit and build time come from the `build-info.json` the
+ * gateway build writes beside its dist (`scripts/write-build-info.ts`: on an
+ * image build from the CI-supplied commit, on a bare-metal deploy from the
+ * staged checkout). The plugin's own stamp is no longer read for any of the
+ * three: on a same-commit deploy the two stamps differed only in build time,
+ * and on mai the plugin's carried the `0.0.0` sentinel and fabricated a date
+ * from it at every boot.
+ *
+ * An unstamped source checkout reports the `0.0.0` sentinel verbatim, the
+ * commit from the checkout's git head when one is reachable, and `unknown`
+ * for the build time. Nothing here invents a version.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { resolveCommitHash } from "../infra/git-commit.js";
+import { VERSION } from "../version.js";
+
+export type EasyBuildInfo = {
+  /** The platform version: a release tag, or a dev stamp, or the `0.0.0` sentinel. */
+  version: string;
+  /** The commit the running build was made from, as the build stamped it; `dev` when unknown. */
+  commit: string;
+  /** ISO-8601 build time as stamped; `unknown` when no stamp is present. */
+  builtAt: string;
+};
+
+export type EasyBuildStamp = {
+  version?: unknown;
+  commit?: unknown;
+  builtAt?: unknown;
+};
+
+export const UNSTAMPED_COMMIT = "dev";
+export const UNSTAMPED_BUILT_AT = "unknown";
+
+/**
+ * Where the gateway build writes its stamp, relative to the module reading it:
+ * `dist/build-info.json` from `dist/<domain>/<module>.js`, and the two
+ * neighbours `src/version.ts` already walks.
+ */
+const BUILD_STAMP_CANDIDATES = [
+  "../build-info.json",
+  "../../build-info.json",
+  "./build-info.json",
+] as const;
+
+function nonEmpty(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/** The first parseable build stamp on the candidate walk, or null. */
+export function readEasyBuildStamp(moduleUrl: string): EasyBuildStamp | null {
+  let moduleDir: string;
+  try {
+    moduleDir = path.dirname(fileURLToPath(moduleUrl));
+  } catch {
+    return null;
+  }
+  for (const candidate of BUILD_STAMP_CANDIDATES) {
+    try {
+      const raw = fs.readFileSync(path.resolve(moduleDir, candidate), "utf-8");
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object") return parsed as EasyBuildStamp;
+    } catch {
+      // missing or unreadable candidate: try the next
+    }
+  }
+  return null;
+}
+
+function commitFromCheckout(moduleUrl: string): string | null {
+  try {
+    return resolveCommitHash({ moduleUrl });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve the build identity. `version` and `moduleUrl` are injectable so the
+ * derivation is testable against a fixture tree; the defaults are the running
+ * gateway's own.
+ */
+export function resolveEasyBuildInfo(
+  options: {
+    moduleUrl?: string;
+    version?: string;
+    commitFallback?: (moduleUrl: string) => string | null;
+  } = {},
+): EasyBuildInfo {
+  const moduleUrl = options.moduleUrl ?? import.meta.url;
+  const stamp = readEasyBuildStamp(moduleUrl);
+  const commitFallback = options.commitFallback ?? commitFromCheckout;
+  return {
+    version: nonEmpty(options.version) ?? VERSION,
+    commit: nonEmpty(stamp?.commit) ?? nonEmpty(commitFallback(moduleUrl)) ?? UNSTAMPED_COMMIT,
+    builtAt: nonEmpty(stamp?.builtAt) ?? UNSTAMPED_BUILT_AT,
+  };
+}
+
+let cached: EasyBuildInfo | null = null;
+
+/** The running gateway's build identity, resolved once per process. */
+export function getEasyBuildInfo(): EasyBuildInfo {
+  cached ??= resolveEasyBuildInfo();
+  return cached;
+}
+
+/** Test seam: forget the cached identity. */
+export function resetEasyBuildInfoForTests(): void {
+  cached = null;
+}

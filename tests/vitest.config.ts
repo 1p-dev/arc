@@ -134,6 +134,12 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-config.ts"),
       },
       {
+        // Migration seam for the platform facts (the build identity first).
+        // Source rather than dist, same reason.
+        find: /^openclaw\/plugin-sdk\/easy-platform$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-platform.ts"),
+      },
+      {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
         find: /^openclaw\/plugin-sdk\/provider-availability$/,

@@ -1,0 +1,187 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { VERSION } from "../version.js";
+import {
+  getEasyBuildInfo,
+  readEasyBuildStamp,
+  resetEasyBuildInfoForTests,
+  resolveEasyBuildInfo,
+  UNSTAMPED_BUILT_AT,
+  UNSTAMPED_COMMIT,
+} from "./build-info.js";
+
+/**
+ * The build identity as the gateway reports it: version from the stamped
+ * package.json (VERSION), commit and build time from the build's own
+ * `build-info.json` beside dist. A fixture tree stands in for a built gateway;
+ * the module URL points into it the way `dist/platform/build-info.js` sits
+ * under `dist/`.
+ */
+
+const tempDirs: string[] = [];
+
+function makeTree(): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-build-info-"));
+  tempDirs.push(root);
+  fs.mkdirSync(path.join(root, "dist", "platform"), { recursive: true });
+  return root;
+}
+
+function moduleUrlIn(root: string): string {
+  return pathToFileURL(path.join(root, "dist", "platform", "build-info.js")).href;
+}
+
+function writeStamp(root: string, relative: string, stamp: unknown): void {
+  const target = path.join(root, relative);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, typeof stamp === "string" ? stamp : JSON.stringify(stamp), "utf-8");
+}
+
+const noCheckout = () => null;
+
+afterEach(() => {
+  resetEasyBuildInfoForTests();
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("build info: a built gateway", () => {
+  it("reads commit and build time from dist/build-info.json and the version from the package stamp", () => {
+    const root = makeTree();
+    writeStamp(root, "dist/build-info.json", {
+      version: "0.0.0",
+      commit: "0c81f8a1a76214a0f1fece4f798ca79f0356f3b2",
+      builtAt: "2026-08-28T17:04:46.873Z",
+    });
+    expect(
+      resolveEasyBuildInfo({
+        moduleUrl: moduleUrlIn(root),
+        version: "0.3.176-dev.202608281704.0c81f8a1a",
+        commitFallback: noCheckout,
+      }),
+    ).toEqual({
+      version: "0.3.176-dev.202608281704.0c81f8a1a",
+      commit: "0c81f8a1a76214a0f1fece4f798ca79f0356f3b2",
+      builtAt: "2026-08-28T17:04:46.873Z",
+    });
+  });
+
+  it("the stamp's own version field is never the platform version", () => {
+    // The gateway build writes the stamp BEFORE the image or deploy stamps
+    // package.json, so its `version` is the `0.0.0` sentinel on every host.
+    const root = makeTree();
+    writeStamp(root, "dist/build-info.json", { version: "0.0.0", commit: "abc1234", builtAt: "x" });
+    const info = resolveEasyBuildInfo({
+      moduleUrl: moduleUrlIn(root),
+      version: "0.3.176",
+      commitFallback: noCheckout,
+    });
+    expect(info.version).toBe("0.3.176");
+    expect(readEasyBuildStamp(moduleUrlIn(root))).toMatchObject({ version: "0.0.0" });
+  });
+
+  it("walks the candidate list: a stamp two levels up is found, the nearest wins", () => {
+    const root = makeTree();
+    writeStamp(root, "build-info.json", { commit: "farther", builtAt: "far" });
+    expect(
+      resolveEasyBuildInfo({
+        moduleUrl: moduleUrlIn(root),
+        version: "v",
+        commitFallback: noCheckout,
+      }),
+    ).toMatchObject({ commit: "farther", builtAt: "far" });
+    writeStamp(root, "dist/build-info.json", { commit: "nearer", builtAt: "near" });
+    expect(
+      resolveEasyBuildInfo({
+        moduleUrl: moduleUrlIn(root),
+        version: "v",
+        commitFallback: noCheckout,
+      }),
+    ).toMatchObject({ commit: "nearer", builtAt: "near" });
+  });
+
+  it("skips an unparseable stamp and keeps walking", () => {
+    const root = makeTree();
+    writeStamp(root, "dist/build-info.json", "{not json");
+    writeStamp(root, "build-info.json", { commit: "good", builtAt: "later" });
+    expect(
+      resolveEasyBuildInfo({
+        moduleUrl: moduleUrlIn(root),
+        version: "v",
+        commitFallback: noCheckout,
+      }),
+    ).toMatchObject({ commit: "good", builtAt: "later" });
+  });
+});
+
+describe("build info: an unstamped checkout", () => {
+  it("reports the commit from the checkout and unknown for the build time", () => {
+    const root = makeTree();
+    expect(
+      resolveEasyBuildInfo({
+        moduleUrl: moduleUrlIn(root),
+        version: "0.0.0",
+        commitFallback: () => "deadbee",
+      }),
+    ).toEqual({ version: "0.0.0", commit: "deadbee", builtAt: UNSTAMPED_BUILT_AT });
+  });
+
+  it("reports dev when no commit is reachable at all", () => {
+    const root = makeTree();
+    expect(
+      resolveEasyBuildInfo({
+        moduleUrl: moduleUrlIn(root),
+        version: "0.0.0",
+        commitFallback: noCheckout,
+      }),
+    ).toEqual({ version: "0.0.0", commit: UNSTAMPED_COMMIT, builtAt: UNSTAMPED_BUILT_AT });
+  });
+
+  it("a stamp with a blank commit falls back the same way", () => {
+    const root = makeTree();
+    writeStamp(root, "dist/build-info.json", { commit: "  ", builtAt: "2026-08-28T00:00:00Z" });
+    expect(
+      resolveEasyBuildInfo({
+        moduleUrl: moduleUrlIn(root),
+        version: "0.0.0",
+        commitFallback: () => "fromgit",
+      }),
+    ).toEqual({ version: "0.0.0", commit: "fromgit", builtAt: "2026-08-28T00:00:00Z" });
+  });
+
+  it("passes the 0.0.0 sentinel through verbatim: nothing invents a version", () => {
+    // The plugin's former stamp reader fabricated a `M.D.HHMM` date for the
+    // sentinel at every boot, which fed the update gate a version that no
+    // release tag could ever exceed. The gateway reports what it is.
+    const root = makeTree();
+    const info = resolveEasyBuildInfo({
+      moduleUrl: moduleUrlIn(root),
+      version: "0.0.0",
+      commitFallback: noCheckout,
+    });
+    expect(info.version).toBe("0.0.0");
+    expect(info.version).not.toMatch(/^\d{1,2}\.\d{1,2}\.\d{4}$/);
+  });
+
+  it("a module URL that is not a file URL yields no stamp", () => {
+    expect(readEasyBuildStamp("data:text/javascript,")).toBeNull();
+  });
+});
+
+describe("build info: the running gateway", () => {
+  it("reports its own VERSION and caches the identity for the process", () => {
+    const first = getEasyBuildInfo();
+    expect(first.version).toBe(VERSION);
+    expect(first.commit.length).toBeGreaterThan(0);
+    expect(first.builtAt.length).toBeGreaterThan(0);
+    expect(getEasyBuildInfo()).toBe(first);
+    resetEasyBuildInfoForTests();
+    expect(getEasyBuildInfo()).not.toBe(first);
+    expect(getEasyBuildInfo()).toEqual(first);
+  });
+});
