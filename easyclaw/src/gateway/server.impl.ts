@@ -147,10 +147,6 @@ import {
 import { syncManagedGroqCredential } from "../vault/managed-infrastructure-credentials.js";
 import { runAutomaticVaultBootMigration } from "../vault/migration/boot.js";
 import {
-  protectLegacyAgentCredentialFiles,
-  runAutomaticLegacyAgentCredentialFileMigration,
-} from "../vault/migration/legacy-agent-credential-file.js";
-import {
   claimVaultMigration,
   completeVaultMigration,
   getVaultService,
@@ -694,44 +690,6 @@ async function startOwnedGatewayServer(
       );
     }
 
-    if (vaultInstallation.profile === "legacy-compatible") {
-      const legacyAgentCredentialFileInput = {
-        stateDir: resolveStateDir(),
-        workspaceDirs: listAgentWorkspaceDirs(configSnapshot.config),
-        configPath: resolveConfigPath(),
-      };
-      try {
-        await protectLegacyAgentCredentialFiles(legacyAgentCredentialFileInput);
-        const retiredFileMigration = await runAutomaticLegacyAgentCredentialFileMigration({
-          service: await getVaultService(),
-          context: {
-            principalType: "operator",
-            principalId: "system:gateway-boot",
-            consumer: "vault-migration",
-            purpose: "automatic one-time retired credential-file cleanup",
-            operator: true,
-          },
-          ...legacyAgentCredentialFileInput,
-          profile: vaultInstallation.profile,
-          claimMigration: claimVaultMigration,
-          completeMigration: completeVaultMigration,
-          releaseMigration: releaseVaultMigration,
-        });
-        if (retiredFileMigration.status === "completed") {
-          log.info(
-            `gateway: retired credential-file cleanup completed (imported=${retiredFileMigration.imported} removed=${retiredFileMigration.removed})`,
-          );
-        } else if (retiredFileMigration.status === "deferred") {
-          log.warn(
-            `gateway: retired credential-file cleanup deferred (${retiredFileMigration.reason}); protected sources remain registered and it will retry next boot`,
-          );
-        }
-      } catch (err) {
-        log.warn(
-          `gateway: retired credential-file cleanup deferred; protected sources remain registered and it will retry next boot: ${String(err)}`,
-        );
-      }
-    }
   }
 
   let secretsDegradedMode: "last-known-good" | "disabled-consumers" | null = null;
