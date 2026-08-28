@@ -1,5 +1,6 @@
 import os from "node:os";
 import path from "node:path";
+import { easyConfigHomeUnder } from "../canon/paths.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import { resolveOAuthDir, resolveStateDir } from "./paths.js";
 
@@ -62,7 +63,7 @@ export function resolveCredentialLayout(
   );
   const stateCredentialsDir = path.join(stateDir, "credentials");
   const oauthDir = path.resolve(resolveOAuthDir(env, stateDir));
-  const legacyHomeCredentialsDir = path.join(legacyHomeDir, ".openclaw", "credentials");
+  const legacyHomeCredentialsDir = path.join(easyConfigHomeUnder(legacyHomeDir, env), "credentials");
 
   return {
     stateCredentialsDir,
