@@ -2,9 +2,9 @@ import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { resolveEasyConfigHome } from "../canon/paths.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { resolveRequiredHomeDir } from "./home-dir.js";
 import {
   entryThreshold,
   levelForFraction,
@@ -319,17 +319,17 @@ const defaultStatfs: StatfsFn = async (targetPath) => {
 };
 
 /**
- * `~/.openclaw`: the config home, which on k8s holds the workspaces and the
- * skill trees while the state dir holds transcripts and databases. Both are
- * ours and both can be large, so both are measured. Null when $HOME cannot be
- * resolved at all, which is a fail-open "unknown", never an error.
+ * The canon's config home, which on k8s holds the workspaces and the skill
+ * trees while the state dir holds transcripts and databases. Both are ours and
+ * both can be large, so both are measured. Null when $HOME cannot be resolved
+ * at all, which is a fail-open "unknown", never an error.
  */
 function resolveOpenclawHome(
   env: NodeJS.ProcessEnv = process.env,
   homedir: () => string = os.homedir,
 ): string | null {
   try {
-    return path.join(resolveRequiredHomeDir(env, homedir), ".openclaw");
+    return resolveEasyConfigHome(env, homedir);
   } catch {
     return null;
   }
@@ -338,9 +338,10 @@ function resolveOpenclawHome(
 /**
  * The workspace root deliberately lives under $HOME, not the state dir
  * (`src/canon/paths.ts` documents the exception) — on k8s the two
- * can be different PVC mounts, so it is a separate statfs target. Mirrors
- * `resolveDefaultAgentWorkspaceDir` in agents/workspace.ts (not imported:
- * infra must not depend on the agents layer).
+ * can be different PVC mounts, so it is a separate statfs target. It agrees
+ * with `resolveDefaultAgentWorkspaceDir` in agents/workspace.ts because both
+ * now hang off the canon's config home, not because this file copies it:
+ * infra must not depend on the agents layer.
  */
 function resolveWorkspaceRoots(
   env: NodeJS.ProcessEnv = process.env,
