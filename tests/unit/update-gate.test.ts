@@ -6,6 +6,7 @@ import * as path from "node:path";
 import {
   checkUpdateGate,
   clearUpdateGate,
+  listPendingUpdateVersions,
   resolveShippedUpdatesDir,
   readUpdateStatus,
   seedUpdateDbIfMissing,
@@ -198,5 +199,82 @@ describe("clearUpdateGate non-decrease", () => {
     });
 
     expect(readDb().updatedAt).not.toBe(stale);
+  });
+});
+
+/**
+ * The version window decides whether an operator ever sees a release note, and
+ * both of its bounds are load-bearing: the lower one stops a note being walked
+ * through twice, the upper one stops notes for a release this build has not
+ * reached from firing the gate early. A single "includes a newer note" test
+ * passes just as happily against code with no bounds at all, so each bound is
+ * pinned with the pair that constrains it.
+ */
+describe("listPendingUpdateVersions version window", () => {
+  function shipNote(version: string): void {
+    fs.mkdirSync(path.join(shippedUpdatesDir, "2099"), { recursive: true });
+    fs.writeFileSync(path.join(shippedUpdatesDir, "2099", `${version}.md`), `notes for ${version}\n`);
+  }
+
+  it("includes a note strictly newer than lastVersion", async () => {
+    shipNote("0.2.18");
+    await expect(listPendingUpdateVersions("0.2.17", "0.2.19")).resolves.toEqual(["0.2.18"]);
+  });
+
+  it("excludes a note equal to lastVersion (the lower bound is exclusive)", async () => {
+    shipNote("0.2.18");
+    await expect(listPendingUpdateVersions("0.2.18", "0.2.19")).resolves.toEqual([]);
+  });
+
+  it("includes a note equal to currentVersion (the upper bound is inclusive)", async () => {
+    shipNote("0.2.19");
+    await expect(listPendingUpdateVersions("0.2.17", "0.2.19")).resolves.toEqual(["0.2.19"]);
+  });
+
+  it("excludes a note newer than currentVersion (notes shipped ahead of the build)", async () => {
+    shipNote("0.3.0");
+    await expect(listPendingUpdateVersions("0.2.17", "0.2.19")).resolves.toEqual([]);
+  });
+
+  it("orders by semver, not by the order the filenames are read", async () => {
+    shipNote("0.2.9");
+    shipNote("0.2.10");
+    shipNote("0.2.2");
+    await expect(listPendingUpdateVersions("0.2.1", "0.2.19")).resolves.toEqual([
+      "0.2.2",
+      "0.2.9",
+      "0.2.10",
+    ]);
+  });
+
+  it("skips names that are not version-shaped and files that are not markdown", async () => {
+    shipNote("0.2.18");
+    fs.writeFileSync(path.join(shippedUpdatesDir, "2099", "README.md"), "not a version\n");
+    fs.writeFileSync(path.join(shippedUpdatesDir, "2099", "0.2.17.txt"), "not markdown\n");
+    await expect(listPendingUpdateVersions("0.2.1", "0.2.19")).resolves.toEqual(["0.2.18"]);
+  });
+
+  it("treats an absent shipped directory as no pending updates, never an error", async () => {
+    // Asserted rather than assumed: on a checkout that ships the directory this
+    // fails and says so, instead of passing without exercising the ENOENT path.
+    expect(fs.existsSync(shippedUpdatesDir)).toBe(false);
+    await expect(listPendingUpdateVersions("0.0.1", "9.9.9")).resolves.toEqual([]);
+  });
+});
+
+/**
+ * The resolver walks `..` from the module's own runtime location, so the notes
+ * are only ever found when the module sits one level below the directory the
+ * deploy copies them into (Dockerfile: `COPY updates
+ * /app/team-orchestration/version-updates`, next to the bundle at
+ * `/app/team-orchestration/dist/`). Nothing else asserts that adjacency, and
+ * losing it is silent: the gate finds zero notes, auto-clears, and no operator
+ * ever sees a release note again.
+ */
+describe("resolveShippedUpdatesDir deploy shape", () => {
+  it("resolves version-updates beside the plugin manifest, not inside the source tree", () => {
+    const dir = resolveShippedUpdatesDir();
+    expect(path.basename(dir)).toBe("version-updates");
+    expect(fs.existsSync(path.join(path.dirname(dir), "openclaw.plugin.json"))).toBe(true);
   });
 });
