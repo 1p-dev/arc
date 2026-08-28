@@ -1,7 +1,6 @@
 # Root .dockerignore — applies to builds with context "." (gateway Dockerfile,
-# Dockerfile.ui). services/voice-bot/ and services/search-indexer/ build with their
-# own
-# subdirectory contexts and keep their own ignore files.
+# Dockerfile.ui). services/voice-bot/ and services/search-indexer/ build with
+# their own subdirectory contexts and keep their own ignore files.
 
 # VCS internals. Build info comes from the BUILD_COMMIT/BUILD_VERSION args.
 .git

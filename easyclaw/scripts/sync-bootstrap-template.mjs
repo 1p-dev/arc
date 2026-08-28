@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Generates src/agents/bootstrap-templates/BOOTSTRAP.md from the single canonical
- * onboarding playbook at <repo>/deploy/templates/BOOTSTRAP.md.
+ * onboarding playbook at <repo>/ops/deploy/templates/BOOTSTRAP.md.
  *
  * Why this exists: BOOTSTRAP.md is the lead agent's first-run playbook. The
  * operator edits ONE copy (ops/deploy/templates/BOOTSTRAP.md); docker-setup.mjs

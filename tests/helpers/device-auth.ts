@@ -8,7 +8,7 @@
  * lets a test choose which credential field to send.
  *
  * Uses Node's global WebSocket (Node 22+) so it needs no extra dependency.
- * See openclaw-test/dist/gateway-client.js for the reference handshake and
+ * See tests/openclaw-test/dist/gateway-client.js for the reference handshake and
  * ui/src/gateway/client.ts for the production client.
  */
 import {
