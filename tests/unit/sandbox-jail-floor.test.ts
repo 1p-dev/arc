@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import { SANDBOX_BUILTINS, SUPPORT_TOOLS } from "../../plugin/src/agent-groups-access.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
-const sourcePath = path.join(repoRoot, "plugin", "src", "agent-groups-access.ts");
+// The list's one owner since chunk 07 stage one moved the policy data into the
+// gateway; the plugin path is a re-export shim of `openclaw/plugin-sdk/tool-policy`.
+const policyDir = path.join(repoRoot, "easyclaw", "src", "agents", "tools", "policy");
+const sourcePath = path.join(policyDir, "agent-groups-access.ts");
 
 /**
  * The jail floor is what an adversarial user on a public channel can reach. It
@@ -69,7 +72,7 @@ describe("the sandbox jail floor", () => {
     // Belt and braces. The floor omits it, and the group writes a deny so the
     // intent is legible in the agent's own config rather than implied by
     // absence. The invoke gate reads both.
-    const source = readFileSync(path.join(repoRoot, "plugin", "src", "agent-groups.ts"), "utf8");
+    const source = readFileSync(path.join(policyDir, "agent-groups.ts"), "utf8");
     const sandboxBlock = source.slice(source.indexOf("sandbox: {"));
     const deny = sandboxBlock.slice(sandboxBlock.indexOf("deny: ["), sandboxBlock.indexOf("]", sandboxBlock.indexOf("deny: [")));
     expect(deny).toContain("save_memory");

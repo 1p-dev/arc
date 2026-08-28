@@ -73,6 +73,15 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/update-gate.ts"),
       },
       {
+        // The tool policy resolver and its data (group definitions, hard
+        // exclusions, the visibility decision), gateway-owned since chunk 07
+        // stage one; the plugin's tools-visibility.ts and the group-file shims
+        // defer to it. Source rather than dist so the order and floor pins run
+        // against the implementation the gateway actually ships.
+        find: /^openclaw\/plugin-sdk\/tool-policy$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/tool-policy.ts"),
+      },
+      {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
         find: /^openclaw\/plugin-sdk\/provider-availability$/,

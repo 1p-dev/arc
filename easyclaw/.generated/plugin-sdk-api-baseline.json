@@ -442,7 +442,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 268,
+            "line": 275,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -478,7 +478,7 @@
           "exportName": "ReplyPayload",
           "kind": "type",
           "source": {
-            "line": 98,
+            "line": 114,
             "path": "src/auto-reply/types.ts"
           }
         },
@@ -577,7 +577,7 @@
           "exportName": "SubagentRunParams",
           "kind": "type",
           "source": {
-            "line": 36,
+            "line": 37,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -586,7 +586,7 @@
           "exportName": "SubagentRunResult",
           "kind": "type",
           "source": {
-            "line": 89,
+            "line": 90,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -997,7 +997,7 @@
           "exportName": "DmPolicySchema",
           "kind": "const",
           "source": {
-            "line": 372,
+            "line": 376,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1006,7 +1006,7 @@
           "exportName": "GroupPolicySchema",
           "kind": "const",
           "source": {
-            "line": 370,
+            "line": 374,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1015,7 +1015,7 @@
           "exportName": "MarkdownConfigSchema",
           "kind": "const",
           "source": {
-            "line": 406,
+            "line": 410,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -2386,7 +2386,7 @@
           "exportName": "buildCommandsMessage",
           "kind": "function",
           "source": {
-            "line": 961,
+            "line": 964,
             "path": "src/auto-reply/status.ts"
           }
         },
@@ -2395,7 +2395,7 @@
           "exportName": "buildCommandsMessagePaginated",
           "kind": "function",
           "source": {
-            "line": 970,
+            "line": 973,
             "path": "src/auto-reply/status.ts"
           }
         },
@@ -2431,7 +2431,7 @@
           "exportName": "buildHelpMessage",
           "kind": "function",
           "source": {
-            "line": 841,
+            "line": 844,
             "path": "src/auto-reply/status.ts"
           }
         },
@@ -3162,7 +3162,7 @@
           "exportName": "getChatChannelMeta",
           "kind": "function",
           "source": {
-            "line": 159,
+            "line": 155,
             "path": "src/channels/registry.ts"
           }
         },
@@ -3531,7 +3531,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 268,
+            "line": 275,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -3902,7 +3902,16 @@
           "exportName": "EngramMemoryCoordinatorState",
           "kind": "type",
           "source": {
-            "line": 276,
+            "line": 284,
+            "path": "src/engram/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EngramMemoryDeletion = EngramMemoryDeletion;",
+          "exportName": "EngramMemoryDeletion",
+          "kind": "type",
+          "source": {
+            "line": 232,
             "path": "src/engram/types.ts"
           }
         },
@@ -3929,7 +3938,7 @@
           "exportName": "EngramPluginRuntime",
           "kind": "type",
           "source": {
-            "line": 258,
+            "line": 259,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -3947,7 +3956,7 @@
           "exportName": "EngramSleepTriggerResult",
           "kind": "type",
           "source": {
-            "line": 255,
+            "line": 263,
             "path": "src/engram/types.ts"
           }
         }
@@ -4826,7 +4835,7 @@
           "exportName": "ModelProviderConfig",
           "kind": "type",
           "source": {
-            "line": 80,
+            "line": 83,
             "path": "src/config/types.models.ts"
           }
         },
@@ -5109,7 +5118,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 268,
+            "line": 275,
             "path": "src/plugins/runtime/types.ts"
           }
         }
@@ -5275,7 +5284,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 268,
+            "line": 275,
             "path": "src/plugins/runtime/types.ts"
           }
         },

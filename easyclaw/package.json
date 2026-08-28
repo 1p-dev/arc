@@ -132,6 +132,10 @@
       "types": "./dist/plugin-sdk/provider-availability.d.ts",
       "default": "./dist/plugin-sdk/provider-availability.js"
     },
+    "./plugin-sdk/tool-policy": {
+      "types": "./dist/plugin-sdk/tool-policy.d.ts",
+      "default": "./dist/plugin-sdk/tool-policy.js"
+    },
     "./plugin-sdk/session-transcript": {
       "types": "./dist/plugin-sdk/session-transcript.d.ts",
       "default": "./dist/plugin-sdk/session-transcript.js"
