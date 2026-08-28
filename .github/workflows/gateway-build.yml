@@ -47,11 +47,11 @@ jobs:
           df -h /
 
       - name: Init claw-code submodule
-        run: git submodule update --init --depth=1 claw-code
+        run: git submodule update --init --depth=1 services/claw-code
 
       - name: Resolve claw-code commit sha
         id: claw
-        run: echo "sha=$(git -C claw-code rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git -C services/claw-code rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
