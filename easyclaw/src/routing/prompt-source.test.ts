@@ -6,7 +6,7 @@
 // match wins.
 
 import { describe, expect, it } from "vitest";
-import { detectPromptSource } from "../../plugin/src/prompt-source.js";
+import { detectPromptSource } from "./prompt-source.js";
 
 describe("detectPromptSource", () => {
   it("reads the UI route marker as webchat", () => {

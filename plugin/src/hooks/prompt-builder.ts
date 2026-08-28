@@ -32,8 +32,10 @@ import {
   buildForceLoadedSection,
 } from "../skills-prompt-builder.js";
 import { buildPrimaryMemoryReadSection } from "../primary-memory-prompt.js";
-import { detectPromptSource } from "../prompt-source.js";
-import { resolveGatewayChannelForPrompt } from "../session-key-channel.js";
+import {
+  detectPromptSource,
+  resolveGatewayChannelForPrompt,
+} from "openclaw/plugin-sdk/easy-routing";
 import { buildSurfaceContext, hasDynamicSurface } from "../surface-presence.js";
 import { buildConversationModeContext } from "../conversation-modes.js";
 import { buildForgeSessionDirective, isForgeSession } from "../forge-directive.js";

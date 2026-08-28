@@ -96,6 +96,12 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-agents.ts"),
       },
       {
+        // Migration seam for the session-key classifiers the plugin used to
+        // own. Source rather than dist, same reason.
+        find: /^openclaw\/plugin-sdk\/easy-routing$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-routing.ts"),
+      },
+      {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
         find: /^openclaw\/plugin-sdk\/provider-availability$/,

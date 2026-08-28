@@ -664,6 +664,10 @@
       "types": "./dist/plugin-sdk/easy-agents.d.ts",
       "default": "./dist/plugin-sdk/easy-agents.js"
     },
+    "./plugin-sdk/easy-routing": {
+      "types": "./dist/plugin-sdk/easy-routing.d.ts",
+      "default": "./dist/plugin-sdk/easy-routing.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

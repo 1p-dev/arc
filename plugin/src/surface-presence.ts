@@ -1,7 +1,9 @@
 import { appendSystemEntry, type SystemEntryType } from "openclaw/plugin-sdk/system-entry";
 
-import { detectPromptSource } from "./prompt-source.js";
-import { extractGatewayChannelFromSessionKey } from "./session-key-channel.js";
+import {
+  detectPromptSource,
+  extractGatewayChannelFromSessionKey,
+} from "openclaw/plugin-sdk/easy-routing";
 
 /**
  * Surface presence -- the agent always knows where it is.

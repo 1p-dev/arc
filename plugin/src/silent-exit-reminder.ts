@@ -27,7 +27,7 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import { findClaimedTasksForSession } from "./registry.js";
 import { isOperatorEngaged } from "./operator-engagement.js";
-import { extractGatewayChannelFromSessionKey } from "./session-key-channel.js";
+import { extractGatewayChannelFromSessionKey } from "openclaw/plugin-sdk/easy-routing";
 import {
   clearAutoBumpPending,
   markAutoBumpPending,

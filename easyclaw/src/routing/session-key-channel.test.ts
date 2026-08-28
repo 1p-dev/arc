@@ -4,7 +4,7 @@ import {
   extractGatewayChannelFromSessionKey,
   isKnownGatewayChannel,
   resolveGatewayChannelForPrompt,
-} from "../../plugin/src/session-key-channel.js";
+} from "./session-key-channel.js";
 
 describe("session-key channel routing", () => {
   it("uses the live webchat context for shared main sessions", () => {
