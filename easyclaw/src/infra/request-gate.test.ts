@@ -1,9 +1,8 @@
-// Characterisation tests for the process-wide request gate, written against the
-// plugin implementation before chunk 01 moves it into the gateway. They pin the
-// four things callers actually depend on and that nothing else in the tree
-// re-implements: FIFO admission under a width, load shedding that never starts
-// the work, an execution deadline that begins AFTER admission, and the
-// globalThis registry that makes one key mean one gate per process.
+// Tests for the process-wide request gate. They pin the four things callers
+// actually depend on and that nothing else in the tree re-implements: FIFO
+// admission under a width, load shedding that never starts the work, an
+// execution deadline that begins AFTER admission, and the globalThis registry
+// that makes one key mean one gate per process.
 //
 // Every test uses a unique gate key. The registry is deliberately process-wide,
 // so a shared key would leak state between cases in the same file.
@@ -18,7 +17,7 @@ import {
   GateSkippedError,
   GateTimeoutError,
   getGate,
-} from "../../plugin/src/request-gate.js";
+} from "./request-gate.js";
 
 let keySeq = 0;
 function uniqueKey(name: string): string {

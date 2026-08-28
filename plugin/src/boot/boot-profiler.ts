@@ -38,7 +38,7 @@
 
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { getGate, gateWidthFromEnv } from "../request-gate.js";
+import { getGate, gateWidthFromEnv } from "openclaw/plugin-sdk/easy-infra";
 import * as nodePath from "node:path";
 
 const MB = 1024 * 1024;

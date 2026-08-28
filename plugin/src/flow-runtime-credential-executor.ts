@@ -4,7 +4,12 @@ import {
   setFlowRuntimeCredentialExecutor,
   type FlowRuntimeCredentialExecutorInput,
 } from "./flowRuntimeGateway.js";
-import { deleteGateIfIdle, GateQueueFullError, GateSkippedError, getGate } from "./request-gate.js";
+import {
+  deleteGateIfIdle,
+  GateQueueFullError,
+  GateSkippedError,
+  getGate,
+} from "openclaw/plugin-sdk/easy-infra";
 
 const RUNTIME_UID_MIN = 22_000;
 const RUNTIME_UID_MAX = 29_999;

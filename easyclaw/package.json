@@ -656,6 +656,10 @@
       "types": "./dist/plugin-sdk/update-gate.d.ts",
       "default": "./dist/plugin-sdk/update-gate.js"
     },
+    "./plugin-sdk/easy-infra": {
+      "types": "./dist/plugin-sdk/easy-infra.d.ts",
+      "default": "./dist/plugin-sdk/easy-infra.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

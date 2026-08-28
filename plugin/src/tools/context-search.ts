@@ -56,7 +56,7 @@ import { getAgentWorkspaceIdSync, workspaceGetDefault } from "./workspace-manage
 import {
   type FoldSearchResult,
 } from "./fold-client.js";
-import { gateWidthFromEnv, type GateRunOptions } from "../request-gate.js";
+import { gateWidthFromEnv, type GateRunOptions } from "openclaw/plugin-sdk/easy-infra";
 import {
   flowProjectEntityId,
   getProject,

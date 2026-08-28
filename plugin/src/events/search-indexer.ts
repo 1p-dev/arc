@@ -4,7 +4,12 @@ import type { PluginLogger } from "openclaw/plugin-sdk";
 import { buildJobSearchDocuments, buildTaskSearchDocuments, buildWorkspaceFileSearchScope } from "./search-documents.js";
 import type { DomainEvent, DomainEventSink } from "./types.js";
 import { bootTime } from "../boot/boot-profiler.js";
-import { abortReasonError, getGate, gateWidthFromEnv, type GateRunOptions } from "../request-gate.js";
+import {
+  abortReasonError,
+  getGate,
+  gateWidthFromEnv,
+  type GateRunOptions,
+} from "openclaw/plugin-sdk/easy-infra";
 
 type SearchIndexerConfig = {
   url?: string;

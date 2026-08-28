@@ -82,6 +82,14 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/tool-policy.ts"),
       },
       {
+        // Migration seam for the cross-cutting infrastructure the plugin used
+        // to own (the request gate first). Source rather than dist so any
+        // plugin-side suite that still reaches it runs against the code the
+        // gateway actually ships.
+        find: /^openclaw\/plugin-sdk\/easy-infra$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-infra.ts"),
+      },
+      {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
         find: /^openclaw\/plugin-sdk\/provider-availability$/,

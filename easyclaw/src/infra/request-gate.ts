@@ -1,12 +1,11 @@
 /**
  * Shared FIFO concurrency gates for remote back-ends.
  *
- * A gate bounds how many callers run a section at once, PROCESS-WIDE: the
- * plugin runs in-process in the gateway, so one gate governs every invocation
- * path that reaches the same backend -- parallel tool calls in a single
- * assistant turn, concurrent sessions/subagents, and the loopback
- * /tools/invoke path. This is the protection an in-call batcher cannot give
- * (pi-agent-core dispatches a turn's tool calls in parallel with no cap).
+ * A gate bounds how many callers run a section at once, PROCESS-WIDE: one gate
+ * governs every invocation path that reaches the same backend -- parallel tool
+ * calls in a single assistant turn, concurrent sessions and subagents, and the
+ * loopback /tools/invoke path. This is the protection an in-call batcher cannot
+ * give (pi-agent-core dispatches a turn's tool calls in parallel with no cap).
  *
  * States live in a globalThis registry so a bundle carrying a duplicate copy
  * of this module still shares ONE gate per key per process (same pattern as
@@ -21,9 +20,9 @@
  *   execution deadline, and the abort actually releases the backend instead
  *   of leaking an abandoned request.
  *
- * Keep this module dependency-free (no plugin/api/plugin-sdk imports):
- * boot-profiler imports it and must stay callable from api-less modules
- * (skills-sync, events, search-documents).
+ * Keep this module dependency-free (node builtins only). The boot profiler
+ * imports it, and must stay callable from modules that run before any runtime
+ * context exists (skills sync, event init, search documents).
  */
 
 export class GateSkippedError extends Error {

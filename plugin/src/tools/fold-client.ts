@@ -5,7 +5,12 @@
  * This client wraps the REST API exposed by a Fold instance.
  */
 
-import { abortReasonError, getGate, gateWidthFromEnv, type GateRunOptions } from "../request-gate.js";
+import {
+  abortReasonError,
+  getGate,
+  gateWidthFromEnv,
+  type GateRunOptions,
+} from "openclaw/plugin-sdk/easy-infra";
 import { resolveDefaultFoldEndpointCredential } from "../fold-endpoint-credentials.js";
 
 // ---------------------------------------------------------------------------
