@@ -652,14 +652,14 @@
       "types": "./dist/plugin-sdk/skill-catalog.d.ts",
       "default": "./dist/plugin-sdk/skill-catalog.js"
     },
-    "./extension-api": "./dist/extensionAPI.js",
-    "./cli-entry": "./openclaw.mjs"
-  },
-  "scripts": {
     "./plugin-sdk/update-gate": {
       "types": "./dist/plugin-sdk/update-gate.d.ts",
       "default": "./dist/plugin-sdk/update-gate.js"
     },
+    "./extension-api": "./dist/extensionAPI.js",
+    "./cli-entry": "./openclaw.mjs"
+  },
+  "scripts": {
     "audit:seams": "node scripts/audit-seams.mjs",
     "build": "node scripts/sync-bootstrap-template.mjs && pnpm canvas:a2ui:bundle && node scripts/tsdown-build.mjs && node scripts/runtime-postbuild.mjs && node scripts/build-stamp.mjs && pnpm build:plugin-sdk:dts && node --import tsx scripts/write-plugin-sdk-entry-dts.ts && node --import tsx scripts/canvas-a2ui-copy.ts && node --import tsx scripts/copy-hook-metadata.ts && node --import tsx scripts/copy-export-html-templates.ts && node --import tsx scripts/copy-bootstrap-templates.ts && node --import tsx scripts/copy-engram-assets.ts && node --import tsx scripts/copy-compaction-assets.ts && node --import tsx scripts/write-build-info.ts && node --import tsx scripts/write-cli-startup-metadata.ts",
     "build:docker": "node scripts/sync-bootstrap-template.mjs && node scripts/tsdown-build.mjs && node scripts/runtime-postbuild.mjs && node scripts/build-stamp.mjs && node --import tsx scripts/canvas-a2ui-copy.ts && node --import tsx scripts/copy-hook-metadata.ts && node --import tsx scripts/copy-export-html-templates.ts && node --import tsx scripts/copy-bootstrap-templates.ts && node --import tsx scripts/copy-engram-assets.ts && node --import tsx scripts/copy-compaction-assets.ts && node --import tsx scripts/write-build-info.ts && node --import tsx scripts/write-cli-startup-metadata.ts",
