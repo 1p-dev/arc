@@ -1,0 +1,390 @@
+/**
+ * How an agent's capability profile is composed, and what the coordinator is
+ * shown as a result.
+ *
+ * `agent-registry-authority.test.ts` pins the half that matters for existence
+ * (a profile never manufactures an agent). This file pins the other half: the
+ * layering of the on-disk card over the built-in defaults, the reserved agents
+ * whose profiles may not be overridden from disk, and the agent-selection block
+ * the coordinator reasons over.
+ *
+ * Two of these are guards with teeth. Reserved profiles are pinned because
+ * passthrough's card has been seen carrying `role: worker`, which advertised a
+ * tool-less relay endpoint as a dispatchable teammate. And the built-in layer
+ * is what keeps `role` populated at all, so an agent that loses it either
+ * vanishes from routing or becomes dispatchable, depending on which filter
+ * reads it first.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  BUILTIN_PROFILES,
+  buildAgentSelectionBlock,
+  getAgentProfile,
+  getAllAgentProfiles,
+  getPreloadSkills,
+  loadPreloadSkillsFromConfig,
+  setPreloadSkills,
+  type AgentProfile,
+} from "../../plugin/src/agent-registry.js";
+import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
+
+let directory = "";
+let previousConfigPath: string | undefined;
+let previousAgentFiles: string | undefined;
+let previousStateDir: string | undefined;
+
+function register(entries: Array<Record<string, unknown> & { id: string }>): void {
+  const agentsRoot = path.join(directory, "agents");
+  fs.rmSync(agentsRoot, { recursive: true, force: true });
+  for (const entry of entries) {
+    const agentDir = path.join(agentsRoot, entry.id);
+    fs.mkdirSync(agentDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(agentDir, "agent.json"),
+      `${JSON.stringify({ schemaVersion: 1, agent: entry })}\n`,
+    );
+  }
+  fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH!, "{}\n");
+  clearAgentProfileCache();
+}
+
+function writeCard(agentId: string, card: Record<string, unknown>): void {
+  const agentDir = path.join(directory, "agents", agentId);
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.writeFileSync(path.join(agentDir, "profile.json"), `${JSON.stringify(card)}\n`);
+  clearAgentProfileCache();
+}
+
+function readCard(agentId: string): Record<string, unknown> {
+  return JSON.parse(
+    fs.readFileSync(path.join(directory, "agents", agentId, "profile.json"), "utf-8"),
+  ) as Record<string, unknown>;
+}
+
+beforeEach(() => {
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-profile-composition-"));
+  previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
+  previousAgentFiles = process.env.OPENCLAW_AGENT_FILES;
+  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  process.env.OPENCLAW_STATE_DIR = directory;
+  process.env.OPENCLAW_CONFIG_PATH = path.join(directory, "openclaw.json");
+  process.env.OPENCLAW_AGENT_FILES = "only";
+  clearAgentProfileCache();
+});
+
+afterEach(() => {
+  for (const [name, value] of [
+    ["OPENCLAW_CONFIG_PATH", previousConfigPath],
+    ["OPENCLAW_AGENT_FILES", previousAgentFiles],
+    ["OPENCLAW_STATE_DIR", previousStateDir],
+  ] as const) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+  clearAgentProfileCache();
+  fs.rmSync(directory, { recursive: true, force: true });
+});
+
+describe("reserved system agents", () => {
+  it("ships fixed profiles for passthrough and engram", () => {
+    expect(BUILTIN_PROFILES.find((p) => p.agentId === "passthrough")?.role).toBe("passthrough");
+    expect(BUILTIN_PROFILES.find((p) => p.agentId === "engram")?.role).toBe("engram");
+  });
+
+  it("ignores a card that tries to make passthrough a worker", () => {
+    register([{ id: "passthrough" }]);
+    writeCard("passthrough", {
+      agentId: "passthrough",
+      name: "Hijacked",
+      role: "worker",
+      capabilities: ["everything"],
+      strengths: "anything you like",
+      antiPatterns: [],
+    });
+
+    const profile = getAgentProfile("passthrough");
+    expect(profile?.role).toBe("passthrough");
+    expect(profile?.name).toBe("Passthrough");
+    expect(profile?.capabilities).not.toContain("everything");
+  });
+
+  it("ignores a card that tries to make engram a worker", () => {
+    register([{ id: "engram" }]);
+    writeCard("engram", { agentId: "engram", name: "Hijacked", role: "worker" });
+
+    expect(getAgentProfile("engram")?.role).toBe("engram");
+  });
+
+  it("resolves a reserved agent that is not registered at all", () => {
+    register([{ id: "main" }]);
+
+    expect(getAgentProfile("passthrough")?.role).toBe("passthrough");
+    expect(getAgentProfile("engram")?.role).toBe("engram");
+  });
+
+  it("lists the reserved agents once when they are registered", () => {
+    register([{ id: "main" }, { id: "passthrough" }, { id: "engram" }]);
+
+    const ids = getAllAgentProfiles().map((profile) => profile.agentId);
+    expect(ids.filter((id) => id === "passthrough")).toHaveLength(1);
+    expect(ids.filter((id) => id === "engram")).toHaveLength(1);
+  });
+});
+
+describe("composing a card over the built-in defaults", () => {
+  it("uses the built-in profile when the agent has no card", () => {
+    register([{ id: "general" }]);
+
+    const profile = getAgentProfile("general");
+    expect(profile?.name).toBe("General");
+    expect(profile?.domain).toBe("general");
+    expect(profile?.role).toBe("worker");
+    expect(profile?.preloadSkills).toEqual(["web-tools"]);
+  });
+
+  it("lets the card win field by field", () => {
+    register([{ id: "general" }]);
+    writeCard("general", {
+      agentId: "general",
+      name: "Reassigned",
+      domain: "support",
+      capabilities: ["triage"],
+      strengths: "front line",
+      antiPatterns: ["deep work"],
+    });
+
+    const profile = getAgentProfile("general");
+    expect(profile?.name).toBe("Reassigned");
+    expect(profile?.domain).toBe("support");
+    expect(profile?.capabilities).toEqual(["triage"]);
+    expect(profile?.strengths).toBe("front line");
+    expect(profile?.antiPatterns).toEqual(["deep work"]);
+    // Not restated by the card, so the built-in layer still supplies it.
+    expect(profile?.role).toBe("worker");
+  });
+
+  it("falls back to the built-in name when the card's is blank", () => {
+    register([{ id: "general" }]);
+    writeCard("general", { agentId: "general", name: "   " });
+
+    expect(getAgentProfile("general")?.name).toBe("General");
+  });
+
+  it("gives a card-only agent every required field", () => {
+    register([{ id: "scout" }]);
+    writeCard("scout", {
+      agentId: "scout",
+      name: "Scout",
+      domain: "research",
+      role: "worker",
+      capabilities: ["search"],
+      strengths: "finds things",
+      antiPatterns: [],
+    });
+
+    expect(getAgentProfile("scout")).toMatchObject({
+      agentId: "scout",
+      name: "Scout",
+      domain: "research",
+      role: "worker",
+      capabilities: ["search"],
+    });
+  });
+
+  it("defaults a card that names no role or domain", () => {
+    register([{ id: "scout" }]);
+    writeCard("scout", { agentId: "scout", name: "Scout" });
+
+    expect(getAgentProfile("scout")).toMatchObject({
+      domain: "general",
+      role: "worker",
+      capabilities: [],
+      strengths: "",
+      antiPatterns: [],
+    });
+  });
+
+  it("still routes an agent with neither card nor built-in", () => {
+    register([{ id: "scout", name: "Scout" }]);
+
+    expect(getAgentProfile("scout")).toEqual({
+      agentId: "scout",
+      name: "Scout",
+      domain: "general",
+      role: "worker",
+      capabilities: [],
+      strengths: "",
+      antiPatterns: [],
+    });
+  });
+});
+
+describe("the model override", () => {
+  it("comes from the registration entry, not the card", () => {
+    register([{ id: "general", model: { primary: "claude-sonnet-4-5" } }]);
+
+    expect(getAgentProfile("general")?.model).toBe("claude-sonnet-4-5");
+  });
+
+  it("is absent when the entry names no model", () => {
+    register([{ id: "general" }]);
+
+    expect(getAgentProfile("general")?.model).toBeUndefined();
+  });
+
+  it("does not reach an agent with neither card nor built-in", () => {
+    // Pinned as it behaves: that branch returns its minimal profile before the
+    // model is read.
+    register([{ id: "scout", model: { primary: "claude-sonnet-4-5" } }]);
+
+    expect(getAgentProfile("scout")?.model).toBeUndefined();
+  });
+
+  it("is never written into the card", async () => {
+    register([{ id: "general", model: { primary: "claude-sonnet-4-5" } }]);
+
+    await setPreloadSkills("general", ["web-tools", "fold-api"]);
+
+    expect(readCard("general").model).toBeUndefined();
+    expect(readCard("general").preloadSkills).toEqual(["web-tools", "fold-api"]);
+  });
+});
+
+describe("preloadSkills", () => {
+  it("reads the agent's list", () => {
+    register([{ id: "general" }]);
+
+    expect(getPreloadSkills("general")).toEqual(["web-tools"]);
+  });
+
+  it("returns an empty list for an agent that has none", () => {
+    register([{ id: "scout" }]);
+
+    expect(getPreloadSkills("scout")).toEqual([]);
+  });
+
+  it("returns an empty list for an unregistered agent", () => {
+    register([{ id: "general" }]);
+
+    expect(getPreloadSkills("ghost")).toEqual([]);
+  });
+
+  it("persists an override to the card so it survives a restart", async () => {
+    register([{ id: "general" }]);
+
+    await setPreloadSkills("general", ["fold-api"]);
+
+    expect(readCard("general").preloadSkills).toEqual(["fold-api"]);
+    expect(getPreloadSkills("general")).toEqual(["fold-api"]);
+  });
+
+  it("refuses to write a card for the reserved engram agent", async () => {
+    register([{ id: "engram" }]);
+
+    await setPreloadSkills("engram", ["anything"]);
+
+    expect(fs.existsSync(path.join(directory, "agents", "engram", "profile.json"))).toBe(false);
+  });
+
+  it("writes nothing for an agent that does not exist", async () => {
+    register([{ id: "general" }]);
+
+    await setPreloadSkills("ghost", ["anything"]);
+
+    expect(fs.existsSync(path.join(directory, "agents", "ghost", "profile.json"))).toBe(false);
+  });
+
+  it("applies only the legacy config entries that carry a list", async () => {
+    register([{ id: "general" }, { id: "scout" }]);
+    writeCard("scout", { agentId: "scout", name: "Scout" });
+
+    await loadPreloadSkillsFromConfig([
+      { id: "general", preloadSkills: ["fold-api"] },
+      { id: "scout" },
+      { id: "ghost", preloadSkills: ["ignored"] },
+    ]);
+
+    expect(getPreloadSkills("general")).toEqual(["fold-api"]);
+    expect(readCard("scout").preloadSkills).toBeUndefined();
+    expect(fs.existsSync(path.join(directory, "agents", "ghost", "profile.json"))).toBe(false);
+  });
+});
+
+describe("buildAgentSelectionBlock", () => {
+  function selectionFor(allowed: string[], reason?: string): string {
+    return buildAgentSelectionBlock(new Set(allowed), reason);
+  }
+
+  it("lists only worker-role agents the caller is allowed to see", () => {
+    register([{ id: "general" }, { id: "coordinator" }, { id: "passthrough" }, { id: "engram" }]);
+
+    const block = selectionFor(["general", "coordinator", "passthrough", "engram"]);
+    expect(block).toContain("**general** (General):");
+    // Non-worker roles never appear, even when allowed.
+    expect(block).not.toContain("**coordinator**");
+    expect(block).not.toContain("**passthrough**");
+    expect(block).not.toContain("**engram**");
+  });
+
+  it("drops a worker the caller is not allowed to see", () => {
+    register([{ id: "general" }, { id: "main" }]);
+
+    const block = selectionFor(["general"]);
+    expect(block).toContain("**general**");
+    expect(block).not.toContain("**main**");
+  });
+
+  it("tags the agent's model override", () => {
+    register([{ id: "general", model: { primary: "claude-sonnet-4-5" } }]);
+
+    expect(selectionFor(["general"])).toContain("**general** (General) [model: claude-sonnet-4-5]:");
+  });
+
+  it("says why the list is empty, in the caller's words when it has them", () => {
+    register([{ id: "general" }]);
+
+    expect(selectionFor([])).toContain("(no worker agents are available in this job's Project)");
+    expect(selectionFor([], "the Project has no workers")).toContain(
+      "the Project has no workers",
+    );
+  });
+
+  it("always closes with the four selection rules", () => {
+    register([{ id: "general" }]);
+
+    const block = selectionFor(["general"]);
+    expect(block).toContain("### Agent Selection Rules");
+    expect(block).toContain("1. Assign tasks only to agents listed above.");
+    expect(block).toContain(
+      "3. When multiple agents could fit, prefer the specialist over `general`.",
+    );
+    expect(block).toContain(
+      "4. If no listed agent fits, report the gap instead of guessing another agent id.",
+    );
+  });
+
+  it("still renders the rules when the registration authority is unreadable", () => {
+    fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH!, "{not json\n");
+
+    const block = selectionFor(["general"]);
+    expect(block).toContain("(no worker agents are available in this job's Project)");
+    expect(block).toContain("### Agent Selection Rules");
+  });
+});
+
+describe("BUILTIN_PROFILES", () => {
+  it("carries the four ids a fresh install provisions plus the two reserved agents", () => {
+    expect(BUILTIN_PROFILES.map((profile: AgentProfile) => profile.agentId)).toEqual([
+      "main",
+      "general",
+      "passthrough",
+      "flowdown-compiler",
+      "engram",
+      "coordinator",
+    ]);
+  });
+});
