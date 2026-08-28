@@ -25,7 +25,7 @@ Thumbs.db
 .env.test
 deploy/.env
 deploy/docker-compose.override.yml
-voice-bot/docker-compose.override.yml
+services/voice-bot/docker-compose.override.yml
 
 # .NET
 wrapper/bin/
@@ -58,7 +58,7 @@ plugin-email-channel/.state/
 .docker-volumes/
 .docker-files/
 .tmp*
-voice-bot/.venv*
+services/voice-bot/.venv*
 *__pycache__*
 plugin/registry.db
 plugin/skills-index.json
