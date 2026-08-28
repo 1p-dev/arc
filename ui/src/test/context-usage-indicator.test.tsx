@@ -1,7 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 
-import { ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
+import {
+  CompactConversationDialog,
+  ContextUsageIndicator,
+} from "@/components/chat/ContextUsageIndicator";
 import { finishSidebarNavigation } from "@/lib/sidebar-navigation";
 
 const state = vi.hoisted(() => ({
@@ -509,5 +512,43 @@ describe("the context gauge never divides across two models", () => {
     fireEvent.focus(trigger);
     const tooltip = await screen.findByRole("tooltip");
     expect(within(tooltip).getByText("64k / 128k (50%)")).toBeInTheDocument();
+  });
+});
+
+describe("compaction dialog new-chat option", () => {
+  it("offers starting fresh beside compacting, and closes without compacting", () => {
+    const onCompactRequest = vi.fn();
+    const onNewChat = vi.fn();
+    const onOpenChange = vi.fn();
+
+    render(
+      <CompactConversationDialog
+        open
+        onOpenChange={onOpenChange}
+        onCompactRequest={onCompactRequest}
+        onNewChat={onNewChat}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /New chat/ }));
+
+    // Starting fresh must not also rewrite this conversation's memory: the
+    // whole point is that it leaves the current chat exactly as it is.
+    expect(onNewChat).toHaveBeenCalledTimes(1);
+    expect(onCompactRequest).not.toHaveBeenCalled();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("shows only the compaction choices when no new-chat action is supplied", () => {
+    render(
+      <CompactConversationDialog
+        open
+        onOpenChange={vi.fn()}
+        onCompactRequest={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Compact now" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /New chat/ })).not.toBeInTheDocument();
   });
 });

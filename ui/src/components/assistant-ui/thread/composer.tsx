@@ -66,6 +66,8 @@ import { useChatComposer, useChatUploadProgress } from "@/components/assistant-u
 import { useSingleModelLookup, splitModelRef } from "@/monitors/hooks";
 import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
+import { useStartAgentChat } from "@/hooks/useStartAgentChat";
+import { parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { CompactLayoutContext } from "./contexts";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import {
@@ -724,6 +726,18 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     draftId: composerDraftId,
     agentName: composerAgentName,
   } = useChatComposer();
+  // The compaction dialog offers "New chat" as the other way to get the clean
+  // break it talks about. Built here rather than in the gauge: the gauge is a
+  // leaf that several tests render on its own, and giving it routing would
+  // have made every one of them need a Router.
+  const startAgentChat = useStartAgentChat();
+  const newChatAgentId = composerSessionKey
+    ? parseAgentIdFromKey(composerSessionKey)
+    : undefined;
+  const startNewChatWithAgent = useCallback(() => {
+    if (newChatAgentId) startAgentChat(newChatAgentId);
+  }, [startAgentChat, newChatAgentId]);
+
   const [recorderState, recorderControls] = useAudioRecorder({
     ownerId: composerDraftId,
     sessionKey: composerSessionKey,
@@ -1480,6 +1494,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                           sessionKey={composerSessionKey}
                           confirmOpen={compactConfirmOpen}
                           onConfirmOpenChange={setCompactConfirmOpen}
+                          onNewChat={startNewChatWithAgent}
                           onCompactRequest={() => {
                             // Inject the `/compact` slash command into the composer
                             // and send it. chat.send treats `/compact` as a server-

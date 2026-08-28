@@ -40,6 +40,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { MessageSquarePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { getSidebarChatControlsHandoff } from "@/lib/sidebar-navigation";
@@ -136,10 +137,13 @@ const fullTokenFormatter = new Intl.NumberFormat("en-GB", {
   maximumFractionDigits: 0,
 });
 
-function CompactConversationDialog({
+/** Exported for tests: the gauge that renders it needs far more scaffolding
+ *  than the dialog's own choices do. */
+export function CompactConversationDialog({
   open,
   onOpenChange,
   onCompactRequest,
+  onNewChat,
   usage,
   measuredOn,
   measuredTokens,
@@ -147,6 +151,8 @@ function CompactConversationDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCompactRequest: () => void;
+  /** Start a fresh chat with the same agent instead of compacting. */
+  onNewChat?: () => void;
   usage?: {
     effective: number;
     contextWindow: number;
@@ -211,17 +217,39 @@ function CompactConversationDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="sm:flex-row sm:justify-between">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              onOpenChange(false);
-              onCompactRequest();
-            }}
-            className="bg-muted text-muted-foreground hover:bg-muted/80"
-          >
-            Compact now
-          </Button>
+          {/* The two ways to get the clean break the text above describes, side
+              by side. A new chat keeps this conversation exactly as it is and
+              starts somewhere empty; compacting rewrites this one's memory in
+              place. The operator is here because context is filling up, and
+              starting fresh is often the better answer -- it was just not
+              offered, so the only door out of this dialog was to compact or to
+              do nothing. */}
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                onOpenChange(false);
+                onCompactRequest();
+              }}
+              className="bg-muted text-muted-foreground hover:bg-muted/80"
+            >
+              Compact now
+            </Button>
+            {onNewChat ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  onOpenChange(false);
+                  onNewChat();
+                }}
+              >
+                <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
+                New chat
+              </Button>
+            ) : null}
+          </div>
           <Button type="button" autoFocus onClick={() => onOpenChange(false)}>
             Not now
           </Button>
@@ -277,6 +305,7 @@ export function ContextUsageIndicator({
   onCompactRequest,
   confirmOpen: controlledOpen,
   onConfirmOpenChange,
+  onNewChat,
 }: {
   sessionRow: SessionUsageRow | undefined;
   /**
@@ -288,6 +317,12 @@ export function ContextUsageIndicator({
    * gauge falls back to the legacy row + active-model derivation.
    */
   sessionKey?: string;
+  /**
+   * Start a fresh chat with the same agent. Passed in rather than built here:
+   * routing does not belong to a gauge, and building it here would have made
+   * every render of this component require a Router.
+   */
+  onNewChat?: () => void;
   /**
    * When provided, the gauge is clickable: clicking opens a confirm
    * dialog ("Compacting is useful, but ...") and on confirm calls this
@@ -610,6 +645,7 @@ export function ContextUsageIndicator({
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         onCompactRequest={onCompactRequest}
+        onNewChat={onNewChat}
         usage={{ effective, contextWindow, pct, pctRounded, barClass }}
       />
     </>
