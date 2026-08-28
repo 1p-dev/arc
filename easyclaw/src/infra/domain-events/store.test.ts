@@ -1,3 +1,6 @@
+import * as nodeFs from "node:fs";
+import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
 /**
  * The domain event store's read and write path.
  *
@@ -15,28 +18,29 @@
  * empty-string-to-undefined rule on the optional ids, and the store sink.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import * as nodeFs from "node:fs";
-import * as nodeOs from "node:os";
-import * as nodePath from "node:path";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
 import {
   appendDomainEvent,
   createDomainEventStoreSink,
   getLatestDomainEventSeq,
   listDomainEventsSince,
-} from "../../plugin/src/events/store.js";
-import type { DomainEvent } from "../../plugin/src/events/types.js";
+} from "./store.js";
+import type { DomainEvent } from "./types.js";
 
 let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "domain-event-store-"));
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
 });
 
 afterEach(() => {
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -56,7 +60,9 @@ function mkEvent(overrides: Partial<DomainEvent> = {}): DomainEvent {
 }
 
 function rawRow(seq: number): Record<string, unknown> {
-  return getDb().prepare("SELECT * FROM domain_events WHERE seq = ?").get(seq) as Record<string, unknown>;
+  return getOrchestrationDb()
+    .prepare("SELECT * FROM domain_events WHERE seq = ?")
+    .get(seq) as Record<string, unknown>;
 }
 
 describe("appendDomainEvent", () => {
@@ -135,13 +141,15 @@ describe("listDomainEventsSince", () => {
     await seed(3);
     const rows = await listDomainEventsSince();
     expect(rows.map((row) => row.entityId)).toEqual(["e-0", "e-1", "e-2"]);
-    expect(rows.map((row) => row.seq)).toEqual([...rows].sort((a, b) => a.seq - b.seq).map((row) => row.seq));
+    expect(rows.map((row) => row.seq)).toEqual(
+      [...rows].toSorted((a, b) => a.seq - b.seq).map((row) => row.seq),
+    );
   });
 
   it("returns only events strictly after the cursor", async () => {
     await seed(4);
     const all = await listDomainEventsSince();
-    const rows = await listDomainEventsSince({ cursor: all[1]!.seq });
+    const rows = await listDomainEventsSince({ cursor: all[1].seq });
     // Strictly after: a consumer that re-sends its last seq must not be handed
     // that event a second time.
     expect(rows.map((row) => row.entityId)).toEqual(["e-2", "e-3"]);
@@ -196,9 +204,11 @@ describe("listDomainEventsSince", () => {
     let cursor = 0;
     for (;;) {
       const page = await listDomainEventsSince({ cursor, limit: 3 });
-      if (page.length === 0) break;
+      if (page.length === 0) {
+        break;
+      }
       seen.push(...page.map((row) => row.entityId));
-      cursor = page[page.length - 1]!.seq;
+      cursor = page[page.length - 1].seq;
     }
     expect(seen).toEqual(["e-0", "e-1", "e-2", "e-3", "e-4", "e-5", "e-6"]);
   });
@@ -206,7 +216,7 @@ describe("listDomainEventsSince", () => {
 
 describe("the row to event conversion", () => {
   async function readBack(row: Partial<Record<string, unknown>>): Promise<Record<string, unknown>> {
-    getDb()
+    getOrchestrationDb()
       .prepare(
         `INSERT INTO domain_events (type, scopeKey, entityType, entityId, jobId, workspaceId, taskId, runId, payload, createdAt)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -228,7 +238,9 @@ describe("the row to event conversion", () => {
   }
 
   it("parses a JSON object payload", async () => {
-    expect((await readBack({ payload: JSON.stringify({ action: "save" }) })).payload).toEqual({ action: "save" });
+    expect((await readBack({ payload: JSON.stringify({ action: "save" }) })).payload).toEqual({
+      action: "save",
+    });
   });
 
   it("drops a payload that is valid JSON but not an object", async () => {

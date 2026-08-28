@@ -18,7 +18,7 @@ const bus = vi.hoisted(() => ({ published: [] as Array<Record<string, unknown>> 
 
 // importOriginal plus one override: `bus.js` also exports the subscriber and
 // sink API, and a bare factory would blank those for any other importer.
-vi.mock("../../plugin/src/events/bus.js", async (importOriginal) => ({
+vi.mock("./bus.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   publishDomainEvent: async (event: Record<string, unknown>) => {
     bus.published.push(event);
@@ -48,7 +48,7 @@ import {
   emitWorkspaceFilesUpdated,
   emitWorkspaceUpdated,
   sessionIndexReadScopeId,
-} from "../../plugin/src/events/publishers.js";
+} from "./publishers.js";
 
 beforeEach(() => {
   bus.published.length = 0;
@@ -56,7 +56,7 @@ beforeEach(() => {
 
 function only(): Record<string, unknown> {
   expect(bus.published).toHaveLength(1);
-  return bus.published[0]!;
+  return bus.published[0];
 }
 
 /**
@@ -243,7 +243,11 @@ describe("session-index publishers", () => {
       scopeKey: "session_index",
       entityType: "session_index",
       entityId: "project:p1|agent:a1",
-      payload: { unread: false, unreadAgentCount: 0, scope: { projectId: "p1", agentId: "a1", count: 7 } },
+      payload: {
+        unread: false,
+        unreadAgentCount: 0,
+        scope: { projectId: "p1", agentId: "a1", count: 7 },
+      },
     });
   });
 
@@ -426,7 +430,7 @@ describe("every publisher's common contract", () => {
 
     const emitted = bus.published.map((event) => String(event.type));
     expect(emitted).toHaveLength(DOMAIN_EVENT_TYPES.length);
-    expect([...emitted].sort()).toEqual([...DOMAIN_EVENT_TYPES].sort());
+    expect([...emitted].toSorted()).toEqual([...DOMAIN_EVENT_TYPES].toSorted());
   });
 
   it("pairs every event type with exactly one entity type", () => {
@@ -443,7 +447,9 @@ describe("every publisher's common contract", () => {
     const pairs = new Map<string, Set<string>>();
     for (const event of bus.published) {
       const type = String(event.type);
-      if (!pairs.has(type)) pairs.set(type, new Set());
+      if (!pairs.has(type)) {
+        pairs.set(type, new Set());
+      }
       pairs.get(type)!.add(String(event.entityType));
     }
     for (const [type, entityTypes] of pairs) {

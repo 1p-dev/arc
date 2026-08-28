@@ -1,23 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as busModule from "./bus.js";
+import type { DomainEvent } from "./types.js";
 
-import type { DomainEvent } from "../../plugin/src/events/types.js";
-
-// The bus keeps its sink and subscriber lists at module scope with no reset, so
-// each test needs a fresh module instance.
-async function freshBus() {
-  vi.resetModules();
-  return import("../../plugin/src/events/bus.js");
+// The bus keeps its sinks, subscribers and background chain on a shared
+// `globalThis` slot so the plugin loader's second evaluation lands on the same
+// bus. That slot survives `vi.resetModules()`, so a fresh module instance is
+// not a fresh bus: each case empties the real one instead.
+function freshBus(): typeof busModule {
+  busModule.resetDomainEventBusForTests();
+  return busModule;
 }
 
-const event = { type: "workspace.updated", entityId: "ws-a", workspaceId: "ws-a" } as unknown as DomainEvent;
+const event = {
+  type: "workspace.updated",
+  entityId: "ws-a",
+  workspaceId: "ws-a",
+} as unknown as DomainEvent;
 
 describe("publishDomainEvent subscriber delivery", () => {
   beforeEach(() => {
-    vi.resetModules();
+    busModule.resetDomainEventBusForTests();
   });
 
   it("notifies subscribers when no background sink is registered", async () => {
-    const bus = await freshBus();
+    const bus = freshBus();
     const seen: DomainEvent[] = [];
     bus.subscribeDomainEvents((e) => seen.push(e));
 
@@ -30,10 +36,21 @@ describe("publishDomainEvent subscriber delivery", () => {
   });
 
   it("notifies subscribers alongside inline and background sinks", async () => {
-    const bus = await freshBus();
+    const bus = freshBus();
     const order: string[] = [];
-    bus.registerDomainEventSink({ name: "inline", handle: async () => { order.push("inline"); } });
-    bus.registerDomainEventSink({ name: "bg", mode: "background", handle: async () => { order.push("bg"); } });
+    bus.registerDomainEventSink({
+      name: "inline",
+      handle: async () => {
+        order.push("inline");
+      },
+    });
+    bus.registerDomainEventSink({
+      name: "bg",
+      mode: "background",
+      handle: async () => {
+        order.push("bg");
+      },
+    });
     bus.subscribeDomainEvents(() => order.push("subscriber"));
 
     await bus.publishDomainEvent(event);
@@ -47,7 +64,7 @@ describe("publishDomainEvent subscriber delivery", () => {
   });
 
   it("keeps delivering to later subscribers when one throws", async () => {
-    const bus = await freshBus();
+    const bus = freshBus();
     const seen: string[] = [];
     bus.subscribeDomainEvents(() => {
       throw new Error("subscriber blew up");
@@ -59,7 +76,7 @@ describe("publishDomainEvent subscriber delivery", () => {
   });
 
   it("stops delivering after unsubscribe", async () => {
-    const bus = await freshBus();
+    const bus = freshBus();
     const seen: string[] = [];
     const unsubscribe = bus.subscribeDomainEvents(() => seen.push("hit"));
 
@@ -71,7 +88,7 @@ describe("publishDomainEvent subscriber delivery", () => {
   });
 
   it("hands every subscriber the published object itself", async () => {
-    const bus = await freshBus();
+    const bus = freshBus();
     const seen: DomainEvent[] = [];
     bus.subscribeDomainEvents((e) => seen.push(e));
     bus.subscribeDomainEvents((e) => seen.push(e));
@@ -84,7 +101,7 @@ describe("publishDomainEvent subscriber delivery", () => {
   });
 
   it("tolerates an unsubscribe called twice", async () => {
-    const bus = await freshBus();
+    const bus = freshBus();
     const seen: string[] = [];
     const unsubscribe = bus.subscribeDomainEvents(() => seen.push("hit"));
     const other = bus.subscribeDomainEvents(() => seen.push("other"));
@@ -105,11 +122,11 @@ describe("publishDomainEvent subscriber delivery", () => {
 
 describe("publishDomainEvent sink invocation", () => {
   beforeEach(() => {
-    vi.resetModules();
+    busModule.resetDomainEventBusForTests();
   });
 
   it("awaits inline sinks in registration order, before subscribers", async () => {
-    const bus = await freshBus();
+    const bus = freshBus();
     const order: string[] = [];
     bus.registerDomainEventSink({
       name: "first",
@@ -118,7 +135,12 @@ describe("publishDomainEvent sink invocation", () => {
         order.push("first");
       },
     });
-    bus.registerDomainEventSink({ name: "second", handle: () => { order.push("second"); } });
+    bus.registerDomainEventSink({
+      name: "second",
+      handle: () => {
+        order.push("second");
+      },
+    });
     bus.subscribeDomainEvents(() => order.push("subscriber"));
 
     await bus.publishDomainEvent(event);
@@ -129,11 +151,16 @@ describe("publishDomainEvent sink invocation", () => {
   });
 
   it("treats a sink with no mode as inline", async () => {
-    const bus = await freshBus();
+    const bus = freshBus();
     const order: string[] = [];
     // No `mode` key at all -- the `?? "inline"` default, which is what every
     // sink registered from events/init.ts except the search indexer relies on.
-    bus.registerDomainEventSink({ name: "defaulted", handle: () => { order.push("sink"); } });
+    bus.registerDomainEventSink({
+      name: "defaulted",
+      handle: () => {
+        order.push("sink");
+      },
+    });
     bus.subscribeDomainEvents(() => order.push("subscriber"));
 
     await bus.publishDomainEvent(event);
@@ -142,7 +169,7 @@ describe("publishDomainEvent sink invocation", () => {
   });
 
   it("isolates a failing inline sink and warns through the initialised logger", async () => {
-    const bus = await freshBus();
+    const bus = freshBus();
     const warn = vi.fn();
     bus.initializeDomainEventBus({ warn } as never);
     const order: string[] = [];
@@ -152,7 +179,12 @@ describe("publishDomainEvent sink invocation", () => {
         throw new Error("sink exploded");
       },
     });
-    bus.registerDomainEventSink({ name: "healthy", handle: () => { order.push("healthy"); } });
+    bus.registerDomainEventSink({
+      name: "healthy",
+      handle: () => {
+        order.push("healthy");
+      },
+    });
     bus.subscribeDomainEvents(() => order.push("subscriber"));
 
     await expect(bus.publishDomainEvent(event)).resolves.toBeUndefined();
@@ -165,7 +197,7 @@ describe("publishDomainEvent sink invocation", () => {
   });
 
   it("survives a failing sink with no logger initialised", async () => {
-    const bus = await freshBus();
+    const bus = freshBus();
     bus.registerDomainEventSink({
       name: "broken",
       handle: () => {
@@ -177,7 +209,7 @@ describe("publishDomainEvent sink invocation", () => {
   });
 
   it("runs background sinks after the publish resolves, in registration order", async () => {
-    const bus = await freshBus();
+    const bus = freshBus();
     const order: string[] = [];
     bus.registerDomainEventSink({
       name: "bg-first",
@@ -187,7 +219,13 @@ describe("publishDomainEvent sink invocation", () => {
         order.push("bg-first");
       },
     });
-    bus.registerDomainEventSink({ name: "bg-second", mode: "background", handle: () => { order.push("bg-second"); } });
+    bus.registerDomainEventSink({
+      name: "bg-second",
+      mode: "background",
+      handle: () => {
+        order.push("bg-second");
+      },
+    });
 
     await bus.publishDomainEvent(event);
     // The whole point of "background": the publisher is not held up by it.
@@ -198,7 +236,7 @@ describe("publishDomainEvent sink invocation", () => {
   });
 
   it("serialises background work across publishes rather than interleaving it", async () => {
-    const bus = await freshBus();
+    const bus = freshBus();
     const order: string[] = [];
     bus.registerDomainEventSink({
       name: "bg",
@@ -220,13 +258,15 @@ describe("publishDomainEvent sink invocation", () => {
   });
 
   it("keeps the background chain alive after a background sink fails", async () => {
-    const bus = await freshBus();
+    const bus = freshBus();
     const seen: string[] = [];
     bus.registerDomainEventSink({
       name: "flaky",
       mode: "background",
       handle: (e) => {
-        if (e.entityId === "a") throw new Error("background boom");
+        if (e.entityId === "a") {
+          throw new Error("background boom");
+        }
         seen.push(e.entityId);
       },
     });
@@ -241,7 +281,7 @@ describe("publishDomainEvent sink invocation", () => {
   });
 
   it("delivers to subscribers over a live list, so a self-unsubscribe skips the next one", async () => {
-    const bus = await freshBus();
+    const bus = freshBus();
     const seen: string[] = [];
     const first = bus.subscribeDomainEvents(() => {
       seen.push("first");

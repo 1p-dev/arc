@@ -12,23 +12,27 @@
 // sync-baselines-authority.test.ts; what remains here is the log's own
 // retention shape.
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
-import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb, getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { pruneSyncOperations } from "../../plugin/src/sync-operations-retention.js";
+import * as nodePath from "node:path";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { pruneSyncOperations } from "./sync-operations-retention.js";
 
 let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "sync-operations-retention-"));
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
 });
 
 afterEach(() => {
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -47,7 +51,7 @@ type OpRow = {
 };
 
 function insertOp(row: OpRow): void {
-  getDb()
+  getOrchestrationDb()
     .prepare(
       `INSERT INTO sync_operations (id, jobId, remoteId, mountId, direction, status, startedAt)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -69,12 +73,16 @@ function daysAgo(days: number): string {
 }
 
 function countRows(): number {
-  const row = getDb().prepare("SELECT COUNT(*) AS n FROM sync_operations").get() as { n?: number };
+  const row = getOrchestrationDb().prepare("SELECT COUNT(*) AS n FROM sync_operations").get() as {
+    n?: number;
+  };
   return Number(row?.n ?? 0);
 }
 
 function rowExists(id: string): boolean {
-  return Boolean(getDb().prepare("SELECT 1 AS hit FROM sync_operations WHERE id = ?").get(id));
+  return Boolean(
+    getOrchestrationDb().prepare("SELECT 1 AS hit FROM sync_operations WHERE id = ?").get(id),
+  );
 }
 
 describe("pruneSyncOperations", () => {
@@ -133,7 +141,11 @@ describe("pruneSyncOperations", () => {
   it("never deletes a running row or one newer than minAgeMs", async () => {
     insertOp({ id: "running-old", status: "running", startedAt: daysAgo(400) });
     for (let i = 0; i < 80; i += 1) {
-      insertOp({ id: `recent-${i}`, status: "failed", startedAt: new Date(Date.now() - i * 1000).toISOString() });
+      insertOp({
+        id: `recent-${i}`,
+        status: "failed",
+        startedAt: new Date(Date.now() - i * 1000).toISOString(),
+      });
     }
 
     await pruneSyncOperations({ cap: 10 });
@@ -219,8 +231,11 @@ describe("pruneSyncOperations", () => {
       expect(await pruneSyncOperations()).toBe(35);
       expect(countRows()).toBe(5);
     } finally {
-      if (saved === undefined) delete process.env.OPENCLAW_SYNC_OPERATION_CAP;
-      else process.env.OPENCLAW_SYNC_OPERATION_CAP = saved;
+      if (saved === undefined) {
+        delete process.env.OPENCLAW_SYNC_OPERATION_CAP;
+      } else {
+        process.env.OPENCLAW_SYNC_OPERATION_CAP = saved;
+      }
     }
   });
 
@@ -235,8 +250,11 @@ describe("pruneSyncOperations", () => {
       expect(await pruneSyncOperations()).toBe(0);
       expect(countRows()).toBe(40);
     } finally {
-      if (saved === undefined) delete process.env.OPENCLAW_SYNC_OPERATION_CAP;
-      else process.env.OPENCLAW_SYNC_OPERATION_CAP = saved;
+      if (saved === undefined) {
+        delete process.env.OPENCLAW_SYNC_OPERATION_CAP;
+      } else {
+        process.env.OPENCLAW_SYNC_OPERATION_CAP = saved;
+      }
     }
   });
 });

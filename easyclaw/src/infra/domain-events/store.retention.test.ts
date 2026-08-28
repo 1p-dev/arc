@@ -4,34 +4,35 @@
 // ~76 MB on mai, never pruned since 2026-03-08), bloating the shared DB and
 // feeding a synchronous-write convoy. pruneDomainEvents() bounds it to the most
 // recent `cap` rows by seq while protecting anything newer than `minAgeMs`, and
-// checkpointWalTruncate() resets the WAL the deletes generate. These tests pin:
+// checkpointOrchestrationWal() resets the WAL the deletes generate. These tests pin:
 //   - the table is bounded to ~cap after a prune;
 //   - rows newer than minAgeMs are NEVER deleted, even beyond the cap;
 //   - the most recent rows survive;
-//   - checkpointWalTruncate() runs without throwing.
+//   - checkpointOrchestrationWal() runs without throwing.
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
-import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb, getDb, checkpointWalTruncate } from "openclaw/plugin-sdk/easy-orchestration-db";
+import * as nodePath from "node:path";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
-  appendDomainEvent,
-  pruneDomainEvents,
-  getLatestDomainEventSeq,
-} from "../../plugin/src/events/store.js";
-import type { DomainEvent } from "../../plugin/src/events/types.js";
+  checkpointOrchestrationWal,
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { appendDomainEvent, pruneDomainEvents, getLatestDomainEventSeq } from "./store.js";
+import type { DomainEvent } from "./types.js";
 
 let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "domain-events-retention-"));
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
 });
 
 afterEach(() => {
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -50,7 +51,9 @@ function mkEvent(createdAt: string, n: number): DomainEvent {
 }
 
 function rowCount(): number {
-  const row = getDb().prepare("SELECT COUNT(*) as c FROM domain_events").get() as { c: number };
+  const row = getOrchestrationDb().prepare("SELECT COUNT(*) as c FROM domain_events").get() as {
+    c: number;
+  };
   return Number(row.c);
 }
 
@@ -78,7 +81,9 @@ describe("pruneDomainEvents", () => {
     // The surviving window is the head: max seq unchanged, min seq == max-cap+1.
     const maxAfter = await getLatestDomainEventSeq();
     expect(maxAfter).toBe(maxBefore);
-    const minRow = getDb().prepare("SELECT MIN(seq) as s FROM domain_events").get() as { s: number };
+    const minRow = getOrchestrationDb()
+      .prepare("SELECT MIN(seq) as s FROM domain_events")
+      .get() as { s: number };
     expect(Number(minRow.s)).toBe(maxBefore - cap + 1);
   });
 
@@ -116,7 +121,9 @@ describe("pruneDomainEvents", () => {
     expect(rowCount()).toBe(30);
 
     // Every survivor is a fresh row.
-    const minRow = getDb().prepare("SELECT MIN(seq) as s FROM domain_events").get() as { s: number };
+    const minRow = getOrchestrationDb()
+      .prepare("SELECT MIN(seq) as s FROM domain_events")
+      .get() as { s: number };
     expect(Number(minRow.s)).toBe(101);
   });
 
@@ -130,8 +137,11 @@ describe("pruneDomainEvents", () => {
       expect(await pruneDomainEvents({ minAgeMs: 0 })).toBe(75);
       expect(rowCount()).toBe(25);
     } finally {
-      if (saved === undefined) delete process.env.OPENCLAW_DOMAIN_EVENT_CAP;
-      else process.env.OPENCLAW_DOMAIN_EVENT_CAP = saved;
+      if (saved === undefined) {
+        delete process.env.OPENCLAW_DOMAIN_EVENT_CAP;
+      } else {
+        process.env.OPENCLAW_DOMAIN_EVENT_CAP = saved;
+      }
     }
   });
 
@@ -144,8 +154,11 @@ describe("pruneDomainEvents", () => {
       expect(await pruneDomainEvents({ minAgeMs: 0 })).toBe(0);
       expect(rowCount()).toBe(30);
     } finally {
-      if (saved === undefined) delete process.env.OPENCLAW_DOMAIN_EVENT_CAP;
-      else process.env.OPENCLAW_DOMAIN_EVENT_CAP = saved;
+      if (saved === undefined) {
+        delete process.env.OPENCLAW_DOMAIN_EVENT_CAP;
+      } else {
+        process.env.OPENCLAW_DOMAIN_EVENT_CAP = saved;
+      }
     }
   });
 
@@ -168,11 +181,11 @@ describe("pruneDomainEvents", () => {
   });
 });
 
-describe("checkpointWalTruncate", () => {
+describe("checkpointOrchestrationWal", () => {
   it("runs without throwing on a WAL-mode file DB", async () => {
-    // getDb() opens in WAL mode; writing rows produces WAL frames.
+    // getOrchestrationDb() opens in WAL mode; writing rows produces WAL frames.
     await seed(10, new Date().toISOString());
-    expect(() => checkpointWalTruncate()).not.toThrow();
+    expect(() => checkpointOrchestrationWal()).not.toThrow();
     // DB is still usable afterwards.
     expect(rowCount()).toBe(10);
   });

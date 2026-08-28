@@ -1,3 +1,6 @@
+import * as nodeFs from "node:fs";
+import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
 /**
  * The throttled DB maintenance pass.
  *
@@ -14,36 +17,49 @@
  * nothing, both env caps are honoured, and a failure warns instead of throwing.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import * as nodeFs from "node:fs";
-import * as nodeOs from "node:os";
-import * as nodePath from "node:path";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { appendDomainEvent, runDbMaintenance } from "../../plugin/src/events/store.js";
-import type { DomainEvent } from "../../plugin/src/events/types.js";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { appendDomainEvent } from "../domain-events/store.js";
+import type { DomainEvent } from "../domain-events/types.js";
+import {
+  dbMaintenanceLastRunForTests,
+  runDbMaintenance,
+  setDbMaintenanceLastRunForTests,
+} from "./maintenance-pass.js";
 
 /**
  * The pass keeps its "last ran at" outside module scope so the orchestrator's
- * repeated ticks share one window. This is the one adapter the test needs; the
- * mechanism behind it is the module's business, not the test's.
+ * repeated ticks share one window. These are the two adapters the test needs;
+ * the mechanism behind them is the module's business, not the test's.
  */
-const throttleSlot = globalThis as unknown as { __g1_dbMaintenanceAt?: number };
 function resetMaintenanceThrottle(): void {
-  delete throttleSlot.__g1_dbMaintenanceAt;
+  setDbMaintenanceLastRunForTests(0);
 }
 function maintenanceLastRunAt(): number | undefined {
-  return throttleSlot.__g1_dbMaintenanceAt;
+  return dbMaintenanceLastRunForTests();
 }
 
 type LogCall = { evt: string; [key: string]: unknown };
-function recordingLogger(): { info: LogCall[]; warn: LogCall[]; logger: Parameters<typeof runDbMaintenance>[0] } {
+function recordingLogger(): {
+  info: LogCall[];
+  warn: LogCall[];
+  logger: Parameters<typeof runDbMaintenance>[0];
+} {
   const info: LogCall[] = [];
   const warn: LogCall[] = [];
   return {
     info,
     warn,
     logger: {
-      info: (fields: LogCall) => { info.push(fields); },
-      warn: (fields: LogCall) => { warn.push(fields); },
+      info: (fields: LogCall) => {
+        info.push(fields);
+      },
+      warn: (fields: LogCall) => {
+        warn.push(fields);
+      },
     },
   };
 }
@@ -59,17 +75,23 @@ beforeEach(() => {
   delete process.env.OPENCLAW_DOMAIN_EVENT_CAP;
   delete process.env.OPENCLAW_SYNC_OPERATION_CAP;
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "db-maintenance-"));
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
 });
 
 afterEach(() => {
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   resetMaintenanceThrottle();
-  if (savedEnv.domainCap === undefined) delete process.env.OPENCLAW_DOMAIN_EVENT_CAP;
-  else process.env.OPENCLAW_DOMAIN_EVENT_CAP = savedEnv.domainCap;
-  if (savedEnv.syncCap === undefined) delete process.env.OPENCLAW_SYNC_OPERATION_CAP;
-  else process.env.OPENCLAW_SYNC_OPERATION_CAP = savedEnv.syncCap;
+  if (savedEnv.domainCap === undefined) {
+    delete process.env.OPENCLAW_DOMAIN_EVENT_CAP;
+  } else {
+    process.env.OPENCLAW_DOMAIN_EVENT_CAP = savedEnv.domainCap;
+  }
+  if (savedEnv.syncCap === undefined) {
+    delete process.env.OPENCLAW_SYNC_OPERATION_CAP;
+  } else {
+    process.env.OPENCLAW_SYNC_OPERATION_CAP = savedEnv.syncCap;
+  }
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -92,17 +114,27 @@ async function seedDomainEvents(count: number): Promise<void> {
 }
 
 function seedSyncOperations(count: number): void {
-  const stmt = getDb().prepare(
+  const stmt = getOrchestrationDb().prepare(
     `INSERT INTO sync_operations (id, jobId, remoteId, mountId, direction, status, startedAt)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   );
   for (let i = 0; i < count; i += 1) {
-    stmt.run(`op-${i}`, "job-1", "remote-1", "mount-1", "bisync", "done", new Date(Date.now() - (count - i) * 86_400_000).toISOString());
+    stmt.run(
+      `op-${i}`,
+      "job-1",
+      "remote-1",
+      "mount-1",
+      "bisync",
+      "done",
+      new Date(Date.now() - (count - i) * 86_400_000).toISOString(),
+    );
   }
 }
 
 function count(table: "domain_events" | "sync_operations"): number {
-  const row = getDb().prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n?: number };
+  const row = getOrchestrationDb().prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as {
+    n?: number;
+  };
   return Number(row?.n ?? 0);
 }
 
@@ -163,7 +195,7 @@ describe("runDbMaintenance", () => {
     process.env.OPENCLAW_DOMAIN_EVENT_CAP = "10";
     await runDbMaintenance();
 
-    throttleSlot.__g1_dbMaintenanceAt = Date.now() - 61 * 60 * 1000;
+    setDbMaintenanceLastRunForTests(Date.now() - 61 * 60 * 1000);
     await seedDomainEvents(40);
     const log = recordingLogger();
     await runDbMaintenance(log.logger);
@@ -181,13 +213,17 @@ describe("runDbMaintenance", () => {
 
     // The pass still runs and still truncates: the WAL is reclaimed even on a
     // quiet tenant.
-    expect(log.info[0]).toMatchObject({ deletedEvents: 0, deletedSyncOperations: 0, walTruncated: true });
+    expect(log.info[0]).toMatchObject({
+      deletedEvents: 0,
+      deletedSyncOperations: 0,
+      walTruncated: true,
+    });
     expect(count("domain_events")).toBe(3);
     expect(count("sync_operations")).toBe(3);
   });
 
   it("warns instead of throwing when the pass fails", async () => {
-    getDb().exec("DROP TABLE domain_events");
+    getOrchestrationDb().exec("DROP TABLE domain_events");
 
     const log = recordingLogger();
     await expect(runDbMaintenance(log.logger)).resolves.toBeUndefined();
