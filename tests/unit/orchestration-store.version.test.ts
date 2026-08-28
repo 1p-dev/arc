@@ -14,7 +14,7 @@
  * test is what happens to the file. An in-memory store cannot be handed from
  * one build to another, which is the entire scenario.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
@@ -26,7 +26,7 @@ import {
   closeDb,
   getDb,
   setDbPathForTests,
-} from "./db.js";
+} from "../../plugin/src/db.js";
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync: Sqlite } = require("node:sqlite") as typeof import("node:sqlite");
@@ -173,5 +173,61 @@ describe("#576 orchestration store version gate", () => {
 
     expect(() => getDb()).not.toThrow();
     expect(recordedStoreVersion()).toMatchObject({ version: ORCHESTRATION_STORE_VERSION });
+  });
+
+  it("does not treat a store with tables but no meta table as a fault", () => {
+    // `meta` is created by the schema; a store that has other tables and no
+    // `meta` is one this build is about to complete, not one it must refuse.
+    const db: DatabaseSync = new Sqlite(dbFile);
+    db.exec("CREATE TABLE tag_order (tag TEXT PRIMARY KEY, position INTEGER NOT NULL DEFAULT 0)");
+    db.close();
+
+    expect(() => getDb()).not.toThrow();
+    expect(tableNames()).toContain("meta");
+    expect(recordedStoreVersion()).toMatchObject({ version: ORCHESTRATION_STORE_VERSION });
+  });
+
+  it("opens a store recording exactly this version and re-stamps which build has it", () => {
+    writeStoreRecording(
+      JSON.stringify({ version: ORCHESTRATION_STORE_VERSION, build: "earlier", commit: "earlier" }),
+    );
+    expect(() => getDb()).not.toThrow();
+    // Written on every open so a store that changes hands says so.
+    const stamped = recordedStoreVersion() as { version: number; build: string; commit: string };
+    expect(stamped.version).toBe(ORCHESTRATION_STORE_VERSION);
+    expect(stamped.build).not.toBe("earlier");
+    expect(stamped.commit).not.toBe("earlier");
+  });
+
+  it("accepts a bare number from another writer of the key, and gates on it", () => {
+    writeStoreRecording(String(ORCHESTRATION_STORE_VERSION));
+    expect(() => getDb()).not.toThrow();
+    closeDb();
+    setDbPathForTests(null);
+
+    dbFile = join(dir, "bare-newer.db");
+    setDbPathForTests(dbFile);
+    writeStoreRecording(String(ORCHESTRATION_STORE_VERSION + 1));
+    let thrown: unknown;
+    try {
+      getDb();
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(OrchestrationStoreVersionError);
+    expect((thrown as OrchestrationStoreVersionError).readable).toBe(true);
+  });
+
+  it("refuses before the pragmas, so a refused store keeps its journal mode", () => {
+    writeStoreRecording(JSON.stringify({ version: ORCHESTRATION_STORE_VERSION + 1 }));
+    expect(() => getDb()).toThrow(OrchestrationStoreVersionError);
+
+    // "Not modified" has to be true of the FILE: switching a rollback journal
+    // to WAL rewrites it, and would leave a -wal beside a store we promised
+    // not to touch.
+    expect(existsSync(`${dbFile}-wal`)).toBe(false);
+    const raw: DatabaseSync = new Sqlite(dbFile);
+    expect(raw.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "delete" });
+    raw.close();
   });
 });
