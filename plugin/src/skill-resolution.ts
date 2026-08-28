@@ -28,7 +28,7 @@ import {
   readProjectSkillFile,
   resolveProjectSkill,
   type ProjectSkillMetadata,
-} from "./projects.js";
+} from "openclaw/plugin-sdk/projects";
 import {
   catalogResolve,
   catalogWorkspaceSkillFileByDir,

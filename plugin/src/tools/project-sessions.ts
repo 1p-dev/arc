@@ -2,7 +2,7 @@ import {
   getProject,
   getSessionProjectId,
   resolveProjectIdByIdOrName,
-} from "../projects.js";
+} from "openclaw/plugin-sdk/projects";
 import { changeSessionProjects } from "../session-project-change.js";
 import {
   sessionIndexGet,

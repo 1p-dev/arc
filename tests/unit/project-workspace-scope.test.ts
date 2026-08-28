@@ -24,7 +24,7 @@ import {
   isSharedProjectMemoryId,
   isStandaloneProjectWorkspaceId,
   projectWorkspaceOwnershipById,
-} from "../../plugin/src/project-workspace-scope.js";
+} from "openclaw/plugin-sdk/easy-projects-scope";
 
 let directory: string;
 

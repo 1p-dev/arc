@@ -705,6 +705,10 @@
       "types": "./dist/plugin-sdk/easy-domain-events.d.ts",
       "default": "./dist/plugin-sdk/easy-domain-events.js"
     },
+    "./plugin-sdk/easy-projects-scope": {
+      "types": "./dist/plugin-sdk/easy-projects-scope.d.ts",
+      "default": "./dist/plugin-sdk/easy-projects-scope.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

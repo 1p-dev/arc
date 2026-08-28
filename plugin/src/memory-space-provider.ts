@@ -37,7 +37,7 @@ import {
   listProjectMemoryConnections,
   listProjects,
   listProjectsForEntity,
-} from "./projects.js";
+} from "openclaw/plugin-sdk/projects";
 import { handleSearchWithHits } from "./tools/context-search.js";
 import { workspaceList } from "./tools/workspace-manager.js";
 import type { WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";

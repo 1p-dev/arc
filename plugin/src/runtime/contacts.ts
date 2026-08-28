@@ -24,7 +24,8 @@
 
 import { randomUUID } from "node:crypto";
 import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { deleteLinksForEntity, ensureEntityLinked } from "../projects.js";
+import { deleteLinksForEntity } from "openclaw/plugin-sdk/projects";
+import { ensureProjectEntityLinked } from "openclaw/plugin-sdk/easy-projects-scope";
 import type { Contact, ContactChannel, ContactKind, ContactList, ContactRef } from "./types.js";
 
 /**
@@ -617,7 +618,7 @@ export function createContactList(input: CreateContactListInput): ContactList {
   }
   const created = getContactList(id);
   if (!created) throw new Error(`createContactList: row ${id} not visible after insert`);
-  ensureEntityLinked("contact_list", id, input.projectIds);
+  ensureProjectEntityLinked("contact_list", id, input.projectIds);
   return created;
 }
 

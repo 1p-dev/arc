@@ -54,7 +54,10 @@ vi.mock("openclaw/plugin-sdk/easy-config", async (importOriginal) => {
   return { ...actual, mutateConfigFile };
 });
 
-vi.mock("../../plugin/src/agent-tags.js", () => ({ setAgentTags: vi.fn() }));
+vi.mock("openclaw/plugin-sdk/easy-projects-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-projects-scope")>()),
+  setAgentTags: vi.fn(),
+}));
 
 import { applyPackToAgent } from "../../plugin/src/forge/apply-pack.js";
 

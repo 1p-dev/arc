@@ -63,7 +63,7 @@ import {
 import { findOwningWorkspaceIdForLocalPath } from "../events/search-documents.js";
 import { maybeRecordUpload, base64ByteLength } from "../large-upload-tracker.js";
 import { createTaskAddTool } from "../tools/task-add.js";
-import { projectMembershipSet } from "../projects.js";
+import { projectMembershipSet } from "openclaw/plugin-sdk/projects";
 import { projectIdsForJobNotifications } from "../notification-projects.js";
 import { orderJobRuns } from "../job-runs.js";
 

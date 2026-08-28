@@ -36,7 +36,7 @@ import {
   saveIssuedFlowReadinessReport,
 } from "../../plugin/src/flowReadinessRegistry.js";
 import { createProvisionedProject } from "../../plugin/src/project-setup.js";
-import { setSystemAgentIds } from "../../plugin/src/projects.js";
+import { setSystemAgentIds } from "openclaw/plugin-sdk/projects";
 import {
   appendActivity,
   getJob,
@@ -51,7 +51,7 @@ import { JobCreateInput, JobRunInput } from "../../plugin/src/tool-schemas.js";
 import { createFlowdownCheckCapabilitiesTool } from "../../plugin/src/tools/flowdown-check-capabilities.js";
 import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";
 import { createJobCreateTool } from "../../plugin/src/tools/job-create.js";
-import { setSessionProjectId } from "../../plugin/src/projects.js";
+import { setSessionProjectId } from "openclaw/plugin-sdk/projects";
 import { createJobRunTool } from "../../plugin/src/tools/job-run.js";
 import {
   createJobProvideInputTool,

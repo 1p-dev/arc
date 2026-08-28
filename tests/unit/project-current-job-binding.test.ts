@@ -25,7 +25,7 @@ import {
   getSessionProjectId,
   linkEntity,
   setSessionProjectId,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 import { insertRun, saveJob } from "../../plugin/src/registry.js";
 import { createProjectCurrentTool } from "../../plugin/src/tools/project-current.js";
 import type { Job, Run } from "openclaw/plugin-sdk/easy-orchestration";

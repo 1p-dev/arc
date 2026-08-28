@@ -14,7 +14,7 @@ import type {
   FlowdownCompileWorkflowRequest,
   Run,
 } from "openclaw/plugin-sdk/easy-orchestration";
-import { listProjectsForEntity } from "../projects.js";
+import { listProjectsForEntity } from "openclaw/plugin-sdk/projects";
 import type { WorkspaceCallerContext } from "../workspace-access.js";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
 import { replaceFlowdownJobWorkflow } from "../flowdownWorkflowReplacement.js";

@@ -12,7 +12,7 @@ import {
   markFlowBuildArtifactCleaned,
 } from "../../plugin/src/flowBuildRegistry.js";
 import { createRun } from "../../plugin/src/flowRegistry.js";
-import { DEFAULT_PROJECT_ID } from "../../plugin/src/projects.js";
+import { DEFAULT_PROJECT_ID } from "openclaw/plugin-sdk/projects";
 import {
   getFlowTriggerState,
   registerFlowTriggerStatesForFlow,

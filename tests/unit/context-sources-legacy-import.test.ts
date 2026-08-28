@@ -19,7 +19,7 @@ import {
   createProject,
   deleteLinksForEntity,
   linkEntity,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 
 let directory: string;
 

@@ -1,10 +1,10 @@
 import {
-  assertEntityType,
+  assertProjectEntityType,
   getProject,
   getSessionProjectId,
   listLinksForProject,
   resolveProjectIdByIdOrName,
-} from "../projects.js";
+} from "openclaw/plugin-sdk/projects";
 import { workspaceGet } from "./workspace-manager.js";
 
 export function createProjectGetTool(sessionKey?: string) {
@@ -38,7 +38,7 @@ export function createProjectGetTool(sessionKey?: string) {
           : null;
         const entityType = raw.entity_type === undefined
           ? undefined
-          : assertEntityType(raw.entity_type);
+          : assertProjectEntityType(raw.entity_type);
         return {
           content: [{
             type: "text" as const,

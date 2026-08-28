@@ -223,7 +223,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
   //      - template's `category` (from the source pack) → that name
   //      - otherwise → title-case domain, or "Custom"
   try {
-    const { setAgentTags } = await import("../agent-tags.js");
+    const { setAgentTags } = await import("openclaw/plugin-sdk/easy-projects-scope");
     const tags: string[] = [];
     if (draft.sandbox) tags.push("Customer Facing");
     let categoryTag: string | null = null;

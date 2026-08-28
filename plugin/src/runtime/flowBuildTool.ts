@@ -45,7 +45,8 @@ import {
   createFlowdownCompilerBuildAdmission,
   runFlowBuild,
 } from "../flowRuntimeGateway.js";
-import { ensureEntityLinked, flowProjectEntityId } from "../projects.js";
+import { flowProjectEntityId } from "openclaw/plugin-sdk/projects";
+import { ensureProjectEntityLinked } from "openclaw/plugin-sdk/easy-projects-scope";
 import { getJob, getJobIdForSession, listJobs, listRuns, listTasks } from "../registry.js";
 import { resolveCreationProjectIds } from "../tools/project-context.js";
 import { getWorkerRunBySession } from "../worker-ledger.js";
@@ -487,7 +488,7 @@ export function createFlowBuildTool(
           { ...params, executionProjectId },
           createFlowdownCompilerBuildAdmission(),
         );
-        ensureEntityLinked("flow", flowProjectEntityId(ws, flowName), projectIds);
+        ensureProjectEntityLinked("flow", flowProjectEntityId(ws, flowName), projectIds);
         return ok({
           build: result.build,
           acceptance: result.acceptance,

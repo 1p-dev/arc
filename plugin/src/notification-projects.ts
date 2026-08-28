@@ -1,4 +1,8 @@
-import { bulkMembership, getSessionProjectId, listProjectsForEntity } from "./projects.js";
+import {
+  bulkMembership,
+  getSessionProjectId,
+  listProjectsForEntity,
+} from "openclaw/plugin-sdk/projects";
 
 type NotificationSource =
   | { kind: "agent"; sessionKey?: string }

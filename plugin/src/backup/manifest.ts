@@ -8,7 +8,7 @@ import type {
   GlobalLinkEntityType,
   ProjectAvatar,
   ResourceAccessPolicy,
-} from "../projects.js";
+} from "openclaw/plugin-sdk/projects";
 import {
   assertProjectId,
   parseProjectSkillEntityId,

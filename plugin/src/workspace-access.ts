@@ -9,7 +9,7 @@ import {
   listProjectsForEntity,
   resolveEntityLinks,
   type ResolvedEntityLink,
-} from "./projects.js";
+} from "openclaw/plugin-sdk/projects";
 import {
   resolveProjectResourceAccess,
   type EffectiveProjectResourceAccess,
@@ -25,8 +25,8 @@ import {
 import {
   isStandaloneProjectWorkspaceId,
   projectWorkspaceOwnershipById,
-} from "./project-workspace-scope.js";
-import { getAgentTags } from "./agent-tags.js";
+} from "openclaw/plugin-sdk/easy-projects-scope";
+import { getAgentTags } from "openclaw/plugin-sdk/easy-projects-scope";
 import { isAgentSandboxed } from "./agent-sandbox.js";
 import {
   ENGRAM_AGENT_ID,

@@ -1,11 +1,11 @@
 import {
   listGlobalMemoryConnections,
   resolveMemoryConnections,
-} from "./projects.js";
+} from "openclaw/plugin-sdk/projects";
 import type {
   GlobalMemoryConnection,
   ResolvedMemoryConnection,
-} from "./projects.js";
+} from "openclaw/plugin-sdk/projects";
 import {
   NO_MEMORY_SYSTEM_SCOPE,
   type MemorySystemScopePolicy,

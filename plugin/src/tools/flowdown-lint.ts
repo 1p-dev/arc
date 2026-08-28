@@ -10,7 +10,7 @@ import { buildPass2SystemPrompt, parsePass2Response } from "../../../flowdown/li
 import { workspaceGet } from "./workspace-manager.js";
 import { getAllAgentProfiles } from "../agent-registry.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
-import { listProjectSkills } from "../projects.js";
+import { listProjectSkills } from "openclaw/plugin-sdk/projects";
 import {
   resolveActiveProjectId,
   type SkillResolutionContext,

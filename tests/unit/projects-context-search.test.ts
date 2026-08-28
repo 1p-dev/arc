@@ -24,7 +24,7 @@ import {
   formatSearchableSkillLocation,
   publicSkillLocationFields,
 } from "../../plugin/src/skill-output.js";
-import { createProject, linkEntity } from "../../plugin/src/projects.js";
+import { createProject, linkEntity } from "openclaw/plugin-sdk/projects";
 import { sessionIndexSetProjectId } from "../../plugin/src/session-index.js";
 import {
   buildProjectContextSearchScope,

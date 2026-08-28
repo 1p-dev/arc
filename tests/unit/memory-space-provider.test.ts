@@ -116,7 +116,8 @@ vi.mock("../../plugin/src/context-sources.js", () => ({
   resolveMemorySystemFoldSourceId: vi.fn(() => mocks.foldSourceId),
 }));
 
-vi.mock("../../plugin/src/projects.js", () => ({
+vi.mock("openclaw/plugin-sdk/projects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/projects")>()),
   getGlobalMemoryConnection: vi.fn(() => null),
   listProjectMemoryConnections: vi.fn(() => []),
   listProjects: vi.fn(() => []),

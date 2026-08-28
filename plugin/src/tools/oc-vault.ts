@@ -24,7 +24,7 @@ import {
   type VaultToolContext,
 } from "../vault-access.js";
 import { getAgentProfile } from "../agent-registry.js";
-import { getProject } from "../projects.js";
+import { getProject } from "openclaw/plugin-sdk/projects";
 import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-broker-control.js";
 import {
   InvalidVaultGenerateSpecError,

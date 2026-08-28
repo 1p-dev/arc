@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("./projects.js", () => ({ getProject: () => null }));
+vi.mock("openclaw/plugin-sdk/projects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/projects")>()),
+  getProject: () => null,
+}));
 
 import { buildVaultCommandDenialMessage } from "./vault-exec-use.js";
 

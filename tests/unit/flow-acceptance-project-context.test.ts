@@ -65,7 +65,7 @@ import {
   flowProjectEntityId,
   getProjectLink,
   linkEntity,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";

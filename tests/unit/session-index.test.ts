@@ -70,7 +70,7 @@ import {
   deleteSessionProjectIds,
   getSessionProjectId,
   setSessionProjectIds,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 import { registerSessionIndexRpcs } from "../../plugin/src/rpc/session-index.js";
 import { installSurfaceRpcs } from "../../plugin/src/rpc/surface.js";
 import {

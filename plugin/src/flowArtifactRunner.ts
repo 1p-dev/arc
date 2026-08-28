@@ -48,7 +48,7 @@ import {
   flowProjectEntityId,
   getProject,
   listProjectsForEntity,
-} from "./projects.js";
+} from "openclaw/plugin-sdk/projects";
 
 export interface FlowArtifactSpec {
   command: string;

@@ -29,7 +29,7 @@ import {
   resolveSkillWithContext,
   type SkillResolutionContext,
 } from "./skill-resolution.js";
-import { readProjectSkillsConfig } from "./projects.js";
+import { readProjectSkillsConfig } from "openclaw/plugin-sdk/projects";
 export { getLoadedSkills, loadSkill, unloadSkill } from "./session-skill-state.js";
 
 // ---------------------------------------------------------------------------

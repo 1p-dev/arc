@@ -1,4 +1,4 @@
-import { setSessionProjectId } from "./projects.js";
+import { setSessionProjectId } from "openclaw/plugin-sdk/projects";
 
 export type FlowRuntimeAgentSessionRun = {
   id: string;

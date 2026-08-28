@@ -25,7 +25,7 @@ import { parseFlow } from "../../../flowdown/lib/parser.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import type { FlowRunStatus, FlowEventKind } from "../../../flowdown/lib/types.js";
-import { getSessionProjectId } from "../projects.js";
+import { getSessionProjectId } from "openclaw/plugin-sdk/projects";
 // The one Entry Point rule, shared with the artifact runtime and the UI (#584).
 import { checkEntryPointInput } from "../../../flowdown/runtime/js/entry-point-schema.mjs";
 

@@ -175,6 +175,12 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // maintenance pass; the publishers reach `agents/policy/system-agents.ts`
     // for the passthrough id, which the store seam already pulls.
     { subpath: "easy-domain-events", modules: 31 },
+    // Chunk 04's project-scope surface: the ownership-guarded entity-link path,
+    // the Workspace / Memory-Space classification and the agent tags. 129 = the
+    // orchestration-store seam's 26 plus the easy.db project store and its
+    // leaves. Cheap because it reaches the project store and nothing that reads
+    // config.
+    { subpath: "easy-projects-scope", modules: 129 },
     { subpath: "easy-paths", modules: 5 },
     { subpath: "easy-infra", modules: 7 },
     { subpath: "easy-platform", modules: 7 },

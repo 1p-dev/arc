@@ -17,7 +17,7 @@ import {
   type VaultUseBinding,
 } from "openclaw/plugin-sdk/vault";
 import { createVaultAgentContext } from "./vault-access.js";
-import { getProject } from "./projects.js";
+import { getProject } from "openclaw/plugin-sdk/projects";
 import { getVaultBrokerControl } from "./vault-broker-control.js";
 import { vaultAgentImportStore, type VaultAgentImportStore } from "./vault-capture.js";
 import { assertValidUserPromptCredentialName } from "./user-prompt-credentials.js";

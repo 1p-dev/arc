@@ -1,5 +1,5 @@
 import {
-  assertEntityType,
+  assertProjectEntityType,
   getSessionProjectId,
   linkEntity,
   listProjectsForEntity,
@@ -7,7 +7,7 @@ import {
   setEntityProjects,
   unlinkEntity,
   type ProjectEntityType,
-} from "../projects.js";
+} from "openclaw/plugin-sdk/projects";
 
 type ProjectMembershipAction = "list" | "add" | "remove" | "set";
 
@@ -56,7 +56,7 @@ export function createProjectMembershipTool(sessionKey?: string) {
         if (!["list", "add", "remove", "set"].includes(action)) {
           throw new Error("invalid_project_action");
         }
-        const entityType = assertEntityType(raw.entity_type) as ProjectEntityType;
+        const entityType = assertProjectEntityType(raw.entity_type) as ProjectEntityType;
         if (entityType === "memory" || entityType === "workspace") {
           throw new Error("context_connections_required_for_project_resource");
         }

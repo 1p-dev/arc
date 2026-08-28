@@ -9,7 +9,7 @@ import {
   updateProject,
   type Project,
   type ProjectAvatar,
-} from "./projects.js";
+} from "openclaw/plugin-sdk/projects";
 
 const PROJECT_AVATAR_DIRNAME = "project-avatars";
 const PROJECT_ICON_CACHE_DIRNAME = "project-icon-cache";

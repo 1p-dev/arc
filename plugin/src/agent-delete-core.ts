@@ -18,7 +18,7 @@ import * as nodePath from "path";
 import { getWorkspacesDir, statePath } from "openclaw/plugin-sdk/easy-paths";
 import { partitionBindingsForDeletedAgent } from "openclaw/plugin-sdk/config-runtime";
 import { mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
-import { deleteLinksForEntity } from "./projects.js";
+import { deleteLinksForEntity } from "openclaw/plugin-sdk/projects";
 import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 
 export interface TeardownLogger {

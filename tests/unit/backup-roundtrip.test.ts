@@ -3,7 +3,12 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { spawnSync } from "node:child_process";
-import { setDbPathForTests, closeDb, getDb, dataDir } from "openclaw/plugin-sdk/easy-orchestration-db";
+import {
+  setDbPathForTests,
+  closeDb,
+  getDb,
+  dataDir,
+} from "openclaw/plugin-sdk/easy-orchestration-db";
 import {
   createFlowBuild,
   computeFlowSourceHash,
@@ -31,7 +36,7 @@ import {
 } from "../../plugin/src/backup/pack.js";
 import { flowApplier } from "../../plugin/src/backup/apply.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { DEFAULT_PROJECT_ID, bulkMembership, linkEntity } from "../../plugin/src/projects.js";
+import { DEFAULT_PROJECT_ID, bulkMembership, linkEntity } from "openclaw/plugin-sdk/projects";
 import {
   removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,

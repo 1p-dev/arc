@@ -9,14 +9,14 @@ import {
   getAgentTags,
   setAgentTags,
   syncSystemAgentProjectPolicy,
-} from "../../plugin/src/agent-tags.js";
+} from "openclaw/plugin-sdk/easy-projects-scope";
 import {
   DEFAULT_PROJECT_ID,
   bulkMembership,
   createProject,
   getProject,
   setSystemAgentIds,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 
 let directory = "";
 

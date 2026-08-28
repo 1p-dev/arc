@@ -23,8 +23,8 @@ import {
   reorderTags,
   repairRequiredSystemAgentTags,
   setAgentTags,
-} from "../../plugin/src/agent-tags.js";
-import { setSystemAgentIds } from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/easy-projects-scope";
+import { setSystemAgentIds } from "openclaw/plugin-sdk/projects";
 
 let directory = "";
 

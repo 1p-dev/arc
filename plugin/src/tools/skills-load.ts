@@ -45,7 +45,7 @@ import {
   resolveWorkspaceSkill,
   type ResolvedSkill,
 } from "../skill-resolution.js";
-import { readProjectSkillNotesAt, readProjectSkillsConfig } from "../projects.js";
+import { readProjectSkillNotesAt, readProjectSkillsConfig } from "openclaw/plugin-sdk/projects";
 import {
   limitSkillNoteForLoad,
   readSkillNoteSources,

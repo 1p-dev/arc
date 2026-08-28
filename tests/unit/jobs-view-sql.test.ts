@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { createProject, linkEntity } from "../../plugin/src/projects.js";
+import { createProject, linkEntity } from "openclaw/plugin-sdk/projects";
 import {
   clearJobs,
   getJob,

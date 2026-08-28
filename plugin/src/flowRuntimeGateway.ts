@@ -96,10 +96,10 @@ import { openFlowRuntimeAgentSession } from "./flowRuntimeAgentSession.js";
 import { publishEvent } from "./runtime/eventBus.js";
 import {
   DEFAULT_PROJECT_ID,
-  ensureEntityLinked,
   flowProjectEntityId,
   projectMembershipSet,
-} from "./projects.js";
+} from "openclaw/plugin-sdk/projects";
+import { ensureProjectEntityLinked } from "openclaw/plugin-sdk/easy-projects-scope";
 import {
   assertCompiledTriggerRowsAcceptable,
   flowTriggerRequiresStagedActivation,
@@ -2018,7 +2018,7 @@ export async function runFlowInstantiate(params: {
   stagedBuildArtifact.retain();
   accepted = true;
   if (build.executionProjectId) {
-    ensureEntityLinked(
+    ensureProjectEntityLinked(
       "flow",
       flowProjectEntityId(workspaceId, newFlowName),
       [build.executionProjectId],

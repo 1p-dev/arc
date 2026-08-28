@@ -27,7 +27,7 @@ import {
   setProjectLink,
   setSessionProjectId,
   setSystemAgentIds,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,

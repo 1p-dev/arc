@@ -26,7 +26,7 @@ import {
   resetFoldSourceCredentialStoreForTests,
 } from "../../plugin/src/fold-source-credentials.js";
 import { getFoldSourcesService } from "../../plugin/src/fold-sources/default-service.js";
-import { createProject } from "../../plugin/src/projects.js";
+import { createProject } from "openclaw/plugin-sdk/projects";
 
 let directory: string;
 let savedStateDir: string | undefined;

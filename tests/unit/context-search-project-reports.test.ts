@@ -29,7 +29,7 @@ vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { createProject } from "../../plugin/src/projects.js";
+import { createProject } from "openclaw/plugin-sdk/projects";
 import { sessionIndexSetProjectId } from "../../plugin/src/session-index.js";
 import { handleSearchWithHits } from "../../plugin/src/tools/context-search.js";
 

@@ -14,7 +14,7 @@ import {
   createProject,
   createProjectSkill,
   setSessionProjectId,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 import {
   createFlowdownLintTool,
   handleFlowdownLint,

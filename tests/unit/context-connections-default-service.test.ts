@@ -26,7 +26,7 @@ import { getContextConnectionsService } from "../../plugin/src/context-connectio
 import { listSources } from "../../plugin/src/context-sources.js";
 import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { setGlobalMemoryAccess, setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
-import { createProject, setGlobalLink, setProjectLink } from "../../plugin/src/projects.js";
+import { createProject, setGlobalLink, setProjectLink } from "openclaw/plugin-sdk/projects";
 
 let directory: string;
 let previousStateDir: string | undefined;

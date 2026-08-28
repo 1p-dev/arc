@@ -19,7 +19,7 @@ import {
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { getAgentTags } from "../../plugin/src/agent-tags.js";
+import { getAgentTags } from "openclaw/plugin-sdk/easy-projects-scope";
 import {
   DEFAULT_PROJECT_ID,
   bulkMembership,
@@ -27,7 +27,7 @@ import {
   setProjectLink,
   setSessionProjectId,
   setSystemAgentIds,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 import { createProjectMembershipTool } from "../../plugin/src/tools/project-membership.js";
 import { createProjectSessionsTool } from "../../plugin/src/tools/project-sessions.js";
 import { createProjectGetTool } from "../../plugin/src/tools/project-get.js";

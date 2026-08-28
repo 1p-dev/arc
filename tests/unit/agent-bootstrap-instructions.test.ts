@@ -32,7 +32,7 @@ import {
   INSTRUCTION_RENDER_MAX_CHARS,
   rendersInstructionHierarchy,
 } from "../../plugin/src/instruction-files.js";
-import { INSTRUCTION_FILE_MAX_BYTES } from "../../plugin/src/projects.js";
+import { INSTRUCTION_FILE_MAX_BYTES } from "openclaw/plugin-sdk/projects";
 
 type BootstrapFile = { name: string; path: string; content?: string; missing?: boolean };
 

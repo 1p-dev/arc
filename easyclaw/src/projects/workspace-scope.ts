@@ -1,6 +1,17 @@
+/**
+ * Which Workspaces and Memory Spaces may carry a Project link of their own.
+ *
+ * A Workspace that belongs to an agent, or that contains a Memory Space,
+ * follows its owner's scope: giving it an independent Project or global link
+ * would let a resource be reached through a Project its owner is not in. Only a
+ * standalone Workspace, and only a shared Memory Space with no owning agent,
+ * are directly linkable. The project store enforces nothing here -- membership
+ * rows live in easy.db, while the Workspace and Memory-Space rows live in the
+ * orchestration store -- so this module is the one place that joins them.
+ */
 import path from "node:path";
 
-import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
 
 export type ProjectWorkspaceOwnership = {
   standalone: boolean;
@@ -18,7 +29,7 @@ function comparablePath(value: string): string {
  * Workspaces may carry an independent project/global Workspace link.
  */
 export function projectWorkspaceOwnershipById(): Map<string, ProjectWorkspaceOwnership> {
-  const db = getDb();
+  const db = getOrchestrationDb();
   const workspaces = db.prepare(
     "SELECT id, localPath, kind, agentId FROM workspaces",
   ).all() as Array<{
@@ -59,7 +70,7 @@ export function isStandaloneProjectWorkspaceId(workspaceId: string): boolean {
 
 /** Only shared Memory Spaces may carry their own generic Project link. */
 export function isSharedProjectMemoryId(memoryId: string): boolean {
-  const row = getDb().prepare(
+  const row = getOrchestrationDb().prepare(
     "SELECT space_kind, owner_agent_id FROM memory_systems WHERE slug = ?",
   ).get(memoryId) as {
     space_kind: string | null;

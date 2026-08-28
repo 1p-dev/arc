@@ -5,16 +5,21 @@ import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { forgetSyncStateForMount, forgetSyncStateForWorkspace } from "../sync-baselines.js";
 import {
   deleteLinksForEntity,
-  ensureEntityLinked,
   listProjects,
   resolveProjectIdByIdOrName,
-} from "../projects.js";
+} from "openclaw/plugin-sdk/projects";
+import { ensureProjectEntityLinked } from "openclaw/plugin-sdk/easy-projects-scope";
 import {
   emitWorkspaceDeleted,
   emitWorkspaceFilesUpdated,
   emitWorkspaceUpdated,
 } from "openclaw/plugin-sdk/easy-domain-events";
-import type { SyncDirection, SyncOperationStatus, Workspace, WorkspaceMountPoint } from "openclaw/plugin-sdk/easy-orchestration";
+import type {
+  SyncDirection,
+  SyncOperationStatus,
+  Workspace,
+  WorkspaceMountPoint,
+} from "openclaw/plugin-sdk/easy-orchestration";
 import { resolveWorkspaceBase } from "../workspace.js";
 import {
   pollOperationToCompletion,
@@ -122,7 +127,7 @@ export async function ensureDefaultWorkspace(): Promise<Workspace> {
   const existing = db.prepare("SELECT * FROM workspaces WHERE isDefault = 1").get() as Record<string, unknown> | undefined;
   if (existing) {
     const workspace = rowToWorkspace(existing);
-    ensureEntityLinked("workspace", workspace.id);
+    ensureProjectEntityLinked("workspace", workspace.id);
     return workspace;
   }
 
@@ -137,7 +142,7 @@ export async function ensureDefaultWorkspace(): Promise<Workspace> {
     `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, isManual, isPinned, createdAt, updatedAt)
      VALUES (?, ?, ?, ?, ?, 1, 0, 1, ?, ?)`,
   ).run(id, slug, "Default", "Default workspace for all jobs", localPath, now, now);
-  ensureEntityLinked("workspace", id);
+  ensureProjectEntityLinked("workspace", id);
 
   return { id, slug, name: "Default", description: "Default workspace for all jobs", localPath, isDefault: true, isManual: false, isPinned: true, createdAt: now, updatedAt: now };
 }
@@ -340,7 +345,7 @@ export async function workspaceCreate(params: {
     now,
   );
   if (projectLinkMode === "owner-managed") deleteLinksForEntity("workspace", id);
-  else ensureEntityLinked("workspace", id, projectIds);
+  else ensureProjectEntityLinked("workspace", id, projectIds);
 
   emitWorkspaceUpdated(id);
   emitWorkspaceFilesUpdated(id);
@@ -390,11 +395,11 @@ export async function ensureNamedWorkspaceForLocalPath(params: {
       ).run(agentId, toIsoNow(), existing.id);
     }
     if (existing.isDefault) {
-      ensureEntityLinked("workspace", existing.id, params.projectIds);
+      ensureProjectEntityLinked("workspace", existing.id, params.projectIds);
     } else if (params.projectLinkMode === "owner-managed") {
       deleteLinksForEntity("workspace", existing.id);
     } else {
-      ensureEntityLinked("workspace", existing.id, params.projectIds);
+      ensureProjectEntityLinked("workspace", existing.id, params.projectIds);
     }
     return (await workspaceGet(existing.id)) ?? existing;
   }

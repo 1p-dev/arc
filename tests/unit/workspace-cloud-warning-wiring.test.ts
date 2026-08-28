@@ -14,7 +14,7 @@ import {
   DEFAULT_PROJECT_ID,
   setProjectLink,
   setSessionProjectId,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 import type { WorkspaceCallerContext } from "../../plugin/src/workspace-access.js";
 import {
   createWorkspaceCloudMkdirTool,

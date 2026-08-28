@@ -4,7 +4,7 @@ import {
   type ConnectionSourceRecord,
   type ContextConnectionsService,
 } from "./service.js";
-import { projectWorkspaceOwnershipById } from "../project-workspace-scope.js";
+import { projectWorkspaceOwnershipById } from "openclaw/plugin-sdk/easy-projects-scope";
 
 let singleton: Promise<ContextConnectionsService> | undefined;
 
@@ -24,7 +24,7 @@ async function sourceRecords(): Promise<ConnectionSourceRecord[]> {
 
 async function buildDefaultService(): Promise<ContextConnectionsService> {
   const [{ DEFAULT_PROJECT_ID, PASSTHROUGH_AGENT_ID }, { MAX_SEARCH_SOURCES }] = await Promise.all([
-    import("../projects.js"),
+    import("openclaw/plugin-sdk/projects"),
     import("../tools/context-search.js"),
   ]);
 
@@ -35,12 +35,12 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     sourceLimit: MAX_SEARCH_SOURCES,
 
     async resolveProject(value) {
-      const { resolveProjectIdByIdOrName } = await import("../projects.js");
+      const { resolveProjectIdByIdOrName } = await import("openclaw/plugin-sdk/projects");
       return resolveProjectIdByIdOrName(value);
     },
 
     async listProjects() {
-      const { listProjects } = await import("../projects.js");
+      const { listProjects } = await import("openclaw/plugin-sdk/projects");
       return listProjects().map((project) => ({
         id: project.id,
         name: project.name,
@@ -51,7 +51,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     async listProjectLinks(projectId, entityType) {
       if (entityType === "memory") {
         const { listGlobalMemoryConnections, listProjectMemoryConnections } =
-          await import("../projects.js");
+          await import("openclaw/plugin-sdk/projects");
         const links = new Map<string, {
           entityId: string;
           access: "use" | "manage";
@@ -95,7 +95,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
         return [...links.values()];
       }
 
-      const { listGlobalLinks, listLinksForProject } = await import("../projects.js");
+      const { listGlobalLinks, listLinksForProject } = await import("openclaw/plugin-sdk/projects");
       const direct: ConnectionProjectLink[] = listLinksForProject(projectId, entityType).map((link) => {
         const mutable = (link as typeof link & { mutable?: boolean }).mutable !== false;
         return {
@@ -135,7 +135,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async listProjectsForEntity(entityType, entityId) {
-      const { listProjectsForEntity } = await import("../projects.js");
+      const { listProjectsForEntity } = await import("openclaw/plugin-sdk/projects");
       return listProjectsForEntity(entityType, entityId).map((project) => ({
         id: project.id,
         name: project.name,
@@ -144,7 +144,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async setEntityProjects(entityType, entityId, projectIds) {
-      const { setEntityProjects } = await import("../projects.js");
+      const { setEntityProjects } = await import("openclaw/plugin-sdk/projects");
       setEntityProjects(entityType, entityId, projectIds);
     },
 
@@ -154,7 +154,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
         setProjectMemoryAccess({ projectId, memoryId: entityId, linkPolicy });
         return;
       }
-      const { setProjectLink } = await import("../projects.js");
+      const { setProjectLink } = await import("openclaw/plugin-sdk/projects");
       setProjectLink({ projectId, entityType, entityId, access: linkPolicy });
     },
 
@@ -163,7 +163,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
         const { removeProjectMemoryAccess } = await import("../memory-connections.js");
         return removeProjectMemoryAccess(projectId, entityId);
       }
-      const { deleteProjectLink } = await import("../projects.js");
+      const { deleteProjectLink } = await import("openclaw/plugin-sdk/projects");
       return deleteProjectLink(projectId, entityType, entityId);
     },
 
@@ -172,7 +172,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
         const { getGlobalMemoryAccess } = await import("../memory-connections.js");
         return getGlobalMemoryAccess(entityId);
       }
-      const { getGlobalLink } = await import("../projects.js");
+      const { getGlobalLink } = await import("openclaw/plugin-sdk/projects");
       const link = getGlobalLink("workspace", entityId);
       return { enabled: link !== null, linkPolicy: link?.access ?? "use" };
     },
@@ -188,7 +188,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
         });
         return;
       }
-      const { deleteGlobalLink, setGlobalLink } = await import("../projects.js");
+      const { deleteGlobalLink, setGlobalLink } = await import("openclaw/plugin-sdk/projects");
       if (!enabled) {
         deleteGlobalLink("workspace", entityId);
         return;
@@ -261,7 +261,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     listSources: sourceRecords,
 
     async listProjectSkills(projectId) {
-      const { listProjectSkills } = await import("../projects.js");
+      const { listProjectSkills } = await import("openclaw/plugin-sdk/projects");
       return (await listProjectSkills(projectId)).map((skill) => ({
         name: skill.name,
         library: skill.library,

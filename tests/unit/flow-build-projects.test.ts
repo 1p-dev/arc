@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({
   runFlowBuild: vi.fn(),
   assertFlowdownModernBuildAcceptance: vi.fn(),
   createFlowdownCompilerBuildAdmission: vi.fn(),
-  ensureEntityLinked: vi.fn(),
+  ensureProjectEntityLinked: vi.fn(),
   resolveCreationProjectIds: vi.fn(),
   verifyFlowdownOperatorPreflightPermit: vi.fn(),
   getFlowdownCompileDispatch: vi.fn(),
@@ -22,9 +22,14 @@ vi.mock("../../plugin/src/flowRuntimeGateway.js", () => ({
   createFlowdownCompilerBuildAdmission: mocks.createFlowdownCompilerBuildAdmission,
 }));
 
-vi.mock("../../plugin/src/projects.js", () => ({
-  ensureEntityLinked: mocks.ensureEntityLinked,
+vi.mock("openclaw/plugin-sdk/projects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/projects")>()),
   flowProjectEntityId: (workspaceId: string, flowName: string) => `${workspaceId}::${flowName}`,
+}));
+
+vi.mock("openclaw/plugin-sdk/easy-projects-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-projects-scope")>()),
+  ensureProjectEntityLinked: mocks.ensureProjectEntityLinked,
 }));
 
 vi.mock("../../plugin/src/tools/project-context.js", () => ({
@@ -162,7 +167,7 @@ describe("flow_build project membership", () => {
       }),
       ADMISSION,
     );
-    expect(mocks.ensureEntityLinked).toHaveBeenCalledWith(
+    expect(mocks.ensureProjectEntityLinked).toHaveBeenCalledWith(
       "flow",
       "workspace-projects::daily-brief",
       ["project-a"],
@@ -181,7 +186,7 @@ describe("flow_build project membership", () => {
       expect.objectContaining({ executionProjectId: "project-from-chat" }),
       ADMISSION,
     );
-    expect(mocks.ensureEntityLinked).toHaveBeenCalledWith(
+    expect(mocks.ensureProjectEntityLinked).toHaveBeenCalledWith(
       "flow",
       "workspace-projects::daily-brief",
       ["project-from-chat"],
@@ -193,6 +198,6 @@ describe("flow_build project membership", () => {
     const result = await buildTool().execute("call-3", VALID_BUILD);
 
     expect(result).toMatchObject({ status: "error", error: "flow_build_failed" });
-    expect(mocks.ensureEntityLinked).not.toHaveBeenCalled();
+    expect(mocks.ensureProjectEntityLinked).not.toHaveBeenCalled();
   });
 });

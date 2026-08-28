@@ -21,7 +21,7 @@ import {
   clearFlowProviderVaultInvocationsForTests,
   setFlowProviderVaultDependenciesForTests,
 } from "../../plugin/src/flowProviderVaultRuntime.js";
-import { DEFAULT_PROJECT_ID } from "../../plugin/src/projects.js";
+import { DEFAULT_PROJECT_ID } from "openclaw/plugin-sdk/projects";
 import {
   getAllFlowTriggerSubscriptions,
   registerFlowTriggerGateway,

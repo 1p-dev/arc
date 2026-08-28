@@ -10,7 +10,7 @@ import {
   getSessionProjectId,
   listProjectsForEntity,
   setSessionProjectId,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 import { createProvisionedProject } from "../../plugin/src/project-setup.js";
 import { listJobs } from "../../plugin/src/registry.js";
 import { createJobCreateTool } from "../../plugin/src/tools/job-create.js";

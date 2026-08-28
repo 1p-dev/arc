@@ -15,12 +15,11 @@ import {
   setDbPathForTests,
 } from "openclaw/plugin-sdk/easy-orchestration-db";
 import {
-  assertEntityType,
+  assertProjectEntityType,
   bulkMembership,
   createProject,
   deleteLinksForEntity,
   deleteProject,
-  ensureEntityLinked,
   getGlobalLink,
   getProject,
   linkEntity,
@@ -28,16 +27,19 @@ import {
   listProjects,
   listProjectsForEntity,
   projectMembershipSet,
-  reconcileAgentProjectLinks,
-  reconcileOrphanProjectLinks,
-  reconcileProjectEntityIds,
-  registerProjectEntityPresenceChecks,
   resolveProjectIdByIdOrName,
   setEntityProjects,
   setGlobalLink,
   unlinkEntity,
   updateProject,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
+import {
+  ensureProjectEntityLinked,
+  reconcileAgentProjectLinks,
+  reconcileOrphanProjectLinks,
+  reconcileProjectEntityLinks,
+  registerOrchestrationEntityPresenceChecks,
+} from "openclaw/plugin-sdk/easy-projects-scope";
 import { DEFAULT_PROJECT_ID, clearProjectEntityPresenceChecks } from "openclaw/plugin-sdk/projects";
 import {
   sessionIndexBulkUpsert,
@@ -185,14 +187,14 @@ describe("project schema and data layer", () => {
 
     expect(() => linkEntity("agent", " ", one.id)).toThrow("project_entity_id_required");
     expect(() => linkEntity("agent", "agent-1", [])).toThrow("project_id_required");
-    expect(() => assertEntityType(undefined)).toThrow("invalid_project_entity_type");
+    expect(() => assertProjectEntityType(undefined)).toThrow("invalid_project_entity_type");
   });
 
   it("supports idempotent ensure, link listing, membership sets, and link deletion", () => {
     const project = createProject({ name: "Membership" });
-    ensureEntityLinked("agent", "agent-1", [project.id, project.id]);
-    ensureEntityLinked("agent", "agent-1");
-    ensureEntityLinked("agent", "agent-2");
+    ensureProjectEntityLinked("agent", "agent-1", [project.id, project.id]);
+    ensureProjectEntityLinked("agent", "agent-1");
+    ensureProjectEntityLinked("agent", "agent-2");
     linkEntity("workspace", "workspace-1", project.id);
 
     expect(listLinksForProject(project.id).map(({ entityType, entityId }) => [entityType, entityId])).toEqual([
@@ -257,7 +259,7 @@ describe("project schema and data layer", () => {
     linkEntity("job", "job-ghost", project.id);
     expect(getProject(project.id)?.counts.job).toBe(1);
 
-    registerProjectEntityPresenceChecks();
+    registerOrchestrationEntityPresenceChecks();
 
     expect(() => linkEntity("job", "job-ghost", project.id)).toThrow(
       "project_entity_not_found:job:job-ghost",
@@ -265,7 +267,7 @@ describe("project schema and data layer", () => {
     expect(() => setEntityProjects("job", "job-ghost", [project.id])).toThrow(
       "project_entity_not_found:job:job-ghost",
     );
-    expect(() => ensureEntityLinked("job", "job-ghost", [project.id])).toThrow(
+    expect(() => ensureProjectEntityLinked("job", "job-ghost", [project.id])).toThrow(
       "project_entity_not_found:job:job-ghost",
     );
     expect(() => linkEntity("contact_list", "list-ghost", project.id)).toThrow(
@@ -316,7 +318,7 @@ describe("project schema and data layer", () => {
     const project = createProject({ name: "Automations" });
     linkEntity("flow", "workspace-deleted::orphaned", project.id);
 
-    registerProjectEntityPresenceChecks();
+    registerOrchestrationEntityPresenceChecks();
 
     expect(() => linkEntity("flow", "workspace-deleted::another", project.id)).toThrow(
       "project_entity_not_found:flow:workspace-deleted::another",
@@ -374,15 +376,15 @@ describe("project schema and data layer", () => {
     expect(getGlobalLink("workspace", "memory-workspace")).toBeNull();
     expect(getGlobalLink("memory", "agent-memory")).toBeNull();
 
-    ensureEntityLinked("workspace", "agent-workspace", [project.id]);
-    ensureEntityLinked("memory", "agent-memory", [project.id]);
+    ensureProjectEntityLinked("workspace", "agent-workspace", [project.id]);
+    ensureProjectEntityLinked("memory", "agent-memory", [project.id]);
     expect(bulkMembership("workspace")["agent-workspace"]).toBeUndefined();
     expect(bulkMembership("memory")["agent-memory"]).toBeUndefined();
 
     linkEntity("workspace", "agent-workspace", project.id);
     linkEntity("memory", "agent-memory", project.id);
-    expect(reconcileProjectEntityIds("workspace", ["agent-workspace"])).toBe(1);
-    expect(reconcileProjectEntityIds("memory", ["agent-memory"])).toBe(1);
+    expect(reconcileProjectEntityLinks("workspace", ["agent-workspace"])).toBe(1);
+    expect(reconcileProjectEntityLinks("memory", ["agent-memory"])).toBe(1);
     expect(bulkMembership("workspace")["agent-workspace"]).toBeUndefined();
     expect(bulkMembership("memory")["agent-memory"]).toBeUndefined();
     expect(reconcileOrphanProjectLinks()).toBe(0);

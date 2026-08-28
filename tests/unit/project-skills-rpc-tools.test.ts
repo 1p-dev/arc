@@ -9,7 +9,7 @@ vi.mock("openclaw/plugin-sdk/system-entry", () => ({
 }));
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { createProjectSkill } from "../../easyclaw/src/plugin-sdk/projects.js";
-import { createProject, setSessionProjectId } from "../../plugin/src/projects.js";
+import { createProject, setSessionProjectId } from "openclaw/plugin-sdk/projects";
 import { registerSkillsRpcs } from "../../plugin/src/rpc/skills.js";
 import { createProjectSkillsTool } from "../../plugin/src/tools/project-skills.js";
 import { createProjectSkillsAdminTool } from "../../plugin/src/tools/project-skills-admin.js";

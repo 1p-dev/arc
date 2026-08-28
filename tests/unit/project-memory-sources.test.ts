@@ -32,11 +32,7 @@ import {
   setProjectSources,
   upsertSource,
 } from "../../plugin/src/context-sources.js";
-import {
-  createProject,
-  listLinksForProject,
-  setProjectLink,
-} from "../../plugin/src/projects.js";
+import { createProject, listLinksForProject, setProjectLink } from "openclaw/plugin-sdk/projects";
 import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
 import {
   buildProjectContextSearchScope,

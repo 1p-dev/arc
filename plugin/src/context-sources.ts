@@ -35,7 +35,11 @@ import {
 } from "./tools/fold-client.js";
 import { resolveFoldEndpointCredential } from "./fold-endpoint-credentials.js";
 import { foldIndexedRoot, listMemorySystems } from "./memory-systems.js";
-import { DEFAULT_PROJECT_ID, listProjectsForEntity, projectMembershipSet } from "./projects.js";
+import {
+  DEFAULT_PROJECT_ID,
+  listProjectsForEntity,
+  projectMembershipSet,
+} from "openclaw/plugin-sdk/projects";
 import { isAgentSandboxed } from "./agent-sandbox.js";
 import { listSharesForAgent } from "./sandbox-workspaces.js";
 import {

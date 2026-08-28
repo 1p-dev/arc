@@ -8,7 +8,7 @@ import {
   readSettingsForSleep,
   zonePolicyForPath,
 } from "../../plugin/src/memory-systems.js";
-import { bulkMembership, createProject, setSessionProjectId } from "../../plugin/src/projects.js";
+import { bulkMembership, createProject, setSessionProjectId } from "openclaw/plugin-sdk/projects";
 
 // The easy-support-kb incident (2026-07-03, ai.host.example.com): a memory system
 // created once before its owner agent existed (→ shared home) and once after

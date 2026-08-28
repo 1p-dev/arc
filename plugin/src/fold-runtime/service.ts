@@ -15,7 +15,7 @@ import {
   listProjects as listEasyProjects,
   listProjectsForEntity,
   type Project as EasyProject,
-} from "../projects.js";
+} from "openclaw/plugin-sdk/projects";
 import { reindexFoldProject, type FoldReindexActionResult } from "./reindex.js";
 import { resolveCandidateProject, type FoldRuntimeReason } from "./resolve-candidate.js";
 

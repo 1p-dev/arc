@@ -54,7 +54,7 @@ import {
   createProject,
   flowProjectEntityId,
   setEntityProjects,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 
 let tmpDir: string;
 let workspaceDir: string;

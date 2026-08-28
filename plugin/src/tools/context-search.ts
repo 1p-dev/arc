@@ -69,7 +69,7 @@ import {
   resolveEntityLinks,
   resolveMemoryConnections,
   type ResolvedEntityLink,
-} from "../projects.js";
+} from "openclaw/plugin-sdk/projects";
 import {
   memorySystemScopePoliciesFromConnections,
   resolveMemorySystemScopePolicies,
@@ -79,7 +79,7 @@ import {
   filterSearchHitsForProject,
   type ProjectSearchMembership,
 } from "../rpc/search-events.js";
-import { projectWorkspaceOwnershipById } from "../project-workspace-scope.js";
+import { projectWorkspaceOwnershipById } from "openclaw/plugin-sdk/easy-projects-scope";
 import {
   resolveEffectiveContextSources,
   type ContextProjectRelation,

@@ -47,8 +47,8 @@ import {
   listProjects,
   restoreProjectsBackupState,
   setProjectDefaultWorkspace,
-} from "../projects.js";
-import { isStandaloneProjectWorkspaceId } from "../project-workspace-scope.js";
+} from "openclaw/plugin-sdk/projects";
+import { isStandaloneProjectWorkspaceId } from "openclaw/plugin-sdk/easy-projects-scope";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import {
   canonicalProjectWorkspacePath,

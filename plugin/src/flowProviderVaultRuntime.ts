@@ -10,7 +10,11 @@ import {
   type FlowVaultInvocationBinding,
 } from "./flowArtifactRunner.js";
 import type { FlowProvider, FlowProviderRun } from "./flowProviderRegistry.js";
-import { DEFAULT_PROJECT_ID, getProject, listProjectsForEntity } from "./projects.js";
+import {
+  DEFAULT_PROJECT_ID,
+  getProject,
+  listProjectsForEntity,
+} from "openclaw/plugin-sdk/projects";
 import { getVaultBrokerControl } from "./vault-broker-control.js";
 
 type VaultBroker = ReturnType<typeof getVaultBrokerControl>;

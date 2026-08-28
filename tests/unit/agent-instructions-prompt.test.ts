@@ -33,7 +33,8 @@ vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   configHomePath: (...parts: string[]) => nodePath.join(state.stateDir, "config-home", ...parts),
 }));
 
-vi.mock("../../plugin/src/projects.js", () => ({
+vi.mock("openclaw/plugin-sdk/projects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/projects")>()),
   ALL_AGENTS_FILENAME: "ALL-AGENTS.md",
   PROJECT_AGENTS_FILENAME: "PROJECT-AGENTS.md",
   AGENT_INSTRUCTIONS_FILENAME: "AGENTS.md",

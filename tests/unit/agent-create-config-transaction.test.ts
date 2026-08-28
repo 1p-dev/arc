@@ -36,9 +36,13 @@ vi.mock("openclaw/plugin-sdk/easy-orchestration-db", () => ({
 vi.mock("../../plugin/src/agent-ownership.js", () => ({
   setAgentOwner: vi.fn(async () => {}),
 }));
-vi.mock("../../plugin/src/projects.js", () => ({
+vi.mock("openclaw/plugin-sdk/projects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/projects")>()),
   deleteLinksForEntity: vi.fn(),
-  ensureEntityLinked: vi.fn(),
+}));
+vi.mock("openclaw/plugin-sdk/easy-projects-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-projects-scope")>()),
+  ensureProjectEntityLinked: vi.fn(),
 }));
 vi.mock("../../plugin/src/tools/project-context.js", () => ({
   resolveCreationProjectIds: () => [],

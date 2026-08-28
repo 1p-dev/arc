@@ -151,12 +151,12 @@ import { registerEasyVaultReferenceSources } from "./src/vault-reference-sources
 import { registerAllOnBoot as registerDynamicToolsOnBoot } from "./src/dynamic-tools/registrar.js";
 import { registerSiteSettingsRpc } from "./src/site-settings.js";
 import { registerAgentUsageRpc } from "./src/rpc/agent-usage.js";
+import { onProjectsChanged } from "openclaw/plugin-sdk/projects";
 import {
-  onProjectsChanged,
   reconcileOrphanProjectLinks,
-  registerProjectEntityPresenceChecks,
-} from "./src/projects.js";
-import { syncSystemAgentProjectPolicy } from "./src/agent-tags.js";
+  registerOrchestrationEntityPresenceChecks,
+  syncSystemAgentProjectPolicy,
+} from "openclaw/plugin-sdk/easy-projects-scope";
 import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
 import { bootTime, bootTimeSync, bootRun } from "openclaw/plugin-sdk/easy-infra";
 // Backup / Restore — selective export/import. Static imports so the gateway
@@ -567,7 +567,7 @@ const teamOrchestration = {
     bootTimeSync("rpc-registration", () => {
     registerJobRpcs(api);
     syncSystemAgentProjectPolicy();
-    registerProjectEntityPresenceChecks();
+    registerOrchestrationEntityPresenceChecks();
     reconcileOrphanProjectLinks();
     if (!(globalThis as any).__easyProjectSessionMirrorInstalled) {
       (globalThis as any).__easyProjectSessionMirrorInstalled = true;

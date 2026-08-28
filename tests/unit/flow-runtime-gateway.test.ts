@@ -4,7 +4,7 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb, getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { createProject, linkEntity } from "../../plugin/src/projects.js";
+import { createProject, linkEntity } from "openclaw/plugin-sdk/projects";
 import { createRun, getRun, listEvents, listRuns } from "../../plugin/src/flowRegistry.js";
 import {
   collectFlowArtifactSecurityFindings,

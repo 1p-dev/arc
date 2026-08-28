@@ -44,7 +44,7 @@ import {
 } from "../tool-schemas.js";
 import { getJob, getJobIdForSession, updatePlanTimestampForWorkspace } from "../registry.js";
 import { getFlowdownCompileDispatch } from "../flowdownCompileDispatchRegistry.js";
-import { listProjectsForEntity } from "../projects.js";
+import { listProjectsForEntity } from "openclaw/plugin-sdk/projects";
 import {
   listAccessibleWorkspaces,
   isPathWithinWorkspace,

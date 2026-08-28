@@ -19,15 +19,13 @@ import {
   DEFAULT_PROJECT_ID,
   clearProjectEntityPresenceChecks,
 } from "openclaw/plugin-sdk/projects";
+import { bulkMembership, createProject, linkEntity } from "openclaw/plugin-sdk/projects";
 import {
-  bulkMembership,
-  createProject,
-  ensureEntityLinked,
-  linkEntity,
+  ensureProjectEntityLinked,
   reconcileAgentProjectLinks,
-  reconcileProjectEntityIds,
-  registerProjectEntityPresenceChecks,
-} from "../../plugin/src/projects.js";
+  reconcileProjectEntityLinks,
+  registerOrchestrationEntityPresenceChecks,
+} from "openclaw/plugin-sdk/easy-projects-scope";
 
 let directory: string;
 
@@ -75,7 +73,7 @@ describe("the guard applies to resource types only", () => {
     const project = createProject({ name: "Delivery" });
     insertJob("job-1");
 
-    ensureEntityLinked("job", "job-1", [project.id]);
+    ensureProjectEntityLinked("job", "job-1", [project.id]);
 
     expect(bulkMembership("job")).toEqual({ "job-1": [project.id] });
   });
@@ -83,7 +81,7 @@ describe("the guard applies to resource types only", () => {
   it("links an agent straight through", () => {
     const project = createProject({ name: "Delivery" });
 
-    ensureEntityLinked("agent", "scout", [project.id]);
+    ensureProjectEntityLinked("agent", "scout", [project.id]);
 
     expect(bulkMembership("agent").scout).toEqual([project.id]);
   });
@@ -101,17 +99,17 @@ describe("the guard applies to resource types only", () => {
     insertJob("job-1");
     linkEntity("job", "job-1", project.id);
 
-    expect(reconcileProjectEntityIds("job", ["job-1"])).toBe(0);
+    expect(reconcileProjectEntityLinks("job", ["job-1"])).toBe(0);
     expect(bulkMembership("job")).toEqual({ "job-1": [project.id] });
   });
 });
 
-describe("reconcileProjectEntityIds normalises the ids it is given", () => {
+describe("reconcileProjectEntityLinks normalises the ids it is given", () => {
   it("trims and de-duplicates before deciding anything", () => {
     insertWorkspace("ws-standalone");
     // The same id three ways: one eligible Workspace, reconciled once.
     expect(
-      reconcileProjectEntityIds("workspace", ["ws-standalone", " ws-standalone ", "ws-standalone"]),
+      reconcileProjectEntityLinks("workspace", ["ws-standalone", " ws-standalone ", "ws-standalone"]),
     ).toBe(1);
     expect(bulkMembership("workspace")).toEqual({ "ws-standalone": [DEFAULT_PROJECT_ID] });
   });
@@ -119,7 +117,7 @@ describe("reconcileProjectEntityIds normalises the ids it is given", () => {
   it("drops empty ids rather than reconciling a blank entity", () => {
     insertWorkspace("ws-standalone");
 
-    expect(reconcileProjectEntityIds("workspace", ["", "   ", "ws-standalone"])).toBe(1);
+    expect(reconcileProjectEntityLinks("workspace", ["", "   ", "ws-standalone"])).toBe(1);
     expect(Object.keys(bulkMembership("workspace"))).toEqual(["ws-standalone"]);
   });
 
@@ -129,15 +127,15 @@ describe("reconcileProjectEntityIds normalises the ids it is given", () => {
     insertWorkspace("ws-agent", "scout");
     linkEntity("workspace", "ws-agent", project.id);
 
-    expect(reconcileProjectEntityIds("workspace", ["ws-agent", "ws-standalone"])).toBe(2);
+    expect(reconcileProjectEntityLinks("workspace", ["ws-agent", "ws-standalone"])).toBe(2);
     expect(bulkMembership("workspace")).toEqual({ "ws-standalone": [DEFAULT_PROJECT_ID] });
   });
 
   it("reports nothing changed when every id is already correct", () => {
     insertWorkspace("ws-standalone");
-    reconcileProjectEntityIds("workspace", ["ws-standalone"]);
+    reconcileProjectEntityLinks("workspace", ["ws-standalone"]);
 
-    expect(reconcileProjectEntityIds("workspace", ["ws-standalone"])).toBe(0);
+    expect(reconcileProjectEntityLinks("workspace", ["ws-standalone"])).toBe(0);
   });
 });
 
@@ -145,7 +143,7 @@ describe("the flow presence check reads the Workspace half of the id", () => {
   it("refuses an id whose separator sits at the start, naming no Workspace", () => {
     const project = createProject({ name: "Automations" });
     insertWorkspace("ws-live");
-    registerProjectEntityPresenceChecks();
+    registerOrchestrationEntityPresenceChecks();
 
     expect(() => linkEntity("flow", "::orphan", project.id)).toThrow(
       "project_entity_not_found:flow:::orphan",
@@ -155,7 +153,7 @@ describe("the flow presence check reads the Workspace half of the id", () => {
   it("accepts a flow whose Workspace half is registered, whatever the name half is", () => {
     const project = createProject({ name: "Automations" });
     insertWorkspace("ws-live");
-    registerProjectEntityPresenceChecks();
+    registerOrchestrationEntityPresenceChecks();
 
     linkEntity("flow", "ws-live::a::b", project.id);
 
@@ -165,8 +163,8 @@ describe("the flow presence check reads the Workspace half of the id", () => {
   it("is idempotent to register", () => {
     const project = createProject({ name: "Automations" });
     insertWorkspace("ws-live");
-    registerProjectEntityPresenceChecks();
-    registerProjectEntityPresenceChecks();
+    registerOrchestrationEntityPresenceChecks();
+    registerOrchestrationEntityPresenceChecks();
 
     linkEntity("flow", "ws-live::daily", project.id);
 

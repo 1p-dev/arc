@@ -14,7 +14,7 @@ import { searchSkills } from "../skills-sync.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
 import { resolveEffectiveHintedSkills } from "../prompt-config.js";
 import { resolveActiveProjectId } from "../skill-resolution.js";
-import { readProjectSkillsConfig } from "../projects.js";
+import { readProjectSkillsConfig } from "openclaw/plugin-sdk/projects";
 import { publicSkillLocationFields } from "../skill-output.js";
 
 function ok(data: Record<string, unknown>) {

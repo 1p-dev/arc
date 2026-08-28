@@ -47,9 +47,9 @@ import {
   newMemorySpaceRecallIndex,
   writeContractRequiresEngramCleanup,
 } from "./memory-system-scaffold.js";
-import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "./projects.js";
+import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "openclaw/plugin-sdk/projects";
 import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
-import { projectWorkspaceOwnershipById } from "./project-workspace-scope.js";
+import { projectWorkspaceOwnershipById } from "openclaw/plugin-sdk/easy-projects-scope";
 import { truncateForModel } from "./truncate-for-model.js";
 
 // ---------------------------------------------------------------------------

@@ -1,16 +1,22 @@
 /**
- * CRUD operations for agent tags stored in the orchestrator SQLite DB.
- * Tags are simple strings attached to agents; tag_order controls tab display order.
+ * Agent tags: the tabs the agents page groups by, and the reserved `System`
+ * marker the project policy is derived from.
+ *
+ * Rows live in the orchestration store (`agent_tags`, `tag_order`), seeded with
+ * the default layout on a fresh install. Two rules are not cosmetic: `System`
+ * may not be granted to an ordinary agent, and it may not be taken away from a
+ * required one, because `syncSystemAgentProjectPolicy` turns that tag into
+ * membership of every Project.
  */
-
-import { getDb, repairRequiredSystemAgentTagsInDb } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { setSystemAgentIds } from "openclaw/plugin-sdk/projects";
+import { repairRequiredSystemAgentTagsInDb } from "../../easy-db/orchestration-schema.js";
+import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { setSystemAgentIds } from "../../projects/store.js";
 import {
   ENGRAM_AGENT_ID,
   isRequiredSystemAgentId,
   isSystemAgentTag,
   SYSTEM_AGENT_TAG,
-} from "openclaw/plugin-sdk/easy-agents";
+} from "../policy/system-agents.js";
 
 export interface TagWithCount {
   tag: string;
@@ -21,7 +27,7 @@ export interface TagWithCount {
 /** List all unique tags ordered by position, with agent counts.
  *  Filters out tag rows whose agent no longer has a workspace row (agent was deleted). */
 export function listTags(): TagWithCount[] {
-  const db = getDb();
+  const db = getOrchestrationDb();
   const rows = db
     .prepare(
       `SELECT t.tag, COALESCE(o.position, 999999) AS position, COUNT(t.agentId) AS agentCount
@@ -41,16 +47,15 @@ export function listTags(): TagWithCount[] {
 
 /** Get all tags for a specific agent. */
 export function getAgentTags(agentId: string): string[] {
-  const db = getDb();
+  const db = getOrchestrationDb();
   const rows = db
     .prepare("SELECT tag FROM agent_tags WHERE agentId = ? ORDER BY tag")
     .all(agentId) as Array<{ tag: string }>;
   return rows.map((r) => r.tag);
 }
 
-/** Replace all tags for an agent. Auto-creates tag_order entries for new tags. */
 export function getSystemTaggedAgentIds(): string[] {
-  const rows = getDb().prepare(
+  const rows = getOrchestrationDb().prepare(
     "SELECT DISTINCT agentId FROM agent_tags WHERE lower(tag) = lower(?) ORDER BY agentId",
   ).all(SYSTEM_AGENT_TAG) as Array<{ agentId: string }>;
   return rows.map((row) => row.agentId);
@@ -58,7 +63,7 @@ export function getSystemTaggedAgentIds(): string[] {
 
 /** Restore every reserved System tag before deriving project membership from it. */
 export function repairRequiredSystemAgentTags(): string[] {
-  repairRequiredSystemAgentTagsInDb(getDb());
+  repairRequiredSystemAgentTagsInDb(getOrchestrationDb());
   return getSystemTaggedAgentIds();
 }
 
@@ -73,7 +78,7 @@ export function setAgentTags(agentId: string, tags: string[]): string[] {
   if (agentId === ENGRAM_AGENT_ID) {
     throw new Error("protected_system_agent");
   }
-  const db = getDb();
+  const db = getOrchestrationDb();
   const current = getAgentTags(agentId);
   const currentlySystem = current.some(isSystemAgentTag);
   const requestedSystem = tags.some(isSystemAgentTag);
@@ -124,7 +129,7 @@ export function setAgentTags(agentId: string, tags: string[]): string[] {
 
 /** Set the display order of tags (receives ordered array of tag names). */
 export function reorderTags(orderedTags: string[]): void {
-  const db = getDb();
+  const db = getOrchestrationDb();
   db.exec("BEGIN");
   try {
     const upsert = db.prepare(
@@ -140,7 +145,7 @@ export function reorderTags(orderedTags: string[]): void {
 
 /** Bulk fetch: agentId -> tags[] for all agents that have tags. */
 export function getAllAgentTags(): Map<string, string[]> {
-  const db = getDb();
+  const db = getOrchestrationDb();
   const rows = db
     .prepare("SELECT agentId, tag FROM agent_tags ORDER BY agentId, tag")
     .all() as Array<{ agentId: string; tag: string }>;

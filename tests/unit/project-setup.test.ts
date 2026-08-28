@@ -26,7 +26,7 @@ import {
   listProjects,
   setProjectLink,
   setProjectDefaultWorkspace,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 import {
   canonicalProjectWorkspacePath,
   createProvisionedProject,

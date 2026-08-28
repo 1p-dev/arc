@@ -42,12 +42,7 @@ import {
   sqlParams,
 } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { listSources } from "../../plugin/src/context-sources.js";
-import {
-  createProject,
-  deleteProject,
-  getProject,
-  linkEntity,
-} from "../../plugin/src/projects.js";
+import { createProject, deleteProject, getProject, linkEntity } from "openclaw/plugin-sdk/projects";
 import { resolveSelection } from "../../plugin/src/backup/deps.js";
 import {
   registerMemorySystem,

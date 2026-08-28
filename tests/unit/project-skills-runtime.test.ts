@@ -12,7 +12,7 @@ import {
   createProjectSkill,
   setProjectSkillVisibility,
 } from "../../easyclaw/src/plugin-sdk/projects.js";
-import { createProject, setSessionProjectId } from "../../plugin/src/projects.js";
+import { createProject, setSessionProjectId } from "openclaw/plugin-sdk/projects";
 import { resolveSkillWithContext } from "../../plugin/src/skill-resolution.js";
 import { searchSkills } from "../../plugin/src/skills-sync.js";
 import { resolveSkillVisibility } from "../../plugin/src/skills-visibility.js";

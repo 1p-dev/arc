@@ -14,7 +14,7 @@ import {
   DEFAULT_PROJECT_ID,
   getSessionProjectIds,
   setSessionProjectId,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 import { sessionIndexReconcileProjectMirror } from "../../plugin/src/session-index.js";
 
 let directory: string;

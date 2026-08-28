@@ -4,7 +4,11 @@ import { execFile as execFileCb } from "child_process";
 import { promisify } from "util";
 import { AgentCreateInput } from "../tool-schemas.js";
 import { getConfigPath, statePath, workspaceDir } from "openclaw/plugin-sdk/easy-paths";
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
+import {
+  composeAgentsIntoConfig,
+  mutateConfigFile,
+  SKIP_WRITE,
+} from "openclaw/plugin-sdk/easy-config";
 import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 
 const execFile = promisify(execFileCb);
@@ -97,7 +101,8 @@ import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "./wo
 import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { persistPreloadSkills, persistAgentProfile } from "openclaw/plugin-sdk/easy-agents";
 import { setAgentOwner } from "../agent-ownership.js";
-import { deleteLinksForEntity, ensureEntityLinked } from "../projects.js";
+import { deleteLinksForEntity } from "openclaw/plugin-sdk/projects";
+import { ensureProjectEntityLinked } from "openclaw/plugin-sdk/easy-projects-scope";
 import { resolveCreationProjectIds } from "./project-context.js";
 
 const AVATAR_FILENAME = "avatar.webp";
@@ -594,7 +599,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
           }],
         };
       }
-      ensureEntityLinked("agent", normalised, projectIds);
+      ensureProjectEntityLinked("agent", normalised, projectIds);
 
       return {
         content: [{

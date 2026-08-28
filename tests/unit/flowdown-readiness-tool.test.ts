@@ -10,7 +10,7 @@ import {
   flowProjectEntityId,
   linkEntity,
   unlinkEntity,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 import type { FlowProvider } from "../../plugin/src/flowProviderRegistry.js";
 import type { FlowTriggerSubscription } from "../../plugin/src/flowTriggerRegistry.js";
 import {

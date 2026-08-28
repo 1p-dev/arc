@@ -164,6 +164,14 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-domain-events.ts"),
       },
       {
+        // Migration seam for the project-scope surface: the ownership-guarded
+        // entity-link path, the Workspace / Memory-Space classification it
+        // rests on, and the agent tags. Source rather than dist, like the rest
+        // of the easy-* seams: the suites drive it against a temp store.
+        find: /^openclaw\/plugin-sdk\/easy-projects-scope$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-projects-scope.ts"),
+      },
+      {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
         find: /^openclaw\/plugin-sdk\/provider-availability$/,

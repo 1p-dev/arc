@@ -48,7 +48,7 @@ import {
   readProjectSkillNotesAt,
   replaceProjectSkillNotes,
   replaceProjectSkillOverlayNotes,
-} from "../projects.js";
+} from "openclaw/plugin-sdk/projects";
 import { resolveSkillWithContext } from "../skill-resolution.js";
 import {
   appendSkillNote,

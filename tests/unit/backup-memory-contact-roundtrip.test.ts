@@ -4,7 +4,13 @@ import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, dataDir, getDb, setDbPathForTests, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
+import {
+  closeDb,
+  dataDir,
+  getDb,
+  setDbPathForTests,
+  sqlParams,
+} from "openclaw/plugin-sdk/easy-orchestration-db";
 import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
 import {
   applyImport,
@@ -36,7 +42,7 @@ import {
   linkEntity,
   setGlobalLink,
   setProjectLink,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 import {
   configureScheduledTaskAdapter,
   type PortableScheduledTask,

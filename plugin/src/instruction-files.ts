@@ -26,7 +26,7 @@ import {
   hasMeaningfulInstructionContent,
   resolveAllAgentsFilePath,
   resolveProjectAgentsFilePath,
-} from "./projects.js";
+} from "openclaw/plugin-sdk/projects";
 import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 
 /**

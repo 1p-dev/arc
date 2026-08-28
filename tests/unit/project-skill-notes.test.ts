@@ -28,8 +28,8 @@ import {
   resolveProjectSkillDirectory,
 } from "../../easyclaw/src/plugin-sdk/projects.js";
 import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import * as pluginProjects from "../../plugin/src/projects.js";
-import { createProject, setSessionProjectId } from "../../plugin/src/projects.js";
+import * as pluginProjects from "openclaw/plugin-sdk/projects";
+import { createProject, setSessionProjectId } from "openclaw/plugin-sdk/projects";
 import {
   readSkillNoteSources,
   sharedSkillNotesDir,

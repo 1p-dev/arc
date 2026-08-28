@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { createProject, setProjectLink, setSessionProjectId } from "../../plugin/src/projects.js";
+import { createProject, setProjectLink, setSessionProjectId } from "openclaw/plugin-sdk/projects";
 import { createProvisionedProject } from "../../plugin/src/project-setup.js";
 import { listJobs, listRuns } from "../../plugin/src/registry.js";
 import {

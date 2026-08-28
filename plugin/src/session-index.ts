@@ -12,7 +12,7 @@ import {
   getSessionProjectId,
   getSessionProjectIds,
   setSessionProjectIds as setStoredSessionProjectIds,
-} from "./projects.js";
+} from "openclaw/plugin-sdk/projects";
 
 // ---------------------------------------------------------------------------
 // Types

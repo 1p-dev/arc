@@ -14,7 +14,7 @@ import {
   listProjects,
   setEntityProjects,
   setSessionProjectId,
-} from "../../plugin/src/projects.js";
+} from "openclaw/plugin-sdk/projects";
 import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
 import {
   applyImport,

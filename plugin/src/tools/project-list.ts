@@ -1,4 +1,4 @@
-import { listProjects } from "../projects.js";
+import { listProjects } from "openclaw/plugin-sdk/projects";
 
 export function createProjectListTool() {
   return {

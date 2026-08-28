@@ -18,8 +18,8 @@ import {
   setProjectLink,
   type Project,
   type ProjectAvatar,
-} from "./projects.js";
-import { isStandaloneProjectWorkspaceId } from "./project-workspace-scope.js";
+} from "openclaw/plugin-sdk/projects";
+import { isStandaloneProjectWorkspaceId } from "openclaw/plugin-sdk/easy-projects-scope";
 import type { Workspace } from "openclaw/plugin-sdk/easy-orchestration";
 import { resolveWorkspaceBase } from "./workspace.js";
 import {

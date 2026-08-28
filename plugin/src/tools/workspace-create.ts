@@ -1,6 +1,6 @@
 import { workspaceCreate } from "./workspace-manager.js";
 import { resolveCreationProjectIds } from "./project-context.js";
-import { setProjectLink } from "../projects.js";
+import { setProjectLink } from "openclaw/plugin-sdk/projects";
 import {
   resolveWorkspaceCallerProjectId,
   type WorkspaceCallerContext,

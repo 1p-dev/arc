@@ -61,17 +61,17 @@ function storeInput(source: ManualFoldSourceWrite) {
 async function buildDefaultService(): Promise<FoldSourcesService> {
   return createFoldSourcesService({
     async resolveProject(value) {
-      const { resolveProjectIdByIdOrName } = await import("../projects.js");
+      const { resolveProjectIdByIdOrName } = await import("openclaw/plugin-sdk/projects");
       return resolveProjectIdByIdOrName(value);
     },
 
     async listProjects() {
-      const { listProjects } = await import("../projects.js");
+      const { listProjects } = await import("openclaw/plugin-sdk/projects");
       return listProjects().map((project) => ({ id: project.id, name: project.name }));
     },
 
     async listAgentProjectIds(agentId) {
-      const { listProjectsForEntity } = await import("../projects.js");
+      const { listProjectsForEntity } = await import("openclaw/plugin-sdk/projects");
       return listProjectsForEntity("agent", agentId).map((project) => project.id);
     },
 

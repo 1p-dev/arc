@@ -5,8 +5,8 @@ import {
   resolveProjectIdByIdOrName,
   updateProject,
   type ProjectAvatar,
-} from "../projects.js";
-import { repairRequiredSystemAgentTags } from "../agent-tags.js";
+} from "openclaw/plugin-sdk/projects";
+import { repairRequiredSystemAgentTags } from "openclaw/plugin-sdk/easy-projects-scope";
 import {
   createProvisionedProject,
   ensureProjectDefaults,
