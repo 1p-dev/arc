@@ -40,7 +40,6 @@ planning/
 wrapper/
 services/voice-bot/
 services/search-indexer/
-debug/
 scripts/
 # Exception: the gateway Dockerfile COPYs the claw-stream wrapper into
 # /usr/local/bin/ (cli_mirror invokes it). Everything else under scripts/
