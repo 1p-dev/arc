@@ -1,0 +1,240 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  clearConfigCache,
+  clearConfigSnapshotCache,
+  clearRuntimeConfigSnapshot,
+  setRuntimeConfigSnapshotRefreshHandler,
+} from "../../easyclaw/src/config/io.js";
+import { resetFileLockStateForTest } from "../../easyclaw/src/plugin-sdk/file-lock.js";
+import {
+  acquireConfigLock,
+  agentFilesMode,
+  composeAgentsIntoConfig,
+  mutateConfigFile,
+  SKIP_WRITE,
+  stripAgentsListForDisk,
+} from "../../plugin/src/config-write.js";
+
+/**
+ * Characterisation of the plugin's config-write helpers at the boundary that
+ * survives the move into the gateway: the composed view a mutator sees, the
+ * disk projection, the agent-files mode table and the mutate transaction's
+ * observable outcomes. The lock protocol and the single-file reader are pinned
+ * in config-write-lock.test.ts and config-write-agent-entry-file.test.ts.
+ *
+ * One case is written with the gateway's semantic and marked as an expected
+ * failure: the plugin's compose keeps a file-only agent whose explicit agentDir
+ * collides with another agent's, where the gateway's own compose skips it
+ * (config-write audit D6). The collapse commit beside this pin flips it.
+ */
+
+let dir: string;
+const savedEnv: Record<string, string | undefined> = {};
+const ENV_KEYS = ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES"] as const;
+
+function configPath(): string {
+  return path.join(dir, "openclaw.json");
+}
+
+function writeAgentFile(id: string, agent: Record<string, unknown> | string): void {
+  const agentDir = path.join(dir, "agents", id);
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(agentDir, "agent.json"),
+    typeof agent === "string" ? agent : JSON.stringify({ schemaVersion: 1, agent }),
+  );
+}
+
+function resetConfigRuntime(): void {
+  setRuntimeConfigSnapshotRefreshHandler(null);
+  clearRuntimeConfigSnapshot();
+  clearConfigCache();
+  clearConfigSnapshotCache();
+}
+
+beforeEach(() => {
+  resetConfigRuntime();
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "config-write-compose-"));
+  for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
+  process.env.OPENCLAW_STATE_DIR = dir;
+  delete process.env.OPENCLAW_CONFIG_PATH;
+  process.env.OPENCLAW_AGENT_FILES = "only";
+  fs.writeFileSync(configPath(), "{}\n", "utf-8");
+});
+
+afterEach(async () => {
+  await resetFileLockStateForTest();
+  resetConfigRuntime();
+  for (const key of ENV_KEYS) {
+    if (savedEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = savedEnv[key];
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe("agentFilesMode", () => {
+  it("reads the override table; unset means files-only outside a test process", () => {
+    const savedVitest = process.env.VITEST;
+    try {
+      for (const raw of ["only", "files-only", " ONLY "]) {
+        process.env.OPENCLAW_AGENT_FILES = raw;
+        expect(agentFilesMode()).toBe("only");
+      }
+      for (const raw of ["1", "true", "yes", "on"]) {
+        process.env.OPENCLAW_AGENT_FILES = raw;
+        expect(agentFilesMode()).toBe("dual");
+      }
+      for (const raw of ["0", "false", "no", "off"]) {
+        process.env.OPENCLAW_AGENT_FILES = raw;
+        expect(agentFilesMode()).toBe("off");
+      }
+      delete process.env.OPENCLAW_AGENT_FILES;
+      process.env.VITEST = "true";
+      expect(agentFilesMode()).toBe("off");
+      delete process.env.VITEST;
+      expect(agentFilesMode()).toBe("only");
+    } finally {
+      if (savedVitest === undefined) delete process.env.VITEST;
+      else process.env.VITEST = savedVitest;
+    }
+  });
+});
+
+describe("composeAgentsIntoConfig", () => {
+  it("passes a null or undefined config straight through", () => {
+    expect(composeAgentsIntoConfig(null)).toBeNull();
+    expect(composeAgentsIntoConfig(undefined as unknown as null)).toBeUndefined();
+  });
+
+  it("returns the same reference when the gate is off or no files exist", () => {
+    const cfg = { agents: { list: [{ id: "main" }] } };
+    process.env.OPENCLAW_AGENT_FILES = "off";
+    writeAgentFile("scout", { id: "scout" });
+    expect(composeAgentsIntoConfig(cfg)).toBe(cfg);
+
+    process.env.OPENCLAW_AGENT_FILES = "only";
+    fs.rmSync(path.join(dir, "agents"), { recursive: true, force: true });
+    expect(composeAgentsIntoConfig(cfg)).toBe(cfg);
+  });
+
+  it("file wins by id in place, array order preserved; file-only agents append sorted by id", () => {
+    writeAgentFile("main", { id: "main", name: "Main from file" });
+    writeAgentFile("zed", { id: "zed" });
+    writeAgentFile("alpha", { id: "alpha" });
+    const cfg = { agents: { list: [{ id: "scout", name: "Scout" }, { id: "main", name: "Main" }] } };
+    const composed = composeAgentsIntoConfig(cfg);
+    expect(composed).not.toBe(cfg);
+    expect(composed.agents.list.map((entry: { id: string }) => entry.id)).toEqual([
+      "scout",
+      "main",
+      "alpha",
+      "zed",
+    ]);
+    expect(composed.agents.list[1]).toMatchObject({ id: "main", name: "Main from file" });
+    // The input is not mutated.
+    expect(cfg.agents.list.map((entry) => entry.id)).toEqual(["scout", "main"]);
+  });
+
+  it("skips invalid files (bad JSON, id/dir mismatch, schema failure) and composes the rest", () => {
+    writeAgentFile("broken", "{not json");
+    writeAgentFile("scout", { id: "researcher" });
+    writeAgentFile("invalid", { id: "invalid", unsupported: true });
+    writeAgentFile("good", { id: "good" });
+    const composed = composeAgentsIntoConfig({ agents: { list: [] } });
+    expect(composed.agents.list.map((entry: { id: string }) => entry.id)).toEqual(["good"]);
+  });
+
+  it("composes onto a config with no agents key at all", () => {
+    writeAgentFile("good", { id: "good" });
+    const composed = composeAgentsIntoConfig({ gateway: { port: 1 } });
+    expect(composed.agents.list.map((entry: { id: string }) => entry.id)).toEqual(["good"]);
+    expect(composed.gateway).toEqual({ port: 1 });
+  });
+
+  it.fails("skips a file-only agent whose explicit agentDir collides with another agent's", () => {
+    writeAgentFile("clone", { id: "clone", agentDir: path.join(dir, "agents", "main") });
+    const composed = composeAgentsIntoConfig({
+      agents: { list: [{ id: "main", agentDir: path.join(dir, "agents", "main") }] },
+    });
+    expect(composed.agents.list.map((entry: { id: string }) => entry.id)).toEqual(["main"]);
+  });
+});
+
+describe("stripAgentsListForDisk", () => {
+  it("removes only the list in files-only mode, keeping the other agents keys", () => {
+    const cfg = { agents: { list: [{ id: "main" }], defaults: { model: "x" } }, gateway: { port: 1 } };
+    const stripped = stripAgentsListForDisk(cfg);
+    expect(stripped).toEqual({ agents: { defaults: { model: "x" } }, gateway: { port: 1 } });
+    expect(cfg.agents.list).toHaveLength(1);
+  });
+
+  it("is the same reference outside files-only mode, without a list, or for null", () => {
+    const cfg = { agents: { list: [{ id: "main" }] } };
+    process.env.OPENCLAW_AGENT_FILES = "dual";
+    expect(stripAgentsListForDisk(cfg)).toBe(cfg);
+    process.env.OPENCLAW_AGENT_FILES = "only";
+    const noList = { agents: { defaults: {} } };
+    expect(stripAgentsListForDisk(noList)).toBe(noList);
+    expect(stripAgentsListForDisk(null)).toBeNull();
+  });
+});
+
+describe("mutateConfigFile", () => {
+  it("shows the mutator the file-backed agents and persists the change without an agents.list on disk", async () => {
+    writeAgentFile("scout", { id: "scout", name: "Scout" });
+    const seen: string[] = [];
+    const result = await mutateConfigFile((config) => {
+      seen.push(...config.agents.list.map((entry: { id: string }) => entry.id));
+      config.gateway = { ...config.gateway, port: 18790 };
+      return "changed";
+    });
+    expect(result).toBe("changed");
+    expect(seen).toEqual(["scout"]);
+    const onDisk = JSON.parse(fs.readFileSync(configPath(), "utf-8"));
+    expect(onDisk.gateway).toEqual({ port: 18790 });
+    expect(onDisk.agents?.list).toBeUndefined();
+    const agentFile = JSON.parse(fs.readFileSync(path.join(dir, "agents", "scout", "agent.json"), "utf-8"));
+    expect(agentFile.agent).toMatchObject({ id: "scout", name: "Scout" });
+  });
+
+  it("SKIP_WRITE leaves the file byte-identical and returns SKIP_WRITE", async () => {
+    const before = fs.readFileSync(configPath(), "utf-8");
+    const beforeStat = fs.statSync(configPath(), { bigint: true });
+    const result = await mutateConfigFile((config) => {
+      config.gateway = { port: 1 };
+      return SKIP_WRITE;
+    });
+    expect(result).toBe(SKIP_WRITE);
+    expect(fs.readFileSync(configPath(), "utf-8")).toBe(before);
+    expect(fs.statSync(configPath(), { bigint: true }).mtimeNs).toBe(beforeStat.mtimeNs);
+  });
+
+  it("a throwing mutator writes nothing and releases the lock", async () => {
+    const before = fs.readFileSync(configPath(), "utf-8");
+    await expect(
+      mutateConfigFile(() => {
+        throw new Error("mutator exploded");
+      }),
+    ).rejects.toThrow(/mutator exploded/);
+    expect(fs.readFileSync(configPath(), "utf-8")).toBe(before);
+    const release = await acquireConfigLock(500, "after-throw");
+    await release();
+  });
+
+  it("threads the label into the lock and passes the mutator's value through unchanged", async () => {
+    const marker = { nested: [1, 2, 3] };
+    const result = await mutateConfigFile(
+      (config) => {
+        config.gateway = { port: 2 };
+        return marker;
+      },
+      { label: "compose-pin", lockTimeoutMs: 1000 },
+    );
+    expect(result).toBe(marker);
+    expect(JSON.parse(fs.readFileSync(configPath(), "utf-8")).gateway).toEqual({ port: 2 });
+  });
+});
