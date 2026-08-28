@@ -167,7 +167,11 @@ describe("resolveConfigDir is the canon's config home, plus the state override",
 describe("the legacy credentials root hangs off the canon's config home", () => {
   it("uses the home it is handed, not the environment's", () => {
     const handed = makeHome();
-    const env = { HOME: makeHome(), OPENCLAW_HOME: makeHome() } as NodeJS.ProcessEnv;
+    const env = {
+      HOME: makeHome(),
+      OPENCLAW_HOME: makeHome(),
+      EASY_HOME: makeHome(),
+    } as NodeJS.ProcessEnv;
     const layout = resolveCredentialLayout({ env, legacyHomeDir: handed });
     expect(layout.legacyHomeCredentialsDir).toBe(
       path.join(easyConfigHomeUnder(handed), "credentials"),

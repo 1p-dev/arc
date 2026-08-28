@@ -45,14 +45,13 @@ describe("state + config path candidates", () => {
     const resolvedHome = path.resolve(configuredHome);
     expect(resolveStateDir(env)).toBe(path.join(resolvedHome, ".openclaw"));
 
-    // Every candidate hangs off the configured home, and the canonical name is
-    // among them. R1 stage 1 put the Easy spellings at the HEAD of the list;
-    // that changes nothing here, because only an EXISTING candidate is ever
-    // returned and neither `~/.easy` nor `easy.json` exists on this host.
+    // Every candidate hangs off the configured home, the canonical name leads,
+    // and R1 stage 1's Easy names sit at the END: an older name present always
+    // wins, so a stray `~/.easy` cannot displace this install.
     const candidates = resolveDefaultConfigCandidates(env);
     expect(candidates.every((candidate) => candidate.startsWith(resolvedHome))).toBe(true);
-    expect(candidates).toContain(path.join(resolvedHome, ".openclaw", "openclaw.json"));
-    expect(candidates[0]).toBe(path.join(resolvedHome, ".easy", "easy.json"));
+    expect(candidates[0]).toBe(path.join(resolvedHome, ".openclaw", "openclaw.json"));
+    expect(candidates.at(-1)).toBe(path.join(resolvedHome, ".easy", "easy.json"));
   }
 
   it("uses OPENCLAW_STATE_DIR when set", () => {
@@ -82,11 +81,11 @@ describe("state + config path candidates", () => {
     const home = "/home/test";
     const resolvedHome = path.resolve(home);
     const candidates = resolveDefaultConfigCandidates({} as NodeJS.ProcessEnv, () => home);
-    // Newest first, in both axes: the Easy home before the OpenClaw one before
-    // the legacy ones, and inside each, `easy.json` before `openclaw.json`
-    // before the legacy filenames (R1 stage 1).
-    const expected = [".easy", ".openclaw", ".clawdbot", ".moldbot"].flatMap((dir) =>
-      ["easy.json", "openclaw.json", "clawdbot.json", "moldbot.json"].map((name) =>
+    // Oldest-wins in both axes: the OpenClaw home before the legacy ones before
+    // `~/.easy`, and inside each, `openclaw.json` before the legacy filenames
+    // before `easy.json` (R1 stage 1).
+    const expected = [".openclaw", ".clawdbot", ".moldbot", ".easy"].flatMap((dir) =>
+      ["openclaw.json", "clawdbot.json", "moldbot.json", "easy.json"].map((name) =>
         path.join(resolvedHome, dir, name),
       ),
     );
@@ -105,10 +104,10 @@ describe("state + config path candidates", () => {
       }).slice(0, 5),
     ).toEqual([
       path.resolve("/custom/gateway.json"),
-      path.join(path.resolve("/custom/state"), "easy.json"),
       path.join(path.resolve("/custom/state"), "openclaw.json"),
       path.join(path.resolve("/custom/state"), "clawdbot.json"),
       path.join(path.resolve("/custom/state"), "moldbot.json"),
+      path.join(path.resolve("/custom/state"), "easy.json"),
     ]);
   });
 

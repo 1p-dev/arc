@@ -127,17 +127,17 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
 
     const env = envWithHome(home, { OPENCLAW_STATE_DIR: stateDir });
     const resolvedState = path.resolve(stateDir);
-    // Newest name first in every directory, and the Easy home before the
-    // OpenClaw one (R1 stage 1). Only an EXISTING candidate is ever returned,
-    // so on an install without the Easy names this list answers as it always
-    // did -- the cases above pin that.
-    const filenames = [EASY_CONFIG_FILENAME, CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES];
+    // R1 stage 1 appends the Easy names at the END of both axes: an older name
+    // present always wins, so a stray `~/.easy` or `easy.json` cannot displace
+    // a real install. Only an EXISTING candidate is ever returned, so on an
+    // install without the Easy names this list answers as it always did.
+    const filenames = [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, EASY_CONFIG_FILENAME];
     const inDir = (dir: string) => filenames.map((name) => path.join(dir, name));
     const expected = [
       ...inDir(resolvedState),
-      ...inDir(path.join(home, EASY_STATE_DIRNAME)),
       ...inDir(path.join(home, NEW_STATE_DIRNAME)),
       ...LEGACY_STATE_DIRNAMES.flatMap((dir) => inDir(path.join(home, dir))),
+      ...inDir(path.join(home, EASY_STATE_DIRNAME)),
     ];
     expect(resolveDefaultConfigCandidates(env)).toEqual(expected);
   });
