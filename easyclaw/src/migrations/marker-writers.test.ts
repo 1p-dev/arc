@@ -56,12 +56,14 @@ const ALLOWLIST: Record<string, string> = {
     "engram_settings_import_v1, a one-time import marker in easy_meta that pre-dates this runner. The engram_schedule_defaults_v25 handoff that used to be named here was deleted on 2026-08-29; the plugin's similarly-named engram_quieter_schedule_v1 lives in db.ts and belongs to chunk 02.",
   "easyclaw/src/memory/manager-sync-ops.ts":
     "the memory-index database, not the orchestration store. Its meta table holds one index-metadata blob under a single key and marks no migration.",
+  "easyclaw/src/easy-db/orchestration-store.ts":
+    "the orchestration store's store_version stamp (#576): what the store as a whole IS and which build last had it, written on every open. A format gate, not a migration marker.",
+  "easyclaw/src/easy-db/orchestration-schema.ts":
+    "the orchestration store's one migrator: its flowdown_schema_version stamp, the agent_tags_seeded fresh-install seed, the sync_baselines_authoritative forensic stamp, plus the json_imported, sync_baselines_backfill_v1, title_source_backfill_v1, title_provenance_placeholder_fix and engram_quieter_schedule_v1 markers that chunk 02 deletes in its own commit.",
   "plugin/src/db.ts":
-    "the orchestration store's own migrator plus its json_imported, sync_baselines_backfill_v1, title_source_backfill_v1 and agent_tags_seeded markers. Chunk 02 takes ownership of the file; R2 section 4 deletes the marker migrations.",
+    "the plugin copy of the orchestration migrator, deleted by chunk 02 in the commit that repoints its consumers to easy-db/orchestration-schema.ts.",
   "plugin/src/skills-sync.ts":
-    "migration-of-custom-skills.done and forge-skills-workspace-sweep.done, plus a cache and a sync hash kept in the same folder. R2 section 4 deletes the two markers.",
-  "plugin/src/skill-notes.ts":
-    "skill-notes-shared-migration.done. Pre-dates this runner; R2 section 4 deletes it.",
+    "a custom-skills cache and a skills-synced hash kept under the state directory's migrations folder. Neither is a migration marker: the two that were (migration-of-custom-skills.done, forge-skills-workspace-sweep.done) were deleted on 2026-08-29. The folder is a poor home for a cache and a hash, but moving them is a state-path change, not this runner's business.",
 };
 
 function walk(dir: string, out: string[] = []): string[] {

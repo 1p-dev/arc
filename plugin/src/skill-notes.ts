@@ -26,9 +26,10 @@
  * Notes are NEVER written next to deploy-managed skills (`~/.openclaw/skills`,
  * `skills-<role>`, `skill-data`): those dirs are overwritten/pruned by
  * skills-sync, and a note there was invisible whenever the same skill resolved
- * from a higher-precedence dir. `migrateLegacySkillNotesToShared` (run from
- * skills-sync at boot) sweeps any legacy NOTES.md out of them into the shared
- * home -- including ones re-introduced later by an old backup import.
+ * from a higher-precedence dir. The one-time sweep that moved legacy NOTES.md
+ * out of those dirs was retired on 2026-08-29. Nothing reintroduces them: the
+ * `systemNote` backup applier restores into the shared home, never the legacy
+ * dirs.
  *
  * A notes folder is created on demand and holds ONLY the NOTES.md -- the
  * skill body is never copied into it. Loaders must therefore treat these
@@ -402,95 +403,3 @@ export function mergeNoteContents(existing: string, incoming: string): string {
 // ---------------------------------------------------------------------------
 // Legacy migration -- deploy-managed dirs -> shared home
 // ---------------------------------------------------------------------------
-
-/**
- * Move every NOTES.md out of the deploy-managed skill dirs
- * (`~/.openclaw/skills`, `~/.openclaw/skills-<role>`, `~/.openclaw/skill-data`)
- * into the shared home, merging when the shared file already exists. Only the
- * NOTES.md moves -- the skill body stays where sync manages it.
- *
- * One-time per install: gated by a marker at
- * `<stateDir>/migrations/skill-notes-shared-migration.done`. Once the sweep has
- * completed on an instance, later boots return immediately without touching the
- * filesystem. The marker is written after a completed pass (even a 0-note one on
- * a fresh install), so the sweep never runs twice on the same machine.
- *
- * Note: because the `systemNote` backup applier now restores into the shared
- * home (never the legacy dirs), a backup import can't reintroduce legacy notes,
- * so a one-time sweep is sufficient.
- */
-export async function migrateLegacySkillNotesToShared(
-  log: { info: (msg: string) => void; warn: (msg: string) => void },
-): Promise<void> {
-  const marker = statePath("migrations", "skill-notes-shared-migration.done");
-  try {
-    await fs.access(marker);
-    return; // already migrated on this instance
-  } catch {
-    // not run yet
-  }
-
-  const ocDir = getConfigHome();
-  const legacyRoots = [path.join(ocDir, "skills"), path.join(ocDir, "skill-data")];
-  let ocEntries: string[] = [];
-  try {
-    ocEntries = await fs.readdir(ocDir);
-  } catch {
-    return; // no ~/.openclaw yet -- nothing to migrate, don't write the marker
-  }
-  for (const entry of ocEntries) {
-    if (entry.startsWith("skills-")) legacyRoots.push(path.join(ocDir, entry));
-  }
-
-  let moved = 0;
-  let merged = 0;
-  let failed = 0;
-  for (const root of legacyRoots) {
-    let slugs: string[] = [];
-    try {
-      slugs = await fs.readdir(root);
-    } catch {
-      continue; // root absent on this instance
-    }
-    for (const slug of slugs) {
-      const src = path.join(root, slug, "NOTES.md");
-      let content: string;
-      try {
-        content = await fs.readFile(src, "utf-8");
-      } catch {
-        continue; // no notes here
-      }
-      try {
-        const destDir = sharedSkillNotesDir(slug);
-        const dest = path.join(destDir, "NOTES.md");
-        const existing = await readIfExists(dest);
-        await fs.mkdir(destDir, { recursive: true });
-        if (existing && existing.trim()) {
-          await fs.writeFile(dest, mergeNoteContents(existing, content), "utf-8");
-          merged++;
-        } else {
-          await fs.writeFile(dest, content, "utf-8");
-          moved++;
-        }
-        await fs.rm(src, { force: true });
-      } catch (err) {
-        failed++;
-        log.warn(`skill-notes: migrating ${src} -> shared failed: ${err}`);
-      }
-    }
-  }
-  if (moved + merged + failed > 0) {
-    log.info(
-      `skill-notes: legacy notes -> shared home: ${moved} moved, ${merged} merged into existing, ${failed} failed`,
-    );
-  }
-
-  // Mark done so the sweep never runs again on this instance, even when it
-  // moved nothing (a fresh install with no legacy notes still marks itself).
-  try {
-    await fs.mkdir(path.dirname(marker), { recursive: true });
-    await fs.writeFile(marker, `done: ${moved} moved, ${merged} merged, ${failed} failed\n`, "utf-8");
-  } catch (err) {
-    log.warn(`skill-notes: could not write migration marker: ${err}`);
-  }
-}
