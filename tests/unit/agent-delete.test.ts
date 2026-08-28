@@ -41,8 +41,14 @@ vi.mock("openclaw/plugin-sdk/easy-orchestration-db", async (importOriginal) => {
   };
 });
 
-vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/config-runtime")>()),
+// The delete's config write goes through the gateway's transaction
+// (openclaw/plugin-sdk/easy-config -> easyclaw/src/config/mutate.ts), which
+// imports writeConfigFile from the gateway's io module directly. The double
+// therefore sits on that module: a factory on the plugin-sdk config-runtime
+// namespace would be inert here (nothing on this path reads it), and the
+// fail-close cases below would pass a delete they claim to refuse.
+vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/config/io.js")>()),
   writeConfigFile: configRuntime.writeConfigFile,
 }));
 
