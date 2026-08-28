@@ -3,7 +3,7 @@ import https from "node:https";
 import type { PluginLogger } from "openclaw/plugin-sdk";
 import { buildJobSearchDocuments, buildTaskSearchDocuments, buildWorkspaceFileSearchScope } from "./search-documents.js";
 import type { DomainEvent, DomainEventSink } from "./types.js";
-import { bootTime } from "../boot/boot-profiler.js";
+import { bootTime } from "openclaw/plugin-sdk/easy-infra";
 import {
   abortReasonError,
   getGate,

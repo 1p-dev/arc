@@ -25,20 +25,21 @@
  *   - the full dataset as JSON at a single fixed path (overwritten every boot,
  *     never timestamped -- no archive accumulates).
  *
- * State lives on globalThis: the plugin module is evaluated several times per
- * process (hook ctx vs gateway ctx vs each agent ctx), so the profiler must be
- * a process singleton -- the same pattern as the `__*` guards in boot/init.ts.
+ * State lives on globalThis: the plugin modules that still call in are
+ * evaluated several times per process (hook ctx vs gateway ctx vs each agent
+ * ctx), so the profiler must be a process singleton -- the same pattern as the
+ * `__*` guards in the plugin's boot/init.ts.
  * Each unique span name is recorded only the FIRST time it completes, so the
  * report stays a clean cold-boot picture despite register() firing ~6 times.
  *
- * No `api` dependency (node builtins plus the dependency-free request-gate
- * sibling) so api-less modules -- skills-sync, events, search-documents --
- * can call it. All static imports (no static/dynamic mix; openclaw guardrail).
+ * No runtime-context dependency (node builtins plus the dependency-free
+ * request-gate sibling) so context-less modules -- skills sync, events, search
+ * documents -- can call it. All static imports (no static/dynamic mix).
  */
 
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { getGate, gateWidthFromEnv } from "openclaw/plugin-sdk/easy-infra";
+import { getGate, gateWidthFromEnv } from "./request-gate.js";
 import * as nodePath from "node:path";
 
 const MB = 1024 * 1024;

@@ -9,7 +9,7 @@ import { createSearchIndexerSink } from "./search-indexer.js";
 import { createDomainEventStoreSink } from "./store.js";
 import { createWorkspaceSyncSink } from "./workspace-sync.js";
 import { emitAgentsUpdated, emitSkillsUpdated } from "./publishers.js";
-import { bootTimeSync } from "../boot/boot-profiler.js";
+import { bootTimeSync } from "openclaw/plugin-sdk/easy-infra";
 import { configHomePath, getConfigPath } from "../openclaw-paths.js";
 
 // Recursive watchers on skill / session trees consume one kernel inotify

@@ -32,7 +32,8 @@ vi.mock("../../plugin/src/registry.js", () => ({
   listTasks: async () => [],
 }));
 
-vi.mock("../../plugin/src/boot/boot-profiler.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-infra", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-infra")>()),
   bootTime: async (_label: string, fn: () => Promise<unknown>) => fn(),
 }));
 

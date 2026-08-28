@@ -12,7 +12,7 @@ import fsSync from "node:fs";
 import os from "node:os";
 import * as nodePath from "node:path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { bootRecord, bootEmitNow } from "./boot/boot-profiler.js";
+import { bootRecord, bootEmitNow } from "openclaw/plugin-sdk/easy-infra";
 import { resolveOpenClawDistDir } from "./openclaw-dist-path.js";
 
 export type GatewayWarmupStatus = "idle" | "starting" | "ready" | "failed";

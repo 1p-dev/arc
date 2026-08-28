@@ -18,7 +18,7 @@ import {
   bootTime,
   bootTimeSync,
   setBootLogger,
-} from "../../plugin/src/boot/boot-profiler.js";
+} from "./boot-profiler.js";
 
 const lines: string[] = [];
 const logger = {

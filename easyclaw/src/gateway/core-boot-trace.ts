@@ -1,7 +1,7 @@
 // Lightweight, always-on tracer for the PRE-plugin gateway boot phases.
 //
-// The plugin-side boot profiler (plugin/src/boot/boot-profiler.ts) can only see
-// time AFTER our plugin module first loads -- it records everything before that
+// The boot profiler (src/infra/boot-profiler.ts) can only see time AFTER the
+// plugin module that first calls it loads -- it records everything before that
 // as a single `core-before-plugin` anchor, ~90s on a heavy tenant (#89). That
 // window is otherwise silent (the "6-minute log gap"): the gateway emits no
 // logs between process start and plugin init, so we cannot tell where the time

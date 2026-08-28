@@ -158,7 +158,7 @@ import {
 } from "./src/projects.js";
 import { syncSystemAgentProjectPolicy } from "./src/agent-tags.js";
 import { getBuildInfo } from "./src/build-info.js";
-import { bootTime, bootTimeSync, bootRun } from "./src/boot/boot-profiler.js";
+import { bootTime, bootTimeSync, bootRun } from "openclaw/plugin-sdk/easy-infra";
 // Backup / Restore — selective export/import. Static imports so the gateway
 // methods register SYNCHRONOUSLY inside register() (see the registration block
 // below). Registering them via a deferred bootRun lost the race against the
