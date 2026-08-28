@@ -256,6 +256,19 @@ export default defineConfig({
         find: /^openclaw\/plugin-sdk$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/index.js"),
       },
+      {
+        // LAST RESORT, and it must stay last: every explicit entry above wins, including
+        // the ones that deliberately point at dist. This catches the subpaths a suite
+        // never imports but its GRAPH reaches -- a gateway module pulls the plugin
+        // runtime, that pulls a channel extension, and the extension imports a dozen
+        // subpaths nobody listed here. Before this, such a suite died at collection naming
+        // a file it had never heard of (skills-load-notes-limit, on
+        // extensions/signal/src/accounts.ts). Resolution only: it does NOT make the
+        // core-to-extension edge legal, and the graph guard's "present" rows carry that
+        // truth.
+        find: /^openclaw\/plugin-sdk\/(.+)$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/$1.ts"),
+      },
       // `ws` is a transitive dep of plugin/src (subagentRuntimeFallback) that
       // tests/ does not itself depend on; point it at the gateway's copy so a
       // unit test can import plugin modules whose graph reaches it without a
