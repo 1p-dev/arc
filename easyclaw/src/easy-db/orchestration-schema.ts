@@ -15,8 +15,6 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { REQUIRED_SYSTEM_AGENT_IDS, SYSTEM_AGENT_TAG } from "../agents/policy/system-agents.js";
 import { getEasyBuildInfo } from "../platform/build-info.js";
@@ -24,42 +22,6 @@ import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 
 export const MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES = 15;
 export const MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES = 48 * 60;
-const MEMORY_SLEEP_SCHEDULE_MIGRATION_KEY = "engram_quieter_schedule_v1";
-
-function migrateMemorySleepSchedule(db: DatabaseSync): void {
-  const applied = db
-    .prepare("SELECT value FROM meta WHERE key = ?")
-    .get(MEMORY_SLEEP_SCHEDULE_MIGRATION_KEY) as { value: string } | undefined;
-  if (applied) {
-    return;
-  }
-
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const current = db
-      .prepare("SELECT value FROM meta WHERE key = ?")
-      .get(MEMORY_SLEEP_SCHEDULE_MIGRATION_KEY) as { value: string } | undefined;
-    if (!current) {
-      db.prepare("UPDATE memory_systems SET threshold_files = ?, threshold_minutes = ?").run(
-        MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
-        MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
-      );
-      db.prepare("INSERT INTO meta(key, value) VALUES (?, ?)").run(
-        MEMORY_SLEEP_SCHEDULE_MIGRATION_KEY,
-        new Date().toISOString(),
-      );
-    }
-    db.exec("COMMIT");
-  } catch (error) {
-    try {
-      db.exec("ROLLBACK");
-    } catch {
-      /* preserve the original failure */
-    }
-    throw error;
-  }
-}
-
 export function ensureOrchestrationSchema(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS jobs (
@@ -228,9 +190,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
     -- Both readers are still served: the mount reader keys on mountId, the pair
     -- reader on (jobId, remoteId, direction) via the index below.
     --
-    -- Written at runtime by recordSyncBaseline() in sync-baselines.ts, and seeded
-    -- once from the newest done row per key by backfillSyncBaselinesOnce()
-    -- below, which runs at open before any caller receives the connection.
+    -- Written at runtime by recordSyncBaseline() in sync-baselines.ts. The
+    -- one-time seed from the log (sync_baselines_backfill_v1, v0.3.163) was
+    -- retired on 2026-08-29 once the whole fleet had run it.
     CREATE TABLE IF NOT EXISTS sync_baselines (
       key         TEXT PRIMARY KEY,
       jobId       TEXT NOT NULL,
@@ -999,10 +961,6 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "memory_systems", "sleep_pending_snapshot", "TEXT");
   migrateAddColumn(db, "memory_systems", "sleep_fault_at", "TEXT");
   migrateAddColumn(db, "memory_systems", "sleep_fault_reason", "TEXT");
-  // The gateway database is authoritative. This one-time compatibility reset
-  // prevents an older registry row from re-importing the superseded 10/60
-  // schedule after the gateway's v25 migration has already run.
-  migrateMemorySleepSchedule(db);
   db.prepare(
     `UPDATE memory_systems
         SET last_sleep_started_at = last_sleep_at
@@ -1185,41 +1143,6 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // is NEVER auto-retitled. This supersedes the two boolean flags above (kept
   // in the schema but no longer written).
   migrateAddColumn(db, "session_index", "titleSource", "TEXT");
-  if (!db.prepare("SELECT value FROM meta WHERE key = 'title_source_backfill_v1'").get()) {
-    // Backfill from the boolean flags and known placeholder strings. Everything
-    // else stays NULL = protected: old threads keep whatever title they have
-    // until the user explicitly renames or blanks them.
-    db.prepare(
-      "UPDATE session_index SET titleSource = 'user' WHERE titleSource IS NULL AND titleSetByUser = 1",
-    ).run();
-    db.prepare(
-      "UPDATE session_index SET titleSource = 'auto' WHERE titleSource IS NULL AND titleSetByAuto = 1",
-    ).run();
-    db.prepare(
-      `UPDATE session_index SET titleSource = 'system'
-        WHERE titleSource IS NULL AND (title = 'New Agent' OR title LIKE 'Edit: %')`,
-    ).run();
-    db.prepare("INSERT INTO meta (key, value) VALUES (?, ?)").run(
-      "title_source_backfill_v1",
-      new Date().toISOString(),
-    );
-  }
-  // One-time recovery: an earlier catalogue title writer defaulted its source
-  // to "user", so automatic placeholder writes ("New Agent", "Edit: <flow>")
-  // wrongly set titleSetByUser = 1 and permanently blocked the auto-titler.
-  // Clear the flag on those placeholder rows so they can be auto-titled again.
-  // Scope this to the exact placeholder strings so a
-  // genuine user rename is never touched.
-  if (!db.prepare("SELECT value FROM meta WHERE key = 'title_provenance_placeholder_fix'").get()) {
-    db.prepare(
-      `UPDATE session_index SET titleSetByUser = 0
-        WHERE titleSetByUser = 1 AND (title = 'New Agent' OR title LIKE 'Edit: %')`,
-    ).run();
-    db.prepare("INSERT INTO meta (key, value) VALUES (?, ?)").run(
-      "title_provenance_placeholder_fix",
-      new Date().toISOString(),
-    );
-  }
   migrateAddColumn(db, "flow_runs", "runScratchpadPath", "TEXT");
   migrateAddColumn(db, "flow_runs", "runScratchpadUpdatedAt", "TEXT");
   migrateAddColumn(db, "flow_runs", "buildId", "TEXT");
@@ -1781,8 +1704,10 @@ export function repairRequiredSystemAgentTagsInDb(db: DatabaseSync): void {
 
 /**
  * Record that a build which treats `sync_baselines` as the authority has opened
- * this store (#467 phase 2). Written once the backfill marker exists, and
- * names the FIRST such build: a later build does not overwrite it.
+ * this store (#467 phase 2). Written at open and names the FIRST such build:
+ * a later build does not overwrite it. Every build from v0.3.163 on treats the
+ * table as the authority, so every open qualifies; the gate on the retired
+ * backfill marker went with the backfill.
  *
  * This is forensic, not a guard. An older build never reads it; #576 records
  * what such a build does to a store the newer one has pruned. What this buys is
@@ -1799,12 +1724,6 @@ export function repairRequiredSystemAgentTagsInDb(db: DatabaseSync): void {
  */
 export function markSyncBaselinesAuthoritative(db: DatabaseSync): void {
   try {
-    const seeded = db
-      .prepare("SELECT value FROM meta WHERE key = ?")
-      .get("sync_baselines_backfill_v1");
-    if (!seeded) {
-      return;
-    }
     const existing = db
       .prepare("SELECT value FROM meta WHERE key = ?")
       .get("sync_baselines_authoritative") as { value?: unknown } | undefined;
@@ -1833,55 +1752,6 @@ export function markSyncBaselinesAuthoritative(db: DatabaseSync): void {
     console.warn(
       `[orchestration-store] sync_baselines authority marker failed: ${(err as Error).message}`,
     );
-  }
-}
-
-/**
- * One-time: seed `sync_baselines` from the newest `done` row per key (#467).
- *
- * Runs at open, before anything can read the table or prune the log it derives
- * from. Marker-guarded in `meta` like the other one-time migrations here
- * (`json_imported`, `agent_tags_seeded`, `title_source_backfill_v1`); the marker
- * lives in the database rather than beside it so that restoring or copying a
- * database cannot leave it claiming to be migrated when it is not.
- *
- * It reads exactly the rows the legacy probes in tools/workspace-sync.ts read,
- * grouped exactly as sync-operations-retention.ts groups them, so a pair it
- * misses is one that had no success recorded at all -- for which the legacy
- * probe also answers "not baselined". The two agree by construction.
- *
- * `MAX(startedAt)` is the only aggregate, so SQLite's bare-column rule takes the
- * other selected columns from the row that produced the maximum.
- *
- * @returns rows inserted, or null if it had already run.
- */
-export function backfillSyncBaselinesOnce(db: DatabaseSync): number | null {
-  try {
-    if (db.prepare("SELECT value FROM meta WHERE key = ?").get("sync_baselines_backfill_v1")) {
-      return null;
-    }
-    const result = db
-      .prepare(
-        `INSERT OR IGNORE INTO sync_baselines (key, jobId, remoteId, direction, mountId, baselinedAt)
-         SELECT COALESCE(mountId, jobId || char(31) || remoteId || char(31) || direction) AS key,
-                jobId, remoteId, direction, mountId, MAX(startedAt)
-           FROM sync_operations
-          WHERE status = 'done'
-          GROUP BY key`,
-      )
-      .run() as { changes?: number | bigint };
-    const raw = result.changes;
-    const inserted = typeof raw === "bigint" ? Number(raw) : Number(raw ?? 0);
-    db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(
-      "sync_baselines_backfill_v1",
-      new Date().toISOString(),
-    );
-    return inserted;
-  } catch (err) {
-    // Never block gateway boot on a migration. Leaving the marker unset means
-    // the next open retries, which is the safe direction.
-    console.warn(`[orchestration-store] sync_baselines backfill failed: ${(err as Error).message}`);
-    return null;
   }
 }
 
@@ -1937,192 +1807,6 @@ function backfillMemorySystemIdentity(db: DatabaseSync): void {
     if (memoryId !== row.memory_id || bindingVersion !== parsedVersion) {
       update.run(memoryId, bindingVersion, row.rowid);
     }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// One-time import of legacy JSON files
-// ---------------------------------------------------------------------------
-
-export function importLegacyJsonOnce(db: DatabaseSync, jobsDir: string): void {
-  const marker = db.prepare("SELECT value FROM meta WHERE key = 'json_imported'").get() as
-    | { value: string }
-    | undefined;
-  if (marker) {
-    return;
-  }
-
-  let files: string[];
-  try {
-    files = readdirSync(jobsDir);
-  } catch {
-    db.prepare("INSERT INTO meta (key, value) VALUES (?, ?)").run(
-      "json_imported",
-      new Date().toISOString(),
-    );
-    return;
-  }
-
-  const jobFiles = files.filter(
-    (f) =>
-      f.endsWith(".json") &&
-      !f.includes(".tasks.") &&
-      !f.includes(".mailbox.") &&
-      !f.includes(".activities.") &&
-      !f.includes(".runs."),
-  );
-
-  db.exec("BEGIN");
-
-  try {
-    for (const file of jobFiles) {
-      const raw = readFileSync(join(jobsDir, file), "utf-8");
-      const job = JSON.parse(raw);
-      if (!job || !job.id) {
-        continue;
-      }
-
-      const jobId = job.id;
-
-      db.prepare(
-        `INSERT OR IGNORE INTO jobs (id, slug, title, shortDescription, description, status, createdAt, updatedAt, workspaces, team, orchestrator, runs, createdByAgent, createdBySession, operatorSession, plan, planUpdatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        jobId,
-        job.slug ?? null,
-        job.title ?? "",
-        job.shortDescription ?? null,
-        job.description ?? "",
-        job.status ?? "active",
-        job.createdAt ?? new Date().toISOString(),
-        job.updatedAt ?? new Date().toISOString(),
-        JSON.stringify(job.workspaces ?? []),
-        JSON.stringify(job.team ?? {}),
-        job.orchestrator ? JSON.stringify(job.orchestrator) : null,
-        JSON.stringify(job.runs ?? []),
-        job.createdByAgent ?? null,
-        job.createdBySession ?? null,
-        job.operatorSession ?? null,
-        job.plan ?? null,
-        job.planUpdatedAt ?? null,
-      );
-
-      // Tasks
-      const tasksPath = join(jobsDir, `${jobId}.tasks.json`);
-      if (existsSync(tasksPath)) {
-        const tasks = JSON.parse(readFileSync(tasksPath, "utf-8"));
-        if (Array.isArray(tasks)) {
-          for (const t of tasks) {
-            db.prepare(
-              `INSERT OR IGNORE INTO tasks (id, jobId, runId, title, description, status, assignedTo, dependsOn, createdBy, createdAt, claimedAt, completedAt, result, plan, planApprovedBy, sessionKey, workspaceIndexes, artifacts)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            ).run(
-              t.id,
-              t.jobId ?? jobId,
-              t.runId ?? "",
-              t.title ?? "",
-              t.description ?? "",
-              t.status ?? "pending",
-              t.assignedTo ?? null,
-              JSON.stringify(t.dependsOn ?? []),
-              t.createdBy ?? "",
-              t.createdAt ?? new Date().toISOString(),
-              t.claimedAt ?? null,
-              t.completedAt ?? null,
-              t.result ?? null,
-              t.plan ?? null,
-              t.planApprovedBy ?? null,
-              t.sessionKey ?? null,
-              JSON.stringify(t.workspaceIndexes ?? []),
-              JSON.stringify(t.artifacts ?? []),
-            );
-          }
-        }
-      }
-
-      // Runs
-      const runsPath = join(jobsDir, `${jobId}.runs.json`);
-      if (existsSync(runsPath)) {
-        const runs = JSON.parse(readFileSync(runsPath, "utf-8"));
-        if (Array.isArray(runs)) {
-          for (const r of runs) {
-            db.prepare(
-              `INSERT OR IGNORE INTO runs (id, jobId, instruction, createdAt, status, tasks, dependsOn, plan, summary, "order", coordinatorSessionKey)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            ).run(
-              r.id,
-              r.jobId ?? jobId,
-              r.instruction ?? "",
-              r.createdAt ?? new Date().toISOString(),
-              r.status ?? "pending",
-              JSON.stringify(r.tasks ?? []),
-              JSON.stringify(r.dependsOn ?? []),
-              r.plan ?? null,
-              r.summary ?? null,
-              typeof r.order === "number" ? r.order : 0,
-              r.coordinatorSessionKey ?? null,
-            );
-          }
-        }
-      }
-
-      // Activities
-      const activitiesPath = join(jobsDir, `${jobId}.activities.json`);
-      if (existsSync(activitiesPath)) {
-        const activities = JSON.parse(readFileSync(activitiesPath, "utf-8"));
-        if (Array.isArray(activities)) {
-          for (const a of activities) {
-            db.prepare(
-              `INSERT OR IGNORE INTO activities (id, jobId, taskId, kind, agent, message, timestamp, sessionKey)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            ).run(
-              a.id,
-              a.jobId ?? jobId,
-              a.taskId ?? "",
-              a.kind ?? "log",
-              a.agent ?? "",
-              a.message ?? null,
-              a.timestamp ?? new Date().toISOString(),
-              a.sessionKey ?? null,
-            );
-          }
-        }
-      }
-
-      // Messages
-      const mailboxPath = join(jobsDir, `${jobId}.mailbox.json`);
-      if (existsSync(mailboxPath)) {
-        const messages = JSON.parse(readFileSync(mailboxPath, "utf-8"));
-        if (Array.isArray(messages)) {
-          for (const m of messages) {
-            db.prepare(
-              `INSERT OR IGNORE INTO messages (id, jobId, fromAgentId, toAgentId, inputNeeded, alertKind, subject, body, sentAt, readBy)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            ).run(
-              m.id,
-              m.jobId ?? jobId,
-              m.fromAgentId ?? "",
-              m.toAgentId ?? null,
-              m.inputNeeded ? 1 : 0,
-              m.alertKind ?? null,
-              m.subject ?? null,
-              m.body ?? "",
-              m.sentAt ?? new Date().toISOString(),
-              JSON.stringify(m.readBy ?? []),
-            );
-          }
-        }
-      }
-    }
-
-    db.prepare("INSERT INTO meta (key, value) VALUES (?, ?)").run(
-      "json_imported",
-      new Date().toISOString(),
-    );
-    db.exec("COMMIT");
-  } catch (err) {
-    db.exec("ROLLBACK");
-    throw err;
   }
 }
 

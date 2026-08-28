@@ -30,9 +30,7 @@ import { getEasyBuildInfo } from "../platform/build-info.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { closeEasyDb, setEasyDbPathForTests } from "./database.js";
 import {
-  backfillSyncBaselinesOnce,
   ensureOrchestrationSchema,
-  importLegacyJsonOnce,
   markSyncBaselinesAuthoritative,
   resetInterruptedSemanticLints,
 } from "./orchestration-schema.js";
@@ -297,7 +295,7 @@ export function getOrchestrationDb(): DatabaseSync {
 
   // Before the pragmas and before the schema: a store written by a build newer
   // than this one is refused, not migrated. Everything below this line writes
-  // to the file, and the one-time backfills further down rewrite live rows.
+  // to the file, and the migrator's repairs rewrite live rows.
   // The connection is closed on refusal so the caller's failure does not also
   // leak a handle to a file we just promised not to touch.
   try {
@@ -330,13 +328,11 @@ export function getOrchestrationDb(): DatabaseSync {
   }
 
   ensureOrchestrationSchema(conn);
-  // After the schema, which creates `meta`, and before the backfills, so a
-  // store that fails partway through them is still marked as this build's.
+  // After the schema, which creates `meta`, and before the open-time repairs,
+  // so a store that fails partway through them is still marked as this build's.
   stampStoreVersion(conn);
   resetInterruptedSemanticLints(conn);
-  backfillSyncBaselinesOnce(conn);
   markSyncBaselinesAuthoritative(conn);
-  importLegacyJsonOnce(conn, dir);
 
   state.connection = { conn, path: p };
   return conn;

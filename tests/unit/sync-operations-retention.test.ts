@@ -78,7 +78,7 @@ function rowExists(id: string): boolean {
 }
 
 describe("pruneSyncOperations", () => {
-  it("drops an ancient done row like any other once sync_baselines is seeded (the old trap, inverted)", async () => {
+  it("drops an ancient done row like any other (the old trap, inverted)", async () => {
     // Before #467 phase 2 this test asserted the opposite: that the ancient
     // `done` row SURVIVED, because two readers inferred the pair's baseline
     // from its existence. That fact lives in sync_baselines now, so the row
@@ -92,25 +92,6 @@ describe("pruneSyncOperations", () => {
 
     expect(deleted).toBeGreaterThan(0);
     expect(rowExists("baseline")).toBe(false);
-  });
-
-  it("keeps the old floor while sync_baselines has not been seeded from the log", async () => {
-    // A failed backfill leaves the marker unset and retries at the next open.
-    // Until it succeeds, the rows it needs must not be pruned out from under
-    // it -- the ordering risk #467 named, as a condition rather than a hope.
-    getDb().prepare("DELETE FROM meta WHERE key = 'sync_baselines_backfill_v1'").run();
-    insertOp({ id: "baseline", status: "done", startedAt: daysAgo(400) });
-    insertOp({ id: "pair-baseline", mountId: null, jobId: "job-A", remoteId: "remote-A", status: "done", startedAt: daysAgo(400) });
-    for (let i = 0; i < 60; i += 1) {
-      insertOp({ id: `fail-${i}`, status: "failed", startedAt: daysAgo(100 - i) });
-      insertOp({ id: `pair-fail-${i}`, mountId: null, jobId: "job-A", remoteId: "remote-A", status: "failed", startedAt: daysAgo(100 - i) });
-    }
-
-    const deleted = await pruneSyncOperations({ cap: 50 });
-
-    expect(deleted).toBeGreaterThan(0);
-    expect(rowExists("baseline")).toBe(true);
-    expect(rowExists("pair-baseline")).toBe(true);
   });
 
   it("bounds a group to the cap and keeps the newest rows", async () => {

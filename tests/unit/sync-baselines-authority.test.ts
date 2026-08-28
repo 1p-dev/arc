@@ -235,31 +235,6 @@ describe("the log is disposable: pruning it cannot cause a re-baseline (#467 pha
     expect(rclone.statCalls()).toBe(0);
   });
 
-  it("keeps the old floor only while the durable table has not been seeded", async () => {
-    // The one structural guard: the log is disposable only once
-    // `sync_baselines` has been backfilled from it. A tenant whose backfill
-    // failed (it retries at each open) must not have the rows it needs pruned
-    // out from under it in the meantime.
-    getDb().prepare("DELETE FROM meta WHERE key = 'sync_baselines_backfill_v1'").run();
-    insertDoneRow("ancient", { startedAt: OLD });
-    for (let i = 0; i < 60; i += 1) {
-      const when = new Date(Date.parse(OLD) + (i + 1) * 86_400_000).toISOString();
-      getDb()
-        .prepare(
-          `INSERT INTO sync_operations (id, jobId, remoteId, direction, status, startedAt, completedAt)
-           VALUES (?, 'job-1', 'remote-1', 'bisync', 'failed', ?, ?)`,
-        )
-        .run(`fail-${i}`, when, when);
-    }
-
-    await pruneSyncOperations({ cap: 50, minAgeMs: 0 });
-    expect(getDb().prepare("SELECT 1 AS hit FROM sync_operations WHERE id = 'ancient'").get()).toBeDefined();
-
-    // Seeding lifts the floor on the very next prune.
-    getDb().prepare("INSERT INTO meta (key, value) VALUES ('sync_baselines_backfill_v1', ?)").run(NOW);
-    await pruneSyncOperations({ cap: 50, minAgeMs: 0 });
-    expect(getDb().prepare("SELECT 1 AS hit FROM sync_operations WHERE id = 'ancient'").get()).toBeUndefined();
-  });
 });
 
 describe("the authority marker names the build by its commit (#467 phase 2)", () => {
@@ -268,8 +243,9 @@ describe("the authority marker names the build by its commit (#467 phase 2)", ()
     return row?.value ? (JSON.parse(row.value) as Record<string, unknown>) : null;
   };
 
-  it("is written at open, once the backfill marker exists, with a commit", () => {
-    // A fresh store runs the backfill (marker set) and then this, at open.
+  it("is written at open on a fresh store, with a commit", () => {
+    // Every build from v0.3.163 on treats the table as the authority, so a
+    // fresh store is stamped at its first open.
     const marker = read();
     expect(marker).not.toBeNull();
     expect(typeof marker?.commit).toBe("string");

@@ -21,6 +21,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REQUIRED_SYSTEM_AGENT_IDS, SYSTEM_AGENT_TAG } from "../agents/policy/system-agents.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
+  MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
+  MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
+} from "./orchestration-schema.js";
+import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
@@ -155,6 +159,47 @@ describe("orchestration schema: a fresh store", () => {
     expect(db.prepare("SELECT id, name FROM contact_lists").all()).toEqual([
       { id: "list_main", name: "Main" },
     ]);
+  });
+
+  it("writes exactly the store's own meta keys, and none of the retired markers", () => {
+    // json_imported, title_source_backfill_v1, title_provenance_placeholder_fix,
+    // engram_quieter_schedule_v1 and sync_baselines_backfill_v1 were retired on
+    // 2026-08-29 (fleet floor v0.3.171); a fresh store must not acquire them.
+    const keys = (
+      getOrchestrationDb().prepare("SELECT key FROM meta ORDER BY key").all() as { key: string }[]
+    ).map((row) => row.key);
+    expect(keys).toEqual([
+      "agent_tags_seeded",
+      "flowdown_schema_version",
+      "store_version",
+      "sync_baselines_authoritative",
+    ]);
+  });
+
+  it("stamps which build first owned sync_baselines as the authority, with a commit", () => {
+    const row = getOrchestrationDb()
+      .prepare("SELECT value FROM meta WHERE key = 'sync_baselines_authoritative'")
+      .get() as { value: string };
+    const marker = JSON.parse(row.value) as { commit?: unknown; version?: unknown; at?: unknown };
+    expect(typeof marker.commit).toBe("string");
+    expect(String(marker.commit)).not.toBe("");
+    expect(typeof marker.at).toBe("string");
+  });
+
+  it("gives a memory system the sleep schedule defaults when the writer omits them", () => {
+    const db = getOrchestrationDb();
+    db.prepare(
+      `INSERT INTO memory_systems (slug, workspace_path, system_root, created_at, updated_at)
+       VALUES ('m', '/w', '/w/m', '2026-08-28', '2026-08-28')`,
+    ).run();
+    expect(
+      db
+        .prepare("SELECT threshold_files, threshold_minutes FROM memory_systems WHERE slug = 'm'")
+        .get(),
+    ).toEqual({
+      threshold_files: MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
+      threshold_minutes: MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
+    });
   });
 
   it("fills a memory system's identity on insert when the writer omits it", () => {
@@ -399,79 +444,6 @@ describe("orchestration schema: repairs at every open", () => {
     ).toBeUndefined();
     expect(db.prepare("SELECT tag FROM tag_order WHERE tag = 'Workers'").get()).toEqual({
       tag: "Workers",
-    });
-  });
-});
-
-describe("orchestration schema: marker-gated one-time migrations (deleted in the chunk 02 series)", () => {
-  it("imports legacy JSON job files once, then never looks at the directory again", () => {
-    // The import reads the store's own directory, so the fixture files sit
-    // beside the database.
-    const { writeFileSync } = require("node:fs") as typeof import("node:fs");
-    writeFileSync(
-      join(dir, "job-1.json"),
-      JSON.stringify({ id: "job-1", title: "Imported", description: "from json" }),
-    );
-    writeFileSync(
-      join(dir, "job-1.tasks.json"),
-      JSON.stringify([{ id: "task-1", title: "t", createdBy: "main" }]),
-    );
-
-    let db = getOrchestrationDb();
-    expect(db.prepare("SELECT id, title FROM jobs").all()).toEqual([
-      { id: "job-1", title: "Imported" },
-    ]);
-    expect(db.prepare("SELECT id, jobId FROM tasks").all()).toEqual([
-      { id: "task-1", jobId: "job-1" },
-    ]);
-    expect(db.prepare("SELECT 1 AS hit FROM meta WHERE key = 'json_imported'").get()).toEqual({
-      hit: 1,
-    });
-
-    writeFileSync(
-      join(dir, "job-2.json"),
-      JSON.stringify({ id: "job-2", title: "Late", description: "" }),
-    );
-    db = reopen();
-    expect(db.prepare("SELECT id FROM jobs ORDER BY id").all()).toEqual([{ id: "job-1" }]);
-  });
-
-  it("backfills title provenance from the boolean flags once, and clears the placeholder lock", () => {
-    let db = getOrchestrationDb();
-    db.prepare(
-      `INSERT INTO session_index (sessionKey, title, titleSetByUser, titleSetByAuto, createdAt, updatedAt) VALUES
-         ('user-named', 'Mine', 1, 0, '2026-08-01', '2026-08-01'),
-         ('auto-named', 'Theirs', 0, 1, '2026-08-01', '2026-08-01'),
-         ('placeholder', 'New Agent', 1, 0, '2026-08-01', '2026-08-01'),
-         ('unknown', 'Old', 0, 0, '2026-08-01', '2026-08-01')`,
-    ).run();
-    db.prepare(
-      "DELETE FROM meta WHERE key IN ('title_source_backfill_v1', 'title_provenance_placeholder_fix')",
-    ).run();
-
-    db = reopen();
-    expect(
-      db
-        .prepare(
-          "SELECT sessionKey, titleSource, titleSetByUser FROM session_index ORDER BY sessionKey",
-        )
-        .all(),
-    ).toEqual([
-      { sessionKey: "auto-named", titleSource: "auto", titleSetByUser: 0 },
-      { sessionKey: "placeholder", titleSource: "user", titleSetByUser: 0 },
-      { sessionKey: "unknown", titleSource: null, titleSetByUser: 0 },
-      { sessionKey: "user-named", titleSource: "user", titleSetByUser: 1 },
-    ]);
-
-    // Marker-gated: a later change to the flags is not re-derived.
-    db.prepare(
-      "UPDATE session_index SET titleSetByAuto = 1, titleSource = NULL WHERE sessionKey = 'unknown'",
-    ).run();
-    db = reopen();
-    expect(
-      db.prepare("SELECT titleSource FROM session_index WHERE sessionKey = 'unknown'").get(),
-    ).toEqual({
-      titleSource: null,
     });
   });
 });
