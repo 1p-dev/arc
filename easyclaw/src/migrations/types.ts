@@ -1,0 +1,82 @@
+import type { DatabaseSync } from "node:sqlite";
+
+/**
+ * What kind of work a migration does, which is also how a reader decides when it
+ * is safe to delete.
+ *
+ * - `boot-once`: one pass over existing tenant state at gateway startup.
+ * - `lazy`: the runner marks it at startup and the conversion happens on first
+ *   read of each affected row.
+ * - `schema`: DDL or a data reshape that the store cannot serve without.
+ */
+export type EasyMigrationKind = "boot-once" | "lazy" | "schema";
+
+/** The subset of a subsystem logger a migration is allowed to use. */
+export type EasyMigrationLogger = {
+  info: (message: string) => void;
+  warn: (message: string) => void;
+};
+
+export type EasyMigrationContext = {
+  /**
+   * The `easy.db` connection. While `run` executes, the runner holds an open
+   * `BEGIN IMMEDIATE` on it: the migration must not commit, roll back, or open a
+   * nested transaction, because the marker write is the last statement inside
+   * that same transaction.
+   */
+  db: DatabaseSync;
+  log: EasyMigrationLogger;
+};
+
+export type EasyMigration = {
+  /**
+   * `YYYY-MM-DD-<slug>`, identical to the file name without its extension. The
+   * runner orders migrations by this string, so the date prefix is the ordering.
+   */
+  id: string;
+  /** The release that first shipped this migration, e.g. `0.3.174`. */
+  introducedIn: string;
+  kind: EasyMigrationKind;
+  /**
+   * Convert this tenant. Synchronous, and idempotent on its own: a step that
+   * throws leaves the transaction to roll back, and the next boot runs the whole
+   * migration again from the state it started in.
+   */
+  run: (context: EasyMigrationContext) => void;
+  /**
+   * Has this tenant fully run the migration, answered from the DATA and never
+   * from the marker. The runner calls it before running (a fresh install that is
+   * already in the target shape is marked without running) and again afterwards
+   * (a false answer is reported, and the marker still stands, because a
+   * remainder that cannot be converted must not retry on every boot).
+   */
+  verify: (context: EasyMigrationContext) => boolean;
+};
+
+export type EasyMigrationOutcome =
+  /** Ran to completion and its marker was written in the same transaction. */
+  | "ran"
+  /** The marker was already present; nothing was read or written. */
+  | "already-marked"
+  /** No marker, but `verify` reported the data already in the target shape. */
+  | "adopted"
+  /** Threw; the transaction rolled back and no marker was written. */
+  | "failed";
+
+export type EasyMigrationResult = {
+  id: string;
+  introducedIn: string;
+  /** `introducedIn` plus two releases, or null when `introducedIn` is malformed. */
+  retireAfter: string | null;
+  kind: EasyMigrationKind;
+  outcome: EasyMigrationOutcome;
+  /** `verify`'s answer after the run, or null when it was not reached or threw. */
+  verified: boolean | null;
+  error?: string;
+};
+
+export type EasyMigrationRunSummary = {
+  /** Why the runner did nothing at all, or null when it walked the registry. */
+  skippedReason: "not-gateway-process" | "no-migrations" | null;
+  results: EasyMigrationResult[];
+};

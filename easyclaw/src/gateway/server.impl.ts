@@ -95,6 +95,7 @@ import { scheduleGatewayUpdateCheck } from "../infra/update-startup.js";
 import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
 import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/diagnostic.js";
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
+import { runEasyMigrations } from "../migrations/index.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
@@ -1032,6 +1033,13 @@ async function startOwnedGatewayServer(
   // runs the SAME boot instead of deferring to the next restart. One-shot,
   // fail-open, behaviour-neutral (the overlay does config-wins until the scrub).
   migrateProvidersStore(cfgAtStart);
+  // Every registered one-time migration, here and nowhere else, before hooks,
+  // RPCs and tools exist. This is the slot the chat-catalogue v2 migration
+  // already relied on: the runner finishes while the single JavaScript thread
+  // still holds it, so nothing the plugins register can observe half-converted
+  // state. Gateway process only and fail-closed; a no-op while the registry is
+  // empty. See src/migrations/README.md.
+  runEasyMigrations();
   const emptyPluginRegistry = createEmptyPluginRegistry();
   let pluginRegistry = emptyPluginRegistry;
   let baseGatewayMethods = baseMethods;

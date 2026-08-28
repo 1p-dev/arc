@@ -1,0 +1,13 @@
+import type { EasyMigration } from "./types.js";
+
+/**
+ * Every migration this gateway runs, and the only place they are listed.
+ *
+ * Add one entry per file in `easyclaw/src/migrations/`, imported by name. The
+ * runner sorts by `id` before running, so the order of this array is not the
+ * contract and a merge that reorders it changes nothing.
+ *
+ * Empty is the normal state: a migration lives here only between the release
+ * that introduces it and the release that retires it (see README.md).
+ */
+export const EASY_MIGRATIONS: readonly EasyMigration[] = [];

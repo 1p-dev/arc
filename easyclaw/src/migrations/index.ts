@@ -1,0 +1,243 @@
+import type { DatabaseSync } from "node:sqlite";
+import { getEasyDb } from "../easy-db/database.js";
+import { isGatewayProcess } from "../infra/gateway-process-context.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { EASY_MIGRATIONS } from "./registry.js";
+import type {
+  EasyMigration,
+  EasyMigrationContext,
+  EasyMigrationLogger,
+  EasyMigrationResult,
+  EasyMigrationRunSummary,
+} from "./types.js";
+
+export type {
+  EasyMigration,
+  EasyMigrationContext,
+  EasyMigrationKind,
+  EasyMigrationLogger,
+  EasyMigrationOutcome,
+  EasyMigrationResult,
+  EasyMigrationRunSummary,
+} from "./types.js";
+export { EASY_MIGRATIONS } from "./registry.js";
+
+const log = createSubsystemLogger("easy-migrations");
+
+/**
+ * Every marker this runner writes carries this prefix, in `easy_meta` and
+ * nowhere else. The prefix is what makes a marker attributable: a key without it
+ * belongs to some other mechanism (a schema version, a sweep cursor), and a key
+ * with it was written here.
+ */
+export const EASY_MIGRATION_MARKER_PREFIX = "easy_migration:";
+
+/** `easy_meta` key for one migration's marker. */
+export function easyMigrationMarkerKey(id: string): string {
+  return `${EASY_MIGRATION_MARKER_PREFIX}${id}`;
+}
+
+const MIGRATION_ID_PATTERN = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** True when `id` is `YYYY-MM-DD-<slug>`, the file name the convention requires. */
+export function isValidEasyMigrationId(id: string): boolean {
+  return MIGRATION_ID_PATTERN.test(id);
+}
+
+/**
+ * The release a migration may be deleted in: two after the one that introduced
+ * it. Returns null for a version this cannot read, so a malformed
+ * `introducedIn` shows up as an unknown retirement rather than a wrong one.
+ */
+export function easyMigrationRetireAfter(introducedIn: string): string | null {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(introducedIn.trim());
+  if (!match) {
+    return null;
+  }
+  return `${match[1]}.${match[2]}.${Number(match[3]) + 2}`;
+}
+
+function readMarker(db: DatabaseSync, key: string): string | undefined {
+  const row = db.prepare("SELECT value FROM easy_meta WHERE key = ?").get(key) as
+    | { value?: unknown }
+    | undefined;
+  return typeof row?.value === "string" ? row.value : undefined;
+}
+
+function writeMarker(db: DatabaseSync, key: string, value: string): void {
+  db.prepare(
+    `INSERT INTO easy_meta (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+  ).run(key, value);
+}
+
+function rollbackQuietly(db: DatabaseSync): void {
+  try {
+    db.exec("ROLLBACK");
+  } catch {
+    // The failure already aborted the transaction, or there was none to abort.
+  }
+}
+
+function safeVerify(
+  migration: EasyMigration,
+  context: EasyMigrationContext,
+  when: "before" | "after",
+): boolean | null {
+  try {
+    return migration.verify(context) === true;
+  } catch (error) {
+    context.log.warn(
+      `${migration.id}: verify threw ${when} the run and was treated as unanswered: ${String(error)}`,
+    );
+    return null;
+  }
+}
+
+function runOne(
+  migration: EasyMigration,
+  db: DatabaseSync,
+  logger: EasyMigrationLogger,
+): EasyMigrationResult {
+  const base = {
+    id: migration.id,
+    introducedIn: migration.introducedIn,
+    retireAfter: easyMigrationRetireAfter(migration.introducedIn),
+    kind: migration.kind,
+  } as const;
+  const key = easyMigrationMarkerKey(migration.id);
+  const context: EasyMigrationContext = { db, log: logger };
+
+  if (readMarker(db, key) !== undefined) {
+    return { ...base, outcome: "already-marked", verified: null };
+  }
+
+  // No marker. A fresh install can already be in the target shape (the schema was
+  // created at the current version), and `verify` is the only honest way to know:
+  // it reads the data, so it cannot be fooled by a marker that was never written.
+  const satisfiedBefore = safeVerify(migration, context, "before");
+  const stampedAt = new Date().toISOString();
+  if (satisfiedBefore === true) {
+    try {
+      db.exec("BEGIN IMMEDIATE");
+      writeMarker(
+        db,
+        key,
+        JSON.stringify({
+          completedAt: stampedAt,
+          introducedIn: migration.introducedIn,
+          kind: migration.kind,
+          outcome: "adopted",
+        }),
+      );
+      db.exec("COMMIT");
+    } catch (error) {
+      rollbackQuietly(db);
+      const message = error instanceof Error ? error.message : String(error);
+      logger.warn(`${migration.id}: already satisfied but the marker write failed: ${message}`);
+      return { ...base, outcome: "failed", verified: true, error: message };
+    }
+    logger.info(`${migration.id}: nothing to convert; marked without running`);
+    return { ...base, outcome: "adopted", verified: true };
+  }
+
+  // The marker is written as the last statement of the migration's own
+  // transaction. There is therefore no window in which the work is committed and
+  // the marker is not, or the reverse: a throw anywhere rolls both back and the
+  // next boot starts from the state this one started from.
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    migration.run(context);
+    writeMarker(
+      db,
+      key,
+      JSON.stringify({
+        completedAt: stampedAt,
+        introducedIn: migration.introducedIn,
+        kind: migration.kind,
+        outcome: "ran",
+      }),
+    );
+    db.exec("COMMIT");
+  } catch (error) {
+    rollbackQuietly(db);
+    const message = error instanceof Error ? error.message : String(error);
+    // One failed migration is one degraded conversion, never a failed boot: the
+    // gateway that throws on the way up takes the whole tenant away from its
+    // owner. It retries on the next boot because no marker was written.
+    logger.warn(`${migration.id}: failed and rolled back; it retries on the next boot: ${message}`);
+    return { ...base, outcome: "failed", verified: null, error: message };
+  }
+
+  const verified = safeVerify(migration, context, "after");
+  if (verified === false) {
+    // Deliberately still marked. A remainder the migration cannot convert (rows
+    // whose source is gone) is not a reason to rescan every boot forever; it is a
+    // reason to say so once, here, where an operator reading the log will see it.
+    logger.warn(`${migration.id}: ran and was marked, but verify still reports it incomplete`);
+  } else {
+    logger.info(`${migration.id}: ran and was marked`);
+  }
+  return { ...base, outcome: "ran", verified };
+}
+
+/**
+ * Run every registered migration that this tenant has not run, once, at gateway
+ * startup and before hooks, RPCs and tools exist.
+ *
+ * Gateway process only, fail-closed: a utility CLI process owns no gateway
+ * lifecycle, so it returns before opening `easy.db` at all
+ * (see engram/concepts/decisions/gateway-process-ownership.md). Idempotent: the
+ * markers live in `easy_meta`, one row per migration, and a migration whose
+ * marker is present is not read again.
+ */
+export function runEasyMigrations(
+  options: {
+    migrations?: readonly EasyMigration[];
+    log?: EasyMigrationLogger;
+  } = {},
+): EasyMigrationRunSummary {
+  const logger = options.log ?? log;
+
+  if (!isGatewayProcess()) {
+    logger.info("skipped: this process owns no gateway lifecycle");
+    return { skippedReason: "not-gateway-process", results: [] };
+  }
+
+  const migrations = (options.migrations ?? EASY_MIGRATIONS).toSorted((left, right) =>
+    left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+  );
+  if (migrations.length === 0) {
+    // The empty registry is the normal state, so this path must cost nothing:
+    // no connection, no marker read, no log line above verbose.
+    return { skippedReason: "no-migrations", results: [] };
+  }
+
+  let db: DatabaseSync;
+  try {
+    db = getEasyDb();
+  } catch (error) {
+    logger.warn(
+      `skipped: easy.db could not be opened, so no migration ran and none is marked: ${String(error)}`,
+    );
+    return {
+      skippedReason: null,
+      results: migrations.map((migration) => ({
+        id: migration.id,
+        introducedIn: migration.introducedIn,
+        retireAfter: easyMigrationRetireAfter(migration.introducedIn),
+        kind: migration.kind,
+        outcome: "failed" as const,
+        verified: null,
+        error: String(error),
+      })),
+    };
+  }
+
+  const results = migrations.map((migration) => runOne(migration, db, logger));
+  const ran = results.filter((result) => result.outcome === "ran").length;
+  if (ran > 0) {
+    logger.info(`${ran} of ${results.length} registered migration(s) ran on this boot`);
+  }
+  return { skippedReason: null, results };
+}
