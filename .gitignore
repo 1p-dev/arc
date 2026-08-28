@@ -48,7 +48,7 @@ services/relay/.wrangler/
 .test-device.json
 
 # Email-channel test scratch (IMAP cursor + thread store written when stateDir is unset)
-plugin-email-channel/.state/
+services/email-channel/.state/
 
 # Temp
 *.swp

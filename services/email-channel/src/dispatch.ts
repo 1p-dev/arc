@@ -10,7 +10,7 @@
 //      gets dispatched and runs against the inbound.
 //   2. Runs the agent's normal inbound processing (with our no-op dispatcher
 //      so agent-generated replies don't actually go out; SMTP replies are
-//      a separate path through plugin-email-channel's outbound side).
+//      a separate path through services/email-channel's outbound side).
 //
 // This makes "email" a first-class channel from the framework's perspective:
 // flows subscribe to `channel.message` events on channel="email" exactly the

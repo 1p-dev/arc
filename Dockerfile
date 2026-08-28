@@ -161,9 +161,9 @@ RUN CI=true pnpm prune --prod && \
 # installed-then-discarded. Build it here; COPY only the pruned prod result.
 FROM ${EASYCLAW_NODE_IMAGE} AS email-build
 WORKDIR /email
-COPY plugin-email-channel/package.json plugin-email-channel/package-lock.json ./
+COPY services/email-channel/package.json services/email-channel/package-lock.json ./
 RUN --mount=type=cache,id=npm-cache,target=/root/.npm NODE_ENV=development npm ci
-COPY plugin-email-channel/ ./
+COPY services/email-channel/ ./
 RUN node scripts/build.mjs \
     && rm -rf src/ index.ts test/ scripts/ docs/ tsconfig.json vitest.config.ts zod-repro*.mjs \
     && sed -i 's|"entry": "index.ts"|"entry": "dist/index.js"|' openclaw.plugin.json \

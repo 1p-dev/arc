@@ -98,7 +98,7 @@ const config: EmailChannelConfig = {
 ## Automating
 
 When this harness is promoted to step 7 proper:
-- Colocate a `test/integration/` directory under plugin-email-channel.
+- Colocate a `test/integration/` directory under services/email-channel.
 - Gate with `describe.skipIf(!process.env.EMAIL_INTEGRATION)`.
 - Keep the docker-compose snippet in this doc as canonical; don't fork
   container config into each test file.
