@@ -120,6 +120,44 @@ describe("pruneDomainEvents", () => {
     expect(Number(minRow.s)).toBe(101);
   });
 
+  it("takes the cap from OPENCLAW_DOMAIN_EVENT_CAP when the caller passes none", async () => {
+    const saved = process.env.OPENCLAW_DOMAIN_EVENT_CAP;
+    process.env.OPENCLAW_DOMAIN_EVENT_CAP = "25";
+    try {
+      await seed(100, OLD);
+      // The maintenance pass calls this with no options, so the env value is
+      // the only lever an operator has on a tenant that is filling the table.
+      expect(await pruneDomainEvents({ minAgeMs: 0 })).toBe(75);
+      expect(rowCount()).toBe(25);
+    } finally {
+      if (saved === undefined) delete process.env.OPENCLAW_DOMAIN_EVENT_CAP;
+      else process.env.OPENCLAW_DOMAIN_EVENT_CAP = saved;
+    }
+  });
+
+  it("ignores a junk env cap and uses the 50,000 default", async () => {
+    const saved = process.env.OPENCLAW_DOMAIN_EVENT_CAP;
+    process.env.OPENCLAW_DOMAIN_EVENT_CAP = "nonsense";
+    try {
+      await seed(30, OLD);
+      // Read literally, a NaN cap would make every row eligible.
+      expect(await pruneDomainEvents({ minAgeMs: 0 })).toBe(0);
+      expect(rowCount()).toBe(30);
+    } finally {
+      if (saved === undefined) delete process.env.OPENCLAW_DOMAIN_EVENT_CAP;
+      else process.env.OPENCLAW_DOMAIN_EVENT_CAP = saved;
+    }
+  });
+
+  it("keeps a negative or zero minAgeMs from becoming an unbounded window", async () => {
+    // minAgeMs below zero is rejected by the guard and falls back to the 1h
+    // default, so a caller cannot accidentally prune rows still in flight.
+    const fresh = new Date().toISOString();
+    await seed(120, fresh);
+    expect(await pruneDomainEvents({ cap: 10, minAgeMs: -1 })).toBe(0);
+    expect(rowCount()).toBe(120);
+  });
+
   it("drains a backlog larger than one batch (chunked + yielding)", async () => {
     // PRUNE_BATCH is 2000; seed beyond it so the loop iterates more than once.
     const cap = 10;

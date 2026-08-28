@@ -154,4 +154,89 @@ describe("pruneSyncOperations", () => {
     expect(await pruneSyncOperations({ cap: 50 })).toBe(0);
     expect(countRows()).toBe(10);
   });
+
+  it("groups the mountless job rows by their sync pair, not by NULL", async () => {
+    // The job-path inserts carry no mountId. Grouping them on the bare column
+    // would collapse every job, remote and direction into one bucket, so a
+    // busy pair would evict an idle pair's whole history.
+    for (let i = 0; i < 80; i += 1) {
+      insertOp({ id: `busy-${i}`, mountId: null, jobId: "job-busy", startedAt: daysAgo(300 - i) });
+    }
+    for (let i = 0; i < 4; i += 1) {
+      insertOp({ id: `idle-${i}`, mountId: null, jobId: "job-idle", startedAt: daysAgo(300 - i) });
+    }
+
+    await pruneSyncOperations({ cap: 50 });
+
+    for (let i = 0; i < 4; i += 1) {
+      expect(rowExists(`idle-${i}`)).toBe(true);
+    }
+    expect(rowExists("busy-79")).toBe(true);
+    expect(rowExists("busy-0")).toBe(false);
+  });
+
+  it("separates the same job by remote and by direction", async () => {
+    for (let i = 0; i < 60; i += 1) {
+      insertOp({ id: `up-${i}`, mountId: null, direction: "up", startedAt: daysAgo(300 - i) });
+    }
+    insertOp({ id: "down-1", mountId: null, direction: "down", startedAt: daysAgo(400) });
+    insertOp({ id: "other-remote", mountId: null, remoteId: "remote-2", startedAt: daysAgo(400) });
+
+    await pruneSyncOperations({ cap: 50 });
+
+    // Each is a group of one, so the cap never applies to it however old it is.
+    expect(rowExists("down-1")).toBe(true);
+    expect(rowExists("other-remote")).toBe(true);
+  });
+
+  it("keeps a row that ties with the cap boundary rather than cutting it", async () => {
+    // The delete is `startedAt < cutoff`, so a group whose cap-th and
+    // cap+1-th rows share a timestamp keeps both. Erring towards keeping is
+    // the safe direction for a history surface.
+    const shared = daysAgo(100);
+    for (let i = 0; i < 3; i += 1) {
+      insertOp({ id: `tied-${i}`, startedAt: shared });
+    }
+    for (let i = 0; i < 5; i += 1) {
+      insertOp({ id: `older-${i}`, startedAt: daysAgo(200 + i) });
+    }
+
+    await pruneSyncOperations({ cap: 2 });
+
+    expect(rowExists("tied-0")).toBe(true);
+    expect(rowExists("tied-1")).toBe(true);
+    expect(rowExists("tied-2")).toBe(true);
+    expect(rowExists("older-0")).toBe(false);
+  });
+
+  it("takes the cap from OPENCLAW_SYNC_OPERATION_CAP when the caller passes none", async () => {
+    const saved = process.env.OPENCLAW_SYNC_OPERATION_CAP;
+    process.env.OPENCLAW_SYNC_OPERATION_CAP = "5";
+    try {
+      for (let i = 0; i < 40; i += 1) {
+        insertOp({ id: `op-${i}`, startedAt: daysAgo(300 - i) });
+      }
+      expect(await pruneSyncOperations()).toBe(35);
+      expect(countRows()).toBe(5);
+    } finally {
+      if (saved === undefined) delete process.env.OPENCLAW_SYNC_OPERATION_CAP;
+      else process.env.OPENCLAW_SYNC_OPERATION_CAP = saved;
+    }
+  });
+
+  it("ignores a junk env cap and uses the default of 50", async () => {
+    const saved = process.env.OPENCLAW_SYNC_OPERATION_CAP;
+    process.env.OPENCLAW_SYNC_OPERATION_CAP = "0";
+    try {
+      for (let i = 0; i < 40; i += 1) {
+        insertOp({ id: `op-${i}`, startedAt: daysAgo(300 - i) });
+      }
+      // A cap of 0 read literally would empty the table on the next tick.
+      expect(await pruneSyncOperations()).toBe(0);
+      expect(countRows()).toBe(40);
+    } finally {
+      if (saved === undefined) delete process.env.OPENCLAW_SYNC_OPERATION_CAP;
+      else process.env.OPENCLAW_SYNC_OPERATION_CAP = saved;
+    }
+  });
 });
