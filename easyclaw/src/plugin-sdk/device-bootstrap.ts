@@ -1,7 +1,6 @@
 // Shared bootstrap/pairing helpers for plugins that provision remote devices.
 
 export { approveDevicePairing, listDevicePairing } from "../infra/device-pairing.js";
-export { migrateLegacyLoopbackDeviceIdentity } from "../infra/legacy-loopback-device-migration.js";
 export {
   clearDeviceBootstrapTokens,
   issueDeviceBootstrapToken,

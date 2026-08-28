@@ -58,8 +58,6 @@ const ALLOWLIST: Record<string, string> = {
     "chat_catalogue_transcript_metadata_backfill_v1, a boot-once marker that pre-dates this runner. The fleet has passed it; R2 section 4 deletes it.",
   "easyclaw/src/memory/manager-sync-ops.ts":
     "the memory-index database, not the orchestration store. Its meta table holds one index-metadata blob under a single key and marks no migration.",
-  "easyclaw/src/infra/legacy-loopback-device-migration.ts":
-    "canonical-loopback-device-v1.done, a marker file that pre-dates this runner. R2 section 4 deletes it.",
   "plugin/src/db.ts":
     "the orchestration store's own migrator plus its json_imported, sync_baselines_backfill_v1, title_source_backfill_v1 and agent_tags_seeded markers. Chunk 02 takes ownership of the file; R2 section 4 deletes the marker migrations.",
   "plugin/src/tools/workspace-manager.ts":
