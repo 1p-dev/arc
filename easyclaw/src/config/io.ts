@@ -2805,7 +2805,7 @@ let configCache: {
 // write that advances mtime/size (external edits, hot reload, other processes) and
 // explicitly by clearConfigSnapshotCache() on in-process writeConfigFile. Deliberately
 // NOT cleared by clearConfigCache(), which runs every turn via setRuntimeConfigSnapshot
-// without the file changing. Mirrors the commit-1959adc stat-cache (plugin/src/file-cache.ts).
+// without the file changing. Mirrors the commit-1959adc stat-cache (src/infra/file-cache.ts).
 let configSnapshotCache: {
   configPath: string;
   mtimeMs: number;
