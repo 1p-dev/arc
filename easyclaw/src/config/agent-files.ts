@@ -24,9 +24,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { agentProfilePath, clearAgentProfileCache } from "../agents/agent-registry.js";
+import { resolveEasyAgentsDir } from "../canon/paths.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import type { OpenClawConfig } from "./config.js";
-import { resolveStateDir } from "./paths.js";
 import {
   assertConfigWriteLeaseForPath,
   ConfigWriteConflictError,
@@ -95,7 +95,7 @@ export function stripAgentsListForDisk(
 }
 
 export function resolveAgentsDir(env: NodeJS.ProcessEnv = process.env): string {
-  return path.join(resolveStateDir(env), "agents");
+  return resolveEasyAgentsDir(env);
 }
 
 /**

@@ -1,0 +1,162 @@
+/**
+ * Canon fact: where the platform's trees are.
+ *
+ * Easy keeps two roots on purpose, and they coincide only on bare metal:
+ *
+ *   the STATE DIR   -- `OPENCLAW_STATE_DIR`, else the config home. Mutable
+ *                      runtime state: the live config file, per-agent
+ *                      registration and session stores, the databases.
+ *                      `/data/state` on a k8s tenant, `~/.openclaw` on mai.
+ *   the CONFIG HOME -- `~/.openclaw` under the effective home (`OPENCLAW_HOME`,
+ *                      else HOME). The intentionally HOME-managed trees:
+ *                      workspaces, synced and custom skills, skill-data,
+ *                      agent templates, extensions, the canonical auth store.
+ *
+ * A path check that passes on mai therefore proves nothing about k8s. Every
+ * consumer, gateway or plugin, picks the root its artefact actually lives in
+ * through the resolvers here; nothing else derives `~/.openclaw` or
+ * `<stateDir>/...` on its own. The 2026-06-14 incident (the plugin resolved
+ * `os.homedir()` where the gateway read `OPENCLAW_STATE_DIR`, and put its
+ * database in a different tree on k8s) and the 2026-08-17 one (two writes to a
+ * same-named config under the config home that the gateway never reads) are
+ * both this fact restated by hand.
+ *
+ * The state dir and the config file path themselves are owned by
+ * `./config-path.ts` (the config-location fact, canon.md ruling 16); this
+ * module imports them and owns everything that hangs off the two roots. The
+ * container preflight (`plugin/scripts/docker-setup.mjs`) cannot import
+ * TypeScript and is source-pinned in `config-path.test.ts`.
+ */
+
+import os from "node:os";
+import path from "node:path";
+import { resolveRequiredHomeDir } from "../infra/home-dir.js";
+import { resolveCanonicalConfigPath, resolveNewStateDir, resolveStateDir } from "./config-path.js";
+
+type Env = NodeJS.ProcessEnv;
+
+/** `<stateDir>/agents` -- per-agent registration, sessions, transcripts. */
+export const AGENTS_DIRNAME = "agents";
+/** `<configHome>/workspaces` -- the conventional workspace root. */
+export const WORKSPACES_DIRNAME = "workspaces";
+/** `<configHome>/custom-skills` -- skills this instance's agents create. */
+export const CUSTOM_SKILLS_DIRNAME = "custom-skills";
+/** `<workspace>/.openclaw/workspace-state.json` -- the setup-complete marker. */
+export const WORKSPACE_STATE_DIRNAME = ".openclaw";
+export const WORKSPACE_STATE_FILENAME = "workspace-state.json";
+
+/**
+ * The state dir: `OPENCLAW_STATE_DIR` (trimmed, `~`-expanded, resolved), else
+ * an existing `~/.openclaw`, else an existing legacy dir, else `~/.openclaw`.
+ * Delegates to the config-location fact; kept here as the one Easy-named entry.
+ */
+export function resolveEasyStateDir(env: Env = process.env): string {
+  return resolveStateDir(env);
+}
+
+/** A path under the state dir. */
+export function easyStatePath(...segments: string[]): string {
+  return path.join(resolveEasyStateDir(), ...segments);
+}
+
+/**
+ * The live config file: `OPENCLAW_CONFIG_PATH` (trimmed, `~`-expanded,
+ * resolved), else `<stateDir>/openclaw.json`. This is the canonical answer;
+ * the gateway's existing-candidate preference (`resolveConfigPathCandidate`,
+ * which also honours legacy filenames and dirs) gives the same answer on every
+ * Easy layout, which `paths.test.ts` pins.
+ */
+export function resolveEasyConfigPath(env: Env = process.env): string {
+  return resolveCanonicalConfigPath(env);
+}
+
+/**
+ * The config home, `~/.openclaw` under the effective home (`OPENCLAW_HOME`,
+ * else HOME, else the OS home). NOT the state dir: on a k8s tenant the two
+ * diverge, and mixing them up stays invisible until it reaches one.
+ */
+export function resolveEasyConfigHome(env: Env = process.env): string {
+  return resolveNewStateDir(() => resolveRequiredHomeDir(env, os.homedir));
+}
+
+/** A path under the config home. */
+export function easyConfigHomePath(...segments: string[]): string {
+  return path.join(resolveEasyConfigHome(), ...segments);
+}
+
+/** `<stateDir>/agents`. */
+export function resolveEasyAgentsDir(env: Env = process.env): string {
+  return path.join(resolveEasyStateDir(env), AGENTS_DIRNAME);
+}
+
+/** `<stateDir>/agents/<agentId>`: the agent's registration file, sessions and transcripts. */
+export function resolveEasyAgentDir(agentId: string, env: Env = process.env): string {
+  return path.join(resolveEasyAgentsDir(env), agentId);
+}
+
+/**
+ * The conventional workspaces root, `<configHome>/workspaces`. Agent creation
+ * registers `<root>/<id>` explicitly; an existing agent may have registered a
+ * custom or shared path, so resolve an EXISTING agent's workspace from its
+ * registration (`agents/workspace.ts`), never by deriving it from the id.
+ */
+export function resolveEasyWorkspacesDir(env: Env = process.env): string {
+  return path.join(resolveEasyConfigHome(env), WORKSPACES_DIRNAME);
+}
+
+/** The explicit conventional workspace path used when creating an agent. */
+export function easyWorkspaceDir(agentId: string, env: Env = process.env): string {
+  return path.join(resolveEasyWorkspacesDir(env), agentId);
+}
+
+/** `<workspace>/.openclaw/workspace-state.json`, wherever the workspace is. */
+export function easyWorkspaceStatePath(workspaceDir: string): string {
+  return path.join(workspaceDir, WORKSPACE_STATE_DIRNAME, WORKSPACE_STATE_FILENAME);
+}
+
+/**
+ * The SINGLE-STORE canonical auth dir, `<configHome>/agents/default/agent`,
+ * HOME-relative regardless of the state dir. It is the live store only while
+ * single-store is enabled (`agents/auth-profiles/paths.ts` decides); a caller
+ * asking where the live credential is gates on that, never on this path alone.
+ */
+export function resolveEasyCanonicalAuthDir(env: Env = process.env): string {
+  return path.join(resolveEasyConfigHome(env), AGENTS_DIRNAME, "default", "agent");
+}
+
+/**
+ * `<configHome>/custom-skills`: the skills this instance's agents create and
+ * share. Separate from the bundled `<configHome>/skills`, which skills-sync
+ * overwrites every boot, so a redeploy never clears it.
+ */
+export function resolveEasyCustomSkillsDir(env: Env = process.env): string {
+  return path.join(resolveEasyConfigHome(env), CUSTOM_SKILLS_DIRNAME);
+}
+
+/**
+ * The workspace base the orchestration layer scans and the Fold translation
+ * strips: `WORKSPACE_BASE_PATH` when set, else the conventional workspaces root.
+ */
+export function resolveEasyWorkspaceBase(env: Env = process.env): string {
+  const explicit = env.WORKSPACE_BASE_PATH?.trim();
+  return explicit && explicit.length > 0 ? explicit : resolveEasyWorkspacesDir(env);
+}
+
+/**
+ * Translate a workspace path into the path Fold sees. The gateway has a
+ * workspace at `<workspaceBase>/bay`; Fold's container mounts the same
+ * directory under `FOLD_WORKSPACE_PREFIX` (for example `/data/workspaces`).
+ * A path from another service is never yours to stat: anything Fold is told
+ * about, or answers with, goes through here. Without a prefix, or for a path
+ * outside the base, the local path is returned verbatim.
+ */
+export function toFoldPath(localPath: string, env: Env = process.env): string {
+  const foldPrefix = env.FOLD_WORKSPACE_PREFIX?.trim();
+  if (!foldPrefix) return localPath;
+
+  const base = resolveEasyWorkspaceBase(env);
+  if (!localPath.startsWith(base)) return localPath;
+
+  const relative = localPath.slice(base.length); // e.g. "/bay"
+  return path.posix.join(foldPrefix, relative);
+}

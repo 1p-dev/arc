@@ -1,6 +1,6 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { resolveEasyCanonicalAuthDir } from "../../canon/paths.js";
 import { resolveUserPath } from "../../utils.js";
 import { resolveOpenClawAgentDir } from "../agent-paths.js";
 import { AUTH_PROFILE_FILENAME, LEGACY_AUTH_FILENAME, log } from "./constants.js";
@@ -8,13 +8,13 @@ import { AUTH_PROFILE_FILENAME, LEGACY_AUTH_FILENAME, log } from "./constants.js
 /**
  * The auth store's CANONICAL path: HOME-relative
  * (`$HOME/.openclaw/agents/default/agent/auth-profiles.json`), independent of
- * `OPENCLAW_STATE_DIR`. This mirrors the plugin's `getCanonicalAuthDir()` -- the
- * file the plugin writes to and that every agent's per-agent `auth-profiles.json`
- * symlinks to. Reading and writing this one file directly (no symlink, no
- * per-agent copy) is the single-store end state.
+ * `OPENCLAW_STATE_DIR`. The dir is the canon's (`canon/paths.ts`); every
+ * agent's per-agent `auth-profiles.json` symlinks to this file. Reading and
+ * writing this one file directly (no symlink, no per-agent copy) is the
+ * single-store end state.
  */
 export function resolveCanonicalAuthStorePath(): string {
-  return path.join(os.homedir(), ".openclaw", "agents", "default", "agent", AUTH_PROFILE_FILENAME);
+  return path.join(resolveEasyCanonicalAuthDir(), AUTH_PROFILE_FILENAME);
 }
 
 // One-time, per-process decision: should EVERY agent's auth read/write resolve

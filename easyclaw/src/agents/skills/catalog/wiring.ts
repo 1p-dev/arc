@@ -8,7 +8,7 @@
 
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
-import * as os from "node:os";
+import { resolveEasyConfigHome, resolveEasyCustomSkillsDir } from "../../../canon/paths.js";
 import { resolveStateDir } from "../../../config/paths.js";
 import { bumpSkillsInvalidationEpoch } from "../invalidation-epoch.js";
 import { bumpSkillsSnapshotVersion } from "../refresh.js";
@@ -26,7 +26,7 @@ const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
  * six empty fixed roots plus the eight dirs of /data/state/workspaces.)
  */
 function skillsHome(): string {
-  return path.join(os.homedir(), ".openclaw");
+  return resolveEasyConfigHome();
 }
 
 /** Agent workspaces root: the gateway honors OPENCLAW_WORKSPACE_DIR on k8s. */
@@ -50,7 +50,7 @@ function registerFixedSources(catalog: SkillCatalog): void {
       ref: { kind: "role", role },
       rootDir: path.join(skillsHome(), `skills-${role}`),
     })),
-    { ref: { kind: "custom" }, rootDir: path.join(skillsHome(), "custom-skills") },
+    { ref: { kind: "custom" }, rootDir: resolveEasyCustomSkillsDir() },
   ];
   for (const { ref, rootDir } of roots) {
     catalog.registerSource({ key: sourceKey(ref), ref: ref as CatalogEntry["source"], rootDir });
