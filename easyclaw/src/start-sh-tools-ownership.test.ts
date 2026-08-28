@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
-const startShPath = resolve(repoRoot, "..", "deploy", "start.sh");
+const startShPath = resolve(repoRoot, "..", "ops", "deploy", "start.sh");
 const dockerfilePath = resolve(repoRoot, "..", "Dockerfile");
 const runtimePrincipalPath = resolve(repoRoot, "..", "plugin", "scripts", "runtime-principal.sh");
 const sandboxAgentPath = resolve(repoRoot, "..", "plugin", "scripts", "sandbox-agent.sh");
@@ -52,7 +52,7 @@ function declaredToolPrefixes(dockerfile: string): string[] {
  * npm prefix root but nothing below it, and the recursive volume sweep that would
  * have caught the drift is marker-gated to once per PVC.
  */
-describe("deploy/start.sh persistent tool ownership", () => {
+describe("ops/deploy/start.sh persistent tool ownership", () => {
   it("creates npm's global prefix skeleton, not just the manager root", async () => {
     const startSh = await readStartSh();
     const mkdirStart = startSh.indexOf("mkdir -p \\");

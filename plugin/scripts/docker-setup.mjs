@@ -2,7 +2,7 @@
 /**
  * docker-setup.mjs -- Pre-flight setup for the Easy container.
  *
- * Runs BEFORE the gateway starts (called from deploy/start.sh).
+ * Runs BEFORE the gateway starts (called from ops/deploy/start.sh).
  * Handles config seeding/migration, auth centralisation, workspace
  * template seeding, and config sanitisation -- everything that used
  * to be inline shell + node -e hacks in start.sh.

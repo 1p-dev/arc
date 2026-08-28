@@ -58,7 +58,7 @@ describe("easy-vault packaging contract", () => {
 
   it("keeps broker and gateway identities and lifecycles separate", () => {
     const dockerfile = read("Dockerfile");
-    const start = read("deploy/start.sh");
+    const start = read("ops/deploy/start.sh");
     const nativeApp = read("services/vault/internal/app/run.go");
 
     expect(dockerfile).toContain("groupadd --system easy-vault-control");
@@ -81,7 +81,7 @@ describe("easy-vault packaging contract", () => {
 
   it("installs the runtime principal helper and supervises local SSH", () => {
     const dockerfile = read("Dockerfile");
-    const start = read("deploy/start.sh");
+    const start = read("ops/deploy/start.sh");
     const helper = read("plugin/scripts/runtime-principal.sh");
     const provision = read("easyclaw/src/runtime-principals/provision.ts");
     const registryValidator = helper.slice(
@@ -130,7 +130,7 @@ describe("easy-vault packaging contract", () => {
   });
 
   it("does not reclaim broker or runtime-principal files", () => {
-    const start = read("deploy/start.sh");
+    const start = read("ops/deploy/start.sh");
 
     expect(start).toContain('EASY_VAULT_UID="$(id -u easy-vault');
     expect(start).toContain(
@@ -177,7 +177,7 @@ describe("easy-vault packaging contract", () => {
   });
 
   it("forwards container shutdown signals directly to the gateway", () => {
-    const start = read("deploy/start.sh");
+    const start = read("ops/deploy/start.sh");
 
     // The contract is that `su` runs the gateway via `exec`, so util-linux su
     // forwards TERM to the gateway itself instead of an intermediary shell that
@@ -199,7 +199,7 @@ describe("easy-vault packaging contract", () => {
   });
 
   it("installs a root-owned system service without coupling gateway availability", () => {
-    const unit = read("deploy/systemd/easy-vault.service");
+    const unit = read("ops/deploy/systemd/easy-vault.service");
     const installer = read("scripts/install-easy-vault.sh");
 
     expect(unit).toContain("User=easy-vault");
@@ -271,8 +271,8 @@ describe("easy-vault packaging contract", () => {
   });
 
   it("keeps compatibility ports while allowing a pinned local artefact", () => {
-    const start = read("deploy/start.sh");
-    const compose = read("deploy/docker-compose.yml");
+    const start = read("ops/deploy/start.sh");
+    const compose = read("ops/deploy/docker-compose.yml");
 
     expect(start).toContain("SIDECAR_PUBLIC_PORT:-8080");
     expect(start).toContain("SIDECAR_INTERNAL_PORT:-8081");

@@ -23,8 +23,8 @@ Thumbs.db
 .env.local
 .env.*.local
 .env.test
-deploy/.env
-deploy/docker-compose.override.yml
+ops/deploy/.env
+ops/deploy/docker-compose.override.yml
 services/voice-bot/docker-compose.override.yml
 
 # .NET

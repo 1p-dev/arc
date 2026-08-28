@@ -66,8 +66,8 @@ src/canvas-host/a2ui/*.bundle.js
 src/canvas-host/a2ui/*.map
 .bundle.hash
 
-# Generated at build from the canonical deploy/templates/BOOTSTRAP.md
-# (scripts/sync-bootstrap-template.mjs). Not a source file -- edit deploy/templates.
+# Generated at build from the canonical ops/deploy/templates/BOOTSTRAP.md
+# (scripts/sync-bootstrap-template.mjs). Not a source file -- edit ops/deploy/templates.
 src/agents/bootstrap-templates/BOOTSTRAP.md
 
 # fastlane (iOS)

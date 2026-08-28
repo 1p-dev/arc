@@ -543,7 +543,7 @@ RUN chmod 0755 /usr/local/bin/easy-vault \
     && sha256sum --check /usr/local/share/easy-vault/easy-vault.sha256
 
 # Copy deploy files (start script + seed config)
-COPY --chown=node:node deploy /app/deploy
+COPY --chown=node:node ops/deploy /app/deploy
 RUN chmod +x /app/deploy/start.sh
 
 ENV OPENCLAW_STATE_DIR=/data/state
