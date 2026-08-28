@@ -5,7 +5,7 @@ import { promisify } from "util";
 import { AgentCreateInput } from "../tool-schemas.js";
 import { getConfigPath, statePath, workspaceDir } from "../openclaw-paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config-write.js";
-import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
+import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 
 const execFile = promisify(execFileCb);
 

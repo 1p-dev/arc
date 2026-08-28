@@ -1751,7 +1751,7 @@ async function searchAgentsProvider(
 ): Promise<UnifiedResult[]> {
   const { tokenise, SYNONYMS, scoreAgent } = await import("../forge-templates.js");
   const { isAgentSandboxed } = await import("../agent-sandbox.js");
-  const { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } = await import("../system-agent-policy.js");
+  const { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } = await import("openclaw/plugin-sdk/easy-agents");
   const profiles = getAllAgentProfiles();
   if (profiles.length === 0) return [];
 

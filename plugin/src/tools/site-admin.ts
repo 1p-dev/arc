@@ -44,7 +44,7 @@ import {
   readAgentEntryFile,
   stripAgentsListForDisk,
 } from "../config-write.js";
-import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
+import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 function configPath(): string { return getConfigPath(); }
 function backupDir(): string { return path.join(getStateDir(), "config-backups"); }
 

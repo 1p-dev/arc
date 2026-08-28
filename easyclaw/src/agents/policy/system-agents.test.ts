@@ -13,7 +13,7 @@ import {
   PASSTHROUGH_AGENT_ID,
   REQUIRED_SYSTEM_AGENT_IDS,
   SYSTEM_AGENT_TAG,
-} from "../../plugin/src/system-agent-policy.js";
+} from "./system-agents.js";
 
 describe("the reserved tag and ids", () => {
   it("names the System tag exactly as it is written to agent records", () => {

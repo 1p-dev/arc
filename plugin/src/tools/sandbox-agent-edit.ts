@@ -14,7 +14,7 @@
  */
 import * as fs from "fs/promises";
 import * as path from "path";
-import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
+import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 import { resolveAgentWorkspaceDir } from "../agent-workspace.js";
 
 import { assertOwnerOrThrow } from "../agent-ownership.js";

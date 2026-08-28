@@ -52,7 +52,7 @@ import {
   type FlowTriggerSubscription,
 } from "../flowTriggerRegistry.js";
 import { resolveWorkspaceBase } from "../workspace.js";
-import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
+import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 import {
   applySettingsToRow,
   getMemorySystem,

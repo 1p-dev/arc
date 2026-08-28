@@ -27,7 +27,7 @@ import {
   resolveAllAgentsFilePath,
   resolveProjectAgentsFilePath,
 } from "./projects.js";
-import { ENGRAM_AGENT_ID } from "./system-agent-policy.js";
+import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 
 /**
  * Render ceiling per scope. Writes through the gateway service are already

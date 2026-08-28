@@ -31,7 +31,7 @@ import {
 } from "../prompt-config.js";
 import { getTool } from "../tool-registry.js";
 import { expandToolset, getToolset, listToolsets } from "../toolsets.js";
-import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
+import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 
 type Action = "force" | "hint" | "remove" | "reset";
 

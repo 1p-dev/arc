@@ -32,7 +32,7 @@ import {
   ENGRAM_AGENT_ID,
   isRequiredSystemAgentId,
   isSystemAgentTag,
-} from "./system-agent-policy.js";
+} from "openclaw/plugin-sdk/easy-agents";
 
 export type WorkspaceAccessRequirement = "use" | "manage";
 

@@ -90,6 +90,12 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-infra.ts"),
       },
       {
+        // Migration seam for the agent-domain primitives the plugin used to own
+        // (the system-agent policy first). Source rather than dist, same reason.
+        find: /^openclaw\/plugin-sdk\/easy-agents$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-agents.ts"),
+      },
+      {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
         find: /^openclaw\/plugin-sdk\/provider-availability$/,

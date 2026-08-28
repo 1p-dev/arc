@@ -660,6 +660,10 @@
       "types": "./dist/plugin-sdk/easy-infra.d.ts",
       "default": "./dist/plugin-sdk/easy-infra.js"
     },
+    "./plugin-sdk/easy-agents": {
+      "types": "./dist/plugin-sdk/easy-agents.d.ts",
+      "default": "./dist/plugin-sdk/easy-agents.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

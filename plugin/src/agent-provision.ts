@@ -40,7 +40,7 @@ import { getTaggedLogger } from "./log.js";
 import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
 import { isActiveSandboxMode } from "./agent-sandbox.js";
 import { BUILTIN_PROFILES, type AgentProfile } from "./agent-registry.js";
-import { ENGRAM_AGENT_ID } from "./system-agent-policy.js";
+import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 import { persistAgentProfile } from "./tools/debug-utils.js";
 
 

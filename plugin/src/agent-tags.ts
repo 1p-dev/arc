@@ -10,7 +10,7 @@ import {
   isRequiredSystemAgentId,
   isSystemAgentTag,
   SYSTEM_AGENT_TAG,
-} from "./system-agent-policy.js";
+} from "openclaw/plugin-sdk/easy-agents";
 
 export interface TagWithCount {
   tag: string;

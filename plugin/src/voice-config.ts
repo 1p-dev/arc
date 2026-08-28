@@ -9,7 +9,7 @@ import { composeAgentsIntoConfig } from "./config-write.js";
 import * as fs from "fs";
 import * as path from "path";
 import { getConfigPath, getStateDir, getWorkspacesDir } from "./openclaw-paths.js";
-import { ENGRAM_AGENT_ID } from "./system-agent-policy.js";
+import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 
 const CONFIG_FILENAME = "voice-config.json";
 

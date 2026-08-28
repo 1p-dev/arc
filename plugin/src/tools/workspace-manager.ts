@@ -41,7 +41,7 @@ import {
 } from "./workspace-mounts.js";
 import { foldDetach } from "./fold-manager.js";
 import { isFoldConfigured } from "./fold-client.js";
-import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
+import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 
 function assertMutableWorkspace(row: Record<string, unknown>): void {
   if (row.agentId === ENGRAM_AGENT_ID) {

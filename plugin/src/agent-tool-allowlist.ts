@@ -25,7 +25,7 @@ import { isActiveSandboxMode } from "./agent-sandbox.js";
 import { composeAgentsIntoConfig } from "./config-write.js";
 import { getTool, isOwnerOnlyTool } from "./tool-registry.js";
 import { getConfigPath } from "./openclaw-paths.js";
-import { ENGRAM_AGENT_ID } from "./system-agent-policy.js";
+import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
 const TOOLS_LOAD_NAME = "tools_load";
