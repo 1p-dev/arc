@@ -15,7 +15,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getStateDir: () => fixture.stateDir,
 }));
-vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
   loadSessionStore: async () => fixture.store,
   parseAgentIdFromKey: (key: string) => key.split(":")[1] || "main",
 }));

@@ -36,12 +36,7 @@ import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import { getTrashItem } from "openclaw/plugin-sdk/chat-catalog";
 import { emitSessionIndexUpdated } from "../events/publishers.js";
 import { sessionIndexBulkUpsert } from "../session-index.js";
-import {
-  loadSessionMeta,
-  parseAgentIdFromKey,
-  readTranscript,
-  resolveSessionFile,
-} from "./debug-utils.js";
+import { loadSessionMeta, parseAgentIdFromKey, readTranscript, resolveSessionFile } from "openclaw/plugin-sdk/easy-session-files";
 import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
 
 function ok(data: Record<string, unknown>) {

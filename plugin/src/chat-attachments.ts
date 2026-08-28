@@ -13,11 +13,7 @@ import {
   CURRENT_EASY_SESSION_VERSION,
 } from "openclaw/plugin-sdk/session-transcript";
 import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
-import {
-  loadSessionMeta,
-  parseAgentIdFromKey,
-  resolveSessionFile,
-} from "./tools/debug-utils.js";
+import { loadSessionMeta, parseAgentIdFromKey, resolveSessionFile } from "openclaw/plugin-sdk/easy-session-files";
 import { workspaceGet } from "./tools/workspace-manager.js";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import { resolveAgentDir } from "openclaw/plugin-sdk/agent-runtime";

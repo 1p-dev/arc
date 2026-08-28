@@ -21,7 +21,8 @@ vi.mock("../../plugin/src/agent-provision.js", () => ({
   avatarAssetsDir: () => "/does-not-exist",
   WORKER_PLUGIN_TOOLS: [],
 }));
-vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   persistAgentProfile: vi.fn(async () => {}),
   persistPreloadSkills: vi.fn(async () => {}),
 }));

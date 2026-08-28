@@ -25,7 +25,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getStateDir: () => state.stateDir,
 }));
-vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
   loadSessionMeta: mocks.loadSessionMeta,
   parseAgentIdFromKey: mocks.parseAgentIdFromKey,
   resolveSessionFile: mocks.resolveSessionFile,

@@ -16,7 +16,7 @@ vi.mock("../../plugin/src/session-index.js", () => ({
   sessionIndexGet: mocks.sessionIndexGet,
 }));
 
-vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
   loadSessionMetaPoint: mocks.loadSessionMetaPoint,
   parseAgentIdFromKey: mocks.parseAgentIdFromKey,
   resolveSessionFile: mocks.resolveSessionFile,

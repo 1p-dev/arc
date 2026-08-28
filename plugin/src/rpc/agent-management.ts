@@ -16,7 +16,7 @@ import {
   sessionIndexSetKind,
 } from "../session-index.js";
 import { seedAuthoritativeSessionTitle } from "../session-title-authority.js";
-import { parseAgentIdFromKey } from "../tools/debug-utils.js";
+import { parseAgentIdFromKey } from "openclaw/plugin-sdk/easy-session-files";
 import { forgeActiveSessions } from "../forge-directive.js";
 import { flowEditorSessions } from "../flow-editor-directive.js";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
@@ -135,7 +135,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
 
     const { getAgentProfile } = await import("../agent-registry.js");
     const { clearAgentProfileCache } = await import("openclaw/plugin-sdk/agent-runtime");
-    const { persistAgentProfile, persistPreloadSkills } = await import("../tools/debug-utils.js");
+    const { persistAgentProfile, persistPreloadSkills } = await import("openclaw/plugin-sdk/easy-agents");
     const existing = getAgentProfile(agentId);
     if (!existing) {
       respond(false, { error: "agent_not_found" });

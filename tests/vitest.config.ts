@@ -140,6 +140,13 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-platform.ts"),
       },
       {
+        // Migration seam for the on-disk session locators and transcript
+        // readers. Its own subpath so the suites that double it with bare
+        // factories keep their blast radius. Source rather than dist.
+        find: /^openclaw\/plugin-sdk\/easy-session-files$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-session-files.ts"),
+      },
+      {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
         find: /^openclaw\/plugin-sdk\/provider-availability$/,

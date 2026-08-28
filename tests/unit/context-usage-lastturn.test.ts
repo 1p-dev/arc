@@ -11,7 +11,7 @@ import {
 // getSessionContextUsage pulls the model/window from loadSessionMeta (which
 // reads the session store). Stub it so the test only exercises the index-row
 // token maths + the over-window guard, with a fixed 1M window.
-vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
   loadSessionMeta: vi.fn(async () => ({
     model: "claude-opus-4-8",
     modelProvider: "anthropic",
@@ -25,7 +25,7 @@ import {
   recordSessionCompactionPolicy,
 } from "../../plugin/src/session-context-usage.js";
 import { derivePromptTokensFromRawUsage } from "../../plugin/src/hooks/last-call-usage.js";
-import { loadSessionMeta } from "../../plugin/src/tools/debug-utils.js";
+import { loadSessionMeta } from "openclaw/plugin-sdk/easy-session-files";
 
 let tmpDir: string;
 

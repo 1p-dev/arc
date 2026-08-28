@@ -692,6 +692,10 @@
       "types": "./dist/plugin-sdk/easy-platform.d.ts",
       "default": "./dist/plugin-sdk/easy-platform.js"
     },
+    "./plugin-sdk/easy-session-files": {
+      "types": "./dist/plugin-sdk/easy-session-files.d.ts",
+      "default": "./dist/plugin-sdk/easy-session-files.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

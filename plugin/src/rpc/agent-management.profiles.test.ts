@@ -50,10 +50,13 @@ vi.mock("../tools/agent-tools-rpc.js", () => ({ registerAgentToolsRpc: () => {} 
 vi.mock("../events/publishers.js", () => ({ emitSessionIndexUpdated: vi.fn() }));
 vi.mock("../session-index.js", () => ({ sessionIndexGet: vi.fn(), sessionIndexSetKind: vi.fn() }));
 vi.mock("../session-title-authority.js", () => ({ seedAuthoritativeSessionTitle: vi.fn() }));
-vi.mock("../tools/debug-utils.js", () => ({
-  parseAgentIdFromKey: vi.fn(),
+vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   persistAgentProfile: vi.fn(),
   persistPreloadSkills: vi.fn(),
+}));
+vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
+  parseAgentIdFromKey: vi.fn(),
 }));
 vi.mock("../forge-directive.js", () => ({ forgeActiveSessions: new Map() }));
 vi.mock("../flow-editor-directive.js", () => ({ flowEditorSessions: new Map() }));

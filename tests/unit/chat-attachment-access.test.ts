@@ -24,7 +24,7 @@ vi.mock("openclaw/plugin-sdk/media-understanding-runtime", () => ({
 vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
   getStateDir: vi.fn(),
 }));
-vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
   loadSessionMeta: vi.fn(),
   parseAgentIdFromKey: vi.fn(),
   resolveSessionFile: vi.fn(),

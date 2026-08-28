@@ -4,7 +4,7 @@ import * as nodePath from "node:path";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 
 import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
-import { parseAgentIdFromKey } from "./tools/debug-utils.js";
+import { parseAgentIdFromKey } from "openclaw/plugin-sdk/easy-session-files";
 
 export const TODO_STATUSES = ["pending", "in_progress", "completed", "failed"] as const;
 export type TodoStatus = (typeof TODO_STATUSES)[number];

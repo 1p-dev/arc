@@ -1,17 +1,6 @@
 import { DebugJobTraceInput } from "../tool-schemas.js";
 import { getJob, listRuns, listTasks, listActivities } from "../registry.js";
-import {
-  loadSessionStore,
-  resolveSessionFile,
-  analyseTranscriptTokens,
-  readSystemPrompt,
-  parseAgentIdFromKey,
-  indexDeletedSessions,
-  findDeletedTranscriptByTime,
-  type SessionMeta,
-  type TokenBreakdown,
-  type DeletedSessionEntry,
-} from "./debug-utils.js";
+import { loadSessionStore, resolveSessionFile, analyseTranscriptTokens, readSystemPrompt, parseAgentIdFromKey, indexDeletedSessions, findDeletedTranscriptByTime, type SessionMeta, type TokenBreakdown, type DeletedSessionEntry } from "openclaw/plugin-sdk/easy-session-files";
 
 type SessionProbe = {
   sessionKey: string;

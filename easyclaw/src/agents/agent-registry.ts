@@ -33,21 +33,21 @@
 // (agents x state dirs), and entries are dropped as soon as a file goes away.
 
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
-import type { OpenClawConfig } from "../config/config.js";
+import { resolveEasyAgentDir, resolveEasyAgentsDir } from "../canon/paths.js";
 // Type-only import: erased at compile time, so it cannot reintroduce the
 // runtime cycle that agent-files' invalidation call would otherwise create.
 import type { AgentEntry } from "../config/agent-files.js";
-import { resolveStateDir } from "../config/paths.js";
+import type { OpenClawConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { isRegisteredAgentId, listAgentEntries, listAgentIds } from "./agent-scope.js";
 
 export const AGENT_PROFILE_BASENAME = "profile.json";
 
-/** The routing card an agent carries, as written by the plugin's
- *  persistAgentProfile. Every field is optional here: this module reads files
- *  other code owns, so a partial or hand-edited profile must degrade rather
- *  than throw. */
+/** The routing card an agent carries, as written by writeAgentProfile. Every
+ *  field is optional here: a partial or hand-edited profile must degrade
+ *  rather than throw. */
 export type AgentProfileRecord = {
   agentId: string;
   name?: string;
@@ -100,16 +100,53 @@ const profileCache = new Map<string, ProfileCacheEntry>();
  *  the registration file only; the profile path is deliberately not derived
  *  from it, so reader and writer cannot disagree.
  *
- *  Built from resolveStateDir rather than agent-files' resolveAgentsDir so
- *  that agent-files can invalidate this cache on delete without an import
+ *  Built from the canon's agent dir rather than agent-files' resolveAgentsDir
+ *  so that agent-files can invalidate this cache on delete without an import
  *  cycle. */
 export function agentProfilePath(agentId: string, env: NodeJS.ProcessEnv = process.env): string {
-  return path.join(
-    resolveStateDir(env),
-    "agents",
-    normalizeAgentId(agentId),
-    AGENT_PROFILE_BASENAME,
-  );
+  return path.join(resolveEasyAgentDir(normalizeAgentId(agentId), env), AGENT_PROFILE_BASENAME);
+}
+
+/**
+ * Write an agent's profile to its own directory as profile.json: the writer
+ * beside the reader, so the two derive the path from one place. The next read
+ * sees the new bytes through the stat check; nothing is invalidated by hand.
+ */
+export async function writeAgentProfile(
+  profile: AgentProfileRecord & { name: string },
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  const filePath = agentProfilePath(profile.agentId, env);
+  await fsp.mkdir(path.dirname(filePath), { recursive: true });
+  await fsp.writeFile(filePath, JSON.stringify(profile, null, 2) + "\n", "utf-8");
+}
+
+/**
+ * Every profile.json under the agents dir, in directory order, skipping
+ * directories without one and files that do not parse or carry no agentId.
+ * The boot hydration's view of what is already on disk.
+ */
+export async function listPersistedAgentProfiles(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<AgentProfileRecord[]> {
+  const agentsDir = resolveEasyAgentsDir(env);
+  let dirs: string[];
+  try {
+    dirs = await fsp.readdir(agentsDir);
+  } catch {
+    return [];
+  }
+  const profiles: AgentProfileRecord[] = [];
+  for (const dir of dirs) {
+    try {
+      const raw = await fsp.readFile(path.join(agentsDir, dir, AGENT_PROFILE_BASENAME), "utf-8");
+      const profile = JSON.parse(raw);
+      if (profile && profile.agentId) profiles.push(profile);
+    } catch {
+      // No profile.json for this agent -- skip
+    }
+  }
+  return profiles;
 }
 
 /**

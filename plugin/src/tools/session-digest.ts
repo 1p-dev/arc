@@ -10,14 +10,7 @@
  */
 
 import { SessionDigestInput } from "../tool-schemas.js";
-import {
-  loadSessionMeta,
-  resolveSessionFile,
-  readTranscript,
-  parseAgentIdFromKey,
-  findDeletedTranscriptById,
-  type TranscriptEntry,
-} from "./debug-utils.js";
+import { loadSessionMeta, resolveSessionFile, readTranscript, parseAgentIdFromKey, findDeletedTranscriptById, type TranscriptEntry } from "openclaw/plugin-sdk/easy-session-files";
 import * as fs from "fs/promises";
 
 // ---------------------------------------------------------------------------

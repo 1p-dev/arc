@@ -42,7 +42,7 @@ vi.mock("../../plugin/src/tools/context-usage.js", () => ({
   invalidateContextUsageCache: mocks.invalidateContextUsageCache,
 }));
 
-vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
   loadSessionMeta: mocks.loadSessionMeta,
   loadSessionMetaPoint: mocks.loadSessionMetaPoint,
 }));

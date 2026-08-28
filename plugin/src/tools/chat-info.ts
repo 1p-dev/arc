@@ -13,12 +13,7 @@
 
 import { getSessionTranscriptStats } from "openclaw/plugin-sdk/session-transcript";
 import { sessionIndexGet } from "../session-index.js";
-import {
-  loadSessionMetaPoint,
-  parseAgentIdFromKey,
-  resolveSessionFile,
-  type SessionMeta,
-} from "./debug-utils.js";
+import { loadSessionMetaPoint, parseAgentIdFromKey, resolveSessionFile, type SessionMeta } from "openclaw/plugin-sdk/easy-session-files";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

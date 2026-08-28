@@ -68,7 +68,7 @@ export function createAgentProfileUpdateTool() {
 
       const { getAgentProfile } = await import("../agent-registry.js");
       const { clearAgentProfileCache } = await import("openclaw/plugin-sdk/agent-runtime");
-      const { persistAgentProfile } = await import("./debug-utils.js");
+      const { persistAgentProfile } = await import("openclaw/plugin-sdk/easy-agents");
       const existing = getAgentProfile(agentId);
       if (!existing) return err("not_found", `no agent profile registered for '${agentId}'`);
 

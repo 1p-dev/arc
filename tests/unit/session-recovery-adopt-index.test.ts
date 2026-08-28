@@ -29,7 +29,7 @@ vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
     run({ request: gateway.request }),
 }));
 
-vi.mock("../../plugin/src/tools/debug-utils.js", () => transcript);
+vi.mock("openclaw/plugin-sdk/easy-session-files", () => transcript);
 
 vi.mock("../../plugin/src/events/publishers.js", () => events);
 

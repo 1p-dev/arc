@@ -46,7 +46,7 @@ import * as path from "path";
 import * as fs from "fs";
 
 import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
-import { loadSessionStore, parseAgentIdFromKey } from "./debug-utils.js";
+import { loadSessionStore, parseAgentIdFromKey } from "openclaw/plugin-sdk/easy-session-files";
 import {
   sessionIndexList,
   sessionIndexRepairSessionIds,

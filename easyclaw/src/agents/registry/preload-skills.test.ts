@@ -1,0 +1,55 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { persistPreloadSkills, PLUGIN_STATE_BASENAME } from "./preload-skills.js";
+
+let stateDir: string;
+let savedStateDir: string | undefined;
+
+function readState(): Record<string, unknown> {
+  return JSON.parse(fs.readFileSync(path.join(stateDir, PLUGIN_STATE_BASENAME), "utf-8"));
+}
+
+beforeEach(() => {
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "preload-skills-"));
+  savedStateDir = process.env.OPENCLAW_STATE_DIR;
+  process.env.OPENCLAW_STATE_DIR = stateDir;
+});
+
+afterEach(() => {
+  if (savedStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+  else process.env.OPENCLAW_STATE_DIR = savedStateDir;
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+describe("persistPreloadSkills", () => {
+  it("creates plugin-state.json under the state dir on first write", async () => {
+    await persistPreloadSkills("scout", ["github", "fold-api"]);
+    expect(readState()).toEqual({ preloadSkills: { scout: ["github", "fold-api"] } });
+    expect(
+      fs.readFileSync(path.join(stateDir, PLUGIN_STATE_BASENAME), "utf-8").endsWith("\n"),
+    ).toBe(true);
+  });
+
+  it("keeps the other keys and the other agents' lists, replacing only this agent's", async () => {
+    fs.writeFileSync(
+      path.join(stateDir, PLUGIN_STATE_BASENAME),
+      JSON.stringify({
+        ownerAgent: { bay: "main" },
+        preloadSkills: { main: ["a"], scout: ["old"] },
+      }),
+    );
+    await persistPreloadSkills("scout", ["new"]);
+    expect(readState()).toEqual({
+      ownerAgent: { bay: "main" },
+      preloadSkills: { main: ["a"], scout: ["new"] },
+    });
+  });
+
+  it("an unreadable state file is treated as empty, not as an error", async () => {
+    fs.writeFileSync(path.join(stateDir, PLUGIN_STATE_BASENAME), "{not json");
+    await persistPreloadSkills("scout", []);
+    expect(readState()).toEqual({ preloadSkills: { scout: [] } });
+  });
+});

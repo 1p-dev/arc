@@ -1,15 +1,5 @@
 import { DebugSessionReadInput } from "../tool-schemas.js";
-import {
-  loadSessionMeta,
-  resolveSessionFile,
-  readTranscript,
-  readSystemPrompt,
-  analyseTranscriptTokens,
-  estimateTokens,
-  mapTranscriptEntryForDebug,
-  parseAgentIdFromKey,
-  findDeletedTranscriptById,
-} from "./debug-utils.js";
+import { loadSessionMeta, resolveSessionFile, readTranscript, readSystemPrompt, analyseTranscriptTokens, estimateTokens, mapTranscriptEntryForDebug, parseAgentIdFromKey, findDeletedTranscriptById } from "openclaw/plugin-sdk/easy-session-files";
 import * as fs from "fs/promises";
 
 export function createDebugSessionReadTool() {
@@ -134,7 +124,7 @@ export function createDebugSessionReadTool() {
 
       // One shared mapper with the debug.session.read gateway RPC -- surfaces
       // compaction summaries, system entries (openclawSystem), real per-message
-      // usage, and metadata. See mapTranscriptEntryForDebug in debug-utils.
+      // usage, and metadata. See mapTranscriptEntryForDebug in the gateway (sessions/transcript-read.ts).
       result.messages = entries.map((entry, idx) =>
         mapTranscriptEntryForDebug(entry, (offset ?? 0) + idx),
       );
