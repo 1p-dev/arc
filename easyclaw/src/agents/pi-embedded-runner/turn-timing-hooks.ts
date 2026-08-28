@@ -7,9 +7,15 @@
 //     context-phase=62ms hook-end->llm_input=310ms
 //   [turn-timing] agent=main session=…webchat:dm:abc provider=18ms total=394ms
 //
-// Stage boundaries (all plugin-visible hooks; openclaw core work before the
-// tools phase — session lock, transcript JSONL load — is NOT visible here and
-// shows up as missing time between the user's send and the first line):
+// The complementary stages -- gateway entry, lane wait, session load, true
+// time-to-first-token -- are in turn-timing.ts beside this file, under the same
+// [turn-timing] prefix. That one also honours OPENCLAW_TURN_TIMING; this one
+// reads EASY_TURN_TIMING only, which is the flag its call sites have always
+// used.
+//
+// Stage boundaries (all hook-visible; core work before the tools phase --
+// session lock, transcript JSONL load -- is NOT visible here and shows up as
+// missing time between the user's send and the first line):
 //   - tools-phase / context-phase: our before_prompt_build hook, both phases.
 //   - hook-end->llm_input: openclaw core assembling history + messages after
 //     our hook returns, until the llm_input hook fires (request is about to
@@ -20,8 +26,8 @@
 // Continuation LLM calls within the same run (tool-call loops) have no
 // prompt-build marks; they log only their provider round-trip.
 //
-// State lives on globalThis because the plugin module is evaluated several
-// times per process (hook ctx vs gateway ctx) — same pattern as boot-profiler.
+// State lives on globalThis because the module is evaluated more than once per
+// process (hook ctx vs gateway ctx) -- same pattern as the boot profiler.
 // Off by default: every entry point checks the env flag first, so production
 // cost is one string test per hook fire.
 

@@ -17,7 +17,7 @@ import {
   isDirectSkillSave,
   recordToolFailure,
 } from "../turn-failures.js";
-import { recordLlmInput, recordLlmOutput } from "../turn-timing.js";
+import { recordLlmInput, recordLlmOutput } from "openclaw/plugin-sdk/easy-agents";
 
 /** Tool names whose successful invocation should emit workspace.files.updated. */
 const FILE_WRITE_TOOLS = new Set(["write", "edit"]);

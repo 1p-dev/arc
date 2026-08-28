@@ -13,7 +13,7 @@ import {
   recordLlmOutput,
   recordPromptBuildPhase,
   turnTimingEnabled,
-} from "../../plugin/src/turn-timing.js";
+} from "./turn-timing-hooks.js";
 
 const FLAG = "EASY_TURN_TIMING";
 let logged: string[];

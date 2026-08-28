@@ -67,7 +67,10 @@ import {
   readPlanFile,
 } from "../coordination-context.js";
 import { buildSandboxStatusLine } from "../sandbox.js";
-import { recordPromptBuildPhase, turnTimingEnabled } from "../turn-timing.js";
+import {
+  recordPromptBuildPhase,
+  turnTimingEnabled,
+} from "openclaw/plugin-sdk/easy-agents";
 import { readFileCached } from "openclaw/plugin-sdk/easy-infra";
 import { readCachedDiskSafeguardStatus } from "../disk-safeguard-seam.js";
 import {
