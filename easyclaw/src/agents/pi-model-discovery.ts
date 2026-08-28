@@ -10,7 +10,10 @@ import type {
 import { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
 import { registerCuratedProviders } from "../catalog/register-curated-providers.js";
+import { getRuntimeConfigSnapshot } from "../config/io.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
+import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
+import { isVaultNativeInstallation } from "../vault/installation-profile.js";
 import { resolveStateDir } from "../config/paths.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { getApiProvider } from "./pi-api-registry.js";
@@ -191,6 +194,39 @@ function readCloudOllamaApiKey(): string | undefined {
   }
 }
 
+// The operator's cloud-ollama key as it sits in openclaw.json, read LAST --
+// behind the auth profile and behind the credentials file. The connection scrub
+// that used to mirror it into that file is being retired, so on a
+// legacy-compatible install this is where the key actually lives; without this
+// source cloud-ollama would silently stop registering when the scrub goes.
+//
+// Never consulted after a vault cutover, and never on a vault-native install:
+// those installations disable inline config credentials deliberately, and a
+// registration source must not be the hole in that. The predicate is the leaf
+// module on purpose (see cutover-marker.ts) -- importing it through
+// auth-profiles would drag the secrets runtime onto this per-run path.
+//
+// Fail-open like every other read here: no snapshot (very early boot), no key,
+// or any throw means "no config source", not "no cloud-ollama".
+function readCloudOllamaConfigApiKey(agentDir: string): string | undefined {
+  try {
+    if (isVaultNativeInstallation()) return undefined;
+    const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    const cutover = Object.values(store.profiles).some(
+      (credential /* secret-scan-ok: credential object, not a literal */) =>
+        credential?.provider === "cloud-ollama" && isVaultCutoverCredential(credential),
+    );
+    if (cutover) return undefined;
+    const providers = getRuntimeConfigSnapshot()?.models?.providers as
+      | Record<string, { apiKey?: unknown } | undefined>
+      | undefined;
+    const raw = providers?.["cloud-ollama"]?.apiKey; // secret-scan-ok: read from the operator's own config
+    return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Decide which auth-gated curated providers to register (google, cloud-ollama).
 // They are registered only when a real credential exists, so resolution is
 // behaviour-neutral on instances that never configured them (matching the boot
@@ -198,7 +234,8 @@ function readCloudOllamaApiKey(): string | undefined {
 // mtime-cached, so cheap on the per-run dispatch path). cloud-ollama: the key
 // from auth-profiles (providers.connect) or, for older tenants, the legacy
 // credentials file. Fail-open: any error => fixed providers only.
-function resolveCuratedProviderGates(agentDir: string): {
+/** Exported for tests: the registration gate's source order is the contract. */
+export function resolveCuratedProviderGates(agentDir: string): {
   registerGoogle: boolean;
   registerXai: boolean;
   registerZai: boolean;
@@ -271,7 +308,10 @@ function resolveCuratedProviderGates(agentDir: string): {
       registerZai,
       registerMoonshot,
       registerKimi,
-      cloudOllamaApiKey: cloudOllamaKey || readCloudOllamaApiKey(), // secret-scan-ok: value is read from auth storage
+      cloudOllamaApiKey:
+        cloudOllamaKey ||
+        readCloudOllamaApiKey() ||
+        readCloudOllamaConfigApiKey(agentDir), // secret-scan-ok: value is read from auth storage, the credentials file, then config
     };
   } catch {
     // fail-open: fall back to the env-only gates
@@ -282,7 +322,7 @@ function resolveCuratedProviderGates(agentDir: string): {
     registerZai,
     registerMoonshot,
     registerKimi,
-    cloudOllamaApiKey: readCloudOllamaApiKey(),
+    cloudOllamaApiKey: readCloudOllamaApiKey() || readCloudOllamaConfigApiKey(agentDir),
   };
 }
 
