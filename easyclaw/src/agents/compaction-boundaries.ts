@@ -65,20 +65,61 @@ function safeJsonStringify(value: unknown): string {
   }
 }
 
-/** Mirrors Pi's first-call prefix estimate: final system text plus full offered tools. */
+/**
+ * Mirrors Pi's first-call prefix estimate: final system text plus full offered
+ * tools. `charsPerToken` lets a caller that knows the compacting model's
+ * tokeniser family estimate in that family's currency
+ * (`resolveCompactionCharsPerToken`); absent, the fixed estimate stands, which
+ * is what attempt.ts still uses.
+ */
 export function estimateCompactionImmutablePromptTokens(params: {
   systemPrompt: string;
   tools: readonly AgentTool[];
+  charsPerToken?: number;
 }): number {
+  const charsPerToken =
+    typeof params.charsPerToken === "number" && params.charsPerToken > 0
+      ? params.charsPerToken
+      : CHARS_PER_TOKEN_ESTIMATE;
   const systemPromptTokens =
-    /* secret-scan-ok -- token count */ Math.ceil(
-      params.systemPrompt.length / CHARS_PER_TOKEN_ESTIMATE,
-    );
+    /* secret-scan-ok -- token count */ Math.ceil(params.systemPrompt.length / charsPerToken);
   const toolTokens =
-    params.tools.length > 0
-      ? Math.ceil(safeJsonStringify(params.tools).length / CHARS_PER_TOKEN_ESTIMATE)
-      : 0;
+    params.tools.length > 0 ? Math.ceil(safeJsonStringify(params.tools).length / charsPerToken) : 0;
   return systemPromptTokens + toolTokens;
+}
+
+/**
+ * The provider's OWN count of a thread's immutable prefix, from the first
+ * assistant turn: `cacheRead + cacheWrite` before any history exists.
+ *
+ * This estimates nothing -- it reads a measurement the provider already made,
+ * in the model's real tokeniser, which is the only exact figure available. It
+ * exists because the managed compaction path cannot estimate: it assembles the
+ * compactor's base-promptless prompt with tools shed (plan 12), so the agent's
+ * prompt is never built there and any estimate of it is structurally 0
+ * (agency-agent#634).
+ *
+ * On the first turn `cacheRead` is 0 and `cacheWrite` is the whole prefix; on
+ * later turns the sum grows with history, which is why only the first turn
+ * answers this question. The figure includes the first user message, so it
+ * over-counts by that much -- tens of tokens against tens of thousands, and
+ * bounded, unlike the 0 it replaces.
+ *
+ * Returns undefined when no assistant turn carries usage, when the provider
+ * reports no cache accounting, or when nothing had been cached yet: absent is
+ * not zero, and a zero here would be a worse lie than an honest estimate.
+ */
+export function providerImmutablePrefixTokens(
+  messages: readonly { role?: string; usage?: { cacheRead?: number; cacheWrite?: number } }[],
+): number | undefined {
+  const first = messages.find(
+    (message) => message?.role === "assistant" && message.usage !== undefined,
+  );
+  if (!first?.usage) return undefined;
+  const read = normalizeNonNegativeInteger(first.usage.cacheRead) ?? 0;
+  const written = normalizeNonNegativeInteger(first.usage.cacheWrite) ?? 0;
+  const total = read + written;
+  return total > 0 ? total : undefined;
 }
 
 function normalizeNonNegativeInteger(value: unknown): number | undefined {

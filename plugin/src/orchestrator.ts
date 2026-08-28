@@ -66,10 +66,18 @@ const PLANNING_TIMEOUT_MS = 15 * 60 * 1000;
  */
 export function classifyStuckClaim(params: {
   workerSessionKey?: string | null;
+  taskId: string;
   mins: number;
 }): { reason: string; classification: "worker-terminal-failure" | "liveness-only" } {
   const run = params.workerSessionKey ? getWorkerRunBySession(params.workerSessionKey) : null;
-  const terminalError = run?.status === "failed" ? (run.error ?? "").trim() : "";
+  // The ledger is keyed by SESSION, and `workerSessionKey` is UNIQUE, so a
+  // long-lived worker keeps ONE row across every task it ever runs. A
+  // self-claim does not spawn, so nothing re-points that row at the new task
+  // (Zendesk 2666: the row still named a task from six days earlier, status
+  // `done`). A row that is not about THIS claim is not evidence about it --
+  // neither to convict nor to acquit -- so it is ignored rather than read.
+  const terminalError =
+    run && run.taskId === params.taskId && run.status === "failed" ? (run.error ?? "").trim() : "";
   if (terminalError) {
     return {
       reason: `Task stuck in claimed for ${params.mins}m after its worker ended: ${terminalError.slice(0, 200)}`,
@@ -584,8 +592,11 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
     return false;
   }
 
-  // Chain-scoped capacity, asked only after the cheap question said yes and
-  // only once a resume has already been spent (#505). The instance-wide check
+  // Chain-scoped capacity, asked after the cheap question said yes (#505), on
+  // EVERY resume including the first. It was once gated on a resume having
+  // already been spent, which meant the first dispatch of a recovery cycle --
+  // the one a task reset fires, carrying the whole coordinator context -- was
+  // the only one never asked (Zendesk 2666). The instance-wide check
   // above is the reported loop: every model in the coordinator's chain cooled
   // down, one free account on an unrelated provider, so it reports available
   // and the next attempt dies on its first model call. This resolves the chain
@@ -598,41 +609,64 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   //    for a reason waiting will not fix. Do NOT wait. Fall through to the
   //    budget-and-escalate path below; "held for ever" must never be the
   //    reading of this event.
-  if ((job.orchestrator?.resumeAttempts ?? 0) > 0) {
-    const chainHold = await chainCapacityHold({
-      agentId: job.team.coordinator.agentId,
-      sessionKey: job.team.coordinator.sessionKey ?? null,
-    });
-    if (chainHold) {
-      const retryAtIso = chainHold.retryAt === null ? null : new Date(chainHold.retryAt).toISOString();
-      log.info(
-        {
-          evt: "resume-held-by-chain-capacity",
-          scope: "chain",
-          job: job.id,
-          chain: chainHold.chain.join(","),
-          retryAt: retryAtIso ?? "none",
-          ...(retryAtIso
-            ? { waitMin: String(Math.max(1, Math.round((chainHold.retryAt! - Date.now()) / 60_000))) }
-            : { next: "budget-and-escalate" }),
-        },
-        retryAtIso
-          ? "every account on this job's model chain is unusable: resume deferred until the chain's soonest cooldown expires"
-          : "every account on this job's model chain is unusable and none carries a window: not waiting, escalating through the resume budget",
-      );
-      if (retryAtIso) {
-        if (job.orchestrator?.waitingOnProviderUntil !== retryAtIso) {
-          await withJobLock(job.id, async () => {
-            const latest = await getJob(job.id);
-            if (!latest || latest.status !== "active") return;
-            latest.orchestrator = { ...latest.orchestrator, waitingOnProviderUntil: retryAtIso };
-            latest.updatedAt = new Date().toISOString();
-            await saveJob(latest);
-            syncJobSnapshot(job, latest);
-          });
-        }
-        return false;
+  const chainHold = await chainCapacityHold({
+    agentId: job.team.coordinator.agentId,
+    sessionKey: job.team.coordinator.sessionKey ?? null,
+  });
+  if (chainHold) {
+    const retryAtIso = chainHold.retryAt === null ? null : new Date(chainHold.retryAt).toISOString();
+    log.info(
+      {
+        evt: "resume-held-by-chain-capacity",
+        scope: "chain",
+        job: job.id,
+        chain: chainHold.chain.join(","),
+        retryAt: retryAtIso ?? "none",
+        ...(retryAtIso
+          ? { waitMin: String(Math.max(1, Math.round((chainHold.retryAt! - Date.now()) / 60_000))) }
+          : { next: "budget-and-escalate" }),
+      },
+      retryAtIso
+        ? "every account on this job's model chain is unusable: resume deferred until the chain's soonest cooldown expires"
+        : "every account on this job's model chain is unusable and none carries a window: not waiting, escalating through the resume budget",
+    );
+    if (retryAtIso) {
+      // Give back the attempt that bought nothing (Zendesk 2666). Reaching here
+      // means a dispatch has already gone out and the chain is exhausted again,
+      // so that attempt was spent discovering a throttle rather than doing the
+      // work. Keyed on `lastResumedAt`, so a long outage refunds it once rather
+      // than once per thirty-second tick, and floored at zero. A run that died
+      // on the WORK leaves the chain healthy, takes no hold, never reaches this
+      // line, and stays charged.
+      const spentAt = job.orchestrator?.lastResumedAt;
+      const refundDue = !!spentAt && job.orchestrator?.refundedResumeAt !== spentAt;
+      if (refundDue || job.orchestrator?.waitingOnProviderUntil !== retryAtIso) {
+        await withJobLock(job.id, async () => {
+          const latest = await getJob(job.id);
+          if (!latest || latest.status !== "active") return;
+          const refundHere =
+            !!spentAt
+            && latest.orchestrator?.refundedResumeAt !== spentAt
+            && latest.orchestrator?.lastResumedAt === spentAt;
+          const attempts = latest.orchestrator?.resumeAttempts ?? 0;
+          const refunded = Math.max(0, attempts - 1);
+          latest.orchestrator = {
+            ...latest.orchestrator,
+            waitingOnProviderUntil: retryAtIso,
+            ...(refundHere ? { resumeAttempts: refunded, refundedResumeAt: spentAt } : {}),
+          };
+          latest.updatedAt = new Date().toISOString();
+          await saveJob(latest);
+          syncJobSnapshot(job, latest);
+          if (refundHere) {
+            log.info(
+              { evt: "resume-attempt-refunded", job: job.id, attempts: String(refunded), scope: "chain" },
+              "the last resume died on provider capacity, not on the work: attempt returned to the budget",
+            );
+          }
+        });
       }
+      return false;
     }
   }
 
@@ -773,6 +807,37 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
     agentId = job.team.coordinator.agentId;
   }
 
+  // Claim the attempt BEFORE dispatching (Zendesk 2666). The budget check at
+  // the top of this function reads the job handed in, outside any lock, so two
+  // health-check passes on the same tick both saw attempts=2 against a cap of
+  // 3, both passed, and both injected -- 170ms apart, to attempt 4. Counting
+  // after the dispatch cannot prevent that; the second injection has already
+  // gone out. So the counter is the reservation: re-read under the lock, refuse
+  // if the budget went while we were deciding, and only then dispatch.
+  const attemptClaimed = await withJobLock(job.id, async () => {
+    const latest = await getJob(job.id);
+    if (!latest || latest.status !== "active") {
+      if (latest) syncJobSnapshot(job, latest);
+      return false;
+    }
+    if (resumeBudgetExhausted(latest, MAX_RESUME_ATTEMPTS)) return false;
+    latest.orchestrator = {
+      ...latest.orchestrator,
+      resumeAttempts: (latest.orchestrator?.resumeAttempts ?? 0) + 1,
+    };
+    latest.updatedAt = new Date().toISOString();
+    await saveJob(latest);
+    syncJobSnapshot(job, latest);
+    return true;
+  });
+  if (!attemptClaimed) {
+    log.info(
+      { evt: "resume-attempt-not-claimed", job: job.id, session: targetSessionKey },
+      "another pass claimed the resume budget first, or the job left active; not dispatching",
+    );
+    return false;
+  }
+
   try {
     await subagentRun({
       sessionKey: targetSessionKey,
@@ -781,6 +846,19 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
       idempotencyKey: randomUUID(),
     });
   } catch (err: any) {
+    // Give the attempt back: before the reservation a dispatch that threw cost
+    // nothing, and that stays true.
+    await withJobLock(job.id, async () => {
+      const latest = await getJob(job.id);
+      if (!latest) return;
+      latest.orchestrator = {
+        ...latest.orchestrator,
+        resumeAttempts: Math.max(0, (latest.orchestrator?.resumeAttempts ?? 1) - 1),
+      };
+      latest.updatedAt = new Date().toISOString();
+      await saveJob(latest);
+      syncJobSnapshot(job, latest);
+    });
     log.error(
       { evt: "resume-dispatch-failed", job: job.id, session: targetSessionKey, error: err?.message ?? String(err) },
       reason,
@@ -798,8 +876,10 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
     latest.orchestrator = {
       ...latest.orchestrator,
       lastResumedAt: resumedAt,
-      resumeAttempts: (latest.orchestrator?.resumeAttempts ?? 0) + 1,
-      // Capacity came back and the dispatch went out; the wait is over.
+      // The attempt was already counted by the reservation above.
+      // The chain gate said the recorded cooldowns have expired and the
+      // dispatch went out on that answer; it is not a report that the
+      // provider was probed.
       waitingOnProviderUntil: undefined,
     };
     latest.updatedAt = resumedAt;
@@ -1127,7 +1207,7 @@ export async function checkJob(
     // terminalised worker at all; it still can when the ending was never
     // observed (gateway restart mid-flight, a hook that never fired), which is
     // exactly when telling the truth matters most.
-    const classified = classifyStuckClaim({ workerSessionKey: task.sessionKey, mins });
+    const classified = classifyStuckClaim({ workerSessionKey: task.sessionKey, taskId: task.id, mins });
     const reason = classified.reason;
     log.info(
       {

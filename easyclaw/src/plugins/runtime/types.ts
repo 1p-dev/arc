@@ -16,6 +16,7 @@ import type {
   EngramMemorySettingsPatch,
   EngramSleepTriggerInput,
   EngramSleepTriggerResult,
+  EngramMemoryDeletion,
 } from "../../engram/types.js";
 import type { PluginRuntimeMemorySpaces } from "../../memory-spaces/provider.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
@@ -262,6 +263,12 @@ export type PluginRuntimeEngram = {
     slug: string,
     patch: EngramMemorySettingsPatch,
   ) => Promise<EngramMemorySettings>;
+  /**
+   * Remove a Memory Space from the coordinator, settling any queued or running
+   * work for it first. Without this the coordinator row outlives the Space
+   * (agency-agent#643).
+   */
+  deleteMemory: (slug: string) => Promise<EngramMemoryDeletion>;
 };
 
 /** Trusted in-process runtime surface injected into native plugins. */

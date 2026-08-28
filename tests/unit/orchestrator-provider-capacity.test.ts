@@ -218,16 +218,23 @@ describe("resumeJob chain-scoped capacity hold (#505)", () => {
     expect(held?.[0]).toMatchObject({ scope: "chain", chain: CHAIN.join(",") });
   });
 
-  it("does not ask the chain question on the first resume", async () => {
-    // The cost is paid once per reset, never on the first attempt.
+  it("asks the chain question on the FIRST resume too, and holds (2666)", async () => {
+    // This gate used to be skipped until an attempt had already been spent, so
+    // the one dispatch that carries the whole coordinator context -- the one a
+    // task reset fires -- was the only one never asked. On the live tenant that
+    // is the dispatch that went out into a chain already known to be throttled.
     capacity.hold = null;
     capacity.chainHold = { retryAt: Date.now() + 15 * 60_000, chain: CHAIN };
     await saveJob(makeJob({ orchestrator: { needsResume: true, resumeAttempts: 0 } }));
 
     const job = (await getJob(JOB_ID)) as Job;
-    await resumeJob(job, vi.fn(async () => ({ runId: "unused" })), makeLogger());
+    const dispatch = vi.fn(async () => ({ runId: "unused" }));
+    await resumeJob(job, dispatch, makeLogger());
 
-    expect(capacity.chainAsked).toBe(0);
+    expect(capacity.chainAsked).toBe(1);
+    // Held, not dispatched: nothing was spent discovering what the gate knew.
+    expect(dispatch).not.toHaveBeenCalled();
+    expect((await getJob(JOB_ID))?.orchestrator?.resumeAttempts ?? 0).toBe(0);
   });
 
   it("does not ask the chain question when the instance-wide hold already answered", async () => {
@@ -239,6 +246,70 @@ describe("resumeJob chain-scoped capacity hold (#505)", () => {
     await resumeJob(job, vi.fn(async () => ({ runId: "unused" })), makeLogger());
 
     expect(capacity.chainAsked).toBe(0);
+  });
+
+  it("gives back the attempt that only discovered the throttle (2666)", async () => {
+    // The attempt was spent dispatching into a chain that turned out to still
+    // be throttled. It bought no work, so the budget gets it back -- otherwise
+    // three throttles exhaust a job's whole recovery allowance.
+    capacity.hold = null;
+    capacity.chainHold = { retryAt: Date.now() + 15 * 60_000, chain: CHAIN };
+    const spentAt = minutesAgo(1);
+    await saveJob(
+      makeJob({ orchestrator: { needsResume: true, resumeAttempts: 3, lastResumedAt: spentAt } }),
+    );
+
+    await resumeJob((await getJob(JOB_ID)) as Job, vi.fn(async () => ({ runId: "unused" })), makeLogger());
+
+    const stored = await getJob(JOB_ID);
+    expect(stored?.orchestrator?.resumeAttempts).toBe(2);
+    expect(stored?.orchestrator?.refundedResumeAt).toBe(spentAt);
+  });
+
+  it("refunds that attempt once, not once per tick", async () => {
+    // A throttle lasts many sweeps. Without the marker the counter would walk
+    // down to zero and the cap would stop meaning anything.
+    capacity.hold = null;
+    capacity.chainHold = { retryAt: Date.now() + 15 * 60_000, chain: CHAIN };
+    const spentAt = minutesAgo(1);
+    await saveJob(
+      makeJob({ orchestrator: { needsResume: true, resumeAttempts: 3, lastResumedAt: spentAt } }),
+    );
+
+    for (let tick = 0; tick < 3; tick += 1) {
+      await resumeJob((await getJob(JOB_ID)) as Job, vi.fn(async () => ({ runId: "unused" })), makeLogger());
+    }
+
+    expect((await getJob(JOB_ID))?.orchestrator?.resumeAttempts).toBe(2);
+  });
+
+  it("cannot take the budget below zero", async () => {
+    capacity.hold = null;
+    capacity.chainHold = { retryAt: Date.now() + 15 * 60_000, chain: CHAIN };
+    await saveJob(
+      makeJob({ orchestrator: { needsResume: true, resumeAttempts: 0, lastResumedAt: minutesAgo(1) } }),
+    );
+
+    await resumeJob((await getJob(JOB_ID)) as Job, vi.fn(async () => ({ runId: "unused" })), makeLogger());
+
+    expect((await getJob(JOB_ID))?.orchestrator?.resumeAttempts).toBe(0);
+  });
+
+  it("a resume that died on the WORK stays charged", async () => {
+    // The inversion. The chain is healthy, so no hold is taken, this branch is
+    // never reached, and the attempt the job spent on real work is kept -- plus
+    // the new one it is about to spend.
+    capacity.hold = null;
+    capacity.chainHold = null;
+    await saveJob(
+      makeJob({ orchestrator: { needsResume: true, resumeAttempts: 1, lastResumedAt: minutesAgo(1) } }),
+    );
+
+    await resumeJob((await getJob(JOB_ID)) as Job, vi.fn(async () => ({ runId: "unused" })), makeLogger());
+
+    const stored = await getJob(JOB_ID);
+    expect(stored?.orchestrator?.resumeAttempts).toBe(2);
+    expect(stored?.orchestrator?.refundedResumeAt).toBeUndefined();
   });
 
   it("never waits for ever: a chain with no window falls through to the budget and says so", async () => {

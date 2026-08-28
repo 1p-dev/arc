@@ -8,6 +8,7 @@ import type {
   EngramCoordinatorSnapshot,
   EngramCoordinatorStatusInput,
   EngramMemoryCoordinatorState,
+  EngramMemoryDeletion,
   EngramMemorySettings,
   EngramMemorySettingsPatch,
   EngramOperationLease,
@@ -57,6 +58,7 @@ export type EngramCoreBridge = {
     slug: string,
     patch: EngramMemorySettingsPatch,
   ) => EngramMemorySettings | Promise<EngramMemorySettings>;
+  deleteEngramMemorySpace: (slug: string) => Promise<EngramMemoryDeletion>;
 };
 
 export type RegisteredEngramCoreBridge = EngramCoreBridge & {
@@ -138,5 +140,7 @@ export function createPluginScopedEngramRuntime(
       trusted(() => Promise.resolve(getEngramCoreBridge().triggerEngramSleep(input))),
     updateMemorySettings: (slug, patch) =>
       trusted(() => Promise.resolve(getEngramCoreBridge().updateEngramMemorySettings(slug, patch))),
+    deleteMemory: (slug) =>
+      trusted(() => getEngramCoreBridge().deleteEngramMemorySpace(slug)),
   };
 }

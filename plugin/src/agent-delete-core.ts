@@ -252,13 +252,21 @@ export async function teardownAgentRegistration(params: {
     // agent-primary Spaces; containment covers shared Spaces registered inside
     // the agent's workspace, which carry no owner and would otherwise survive.
     const { listMemorySystems, deleteMemorySystem } = await import("./memory-systems.js");
+    const { deleteCoordinatedMemory } = await import("./engram-coordinator-bridge.js");
     const orphaned = listMemorySystems().filter((row) => {
       if (row.owner_agent_id === agentId) return true;
       if (!agentWorkspace) return false;
       const relative = nodePath.relative(agentWorkspace, row.system_root);
       return relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative));
     });
-    for (const row of orphaned) deleteMemorySystem(row.slug);
+    // The coordinator's own row goes with each Space, before the registry row
+    // that locates it. Deleting an agent is the commonest way a Memory Space
+    // disappears, so skipping this is how `engram_memory_settings` orphans
+    // accumulated in the first place (agency-agent#643).
+    for (const row of orphaned) {
+      await deleteCoordinatedMemory(row.slug);
+      deleteMemorySystem(row.slug);
+    }
     record(
       "memory_space_registrations",
       true,

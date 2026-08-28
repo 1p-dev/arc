@@ -54,12 +54,17 @@ import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../bootstrap-f
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../channel-tools.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import {
+  estimateCompactionImmutablePromptTokens,
+  providerImmutablePrefixTokens,
+} from "../compaction-boundaries.js";
+import {
   resolveCompactionPolicy,
   resolveCompactorInputBudget,
   type CompactionMechanism,
 } from "../compaction-policy.js";
 import { EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS } from "../compaction-prompt.js";
 import { resolveCompactorSourceTrust } from "../compaction-source-trust.js";
+import { resolveCompactionCharsPerToken } from "../compaction.js";
 
 /**
  * The compactor's own instruction block, which is not visible from here.
@@ -77,8 +82,8 @@ import { resolveCompactorSourceTrust } from "../compaction-source-trust.js";
  * and a correspondingly smaller retained trail.
  */
 const COMPACTOR_FIXED_INPUT_ALLOWANCE_TOKENS = 1_500; // secret-scan-ok -- token allowance
-import { registerAgentRunContext } from "../../infra/agent-events.js";
 import { markSessionCompacting } from "../../gateway/session-activity.js";
+import { registerAgentRunContext } from "../../infra/agent-events.js";
 import {
   hasMeaningfulConversationContent,
   isRealConversationMessage,
@@ -1559,9 +1564,47 @@ export async function compactEmbeddedPiSessionDirect(
         }
 
         let forcedFirstKeptEntryId: string | undefined;
+        // Two hardcoded catalogue facts decide whether the thread's stored
+        // measurement can refine anything here: the tokeniser family it was
+        // last measured on, and whether this window is smaller than that one.
+        // The measuring model is stamped on the session entry by
+        // `deriveSessionTokenUsageSnapshot`; an absent one resolves to trusted,
+        // which costs at most a round trip through the compactor's halving.
+        const sourceTrust = resolveCompactorSourceTrust({
+          previous:
+            headerSessionEntry?.usageModelProvider && headerSessionEntry.usageModel
+              ? {
+                  provider: headerSessionEntry.usageModelProvider,
+                  id: headerSessionEntry.usageModel,
+                }
+              : undefined,
+          compactor: { provider, id: modelId },
+        });
+        // The AGENT's immutable prompt, in the AGENT's currency -- not the
+        // compactor's (agency-agent#634). Two sources, in order:
+        //
+        // The provider's own count, when the thread was measured on a model
+        // that reports cache accounting. Exact, in the real tokeniser, and the
+        // ONLY source that works on the managed path, where the prompt built
+        // here is the compactor's base-promptless one with tools shed (plan
+        // 12) and any estimate of the agent's prompt is structurally 0.
+        //
+        // Otherwise the estimate, which is the same quantity attempt.ts
+        // computes. It used to be `Buffer.byteLength(systemPrompt)` -- a byte
+        // count used as a token count, roughly 4x the truth on a 4.7+ Claude.
+        const measuredImmutablePromptTokens =
+          /* secret-scan-ok -- token count */ providerImmutablePrefixTokens(originalMessages);
+        const estimatedImmutablePromptTokens =
+          /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
+            systemPrompt: systemPromptOverride(),
+            tools: session.agent.state.tools ?? [],
+            charsPerToken: resolveCompactionCharsPerToken({ provider, id: modelId }),
+          });
+        const immutablePromptSourceKind =
+          measuredImmutablePromptTokens !== undefined ? "provider_cache" : "estimate";
         const immutablePromptTokens = Math.min(
           Number.MAX_SAFE_INTEGER,
-          Buffer.byteLength(systemPromptOverride(), "utf8"),
+          measuredImmutablePromptTokens ?? estimatedImmutablePromptTokens,
         );
         let effectiveImmutablePromptTokens = immutablePromptTokens;
         // The public /compact path reaches this function with force=true. Apply
@@ -1586,6 +1629,7 @@ export async function compactEmbeddedPiSessionDirect(
             configuredKeepRecentTokens,
             immutablePromptTokens,
             observedContextTokens: observedTokenCount,
+            observedMeasurementTrusted: sourceTrust.trusted,
             compactableTurns,
             force: mechanism === "overflow_recovery" || params.force === true,
           });
@@ -1602,6 +1646,8 @@ export async function compactEmbeddedPiSessionDirect(
             `[compaction-policy] mechanism=${mechanism} outcome=${policy.ok ? "compact" : policy.reason} ` +
               `contextWindow=${policy.contextWindowTokens} observedContext=${policy.observedContextTokens ?? "unknown"} ` +
               `immutablePrompt=${policy.immutablePromptTokens} immutablePromptSource=${policy.immutablePromptSource} ` +
+              `immutablePromptFrom=${immutablePromptSourceKind} ` +
+              `observedTrust=${sourceTrust.reason} ` +
               `compactableTranscript=${policy.compactableTranscriptTokens} ` +
               `reserveConfigured=${policy.configuredReserveTokens} reserveEffective=${policy.effectiveReserveTokens} ` +
               `keepConfigured=${policy.configuredKeepRecentTokens} keepEffective=${policy.effectiveKeepRecentTokens} ` +
@@ -1714,22 +1760,9 @@ export async function compactEmbeddedPiSessionDirect(
           // the sanity check below becomes a no-op instead of crashing compaction.
         }
         const sourceContextMessages = readCompactionContextMessages(sessionManager);
-        // Two hardcoded catalogue facts decide whether the compactor has to
-        // check its own source size: the tokeniser family the thread was last
-        // measured on, and whether this window is smaller than that one. The
-        // measuring model is stamped on the session entry by
-        // `deriveSessionTokenUsageSnapshot`; an absent one resolves to trusted,
-        // which costs at most a round trip through the compactor's halving.
-        const sourceTrust = resolveCompactorSourceTrust({
-          previous:
-            headerSessionEntry?.usageModelProvider && headerSessionEntry.usageModel
-              ? {
-                  provider: headerSessionEntry.usageModelProvider,
-                  id: headerSessionEntry.usageModel,
-                }
-              : undefined,
-          compactor: { provider, id: modelId },
-        });
+        // `sourceTrust` was resolved above the policy call, where it gates the
+        // cross-family immutable-prompt derivation; the same verdict decides
+        // whether the compactor must check its own source size.
         if (!sourceTrust.trusted) {
           log.info(
             `[compaction] source untrusted (${sourceTrust.reason}); the compactor will size ` +

@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
-import { isPermanentMemorySpaceFailure } from "./failure-classification.js";
 import {
+  engramRecoveredLeaseFailure,
+  isPermanentMemorySpaceFailure,
+} from "./failure-classification.js";
+import {
+  ENGRAM_HEALTH_LEASE_GRACE_MS,
   ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
   engramCleanupModeFromPendingKeys,
   isPeriodicEngramCleanupDue,
@@ -15,6 +19,7 @@ import type {
   EngramFailurePermanence,
   EngramFailureScope,
   EngramLeaseRecovery,
+  EngramMemoryDeletion,
   EngramLegacyMemorySpace,
   EngramMemorySettings,
   EngramPage,
@@ -1671,7 +1676,8 @@ export function markEngramRunning(
   try {
     const coordinator = getEngramCoordinatorSettings(db);
     const nextHealthCheckAt = startedAt + coordinator.healthCheckIntervalMinutes * MINUTE_MS;
-    const leaseExpiresAt = nextHealthCheckAt + coordinator.healthReplyMinutes * MINUTE_MS;
+    const leaseExpiresAt =
+      nextHealthCheckAt + coordinator.healthReplyMinutes * MINUTE_MS + ENGRAM_HEALTH_LEASE_GRACE_MS;
     const marked = db
       .prepare(
         `UPDATE engram_queue
@@ -1808,7 +1814,8 @@ export function recordEngramCheckpoint(
   try {
     const coordinator = getEngramCoordinatorSettings(db);
     const nextHealthCheckAt = now + coordinator.healthCheckIntervalMinutes * MINUTE_MS;
-    const leaseExpiresAt = nextHealthCheckAt + coordinator.healthReplyMinutes * MINUTE_MS;
+    const leaseExpiresAt =
+      nextHealthCheckAt + coordinator.healthReplyMinutes * MINUTE_MS + ENGRAM_HEALTH_LEASE_GRACE_MS;
     const checkpointed = db
       .prepare(
         `UPDATE engram_queue
@@ -1842,6 +1849,7 @@ export function markEngramHealthCheckSent(
   try {
     const coordinator = getEngramCoordinatorSettings(db);
     const deadline = now + coordinator.healthReplyMinutes * MINUTE_MS;
+    const leaseExpiresAt = deadline + ENGRAM_HEALTH_LEASE_GRACE_MS;
     const marked = db
       .prepare(
         `UPDATE engram_queue
@@ -1852,8 +1860,52 @@ export function markEngramHealthCheckSent(
             AND health_check_deadline IS NULL
             AND lease_expires_at IS NOT NULL AND lease_expires_at > ?`,
       )
-      .run(deadline, deadline, now, params.queueId, owner, now, now);
+      .run(deadline, leaseExpiresAt, now, params.queueId, owner, now, now);
     if (Number(marked.changes) !== 1) throw new Error("engram_health_check_claim_lost");
+    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
+      | QueueRow
+      | undefined;
+    if (!row) throw new Error("engram_health_check_disappeared");
+    db.exec("COMMIT");
+    return queueFromRow(row);
+  } catch (error) {
+    rollback(db, error);
+  }
+}
+
+/**
+ * Roll an unanswered health check's reply deadline forward because the run is
+ * demonstrably still alive (agency-agent#627): its session is still being
+ * written. The typed probe can only join the run between model turns, so an
+ * unanswered check is not evidence of a stall; silence is, and the caller
+ * decides that from the session's own activity before calling this.
+ *
+ * The deadline may already have lapsed -- that is the normal case here. The
+ * lease moves with the deadline so the recovery sweep keeps agreeing with the
+ * health supervisor.
+ */
+export function extendEngramHealthCheckDeadline(
+  params: { queueId: string; leaseOwner: string; now?: number },
+  db: DatabaseSync = getEasyDb(),
+): EngramQueueItem {
+  const now = requireTimestamp(params.now ?? Date.now(), "now");
+  const owner = requireNonEmpty(params.leaseOwner, "lease_owner");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const coordinator = getEngramCoordinatorSettings(db);
+    const deadline = now + coordinator.healthReplyMinutes * MINUTE_MS;
+    const leaseExpiresAt = deadline + ENGRAM_HEALTH_LEASE_GRACE_MS;
+    const extended = db
+      .prepare(
+        `UPDATE engram_queue
+            SET health_check_deadline = ?, lease_expires_at = ?, updated_at = ?
+          WHERE id = ? AND status = 'running' AND lease_owner = ?
+            AND next_health_check_at IS NULL
+            AND health_check_deadline IS NOT NULL
+            AND lease_expires_at IS NOT NULL AND lease_expires_at > ?`,
+      )
+      .run(deadline, leaseExpiresAt, now, params.queueId, owner, now);
+    if (Number(extended.changes) !== 1) throw new Error("engram_health_check_claim_lost");
     const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
       | QueueRow
       | undefined;
@@ -2042,6 +2094,64 @@ export function cancelActiveEngram(
   }
   return runId ? getEngramRun(runId, db) : null;
 }
+
+/**
+ * Remove a Memory Space from the coordinator: its `engram_memory_settings` row
+ * and any queue row for the same slug, in ONE transaction.
+ *
+ * Deleting the settings row on its own is not enough and is not safe.
+ * `engram_queue.slug` carries `ON DELETE CASCADE`, so a bare settings delete
+ * silently drops a live queue row without writing a run -- the sleep agent keeps
+ * working with nothing left to settle it. Any queue row is therefore cancelled
+ * first through the ordinary cancellation path, which records the `cancelled`
+ * run and its daily history before the row goes.
+ *
+ * Settling it here also removes a route into the global safety cooldown. Left
+ * alone, an active row for a Space that has gone is discovered by the next scan
+ * and put through `failSuspicious` ("The target Memory Space disappeared from
+ * the registry during its active Engram run"), which advances the consecutive
+ * failure counter behind the 24h cooldown (agency-agent#627).
+ *
+ * Before agency-agent#643 nothing removed this row at all: `memory_system_delete`
+ * unregistered the Space plugin-side, trashed the folder, and left the
+ * coordinator row behind with `sleep_enabled = 1` forever. Those orphans are
+ * inert, because the scan skips slugs that are no longer registered, but they
+ * accumulate on every Space anyone deletes.
+ */
+export function deleteEngramMemory(
+  slug: string,
+  reason: string,
+  now = Date.now(),
+  db: DatabaseSync = getEasyDb(),
+): EngramMemoryDeletion {
+  const normalized = requireNonEmpty(slug, "slug");
+  const cancellationReason = requireNonEmpty(reason, "cancellation_reason");
+  const finishedAt = requireTimestamp(now, "now");
+  let result: EngramMemoryDeletion;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const queue = db.prepare("SELECT * FROM engram_queue WHERE slug = ?").get(normalized) as
+      | QueueRow
+      | undefined;
+    const cancelledRunId = queue
+      ? cancelQueueRowInTransaction(queue, cancellationReason, finishedAt, db)
+      : null;
+    const removed = db
+      .prepare("DELETE FROM engram_memory_settings WHERE slug = ?")
+      .run(normalized);
+    result = {
+      slug: normalized,
+      memorySettingsDeleted: Number(removed.changes ?? 0) > 0,
+      queueItemSettled: Boolean(queue),
+      cancelledRunId,
+    };
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return result;
+}
+
 
 export function finishEngramRun(
   params: {
@@ -2253,6 +2363,14 @@ function faultQueueRowInTransaction(
   db: DatabaseSync,
   disableSpace = false,
   failure?: EngramFailureClassification,
+  /**
+   * What was still pending when the run reported completion, for a fault the
+   * run itself accepted. Only `finishEngramRun` used to record this, and a
+   * fault settled through a failure episode never reaches it -- so the
+   * after-columns were NULL on every faulted run and a reader could not tell
+   * "the run cleared nothing" from "nobody wrote it down" (agency-agent#644).
+   */
+  pendingSnapshotAfter?: readonly string[] | null,
 ): { runIds: string[]; orphaned: boolean } {
   const error = reason.slice(0, 2000);
   const nowText = new Date(now).toISOString();
@@ -2286,6 +2404,42 @@ function faultQueueRowInTransaction(
           failure?.code ?? null,
           queue.id,
         );
+      if (pendingSnapshotAfter) {
+        // A second statement rather than widening the one above: when no
+        // snapshot is supplied the write must stay exactly as it was, and
+        // folding NULLs into the main UPDATE would erase rather than skip.
+        // `pending_after` is derived from the array, never taken on trust --
+        // a length mismatch must not be able to throw inside a failure
+        // episode, which is the one path that has to finish.
+        const cleared = clearedPendingItems(
+          pendingSnapshot,
+          pendingSnapshotAfter,
+          inboxItemFromPendingKey,
+        );
+        const remaining = remainingPendingItems(
+          pendingSnapshot,
+          pendingSnapshotAfter,
+          inboxItemFromPendingKey,
+        );
+        const organizeCleared = clearedPendingItems(
+          pendingSnapshot,
+          pendingSnapshotAfter,
+          organizeOnceItemFromPendingKey,
+        );
+        db.prepare(
+          `UPDATE engram_runs
+              SET pending_after = ?, inbox_items_cleared_json = ?,
+                  inbox_items_remaining_json = ?, organize_once_items_cleared_json = ?
+            WHERE queue_id = ? AND id IN (${runIds.map(() => "?").join(", ")})`,
+        ).run(
+          pendingSnapshotAfter.length,
+          JSON.stringify(cleared),
+          JSON.stringify(remaining),
+          JSON.stringify(organizeCleared),
+          queue.id,
+          ...runIds,
+        );
+      }
       if (Number(updated.changes) !== runIds.length) {
         throw new Error("engram_run_fault_settlement_lost");
       }
@@ -2400,6 +2554,13 @@ export function recordEngramFailureEpisode(
     reason: string;
     status: "failed" | "timed_out";
     failure?: EngramFailureClassification;
+    /**
+     * What was still pending when the run reported completion, for a fault the
+     * run accepted rather than one swept up after it. Recorded on the trigger's
+     * own run rows so the fault is diagnosable from the database instead of
+     * from the run's transcript on the instance (agency-agent#644).
+     */
+    pendingSnapshotAfter?: readonly string[] | null;
     now?: number;
     cooldownMs?: number;
   },
@@ -2451,6 +2612,9 @@ export function recordEngramFailureEpisode(
       db,
       false,
       params.failure,
+      // Only the TRIGGER's run gets the snapshot. The siblings cancelled below
+      // did not report anything, so there is nothing true to record for them.
+      params.pendingSnapshotAfter ?? null,
     );
     const cancelledRunIds: string[] = [];
     const siblingReason = `Cancelled because another Engram run triggered the global safety cooldown: ${reason}`;
@@ -2519,12 +2683,24 @@ function recoverEngramRowsInTransaction(
       : foreignOwner
         ? "Engram run interrupted by gateway restart"
         : "Engram run missed its health-check deadline";
+    // Classified rather than left NULL, so the operator notice carries a
+    // reason and a remediation. `system` always: a lease that expired is the
+    // coordinator's problem, never the Memory Space's, and a `memory_space`
+    // scope here would disable an innocent Space.
+    const failure = engramRecoveredLeaseFailure({
+      slug: queue.slug,
+      foreignOwner,
+      ambiguousLaunch,
+      reason,
+    });
     const faulted = faultQueueRowInTransaction(
       queue,
       reason,
       foreignOwner ? "failed" : "timed_out",
       now,
       db,
+      false,
+      failure,
     );
     result.faultedRunIds.push(...faulted.runIds);
     if (faulted.orphaned) result.orphanedQueueIds.push(queue.id);
@@ -2532,6 +2708,7 @@ function recoverEngramRowsInTransaction(
       slug: queue.slug,
       reason,
       runId: faulted.runIds[0] ?? null,
+      failure,
     });
   }
   return result;
@@ -2592,6 +2769,7 @@ export function recoverEngramLeases(
 export function recoverExpiredEngramLeases(
   now = Date.now(),
   db: DatabaseSync = getEasyDb(),
+  currentOwner: string | null = null,
 ): EngramLeaseRecovery {
   let result: EngramLeaseRecovery;
   db.exec("BEGIN IMMEDIATE");
@@ -2604,7 +2782,10 @@ export function recoverExpiredEngramLeases(
           ORDER BY lease_expires_at, id`,
       )
       .all(now) as QueueRow[];
-    result = recoverEngramRowsInTransaction(expired, now, null, db);
+    // The owner matters. Passing null made `foreignOwner` permanently false, so
+    // a row left behind by a previous gateway process was reported as this
+    // coordinator's own missed deadline (agency-agent#627).
+    result = recoverEngramRowsInTransaction(expired, now, currentOwner, db);
     const failureReason =
       result.failureEvents.length === 1
         ? result.failureEvents[0]!.reason

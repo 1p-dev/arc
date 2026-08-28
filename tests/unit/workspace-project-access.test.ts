@@ -1052,7 +1052,7 @@ describe("workspace_create Project binding", () => {
 
     const created = await createViaTool(context, { name: "Unreachable Probe" });
 
-    expect(created).toMatchObject({ error: "project_id_required" });
+    expect(created).toMatchObject({ error: "project_context_required" });
     expect(created.workspaceId).toBeUndefined();
     // Nothing was registered, so nothing is stranded in a Project the caller
     // cannot see -- the failure this whole block exists to prevent.
@@ -1106,7 +1106,10 @@ describe("workspace_create Project binding", () => {
     )).toMatchObject({ deleted: true });
   });
 
-  it("still honours an explicit project_id over the caller's own Project", async () => {
+  // `project_id` is gone from the schema and the handler (#629). Nothing
+  // refuses it -- the schemas here allow unknown properties, so a model that
+  // still emits one gets no error -- but it can no longer move the Workspace.
+  it("ignores an explicit project_id and binds to the caller's own Project", async () => {
     const own = createProject({ name: "Caller Project" });
     const target = createProject({ name: "Target Project" });
     const sessionKey = "agent:main:openai-user:explicit";
@@ -1120,11 +1123,11 @@ describe("workspace_create Project binding", () => {
 
     expect(created.workspaceId).toBeTruthy();
     expect(listProjectsForEntity("workspace", created.workspaceId!).map((project: { id: string }) => project.id)).toEqual([
-      target.id,
+      own.id,
     ]);
   });
 
-  it("accepts an explicit project_id from a caller with no Project context", async () => {
+  it("refuses a caller with no Project context even when it names one", async () => {
     const target = createProject({ name: "Named By A Session-less Caller" });
     const context = workspaceCallerContext({ agentId: "main", sandboxed: false });
 
@@ -1133,10 +1136,12 @@ describe("workspace_create Project binding", () => {
       project_id: target.id,
     });
 
-    expect(created.workspaceId).toBeTruthy();
-    expect(listProjectsForEntity("workspace", created.workspaceId!).map((project: { id: string }) => project.id)).toEqual([
-      target.id,
-    ]);
+    // Naming a Project was the one way a session-less caller could create a
+    // reachable Workspace. Without it the guard is the whole answer: move the
+    // chat into a Project and create it from there.
+    expect(created).toMatchObject({ error: "project_context_required" });
+    expect(created.workspaceId).toBeUndefined();
+    expect(listProjectsForEntity("workspace", target.id)).toEqual([]);
   });
 });
 

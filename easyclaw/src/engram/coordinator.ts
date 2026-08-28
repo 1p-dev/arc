@@ -24,12 +24,14 @@ import {
   type EngramProviderReadinessDecision,
 } from "./capacity.js";
 import {
+  engramRunSilentFailure,
   isPermanentMemorySpaceFailure,
   parseEngramFailureClassification,
   parseEngramFailureFromError,
   unclassifiedEngramFailureReason,
 } from "./failure-classification.js";
 import {
+  ENGRAM_RUN_IDLE_LIMIT_MS,
   ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
   evaluateAutomaticEngramCandidate,
   verifiedEngramProgress,
@@ -41,6 +43,7 @@ import {
   cancelQueuedEngramById,
   claimNextEngram,
   countActiveEngrams,
+  deleteEngramMemory,
   disableEngramMemoryAfterScanFailure,
   enqueueEngram,
   finishEngramRun,
@@ -55,6 +58,8 @@ import {
   listEngramQueue,
   listEngramQueueForSlugs,
   listEngramRuns,
+  ENGRAM_HEALTH_CHECK_INTERVAL_MINUTES,
+  extendEngramHealthCheckDeadline,
   listEngramHealthChecksDue,
   listEngramMissedHealthChecks,
   markEngramHealthCheckSent,
@@ -84,6 +89,7 @@ import type {
   EngramLegacyMemorySpace,
   EngramMemoryCoordinatorState,
   EngramMemorySettings,
+  EngramMemoryDeletion,
   EngramMemorySettingsPatch,
   EngramOperatorFaultNotice,
   EngramOperationLease,
@@ -420,14 +426,18 @@ export class EngramCoordinator {
       return;
     }
     const now = this.now();
-    const recovery = recoverExpiredEngramLeases(now, this.db);
+    const recovery = recoverExpiredEngramLeases(now, this.db, this.ownerId);
     if (recovery.failureEvents.length > 0) {
       const first = recovery.failureEvents[0]!;
       const reason =
         recovery.failureEvents.length === 1
           ? first.reason
           : `${recovery.failureEvents.length} Engram runs missed their lease or health-check deadline.`;
-      await this.failRecoveredLaunch(first.slug, reason);
+      await this.failRecoveredLaunch(
+        first.slug,
+        reason,
+        recovery.failureEvents.length === 1 ? first.failure : undefined,
+      );
       return;
     }
     if (recovery.requeuedQueueIds.length > 0) {
@@ -875,15 +885,6 @@ export class EngramCoordinator {
       await this.failureEpisode;
       return;
     }
-    const missed = listEngramMissedHealthChecks(now, 1, this.db)[0];
-    if (missed) {
-      await this.failSuspicious(
-        missed,
-        "Engram did not acknowledge the gateway health check within the reply window.",
-        "timed_out",
-      );
-      return;
-    }
 
     let adapter: EngramRuntimeAdapter;
     try {
@@ -899,6 +900,12 @@ export class EngramCoordinator {
       }
       return;
     }
+
+    for (const missed of listEngramMissedHealthChecks(now, 100, this.db)) {
+      if (this.failureEpisode) return;
+      if (await this.settleMissedHealthCheck(adapter, missed, now)) return;
+    }
+
     for (const due of listEngramHealthChecksDue(now, 100, this.db)) {
       if (this.failureEpisode) return;
       let marked: EngramQueueItem;
@@ -907,26 +914,8 @@ export class EngramCoordinator {
           { queueId: due.id, leaseOwner: this.ownerId, now },
           this.db,
         );
-        const idempotencyKey = `engram-health:${marked.id}:${marked.healthCheckDeadline}`;
         await withTimeout(
-          () =>
-            adapter.injectHealthCheck({
-              sessionKey: marked.sessionKey!,
-              idempotencyKey,
-              message:
-                "Gateway health check: confirm this Engram pass is healthy, or report the blocking error.",
-              admission: createEngramHealthAdmission(
-                {
-                  queueId: marked.id,
-                  sessionKey: marked.sessionKey!,
-                  leaseOwner: this.ownerId,
-                  healthCheckDeadline: marked.healthCheckDeadline!,
-                  idempotencyKey,
-                  now: this.now,
-                },
-                this.db,
-              ),
-            }),
+          () => this.deliverHealthCheck(adapter, marked),
           HEALTH_CHECK_INJECTION_TIMEOUT_MS,
           "Engram health-check injection",
         );
@@ -945,6 +934,118 @@ export class EngramCoordinator {
         return;
       }
     }
+  }
+
+  /**
+   * One identity per scheduled check, stable across every re-offer of it. The
+   * scheduled time is derived from the last checkpoint rather than read from
+   * the row, because `markEngramHealthCheckSent` clears `next_health_check_at`
+   * and the deadline moves. Putting the deadline in the key would mint a new
+   * identity on each extension and duplicate the check into the transcript,
+   * which is exactly what the key exists to stop.
+   */
+  private healthCheckIdempotencyKey(queue: EngramQueueItem): string {
+    const scheduledAt =
+      (queue.lastCheckpointAt ?? queue.startedAt ?? 0) +
+      ENGRAM_HEALTH_CHECK_INTERVAL_MINUTES * 60_000;
+    return `engram-health:${queue.id}:${scheduledAt}`;
+  }
+
+  private async deliverHealthCheck(
+    adapter: EngramRuntimeAdapter,
+    queue: EngramQueueItem,
+  ): Promise<void> {
+    const idempotencyKey = this.healthCheckIdempotencyKey(queue);
+    await adapter.injectHealthCheck({
+      sessionKey: queue.sessionKey!,
+      idempotencyKey,
+      message:
+        "Gateway health check: confirm this Engram pass is healthy, or report the blocking error.",
+      // Minted against the CURRENT deadline. The capability is bound to that
+      // exact value, so every re-offer after an extension needs a fresh one;
+      // the delivery is a duplicate by key and replaces the stored capability.
+      admission: createEngramHealthAdmission(
+        {
+          queueId: queue.id,
+          sessionKey: queue.sessionKey!,
+          leaseOwner: this.ownerId,
+          healthCheckDeadline: queue.healthCheckDeadline!,
+          idempotencyKey,
+          now: this.now,
+        },
+        this.db,
+      ),
+    });
+  }
+
+  /**
+   * A health check went unanswered. On its own that is not evidence of a stall
+   * (agency-agent#627): the typed turn can only join the run between model
+   * turns, and one long generation blocks it for minutes. The deciding signal
+   * is the run's own activity. A session that is still writing is alive, so
+   * the reply window rolls forward and the probe is offered again; a session
+   * that has been silent for ENGRAM_RUN_IDLE_LIMIT_MS is not, and is faulted
+   * saying exactly that. Wall clock throughout -- the first fix counted ticks.
+   *
+   * Returns true when it raised a failure episode and the caller must stop.
+   */
+  private async settleMissedHealthCheck(
+    adapter: EngramRuntimeAdapter,
+    missed: EngramQueueItem,
+    now: number,
+  ): Promise<boolean> {
+    const idleMs = now - (await this.lastRunActivityAt(adapter, missed));
+    if (idleMs >= ENGRAM_RUN_IDLE_LIMIT_MS) {
+      const failure = engramRunSilentFailure(missed.slug, idleMs);
+      await this.failSuspicious(missed, failure.reason, "timed_out", failure, missed.slug, failure);
+      return true;
+    }
+    let extended: EngramQueueItem;
+    try {
+      extended = extendEngramHealthCheckDeadline(
+        { queueId: missed.id, leaseOwner: this.ownerId, now },
+        this.db,
+      );
+    } catch (error) {
+      // The row moved underneath us (checkpointed, completed, faulted). The
+      // next tick reads whatever it became.
+      log.debug(`Engram health-check deadline was not extended: ${asError(error)}`);
+      return false;
+    }
+    log.info(
+      `Engram health check unanswered but the run is active; holding the reply window open: ` +
+        `queueId=${missed.id} slug=${missed.slug} idleSeconds=${Math.round(idleMs / 1000)}`,
+    );
+    try {
+      await withTimeout(
+        () => this.deliverHealthCheck(adapter, extended),
+        HEALTH_CHECK_INJECTION_TIMEOUT_MS,
+        "Engram health-check re-injection",
+      );
+    } catch (error) {
+      // The probe is opportunistic now; failing to re-offer it is not a fault.
+      log.warn(`Engram health-check re-injection failed: ${asError(error)}`);
+    }
+    return false;
+  }
+
+  /**
+   * The run's own durable stamps are the floor, so a missing session record
+   * can neither make a young run look ancient nor keep a dead one alive.
+   */
+  private async lastRunActivityAt(
+    adapter: EngramRuntimeAdapter,
+    queue: EngramQueueItem,
+  ): Promise<number> {
+    let sessionActivity: number | null = null;
+    if (queue.sessionKey) {
+      try {
+        sessionActivity = await adapter.sessionActivityAt(queue.sessionKey);
+      } catch (error) {
+        log.warn(`Engram session activity unavailable: ${asError(error)}`);
+      }
+    }
+    return Math.max(sessionActivity ?? 0, queue.lastCheckpointAt ?? 0, queue.startedAt ?? 0);
   }
 
   private async dispatchAvailable(): Promise<void> {
@@ -1649,7 +1750,19 @@ export class EngramCoordinator {
     outcome: EngramCompletionOutcome,
   ): Promise<void> {
     if (!isPermanentMemorySpaceFailure(outcome.failure)) {
-      await this.failSuspicious(trigger, outcome.message, "failed", outcome.failure);
+      // The run told us what was still pending; carry it through so the row
+      // records it. Status stays "failed" -- whether an accepted fault should
+      // read `faulted` instead is an open question on agency-agent#644 and is
+      // not being decided in passing here.
+      await this.failSuspicious(
+        trigger,
+        outcome.message,
+        "failed",
+        outcome.failure,
+        undefined,
+        undefined,
+        outcome.pendingSnapshotAfter ?? null,
+      );
       return;
     }
 
@@ -1752,6 +1865,12 @@ export class EngramCoordinator {
     failure?: EngramFailureClassification,
     noticeSlug?: string,
     noticeFailure?: EngramFailureClassification,
+    /**
+     * Only for a fault the run itself accepted, where the run told us what was
+     * still pending. A lease sweep or a stalled run has nothing to offer here
+     * and must keep passing nothing (agency-agent#644).
+     */
+    pendingSnapshotAfter?: readonly string[] | null,
   ): Promise<EngramFailureEpisodeResult> {
     if (this.failureEpisode) return await this.failureEpisode;
     if (!this.activeQueueItems().some((item) => item.id === trigger.id)) {
@@ -1765,6 +1884,7 @@ export class EngramCoordinator {
       failure,
       noticeSlug,
       noticeFailure,
+      pendingSnapshotAfter,
     );
     try {
       return await this.failureEpisode;
@@ -1817,10 +1937,11 @@ export class EngramCoordinator {
   private async failRecoveredLaunch(
     slug: string,
     reason: string,
+    failure?: EngramFailureClassification,
   ): Promise<EngramCoordinatorSettings> {
     if (this.failureEpisode) return (await this.failureEpisode).settings;
     this.invalidateActiveLaunches(reason);
-    this.failureEpisode = this.applyRecoveredLaunchFailure(slug, reason);
+    this.failureEpisode = this.applyRecoveredLaunchFailure(slug, reason, failure);
     try {
       return (await this.failureEpisode).settings;
     } finally {
@@ -1832,6 +1953,7 @@ export class EngramCoordinator {
   private async applyRecoveredLaunchFailure(
     slug: string,
     reason: string,
+    failure?: EngramFailureClassification,
   ): Promise<EngramFailureEpisodeResult> {
     const settings = getEngramCoordinatorSettings(this.db);
     await Promise.resolve()
@@ -1841,7 +1963,7 @@ export class EngramCoordinator {
       .catch((error) => {
         log.warn(`failed to abort active Engram sessions: ${asError(error)}`);
       });
-    await this.notifyFault(slug, reason, settings);
+    await this.notifyFault(slug, reason, settings, failure);
     this.emitUpdate();
     return { applied: true, settings };
   }
@@ -1853,11 +1975,19 @@ export class EngramCoordinator {
     failure?: EngramFailureClassification,
     noticeSlug?: string,
     noticeFailure?: EngramFailureClassification,
+    pendingSnapshotAfter?: readonly string[] | null,
   ): Promise<EngramFailureEpisodeResult> {
     let transition: ReturnType<typeof recordEngramFailureEpisode>;
     try {
       transition = recordEngramFailureEpisode(
-        { triggerQueueId: trigger.id, reason, status, failure, now: this.now() },
+        {
+          triggerQueueId: trigger.id,
+          reason,
+          status,
+          failure,
+          pendingSnapshotAfter,
+          now: this.now(),
+        },
         this.db,
       );
     } catch (error) {
@@ -1923,6 +2053,7 @@ export class EngramCoordinator {
       triggerEngramSleep: ({ slug }) => this.trigger(slug),
       getEngramMemoryStates: (slugs) => this.getMemoryStates(slugs),
       getEngramMemorySettings: (slug) => getEngramMemorySettings(slug, this.db),
+      deleteEngramMemorySpace: (slug) => this.deleteMemory(slug),
       updateEngramMemorySettings: (slug, patch) => this.updateMemorySettings(slug, patch),
       getEngramCoordinatorStatus: (input) => this.snapshot(input),
     };
@@ -2374,6 +2505,17 @@ export class EngramCoordinator {
     }
     if (!cleanupRequired && !verifiedEngramProgress(active.pendingSnapshot, pending.pendingKeys)) {
       const reason = "Engram reported completion without a verified reduction in pending work.";
+      // Say WHICH keys, and which of them arrived after the run was admitted.
+      // Without this the fault is only diagnosable by reading the run's own
+      // transcript on the instance, because the after-snapshot is not persisted
+      // on a faulted finish (agency-agent#644).
+      const admitted = new Set(active.pendingSnapshot);
+      const arrived = pending.pendingKeys.filter((key) => !admitted.has(key));
+      log.warn(
+        `${reason} slug=${active.slug} admitted=${active.pendingSnapshot.length} ` +
+          `stillPending=${pending.pendingKeys.length} arrivedDuringRun=${arrived.length} ` +
+          `arrived=${JSON.stringify(arrived.slice(0, 10))}`,
+      );
       return accept({
         status: "faulted",
         pendingAfter,
@@ -2619,6 +2761,31 @@ export class EngramCoordinator {
     this.emitUpdate();
     this.kick();
     return settings;
+  }
+
+  /**
+   * Delete a Memory Space from the coordinator, settling anything in flight.
+   *
+   * The session is aborted BEFORE the row that tracks it. A cancelled queue row
+   * with a live sleep agent still behind it is precisely the orphan this exists
+   * to prevent, and the queue row is the only handle on that session.
+   */
+  async deleteMemory(slug: string): Promise<EngramMemoryDeletion> {
+    const normalized = slug.trim();
+    if (!normalized) throw new Error("slug_required");
+    const reason = "The Memory Space was deleted.";
+    const sessionKeys = new Set(
+      this.activeQueueItems()
+        .filter((item) => item.slug === normalized)
+        .map((item) => item.sessionKey)
+        .filter((key): key is string => Boolean(key)),
+    );
+    if (sessionKeys.size > 0) {
+      await this.abortSessionsBounded(reason, sessionKeys, "Engram delete session abort");
+    }
+    const result = deleteEngramMemory(normalized, reason, Date.now(), this.db);
+    this.emitUpdate();
+    return result;
   }
 
   updateMemorySettings(slug: string, patch: EngramMemorySettingsPatch): EngramMemorySettings {

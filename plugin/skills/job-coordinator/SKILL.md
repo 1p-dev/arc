@@ -150,9 +150,13 @@ So on a resuming turn, before you carry on:
 2. If it is **`needs_attention`** (a `needs_operator` / `resume_budget_exhausted`
    flag) AND you are taking ownership and continuing the work -> clear it
    with `job_resume(jobId, reason: "<what you're now doing>")`. That clears
-   `bailedOutAt` / `needsOperatorAt` / `operatorAlertedAt` and returns the
-   job to a clean working state. `job_status`'s `recommendedActions` gives
-   you the exact call.
+   `needsOperatorAt` / `operatorAlertedAt` and returns the job to a clean
+   working state. `job_status`'s `recommendedActions` gives you the exact call.
+   **It does not refill your resume budget and it does not lift a bail-out** --
+   those are the operator's to reset, and only an operator resume clears them.
+   So calling this in a loop does not buy you more attempts: if you keep waking
+   and failing, the job bails out to the operator as intended. Clear the flag
+   because you are genuinely continuing, not to get another turn.
 3. If it is **`needs_input`** (a `pending_review` flag) -> do NOT call
    job_resume; it refuses pending-review. That clears only when the operator
    answers via `job_provide_input`. Just continue; it resolves itself.
@@ -407,7 +411,7 @@ operator "the worker finished" — check the orchestration DB:
 
 ```
 job_status({jobId})
-// → check tasks[].status for the task you dispatched.
+// → check taskBoard[].status for the task you dispatched.
 //   - 'claimed' / 'active' → announce is a false positive; keep waiting
 //   - 'done' / 'failed' → announce is real; act on the result
 ```
@@ -511,7 +515,7 @@ A task that has been `claimed` for **under 15 minutes** is not stale. Modern
 planners and compile workers run a single LLM turn for 3-8 minutes; silence
 is not death. Before any `task_fail(reason: "timed out")`:
 
-1. Read the latest `worker_list` row, or point-check it with `worker_status` if the ledger result may have changed. Recent `lastSeenAt` means wait.
+1. Read the latest `worker_list` row, or point-check it with `worker_status` if the ledger result may have changed. Recent `lastSeenAt` means wait. **Check the row is about the task you are asking about.** The ledger holds one row per worker SESSION, pinned to the first task that session ran, and a worker that self-claims a new task does not get a new row. A long-lived worker's row can name a task from days ago, with that task's status and `lastSeenAt` (Zendesk 2666). A row whose task is not yours tells you nothing about your task, in either direction.
 2. `workspace_list_files` on the job's basePath. Partial output means mid-flight.
 3. If those signals are genuinely ambiguous and recent conversation would change the decision, read only a bounded tail with `oc_sessions_history({ sessionKey, limit: 6, includeTools: true })`.
 4. Only after **15 minutes of measured silence** across the available signals, fail with a reason naming what you checked.

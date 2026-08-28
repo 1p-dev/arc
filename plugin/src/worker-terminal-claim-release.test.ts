@@ -22,7 +22,14 @@ import { releaseClaimsForTerminalWorker } from "./worker-terminal-release.js";
 /** What the subagent_ended hook does, in order: ledger write, then release. */
 async function endWorker(event: { targetSessionKey: string; runId?: string; outcome: string; error?: string }) {
   markWorkerEndedFromHook(event);
-  return releaseClaimsForTerminalWorker({ workerSessionKey: event.targetSessionKey });
+  // Exactly what hooks/worker-ledger.ts hands it, including the hook's own
+  // verdict -- which is the only witness when the ledger row is about an
+  // earlier task.
+  return releaseClaimsForTerminalWorker({
+    workerSessionKey: event.targetSessionKey,
+    hookOutcome: event.outcome,
+    hookError: event.error,
+  });
 }
 
 const JOB = "job-502";
@@ -130,7 +137,7 @@ describe("#502 the stale sweep tells the truth about how a worker ended", () => 
   // The REAL classifier, not a copy of it: a duplicated implementation would
   // pin the intent while letting the shipped branch drift away underneath.
   const classify = (sessionKey: string | undefined, mins: number) =>
-    classifyStuckClaim({ workerSessionKey: sessionKey, mins }).reason;
+    classifyStuckClaim({ workerSessionKey: sessionKey, taskId: TASK, mins }).reason;
 
   it("a recorded terminal failure is reported as such, with its error", () => {
     arrangeClaimedTask();
@@ -141,7 +148,7 @@ describe("#502 the stale sweep tells the truth about how a worker ended", () => 
       error: TERMINAL_ERROR,
     });
 
-    const classified = classifyStuckClaim({ workerSessionKey: WORKER_SESSION, mins: 15 });
+    const classified = classifyStuckClaim({ workerSessionKey: WORKER_SESSION, taskId: TASK, mins: 15 });
     expect(classified.classification).toBe("worker-terminal-failure");
     const reason = classified.reason;
     expect(reason).toContain("after its worker ended");
@@ -156,5 +163,199 @@ describe("#502 the stale sweep tells the truth about how a worker ended", () => 
     // is the ONE case the old wording was right about.
     const reason = classify(WORKER_SESSION, 15);
     expect(reason).toContain("likely died");
+  });
+});
+
+/**
+ * Zendesk 2666. The ledger is keyed by SESSION and `workerSessionKey` is
+ * UNIQUE, so a long-lived worker carries ONE row for every task it ever runs.
+ * A self-claim does not spawn, so nothing re-points that row: on the live
+ * tenant it still named a task from six days earlier.
+ *
+ * The classifier read that row and answered about the wrong task. These pin
+ * both directions of the mistake -- a stale row must not supply a reason, and
+ * a real one must still be read.
+ */
+describe("2666 a ledger row for a different task is not evidence about this claim", () => {
+  const OLD_TASK = "task-2666-old";
+  const NEW_TASK = "task-2666-new";
+  const OLD_ERROR = "Structural mismatch discovered before any mutation";
+
+  /**
+   * The live shape: one session, a ledger row left over from an earlier task,
+   * and a NEW task self-claimed by the same session. No second spawn, because
+   * a self-claim never calls one -- which is exactly why the row goes stale.
+   */
+  function arrangeReusedWorker(previousOutcome: "error" | "ok"): void {
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO jobs (id, title, description, status, createdAt, updatedAt)
+       VALUES (?, 'job', 'desc', 'active', ?, ?)`,
+    ).run(JOB, now, now);
+    for (const id of [OLD_TASK, NEW_TASK]) {
+      db.prepare(
+        `INSERT INTO tasks (id, jobId, runId, title, description, status, assignedTo, createdBy, createdAt, claimedAt, sessionKey)
+         VALUES (?, ?, 'run-2666', 'do the thing', 'desc', 'claimed', 'worker', 'coordinator', ?, ?, ?)`,
+      ).run(id, JOB, now, now, WORKER_SESSION);
+    }
+    recordWorkerSpawn({
+      jobId: JOB,
+      runId: "run-2666",
+      taskId: OLD_TASK,
+      agentId: "worker",
+      workerSessionKey: WORKER_SESSION,
+    });
+    markWorkerEndedFromHook({
+      targetSessionKey: WORKER_SESSION,
+      runId: "run-2666",
+      outcome: previousOutcome,
+      error: previousOutcome === "error" ? OLD_ERROR : undefined,
+    });
+  }
+
+  it("does not report the PREVIOUS task's error as this task's reason", () => {
+    // The row is `failed` and carries a real error -- for another task. Before
+    // the taskId check this returned worker-terminal-failure quoting it, so a
+    // six-day-old failure was announced as the cause of today's stuck claim.
+    arrangeReusedWorker("error");
+    expect(getWorkerRunBySession(WORKER_SESSION)?.taskId).toBe(OLD_TASK);
+
+    const classified = classifyStuckClaim({
+      workerSessionKey: WORKER_SESSION,
+      taskId: NEW_TASK,
+      mins: 15,
+    });
+
+    expect(classified.classification).toBe("liveness-only");
+    expect(classified.reason).not.toContain(OLD_ERROR);
+  });
+
+  it("still tells the truth about the task the row DOES belong to", () => {
+    // The inversion. Narrowing to this claim must not blind the classifier to
+    // a genuine terminal failure it is entitled to read.
+    arrangeReusedWorker("error");
+
+    const classified = classifyStuckClaim({
+      workerSessionKey: WORKER_SESSION,
+      taskId: OLD_TASK,
+      mins: 15,
+    });
+
+    expect(classified.classification).toBe("worker-terminal-failure");
+    expect(classified.reason).toContain(OLD_ERROR);
+  });
+
+  it("reads the live tenant's shape -- a terminal row from an earlier task -- as liveness-only", () => {
+    // 2666 exactly: the row was `done`, left by a task that finished cleanly
+    // ninety minutes earlier, and the sweep called the new claim a death.
+    // Unchanged by this fix, and pinned so it stays deliberate rather than
+    // accidental.
+    arrangeReusedWorker("ok");
+
+    const classified = classifyStuckClaim({
+      workerSessionKey: WORKER_SESSION,
+      taskId: NEW_TASK,
+      mins: 15,
+    });
+
+    expect(classified.classification).toBe("liveness-only");
+  });
+});
+
+/**
+ * Zendesk 2666, the release half. The worker died on five 429s while holding a
+ * claim, and released nothing: its ledger row was `done` from a task ninety
+ * minutes earlier, so `markWorkerEndedFromHook` returned early on an already
+ * terminal row and the release saw no failure. The task then sat `claimed` for
+ * the full fifteen minutes and recovery guessed.
+ *
+ * The hook that fires IS the witness to this ending. It is trusted only where
+ * the ledger row cannot speak for the claim in hand.
+ */
+describe("2666 a reused worker that dies still releases the task it held", () => {
+  const OLD_TASK = "task-2666-rel-old";
+  const NEW_TASK = "task-2666-rel-new";
+  const THROTTLE_ERROR = "FailoverError: API rate limit reached. Please try again later.";
+
+  /** One session, a terminal row from an earlier task, a newly self-claimed task. */
+  function arrangeReusedWorker(): void {
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO jobs (id, title, description, status, createdAt, updatedAt)
+       VALUES (?, 'job', 'desc', 'active', ?, ?)`,
+    ).run(JOB, now, now);
+    db.prepare(
+      `INSERT INTO tasks (id, jobId, runId, title, description, status, assignedTo, createdBy, createdAt, claimedAt, sessionKey)
+       VALUES (?, ?, 'run-2666', 'earlier work', 'desc', 'done', 'worker', 'coordinator', ?, ?, ?)`,
+    ).run(OLD_TASK, JOB, now, now, WORKER_SESSION);
+    db.prepare(
+      `INSERT INTO tasks (id, jobId, runId, title, description, status, assignedTo, createdBy, createdAt, claimedAt, sessionKey)
+       VALUES (?, ?, 'run-2666', 'the reconciliation', 'desc', 'claimed', 'worker', 'coordinator', ?, ?, ?)`,
+    ).run(NEW_TASK, JOB, now, now, WORKER_SESSION);
+    recordWorkerSpawn({
+      jobId: JOB,
+      runId: "run-2666",
+      taskId: OLD_TASK,
+      agentId: "worker",
+      workerSessionKey: WORKER_SESSION,
+    });
+    // The earlier task finished cleanly, leaving the row terminal.
+    markWorkerEndedFromHook({ targetSessionKey: WORKER_SESSION, runId: "run-2666", outcome: "ok" });
+  }
+
+  it("fails the claim with the hook's error when the ledger row is about an earlier task", async () => {
+    arrangeReusedWorker();
+    expect(getWorkerRunBySession(WORKER_SESSION)?.taskId).toBe(OLD_TASK);
+
+    await endWorker({
+      targetSessionKey: WORKER_SESSION,
+      runId: "run-2666-b",
+      outcome: "error",
+      error: THROTTLE_ERROR,
+    });
+
+    const task = getDb().prepare(`SELECT status, result FROM tasks WHERE id = ?`).get(NEW_TASK) as {
+      status: string;
+      result: string | null;
+    };
+    expect(task.status).toBe("failed");
+    expect(task.result ?? "").toContain("rate limit");
+    expect(findClaimedTasksForSession(WORKER_SESSION)).toHaveLength(0);
+  });
+
+  it("a clean end still releases nothing, stale row or not", async () => {
+    // The inversion that matters most: trusting the hook must not mean
+    // trusting it to say "failed" when it said the opposite.
+    arrangeReusedWorker();
+
+    await endWorker({ targetSessionKey: WORKER_SESSION, runId: "run-2666-b", outcome: "ok" });
+
+    expect(findClaimedTasksForSession(WORKER_SESSION)).toHaveLength(1);
+  });
+
+  it("a kill or reset still releases nothing -- those have their own paths", async () => {
+    arrangeReusedWorker();
+
+    await endWorker({ targetSessionKey: WORKER_SESSION, runId: "run-2666-b", outcome: "killed" });
+
+    expect(findClaimedTasksForSession(WORKER_SESSION)).toHaveLength(1);
+  });
+
+  it("keeps the narrow contract when the row DOES describe the claim", async () => {
+    // #502's rule, unchanged: a row about this very task decides on its own
+    // status, and the hook does not get a vote.
+    arrangeClaimedTask();
+
+    await releaseClaimsForTerminalWorker({
+      workerSessionKey: WORKER_SESSION,
+      hookOutcome: "error",
+      hookError: THROTTLE_ERROR,
+    });
+
+    // The row for TASK is `spawning`, not `failed`, so nothing is released even
+    // though the hook claims a failure.
+    expect(findClaimedTasksForSession(WORKER_SESSION)).toHaveLength(1);
   });
 });

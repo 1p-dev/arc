@@ -228,10 +228,22 @@ function resolveTranscriptPath(sessionKey: string): string | undefined {
   }
 }
 
+function isEngramHealthCheck(item: QueuedSessionInput): boolean {
+  const input = item.payload.input;
+  return input.kind === "system" && input.data?.kind === "engram-health-check";
+}
+
+/** The queue row this check belongs to, from `engram-health:<queueId>:<issuedAt>`. */
+function engramHealthCheckQueueId(item: QueuedSessionInput): string | undefined {
+  const parts = item.idempotencyKey.split(":");
+  return parts[0] === "engram-health" ? parts[1] : undefined;
+}
+
 function steerQueuedSessionInputIntoActiveRun(params: {
   sessionId: string;
   item: QueuedSessionInput;
   callbacks: SessionInputSteerCallbacks;
+  onSteerRejected?: (reason: string) => void;
 }): boolean {
   const { sessionId, item, callbacks } = params;
   const input = item.payload.input;
@@ -253,6 +265,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     onDrained: callbacks.onDrained,
     onLost: callbacks.onLost,
     ...(item.payload.origin ? { origin: item.payload.origin } : {}),
+    ...(params.onSteerRejected ? { onRejected: params.onSteerRejected } : {}),
   });
 }
 
@@ -283,6 +296,9 @@ export function createGatewaySessionInputDeliveryService(params: {
 }) {
   const store = params.store ?? createSessionInputQueueStore(getEasyDb());
   const engramAdmissions = new Map<string, object>();
+  // Last refusal reason logged per delivery, so the retry's every-two-seconds
+  // refusals during one long model turn do not each cost an info line.
+  const steerRefusalsLogged = new Map<string, string>();
   const releaseEngramAdmission = (deliveryId: string) => {
     const admission = engramAdmissions.get(deliveryId);
     engramAdmissions.delete(deliveryId);
@@ -340,6 +356,27 @@ export function createGatewaySessionInputDeliveryService(params: {
         sessionId,
         item,
         callbacks: guardedCallbacks,
+        // An Engram health check that cannot reach its run is the whole of
+        // agency-agent#627, and it used to leave no trace above debug level.
+        // One info line, with the reason and the queue id, makes the next
+        // occurrence a pod-log diagnosis instead of transcript archaeology.
+        ...(isEngramHealthCheck(item)
+          ? {
+              onSteerRejected: (reason: string) => {
+                const line =
+                  `engram health check declined to steer: reason=${reason} ` +
+                  `queueId=${engramHealthCheckQueueId(item) ?? "unknown"} ` +
+                  `sessionKey=${item.sessionKey} deliveryId=${item.deliveryId}`;
+                if (steerRefusalsLogged.get(item.deliveryId) === reason) {
+                  params.logger.debug?.(line);
+                  return;
+                }
+                if (steerRefusalsLogged.size > 1_000) steerRefusalsLogged.clear();
+                steerRefusalsLogged.set(item.deliveryId, reason);
+                params.logger.info?.(line);
+              },
+            }
+          : {}),
       });
     },
     runTurn: async (item, signal, onDispatchStart) => {
@@ -661,7 +698,17 @@ export function createGatewaySessionInputDeliveryService(params: {
         : runAuthority
           ? service.deliverWithRunAuthority(canonicalDelivery, runAuthority)
           : service.deliver(canonicalDelivery);
-      if (admission && result.status === "queued") {
+      if (admission && (result.status === "queued" || result.status === "duplicate")) {
+        // A duplicate REPLACES the stored capability rather than discarding it.
+        // An Engram health admission is bound to the exact reply deadline it
+        // was minted against, and that deadline moves while the typed turn is
+        // still undelivered (agency-agent#627). Keeping the first capability
+        // would leave the queued item holding one that no longer validates, so
+        // every later steer would be refused and the retry could never land.
+        const previous = engramAdmissions.get(result.deliveryId);
+        if (previous && previous !== admission) {
+          releaseReservedEngramSessionInputAdmission(previous);
+        }
         engramAdmissions.set(result.deliveryId, admission);
       } else if (admission) {
         releaseReservedEngramSessionInputAdmission(admission);

@@ -163,12 +163,26 @@ describe("Engram scheduling policy", () => {
     });
   });
 
-  it("requires a real reduction in the durable pending snapshot", () => {
+  it("requires a real reduction in the work the run was admitted for", () => {
     expect(verifiedEngramProgress(["a", "b"], ["b"])).toBe(true);
     expect(verifiedEngramProgress(["a"], ["a"])).toBe(false);
     expect(verifiedEngramProgress([], [])).toBe(false);
-    expect(verifiedEngramProgress(["new"], ["old"])).toBe(false);
-    expect(verifiedEngramProgress(["a", "b"], ["b", "resurrected"])).toBe(false);
+    // A run that clears nothing at all still fails, however much arrives.
+    expect(verifiedEngramProgress(["a", "b"], ["a", "b", "arrived"])).toBe(false);
+  });
+
+  // agency-agent#644. These two used to expect `false`, and that expectation
+  // was the bug: both describe a run that cleared its admitted work while a new
+  // inbox item arrived beside it. Keys that were never admitted say nothing
+  // about this run.
+  it("ignores inbox items that arrived while the run was working", () => {
+    // mai `dc27ddd6`, reduced: six admitted, all cleared, one new key arrives.
+    expect(verifiedEngramProgress(["a", "b", "c", "d", "e", "f"], ["arrived"])).toBe(true);
+    // mai `3b6adcf5`: one admitted, cleared, one arrival. The old count clause
+    // faulted this because the only passing value of `after` was zero.
+    expect(verifiedEngramProgress(["only"], ["arrived"])).toBe(true);
+    // Partial progress against the admitted set still counts, arrival or not.
+    expect(verifiedEngramProgress(["a", "b"], ["b", "arrived"])).toBe(true);
   });
 
   it("attaches periodic cleanup to the fifteenth run after a fourteen-day gap", () => {

@@ -20,13 +20,16 @@
 // "Delete" button calls; this tool gives an LLM-callable surface with
 // safety pre-checks and batch support that the raw RPC lacks.
 
+
 import { deleteJob, getJob } from "../registry.js";
+import type { WorkspaceOutcome } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
 
 const log = getTaggedLogger("job-delete");
 
+/** What happened to a job's directory on disk. */
 type DeleteOutcome =
-  | { jobId: string; status: "deleted"; title?: string }
+  | { jobId: string; status: "deleted"; title?: string; workspaces?: WorkspaceOutcome[] }
   | { jobId: string; status: "skipped"; reason: string; jobStatus?: string }
   | { jobId: string; status: "error"; error: string; message?: string };
 
@@ -63,7 +66,8 @@ export function createJobDeleteTool() {
       "Refuses jobs whose status is `active` -- close or cancel them first. " +
       "Accepts a single-element array OR a batch. Use `job_close` to mark a " +
       "completed job done without removing it, or `job_cancel` to stop a live " +
-      "job. This is the only way to actually remove a row.",
+      "job. This is the only way to actually remove a row. " +
+      "The job's directory on disk is removed only when it is empty; when it still holds the workers' output it is KEPT and its path is named in the result, so nothing is destroyed silently.",
     parameters: JobDeleteInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { jobIds: rawJobIds, reason } = params as { jobIds: unknown; reason: unknown };
@@ -105,9 +109,16 @@ export function createJobDeleteTool() {
             });
             continue;
           }
+          // The directory settle lives in `deleteJob` itself now, so the RPC
+          // route gets it too (#642). This tool just reports what came back.
           const result = await deleteJob(jobId);
           if (result.deleted) {
-            outcomes.push({ jobId, status: "deleted", title: job.title });
+            outcomes.push({
+              jobId,
+              status: "deleted",
+              title: job.title,
+              ...(result.workspaces?.length ? { workspaces: result.workspaces } : {}),
+            });
             log.info(
               { evt: "job-deleted", job: jobId, by: "tool", reason: reason.slice(0, 200) },
               job.title,
@@ -146,6 +157,7 @@ export function createJobDeleteTool() {
     },
   };
 }
+
 
 function errorContent(code: string, message: string) {
   return {

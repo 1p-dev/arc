@@ -67,6 +67,11 @@ function withToolsUnavailableModelNotice(entry: AgentMessage): AgentMessage {
 /**
  * Reapply the transient notice when a persisted system-entry turn is retried
  * with another provider. The notice never enters the SessionManager copy.
+ *
+ * Because the model-bound text then differs from the persisted text, the caller
+ * must register `SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE` as ephemeral so
+ * the final cache breakpoint is not placed on this message -- see
+ * `trailing-model-context.ts` for the rule.
  */
 export function prepareInputSystemEntryRetryForModel(params: {
   messages: AgentMessage[];

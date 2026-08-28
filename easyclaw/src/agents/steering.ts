@@ -191,14 +191,15 @@ export function steerSystemEntryIntoActiveRun(
     onDrained?: () => void | Promise<void>;
     onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
     origin?: EmbeddedRunOrigin;
+    /** Why the active run refused this steer, when it did. */
+    onRejected?: (reason: string) => void;
   } = {},
 ): boolean {
   const entry = buildSystemEntryMessage(input);
-  const ref = steerEmbeddedPiAgentMessage(
-    sessionId,
-    entry,
-    opts.origin ? { origin: opts.origin } : undefined,
-  );
+  const ref = steerEmbeddedPiAgentMessage(sessionId, entry, {
+    ...(opts.origin ? { origin: opts.origin } : {}),
+    ...(opts.onRejected ? { onRejected: opts.onRejected } : {}),
+  });
   if (!ref) return false;
   registerPendingMidTurnSteer({
     steerId: opts.steerId ?? generateSecureUuid(),

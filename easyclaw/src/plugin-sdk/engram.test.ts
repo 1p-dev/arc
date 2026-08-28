@@ -50,6 +50,7 @@ function memorySettings(slug: string): EngramMemorySettings {
 function coreBridge(overrides: Partial<EngramCoreBridge> = {}): EngramCoreBridge {
   return {
     getEngramCoordinatorStatus: vi.fn(),
+    deleteEngramMemorySpace: vi.fn(),
     getActiveTarget: () => null,
     beginOperation: vi.fn(),
     assertOperationActive: vi.fn(),
@@ -94,12 +95,19 @@ describe("Engram core bridge", () => {
       sessionKey: null,
     });
     const update = vi.fn().mockResolvedValue({ ...settings, sleepEnabled: false });
+    const remove = vi.fn().mockResolvedValue({
+      slug: "legal-memory",
+      memorySettingsDeleted: true,
+      queueItemSettled: false,
+      cancelledRunId: null,
+    });
     cleanups.push(
       registerEngramCoreBridge(
         coreBridge({
           getEngramMemoryStates: getStates,
           triggerEngramSleep: trigger,
           updateEngramMemorySettings: update,
+          deleteEngramMemorySpace: remove,
         }),
       ),
     );
@@ -120,7 +128,16 @@ describe("Engram core bridge", () => {
         sleepEnabled: false,
       }),
     ).resolves.toMatchObject({ sleepEnabled: false });
+    // `deleteMemory` widens this surface deliberately (agency-agent#643). The
+    // Memory Space delete tool had no way to remove the coordinator's own row,
+    // so every deleted Space left one behind. Keep this list exact: it is the
+    // whole point of the assertion that a new capability cannot appear here
+    // without someone choosing to add it.
+    await expect(runtime.deleteMemory("legal-memory")).resolves.toMatchObject({
+      memorySettingsDeleted: true,
+    });
     expect(Object.keys(runtime).sort()).toEqual([
+      "deleteMemory",
       "getMemoryStates",
       "triggerSleep",
       "updateMemorySettings",

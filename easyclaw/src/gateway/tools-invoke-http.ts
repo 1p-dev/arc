@@ -156,6 +156,35 @@ function getErrorMessage(err: unknown): string {
   return String(err);
 }
 
+/**
+ * Required arguments the caller did not supply, by the tool's own schema.
+ *
+ * The agent-facing dispatch path validates against `parameters`; this loopback
+ * path did not, so the same tool had two contracts depending on how it was
+ * called. A missing field reached the handler as `undefined` and surfaced as an
+ * opaque "tool execution failed" — naming neither the tool, nor the field, nor
+ * the fact that a required parameter was missing — plus whatever partial state
+ * the handler managed before it threw (#638).
+ *
+ * Only `required` is enforced, and only for arguments that are absent. These
+ * schemas set no `additionalProperties`, so an unknown EXTRA property is
+ * deliberately accepted and ignored (#629); that is a separate question and is
+ * untouched here. A field present but of the wrong type is likewise the
+ * handler's business, not this check's.
+ */
+function missingRequiredToolArgs(toolSchema: unknown, args: Record<string, unknown>): string[] {
+  if (!toolSchema || typeof toolSchema !== "object" || Array.isArray(toolSchema)) {
+    return [];
+  }
+  const required = (toolSchema as { required?: unknown }).required;
+  if (!Array.isArray(required)) {
+    return [];
+  }
+  return required.filter(
+    (name): name is string => typeof name === "string" && args[name] === undefined,
+  );
+}
+
 function resolveToolInputErrorStatus(err: unknown): number | null {
   if (err instanceof ToolInputError) {
     const status = (err as { status?: unknown }).status;
@@ -492,6 +521,25 @@ export async function handleToolsInvokeHttpRequest(
       action,
       args,
     });
+    // Enforce the schema's own contract before the handler can see a hole in it.
+    const missingRequired = missingRequiredToolArgs(
+      // oxlint-disable-next-line typescript/no-explicit-any
+      (tool as any).parameters,
+      toolArgs as Record<string, unknown>,
+    );
+    if (missingRequired.length > 0) {
+      sendJson(res, 400, {
+        ok: false,
+        error: {
+          type: "tool_error",
+          message:
+            `${toolName}: missing required ` +
+            `${missingRequired.length === 1 ? "parameter" : "parameters"}: ` +
+            `${missingRequired.join(", ")}`,
+        },
+      });
+      return true;
+    }
     const hookResult = await runBeforeToolCallHook({
       toolName,
       params: toolArgs,

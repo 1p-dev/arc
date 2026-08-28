@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   getStates: vi.fn(),
   trigger: vi.fn(),
   updateSettings: vi.fn(),
+  deleteMemory: vi.fn(),
   writeSettings: vi.fn(),
 }));
 
@@ -27,7 +28,7 @@ vi.mock("../../plugin/src/memory-systems.js", () => ({
 
 import {
   configureEngramCoordinatorClient,
-  disableCoordinatedSleepForDeletion,
+  deleteCoordinatedMemory,
   readCoordinatedMemoryState,
   readCoordinatedMemorySettings,
   triggerCoordinatedSleep,
@@ -41,6 +42,7 @@ describe("Engram coordinator bridge", () => {
       getMemoryStates: mocks.getStates,
       triggerSleep: mocks.trigger,
       updateMemorySettings: mocks.updateSettings,
+      deleteMemory: mocks.deleteMemory,
     });
     mocks.getStates.mockResolvedValue([{
       settings: {
@@ -143,12 +145,26 @@ describe("Engram coordinator bridge", () => {
     expect(mocks.trigger).toHaveBeenCalledWith({ slug: "main-memory" });
   });
 
-  it("disables Sleep through the coordinator before Memory Space deletion", async () => {
-    await disableCoordinatedSleepForDeletion("main-memory");
-
-    expect(mocks.updateSettings).toHaveBeenCalledWith("main-memory", {
-      sleepEnabled: false,
+  it("removes the Memory Space from the coordinator on deletion", async () => {
+    // Was "disables Sleep through the coordinator before Memory Space deletion".
+    // #643 replaced that half-measure: disabling sleep left the coordinator's
+    // `engram_memory_settings` row in place for ever. The intent of the
+    // assertion is unchanged -- deletion goes through the coordinator client and
+    // must not write the Space's local settings file -- but the coordinator is
+    // now asked to delete the row rather than merely to stop scheduling it.
+    mocks.deleteMemory.mockResolvedValue({
+      slug: "main-memory",
+      memorySettingsDeleted: true,
+      queueItemSettled: false,
+      cancelledRunId: null,
     });
+
+    await expect(deleteCoordinatedMemory("main-memory")).resolves.toMatchObject({
+      memorySettingsDeleted: true,
+    });
+
+    expect(mocks.deleteMemory).toHaveBeenCalledWith("main-memory");
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
     expect(mocks.writeSettings).not.toHaveBeenCalled();
   });
 });

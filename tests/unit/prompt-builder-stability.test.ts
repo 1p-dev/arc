@@ -24,6 +24,14 @@ const promptState = vi.hoisted(() => ({
   },
 }));
 
+const jobState = vi.hoisted(() => ({
+  orchestration: false,
+  coordinator: false,
+  jobs: [] as any[],
+  tasks: [] as any[],
+  runs: [] as any[],
+}));
+
 const promptMocks = vi.hoisted(() => ({
   getPromptConfig: vi.fn(),
   hasDynamicSurface: vi.fn(),
@@ -154,14 +162,14 @@ vi.mock("../../plugin/src/component-versions.js", () => ({
 }));
 
 vi.mock("../../plugin/src/tool-schemas.js", () => ({
-  isCoordinatorAgent: () => false,
-  isOrchestrationAgent: () => false,
+  isCoordinatorAgent: () => jobState.coordinator,
+  isOrchestrationAgent: () => jobState.orchestration,
 }));
 
 vi.mock("../../plugin/src/registry.js", () => ({
-  listJobs: async () => [],
-  listRuns: async () => [],
-  listTasks: async () => [],
+  listJobs: async () => jobState.jobs,
+  listRuns: async () => jobState.runs,
+  listTasks: async () => jobState.tasks,
   saveJob: async () => undefined,
   updateRun: async () => undefined,
 }));
@@ -176,7 +184,7 @@ vi.mock("../../plugin/src/coordination-context.js", () => ({
   ensureJobWorkspace: async () => undefined,
   ensureJobWorkspaceSelection: async () => ({ workspaces: [] }),
   escapeRegex: (value: string) => value,
-  isActiveJob: () => false,
+  isActiveJob: () => true,
   readPlanFile: async () => "",
 }));
 
@@ -238,6 +246,11 @@ beforeEach(() => {
     hinted: [],
     discoverable: [],
   };
+  jobState.orchestration = false;
+  jobState.coordinator = false;
+  jobState.jobs = [];
+  jobState.tasks = [];
+  jobState.runs = [];
   promptMocks.readDiskSafeguard.mockReset().mockResolvedValue({
     active: false,
     episodeId: null,
@@ -700,5 +713,82 @@ describe("low-disk safeguard prompt", () => {
     expect(result.systemPrompt).toBe("# Assistant Custom Base");
     expect(promptMocks.readDiskSafeguard).not.toHaveBeenCalled();
     expect(promptMocks.resolveSkill).not.toHaveBeenCalled();
+  });
+});
+
+// #631. A coordinator's job counters are recomputed from the database every
+// turn. In the cached system block they invalidated every message token behind
+// them -- 41 characters at 98.9% of the prompt rewrote a 730,000-token cache
+// entry on a live tenant. They belong in the model-bound message tail instead.
+describe("job context stays out of the cached system prompt", () => {
+  const JOB_ID = "job-1";
+  const SESSION_KEY = `agent:coordinator:subagent:job-${JOB_ID}-run-1`;
+
+  const standUpJob = () => {
+    jobState.orchestration = true;
+    jobState.coordinator = true;
+    jobState.jobs = [
+      {
+        id: JOB_ID,
+        title: "Rollout",
+        runs: [],
+        team: { coordinator: { agentId: "coordinator", sessionKey: SESSION_KEY }, config: {} },
+      },
+    ];
+  };
+
+  const buildTurn = async () =>
+    await installPromptHandler()(
+      // A non-empty history makes this a later turn, which is the shape that
+      // renders counters rather than the one-off first-turn brief.
+      { messages: [{ role: "user", content: "carry on" }] },
+      { agentId: "coordinator", sessionKey: SESSION_KEY, workspaceDir: "/workspaces/coordinator" },
+    );
+
+  beforeEach(() => {
+    promptMocks.getPromptConfig.mockImplementation(async () => ({
+      basePrompt: { mode: "custom" },
+      plugin: { appendText: "", jobContext: true, prependText: "", skillPreload: false },
+    }));
+  });
+
+  it("delivers the counters at the message tail, never in the system block", async () => {
+    standUpJob();
+    jobState.tasks = [{ status: "pending" }, { status: "done" }];
+
+    const result: any = await buildTurn();
+
+    expect(result.appendTrailingModelContext).toContain('[Job "Rollout"');
+    expect(result.appendTrailingModelContext).toContain("1 pending");
+    expect(result.appendTrailingModelContext).toContain("1 done");
+    // The counters must appear in NEITHER cached system section.
+    expect(result.appendFinalSystemContext ?? "").not.toContain('[Job "Rollout"');
+    expect(result.systemPrompt ?? "").not.toContain('[Job "Rollout"');
+  });
+
+  it("moves the counters when task state changes, leaving the system block byte-identical", async () => {
+    standUpJob();
+    jobState.tasks = [{ status: "pending" }];
+    const before: any = await buildTurn();
+
+    // One task transitions -- the change that used to cost a full cache rewrite.
+    jobState.tasks = [{ status: "claimed" }];
+    const after: any = await buildTurn();
+
+    expect(after.appendTrailingModelContext).not.toEqual(before.appendTrailingModelContext);
+    expect(before.appendTrailingModelContext).toContain("1 pending, 0 in progress");
+    expect(after.appendTrailingModelContext).toContain("0 pending, 1 in progress");
+    // The cached halves must not have moved at all.
+    expect(after.systemPrompt).toEqual(before.systemPrompt);
+    expect(after.appendFinalSystemContext).toEqual(before.appendFinalSystemContext);
+  });
+
+  it("adds nothing for an agent with no job", async () => {
+    const result: any = await installPromptHandler()(
+      { messages: [{ role: "user", content: "hello" }] },
+      { agentId: "general", sessionKey: "agent:general:main", workspaceDir: "/workspaces/general" },
+    );
+
+    expect(result.appendTrailingModelContext).toBeUndefined();
   });
 });

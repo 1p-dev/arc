@@ -1,3 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
+import { resolveSessionFilePath } from "../config/sessions.js";
+import { dbReadUpdatedAt } from "../config/sessions/sessions-db.js";
+import { loadSessionEntry } from "../gateway/session-utils.js";
 import {
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
   getMemorySpaceProvider,
@@ -8,7 +13,11 @@ import {
 } from "../memory-spaces/provider.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
 import { readEngramCleanupPrompt } from "./base-prompt.js";
-import { ENGRAM_PERIODIC_CLEANUP_PENDING_KEY } from "./policy.js";
+import {
+  ENGRAM_HEALTH_STEER_ATTEMPTS,
+  ENGRAM_HEALTH_STEER_DELAY_MS,
+  ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
+} from "./policy.js";
 import {
   buildEngramSessionContextEntry,
   loadEngramOwnerRole,
@@ -118,6 +127,13 @@ function buildHealthCheckMessage(message: string): string {
     "- If work can continue safely, call `memory_system_sleep_checkpoint` with an optional concise progress note, then continue the run.",
     "- If work is blocked, call `memory_system_sleep_complete` with a complete structured `failure`, then stop.",
     "A plain-text reply does not acknowledge this health check.",
+    "",
+    // This check now joins a run that is still in progress (agency-agent#627),
+    // so it can land between two of your own tool calls. On 2026-07-23 a model
+    // read an out-of-band health signal as a fault and submitted a completion
+    // failure, which cancelled an innocent sibling run. Say plainly that this
+    // is neither an error nor a new instruction.
+    "This check arrived while your run is still in progress. It is not an error, not a fault report and not a new instruction. Acknowledge it, then carry straight on with the work you were already doing -- do not restart it, do not treat it as a reason to stop, and do not report a failure unless something is genuinely blocking you.",
   ].join("\n");
 }
 
@@ -171,14 +187,82 @@ function assertAllAdmittedPendingStillExist(
   }
 }
 
+/**
+ * The later of two timestamps that mean "this session did something": the
+ * transcript file's mtime and the store's `updated_at`.
+ *
+ * Only the first moves on every write. The store's `updated_at` is stamped by
+ * turn PREPARATION (`persist-session-entry`), run start and run end -- not by
+ * the transcript appends a working run makes between them. Read alone it froze
+ * at 09:31:48Z for a whole 28-minute run on mai (agency-agent#627): the last
+ * thing that had prepared a turn was the health check's own queued fallback,
+ * and every extension after that saw `idleSeconds` climb by 300. The mtime is
+ * the signal; the store is kept as a floor for a transcript that cannot be
+ * read.
+ */
+export function latestSessionActivityAt(params: {
+  transcriptMtimeMs?: number | null;
+  updatedAt?: number | null;
+}): number | null {
+  const candidates = [params.transcriptMtimeMs, params.updatedAt].filter(
+    (value): value is number => typeof value === "number" && Number.isFinite(value) && value > 0,
+  );
+  return candidates.length > 0 ? Math.max(...candidates) : null;
+}
+
+type SessionActivityDeps = {
+  loadSessionEntry: typeof loadSessionEntry;
+  dbReadUpdatedAt: typeof dbReadUpdatedAt;
+  resolveSessionFilePath: typeof resolveSessionFilePath;
+  statMtimeMs: (file: string) => number;
+};
+
+const defaultSessionActivityDeps: SessionActivityDeps = {
+  loadSessionEntry,
+  dbReadUpdatedAt,
+  resolveSessionFilePath,
+  statMtimeMs: (file) => fs.statSync(file).mtimeMs,
+};
+
+/** Production reader; the deps seam exists so a test can append to a real file. */
+export function readSessionActivityFromStore(
+  sessionKey: string,
+  deps: SessionActivityDeps = defaultSessionActivityDeps,
+): number | null {
+  const loaded = deps.loadSessionEntry(sessionKey);
+  const sessionId = loaded.entry?.sessionId;
+  let transcriptMtimeMs: number | null = null;
+  if (sessionId && loaded.storePath) {
+    try {
+      const transcriptPath = deps.resolveSessionFilePath(
+        sessionId,
+        loaded.entry?.sessionFile ? { sessionFile: loaded.entry.sessionFile } : undefined,
+        { sessionsDir: path.dirname(loaded.storePath) },
+      );
+      transcriptMtimeMs = deps.statMtimeMs(transcriptPath);
+    } catch {
+      // An unreadable transcript proves nothing either way; fall back to the store.
+    }
+  }
+  return latestSessionActivityAt({
+    transcriptMtimeMs,
+    updatedAt: loaded.storePath
+      ? (deps.dbReadUpdatedAt(loaded.storePath, loaded.canonicalKey) ?? null)
+      : null,
+  });
+}
+
 export function createGatewayEngramRuntimeAdapter(params: {
   runtime: EngramRuntimeTransport;
   getProvider?: () => MemorySpaceProvider;
   loadOwnerRole?: EngramOwnerRoleLoader;
   loadCleanupPrompt?: () => string;
   now?: () => number;
+  /** Test seam. Production reads the session store. */
+  readSessionActivity?: (sessionKey: string) => number | null | Promise<number | null>;
 }): EngramRuntimeAdapter {
   const provider = params.getProvider ?? getMemorySpaceProvider;
+  const readSessionActivity = params.readSessionActivity ?? readSessionActivityFromStore;
   const ownerRole = params.loadOwnerRole ?? loadEngramOwnerRole;
   const cleanupPrompt = params.loadCleanupPrompt ?? readEngramCleanupPrompt;
   const now = params.now ?? Date.now;
@@ -270,7 +354,16 @@ export function createGatewayEngramRuntimeAdapter(params: {
       const receipt = await params.runtime.sessionInput.deliver({
         sessionKey: request.sessionKey,
         idempotencyKey: request.idempotencyKey,
-        consumeOnClaim: true,
+        // The health turn has to reach a run that is still working, so it goes
+        // in as an interrupt and keeps trying until a steering window opens.
+        // `consumeOnClaim` is deliberately absent: it forbids interrupt mode,
+        // and the stable idempotency key already makes a repeat delivery a
+        // no-op (agency-agent#627).
+        steerMode: "interrupt",
+        steerRetry: {
+          attempts: ENGRAM_HEALTH_STEER_ATTEMPTS,
+          delayMs: ENGRAM_HEALTH_STEER_DELAY_MS,
+        },
         input: {
           kind: "system",
           type: "system-notice",
@@ -287,6 +380,10 @@ export function createGatewayEngramRuntimeAdapter(params: {
         throw new Error(`engram_health_check_delivery_dropped:${request.sessionKey}`);
       }
       return { inputId: receipt.deliveryId };
+    },
+
+    async sessionActivityAt(sessionKey) {
+      return await readSessionActivity(sessionKey);
     },
 
     async waitForRun(agentRunId, timeoutMs) {

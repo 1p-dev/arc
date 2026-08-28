@@ -980,10 +980,19 @@ export function useJobsApi() {
       clearJobs: () =>
         gw.request("job.clear").then((r) => (r.ok ? (r.payload as ClearJobsResult) : null)),
 
-      deleteJob: (jobId: string) =>
-        gw
-          .request("job.delete", { jobId })
-          .then((r) => r.ok && Boolean((r.payload as { deleted?: boolean })?.deleted)),
+      // #642: the RPC now refuses a job with a live run and requires a reason,
+      // so this returns the server's message instead of a silent boolean-false
+      // -- the same shape as closeJob and deleteRun, and for the same reason
+      // recorded there: the operator clicked and saw nothing happen.
+      deleteJob: (
+        jobId: string,
+        reason: string,
+      ): Promise<{ ok: true } | { ok: false; error: string; message?: string }> =>
+        gw.request("job.delete", { jobId, reason }).then((r) => {
+          if (r.ok && (r.payload as { ok?: boolean })?.ok) return { ok: true } as const;
+          const p = (r.payload ?? {}) as { error?: string; message?: string };
+          return { ok: false, error: p.error ?? "delete_failed", message: p.message } as const;
+        }),
 
       // Delete a single run (and its tasks/activity) from a job; the job + other runs stay.
       // Refused (ok:false, error:"run_busy") when the run still has a live task running.

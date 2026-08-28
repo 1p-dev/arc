@@ -38,6 +38,62 @@ export function parseEngramFailureFromError(error: unknown): EngramFailureClassi
   return parseEngramFailureClassification((error as { engramFailure?: unknown }).engramFailure);
 }
 
+/**
+ * A health check went unanswered AND the run's session has written nothing for
+ * longer than the idle limit (agency-agent#627). The unanswered probe alone is
+ * not evidence: it can only join the run between model turns, and a long
+ * generation blocks it for minutes. Silence is the evidence.
+ *
+ * `system`, never `memory_space`: an unresponsive run is the coordinator's
+ * problem, and a `memory_space` scope here would disable an innocent Space.
+ * Before this the lease sweep faulted with no classification at all, which is
+ * why the operator notice lost its Classification and Remediation lines.
+ */
+export function engramRunSilentFailure(slug: string, idleMs: number): EngramFailureClassification {
+  const minutes = Math.max(1, Math.round(idleMs / 60_000));
+  return {
+    scope: "system",
+    permanence: "transient",
+    category: "health_supervision",
+    code: "run_silent",
+    reason:
+      `Engram run for Memory Space ${JSON.stringify(slug)} did not acknowledge the gateway health check ` +
+      `and has written nothing for ${minutes} minutes.`,
+    remediation:
+      "No Memory Space action is needed. The run was stopped as unresponsive; sleep resumes when the cooldown lapses or an operator clears it.",
+  };
+}
+
+/**
+ * A run recovered by the lease sweep. Always `system`: an expired lease is the
+ * coordinator's problem, never the Memory Space's, and a `memory_space` scope
+ * would disable an innocent Space (agency-agent#627). Before this the sweep
+ * faulted with no classification at all, which is why the operator notice lost
+ * its Classification and Remediation lines.
+ */
+export function engramRecoveredLeaseFailure(input: {
+  slug: string;
+  foreignOwner: boolean;
+  ambiguousLaunch: boolean;
+  reason: string;
+}): EngramFailureClassification {
+  const code = input.foreignOwner
+    ? "gateway_restart"
+    : input.ambiguousLaunch
+      ? "launch_lease_expired"
+      : "run_lease_expired";
+  return {
+    scope: "system",
+    permanence: "transient",
+    category: input.foreignOwner ? "runtime" : "health_supervision",
+    code,
+    reason: input.reason,
+    remediation: input.foreignOwner
+      ? `No Memory Space action is needed. The run for ${JSON.stringify(input.slug)} did not survive a gateway restart and will be scheduled again.`
+      : `No Memory Space action is needed. The run for ${JSON.stringify(input.slug)} was stopped because its lease lapsed before it could be confirmed healthy.`,
+  };
+}
+
 export function isPermanentMemorySpaceFailure(
   failure: EngramFailureClassification | null | undefined,
 ): failure is EngramFailureClassification & {

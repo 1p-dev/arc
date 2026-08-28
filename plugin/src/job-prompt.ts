@@ -4,6 +4,7 @@ import type { Job, Run, Task, WorkspaceRef } from "./types.js";
 import { buildExecWrapper } from "./sandbox.js";
 import { buildAgentSelectionBlock } from "./agent-registry.js";
 import { resolveJobProjectScope } from "./job-project-scope.js";
+import { truncateForModel } from "./truncate-for-model.js";
 
 // ---------------------------------------------------------------------------
 // Prompt template loader
@@ -191,7 +192,13 @@ export async function buildJobSystemPrompt(job: Job, run: Run, strategy: string,
       if (collecting) statusAndPhases.push(line);
     }
     const excerpt = statusAndPhases.join("\n").trim();
-    const capped = excerpt.length > 600 ? excerpt.slice(0, 600) + "\n..." : excerpt;
+    // Say that it was cut, and where the rest is. An ellipsis alone reads as the
+    // end of a short plan, and a coordinator that believes it has the whole plan
+    // will not go and read the file.
+    const capped = truncateForModel(excerpt, 600, {
+      what: "excerpt",
+      howToGetTheRest: "`workspace_read_file` on `plan.md` in the workspace returns the whole plan.",
+    });
     if (capped) {
       sections.push("", "## Living Plan (current)", "", capped);
       sections.push("", "PLAN MANAGEMENT: After each task completes, check `plan.md` in the workspace (`workspace_read_file`). If the worker didn't update it, update it yourself. When the operator gives direction, record it in the Operator Decisions section.");
@@ -265,8 +272,19 @@ export async function buildJobResumePrompt(
   const taskLines = pendingTasks
     .map((t) => {
       const parts = [`- [${t.status}] "${t.title}" (ID: ${t.id}, Run: ${t.runId})`];
-      if (t.description) parts.push(`  Description: ${t.description}`);
-      if (t.plan) parts.push(`  Approved plan: ${t.plan.slice(0, 200)}${t.plan.length > 200 ? "..." : ""}`);
+      // Clipped for the same reason `plan` below is: this prompt is injected
+      // on EVERY resume, so a long pending board is re-persisted in the
+      // transcript each time a coordinator wakes. 53 of these in one prod
+      // thread averaged 4,047 characters. The coordinator keeps enough to
+      // recognise the task and can fetch the rest on demand -- see the line
+      // under "Pending Tasks" below.
+      if (t.description) {
+        parts.push(
+          `  Description: ${truncateForModel(t.description, 200, { what: "description" })}`,
+        );
+      }
+      if (t.plan)
+        parts.push(`  Approved plan: ${truncateForModel(t.plan, 200, { what: "plan" })}`);
       if (t.dependsOn.length > 0) parts.push(`  Depends on: ${t.dependsOn.join(", ")}`);
       parts.push("  Workspaces:");
       parts.push(formatTaskWorkspaceRefs(t, job.workspaces).split("\n").map((line) => `  ${line}`).join("\n"));
@@ -311,6 +329,11 @@ export async function buildJobResumePrompt(
     "",
     taskLines || "No pending tasks.",
     "",
+    // Only when there is something above to be clipped. On a board with no
+    // pending tasks the sentence refers to nothing.
+    ...(taskLines
+      ? ["Descriptions above are clipped. `job_status({ jobId, taskId })` returns any one task in full."]
+      : []),
     "Check `job_status` and `worker_list({ jobId, runId, includeTerminal: true })` before acting. Prefer resuming an existing worker session over spawning a replacement.",
   );
 

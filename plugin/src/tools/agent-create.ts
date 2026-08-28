@@ -183,7 +183,6 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
         admin,
         emoji: emojiOverride,
         ownerAgentId,
-        project_id,
       } = params as {
         agentId: string;
         name: string;
@@ -198,13 +197,14 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
         admin?: boolean;
         emoji?: string;
         ownerAgentId?: string;
-        project_id?: string;
       };
 
       let projectIds: string[];
       try {
+        // The new agent lands in the Project of the chat that asked for it;
+        // there is no parameter to place it elsewhere (#629). `options.projectIds`
+        // is the forge's caller context, not a tool argument.
         projectIds = resolveCreationProjectIds({
-          projectId: project_id,
           sessionKey: options.sessionKey,
           projectIds: options.projectIds,
         });

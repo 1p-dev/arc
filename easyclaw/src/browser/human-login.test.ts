@@ -1078,8 +1078,18 @@ describe("human browser login", () => {
       expect(bridgeSource).toContain("navigator.clipboard.readText()");
       expect(bridgeSource).toContain("navigator.clipboard.writeText(text)");
       expect(bridgeSource).toContain('sendRemoteControlShortcut(rfb, 0x0063, "KeyC")');
+      expect(bridgeSource).not.toContain("if (!allowInput || !text) return;");
       expect(bridgeSource).toContain('sendRemoteControlShortcut(rfb, 0x0076, "KeyV")');
       expect(bridgeSource).toContain("copyRequestedRemoteText(event.detail.text)");
+      // #640: a viewer without control must be told why the shortcut did nothing,
+      // and a refused clipboard write must be reported rather than swallowed.
+      expect(bridgeSource).toContain('send("clipboard-needs-control", { intent: "paste" })');
+      // Copy OUT reaches the remote even while watching; noVNC drops sendKey under
+      // viewOnly, so the copy shortcut goes through the temporary-flip helper.
+      expect(bridgeSource).toContain("function sendRemoteCopyShortcut(rfb)");
+      expect(bridgeSource).toContain("sendRemoteCopyShortcut(rfb);");
+      expect(bridgeSource).toContain('send("clipboard-blocked", { intent: "copy" })');
+      expect(bridgeSource).not.toContain("// The wide-preview Copy button remains available");
       expect(bridgeSource).not.toContain("void copyRemoteTextToSystemClipboard(event.detail.text)");
       expect(bridgeSource).toContain("rfb.viewOnly = !allowInput");
       expect(bridgeSource).toContain('message.action === "refresh-control"');

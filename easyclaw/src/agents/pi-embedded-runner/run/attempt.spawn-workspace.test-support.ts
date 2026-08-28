@@ -273,7 +273,14 @@ vi.mock("../../custom-api-registry.js", () => ({
   ensureCustomApiRegistered: () => {},
 }));
 
-vi.mock("../../model-auth.js", () => ({
+// The real module with one override, not a hand-listed subset: compact.ts now
+// imports compaction.js, whose auth-profile-rotation.js reads
+// `getApiKeyForModel` from model-auth at MODULE SCOPE, so a factory that
+// exports only `resolveModelAuthMode` fails every test on this harness at
+// load. A widened module graph will meet an incomplete mock again; the
+// original plus the override cannot be caught out that way.
+vi.mock("../../model-auth.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../model-auth.js")>()),
   resolveModelAuthMode: () => undefined,
 }));
 

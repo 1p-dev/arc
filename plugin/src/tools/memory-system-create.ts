@@ -182,7 +182,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           type: "string",
           enum: ["project", "global"],
           description:
-            "Required for shared Memory Spaces. project uses project_id or the current chat project. global makes the space available to every agent.",
+            "Required for shared Memory Spaces. project uses the current chat's project. global makes the space available to every agent.",
         },
         link_policy: {
           type: "string",
@@ -194,11 +194,6 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           type: "boolean",
           description:
             "Required when connection_scope is global and link_policy is manage because every agent can contribute.",
-        },
-        project_id: {
-          type: "string",
-          description:
-            "Project id or exact name for project-scoped shared Memory. Defaults to the current chat project. Use project_list to choose another. Not valid for global or primary Memory.",
         },
       },
     },
@@ -407,7 +402,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           : "";
         let projectIds: string[] = [];
         if (isAgentPrimary) {
-          if (connectionScope || params.link_policy !== undefined || params.project_id !== undefined) {
+          if (connectionScope || params.link_policy !== undefined) {
             return err(
               "primary_scope_not_allowed",
               "A canonical primary Memory Space follows its owner and cannot have a separate project or global connection.",
@@ -432,9 +427,6 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
               "Shared Memory Spaces require link_policy: use or manage.",
             );
           }
-          if (connectionScope === "global" && params.project_id !== undefined) {
-            return err("project_not_valid_for_global", "project_id is not valid for a global Memory Space.");
-          }
           if (
             connectionScope === "global" &&
             linkPolicy === "manage" &&
@@ -446,7 +438,10 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
             );
           }
           if (connectionScope === "project") {
-            projectIds = resolveCreationProjectIds({ projectId: params.project_id, sessionKey });
+            // Project scope means this chat's Project; there is no parameter to
+            // scope a shared Memory Space to another one (#629). `global` is
+            // still the way to reach every Project.
+            projectIds = resolveCreationProjectIds({ sessionKey });
           }
         }
 
@@ -738,8 +733,11 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         // correctly and still unreachable from here: context_search follows
         // the chat's Project, so recall refuses at exactly the moment the
         // caller has already trusted the write (shakedown, 2026-08-16, run
-        // shakedown-20260816-2000). An explicit project_id stays an informed
-        // choice; the result must say the chat and the Space now disagree.
+        // shakedown-20260816-2000). Project scope now always resolves to this
+        // chat's own Project (#629), so the two can only disagree if the chat
+        // is moved mid-call; the note is kept as a backstop because the write
+        // has already happened by this point and a silent mismatch is the one
+        // outcome that must not recur.
         let offProjectNote = "";
         let offProjectFields: Record<string, unknown> = {};
         if (!isAgentPrimary && connectionScope === "project" && sessionKey && projectIds.length > 0) {

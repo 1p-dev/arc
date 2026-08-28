@@ -1358,7 +1358,7 @@ async function cleanupJobs(): Promise<void> {
   const failures: Error[] = [];
   for (const jobId of jobIds) {
     try {
-      await ctx.client.request("job.delete", { jobId });
+      await ctx.client.request("job.delete", { jobId, reason: "test cleanup" });
     } catch (error) {
       failures.push(error instanceof Error ? error : new Error(String(error)));
     }

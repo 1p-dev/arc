@@ -228,6 +228,14 @@ export type EngramSleepTriggerInput = {
   slug: string;
 };
 
+/** What a coordinator-side Memory Space deletion actually settled. */
+export type EngramMemoryDeletion = {
+  slug: string;
+  memorySettingsDeleted: boolean;
+  queueItemSettled: boolean;
+  cancelledRunId: string | null;
+};
+
 export type EngramQueueItem = {
   id: string;
   slug: string;
@@ -290,7 +298,13 @@ export type EngramLeaseRecovery = {
   requeuedQueueIds: string[];
   faultedRunIds: string[];
   orphanedQueueIds: string[];
-  failureEvents: Array<{ slug: string; reason: string; runId: string | null }>;
+  failureEvents: Array<{
+    slug: string;
+    reason: string;
+    runId: string | null;
+    /** Classified so the operator notice carries a reason and a remediation. */
+    failure?: EngramFailureClassification;
+  }>;
 };
 
 export type EngramRun = {
@@ -374,6 +388,13 @@ export type EngramRuntimeAdapter = {
     /** Opaque authority for this exact coordinator health input. */
     admission: object;
   }) => Promise<{ inputId: string }>;
+  /**
+   * When the run's session last wrote anything, as epoch milliseconds, or null
+   * when it has no record. The liveness signal for a run whose health check
+   * went unanswered (agency-agent#627): a session that is still writing is
+   * alive whether or not the typed probe ever reached it.
+   */
+  sessionActivityAt: (sessionKey: string) => Promise<number | null>;
   waitForRun: (
     agentRunId: string,
     timeoutMs: number,

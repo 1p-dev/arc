@@ -24,6 +24,13 @@ const BROWSER_LOGIN_STATUS_POLL_MS = 2_000;
 const BROWSER_LOGIN_STATUS_TIMEOUT_MS = 5_000;
 const BROWSER_LOGIN_PATH_PATTERN = /^(.*\/v1\/browser-login\/[A-Za-z0-9_-]+)\/(?:.*)?$/;
 const BROWSER_CLIPBOARD_CHANNEL = "easy.browser.clipboard.v1";
+// A viewer without control cannot reach the remote clipboard. Every refusal on
+// that path says so: a silent no-op reads as "copy-paste is broken", and the
+// person retypes a secret by hand instead (#640).
+const COPY_NEEDS_CONTROL_NOTICE = "Take control to copy from the browser";
+const PASTE_NEEDS_CONTROL_NOTICE = "Take control to paste into the browser";
+const CLIPBOARD_BLOCKED_NOTICE = "This browser blocked clipboard access";
+const EMPTY_REMOTE_CLIPBOARD_NOTICE = "Copy text in the remote browser first";
 
 type BrowserLoginDownload = {
   name: string;
@@ -233,7 +240,9 @@ export default function UrlPreviewPane({
       ? browserLoginEndpointUrl(url, "request-control")
       : null;
   const browserFrameOrigin = browserLoginStatusUrl ? browserLoginOrigin(url) : null;
-  const clipboardTargetOrigin = handBackUrl ? browserFrameOrigin : null;
+  // Paste INTO the remote browser is input, so it needs control. Copy OUT does
+  // not: watching already shows the text (#640).
+  const clipboardPasteOrigin = handBackUrl ? browserFrameOrigin : null;
   const [handingBack, setHandingBack] = useState(false);
   const [handBackError, setHandBackError] = useState<string | null>(null);
   const [requestingControl, setRequestingControl] = useState(false);
@@ -244,6 +253,7 @@ export default function UrlPreviewPane({
   const [remoteClipboardText, setRemoteClipboardText] = useState<string | null>(null);
   const [browserDownloads, setBrowserDownloads] = useState<BrowserLoginDownload[]>([]);
   const clipboardNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const parentCopyRequestedRef = useRef(false);
   const fileEventTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const browserViewOnlyRef = useRef(initialBrowserViewOnly);
   const browserTransitionRef = useRef(0);
@@ -264,17 +274,17 @@ export default function UrlPreviewPane({
   }, []);
 
   const postClipboardMessage = useCallback(
-    (message: { action: "paste" | "sync"; text?: string }) => {
+    (message: { action: "paste" | "sync" | "copy"; text?: string }) => {
       const frameWindow = iframeRef.current?.contentWindow;
-      if (!frameWindow || !clipboardTargetOrigin) {
+      if (!frameWindow || !browserFrameOrigin) {
         throw new Error("The browser window is not ready");
       }
       frameWindow.postMessage(
         { channel: BROWSER_CLIPBOARD_CHANNEL, ...message },
-        clipboardTargetOrigin,
+        browserFrameOrigin,
       );
     },
-    [clipboardTargetOrigin],
+    [browserFrameOrigin],
   );
 
   const postBrowserControlMessage = useCallback(
@@ -288,7 +298,7 @@ export default function UrlPreviewPane({
 
   const handleIframeLoad = useCallback(() => {
     setLoadedFrameKey(frameKey);
-    if (clipboardTargetOrigin) {
+    if (browserFrameOrigin) {
       setRemoteClipboardText(null);
       postClipboardMessage({ action: "sync" });
     }
@@ -329,10 +339,14 @@ export default function UrlPreviewPane({
     } catch {
       /* cross-origin frame -- cannot inspect, nothing to do */
     }
-  }, [clipboardTargetOrigin, frameKey, onClose, postClipboardMessage]);
+  }, [browserFrameOrigin, frameKey, onClose, postClipboardMessage]);
 
   const handlePasteIntoBrowser = useCallback(async () => {
-    if (!clipboardTargetOrigin || clipboardBusy) return;
+    if (clipboardBusy) return;
+    if (!clipboardPasteOrigin) {
+      showClipboardNotice(PASTE_NEEDS_CONTROL_NOTICE);
+      return;
+    }
     setClipboardBusy("paste");
     try {
       let text: string | null = null;
@@ -349,13 +363,17 @@ export default function UrlPreviewPane({
     } finally {
       setClipboardBusy(null);
     }
-  }, [clipboardBusy, clipboardTargetOrigin, postClipboardMessage, showClipboardNotice]);
+  }, [clipboardBusy, clipboardPasteOrigin, postClipboardMessage, showClipboardNotice]);
 
   const handleCopyFromBrowser = useCallback(async () => {
-    if (!clipboardTargetOrigin || clipboardBusy) return;
+    if (clipboardBusy) return;
+    if (!browserFrameOrigin) {
+      showClipboardNotice(COPY_NEEDS_CONTROL_NOTICE);
+      return;
+    }
     if (remoteClipboardText === null || remoteClipboardText.length === 0) {
       postClipboardMessage({ action: "sync" });
-      showClipboardNotice("Copy text in the remote browser first");
+      showClipboardNotice(EMPTY_REMOTE_CLIPBOARD_NOTICE);
       return;
     }
     setClipboardBusy("copy");
@@ -368,8 +386,8 @@ export default function UrlPreviewPane({
       setClipboardBusy(null);
     }
   }, [
+    browserFrameOrigin,
     clipboardBusy,
-    clipboardTargetOrigin,
     postClipboardMessage,
     remoteClipboardText,
     showClipboardNotice,
@@ -562,7 +580,12 @@ export default function UrlPreviewPane({
     const handleClipboardMessage = (event: MessageEvent) => {
       if (event.source !== iframeRef.current?.contentWindow) return;
       if (event.origin !== browserFrameOrigin) return;
-      const message = event.data as { channel?: unknown; action?: unknown; text?: unknown } | null;
+      const message = event.data as {
+        channel?: unknown;
+        action?: unknown;
+        text?: unknown;
+        intent?: unknown;
+      } | null;
       if (!message || message.channel !== BROWSER_CLIPBOARD_CHANNEL) return;
       if (message.action === "control-cue") {
         setControlCueNonce((nonce) => nonce + 1);
@@ -574,11 +597,47 @@ export default function UrlPreviewPane({
         showClipboardNotice("Pasted");
       } else if (message.action === "paste-unavailable") {
         showClipboardNotice("Use the Paste button for this browser");
+      } else if (message.action === "clipboard-needs-control") {
+        showClipboardNotice(
+          message.intent === "paste" ? PASTE_NEEDS_CONTROL_NOTICE : COPY_NEEDS_CONTROL_NOTICE,
+        );
+      } else if (message.action === "clipboard-blocked") {
+        showClipboardNotice(CLIPBOARD_BLOCKED_NOTICE);
+      } else if (message.action === "copy-result") {
+        if (!parentCopyRequestedRef.current) return;
+        parentCopyRequestedRef.current = false;
+        const text = typeof message.text === "string" ? message.text : "";
+        if (!text) {
+          showClipboardNotice(EMPTY_REMOTE_CLIPBOARD_NOTICE);
+          return;
+        }
+        setRemoteClipboardText(text);
+        void writeSystemClipboard(text).then(
+          () => showClipboardNotice("Copied"),
+          () => showClipboardNotice(CLIPBOARD_BLOCKED_NOTICE),
+        );
       }
     };
     window.addEventListener("message", handleClipboardMessage);
     return () => window.removeEventListener("message", handleClipboardMessage);
   }, [browserFrameOrigin, showClipboardNotice]);
+
+  useEffect(() => {
+    if (!browserFrameOrigin || block || !browserViewOnly) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || event.code !== "KeyC" || (!event.ctrlKey && !event.metaKey)) return;
+      // Never take over a copy of something selected on this page.
+      if ((window.getSelection?.()?.toString() ?? "") !== "") return;
+      parentCopyRequestedRef.current = true;
+      try {
+        postClipboardMessage({ action: "copy" });
+      } catch {
+        parentCopyRequestedRef.current = false;
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [block, browserFrameOrigin, browserViewOnly, postClipboardMessage]);
 
   // Draggable controls (same pattern as FilePreviewPane)
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -708,6 +767,27 @@ export default function UrlPreviewPane({
               ) : null}
             </>
           ) : null}
+          {browserLoginStatusUrl && !block ? (
+            <button
+              type="button"
+              onClick={() => void handleCopyFromBrowser()}
+              disabled={loading || clipboardBusy !== null}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-50"
+              title="Copy text from the remote browser"
+              aria-label="Copy from browser"
+            >
+              {clipboardBusy === "copy" ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <ClipboardCopy className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+          ) : null}
+          {browserLoginStatusUrl && !block && clipboardNotice ? (
+            <span className="px-1 text-xs text-white/75" aria-live="polite">
+              {clipboardNotice}
+            </span>
+          ) : null}
           {handBackUrl && !block && (
             <>
               <button
@@ -724,25 +804,6 @@ export default function UrlPreviewPane({
                   <ClipboardPaste className="h-4 w-4" aria-hidden="true" />
                 )}
               </button>
-              <button
-                type="button"
-                onClick={() => void handleCopyFromBrowser()}
-                disabled={loading || clipboardBusy !== null}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-50"
-                title="Copy text from the remote browser"
-                aria-label="Copy from browser"
-              >
-                {clipboardBusy === "copy" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <ClipboardCopy className="h-4 w-4" aria-hidden="true" />
-                )}
-              </button>
-              {clipboardNotice ? (
-                <span className="px-1 text-xs text-white/75" aria-live="polite">
-                  {clipboardNotice}
-                </span>
-              ) : null}
               <button
                 type="button"
                 onClick={() => void handleHandBack()}

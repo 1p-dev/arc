@@ -33,8 +33,14 @@
  *     they read as `undefined` and the prompt builder omits their lines
  *     (per the operator-chosen "omit missing" rule).
  *
- * Failure: any source that errors leaves its slot as `undefined`. No
- * stale fallback, no "unknown" placeholder.
+ * Failure: a source that errors or answers without a version KEEPS its last
+ * known value. Only an explicit "not configured" signal clears a slot.
+ *
+ * This block is part of the cacheable shared system prefix, so a slot that
+ * empties on a blip and refills on the next good refresh REWRITES that prefix
+ * twice, and Anthropic's tools -> system -> messages hierarchy then invalidates
+ * every message token behind it. A stale version string is harmless; a prefix
+ * that moves under a long thread is not. See #631.
  */
 
 import * as fs from "fs";
@@ -169,14 +175,18 @@ function readVoiceVersion(): string | undefined {
 async function refreshFold(): Promise<void> {
   try {
     if (!foldStatus().configured) {
+      // The only signal that genuinely means "there is no Fold version":
+      // deconfiguring it. Everything else keeps the last known good value.
       foldVersion = undefined;
       return;
     }
     const health = await foldHealth();
     const v = (health as any)?.version;
-    foldVersion = typeof v === "string" && v.length > 0 ? v : undefined;
+    if (typeof v === "string" && v.length > 0) {
+      foldVersion = v;
+    }
   } catch {
-    foldVersion = undefined;
+    // Health blip: keep the last known value rather than dropping the line.
   }
 }
 
@@ -184,9 +194,14 @@ async function refreshSearch(): Promise<void> {
   try {
     const status = await getSearchIndexerStatus();
     const v = status?.version;
-    searchVersion = typeof v === "string" && v.length > 0 ? v : undefined;
+    if (typeof v === "string" && v.length > 0) {
+      searchVersion = v;
+    }
+    // A cold or unreachable indexer answers without a version. That is the
+    // common case at boot on k8s, where gateway and indexer start together --
+    // keep the last known value instead of dropping the line for a window.
   } catch {
-    searchVersion = undefined;
+    // Same for a hard failure.
   }
 }
 

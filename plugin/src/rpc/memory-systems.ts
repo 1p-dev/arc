@@ -23,7 +23,7 @@ import {
   type MemorySystemSettings,
 } from "../memory-systems.js";
 import {
-  disableCoordinatedSleepForDeletion,
+  deleteCoordinatedMemory,
   readCoordinatedMemoryState,
   readCoordinatedMemoryStates,
   readCoordinatedMemorySettings,
@@ -318,7 +318,16 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       const { getMemorySystem } = await import("../memory-systems.js");
       const row = getMemorySystem(slug);
       if (!row) { respond(false, { message: `memory system not found: ${slug}` }); return; }
-      await disableCoordinatedSleepForDeletion(slug);
+      // Coordinator row first, before anything on disk moves: a failure here
+      // leaves the Space wholly untouched and retryable, where a failure after
+      // the trash would strand a registered Space with a missing system_root.
+      try {
+        await deleteCoordinatedMemory(slug);
+      } catch (err: any) {
+        respond(false, { message: `coordinator unreachable; the Space was not unregistered, delete again when the gateway is up (${err?.message ?? err})` });
+        return;
+      }
+
       let trashed_to: string | null = null;
       if (trash === true) {
         const fs = await import("fs/promises");

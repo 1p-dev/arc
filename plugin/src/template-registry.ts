@@ -28,6 +28,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { configHomePath } from "./openclaw-paths.js";
 import { parse as parseYaml } from "yaml";
+import { truncateForModel } from "./truncate-for-model.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -857,7 +858,13 @@ function buildTemplateSearchText(t: AgentTemplate): string {
   if (t.knowledge) {
     for (const k of t.knowledge) {
       parts.push(k.path.replace(/^KNOWLEDGE\//, ""));
-      if (k.content) parts.push(k.content.slice(0, 400));
+      if (k.content)
+        parts.push(
+          truncateForModel(k.content, 400, {
+            what: "knowledge file",
+            howToGetTheRest: `\`workspace_read_file\` on \`${k.path}\` returns the whole file.`,
+          }),
+        );
     }
   }
   // Bulk role/body text last -- lower priority under the length cap.

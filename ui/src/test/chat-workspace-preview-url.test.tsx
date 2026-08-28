@@ -1,0 +1,171 @@
+/** @vitest-environment jsdom */
+// #645: the desktop layout rendered its Thread without onPreviewUrlOpen, so a
+// preview-url:// button in chat had nothing to call. The mobile layout had it.
+
+import type { ReactNode } from "react";
+import { act, render, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
+
+const mocks = vi.hoisted(() => ({
+  toast: vi.fn(),
+  toastDismiss: vi.fn(),
+  toastError: vi.fn(),
+  toastSuccess: vi.fn(),
+  api: {
+    getSessionIndexEntry: vi.fn(),
+    uploadNamedWorkspaceFile: vi.fn(),
+  },
+  gateway: {
+    request: vi.fn(),
+  },
+  session: {
+    forkSession: vi.fn(),
+    continueSession: vi.fn(),
+  },
+  rightPanel: {
+    state: { mode: "closed" },
+    openTool: vi.fn(),
+    openLauncher: vi.fn(),
+    close: vi.fn(),
+    hasWorkspace: false,
+    previewTarget: null,
+    openPreview: vi.fn(),
+    openUrlPreview: vi.fn(),
+    openFlowdown: vi.fn(),
+    pushFlowdownSubflow: vi.fn(),
+    popFlowdownSubflow: vi.fn(),
+    refreshPreview: vi.fn(),
+    flowdownTarget: null,
+    previewMode: "wide",
+    previewUrl: null,
+    previewUrlWatchWorkspaceId: null,
+    openSeq: 0,
+    openForgeGallery: vi.fn(),
+    openProviderApproval: vi.fn(),
+    forgeSelectedTemplateId: null,
+  },
+  sidebar: {
+    requestHide: vi.fn(),
+    requestShow: vi.fn(),
+    setPreviewActive: vi.fn(),
+  },
+  voice: {
+    voiceMode: false,
+    onVoiceCall: vi.fn(),
+    onVoiceEnd: vi.fn(),
+  },
+  autoTitle: vi.fn(),
+  threadProps: [] as Record<string, unknown>[],
+}));
+
+vi.mock("sonner", () => ({
+  toast: Object.assign(mocks.toast, {
+    dismiss: mocks.toastDismiss,
+    error: mocks.toastError,
+    success: mocks.toastSuccess,
+  }),
+}));
+
+vi.mock("@/gateway/jobsApi", () => ({
+  useJobsApi: () => mocks.api,
+}));
+
+vi.mock("@/gateway/store", async () => {
+  const react = await vi.importActual<typeof import("react")>("react");
+  return { GatewayContext: react.createContext(mocks.gateway) };
+});
+
+vi.mock("@/components/assistant-ui/thread", () => ({
+  default: (props: Record<string, unknown>) => {
+    mocks.threadProps.push(props);
+    return null;
+  },
+}));
+vi.mock("@/components/assistant-ui/thread/ChatHeaderControls", () => ({ ChatHeaderControls: () => null }));
+vi.mock("@/components/chat/AgentSlider", () => ({ AgentSlider: () => null }));
+vi.mock("@/components/chat-artifacts/ArtifactPane", () => ({ default: () => null }));
+vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
+  AgentRuntimeProvider: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("@/contexts/ChatModelContext", () => ({
+  ChatModelProvider: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("@/contexts/SessionContext", () => ({
+  useSession: () => mocks.session,
+}));
+vi.mock("@/contexts/VoiceSessionContext", () => ({
+  useGlobalVoiceSession: () => mocks.voice,
+}));
+vi.mock("@/contexts/SidebarCollapseContext", () => ({
+  useSidebarCollapse: () => mocks.sidebar,
+}));
+vi.mock("@/hooks/useAutoTitle", () => ({
+  useAutoTitle: () => mocks.autoTitle,
+}));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/components/right-panel", () => ({
+  RightPanel: () => null,
+  RightPanelProvider: ({ children }: { children: ReactNode }) => children,
+  useRightPanel: () => mocks.rightPanel,
+}));
+vi.mock("@/components/ui/tabs", () => ({
+  Tabs: ({ children }: { children: ReactNode }) => children,
+  TabsContent: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("@/lib/mobile-preview-store", () => ({ setMobilePreviewActive: vi.fn() }));
+// The panel library needs a real layout to collapse; this test is about wiring.
+vi.mock("@/components/ui/resizable", () => ({
+  ResizablePanelGroup: ({ children }: { children: ReactNode }) => children,
+  ResizablePanel: ({ children }: { children: ReactNode }) => children,
+  ResizableHandle: () => null,
+}));
+vi.mock("react-resizable-panels", () => ({
+  PanelResizeHandle: () => null,
+}));
+
+const CHAT = "agent:main:chat-desktop";
+
+function workspace() {
+  return (
+    <MemoryRouter>
+      <ChatArtifactWorkspace agentName="main" sessionKey={CHAT} />
+    </MemoryRouter>
+  );
+}
+
+describe("preview-url wiring in the chat workspace (#645)", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    mocks.threadProps.length = 0;
+    mocks.api.getSessionIndexEntry.mockReset();
+    mocks.api.getSessionIndexEntry.mockImplementation(async () => ({}));
+    mocks.gateway.request.mockReset();
+    mocks.gateway.request.mockResolvedValue({ ok: true });
+  });
+
+  it("gives every rendered Thread a way to open a preview URL", async () => {
+    render(workspace());
+    await waitFor(() => expect(mocks.threadProps.length).toBeGreaterThan(0));
+    for (const props of mocks.threadProps) {
+      expect(typeof props.onPreviewUrlOpen).toBe("function");
+    }
+  });
+
+  it("opens the preview pane through that callback", async () => {
+    render(workspace());
+    await waitFor(() => expect(mocks.threadProps.length).toBeGreaterThan(0));
+    const onPreviewUrlOpen = mocks.threadProps.at(-1)?.onPreviewUrlOpen as (
+      target: { url: string; mode?: string; cacheBust?: boolean },
+    ) => void;
+    act(() => onPreviewUrlOpen({ url: "https://example.com/page", mode: "wide", cacheBust: true }));
+    expect(mocks.rightPanel.openUrlPreview).toHaveBeenCalledWith(
+      "https://example.com/page",
+      "wide",
+      null,
+      null,
+      true,
+    );
+  });
+});

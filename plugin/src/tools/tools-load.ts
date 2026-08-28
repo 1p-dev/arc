@@ -26,6 +26,7 @@ import { getToolset, listToolsets } from "../toolsets.js";
 import { readAgentToolAllowlist, policyDeniedRemedy } from "../agent-tool-allowlist.js";
 import { toolHardExclusion } from "../tool-hard-exclusions.js";
 import type { PluginRuntime } from "openclaw/plugin-sdk";
+import { truncateForModel } from "../truncate-for-model.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -445,5 +446,6 @@ function toolSummaryLine(description: string | undefined): string | undefined {
     return undefined;
   }
   const sentence = firstLine.match(/^.*?[.!?](?:\s|$)/)?.[0]?.trim() ?? firstLine;
-  return sentence.length > 140 ? `${sentence.slice(0, 137)}...` : sentence;
+  // Cut at 137 but only past 140, exactly as before; the marker replaces "...".
+  return truncateForModel(sentence, 137, { what: "description", when: 140 });
 }

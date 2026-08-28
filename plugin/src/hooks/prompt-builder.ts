@@ -781,7 +781,12 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         .join("\n\n");
     };
 
-    const buildFinalSystemContext = (jobContextText?: string): string | undefined => {
+    // NB: job context is deliberately NOT a member here. Its value changes every
+    // time a task or run transitions, and anything in the system block that moves
+    // between turns invalidates the whole message cache behind it (Anthropic
+    // caches tools -> system -> messages). It rides `appendTrailingModelContext`
+    // instead -- the model-bound message tail, after the cache breakpoint. #631.
+    const buildFinalSystemContext = (extraStaticContext?: string): string | undefined => {
       const sections = [
         sandboxed ? "" : roleSpecificSkillsPrompt,
         notFoundWarning, // urgent loop-break
@@ -799,7 +804,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         conversationModeContext,
         updatesDirective,
         preloadDirective,
-        jobContextText,
+        extraStaticContext,
         runtimeFooter,
         customAppend,
         agentSpecificSkillsPrompt,
@@ -1030,12 +1035,12 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     logPromptSubStages();
 
     if (useCustomBuilder) {
-      const combined = [sandboxKnowledge, jobContext?.appendSystemContext]
-        .filter(Boolean)
-        .join("\n\n");
+      const jobContextText = jobContext?.appendSystemContext?.trim();
       return {
         systemPrompt: buildSharedSystemPrompt(),
-        appendFinalSystemContext: buildFinalSystemContext(combined || undefined),
+        // Sandbox KNOWLEDGE is static for the turn, so it stays cached here.
+        appendFinalSystemContext: buildFinalSystemContext(sandboxKnowledge || undefined),
+        ...(jobContextText ? { appendTrailingModelContext: jobContextText } : {}),
       };
     }
 
@@ -1056,15 +1061,21 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       systemPathSections.agentSpecific,
       preloadDirective,
       sandboxKnowledge,
-      jobContext?.appendSystemContext,
       customAppend,
     ].filter(Boolean);
+    const legacyJobContextText = jobContext?.appendSystemContext?.trim();
+    const legacyTrailing = legacyJobContextText
+      ? { appendTrailingModelContext: legacyJobContextText }
+      : {};
     if (parts.length > 0) {
       return {
         appendSystemContext: parts.join("\n\n"),
         appendFinalSystemContext: legacyFinalSystemContext,
+        ...legacyTrailing,
       };
     }
-    return legacyFinalSystemContext ? { appendFinalSystemContext: legacyFinalSystemContext } : {};
+    return legacyFinalSystemContext
+      ? { appendFinalSystemContext: legacyFinalSystemContext, ...legacyTrailing }
+      : legacyTrailing;
   };
 }

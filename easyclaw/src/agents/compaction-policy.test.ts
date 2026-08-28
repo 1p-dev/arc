@@ -314,6 +314,83 @@ describe("resolveCompactionPolicy", () => {
   });
 });
 
+describe("resolveCompactionPolicy immutable-prompt trust (planning/compaction/11)", () => {
+  it("does not derive the immutable prompt from an observation the compacting family cannot read", () => {
+    // A Sonnet-5 measurement minus an uncalibrated estimate is not a token count
+    // of anything; on a prod tenant it inflated the immutable prompt 4x.
+    const result = resolveCompactionPolicy({
+      contextWindowTokens: 64_000,
+      configuredReserveTokens: 8_000,
+      configuredKeepRecentTokens: 2_000,
+      immutablePromptTokens: 10_000,
+      observedContextTokens: 40_000,
+      observedMeasurementTrusted: false,
+      compactableTurns: turns(8_000, 2_000),
+      force: true,
+    });
+
+    expect(result).toMatchObject({
+      immutablePromptTokens: 10_000,
+      immutablePromptSource: "caller",
+      observedMeasurementTrusted: false,
+    });
+  });
+
+  it("keeps refining from a trusted observation, and treats an absent verdict as trusted", () => {
+    const trusted = resolveCompactionPolicy({
+      contextWindowTokens: 64_000,
+      configuredReserveTokens: 8_000,
+      configuredKeepRecentTokens: 2_000,
+      immutablePromptTokens: 10_000,
+      observedContextTokens: 40_000,
+      observedMeasurementTrusted: true,
+      compactableTurns: turns(8_000, 2_000),
+      force: true,
+    });
+    expect(trusted).toMatchObject({
+      immutablePromptTokens: 30_000,
+      immutablePromptSource: "observed_minus_transcript",
+      observedMeasurementTrusted: true,
+    });
+    const absent = resolveCompactionPolicy({
+      contextWindowTokens: 64_000,
+      configuredReserveTokens: 8_000,
+      configuredKeepRecentTokens: 2_000,
+      immutablePromptTokens: 10_000,
+      observedContextTokens: 40_000,
+      compactableTurns: turns(8_000, 2_000),
+      force: true,
+    });
+    expect(absent).toMatchObject({ immutablePromptSource: "observed_minus_transcript" });
+  });
+
+  it("gives back the window a cross-family observation had eaten", () => {
+    // The plan-11 second sighting: 372k window, true prompt ~66k, residual 268k.
+    // With the inflated prompt only ~104k is left for history and the keep
+    // preference is clamped down to fit; with the caller's figure ~305k is
+    // left and the configured keep stands, so every cut retains more.
+    const shape = {
+      contextWindowTokens: 372_000,
+      configuredReserveTokens: 20_000,
+      configuredKeepRecentTokens: 120_000,
+      immutablePromptTokens: 66_645,
+      observedContextTokens: 700_503,
+      compactableTurns: turns(...Array.from({ length: 40 }, () => 10_800)),
+      force: false,
+    };
+    const inflated = resolveCompactionPolicy(shape);
+    const gated = resolveCompactionPolicy({ ...shape, observedMeasurementTrusted: false });
+    expect(inflated.immutablePromptTokens).toBeGreaterThan(260_000);
+    expect(gated.immutablePromptTokens).toBe(66_645);
+    expect(inflated.clamps.some((clamp) => clamp.field === "keepRecentTokens")).toBe(true);
+    expect(gated.effectiveKeepRecentTokens).toBeGreaterThan(inflated.effectiveKeepRecentTokens);
+    expect(gated.ok && inflated.ok).toBe(true);
+    if (gated.ok && inflated.ok) {
+      expect(gated.cut.retainedTokens).toBeGreaterThan(inflated.cut.retainedTokens);
+    }
+  });
+});
+
 describe("resolveCompactorInputBudget", () => {
   it("reserves one summary allowance and the fixed estimation headroom", () => {
     const result = resolveCompactorInputBudget({

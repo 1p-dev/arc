@@ -17,6 +17,7 @@
  */
 
 import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "./agent-tool-allowlist.js";
+import { truncateForModel } from "./truncate-for-model.js";
 
 interface FailureRecord {
   toolName: string;
@@ -404,7 +405,7 @@ function summariseError(err: unknown): string {
     try { raw = JSON.stringify(err); } catch { raw = String(err); }
   } else raw = String(err);
   raw = raw.replace(/\s+/g, " ").trim();
-  return raw.length > 240 ? raw.slice(0, 240) + "…" : raw;
+  return truncateForModel(raw, 240, { what: "error" });
 }
 
 /** Record a failed tool call for a session. */

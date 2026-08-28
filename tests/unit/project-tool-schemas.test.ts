@@ -1,36 +1,59 @@
 import { describe, expect, it } from "vitest";
 
 import { AgentCreateInput, AgentForgeInput, JobCreateInput } from "../../plugin/src/tool-schemas.js";
+import { createContactListsManageTool } from "../../plugin/src/runtime/contactsAgentTools.js";
+import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";
 import { createMemorySystemCreateTool } from "../../plugin/src/tools/memory-system-create.js";
 import { createWorkspaceCreateTool } from "../../plugin/src/tools/workspace-create.js";
 
-function expectProjectSelector(schema: { properties?: Record<string, unknown> }): void {
-  expect(schema.properties).toHaveProperty("project_id");
-  expect(schema.properties?.project_id).toMatchObject({ type: "string" });
-  const description = JSON.stringify(schema.properties?.project_id);
-  expect(description).toMatch(/current chat(?:'s)? project/);
-  expect(description).toContain("project_list");
-}
+/**
+ * Everything an agent creates lands in the calling chat's Project, and no
+ * creation tool takes a parameter to place it elsewhere (#629).
+ *
+ * These tools used to share an optional `project_id` ("Defaults to the current
+ * chat's project. Use project_list to choose another."). A job created through
+ * it only half-worked: the workers were scoped to the job's Project, but the
+ * coordinator is spawned as a child of the CALLING session and inherits the
+ * CALLER's Project, so every coordinator-side read of the job's own Workspace
+ * came back `workspace_in_another_project` and the coordinator closed the job
+ * on its workers' word alone.
+ *
+ * Note what the removal does and does not do. These schemas do not set
+ * `additionalProperties`, and the gateway's normaliser leaves the key absent for
+ * a schema that already has `type` + `properties`
+ * (`easyclaw/src/agents/pi-tools.schema.ts`), so JSON Schema's permissive
+ * default applies: a model that still emits `project_id` gets **no error**. It
+ * simply has no effect. This file guards the property's absence; the per-tool
+ * suites guard that a stray one cannot move the created object.
+ */
+
+const CUT_SCHEMAS: Array<[string, { properties?: Record<string, unknown>; required?: readonly string[] }]> = [
+  ["job_create", JobCreateInput],
+  ["agent_create", AgentCreateInput],
+  ["agent_forge", AgentForgeInput],
+  ["workspace_create", createWorkspaceCreateTool().parameters],
+  ["memory_system_create", createMemorySystemCreateTool().parameters],
+  ["contact_lists_manage", createContactListsManageTool(undefined).parameters],
+];
 
 describe("project-aware creation tool schemas", () => {
-  it("exposes the same optional project selector on jobs, agents, forge, workspaces, and memories", () => {
-    expectProjectSelector(JobCreateInput);
-    expectProjectSelector(AgentCreateInput);
-    expectProjectSelector(AgentForgeInput);
-    expectProjectSelector(createWorkspaceCreateTool().parameters);
-    expectProjectSelector(createMemorySystemCreateTool().parameters);
+  it.each(CUT_SCHEMAS)("gives %s no cross-project selector", (_name, schema) => {
+    expect(schema.properties).not.toHaveProperty("project_id");
+    expect(JSON.stringify(schema)).not.toContain("project_list");
   });
 
-  it("does not accidentally make project_id required", () => {
-    for (const schema of [
-      JobCreateInput,
-      AgentCreateInput,
-      AgentForgeInput,
-      createWorkspaceCreateTool().parameters,
-      createMemorySystemCreateTool().parameters,
-    ]) {
-      expect(schema.required ?? []).not.toContain("project_id");
-    }
+  /**
+   * The one deliberate exception, kept so a later sweep does not "finish" the
+   * job by mistake. `flow_build`'s id is not placement: it is persisted as
+   * `executionProjectId` on the `flow_builds` row and compared at dispatch
+   * (`plugin/src/flowTriggerRuntime.ts`, which refuses when a trigger's Project
+   * disagrees with its build's). Removing it would change what a built flow is
+   * allowed to do, not merely where it was filed, so it was left alone on the
+   * commit that cut the other six. Deleting it deserves its own reasoning.
+   */
+  it("leaves flow_build's execution Project alone", () => {
+    const schema = createFlowBuildTool().parameters as { properties?: Record<string, unknown> };
+    expect(schema.properties).toHaveProperty("project_id");
   });
 
   it("keeps job descriptions outcome-first and coordinator-owned", () => {
@@ -52,6 +75,7 @@ describe("project-aware creation tool schemas", () => {
       "extra_folders",
       "style_skill",
       "include_suggestions",
+      "project_id",
     ]) {
       expect(schema.properties).not.toHaveProperty(retiredShapeField);
     }

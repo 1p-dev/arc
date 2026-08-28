@@ -36,7 +36,7 @@ export function createAgentForgeTool(sessionKey?: string) {
     name: "agent_forge",
     label: "Forge Agent",
     description:
-      "Create a fully-configured agent from a PEK pack (`pack`) or a hand-written role (`roleBody`). Routes through the one creation pipeline, so the agent gets a real ROLE.md, the pack's skills installed + force-loaded, prompt-config, tags and avatar -- never a generic job-worker shell. It uses the current chat's Project unless `project_id` is supplied; pass the confirmed Project explicitly. Prefer this over agent_create for any new agent. The agent is live immediately, no restart.",
+      "Create a fully-configured agent from a PEK pack (`pack`) or a hand-written role (`roleBody`). Routes through the one creation pipeline, so the agent gets a real ROLE.md, the pack's skills installed + force-loaded, prompt-config, tags and avatar -- never a generic job-worker shell. The agent is created in the current chat's Project; to place one elsewhere, move the chat with project_current first. Prefer this over agent_create for any new agent. The agent is live immediately, no restart.",
     parameters: AgentForgeInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const p = (params ?? {}) as {
@@ -48,7 +48,6 @@ export function createAgentForgeTool(sessionKey?: string) {
         ownerProfile?: AgentSpec["ownerProfile"];
         examplePrompts?: string[];
         synthesisedDir?: string;
-        project_id?: string;
       };
       const name = (p.name ?? "").trim();
       if (!name) {
@@ -56,7 +55,8 @@ export function createAgentForgeTool(sessionKey?: string) {
       }
       let projectIds: string[];
       try {
-        projectIds = resolveCreationProjectIds({ projectId: p.project_id, sessionKey });
+        // The forged agent lands in this chat's Project, always (#629).
+        projectIds = resolveCreationProjectIds({ sessionKey });
       } catch (error) {
         return toolText({ created: false, error: "project_not_found", message: (error as Error).message });
       }

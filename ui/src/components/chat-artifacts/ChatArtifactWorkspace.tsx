@@ -1703,6 +1703,7 @@ function ChatArtifactWorkspaceView({
                       historyLoadingStartedAt={historyLoadingStartedAt}
                       centerFooter={centerFooter}
                       onArtifactOpen={openArtifact}
+                      onPreviewUrlOpen={handlePreviewUrlOpen}
                       onWorkspaceOpen={handleWorkspaceOpen}
                       onNewChat={onNewChat}
                       onVoiceCall={onVoiceCall}

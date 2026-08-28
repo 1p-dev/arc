@@ -241,6 +241,18 @@ export function markWorkerTerminal(input: {
   });
 }
 
+/**
+ * How a `subagent_ended` outcome maps to a ledger status. Exported so the one
+ * consumer that has to make this judgement WITHOUT a usable ledger row -- the
+ * claim release, when the row belongs to an earlier task -- reads the verdict
+ * from here rather than keeping a copy that can drift.
+ */
+export function workerStatusFromHookOutcome(outcome: string | undefined): WorkerRunStatus {
+  if (outcome === "ok") return "stale_unknown";
+  if (outcome === "killed" || outcome === "reset" || outcome === "deleted") return "cancelled";
+  return "failed";
+}
+
 export function markWorkerEndedFromHook(event: {
   targetSessionKey?: string;
   runId?: string;
@@ -254,10 +266,7 @@ export function markWorkerEndedFromHook(event: {
   const existing = getWorkerRunBySession(sessionKey);
   if (!existing) return null;
   if (isWorkerTerminal(existing.status)) return existing;
-  const status: WorkerRunStatus =
-    event.outcome === "ok" ? "stale_unknown"
-      : event.outcome === "killed" || event.outcome === "reset" || event.outcome === "deleted" ? "cancelled"
-      : "failed";
+  const status = workerStatusFromHookOutcome(event.outcome);
   return updateWorkerRun(sessionKey, {
     status,
     subagentRunId: event.runId ?? existing.subagentRunId,

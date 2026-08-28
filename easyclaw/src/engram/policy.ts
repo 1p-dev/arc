@@ -7,6 +7,54 @@ export const ENGRAM_PERIODIC_CLEANUP_PENDING_KEY = "cleanup:periodic";
 export const ENGRAM_PERIODIC_CLEANUP_SUCCESS_INTERVAL = 15;
 export const ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS = 14 * 24 * 60 * 60_000;
 
+/**
+ * Health-check delivery (agency-agent#627). A steer is refused whenever the run
+ * is not streaming at that exact instant. On mai a single model generation ran
+ * for 2 min 19 s with every two-second attempt refused, so the window is only
+ * BETWEEN turns, not "most of the time". Delivery is therefore opportunistic:
+ * the retry gives the probe a fair chance to land in a gap, and liveness is
+ * judged from the run's own activity, never from whether the probe landed.
+ */
+export const ENGRAM_HEALTH_STEER_DELAY_MS = 2_000;
+/** Extra attempts after the first: ~2 minutes of patience, then the fallback. */
+export const ENGRAM_HEALTH_STEER_ATTEMPTS = 60;
+/**
+ * How long a run may go without writing anything to its session before an
+ * unanswered health check is treated as a stall. Wall clock, deliberately: the
+ * first fix counted coordinator ticks (five seconds each) and killed a healthy
+ * run twenty seconds after asking.
+ *
+ * Sized against the longest HEALTHY silence, which is one full-length model
+ * generation: `updated_at` moves on every transcript write and on nothing
+ * else, and a model mid-generation writes nothing until the message completes.
+ * Nothing in the stack bounds that generation. The Anthropic and OpenAI SDK
+ * timeouts (ten minutes) are armed around `fetch` and cleared when it
+ * resolves, i.e. when the HEADERS arrive; the streamed body is unbounded. The
+ * runner's own first-content timeout bounds time-to-first-token only. So the
+ * bound is `max_tokens / throughput`: the catalog gives opus-5, sonnet-5 and
+ * codex 128,000 output tokens, and mai measured 103-113 tok/s, so a full-length
+ * generation is ~20 minutes. Thirty clears it at >= 71 tok/s.
+ *
+ * The customer's complaint was healthy runs killed while working, so a false
+ * "silent" fault is the worse error, and a genuinely wedged run lingering
+ * thirty minutes instead of fifteen is a cost we take. A stalled stream is
+ * bounded by nothing else, so faulting it as silent here is not just
+ * acceptable but the only thing that would ever end it.
+ */
+export const ENGRAM_RUN_IDLE_LIMIT_MS = 30 * 60_000;
+/**
+ * How far the run lease outlives the reply deadline it protects.
+ *
+ * They used to be set to the same instant, and `healthTick` runs the expired-
+ * lease sweep BEFORE the health supervisor with the same clock. The sweep
+ * therefore always won the tie, so every reply-window miss was reported in the
+ * sweep's generic words -- "Engram run missed its health-check deadline" --
+ * and the supervisor's accurate branch was unreachable. The grace lets the
+ * supervisor speak first while still leaving a genuinely orphaned lease to be
+ * recovered a moment later.
+ */
+export const ENGRAM_HEALTH_LEASE_GRACE_MS = 30_000;
+
 export function withRequiredInitialCleanup(
   memory: EngramMemorySettings,
   pending: EngramPendingWork,
@@ -103,11 +151,30 @@ export function evaluateAutomaticEngramCandidate(params: {
   };
 }
 
+/**
+ * Did this run clear the work it was ADMITTED for?
+ *
+ * It used to ask a different question -- "is what remains a shrunken subset of
+ * what we started with" -- which fails the moment a new inbox item arrives while
+ * the run is working. On a Memory Space taking notes continuously that is
+ * unavoidable, and it faulted runs that had finished everything in front of
+ * them (agency-agent#644). Proof from mai run `dc27ddd6`: pendingBefore 6,
+ * pendingAfter 1, faulted. Six to one passed the count clause, so only the
+ * subset clause could have failed it, so the single remaining key was not one
+ * of the six. The run's own summary said `processed: 6, remaining: 0`.
+ *
+ * So keys that were never admitted are ignored. They are not evidence about
+ * this run: nobody promised the inbox would stand still for ten minutes.
+ *
+ * Everything else is unchanged. A run that clears nothing still fails, a run
+ * that clears some of its admitted work still passes, and an empty admitted set
+ * still fails.
+ */
 export function verifiedEngramProgress(
   before: readonly string[],
   after: readonly string[],
 ): boolean {
-  if (after.length >= before.length) return false;
-  const original = new Set(before);
-  return after.every((key) => original.has(key));
+  const admitted = new Set(before);
+  const admittedStillPending = after.filter((key) => admitted.has(key));
+  return admittedStillPending.length < before.length;
 }

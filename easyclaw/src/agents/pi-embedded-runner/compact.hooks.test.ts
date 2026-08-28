@@ -2,6 +2,8 @@ import { resolve } from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT } from "../../engram/runtime-policy.js";
+import { estimateCompactionImmutablePromptTokens } from "../compaction-boundaries.js";
+import { resolveCompactionCharsPerToken } from "../compaction.js";
 import { getCustomApiRegistrySourceId } from "../custom-api-registry.js";
 import {
   applySkillEnvOverridesFromSnapshotMock,
@@ -43,6 +45,9 @@ let compactTesting: typeof import("./compact.js").__testing;
 let getApiProvider: typeof import("../pi-api-registry.js").getApiProvider;
 let unregisterApiProviders: typeof import("../pi-api-registry.js").unregisterApiProviders;
 let onSessionTranscriptUpdate: typeof import("../../sessions/transcript-events.js").onSessionTranscriptUpdate;
+let resolveCompactionPolicySpy: Awaited<
+  ReturnType<typeof loadCompactHooksHarness>
+>["resolveCompactionPolicySpy"];
 
 const TEST_SESSION_ID = "session-1";
 const TEST_SESSION_KEY = "agent:main:session-1";
@@ -121,6 +126,7 @@ beforeAll(async () => {
   getApiProvider = loaded.getApiProvider;
   unregisterApiProviders = loaded.unregisterApiProviders;
   onSessionTranscriptUpdate = loaded.onSessionTranscriptUpdate;
+  resolveCompactionPolicySpy = loaded.resolveCompactionPolicySpy;
 });
 
 beforeEach(() => {
@@ -1104,6 +1110,171 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     } finally {
       compactTesting.setActiveCompactionOperationIdForTest();
     }
+  });
+
+  it("hands the policy the immutable prompt in the compacting family's tokens, not in bytes", async () => {
+    // planning/compaction/11: this call site passed Buffer.byteLength(systemPrompt)
+    // as immutablePromptTokens -- a byte count as a token count -- and the
+    // resolver ate the window before any history was considered.
+    const systemPrompt = "x".repeat(4_000);
+    buildEmbeddedSystemPromptMock.mockReturnValue(systemPrompt);
+    const branch = [
+      {
+        type: "message",
+        id: "turn-1-user",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "first request", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "turn-1-assistant",
+        parentId: "turn-1-user",
+        timestamp: 2,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "first answer" }],
+          stopReason: "stop",
+          timestamp: 2,
+        },
+      },
+      {
+        type: "message",
+        id: "turn-2-user",
+        parentId: "turn-1-assistant",
+        timestamp: 3,
+        message: { role: "user", content: "second request", timestamp: 3 },
+      },
+      {
+        type: "message",
+        id: "turn-2-assistant",
+        parentId: "turn-2-user",
+        timestamp: 4,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "second answer" }],
+          stopReason: "stop",
+          timestamp: 4,
+        },
+      },
+    ];
+    sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+      Object.assign(sessionManagerRef.current ?? {}, {
+        getBranch: vi.fn(() => branch),
+      });
+      return params.messages;
+    });
+    sessionCompactImpl.mockResolvedValue({
+      summary: "summary",
+      firstKeptEntryId: "turn-2-user",
+      tokensBefore: 120,
+      details: { ok: true },
+    });
+    resolveCompactionPolicySpy.mockClear();
+
+    const result = await compactEmbeddedPiSessionDirect({
+      sessionId: "session-1",
+      runId: "run-1",
+      diagId: "prompt-currency",
+      sessionKey: "agent:main:session-1",
+      sessionFile: "/tmp/session.jsonl",
+      workspaceDir: "/tmp",
+      trigger: "manual",
+      force: true,
+      tokenBudget: 32_000,
+    });
+
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const handed = resolveCompactionPolicySpy.mock.calls.at(-1)?.[0];
+    expect(handed).toBeDefined();
+    const expected = estimateCompactionImmutablePromptTokens({
+      systemPrompt,
+      tools: [],
+      charsPerToken: resolveCompactionCharsPerToken({ provider: "openai", id: "fake" }),
+    });
+    expect(handed?.immutablePromptTokens).toBe(expected);
+    expect(handed?.immutablePromptTokens).toBeLessThan(Buffer.byteLength(systemPrompt, "utf8"));
+    // The harness session carries no measuring model: an absent verdict is trusted.
+    expect(handed?.observedMeasurementTrusted).toBe(true);
+  });
+
+  it("sizes the cut with the provider's own prefix count when the path cannot estimate one", async () => {
+    // agency-agent#634. On the managed path `systemPromptOverride()` is the
+    // compactor's base-promptless prompt with tools shed, so the estimate is
+    // structurally 0 -- as it was before #630's fix too, since the byte count
+    // of "" is also 0. The cross-family residual used to be the only non-zero
+    // source and it was wrong by ~4x. The provider's first-turn cache figure
+    // is exact and in the agent's own tokeniser.
+    const assistant = sessionMessages.find(
+      (message) => (message as { role?: string }).role === "assistant",
+    ) as { usage?: unknown };
+    assistant.usage = { input: 10, output: 20, cacheRead: 0, cacheWrite: 35_248 };
+    const branch = [
+      {
+        type: "message",
+        id: "turn-1-user",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "first request", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "turn-1-assistant",
+        parentId: "turn-1-user",
+        timestamp: 2,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "first answer" }],
+          stopReason: "stop",
+          timestamp: 2,
+        },
+      },
+      {
+        type: "message",
+        id: "turn-2-user",
+        parentId: "turn-1-assistant",
+        timestamp: 3,
+        message: { role: "user", content: "second request", timestamp: 3 },
+      },
+      {
+        type: "message",
+        id: "turn-2-assistant",
+        parentId: "turn-2-user",
+        timestamp: 4,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "second answer" }],
+          stopReason: "stop",
+          timestamp: 4,
+        },
+      },
+    ];
+    sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+      Object.assign(sessionManagerRef.current ?? {}, { getBranch: vi.fn(() => branch) });
+      return params.messages;
+    });
+    sessionCompactImpl.mockResolvedValue({
+      summary: "summary",
+      firstKeptEntryId: "turn-2-user",
+      tokensBefore: 120,
+      details: { ok: true },
+    });
+    resolveCompactionPolicySpy.mockClear();
+
+    const result = await compactEmbeddedPiSessionDirect({
+      ...wrappedCompactionArgs({
+        config: { agents: { defaults: { compaction: { mode: "safeguard" } } } },
+      }),
+      trigger: "manual",
+      force: true,
+      tokenBudget: 32_000,
+    });
+
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const handed = resolveCompactionPolicySpy.mock.calls.at(-1)?.[0];
+    expect(handed?.immutablePromptTokens).toBe(35_248);
+    // The managed prompt really is empty: the estimate alone would be 0.
+    expect(createSystemPromptOverrideMock).toHaveBeenCalledWith("");
   });
 
   it("applies the Easy turn cut to forced manual compaction", async () => {

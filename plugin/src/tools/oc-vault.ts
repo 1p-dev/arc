@@ -41,6 +41,7 @@ import {
   type SavedUserPromptVaultCredential,
 } from "../user-prompt-vault.js";
 import { askOperator } from "../operatorChannel.js";
+import { truncateForModel } from "../truncate-for-model.js";
 
 const VAULT_USE_HELP = {
   skill: "vault-router",
@@ -325,7 +326,7 @@ function jsonResult(value: unknown) {
 /** Bound anything that reaches an agent-visible error result. */
 function boundedErrorText(value: string): string {
   const flat = value.replace(/\s+/gu, " ").trim();
-  return flat.length > 300 ? `${flat.slice(0, 299)}…` : flat;
+  return truncateForModel(flat, 299, { what: "error", when: 300 });
 }
 
 /**

@@ -44,7 +44,8 @@ export function createJobResumeTool(
     name: "job_resume",
     label: "Resume Job",
     description:
-      "Re-arm a job for coordinator resume: clears bailed-out/needs-operator attention flags, sets needsResume, and reactivates the job. " +
+      "Re-arm a job for coordinator resume: clears the needs-operator attention flag, sets needsResume, and reactivates the job. " +
+      "Called from the job's own coordinator or a worker it leaves the resume budget and any bail-out in place, so a job that cannot progress still stops; an operator resume resets both. " +
       "Works on any job, including a cancelled one -- cancelling pauses work, it does not destroy it, so resuming brings back the " +
       "cancelled runs, tasks and workers with their sessions and workspace intact. " +
       "A job awaiting operator input is the one exception: answer it with job_provide_input instead.",
@@ -71,6 +72,24 @@ export function createJobResumeTool(
       // only work they asked to pick back up. The coordinator is an agent and
       // can reconcile a half-finished board far better than a blanket refusal
       // that discarded its entire context and made the operator start over.
+      // Who is asking. A job's own coordinator and workers run in sessions keyed
+      // `agent:<id>:subagent:job-<jobId>-…` (`makeCoordinationSessionKey`), so a
+      // caller carrying this job's id in that position IS the job resuming
+      // itself. Everything else -- an operator chat, the UI with no session key,
+      // another agent -- is an outside resume and keeps the original behaviour.
+      //
+      // This matters because the resume budget and the bail-out gate exist to
+      // stop a job that cannot make progress from waking forever, and until now
+      // `job_resume` reset both for ANY caller. The coordinator's own skill tells
+      // it to call this tool to clear an attention flag, so each pass through the
+      // loop refilled the budget it had just spent: one prod job dispatched ten
+      // resumes in 27 minutes with the attempt counter reading 1,1,1,3,3,1,2,1,2,1
+      // and never reached a cap of three (#632). The gate at orchestrator.ts:1016
+      // is written against a manual operator reset; an agent was never meant to
+      // be able to clear it.
+      const callerIsThisJobsAgent = Boolean(
+        callerSessionKey && callerSessionKey.includes(`:subagent:job-${jobId}`),
+      );
       const now = new Date().toISOString();
       // Revive whenever there is cancelled work, not only when the JOB itself
       // carries the cancelled status. A job can sit `active` over a board whose
@@ -103,15 +122,23 @@ export function createJobResumeTool(
         needsResume: true,
         needsResumeReason: reason,
         needsResumeSince: now,
-        resumeAttempts: 0,
-        bailedOutAt: undefined,
+        // The attention flag clears either way: a coordinator told to clear it
+        // and get back to work still can.
         operatorAlertedAt: undefined,
         operatorBubbleAt: undefined,
         needsOperatorAt: undefined,
         needsOperatorReason: undefined,
+        // The budget and the bail-out are the operator's to reset, and only the
+        // operator's. A job resuming itself keeps whatever it has spent.
+        ...(callerIsThisJobsAgent
+          ? {}
+          : { resumeAttempts: 0, bailedOutAt: undefined }),
       };
       const resumingSession = callerSessionKey?.trim();
-      if (resumingSession) {
+      // "The chat the job talks to" (#525) means a person's chat. Pointing it at
+      // the job's own coordinator would send the job's questions to the agent
+      // that is asking them.
+      if (resumingSession && !callerIsThisJobsAgent) {
         job.operatorSession = resumingSession;
       }
       const priorStatus = job.status;

@@ -1,8 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import {
-  isHiddenInternalSystemTurnAssistant,
-  stripMessageDisplayMetadata,
-} from "../sessions/message-display.js";
+import { stripMessageDisplayMetadata } from "../sessions/message-display.js";
 import {
   normalizeSystemEntryMeta,
   SYSTEM_EVENT_TEXT_PREFIX,
@@ -27,17 +24,6 @@ export const SYSTEM_ENTRY_WIRE_STAMP = "openclawSystemEntry";
 export const TEAM_CHAT_GUIDANCE_WIRE_STAMP = "openclawTeamChatGuidance";
 
 const SYSTEM_MESSAGE_TEXT_BLOCK = Symbol("openclaw-system-message-text-block");
-const LEGACY_MODEL_CONTEXT_LIMIT_BY_ROLLUP_KEY = new Map<string, number>([
-  ["mode:speak-back", 1],
-  ["voice:call-state", 1],
-  ["voice:call-started", 1],
-  ["voice:call-ended", 1],
-]);
-const ROLLUP_KEY_ALIASES = new Map<string, string>([
-  ["voice:call-started", "voice:call-state"],
-  ["voice:call-ended", "voice:call-state"],
-]);
-
 type TextBlock = {
   type: "text";
   text: string;
@@ -146,81 +132,22 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
   return next as unknown as AgentMessage;
 }
 
-type SystemEntryRollup = {
-  key: string;
-  limit?: number;
-};
-
-function systemEntryRollup(message: AgentMessage): SystemEntryRollup | undefined {
-  const raw = message as unknown as Record<string, unknown>;
-  const meta = normalizeSystemEntryMeta(raw.openclawSystem);
-  if (!meta?.rollupKey) {
-    return undefined;
-  }
-  const key = ROLLUP_KEY_ALIASES.get(meta.rollupKey) ?? meta.rollupKey;
-  return {
-    key,
-    limit:
-      meta.modelContextLimit ??
-      LEGACY_MODEL_CONTEXT_LIMIT_BY_ROLLUP_KEY.get(meta.rollupKey) ??
-      LEGACY_MODEL_CONTEXT_LIMIT_BY_ROLLUP_KEY.get(key),
-  };
-}
-
 /** The caller's authoritative `[[e:voice-interrupt]]` turn already carries
  * this event. Keep the duplicate typed entry durable for transcript history
- * and diagnosis, but do not send a second copy to the model. */
+ * and diagnosis, but do not send a second copy to the model.
+ *
+ * This is NOT a history mutation and survives the roll-up reversal below: it is
+ * a constant, per-turn suppression of an exact duplicate of content already in
+ * the request. It removes nothing the model would otherwise have seen once, and
+ * it never changes with history, so the prefix it produces is byte-stable turn
+ * to turn. Eliding an EARLIER entry because a LATER one arrived is the thing
+ * that was removed. */
 function isDuplicateVoiceInterruptionEntry(meta: SystemEntryMeta): boolean {
   return (
     meta.type === "system-notice" &&
     meta.data?.source === "voice" &&
     meta.data?.event === "interrupted"
   );
-}
-
-/**
- * A keyed entry can opt into bounded model history without changing the durable
- * transcript. The newest explicit limit wins for that key and applies to older
- * entries too, so enabling the policy also cleans up existing history. The small
- * built-in map applies the new policy immediately to legacy Speak-back and voice
- * entries that predate `modelContextLimit`.
- */
-function rollUpSystemEntries(messages: AgentMessage[]): AgentMessage[] {
-  const groups = new Map<string, { indices: number[]; limit?: number }>();
-  for (let index = 0; index < messages.length; index += 1) {
-    const rollup = systemEntryRollup(messages[index]!);
-    if (!rollup) {
-      continue;
-    }
-    const group = groups.get(rollup.key) ?? { indices: [] };
-    group.indices.push(index);
-    if (rollup.limit !== undefined) {
-      group.limit = rollup.limit;
-    }
-    groups.set(rollup.key, group);
-  }
-
-  const removedIndices = new Set<number>();
-  for (const group of groups.values()) {
-    if (group.limit === undefined || group.indices.length <= group.limit) {
-      continue;
-    }
-    const firstRetained = group.indices[group.indices.length - group.limit]!;
-    for (const index of group.indices) {
-      if (index >= firstRetained) {
-        continue;
-      }
-      removedIndices.add(index);
-      if (isHiddenInternalSystemTurnAssistant(messages[index + 1])) {
-        removedIndices.add(index + 1);
-      }
-    }
-  }
-  if (removedIndices.size === 0) {
-    return messages;
-  }
-
-  return messages.filter((_, index) => !removedIndices.has(index));
 }
 
 function applySystemMessageExplanations(
@@ -275,16 +202,27 @@ function applySystemMessageExplanations(
 
 /**
  * Convert typed transcript system entries into model-facing user context.
- * Superseded opt-in keyed entries are rolled up first, then explicit
- * widget-mirrored duplicates are omitted. The marker stays on text blocks
- * while history validation and limiting run so the first surviving entry can
- * receive the explanation at the provider seam.
+ *
+ * **The request's history IS the transcript.** It changes only by delete,
+ * rewind or compaction -- never because a later entry arrived. Between
+ * 2026-07-15 (`4b03e0d80`) and this change, an entry carrying a `rollupKey`
+ * with a `modelContextLimit` had its older copies REMOVED from this array, from
+ * the middle, while the transcript kept them. Two costs followed: the model
+ * silently lost content the operator could still see, and the removal moved the
+ * provider's cache prefix, so every arrival of a rolled-up kind rewrote the
+ * message cache from the elided position onward. `rollupKey` now means display
+ * grouping only; the model sees what the transcript holds.
+ *
+ * The one surviving omission is the widget-mirrored voice duplicate below,
+ * which is a constant per-turn suppression rather than a history mutation.
+ *
+ * The marker stays on text blocks while history validation and limiting run so
+ * the first surviving entry can receive the explanation at the provider seam.
  */
 export function prepareSystemMessagesForModel(messages: AgentMessage[]): AgentMessage[] {
-  const rolledUp = rollUpSystemEntries(messages);
   let touched = false;
   const converted: AgentMessage[] = [];
-  for (const message of rolledUp) {
+  for (const message of messages) {
     const raw = message as unknown as Record<string, unknown>;
     const meta = normalizeSystemEntryMeta(raw.openclawSystem);
     if (!meta) {
@@ -297,7 +235,7 @@ export function prepareSystemMessagesForModel(messages: AgentMessage[]): AgentMe
     }
     converted.push(convertSystemMessage(message, meta));
   }
-  return applySystemMessageExplanations(touched ? converted : rolledUp, false);
+  return applySystemMessageExplanations(touched ? converted : messages, false);
 }
 
 /**

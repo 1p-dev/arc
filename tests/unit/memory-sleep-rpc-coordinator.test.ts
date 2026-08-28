@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   countInboxFiles: vi.fn(),
   deleteMemorySystem: vi.fn(),
-  disableForDeletion: vi.fn(),
+  deleteCoordinated: vi.fn(),
   getMemorySystem: vi.fn(),
   getMemorySystemDetail: vi.fn(),
   readState: vi.fn(),
@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../plugin/src/engram-coordinator-bridge.js", () => ({
-  disableCoordinatedSleepForDeletion: mocks.disableForDeletion,
+  deleteCoordinatedMemory: mocks.deleteCoordinated,
   readCoordinatedMemoryState: mocks.readState,
   readCoordinatedMemoryStates: mocks.readStates,
   readCoordinatedMemorySettings: vi.fn(),
@@ -48,11 +48,11 @@ describe("Memory sleep RPC coordinator delegation", () => {
     vi.clearAllMocks();
     handlers.clear();
     mocks.deleteMemorySystem.mockReturnValue(true);
-    mocks.disableForDeletion.mockResolvedValue({
+    mocks.deleteCoordinated.mockResolvedValue({
       slug: "work",
-      sleepEnabled: false,
-      thresholdFiles: 10,
-      thresholdMinutes: 60,
+      memorySettingsDeleted: true,
+      queueItemSettled: false,
+      cancelledRunId: null,
     });
     mocks.getMemorySystem.mockReturnValue({
       slug: "work",
@@ -127,26 +127,39 @@ describe("Memory sleep RPC coordinator delegation", () => {
     });
   });
 
-  it("drains Sleep through the coordinator before unregistering a Memory Space", async () => {
+  it("removes the coordinator row before unregistering a Memory Space", async () => {
+    // Was "drains Sleep through the coordinator before unregistering". #643
+    // replaced the drain with a real delete, because disabling sleep left the
+    // coordinator's `engram_memory_settings` row behind for ever. The assertion
+    // that matters is unchanged and is still the ORDER: the coordinator is dealt
+    // with while the registry row that locates the Space still resolves.
     await expect(request("memory_systems.delete", { slug: "work" })).resolves.toEqual({
       ok: true,
       payload: { ok: true, trashed_to: null },
     });
 
-    expect(mocks.disableForDeletion).toHaveBeenCalledWith("work");
+    expect(mocks.deleteCoordinated).toHaveBeenCalledWith("work");
     expect(mocks.deleteMemorySystem).toHaveBeenCalledWith("work");
-    expect(mocks.disableForDeletion.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(mocks.deleteCoordinated.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.deleteMemorySystem.mock.invocationCallOrder[0]!,
     );
   });
 
-  it("keeps the Memory Space registered when the coordinator drain fails", async () => {
-    mocks.disableForDeletion.mockRejectedValue(new Error("engram_memory_space_not_found"));
+  it("keeps the Memory Space registered when the coordinator delete fails", async () => {
+    mocks.deleteCoordinated.mockRejectedValue(new Error("engram_memory_space_not_found"));
 
-    await expect(request("memory_systems.delete", { slug: "work" })).resolves.toEqual({
-      ok: false,
-      payload: { message: "engram_memory_space_not_found" },
-    });
+    // Fail closed: a Space you can retry deleting beats a coordinator row that
+    // nothing can ever remove. The message now names the retry (#643) rather
+    // than surfacing the bare cause, so assert both halves.
+    const result = (await request("memory_systems.delete", { slug: "work" })) as {
+      ok: boolean;
+      payload: { message: string };
+    };
+    expect(result.ok).toBe(false);
+    expect(result.payload.message).toContain(
+      "coordinator unreachable; the Space was not unregistered, delete again when the gateway is up",
+    );
+    expect(result.payload.message).toContain("engram_memory_space_not_found");
     expect(mocks.deleteMemorySystem).not.toHaveBeenCalled();
   });
 });

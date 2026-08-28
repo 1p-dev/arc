@@ -41,6 +41,7 @@ import {
 import { startArtifactRun } from "../flowArtifactRunner.js";
 import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
 import { callAgent, validateJsonSchema } from "../flowRuntimeGateway.js";
+import { truncateForModel } from "../truncate-for-model.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -97,7 +98,9 @@ async function askAgent(api: OpenClawPluginApi, params: Record<string, unknown>)
     ownerRunId,
     ownerStep: typeof params.ownerStep === "string" ? params.ownerStep : null,
     target: { agent },
-    goal: prompt.slice(0, 500), // first 500 chars; full prompt isn't goal
+    // The goal is an excerpt of the prompt, not the prompt. Say so, or a
+    // reader treats a cut goal as the whole ask.
+    goal: truncateForModel(prompt, 500, { what: "goal" }),
     schema,
     idleTimeoutMs: 0, // n/a for agent
     hardTimeoutMs,
