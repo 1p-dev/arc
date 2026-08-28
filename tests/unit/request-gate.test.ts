@@ -1,284 +1,398 @@
-import { afterEach, describe, expect, it } from "vitest";
+// Characterisation tests for the process-wide request gate, written against the
+// plugin implementation before chunk 01 moves it into the gateway. They pin the
+// four things callers actually depend on and that nothing else in the tree
+// re-implements: FIFO admission under a width, load shedding that never starts
+// the work, an execution deadline that begins AFTER admission, and the
+// globalThis registry that makes one key mean one gate per process.
+//
+// Every test uses a unique gate key. The registry is deliberately process-wide,
+// so a shared key would leak state between cases in the same file.
 
+import { describe, expect, it } from "vitest";
 import {
+  abortReasonError,
+  deleteGateIfIdle,
   Gate,
+  gateWidthFromEnv,
   GateQueueFullError,
   GateSkippedError,
   GateTimeoutError,
-  deleteGateIfIdle,
-  gateWidthFromEnv,
   getGate,
 } from "../../plugin/src/request-gate.js";
 
-// Gates are process-wide singletons keyed on globalThis -- give every test
-// its own key so runs can't bleed into each other.
 let keySeq = 0;
-function freshKey(): string {
-  return `test-gate-${process.pid}-${++keySeq}`;
+function uniqueKey(name: string): string {
+  keySeq += 1;
+  return `test-${name}-${keySeq}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((r) => {
+/** A promise plus the resolver, so a test can hold work inside the gate. */
+function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
     resolve = r;
   });
   return { promise, resolve };
 }
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-afterEach(() => {
-  delete process.env.TEST_GATE_WIDTH;
-});
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe("getGate", () => {
-  it("respects the width: at most `max` callers run concurrently", async () => {
-    const gate = getGate(freshKey(), 2);
-    let active = 0;
-    let peak = 0;
-    const release = deferred();
+  it("returns a gate bound to one shared state per key", async () => {
+    const key = uniqueKey("shared-state");
+    const first = getGate(key, 1);
+    const second = getGate(key, 1);
+    expect(first).not.toBe(second);
 
-    const tasks = Array.from({ length: 5 }, () =>
-      gate.run({}, async () => {
-        active++;
-        peak = Math.max(peak, active);
-        await release.promise;
-        active--;
+    const held = deferred();
+    const order: string[] = [];
+    const a = first.run({}, async () => {
+      order.push("a-start");
+      await held.promise;
+      order.push("a-end");
+    });
+    await sleep(5);
+    const b = second.run({}, async () => {
+      order.push("b-start");
+    });
+    await sleep(5);
+
+    // Two Gate objects, one width of one: b has not started.
+    expect(order).toEqual(["a-start"]);
+    held.resolve();
+    await Promise.all([a, b]);
+    expect(order).toEqual(["a-start", "a-end", "b-start"]);
+  });
+
+  it("refreshes the width on every call, and a shrunk width drains instead of back-filling", async () => {
+    const key = uniqueKey("shrink");
+    const started: number[] = [];
+    const held = [deferred(), deferred(), deferred()];
+    const wide = getGate(key, 3);
+    const runs = held.map((h, i) =>
+      wide.run({}, async () => {
+        started.push(i);
+        await h.promise;
       }),
     );
+    await sleep(5);
+    expect(started).toEqual([0, 1, 2]);
 
-    await sleep(20);
-    expect(peak).toBe(2);
-    release.resolve();
-    await Promise.all(tasks);
-    expect(peak).toBe(2);
+    // Shrink to one and queue a fourth caller behind the three in flight.
+    const narrow = getGate(key, 1);
+    let fourthStarted = false;
+    const fourth = narrow.run({}, async () => {
+      fourthStarted = true;
+    });
+
+    held[0].resolve();
+    await runs[0];
+    await sleep(5);
+    // active (2) is still >= max (1), so releasing one slot admits nobody.
+    expect(fourthStarted).toBe(false);
+
+    held[1].resolve();
+    held[2].resolve();
+    await Promise.all([runs[1], runs[2], fourth]);
+    expect(fourthStarted).toBe(true);
   });
 
-  it("admits queued callers in FIFO order", async () => {
-    const gate = getGate(freshKey(), 1);
+  it("treats a non-finite or non-positive width as unbounded", async () => {
+    for (const width of [0, -1, Number.NaN]) {
+      const key = uniqueKey("unbounded");
+      const gate = getGate(key, width);
+      const held = deferred();
+      let inFlight = 0;
+      const runs = [0, 1, 2, 3, 4].map(() =>
+        gate.run({}, async () => {
+          inFlight += 1;
+          await held.promise;
+        }),
+      );
+      await sleep(5);
+      expect(inFlight).toBe(5);
+      held.resolve();
+      await Promise.all(runs);
+    }
+  });
+});
+
+describe("admission", () => {
+  it("is FIFO", async () => {
+    const key = uniqueKey("fifo");
+    const gate = getGate(key, 1);
     const order: number[] = [];
-    const first = deferred();
+    const held = deferred();
 
-    const t1 = gate.run({}, async () => {
-      await first.promise;
-      order.push(1);
-    });
-    const t2 = gate.run({}, async () => {
-      order.push(2);
-    });
-    const t3 = gate.run({}, async () => {
-      order.push(3);
-    });
-
-    await sleep(10);
-    first.resolve();
-    await Promise.all([t1, t2, t3]);
-    expect(order).toEqual([1, 2, 3]);
-  });
-
-  it("sheds a caller not admitted within admitWithinMs (work never starts)", async () => {
-    const gate = getGate(freshKey(), 1);
-    const release = deferred();
-    let secondRan = false;
-
-    const t1 = gate.run({}, async () => {
-      await release.promise;
-    });
-    const t2 = gate.run({ admitWithinMs: 20 }, async () => {
-      secondRan = true;
-      return "ran";
-    });
-
-    await expect(t2).rejects.toBeInstanceOf(GateSkippedError);
-    expect(secondRan).toBe(false);
-
-    release.resolve();
-    await t1;
-
-    // A shed waiter must not poison the queue: the slot is free again.
-    await expect(gate.run({}, async () => "ok")).resolves.toBe("ok");
-  });
-
-  it("bounds queued callers without disturbing admitted work", async () => {
-    const gate = getGate(freshKey(), 1);
-    const release = deferred();
     const first = gate.run({}, async () => {
-      await release.promise;
+      order.push(0);
+      await held.promise;
     });
-    const queued = gate.run({ maxQueueDepth: 1 }, async () => "queued");
-    await expect(gate.run({ maxQueueDepth: 1 }, async () => "never")).rejects.toBeInstanceOf(
-      GateQueueFullError,
+    await sleep(5);
+    const queued = [1, 2, 3].map((n) =>
+      gate.run({}, async () => {
+        order.push(n);
+      }),
     );
+    held.resolve();
+    await Promise.all([first, ...queued]);
+    expect(order).toEqual([0, 1, 2, 3]);
+  });
 
-    release.resolve();
-    await expect(queued).resolves.toBe("queued");
+  it("sheds with GateSkippedError, and the shed caller's work never starts", async () => {
+    const key = uniqueKey("shed");
+    const gate = getGate(key, 1);
+    const held = deferred();
+    let shedWorkRan = false;
+
+    const first = gate.run({}, async () => {
+      await held.promise;
+    });
+    await sleep(5);
+
+    await expect(
+      gate.run({ admitWithinMs: 20 }, async () => {
+        shedWorkRan = true;
+      }),
+    ).rejects.toBeInstanceOf(GateSkippedError);
+    expect(shedWorkRan).toBe(false);
+
+    held.resolve();
     await first;
   });
 
-  it("aborts the signal timeoutMs AFTER admission, not from enqueue time", async () => {
-    const gate = getGate(freshKey(), 1);
-    const release = deferred();
-
-    const t1 = gate.run({}, async () => {
-      await release.promise;
+  it("names the gate and the wait in the shed error", async () => {
+    const key = uniqueKey("shed-message");
+    const gate = getGate(key, 1);
+    const held = deferred();
+    const first = gate.run({}, async () => {
+      await held.promise;
     });
+    await sleep(5);
 
-    // Queued for ~50ms, then admitted with a 40ms execution deadline.
-    // If the deadline counted queue wait it would already be expired.
-    const t2 = gate.run({ timeoutMs: 40 }, async (signal) => {
-      expect(signal.aborted).toBe(false);
-      await sleep(15);
-      expect(signal.aborted).toBe(false); // inside the post-admission window
-      await sleep(60);
-      return signal.aborted;
-    });
+    const error = await gate.run({ admitWithinMs: 15 }, async () => undefined).catch((e) => e);
+    expect(error).toBeInstanceOf(GateSkippedError);
+    expect((error as Error).name).toBe("GateSkippedError");
+    expect((error as Error).message).toContain(key);
+    expect((error as Error).message).toContain("15ms");
 
-    await sleep(50);
-    release.resolve();
-    await t1;
-    expect(await t2).toBe(true);
-
-    // The abort reason names the gate and carries the GateTimeoutError name.
-    const t3 = gate.run({ timeoutMs: 10 }, async (signal) => {
-      await sleep(40);
-      return signal.reason;
-    });
-    const reason = (await t3) as Error;
-    expect(reason).toBeInstanceOf(GateTimeoutError);
-    expect(reason.name).toBe("GateTimeoutError");
+    held.resolve();
+    await first;
   });
 
-  it("releases the slot when fn throws", async () => {
-    const gate = getGate(freshKey(), 1);
+  it("rejects with GateQueueFullError once maxQueueDepth callers are waiting", async () => {
+    const key = uniqueKey("queue-full");
+    const gate = getGate(key, 1);
+    const held = deferred();
+    const first = gate.run({}, async () => {
+      await held.promise;
+    });
+    await sleep(5);
+
+    const waiting = [0, 1].map(() => gate.run({ maxQueueDepth: 2 }, async () => undefined));
+    await sleep(5);
+
+    await expect(
+      gate.run({ maxQueueDepth: 2 }, async () => undefined),
+    ).rejects.toBeInstanceOf(GateQueueFullError);
+
+    held.resolve();
+    await Promise.all([first, ...waiting]);
+  });
+
+  it("frees the queue slot a shed caller held, so a later caller is not rejected as full", async () => {
+    const key = uniqueKey("shed-frees-slot");
+    const gate = getGate(key, 1);
+    const held = deferred();
+    const first = gate.run({}, async () => {
+      await held.promise;
+    });
+    await sleep(5);
+
+    // One waiter that sheds quickly; it must leave the queue when it does,
+    // rather than sitting there until a release() sweeps past it.
+    await expect(
+      gate.run({ admitWithinMs: 10, maxQueueDepth: 1 }, async () => undefined),
+    ).rejects.toBeInstanceOf(GateSkippedError);
+
+    const later = gate.run({ maxQueueDepth: 1 }, async () => "ok");
+    held.resolve();
+    await expect(later).resolves.toBe("ok");
+    await first;
+  });
+
+  it("waits indefinitely when admitWithinMs is omitted", async () => {
+    const key = uniqueKey("wait-forever");
+    const gate = getGate(key, 1);
+    const held = deferred();
+    const first = gate.run({}, async () => {
+      await held.promise;
+    });
+    await sleep(5);
+    const second = gate.run({}, async () => "admitted");
+    await sleep(30);
+    held.resolve();
+    await expect(second).resolves.toBe("admitted");
+    await first;
+  });
+});
+
+describe("the execution deadline", () => {
+  it("aborts the supplied signal with GateTimeoutError, and only after admission", async () => {
+    const key = uniqueKey("deadline");
+    const gate = getGate(key, 1);
+    const held = deferred();
+    const first = gate.run({}, async () => {
+      await held.promise;
+    });
+    await sleep(5);
+
+    // Queued for ~40ms behind `first`, then given a 30ms deadline. If the queue
+    // wait ate the deadline the signal would already be aborted on entry.
+    const second = gate.run({ timeoutMs: 30 }, async (signal) => {
+      expect(signal.aborted).toBe(false);
+      await sleep(60);
+      return signal;
+    });
+    await sleep(40);
+    held.resolve();
+
+    const signal = await second;
+    expect(signal.aborted).toBe(true);
+    expect(signal.reason).toBeInstanceOf(GateTimeoutError);
+    expect((signal.reason as Error).message).toContain(key);
+    await first;
+  });
+
+  it("leaves the signal alone when the work finishes first", async () => {
+    const key = uniqueKey("no-deadline-hit");
+    const gate = getGate(key, 1);
+    const signal = await gate.run({ timeoutMs: 200 }, async (s) => {
+      await sleep(5);
+      return s;
+    });
+    expect(signal.aborted).toBe(false);
+  });
+
+  it("ignores a non-positive or non-finite deadline", async () => {
+    for (const timeoutMs of [0, -5, Number.POSITIVE_INFINITY]) {
+      const gate = getGate(uniqueKey("bad-deadline"), 1);
+      const signal = await gate.run({ timeoutMs }, async (s) => {
+        await sleep(5);
+        return s;
+      });
+      expect(signal.aborted).toBe(false);
+    }
+  });
+
+  it("releases the slot when the work throws", async () => {
+    const key = uniqueKey("release-on-throw");
+    const gate = getGate(key, 1);
     await expect(
       gate.run({}, async () => {
         throw new Error("boom");
       }),
     ).rejects.toThrow("boom");
-    await expect(gate.run({}, async () => "ok")).resolves.toBe("ok");
+    // The slot is free again: a second caller with a short admission window
+    // would shed if release() had been skipped.
+    await expect(gate.run({ admitWithinMs: 20 }, async () => "ok")).resolves.toBe("ok");
   });
+});
 
-  it("is unbounded when max <= 0", async () => {
-    const gate = getGate(freshKey(), 0);
-    let active = 0;
-    let peak = 0;
-    const release = deferred();
-    const tasks = Array.from({ length: 8 }, () =>
-      gate.run({}, async () => {
-        active++;
-        peak = Math.max(peak, active);
-        await release.promise;
-        active--;
-      }),
-    );
-    await sleep(10);
-    release.resolve();
-    await Promise.all(tasks);
-    expect(peak).toBe(8);
-  });
-
-  it("honours a shrunk width under sustained load (release re-checks max)", async () => {
-    const key = freshKey();
-    const gate = getGate(key, 2);
-    let active = 0;
-    let peakAfterShrink = 0;
-    let shrunk = false;
-    const gates: Array<ReturnType<typeof deferred>> = [];
-
-    const tasks = Array.from({ length: 6 }, (_, i) => {
-      const d = deferred();
-      gates.push(d);
-      return gate.run({}, async () => {
-        active++;
-        if (shrunk) peakAfterShrink = Math.max(peakAfterShrink, active);
-        await d.promise;
-        active--;
-      });
-    });
-
-    await sleep(10);
-    expect(active).toBe(2);
-    // Shrink to 1 while both slots are busy and the queue is non-empty.
-    getGate(key, 1);
-    shrunk = true;
-    gates.forEach((d, i) => setTimeout(() => d.resolve(), (i + 1) * 15));
-    await Promise.all(tasks);
-    expect(peakAfterShrink).toBeLessThanOrEqual(1);
-  });
-
-  it("removes a shed waiter from the queue immediately", async () => {
-    const gate = getGate(freshKey(), 1);
-    const release = deferred();
-    const t1 = gate.run({}, async () => {
-      await release.promise;
-    });
-    const shed = gate.run({ admitWithinMs: 10 }, async () => "never");
-    await expect(shed).rejects.toBeInstanceOf(GateSkippedError);
-
-    // Internal state: the cancelled waiter must not linger in the queue.
-    const registry = (globalThis as Record<string, unknown>).__easyRequestGates as Map<
-      string,
-      { queue: unknown[] }
-    >;
-    const lingering = [...registry.values()].reduce((n, s) => n + s.queue.length, 0);
-    expect(lingering).toBe(0);
-
-    release.resolve();
-    await t1;
-  });
-
-  it("shares state per key across getGate calls (process-wide singleton)", async () => {
-    const key = freshKey();
-    const a: Gate = getGate(key, 1);
-    const b: Gate = getGate(key, 1);
-    const release = deferred();
-    let bStarted = false;
-
-    const t1 = a.run({}, async () => {
-      await release.promise;
-    });
-    const t2 = b.run({}, async () => {
-      bStarted = true;
-    });
-
-    await sleep(10);
-    expect(bStarted).toBe(false); // b queued behind a's slot
-    release.resolve();
-    await Promise.all([t1, t2]);
-    expect(bStarted).toBe(true);
-  });
-
-  it("evicts an explicitly released short-lived gate only when idle", async () => {
-    const key = freshKey();
+describe("deleteGateIfIdle", () => {
+  it("removes an idle gate and reports it", async () => {
+    const key = uniqueKey("idle");
     const gate = getGate(key, 1);
-    const release = deferred();
-    const running = gate.run({}, async () => {
-      await release.promise;
-    });
-
-    expect(deleteGateIfIdle(key)).toBe(false);
-    release.resolve();
-    await running;
+    await gate.run({}, async () => undefined);
     expect(deleteGateIfIdle(key)).toBe(true);
+    // Gone: a second delete finds nothing.
+    expect(deleteGateIfIdle(key)).toBe(false);
+  });
 
-    const registry = (globalThis as Record<string, unknown>).__easyRequestGates as Map<
-      string,
-      unknown
-    >;
-    expect(registry.has(key)).toBe(false);
+  it("refuses while a caller is running or queued", async () => {
+    const key = uniqueKey("busy");
+    const gate = getGate(key, 1);
+    const held = deferred();
+    const first = gate.run({}, async () => {
+      await held.promise;
+    });
+    await sleep(5);
+    expect(deleteGateIfIdle(key)).toBe(false);
+
+    const queued = gate.run({}, async () => undefined);
+    expect(deleteGateIfIdle(key)).toBe(false);
+
+    held.resolve();
+    await Promise.all([first, queued]);
+    expect(deleteGateIfIdle(key)).toBe(true);
+  });
+
+  it("reports false for a key that was never used", () => {
+    expect(deleteGateIfIdle(uniqueKey("never"))).toBe(false);
+  });
+});
+
+describe("abortReasonError", () => {
+  it("passes a gate error through un-wrapped so callers can classify by name", () => {
+    const controller = new AbortController();
+    const reason = new GateTimeoutError("k", 10);
+    controller.abort(reason);
+    const error = abortReasonError(controller.signal);
+    expect(error).toBe(reason);
+    expect(error.name).toBe("GateTimeoutError");
+  });
+
+  it("wraps a non-Error reason", () => {
+    const controller = new AbortController();
+    controller.abort("cancelled by operator");
+    expect(abortReasonError(controller.signal).message).toBe("cancelled by operator");
+  });
+
+  it("renders an aborted signal with no reason", () => {
+    const controller = new AbortController();
+    controller.abort(undefined);
+    // AbortController.abort(undefined) installs a DOMException reason of its
+    // own, so this asserts only that the helper always yields an Error.
+    expect(abortReasonError(controller.signal)).toBeInstanceOf(Error);
   });
 });
 
 describe("gateWidthFromEnv", () => {
-  it("falls back when unset or blank, maps <= 0 to unbounded", () => {
-    expect(gateWidthFromEnv("TEST_GATE_WIDTH", 3)).toBe(3);
-    process.env.TEST_GATE_WIDTH = "  ";
-    expect(gateWidthFromEnv("TEST_GATE_WIDTH", 3)).toBe(3);
-    process.env.TEST_GATE_WIDTH = "5";
-    expect(gateWidthFromEnv("TEST_GATE_WIDTH", 3)).toBe(5);
-    process.env.TEST_GATE_WIDTH = "0";
-    expect(gateWidthFromEnv("TEST_GATE_WIDTH", 3)).toBe(Infinity);
-    process.env.TEST_GATE_WIDTH = "junk";
-    expect(gateWidthFromEnv("TEST_GATE_WIDTH", 3)).toBe(3);
+  const ENV = "EASY_TEST_GATE_WIDTH";
+  const withEnv = <T>(value: string | undefined, fn: () => T): T => {
+    const previous = process.env[ENV];
+    if (value === undefined) delete process.env[ENV];
+    else process.env[ENV] = value;
+    try {
+      return fn();
+    } finally {
+      if (previous === undefined) delete process.env[ENV];
+      else process.env[ENV] = previous;
+    }
+  };
+
+  it("falls back when unset or blank", () => {
+    expect(withEnv(undefined, () => gateWidthFromEnv(ENV, 4))).toBe(4);
+    expect(withEnv("   ", () => gateWidthFromEnv(ENV, 4))).toBe(4);
+  });
+
+  it("reads a positive width", () => {
+    expect(withEnv("7", () => gateWidthFromEnv(ENV, 4))).toBe(7);
+    expect(withEnv(" 7 ", () => gateWidthFromEnv(ENV, 4))).toBe(7);
+  });
+
+  it("treats zero and negatives as unbounded", () => {
+    expect(withEnv("0", () => gateWidthFromEnv(ENV, 4))).toBe(Infinity);
+    expect(withEnv("-3", () => gateWidthFromEnv(ENV, 4))).toBe(Infinity);
+  });
+
+  it("falls back on a value that is not a number", () => {
+    expect(withEnv("wide", () => gateWidthFromEnv(ENV, 4))).toBe(4);
+  });
+});
+
+describe("the exported Gate class", () => {
+  it("is the type getGate hands back", () => {
+    expect(getGate(uniqueKey("instance"), 1)).toBeInstanceOf(Gate);
   });
 });
