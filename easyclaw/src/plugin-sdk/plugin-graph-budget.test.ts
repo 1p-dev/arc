@@ -52,9 +52,9 @@ const MODULE_BUDGET = 4200;
 
 type Graph = { inputs: string[]; chainTo: (target: string) => string };
 
-async function buildGraph(): Promise<Graph> {
+async function buildGraph(entry: string = ENTRY): Promise<Graph> {
   const result = await build({
-    entryPoints: [resolve(REPO_ROOT, ENTRY)],
+    entryPoints: [resolve(REPO_ROOT, entry)],
     bundle: true,
     platform: "node",
     format: "esm",
@@ -71,10 +71,10 @@ async function buildGraph(): Promise<Graph> {
 
   const inputs = result.metafile.inputs;
   const entryKey =
-    Object.keys(inputs).find((name) => name === ENTRY) ??
-    Object.keys(inputs).find((name) => name.endsWith(ENTRY));
+    Object.keys(inputs).find((name) => name === entry) ??
+    Object.keys(inputs).find((name) => name.endsWith(entry));
   if (!entryKey) {
-    throw new Error(`entry ${ENTRY} missing from metafile`);
+    throw new Error(`entry ${entry} missing from metafile`);
   }
 
   const edges = new Map<string, string[]>();
@@ -141,4 +141,100 @@ describe("provider plugin import graph budget", () => {
       `${ENTRY} pulls ${graph.inputs.length} modules (budget ${MODULE_BUDGET})`,
     ).toBeLessThanOrEqual(MODULE_BUDGET);
   });
+});
+
+/**
+ * The same guard, pointed at the migration seams.
+ *
+ * The entry above measures ONE provider plugin, which is why six `easy-*` seams could be
+ * added during chunk 01 with this file green throughout: no `src/plugin-sdk/*` entrypoint
+ * was ever an entry of it, so a seam reaching a channel extension was invisible. These
+ * entries close that. A seam is exactly the shape that goes wrong -- it is imported by
+ * plugin code that runs in the gateway process and, in the plugin test lane, by suites
+ * whose aliases cover only a handful of subpaths, so an accidental edge into an extension
+ * surfaces there as "cannot find package openclaw/plugin-sdk/<something>" in a file the
+ * suite has never heard of.
+ *
+ * Ceilings are the measured size of each graph at the time of writing, with no slack, per
+ * the convention on the budget above: raise one only with a measurement showing the added
+ * modules are genuinely needed.
+ */
+const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExtension?: string }> =
+  [
+    { subpath: "easy-orchestration", modules: 2 },
+    { subpath: "easy-routing", modules: 3 },
+    { subpath: "easy-paths", modules: 4 },
+    { subpath: "easy-infra", modules: 6 },
+    { subpath: "easy-platform", modules: 6 },
+    { subpath: "easy-gateway", modules: 379 },
+    // 3,486 is most of the anthropic entry's own 4,200 ceiling. Both of these reach it
+    // through the config graph, which pulls the plugin runtime; neither reaches a channel
+    // extension, which is the line that matters, but neither is cheap either.
+    { subpath: "easy-agents", modules: 3486 },
+    { subpath: "easy-config", modules: 3486 },
+    {
+      subpath: "easy-session-files",
+      modules: 3537,
+      // KNOWN EXCEPTION, measured 2026-08-28. Reaches
+      // extensions/discord/src/session-key-normalization.ts through config/sessions'
+      // explicit-session-key normalisation.
+      reachesChannelExtension: "config/sessions -> explicit-session-key-normalization",
+    },
+    {
+      subpath: "easy-sessions",
+      modules: 8679,
+      // KNOWN EXCEPTION, measured 2026-08-28 and reported rather than patched over. 8,679
+      // modules is the 2026-08-13 incident's own number. surface-presence imports the
+      // gateway's system-entry writer, and that writer's graph reaches every channel
+      // extension by 772 distinct paths -- through config/sessions, the plugins runtime and
+      // the provider catalogue, none of which chunk 01 owns. Cutting the agent runner's two
+      // channel-barrel imports does NOT clear it: signal alone stays reachable by seven
+      // paths, the next through pi-embedded-runner/run/attempt.ts.
+      reachesChannelExtension: "surface-presence -> gateway/system-entry",
+    },
+  ];
+
+describe("migration seam import graph budget", () => {
+  const graphs = new Map<string, Graph>();
+
+  beforeAll(async () => {
+    for (const seam of SEAM_BUDGETS) {
+      graphs.set(seam.subpath, await buildGraph(`src/plugin-sdk/${seam.subpath}.ts`));
+    }
+  }, 300_000);
+
+  for (const seam of SEAM_BUDGETS) {
+    const channelRule = FORBIDDEN.find((rule) => rule.label === "channel extensions")!;
+
+    if (seam.reachesChannelExtension) {
+      it(`records ${seam.subpath} as the known channel-extension exception`, () => {
+        const graph = graphs.get(seam.subpath)!;
+        const hit = graph.inputs.find((name) => channelRule.pattern.test(name));
+        // Asserted as PRESENT on purpose: when the underlying edge is fixed this fails,
+        // which is the prompt to delete the exception rather than let it rot.
+        expect(hit, `${seam.subpath} no longer reaches a channel extension -- delete this exception`).toBeTruthy();
+      });
+      continue;
+    }
+
+    it(`${seam.subpath} does not reach a channel extension`, () => {
+      const graph = graphs.get(seam.subpath)!;
+      const hit = graph.inputs.find((name) => channelRule.pattern.test(name));
+      expect(
+        hit
+          ? `src/plugin-sdk/${seam.subpath}.ts reaches a channel extension:\n  ${graph.chainTo(hit)}`
+          : null,
+      ).toBeNull();
+    });
+  }
+
+  for (const seam of SEAM_BUDGETS) {
+    it(`${seam.subpath} stays within its module budget`, () => {
+      const graph = graphs.get(seam.subpath)!;
+      expect(
+        graph.inputs.length,
+        `src/plugin-sdk/${seam.subpath}.ts pulls ${graph.inputs.length} modules (budget ${seam.modules})`,
+      ).toBeLessThanOrEqual(seam.modules);
+    });
+  }
 });
