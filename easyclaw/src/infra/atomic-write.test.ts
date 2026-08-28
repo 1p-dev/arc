@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { uniqueTempPath, writeFileAtomic } from "../../plugin/src/atomic-write.js";
+import { uniqueTempPath, writeFileAtomic } from "./atomic-write.js";
 
 async function freshDir(): Promise<string> {
   const dir = path.join(

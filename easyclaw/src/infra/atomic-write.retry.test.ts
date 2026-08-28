@@ -21,7 +21,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...mocked, default: mocked };
 });
 
-const { writeFileAtomic } = await import("../../plugin/src/atomic-write.js");
+const { writeFileAtomic } = await import("./atomic-write.js");
 
 function errno(code: string): NodeJS.ErrnoException {
   const err = new Error(code) as NodeJS.ErrnoException;

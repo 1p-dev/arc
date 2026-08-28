@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { uniqueTempPath } from "./atomic-write.js";
+import { uniqueTempPath } from "openclaw/plugin-sdk/easy-infra";
 import { getConfigPath } from "./openclaw-paths.js";
 
 function canonicalTargetPath(filePath: string): string {
