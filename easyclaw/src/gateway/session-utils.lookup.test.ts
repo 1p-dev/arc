@@ -19,13 +19,13 @@ import {
   pruneLegacyStoreKeys,
   resolveGatewaySessionStoreTarget,
   resolveSessionStoreKey,
-} from "./session-utils.js";
+} from "./session-utils.lookup.js";
 
 /**
  * Characterisation of the session-store lookup cluster: the canonical store key,
  * the store target with its legacy key variants, and the per-turn point query
- * behind `loadSessionEntry`. Pinned before the cluster leaves the session-utils
- * hub so the move can be proven byte-identical.
+ * behind `loadSessionEntry`. Pinned against the session-utils hub before the
+ * cluster moved here, unchanged by the move.
  */
 
 /**

@@ -13,7 +13,7 @@ import {
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import { clearConfigCache, writeConfigFile } from "../config/config.js";
 import type { OpenClawConfig } from "../config/config.js";
-import { resolveSessionEntryByKey, saveSessionStore, type SessionEntry } from "../config/sessions.js";
+import { saveSessionStore, type SessionEntry } from "../config/sessions.js";
 import { setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { withEnv } from "../test-utils/env.js";
@@ -25,26 +25,13 @@ import {
   listSessionsFromStore,
   listSessionsFromStoreCooperatively,
   loadCombinedSessionStoreForGateway,
-  loadSessionEntry,
   loadSessionGroup,
   loadSessionGroupCooperatively,
   parseGroupKey,
-  pruneLegacyStoreKeys,
-  resolveGatewaySessionStoreTarget,
   resolveSessionModelIdentityRef,
   resolveSessionModelRef,
   resolveSessionThinkingState,
-  resolveSessionStoreKey,
 } from "./session-utils.js";
-
-/**
- * Realpath a store path without requiring the file itself to exist: the SQLite
- * migration consumes the legacy sessions.json once it has imported it, so only
- * the containing directory is guaranteed to still be on disk.
- */
-function resolveSyncRealpath(filePath: string): string {
-  return path.join(fs.realpathSync.native(path.dirname(filePath)), path.basename(filePath));
-}
 
 function createSymlinkOrSkip(targetPath: string, linkPath: string): boolean {
   try {
@@ -132,233 +119,6 @@ describe("gateway session utils", () => {
     expect(classifySessionKey("main")).toBe("direct");
     const entry = { chatType: "group" } as SessionEntry;
     expect(classifySessionKey("main", entry)).toBe("group");
-  });
-
-  test("resolveSessionStoreKey maps main aliases to default agent main", () => {
-    const cfg = {
-      session: { mainKey: "work" },
-      agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "main" })).toBe("agent:ops:work");
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "work" })).toBe("agent:ops:work");
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "agent:ops:main" })).toBe("agent:ops:work");
-    // Mixed-case main alias must also resolve to the configured mainKey (idempotent)
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "agent:ops:MAIN" })).toBe("agent:ops:work");
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "MAIN" })).toBe("agent:ops:work");
-  });
-
-  test("resolveSessionStoreKey canonicalizes bare keys to default agent", () => {
-    const cfg = {
-      session: { mainKey: "main" },
-      agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "discord:group:123" })).toBe(
-      "agent:ops:discord:group:123",
-    );
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "agent:alpha:main" })).toBe(
-      "agent:alpha:main",
-    );
-  });
-
-  test("resolveSessionStoreKey falls back to first list entry when no agent is marked default", () => {
-    const cfg = {
-      session: { mainKey: "main" },
-      agents: { list: [{ id: "ops" }, { id: "review" }] },
-    } as OpenClawConfig;
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "main" })).toBe("agent:ops:main");
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "discord:group:123" })).toBe(
-      "agent:ops:discord:group:123",
-    );
-  });
-
-  test("resolveSessionStoreKey falls back to main when agents.list is missing", () => {
-    const cfg = {
-      session: { mainKey: "work" },
-    } as OpenClawConfig;
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "main" })).toBe("agent:main:work");
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "thread-1" })).toBe("agent:main:thread-1");
-  });
-
-  test("resolveSessionStoreKey normalizes session key casing", () => {
-    const cfg = {
-      session: { mainKey: "main" },
-      agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
-    // Bare keys with different casing must resolve to the same canonical key
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "CoP" })).toBe(
-      resolveSessionStoreKey({ cfg, sessionKey: "cop" }),
-    );
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "MySession" })).toBe("agent:ops:mysession");
-    // Prefixed agent keys with mixed-case rest must also normalize
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "agent:ops:CoP" })).toBe("agent:ops:cop");
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "agent:alpha:MySession" })).toBe(
-      "agent:alpha:mysession",
-    );
-  });
-
-  test("resolveSessionStoreKey honors global scope", () => {
-    const cfg = {
-      session: { scope: "global", mainKey: "work" },
-      agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "main" })).toBe("global");
-    const target = resolveGatewaySessionStoreTarget({ cfg, key: "main" });
-    expect(target.canonicalKey).toBe("global");
-    expect(target.agentId).toBe("ops");
-  });
-
-  test("resolveGatewaySessionStoreTarget uses canonical key for main alias", () => {
-    const storeTemplate = path.join(
-      os.tmpdir(),
-      "openclaw-session-utils",
-      "{agentId}",
-      "sessions.json",
-    );
-    const cfg = {
-      session: { mainKey: "main", store: storeTemplate },
-      agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
-    const target = resolveGatewaySessionStoreTarget({ cfg, key: "main" });
-    expect(target.canonicalKey).toBe("agent:ops:main");
-    expect(target.storeKeys).toEqual(expect.arrayContaining(["agent:ops:main", "main"]));
-    expect(target.storePath).toBe(path.resolve(storeTemplate.replace("{agentId}", "ops")));
-  });
-
-  test("resolveGatewaySessionStoreTarget includes legacy mixed-case store key", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "session-utils-case-"));
-    const storePath = path.join(dir, "sessions.json");
-    // Simulate a legacy store with a mixed-case key
-    fs.writeFileSync(
-      storePath,
-      JSON.stringify({ "agent:ops:MySession": { sessionId: "s1", updatedAt: 1 } }),
-      "utf8",
-    );
-    const cfg = {
-      session: { mainKey: "main", store: storePath },
-      agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
-    // Client passes the lowercased canonical key (as returned by sessions.list)
-    const target = resolveGatewaySessionStoreTarget({ cfg, key: "agent:ops:mysession" });
-    expect(target.canonicalKey).toBe("agent:ops:mysession");
-    // Migrating the legacy JSON into the SQLite store case-normalizes the key,
-    // so there is no mixed-case ghost left to enumerate -- but the legacy entry
-    // must still be reachable under the canonical key.
-    expect(target.storeKeys).toEqual(expect.arrayContaining(["agent:ops:mysession"]));
-    const found = target.storeKeys.some((k) =>
-      Boolean(resolveSessionEntryByKey(storePath, k)?.entry),
-    );
-    expect(found).toBe(true);
-    expect(resolveSessionEntryByKey(storePath, "agent:ops:MySession")?.entry?.sessionId).toBe("s1");
-  });
-
-  test("resolveGatewaySessionStoreTarget includes all case-variant duplicate keys", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "session-utils-dupes-"));
-    const storePath = path.join(dir, "sessions.json");
-    // Simulate a store with both canonical and legacy mixed-case entries
-    fs.writeFileSync(
-      storePath,
-      JSON.stringify({
-        "agent:ops:mysession": { sessionId: "s-lower", updatedAt: 2 },
-        "agent:ops:MySession": { sessionId: "s-mixed", updatedAt: 1 },
-      }),
-      "utf8",
-    );
-    const cfg = {
-      session: { mainKey: "main", store: storePath },
-      agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
-    const target = resolveGatewaySessionStoreTarget({ cfg, key: "agent:ops:mysession" });
-    // The SQLite migration collapses case variants, so delete/reset/patch only
-    // ever has one key to act on and no duplicate can survive the migration.
-    expect(target.storeKeys).toEqual(["agent:ops:mysession"]);
-    // The newer of the two duplicates is the one that survives.
-    expect(resolveSessionEntryByKey(storePath, "agent:ops:mysession")?.entry?.sessionId).toBe(
-      "s-lower",
-    );
-    expect(resolveSessionEntryByKey(storePath, "agent:ops:MySession")?.entry?.sessionId).toBe(
-      "s-lower",
-    );
-  });
-
-  test("resolveGatewaySessionStoreTarget finds legacy main alias key when mainKey is customized", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "session-utils-alias-"));
-    const storePath = path.join(dir, "sessions.json");
-    // Legacy store has entry under "agent:ops:MAIN" but mainKey is "work"
-    fs.writeFileSync(
-      storePath,
-      JSON.stringify({ "agent:ops:MAIN": { sessionId: "s1", updatedAt: 1 } }),
-      "utf8",
-    );
-    const cfg = {
-      session: { mainKey: "work", store: storePath },
-      agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
-    const target = resolveGatewaySessionStoreTarget({ cfg, key: "agent:ops:main" });
-    expect(target.canonicalKey).toBe("agent:ops:work");
-    // storeKeys must still reach the legacy main alias entry; the SQLite
-    // migration case-normalizes "agent:ops:MAIN" to "agent:ops:main".
-    expect(target.storeKeys).toEqual(expect.arrayContaining(["agent:ops:main"]));
-    expect(resolveSessionEntryByKey(storePath, "agent:ops:MAIN")?.entry?.sessionId).toBe("s1");
-  });
-
-  test("resolveGatewaySessionStoreTarget preserves discovered store paths for non-round-tripping agent dirs", async () => {
-    await withStateDirEnv("session-utils-discovered-store-", async ({ stateDir }) => {
-      const retiredSessionsDir = path.join(stateDir, "agents", "Retired Agent", "sessions");
-      fs.mkdirSync(retiredSessionsDir, { recursive: true });
-      const retiredStorePath = path.join(retiredSessionsDir, "sessions.json");
-      fs.writeFileSync(
-        retiredStorePath,
-        JSON.stringify({
-          "agent:retired-agent:main": { sessionId: "sess-retired", updatedAt: 1 },
-        }),
-        "utf8",
-      );
-
-      const cfg = {
-        session: {
-          mainKey: "main",
-          store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
-        },
-        agents: { list: [{ id: "main", default: true }] },
-      } as OpenClawConfig;
-
-      const target = resolveGatewaySessionStoreTarget({ cfg, key: "agent:retired-agent:main" });
-
-      expect(target.storePath).toBe(resolveSyncRealpath(retiredStorePath));
-    });
-  });
-
-  test("loadSessionEntry reads discovered stores from non-round-tripping agent dirs", async () => {
-    clearConfigCache();
-    try {
-      await withStateDirEnv("session-utils-load-entry-", async ({ stateDir }) => {
-        const retiredSessionsDir = path.join(stateDir, "agents", "Retired Agent", "sessions");
-        fs.mkdirSync(retiredSessionsDir, { recursive: true });
-        const retiredStorePath = path.join(retiredSessionsDir, "sessions.json");
-        fs.writeFileSync(
-          retiredStorePath,
-          JSON.stringify({
-            "agent:retired-agent:main": { sessionId: "sess-retired", updatedAt: 7 },
-          }),
-          "utf8",
-        );
-        await writeConfigFile({
-          session: {
-            mainKey: "main",
-            store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
-          },
-          agents: { list: [{ id: "main", default: true }] },
-        });
-        clearConfigCache();
-
-        const loaded = loadSessionEntry("agent:retired-agent:main");
-
-        expect(loaded.storePath).toBe(resolveSyncRealpath(retiredStorePath));
-        expect(loaded.entry?.sessionId).toBe("sess-retired");
-      });
-    } finally {
-      clearConfigCache();
-    }
   });
 
   test("loadSessionGroup uses point reads and indexed relationship lookups", async () => {
@@ -497,21 +257,6 @@ describe("gateway session utils", () => {
         clearConfigCache();
       }
     });
-  });
-
-  test("pruneLegacyStoreKeys removes alias and case-variant ghost keys", () => {
-    const store: Record<string, unknown> = {
-      "agent:ops:work": { sessionId: "canonical", updatedAt: 3 },
-      "agent:ops:MAIN": { sessionId: "legacy-upper", updatedAt: 1 },
-      "agent:ops:Main": { sessionId: "legacy-mixed", updatedAt: 2 },
-      "agent:ops:main": { sessionId: "legacy-lower", updatedAt: 4 },
-    };
-    pruneLegacyStoreKeys({
-      store,
-      canonicalKey: "agent:ops:work",
-      candidates: ["agent:ops:work", "agent:ops:main"],
-    });
-    expect(Object.keys(store).toSorted()).toEqual(["agent:ops:work"]);
   });
 
   test("listAgentsForGateway rejects avatar symlink escapes outside workspace", () => {

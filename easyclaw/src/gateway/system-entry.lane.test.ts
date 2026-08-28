@@ -14,8 +14,11 @@ const sessionState = vi.hoisted(() => ({
   entries: new Map<string, { sessionId: string; transcriptPath: string }>(),
 }));
 
-vi.mock("./session-utils.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("./session-utils.js")>();
+// system-entry takes loadSessionEntry from the lookup leaf, not the hub; a mock on
+// the hub would be silently inert here. The hub re-exports from the leaf, so this
+// double is also what any hub importer in the graph sees.
+vi.mock("./session-utils.lookup.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./session-utils.lookup.js")>();
   return {
     ...original,
     loadSessionEntry: (sessionKey: string) => {

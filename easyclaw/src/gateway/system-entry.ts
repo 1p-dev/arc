@@ -28,7 +28,7 @@ import {
   systemForwardingPolicy,
 } from "../sessions/system-entry.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
-import { loadSessionEntry } from "./session-utils.js";
+import { loadSessionEntry } from "./session-utils.lookup.js";
 
 const logSystemEntry = createSubsystemLogger("system-entry");
 
