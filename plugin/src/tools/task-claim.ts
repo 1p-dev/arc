@@ -3,7 +3,7 @@ import { TaskClaimInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, getTask, recordTaskSession, upsertJobTeamMember, listTasks, claimTaskConditional, updateTaskFields } from "../registry.js";
 import { getAgentProfile } from "../agent-registry.js";
 import { validateJobAgentMembership } from "../job-project-scope.js";
-import { getTaggedLogger } from "../log.js";
+import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { governorCheck } from "../resource-governor.js";
 import { resolveJobPlanLocation } from "../job-plan-progress.js";
 import type { Job } from "../types.js";

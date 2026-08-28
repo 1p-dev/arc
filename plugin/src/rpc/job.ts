@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { getTaggedLogger } from "../log.js";
+import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 
 import type { MailboxMessage, Run, WorkspaceRef } from "../types.js";
 import {
@@ -41,7 +41,7 @@ import {
 import { withJobLock } from "../job-mutex.js";
 import { resumeJob } from "../orchestrator.js";
 import { resumeBudgetExhausted, clearOperatorAttention } from "../job-safety.js";
-import { createTaggedLogger } from "../log.js";
+import { createTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { buildJobResumePrompt } from "../job-prompt.js";
 import { getDb, sqlParams } from "../db.js";
 import { getBuildInfo } from "../build-info.js";

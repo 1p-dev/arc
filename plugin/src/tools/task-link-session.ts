@@ -1,6 +1,6 @@
 import { TaskLinkSessionInput } from "../tool-schemas.js";
 import { listTasks, updateTaskFields, appendActivity, buildActivity, recordTaskSession } from "../registry.js";
-import { getTaggedLogger } from "../log.js";
+import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { markWorkerLinked, workerCancellationRequested } from "../worker-ledger.js";
 
 const log = getTaggedLogger("task-link");

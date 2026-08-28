@@ -9,7 +9,7 @@ import { createJobListTool } from "./tools/job-list.js";
 import { createJobResumeTool } from "./tools/job-resume.js";
 import { resumeJob } from "./orchestrator.js";
 import { getJob } from "./registry.js";
-import { createTaggedLogger } from "./log.js";
+import { createTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { createJobStatusTool } from "./tools/job-status.js";
 import { createJobRunTool } from "./tools/job-run.js";
 import { createRunCreateTool } from "./tools/run-create.js";

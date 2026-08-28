@@ -1,6 +1,6 @@
 import { TaskLogInput } from "../tool-schemas.js";
 import { listTasks, appendActivity, buildActivity } from "../registry.js";
-import { getTaggedLogger } from "../log.js";
+import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import { touchWorkerSession, workerCancellationRequested } from "../worker-ledger.js";
 

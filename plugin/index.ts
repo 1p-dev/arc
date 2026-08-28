@@ -7,7 +7,7 @@ import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
 // Boot + glue: each helper owns its block end-to-end. The slim register()
 // below is just a top-to-bottom orchestration of these calls.
 import { runBootSequence } from "./src/boot/init.js";
-import { setGlobalPluginLogger } from "./src/log.js";
+import { setGlobalPluginLogger } from "openclaw/plugin-sdk/easy-infra";
 import { registerAgentTools } from "./src/register-agent-tools.js";
 import { workspaceCallerContext } from "./src/workspace-access.js";
 import { registerTraceCommand } from "./src/register/trace-command.js";

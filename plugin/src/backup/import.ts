@@ -49,7 +49,7 @@ import {
   setProjectDefaultWorkspace,
 } from "../projects.js";
 import { isStandaloneProjectWorkspaceId } from "../project-workspace-scope.js";
-import { getTaggedLogger } from "../log.js";
+import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import {
   canonicalProjectWorkspacePath,
   ensureProjectDefaultWorkspace,

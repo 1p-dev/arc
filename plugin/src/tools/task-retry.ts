@@ -3,7 +3,7 @@ import { TaskRetryInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, updateTaskFields } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";
-import { getTaggedLogger } from "../log.js";
+import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { describeFlowdownCorrectionMove } from "../flowdownCorrectionMove.js";
 
 const log = getTaggedLogger("task-retry");

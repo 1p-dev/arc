@@ -7,7 +7,7 @@
 // produce byte-identical prefixes.
 
 import { describe, expect, it, vi } from "vitest";
-import { createTaggedLogger, getTaggedLogger, setGlobalPluginLogger } from "../../plugin/src/log.js";
+import { createTaggedLogger, getTaggedLogger, setGlobalPluginLogger } from "./tagged-log.js";
 
 type Line = { level: "info" | "warn" | "error"; text: string };
 

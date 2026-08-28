@@ -36,7 +36,7 @@ import { getAgentVoiceConfig, setAgentVoiceConfig } from "./voice-config.js";
 import { ensureAuthProfileSymlink, isAuthSingleStore } from "./auth-profiles-link.js";
 import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "./agent-groups.js";
 import { getAgentToolConfig } from "./agent-tool-config.js";
-import { getTaggedLogger } from "./log.js";
+import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
 import { isActiveSandboxMode } from "./agent-sandbox.js";
 import { BUILTIN_PROFILES, type AgentProfile } from "./agent-registry.js";

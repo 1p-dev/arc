@@ -32,7 +32,7 @@ import path from "node:path";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { describeFlowdownCorrectionMove } from "../flowdownCorrectionMove.js";
 
-import { getTaggedLogger } from "../log.js";
+import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 
 import { FLOWDOWN_COMPILER_AGENT_ID, verifyFlowdownOperatorPreflightPermit } from "../flowdownOperatorPreflight.js";
 import {

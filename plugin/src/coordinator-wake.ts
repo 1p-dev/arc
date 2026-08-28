@@ -32,7 +32,7 @@ import { randomUUID } from "node:crypto";
 
 import { listRuns, listTasks } from "./registry.js";
 import { markAutoBumpPending } from "./tools/auto-bump-pending.js";
-import { type TaggedLogger } from "./log.js";
+import { type TaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { getWorkerRunBySession } from "./worker-ledger.js";
 
 export const TASK_EVENT_MARKER = "[[oc:task-event]]";

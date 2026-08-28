@@ -1,6 +1,6 @@
 import { TaskDropInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, listTasks, recordTaskSession, saveJob, updateTaskFields } from "../registry.js";
-import { getTaggedLogger } from "../log.js";
+import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import { clearWorkerInFlight } from "./worker-inflight-tracker.js";

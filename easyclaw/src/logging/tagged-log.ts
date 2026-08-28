@@ -1,6 +1,7 @@
-// Structured tagged logger for the plugin. Wraps PluginLogger so every line
-// emitted by orchestration/coordination/health-check code reaches the gateway log stream
-// with a stable `key=value` shape that's grep-friendly and machine-parseable.
+// Structured tagged logger. Wraps PluginLogger so every line emitted by
+// orchestration, coordination and health-check code reaches the gateway log
+// stream with a stable `key=value` shape that's grep-friendly and
+// machine-parseable.
 //
 // Output shape:
 //   [<component>] lvl=<level> evt=<event> job=<8-hex> run=<8-hex> task=<8-hex> session=<key> <free-form>
@@ -21,7 +22,7 @@
 //   This stops the every-30s "idle coordinator" log spam
 //   for hours in job 474d0ec4.
 
-import type { PluginLogger } from "openclaw/plugin-sdk";
+import type { PluginLogger } from "../plugins/types.js";
 
 export type LogLevel = "info" | "warn" | "error";
 
@@ -95,9 +96,15 @@ export interface TaggedLogger {
 let globalBase: PluginLogger | null = null;
 
 /**
- * Register the PluginLogger at plugin init time so other modules (tools
- * executed via the tool registry, not via a service ctx) can grab a
- * tagged logger without threading `api` through every callsite.
+ * Register the PluginLogger at init time so other modules (tools executed via
+ * the tool registry, not via a service ctx) can grab a tagged logger without
+ * threading `api` through every callsite.
+ *
+ * The sink is supplied rather than resolved here, and the supplier is currently
+ * the plugin's entry, which hands back the very logger the gateway gave it.
+ * That indirection exists only while the entry is still plugin-side; it is a
+ * value passed in, never gateway code calling back into the plugin. Delete the
+ * setter when the boot path moves and the sink can be resolved directly.
  */
 export function setGlobalPluginLogger(logger: PluginLogger): void {
   globalBase = logger;
@@ -118,7 +125,7 @@ export function getTaggedLogger(component: string): TaggedLogger {
 
 /**
  * Build a TaggedLogger bound to a component name. The underlying PluginLogger
- * is the same one EasyClaw passes to plugins; every configured log sink sees
+ * is the same one the gateway passes to plugins; every configured log sink sees
  * the same provenance, just with structured content.
  */
 export function createTaggedLogger(base: PluginLogger, component: string): TaggedLogger {

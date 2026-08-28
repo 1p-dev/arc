@@ -34,7 +34,7 @@ import {
   listTasks,
   saveJob,
 } from "../registry.js";
-import { getTaggedLogger } from "../log.js";
+import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { listProjectsForEntity } from "../projects.js";
 import { JobCreateInput } from "../tool-schemas.js";
 import type {
