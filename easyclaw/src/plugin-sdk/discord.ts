@@ -83,7 +83,7 @@ export {
   DISCORD_DEFAULT_INBOUND_WORKER_TIMEOUT_MS,
   DISCORD_DEFAULT_LISTENER_TIMEOUT_MS,
 } from "../../extensions/discord/timeouts.js";
-export { normalizeExplicitDiscordSessionKey } from "../../extensions/discord/session-key-api.js";
+export { normalizeExplicitDiscordSessionKey } from "../config/sessions/explicit-session-key-normalization.discord.js";
 export {
   autoBindSpawnedDiscordSubagent,
   getThreadBindingManager,

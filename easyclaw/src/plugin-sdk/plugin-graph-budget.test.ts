@@ -179,32 +179,20 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // extension, which is the line that matters, but neither is cheap either.
     { subpath: "easy-agents", modules: 3487 },
     { subpath: "easy-config", modules: 3487 },
-    {
-      subpath: "easy-session-files",
-      modules: 3538,
-      // KNOWN EXCEPTION, measured 2026-08-28. Reaches
-      // extensions/discord/src/session-key-normalization.ts through config/sessions'
-      // explicit-session-key normalisation.
-      reachesChannelExtension: "config/sessions -> explicit-session-key-normalization",
-    },
-    {
-      subpath: "easy-sessions",
-      // 8,679 measured by chunk 01; +5 measured by chunk 02 (2026-08-28): the orchestration
-      // store's three files (easy-db/orchestration-store, -schema, -store-path), reached
-      // because infra/webhook-endpoints now uses the store's one connection instead of its
-      // own, plus platform/build-info (the store stamps the build that has the file) and
-      // agents/policy/system-agents (the migrator repairs the System tag), both imported by
-      // nothing else in this graph.
-      modules: 8685,
-      // KNOWN EXCEPTION, measured 2026-08-28 and reported rather than patched over. 8,679
-      // modules is the 2026-08-13 incident's own number. surface-presence imports the
-      // gateway's system-entry writer, and that writer's graph reaches every channel
-      // extension by 772 distinct paths -- through config/sessions, the plugins runtime and
-      // the provider catalogue, none of which chunk 01 owns. Cutting the agent runner's two
-      // channel-barrel imports does NOT clear it: signal alone stays reachable by seven
-      // paths, the next through pi-embedded-runner/run/attempt.ts.
-      reachesChannelExtension: "surface-presence -> gateway/system-entry",
-    },
+    // Both measured 2026-08-29 after side chunk R4 cut the two edges behind the former
+    // "known exception" rows. easy-sessions was 8,685, the 2026-08-13 incident's own
+    // size: sessions/surface-presence took the system-entry writer, the writer took
+    // loadSessionEntry from the session-utils hub, and the hub's listing side imports
+    // the subagent registry, which reaches the agent runner and, through the tools,
+    // the outbound stack and the plugin runtime, every channel extension (333 modules
+    // over 91 crossing edges from 22 core files, 21 of them behind that one import).
+    // The lookup cluster is its own leaf now (gateway/session-utils.lookup.ts). The
+    // remaining crossing on both rows was config/sessions importing the discord
+    // extension for one pure string function, now core's own
+    // (config/sessions/explicit-session-key-normalization.discord.ts). The
+    // `reachesChannelExtension` branch below stays for the next honest exception.
+    { subpath: "easy-session-files", modules: 3537 },
+    { subpath: "easy-sessions", modules: 3547 },
   ];
 
 describe("migration seam import graph budget", () => {

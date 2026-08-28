@@ -7,7 +7,6 @@ export * from "./src/directory-config.js";
 export * from "./src/group-policy.js";
 export * from "./src/normalize.js";
 export * from "./src/pluralkit.js";
-export * from "./src/session-key-normalization.js";
 export * from "./src/status-issues.js";
 export * from "./src/targets.js";
 export type { DiscordSendComponents, DiscordSendEmbeds } from "./src/send.shared.js";

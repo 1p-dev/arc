@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeExplicitDiscordSessionKey } from "./session-key-normalization.js";
+import { normalizeExplicitDiscordSessionKey } from "./explicit-session-key-normalization.discord.js";
 
 describe("normalizeExplicitDiscordSessionKey", () => {
   it("rewrites bare discord:dm keys for direct chats", () => {

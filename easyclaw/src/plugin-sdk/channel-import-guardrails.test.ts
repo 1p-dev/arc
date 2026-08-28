@@ -18,7 +18,6 @@ const ALLOWED_EXTENSION_PUBLIC_SURFACES = new Set([
   "openai-codex-catalog.js",
   "provider-catalog.js",
   "runtime-api.js",
-  "session-key-api.js",
   "setup-api.js",
   "setup-entry.js",
   "timeouts.js",
