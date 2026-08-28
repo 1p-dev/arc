@@ -78,8 +78,8 @@ credentials.enc
 application_default_credentials.json
 .local.backup/.deploy.log
 
-/native/easy-vault/.gocache
-/native/easy-vault/.gocache-final
+/services/vault/.gocache
+/services/vault/.gocache-final
 .pnpm-store/**
 
 # Package-manager store and editor backups that must never be staged

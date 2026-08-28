@@ -30,7 +30,7 @@ describe("easy-vault packaging contract", () => {
     // Pin the toolchain against the module's own requirement rather than a
     // literal, so a deliberate Go bump updates one file instead of two.
     const workflowGo = /go-version: '([\d.]+)'/u.exec(vaultWorkflow)?.[1];
-    const moduleGo = /^go (\S+)$/mu.exec(read("native/easy-vault/go.mod"))?.[1];
+    const moduleGo = /^go (\S+)$/mu.exec(read("services/vault/go.mod"))?.[1];
     expect(moduleGo).toBeDefined();
     expect(workflowGo).toBe(moduleGo);
     expect(vaultWorkflow).toContain("CGO_ENABLED: '0'");
@@ -39,7 +39,7 @@ describe("easy-vault packaging contract", () => {
     expect(vaultWorkflow).toContain("govulncheck ./...");
     expect(vaultWorkflow).toContain("easy-vault.spdx.json");
     expect(vaultWorkflow).toContain("actions/attest-build-provenance@v2");
-    expect(vaultWorkflow).toContain("git log -1 --format=%H -- native/easy-vault");
+    expect(vaultWorkflow).toContain("git log -1 --format=%H -- services/vault");
     expect(vaultWorkflow).toContain("FROM scratch");
 
     expect(gatewayWorkflow).toContain("uses: ./.github/workflows/easy-vault-build.yml");
@@ -59,7 +59,7 @@ describe("easy-vault packaging contract", () => {
   it("keeps broker and gateway identities and lifecycles separate", () => {
     const dockerfile = read("Dockerfile");
     const start = read("deploy/start.sh");
-    const nativeApp = read("native/easy-vault/internal/app/run.go");
+    const nativeApp = read("services/vault/internal/app/run.go");
 
     expect(dockerfile).toContain("groupadd --system easy-vault-control");
     expect(dockerfile).toContain("useradd --system --gid easy-vault");

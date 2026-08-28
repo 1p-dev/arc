@@ -8,7 +8,7 @@ import {
 /**
  * The vault broker admits a request only when its path starts with one of the
  * policy's prefixes, compared byte-wise from position 0
- * (`native/easy-vault/internal/httpbroker/validate.go`, `strings.HasPrefix`).
+ * (`services/vault/internal/httpbroker/validate.go`, `strings.HasPrefix`).
  * These tests mirror that rule so a table edit that silently stops admitting a
  * required Google API path fails here rather than in a customer's 403.
  *
