@@ -31,10 +31,8 @@ import {
  * Every layout is driven through the environment, never through an `os` mock:
  * OPENCLAW_HOME is honoured by the plugin and the gateway alike, so it is the
  * one knob that puts both resolvers in the same temp home. The last block pins
- * the OPENCLAW_STATE_DIR / OPENCLAW_CONFIG_PATH drift the config-write audit
- * recorded (defect candidate 2): the gateway trims and `~`-expands, the plugin
- * read the raw value. Those cases are written with the gateway's semantic and
- * marked `it.fails` until the fix lands beside this pin.
+ * the OPENCLAW_STATE_DIR / OPENCLAW_CONFIG_PATH semantic the plugin shares with
+ * the gateway since #647: trimmed, `~`-expanded, resolved.
  */
 
 const ENV_KEYS = ["OPENCLAW_HOME", "OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH"] as const;
@@ -163,11 +161,11 @@ describe("workspace-state path", () => {
 });
 
 // The drift the config-write audit recorded (planning/single-source-of-truth/
-// config-write-map.md, defect candidate 2): the gateway reads OPENCLAW_STATE_DIR
-// and OPENCLAW_CONFIG_PATH trimmed, `~`-expanded and resolved; the plugin read
-// the raw string. One padded override sent the two halves of one process to
-// different files. The cases below state the gateway's semantic; they are
-// marked as expected failures until the fix commit beside this pin flips them.
+// config-write-map.md, defect candidate 2; #647): the gateway reads
+// OPENCLAW_STATE_DIR and OPENCLAW_CONFIG_PATH trimmed, `~`-expanded and
+// resolved; the plugin read the raw string. One padded override sent the two
+// halves of one process to different files. The cases below are the gateway's
+// semantic, which the plugin now shares.
 describe("env overrides are read the gateway's way (trim, ~-expand, resolve)", () => {
   it("OPENCLAW_STATE_DIR is trimmed", () => {
     const { stateDir } = layoutK8s();
@@ -175,26 +173,26 @@ describe("env overrides are read the gateway's way (trim, ~-expand, resolve)", (
     expect(getStateDir()).toBe(stateDir);
   });
 
-  it.fails("OPENCLAW_STATE_DIR is ~-expanded against the effective home", () => {
+  it("OPENCLAW_STATE_DIR is ~-expanded against the effective home", () => {
     layoutBareMetal();
     process.env.OPENCLAW_STATE_DIR = "~/state";
     expect(getStateDir()).toBe(path.join(home, "state"));
   });
 
-  it.fails("OPENCLAW_CONFIG_PATH is trimmed", () => {
+  it("OPENCLAW_CONFIG_PATH is trimmed", () => {
     layoutK8s();
     const explicit = path.join(root, "cfg", "openclaw.json");
     process.env.OPENCLAW_CONFIG_PATH = `  ${explicit}  `;
     expect(getConfigPath()).toBe(explicit);
   });
 
-  it.fails("OPENCLAW_CONFIG_PATH is ~-expanded against the effective home", () => {
+  it("OPENCLAW_CONFIG_PATH is ~-expanded against the effective home", () => {
     layoutBareMetal();
     process.env.OPENCLAW_CONFIG_PATH = "~/cfg/openclaw.json5";
     expect(getConfigPath()).toBe(path.join(home, "cfg", "openclaw.json5"));
   });
 
-  it.fails("a blank OPENCLAW_CONFIG_PATH is ignored", () => {
+  it("a blank OPENCLAW_CONFIG_PATH is ignored", () => {
     const { stateDir } = layoutK8s();
     process.env.OPENCLAW_CONFIG_PATH = "   ";
     expect(getConfigPath()).toBe(path.join(stateDir, "openclaw.json"));

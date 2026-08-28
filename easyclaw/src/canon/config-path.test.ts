@@ -142,10 +142,11 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
 // The plugin's resolver (plugin/src/openclaw-paths.ts) deliberately cannot
 // import this module: a cross-package import would pull plugin code into the
 // gateway graph for a pin's worth of value. Pin its copy of the fact by
-// source, patch-pin style, including its KNOWN divergences -- so closing a
-// divergence fails here and forces a conscious canon update, while today's
-// behaviour stays untouched. The divergences are defect candidates 2 and 3 in
-// planning/single-source-of-truth/config-write-map.md.
+// source, patch-pin style. The env-override drift the audit recorded (defect
+// candidate 2 in planning/single-source-of-truth/config-write-map.md, #647)
+// is closed: both overrides are read trimmed, ~-expanded and resolved on both
+// sides. The remaining divergence (no legacy candidates plugin-side, defect
+// candidate 3) stays pinned AS a divergence until it is ruled.
 describe("canon config-path: plugin resolver source pin", () => {
   const source = readRepoFile("plugin/src/openclaw-paths.ts");
 
@@ -154,15 +155,16 @@ describe("canon config-path: plugin resolver source pin", () => {
   });
 
   it("agrees on the env variable names and the getStateDir chain", () => {
-    expect(source).toContain("process.env.OPENCLAW_CONFIG_PATH");
-    expect(source).toContain("normaliseEnv(process.env.OPENCLAW_STATE_DIR)");
+    expect(source).toContain("process.env.OPENCLAW_CONFIG_PATH?.trim()");
+    expect(source).toContain("process.env.OPENCLAW_STATE_DIR?.trim()");
     expect(source).toContain("if (_stateDir) return _stateDir;");
     expect(source).toContain("return getConfigHome();");
   });
 
-  it("PINNED DIVERGENCE: reads OPENCLAW_CONFIG_PATH raw (no trim, no ~ expansion)", () => {
-    expect(source).toContain("const explicit = process.env.OPENCLAW_CONFIG_PATH;");
-    expect(source).toContain("if (explicit && explicit.length > 0) return explicit;");
+  it("agrees that both env overrides are trimmed, ~-expanded and resolved (#647)", () => {
+    expect(source).toContain("if (envDir) return resolveUserPath(envDir);");
+    expect(source).toContain("if (explicit) return resolveUserPath(explicit);");
+    expect(source).toContain("return path.resolve(trimmed.replace(/^~(?=$|[\\\\/])/, resolveHomeDir()));");
   });
 
   it("PINNED DIVERGENCE: knows no legacy state dirs or config filenames", () => {
