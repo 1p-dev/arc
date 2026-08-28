@@ -28,7 +28,7 @@ const registry = new Map<string, Reg>();
  * Report this viewer on a session while mounted, so the agent's standing
  * `[Active surfaces: ...]` prompt line stays true (the gateway unions these
  * dynamic viewers with the session's birth channel -- see
- * plugin/src/surface-presence.ts).
+ * easyclaw/src/sessions/surface-presence.ts).
  *
  * Contract with the gateway: attach when the first viewer of this
  * (session, surface) mounts, refresh on a slow timer while open, detach a beat

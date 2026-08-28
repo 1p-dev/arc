@@ -23,6 +23,13 @@ vi.mock("openclaw/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
 }));
 
+// surface-presence is gateway-owned now and imports the writer directly, so the
+// seam mock above no longer covers it. Without this the real writer loads, and
+// with it the channel extensions, which this lane cannot resolve.
+vi.mock("../../easyclaw/src/gateway/system-entry.js", () => ({
+  appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
+}));
+
 const sessionStoreMocks = vi.hoisted(() => ({
   get: vi.fn(),
   list: vi.fn(() => []),
@@ -84,7 +91,7 @@ import {
   detachSurface,
   getActiveSurfaces,
   hasDynamicSurface,
-} from "../../plugin/src/surface-presence.js";
+} from "../../easyclaw/src/sessions/surface-presence.js";
 
 let tmpDir: string;
 let authoritativeGroupMembers: AuthoritativeChatTrashGroupMember[] | null = null;

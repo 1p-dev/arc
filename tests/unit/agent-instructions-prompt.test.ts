@@ -110,7 +110,19 @@ vi.mock("openclaw/plugin-sdk/easy-routing", async (importOriginal) => ({
   detectPromptSource: () => "webchat",
   resolveGatewayChannelForPrompt: () => "webchat",
 }));
-vi.mock("../../plugin/src/surface-presence.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-sessions", () => ({
+  // A bare factory, not importOriginal: this seam's real module reaches the
+  // gateway's system-entry writer and, through it, the channel extensions,
+  // which the plugin test lane cannot resolve. So every export is named here
+  // with an inert default and the cases below override what they need.
+  attachSurface: vi.fn(),
+  refreshSurface: vi.fn(),
+  detachSurface: vi.fn(),
+  getActiveSurfaces: vi.fn(() => []),
+  hasDynamicSurface: vi.fn(() => false),
+  recordSurfaceChange: vi.fn(),
+  buildSurfaceContext: vi.fn(() => undefined),
+  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
   buildSurfaceContext: () => "",
   hasDynamicSurface: () => false,
 }));
