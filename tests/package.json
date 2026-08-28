@@ -14,7 +14,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "openclaw-test": "file:../openclaw-test"
+    "openclaw-test": "file:openclaw-test"
   },
   "devDependencies": {
     "@types/node": "^25.3.3",

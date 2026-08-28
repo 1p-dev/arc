@@ -35,7 +35,6 @@ easyclaw/.generated/
 
 # Repo content no image needs
 tests/
-openclaw-test/
 engram/
 planning/
 wrapper/
