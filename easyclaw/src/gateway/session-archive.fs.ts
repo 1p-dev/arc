@@ -1,6 +1,6 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { resolveEasyConfigHome } from "../canon/paths.js";
 import {
   formatSessionArchiveTimestamp,
   parseSessionArchiveTimestamp,
@@ -11,7 +11,6 @@ import {
   resolveSessionTranscriptPath,
   resolveSessionTranscriptPathInDir,
 } from "../config/sessions/paths.js";
-import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import { invalidateSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
 
 export type ArchiveFileReason = SessionArchiveReason;
@@ -63,8 +62,7 @@ function resolveSessionTranscriptCandidates(
     pushCandidate(() => resolveSessionTranscriptPath(sessionId, agentId));
   }
 
-  const home = resolveRequiredHomeDir(process.env, os.homedir);
-  const legacyDir = path.join(home, ".openclaw", "sessions");
+  const legacyDir = path.join(resolveEasyConfigHome(), "sessions");
   pushCandidate(() => resolveSessionTranscriptPathInDir(sessionId, legacyDir));
 
   return Array.from(new Set(candidates));

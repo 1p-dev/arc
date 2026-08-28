@@ -150,6 +150,7 @@ describe("resolveConfigDir is the canon's config home, plus the state override",
     expect(resolveConfigDir(env)).toBe(path.join(scoped, ".openclaw"));
     const override = path.join(scoped, "state");
     expect(resolveConfigDir({ ...env, OPENCLAW_STATE_DIR: override })).toBe(override);
+    expect(resolveConfigDir({ ...env, EASY_STATE_DIR: override })).toBe(override);
   });
 
   it("KNOWN DIVERGENCE from the state dir: it never answers a legacy tree", () => {
@@ -208,8 +209,14 @@ describe("the legacy sessions dir hangs off the canon's config home", () => {
 });
 
 describe("none of the five builds the config home by hand any more", () => {
-  // Filled in as each file is collapsed onto the canon, one commit each.
-  const files: string[] = [];
+  const files = [
+    "agents/workspace.ts",
+    "config/credential-paths.ts",
+    "gateway/session-archive.fs.ts",
+    "gateway/session-utils.fs.ts",
+    "infra/resource-disk.ts",
+    "utils.ts",
+  ];
 
   it("carries no quoted `.openclaw` literal", () => {
     for (const file of files) {
