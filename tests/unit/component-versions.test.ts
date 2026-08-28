@@ -21,9 +21,8 @@ vi.mock("../../plugin/src/events/search-indexer.js", () => ({
   getSearchIndexerStatus: () => sources.searchStatus(),
 }));
 
-vi.mock("../../plugin/src/build-info.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-platform", () => ({
   getBuildInfo: () => ({ version: "0.0.0" }),
-  readRawBuildInfoVersion: () => undefined,
 }));
 
 const { getComponentVersions, registerComponentVersionsRpc } =

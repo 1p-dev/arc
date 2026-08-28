@@ -51,7 +51,7 @@ import { getPreloadSkills } from "../agent-registry.js";
 import { getLatestUserText, hasSiteContextMarker } from "../prompt-helpers.js";
 import { buildMainUpdateDirective } from "openclaw/plugin-sdk/update-gate";
 import { resolveShippedUpdatesDir } from "../updates.js";
-import { getBuildInfo } from "../build-info.js";
+import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
 import { buildComponentVersionsSection } from "../component-versions.js";
 import { buildSystemPathPromptSections } from "../system-paths-prompt.js";
 import { isCoordinatorAgent, isOrchestrationAgent } from "../tool-schemas.js";

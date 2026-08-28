@@ -44,7 +44,7 @@ import { resumeBudgetExhausted, clearOperatorAttention } from "../job-safety.js"
 import { createTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { buildJobResumePrompt } from "../job-prompt.js";
 import { getDb, sqlParams } from "../db.js";
-import { getBuildInfo } from "../build-info.js";
+import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
 import {
   workspaceFindByLocalPath,
   ensureNamedWorkspaceForLocalPath,

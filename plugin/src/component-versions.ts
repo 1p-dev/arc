@@ -47,7 +47,7 @@ import * as fs from "fs";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
-import { getBuildInfo, readRawBuildInfoVersion } from "./build-info.js";
+import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
 import { foldHealth, foldStatus } from "./tools/fold-manager.js";
 import { getSearchIndexerStatus } from "./events/search-indexer.js";
 
@@ -141,14 +141,12 @@ function readOpenclawPackageVersion(): string | undefined {
  *     package.json version as `<base>-dev.<utc>.<sha>`. We render that build
  *     time as a clean `M.D.HHMM` date -- "the last time the gateway was built".
  *
- * The gateway package.json is read FIRST so a gateway-only quick deploy
- * (`deploy-easyclaw-*.sh`, which stamps only the package.json) is reflected --
- * the plugin no longer carries a separate version. The plugin build-info is a
- * fallback (it shares the same stamp on a unified deploy / CI). A pure local run
- * with nothing stamped lands on `getBuildInfo()`'s date.
+ * The gateway package.json is read first; the gateway's own build identity
+ * (`getBuildInfo()`, the same stamped package.json) is the fallback. A pure
+ * local run with nothing stamped reports the `0.0.0` sentinel.
  */
 function resolvePlatformVersion(): string {
-  const candidates = [readOpenclawPackageVersion(), readRawBuildInfoVersion()];
+  const candidates = [readOpenclawPackageVersion(), getBuildInfo().version];
   for (const v of candidates) {
     if (isReleaseTag(v)) return v;
   }

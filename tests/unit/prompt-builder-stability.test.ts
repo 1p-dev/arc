@@ -163,7 +163,7 @@ vi.mock("openclaw/plugin-sdk/update-gate", () => ({
   buildMainUpdateDirective: async () => "",
 }));
 
-vi.mock("../../plugin/src/build-info.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-platform", () => ({
   getBuildInfo: () => ({ version: "test" }),
 }));
 

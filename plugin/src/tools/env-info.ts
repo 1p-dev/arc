@@ -18,7 +18,7 @@
  */
 
 import { getPublicBaseUrl } from "../runtime/capabilities.js";
-import { getBuildInfo } from "../build-info.js";
+import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

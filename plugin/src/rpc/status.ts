@@ -4,7 +4,7 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { workspaceStatePath } from "openclaw/plugin-sdk/easy-paths";
 import { resolveDefaultAgentWorkspaceDirSync } from "../agent-workspace.js";
 
-import { getBuildInfo } from "../build-info.js";
+import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
 import { ensureGatewayWarmup, getGatewayWarmupState } from "../gateway-warmup.js";
 import { clearUpdateGate, compareSemver, readUpdateStatus, skipUpdateGate, updateDbPath } from "openclaw/plugin-sdk/update-gate";
 import { resolveShippedUpdatesDir } from "../updates.js";

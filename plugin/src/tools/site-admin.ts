@@ -17,7 +17,7 @@ import {
   UPDATE_LOCK_STALE_MS,
   type UpdateCompletionOutcome,
 } from "openclaw/plugin-sdk/update-gate";
-import { getBuildInfo } from "../build-info.js";
+import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
 import { emitAgentsUpdated } from "../events/publishers.js";
 import {
   diffConfig,

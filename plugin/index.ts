@@ -157,7 +157,7 @@ import {
   registerProjectEntityPresenceChecks,
 } from "./src/projects.js";
 import { syncSystemAgentProjectPolicy } from "./src/agent-tags.js";
-import { getBuildInfo } from "./src/build-info.js";
+import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
 import { bootTime, bootTimeSync, bootRun } from "openclaw/plugin-sdk/easy-infra";
 // Backup / Restore — selective export/import. Static imports so the gateway
 // methods register SYNCHRONOUSLY inside register() (see the registration block
