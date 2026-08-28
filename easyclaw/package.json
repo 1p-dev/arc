@@ -668,6 +668,10 @@
       "types": "./dist/plugin-sdk/easy-routing.d.ts",
       "default": "./dist/plugin-sdk/easy-routing.js"
     },
+    "./plugin-sdk/easy-sessions": {
+      "types": "./dist/plugin-sdk/easy-sessions.d.ts",
+      "default": "./dist/plugin-sdk/easy-sessions.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

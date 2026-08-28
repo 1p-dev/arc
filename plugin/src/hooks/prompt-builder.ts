@@ -36,7 +36,7 @@ import {
   detectPromptSource,
   resolveGatewayChannelForPrompt,
 } from "openclaw/plugin-sdk/easy-routing";
-import { buildSurfaceContext, hasDynamicSurface } from "../surface-presence.js";
+import { buildSurfaceContext, hasDynamicSurface } from "openclaw/plugin-sdk/easy-sessions";
 import { buildConversationModeContext } from "../conversation-modes.js";
 import { buildForgeSessionDirective, isForgeSession } from "../forge-directive.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../flow-editor-directive.js";

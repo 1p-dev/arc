@@ -17,7 +17,7 @@ import {
 import { recordSessionCompactionPolicy } from "../session-context-usage.js";
 import { invalidateContextUsageCache } from "../tools/context-usage.js";
 import { loadSessionMeta, loadSessionMetaPoint } from "../tools/debug-utils.js";
-import { hasDynamicSurface } from "../surface-presence.js";
+import { hasDynamicSurface } from "openclaw/plugin-sdk/easy-sessions";
 import {
   emitChatCompactionEnd,
   emitChatCompactionStart,

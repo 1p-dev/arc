@@ -15,7 +15,7 @@ import {
 } from "../chat-attachments.js";
 import { emitSessionIndexUpdated } from "../events/publishers.js";
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../session-index.js";
-import { hasDynamicSurface } from "../surface-presence.js";
+import { hasDynamicSurface } from "openclaw/plugin-sdk/easy-sessions";
 
 type ChatSessionOverrides = {
   model?: string | null;

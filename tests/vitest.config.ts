@@ -102,6 +102,12 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-routing.ts"),
       },
       {
+        // Migration seam for the session-scoped state the plugin used to own
+        // (surface presence first). Source rather than dist, same reason.
+        find: /^openclaw\/plugin-sdk\/easy-sessions$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-sessions.ts"),
+      },
+      {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
         find: /^openclaw\/plugin-sdk\/provider-availability$/,

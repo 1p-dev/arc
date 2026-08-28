@@ -1,9 +1,8 @@
-import { appendSystemEntry, type SystemEntryType } from "openclaw/plugin-sdk/system-entry";
+import { appendSystemEntry } from "../gateway/system-entry.js";
+import type { SystemEntryType } from "./system-entry.js";
 
-import {
-  detectPromptSource,
-  extractGatewayChannelFromSessionKey,
-} from "openclaw/plugin-sdk/easy-routing";
+import { detectPromptSource } from "../routing/prompt-source.js";
+import { extractGatewayChannelFromSessionKey } from "../routing/session-key-channel.js";
 
 /**
  * Surface presence -- the agent always knows where it is.
@@ -30,10 +29,19 @@ import {
  * model to `skills_load` their skill in-stream; the standing line changes
  * only on attach/detach transitions.
  *
- * The registry is anchored on globalThis because EasyClaw evaluates plugin
- * modules more than once (hook context vs gateway context) -- module-local
- * state would leave the before_prompt_build hook reading an empty map (same
- * pattern and reason as the voice session registry).
+ * The registry is anchored on globalThis because the plugin modules that still
+ * call in are evaluated more than once (hook context vs gateway context) --
+ * module-local state would leave the before_prompt_build hook reading an empty
+ * map (same pattern and reason as the voice session registry).
+ *
+ * prioritizeSurfaceSession reaches the session locator through a globalThis
+ * symbol rather than an import, and that indirection is deliberate rather than
+ * left over: the slot is installed by startSessionLocatorRuntime and removed by
+ * stopSessionLocatorRuntime, so its presence IS the "is the locator running"
+ * check. Importing prioritizeSessionLocator directly would call it after the
+ * runtime had stopped, and would pull the chat-history index into this module's
+ * graph. Both sides are gateway-owned now, so this is no longer a cross-package
+ * bridge; collapsing it needs a lifecycle answer, not just an import.
  */
 
 export type SurfaceEvent = "attached" | "detached";

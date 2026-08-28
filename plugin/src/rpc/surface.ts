@@ -7,7 +7,7 @@ import {
   hasDynamicSurface,
   refreshSurface,
   RPC_ATTACHABLE_SURFACES,
-} from "../surface-presence.js";
+} from "openclaw/plugin-sdk/easy-sessions";
 import { emitSessionIndexRead } from "../events/publishers.js";
 import { sessionIndexMarkRead } from "../session-index.js";
 

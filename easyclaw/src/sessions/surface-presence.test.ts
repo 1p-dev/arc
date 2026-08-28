@@ -12,9 +12,11 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const appendSystemEntry = vi.hoisted(() => vi.fn(() => ({ ok: true })));
+const appendSystemEntry = vi.hoisted(() =>
+  vi.fn((_params: Record<string, unknown>) => ({ ok: true })),
+);
 
-vi.mock("openclaw/plugin-sdk/system-entry", () => ({
+vi.mock("../gateway/system-entry.js", () => ({
   appendSystemEntry,
 }));
 
@@ -26,7 +28,7 @@ const {
   hasDynamicSurface,
   recordSurfaceChange,
   RPC_ATTACHABLE_SURFACES,
-} = await import("../../plugin/src/surface-presence.js");
+} = await import("./surface-presence.js");
 
 // The registry is anchored on globalThis by design, so every case needs a
 // session key nothing else in the run has used.
@@ -115,7 +117,7 @@ describe("refreshSurface", () => {
   it("never writes a transition entry, even for an entry-worthy surface", async () => {
     // Refresh means "still here". Re-announcing on every gateway restart or
     // reconnect would spam the transcript.
-    const { refreshSurface } = await import("../../plugin/src/surface-presence.js");
+    const { refreshSurface } = await import("./surface-presence.js");
     const k = key();
     refreshSurface(k, { surface: "easy-rider", instanceId: "ext-1" });
     refreshSurface(k, { surface: "easy-rider", instanceId: "ext-1" });
@@ -279,7 +281,7 @@ describe("recordSurfaceChange", () => {
       event: "attached",
       instanceId: "ext-1",
     });
-    const entry = appendSystemEntry.mock.calls[0][0] as Record<string, unknown>;
+    const entry = appendSystemEntry.mock.calls[0]![0];
     expect(entry.text).toContain("Surface attached:");
     expect(entry.text).toContain("easy-rider browser extension");
     expect(entry.type).toBe("system-notice");
@@ -294,7 +296,7 @@ describe("recordSurfaceChange", () => {
       event: "detached",
       instanceId: "ext-1",
     });
-    const entry = appendSystemEntry.mock.calls[0][0] as Record<string, unknown>;
+    const entry = appendSystemEntry.mock.calls[0]![0];
     expect(entry.text).toContain("Surface detached:");
     expect(entry.text).toContain("no longer apply");
   });
@@ -309,7 +311,7 @@ describe("recordSurfaceChange", () => {
       instanceId: "ext-1",
       skill: "channel-easy-rider",
     });
-    const entry = appendSystemEntry.mock.calls[0][0] as Record<string, unknown>;
+    const entry = appendSystemEntry.mock.calls[0]![0];
     expect(entry.text).toContain("[e:INSTRUCTIONS]");
     expect(entry.text).toContain('skills_load(skill: "channel-easy-rider")');
     expect(entry.text).toContain("[/e:INSTRUCTIONS]");
@@ -325,7 +327,7 @@ describe("recordSurfaceChange", () => {
       idempotencyKey: "voice-start:call-1",
       rollupKey: "voice:call-1",
     });
-    const entry = appendSystemEntry.mock.calls[0][0] as Record<string, unknown>;
+    const entry = appendSystemEntry.mock.calls[0]![0];
     expect(entry.text).toBe("Call started.");
     expect(entry.idempotencyKey).toBe("voice-start:call-1");
     expect(entry.rollupKey).toBe("voice:call-1");
