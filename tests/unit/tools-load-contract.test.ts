@@ -1,0 +1,206 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { loadTools } from "../../plugin/src/tools-visibility.js";
+import { readAgentToolAllowlist } from "../../plugin/src/agent-tool-allowlist.js";
+import { listToolsets, recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
+import { createToolsLoadTool } from "../../plugin/src/tools/tools-load.js";
+
+/**
+ * Chunk 07 stage two characterisation: the tools_load contract the other
+ * three suites (live-attach, hard-excluded, owner-only-authority) do not pin
+ * -- the definition bytes the model reads, the argument errors, toolset
+ * expansion and clamping, the "Now available" summary lines, and the
+ * load_failed envelope. Written before the loader moves to the gateway;
+ * every case here must pass unchanged after.
+ */
+
+vi.mock("../../plugin/src/tools-visibility.js", () => ({
+  loadTools: vi.fn(),
+}));
+
+vi.mock("../../plugin/src/agent-tool-allowlist.js", () => ({
+  readAgentToolAllowlist: vi.fn(),
+  policyDeniedRemedy: (label: string) => `ask the operator to add ${label} in Agents > Advanced > Tools`,
+}));
+
+const mockedLoadTools = vi.mocked(loadTools);
+const mockedAllowlist = vi.mocked(readAgentToolAllowlist);
+
+// Three lengths of first sentence. The cut is 137 past 140, but the marker
+// ("... This description is truncated at 137 characters. The original is N.")
+// costs about 70 characters, and truncateForModel lets the text through when
+// the cut plus the marker is not shorter than the original (the operator's
+// rule); so a sentence between 141 and roughly 210 characters is NOT cut.
+// Synthetic sentences of exact length (the period ends the first sentence).
+const LONG_FIRST_SENTENCE = `${"l".repeat(259)}. Second sentence.`; // first sentence: 260
+const MID_FIRST_SENTENCE = `${"m".repeat(159)}. Second sentence.`; // first sentence: 160
+const EXACT_140 = `${"x".repeat(139)}.`;
+
+describe("tools_load: the definition the model reads", () => {
+  it("has stable name, label, description and parameters", () => {
+    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+    expect({
+      name: tool.name,
+      label: tool.label,
+      description: tool.description,
+      parameters: tool.parameters,
+    }).toMatchSnapshot();
+  });
+});
+
+describe("tools_load: arguments and context", () => {
+  beforeEach(() => {
+    recordPluginTool({ name: "web_search", description: "Search the web" });
+    recordPluginTool({ name: "site_admin", description: "Administer the site" });
+    recordPluginTool({ name: "zz_tlc_long", description: LONG_FIRST_SENTENCE });
+    recordPluginTool({ name: "zz_tlc_mid", description: MID_FIRST_SENTENCE });
+    recordPluginTool({ name: "zz_tlc_exact", description: EXACT_140 });
+    mockedAllowlist.mockResolvedValue(null);
+    mockedLoadTools.mockImplementation(async (_agent, _session, names) => ({
+      added: [...names],
+      alreadyPresent: [],
+    }));
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("refuses without a session key, then without an agent id", async () => {
+    const noSession = createToolsLoadTool(undefined, undefined, "main", true);
+    expect(await noSession.execute("c", { tools: ["web_search"] }, {})).toMatchObject({
+      status: "error",
+      error: "no_session",
+    });
+    const noAgent = createToolsLoadTool("agent:main:x", undefined, undefined, true);
+    expect(await noAgent.execute("c", { tools: ["web_search"] }, {})).toMatchObject({
+      status: "error",
+      error: "no_agent",
+    });
+    expect(mockedLoadTools).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the registration session key and agent id when the call ctx omits them", async () => {
+    const tool = createToolsLoadTool("agent:main:registered", undefined, "main", true);
+    const result: Record<string, any> = await tool.execute("c", { tools: ["web_search"] }, undefined);
+    expect(result).toMatchObject({ status: "ok", loaded: ["web_search"] });
+    expect(mockedLoadTools).toHaveBeenCalledWith("main", "agent:main:registered", ["web_search"]);
+  });
+
+  it("requires tools or toolsets", async () => {
+    const tool = createToolsLoadTool("agent:main:x", undefined, "main", true);
+    expect(await tool.execute("c", {}, {})).toMatchObject({ status: "error", error: "missing_argument" });
+    expect(await tool.execute("c", { tools: [], toolsets: [] }, {})).toMatchObject({
+      status: "error",
+      error: "missing_argument",
+    });
+  });
+
+  it("accepts a single string where an array is expected, trimming it", async () => {
+    const tool = createToolsLoadTool("agent:main:x", undefined, "main", true);
+    const result: Record<string, any> = await tool.execute("c", { tools: "  web_search " }, {});
+    expect(result).toMatchObject({ status: "ok", loaded: ["web_search"] });
+  });
+
+  it("refuses a batch of only-unknown toolsets and lists the available ids", async () => {
+    const tool = createToolsLoadTool("agent:main:x", undefined, "main", true);
+    const result: Record<string, any> = await tool.execute("c", { toolsets: ["no-such-set"] }, {});
+    expect(result).toMatchObject({ status: "error", error: "unknown_toolset" });
+    expect(result.message).toContain("no-such-set");
+    for (const set of listToolsets()) expect(result.message).toContain(set.id);
+    expect(mockedLoadTools).not.toHaveBeenCalled();
+  });
+
+  it("expands a toolset, clamps it to the policy and says which members were not loaded", async () => {
+    const set = listToolsets().find((candidate) => candidate.tools.length >= 2)!;
+    const [allowed, ...rest] = set.tools;
+    mockedAllowlist.mockResolvedValue(new Set([allowed]));
+    const tool = createToolsLoadTool("agent:worker:x", undefined, "worker", true);
+
+    const result: Record<string, any> = await tool.execute("c", { toolsets: [set.id] }, {});
+
+    expect(result).toMatchObject({
+      status: "ok",
+      loaded: [allowed],
+      toolsets: [set.id],
+      unavailableTools: rest,
+    });
+    expect(result.message).toContain(`NOTE: ${rest.join(", ")}`);
+    expect(result.message).toContain("not in your role's tool policy");
+    expect(mockedLoadTools).toHaveBeenCalledWith("worker", "agent:worker:x", [allowed]);
+  });
+
+  it("carries an unknown toolset alongside a good tool in the payload, and notes it only on the no-op branch", async () => {
+    const tool = createToolsLoadTool("agent:main:x", undefined, "main", true);
+    const loaded: Record<string, any> = await tool.execute("c", { tools: ["web_search"], toolsets: ["no-such-set"] }, {});
+    expect(loaded).toMatchObject({ status: "ok", loaded: ["web_search"], unknownToolsets: ["no-such-set"] });
+    // As it is today: the loaded branch's message says nothing about the
+    // unknown toolset (the payload carries it); only the no-op branch adds
+    // the sentence. A #564-class gap, recorded in the PLAN's tighten list,
+    // not changed by a characterisation.
+    expect(loaded.message).not.toContain("not a defined toolset");
+
+    mockedLoadTools.mockResolvedValue({ added: [], alreadyPresent: ["web_search"] });
+    const noop: Record<string, any> = await tool.execute("c", { tools: ["web_search"], toolsets: ["no-such-set"] }, {});
+    expect(noop).toMatchObject({ status: "ok", loaded: [], unknownToolsets: ["no-such-set"] });
+    expect(noop.message).toContain("NOTE: no-such-set is not a defined toolset, so nothing was attached for it.");
+  });
+
+  it("refuses when every requested tool is outside the policy, with the one remedy phrase", async () => {
+    mockedAllowlist.mockResolvedValue(new Set(["read"]));
+    const tool = createToolsLoadTool("agent:worker:x", undefined, "worker", true);
+    const result: Record<string, any> = await tool.execute("c", { tools: ["web_search", "site_admin"] }, {});
+    expect(result).toMatchObject({ status: "error", error: "unavailable_for_agent" });
+    expect(result.message).toContain("Not available to this agent (tool policy): web_search, site_admin");
+    expect(result.message).toContain("Agents > Advanced > Tools");
+    expect(mockedLoadTools).not.toHaveBeenCalled();
+  });
+
+  it("loads the allowed part of a mixed batch and names the denied part", async () => {
+    mockedAllowlist.mockResolvedValue(new Set(["web_search"]));
+    const tool = createToolsLoadTool("agent:worker:x", undefined, "worker", true);
+    const result: Record<string, any> = await tool.execute("c", { tools: ["web_search", "site_admin"] }, {});
+    expect(result).toMatchObject({ status: "ok", loaded: ["web_search"], unavailableTools: ["site_admin"] });
+    expect(result.message).toContain("NOTE: site_admin is not in your role's tool policy");
+  });
+
+  it("summarises each loaded tool by its first sentence, cut at 137 with a marker only when the marker pays for itself", async () => {
+    const tool = createToolsLoadTool("agent:main:x", undefined, "main", true);
+    const result: Record<string, any> = await tool.execute(
+      "c",
+      { tools: ["zz_tlc_long", "zz_tlc_mid", "zz_tlc_exact", "web_search"] },
+      {},
+    );
+    const lines = (result.message as string).split("\n");
+    const firstSentence = (text: string) => text.match(/^.*?[.!?](?:\s|$)/)![0].trim();
+
+    // Over ~210 characters: cut at 137 and marked, the original length named.
+    const longLine = lines.find((line) => line.startsWith("- zz_tlc_long:"))!;
+    const longSentence = firstSentence(LONG_FIRST_SENTENCE);
+    expect(longSentence.length).toBe(260);
+    expect(longLine).toBe(
+      `- zz_tlc_long: ${"l".repeat(137)}\u2026 This description is truncated at 137 characters. The original is 260.`,
+    );
+    expect(longLine).not.toContain("Second sentence");
+
+    // Between 141 and ~210: the marker would not shorten it, so it passes whole.
+    const midSentence = firstSentence(MID_FIRST_SENTENCE);
+    expect(midSentence.length).toBe(160);
+    expect(lines).toContain(`- zz_tlc_mid: ${midSentence}`);
+    expect(lines.find((line) => line.startsWith("- zz_tlc_mid:"))).not.toContain("Second sentence");
+
+    // Exactly 140: untouched; the second sentence never rides along.
+    expect(lines).toContain(`- zz_tlc_exact: ${EXACT_140}`);
+    expect(lines).toContain("- web_search: Search the web");
+  });
+
+  it("wraps a thrown store error as load_failed", async () => {
+    mockedLoadTools.mockRejectedValue(new Error("disk on fire"));
+    const tool = createToolsLoadTool("agent:main:x", undefined, "main", true);
+    expect(await tool.execute("c", { tools: ["web_search"] }, {})).toEqual({
+      status: "error",
+      error: "load_failed",
+      message: "disk on fire",
+    });
+  });
+});
