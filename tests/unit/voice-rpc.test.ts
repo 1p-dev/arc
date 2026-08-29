@@ -42,16 +42,9 @@ vi.mock("../../plugin/src/voice-tunnel.js", () => ({
     supportsCapability(capability: string) { return capability === "preparation-ack-v1"; }
   },
 }));
-vi.mock("../../plugin/src/voice-config.js", () => ({
-  getAgentVoiceConfig,
-  setAgentVoiceConfig: vi.fn(),
-  getVoiceBotUrl,
-  getVoiceBotPublicUrl,
-  hasVoiceBotUrl,
-}));
-// One double, not two: chunk 12 moved the call registry AND the credential
-// store behind `easy/plugin-sdk/easy-voice`, so a second `vi.mock` on that
-// specifier would silently replace the first.
+// One double, not two: `easy/plugin-sdk/easy-voice` now carries the call
+// registry, the credential store AND the per-agent voice config, so a second
+// `vi.mock` on that specifier would silently replace the first.
 vi.mock("easy/plugin-sdk/easy-voice", () => ({
   armVoiceSessionPreparationLease,
   configureVoicePrimeRuntime,
@@ -65,6 +58,11 @@ vi.mock("easy/plugin-sdk/easy-voice", () => ({
   removeVoiceCredential: vi.fn(),
   resolveVoiceCredentials,
   validateVoiceCredential,
+  getAgentVoiceConfig,
+  setAgentVoiceConfig: vi.fn(),
+  getVoiceBotUrl,
+  getVoiceBotPublicUrl,
+  hasVoiceBotUrl,
 }));
 
 import { installVoiceTunnelAndRpcs } from "../../plugin/src/rpc/voice.js";

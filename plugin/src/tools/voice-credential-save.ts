@@ -20,7 +20,7 @@ import {
   listProviderVoices,
   validateVoiceCredential,
 } from "easy/plugin-sdk/easy-voice";
-import { getAgentVoiceConfig, setAgentVoiceConfig } from "../voice-config.js";
+import { getAgentVoiceConfig, setAgentVoiceConfig } from "easy/plugin-sdk/easy-voice";
 import { getStateDir } from "easy/plugin-sdk/easy-paths";
 
 type VoiceProviderDefaults = {

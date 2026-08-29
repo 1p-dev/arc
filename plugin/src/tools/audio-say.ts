@@ -20,7 +20,7 @@ import { writeWorkspaceFileFromBuffer } from "easy/plugin-sdk/easy-workspaces";
 import { ensureDefaultWorkspace, getAgentWorkspaceIdSync } from "easy/plugin-sdk/easy-workspaces";
 import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
 import { listVoiceCredentials, resolveVoiceCredentials } from "easy/plugin-sdk/easy-voice";
-import { getAgentVoiceConfig } from "../voice-config.js";
+import { getAgentVoiceConfig } from "easy/plugin-sdk/easy-voice";
 import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 import {
   requireWorkspaceAccess,

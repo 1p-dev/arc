@@ -48,9 +48,9 @@ vi.mock("../../plugin/src/tools/voice-credential-save.js", () => ({
   linkVoiceCredentialRef: vi.fn(),
 }));
 
-// One double, not two: chunk 12 moved the call registry AND the credential
-// store behind `easy/plugin-sdk/easy-voice`, so a second `vi.mock` on that
-// specifier would silently replace the first.
+// One double, not two: `easy/plugin-sdk/easy-voice` now carries the call
+// registry, the credential store AND the per-agent voice config, so a second
+// `vi.mock` on that specifier would silently replace the first.
 vi.mock("easy/plugin-sdk/easy-voice", () => ({
   endVoiceSession: vi.fn(),
   getVoiceSession: vi.fn(),
@@ -60,11 +60,11 @@ vi.mock("easy/plugin-sdk/easy-voice", () => ({
   listVoiceCredentials: vi.fn(),
   removeVoiceCredential: vi.fn(),
   resolveVoiceCredentials: vi.fn(),
-}));
-
-vi.mock("../../plugin/src/voice-config.js", () => ({
   setAgentVoiceConfig: vi.fn(),
   getVoiceBotPublicUrl: vi.fn(),
+  // http-handler binds this statically now: the lazy `require` of the same
+  // module it already imported eagerly folded into the import with the move.
+  hasVoiceBotUrl: vi.fn(() => false),
 }));
 
 vi.mock("../../plugin/src/pptx-preview.js", () => ({

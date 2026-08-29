@@ -14,12 +14,13 @@ const {
   validateVoiceCredential: vi.fn(),
 }));
 
+// One double, not two: `easy/plugin-sdk/easy-voice` now carries the call
+// registry, the credential store AND the per-agent voice config, so a second
+// `vi.mock` on that specifier would silently replace the first.
 vi.mock("easy/plugin-sdk/easy-voice", () => ({
   listProviderVoices,
   listVoiceCredentials,
   validateVoiceCredential,
-}));
-vi.mock("../../plugin/src/voice-config.js", () => ({
   getAgentVoiceConfig,
   setAgentVoiceConfig,
 }));

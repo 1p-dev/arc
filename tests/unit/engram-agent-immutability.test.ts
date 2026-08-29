@@ -12,7 +12,7 @@ import { teardownAgentRegistration } from "../../plugin/src/agent-delete-core.js
 import { registerPromptConfigRpcs } from "../../plugin/src/rpc/prompt-config.js";
 import { createAgentCreateTool } from "../../plugin/src/tools/agent-create.js";
 import { createAvatarSetTool } from "../../plugin/src/tools/avatar-set.js";
-import { setAgentVoiceConfig } from "../../plugin/src/voice-config.js";
+import { setAgentVoiceConfig } from "../../easyclaw/src/voice/config.js";
 
 describe("reserved Engram agent configuration", () => {
   it("publishes a clear Memory Space maintenance description", () => {

@@ -32,7 +32,7 @@ import {
   writePromptConfigIfMissing,
   type PromptConfig,
 } from "easy/plugin-sdk/easy-prompt-config";
-import { getAgentVoiceConfig, setAgentVoiceConfig } from "./voice-config.js";
+import { getAgentVoiceConfig, setAgentVoiceConfig } from "easy/plugin-sdk/easy-voice";
 import { ensureAuthProfileSymlink, isAuthSingleStore } from "./auth-profiles-link.js";
 import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "easy/plugin-sdk/tool-policy";
 import { getAgentToolConfig } from "easy/plugin-sdk/easy-tool-registry";

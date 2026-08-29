@@ -1,15 +1,21 @@
 /**
- * Per-agent voice configuration.
+ * Per-agent voice configuration, and the shared voice-bot tunnel URLs.
  *
- * Stores voice preferences (provider, voice ID, model, etc.) per agent
- * in a `voice-config.json` file inside the agent's workspace directory.
+ * Voice preferences (provider, voice id, model, speed) are stored per agent in
+ * a `voice-config.json` file inside that agent's workspace directory.
  */
 
-import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
-import * as fs from "fs";
-import * as path from "path";
-import { getConfigPath, getStateDir, getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
-import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
+import {
+  resolveEasyConfigPath,
+  resolveEasyStateDir,
+  resolveEasyWorkspacesDir,
+} from "../canon/paths.js";
+import { composeAgentsIntoConfig } from "../config/mutate.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 const CONFIG_FILENAME = "voice-config.json";
 
@@ -20,21 +26,34 @@ const CONFIG_FILENAME = "voice-config.json";
  * VOICE_BOT_URL — can still bring voice up after a supervisor restart.
  * Cached after the first lookup; restart the gateway to pick up edits.
  */
-let cachedVoiceBotUrl: string | null | undefined;
-let cachedVoiceBotPublicUrl: string | null | undefined;
+type VoiceBotUrlCache = {
+  botUrl?: string | null;
+  publicBotUrl?: string | null;
+};
+
+// One memo per process, not one per module evaluation. The plugin loader builds
+// a second graph over `easy/plugin-sdk/*`, and these two answers gate different
+// things: `getVoiceBotUrl` decides whether the tunnel client is created at all,
+// while `hasVoiceBotUrl` decides what `voice.config.get` reports to the UI as
+// `voiceEnabled`. Two memos filled from the file at different moments can
+// disagree, and the disagreement reads as "voice is enabled but no tunnel".
+const urlCache = resolveGlobalSingleton<VoiceBotUrlCache>(
+  Symbol.for("easy.voice.bot-url-cache"),
+  () => ({}),
+);
 
 function readVoiceBotUrlFromConfig(): string | undefined {
-  if (cachedVoiceBotUrl !== undefined) return cachedVoiceBotUrl ?? undefined;
+  if (urlCache.botUrl !== undefined) return urlCache.botUrl ?? undefined;
   try {
-    const parsed = JSON.parse(fs.readFileSync(getConfigPath(), "utf-8")) as {
+    const parsed = JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as {
       voice?: { botUrl?: unknown };
     };
     const url = parsed?.voice?.botUrl;
-    cachedVoiceBotUrl = typeof url === "string" && url.trim() ? url.trim() : null;
+    urlCache.botUrl = typeof url === "string" && url.trim() ? url.trim() : null;
   } catch {
-    cachedVoiceBotUrl = null;
+    urlCache.botUrl = null;
   }
-  return cachedVoiceBotUrl ?? undefined;
+  return urlCache.botUrl ?? undefined;
 }
 
 /**
@@ -45,17 +64,23 @@ function readVoiceBotUrlFromConfig(): string | undefined {
  * an explicit VOICE_BOT_PUBLIC_URL export.
  */
 function readVoiceBotPublicUrlFromConfig(): string | undefined {
-  if (cachedVoiceBotPublicUrl !== undefined) return cachedVoiceBotPublicUrl ?? undefined;
+  if (urlCache.publicBotUrl !== undefined) return urlCache.publicBotUrl ?? undefined;
   try {
-    const parsed = JSON.parse(fs.readFileSync(getConfigPath(), "utf-8")) as {
+    const parsed = JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as {
       voice?: { publicBotUrl?: unknown };
     };
     const url = parsed?.voice?.publicBotUrl;
-    cachedVoiceBotPublicUrl = typeof url === "string" && url.trim() ? url.trim() : null;
+    urlCache.publicBotUrl = typeof url === "string" && url.trim() ? url.trim() : null;
   } catch {
-    cachedVoiceBotPublicUrl = null;
+    urlCache.publicBotUrl = null;
   }
-  return cachedVoiceBotPublicUrl ?? undefined;
+  return urlCache.publicBotUrl ?? undefined;
+}
+
+/** Clear the per-process URL memo. Tests only; the gateway restarts instead. */
+export function resetVoiceBotUrlCacheForTests(): void {
+  delete urlCache.botUrl;
+  delete urlCache.publicBotUrl;
 }
 
 export function getVoiceBotUrl(): string | undefined {
@@ -84,7 +109,7 @@ export type AgentVoiceConfig = {
 };
 
 function resolveWorkspace(agentId: string, stateDir?: string): string {
-  const base = stateDir?.trim() || getStateDir();
+  const base = stateDir?.trim() || resolveEasyStateDir();
   // Try to read the config to find the workspace path.
   try {
     const configPath = path.join(base, "openclaw.json");
@@ -97,7 +122,7 @@ function resolveWorkspace(agentId: string, stateDir?: string): string {
   } catch { /* fall through to default */ }
   // Workspaces are HOME-relative regardless of stateDir override (matches
   // openclaw's default-agent workspace resolver).
-  return path.join(getWorkspacesDir(), agentId);
+  return path.join(resolveEasyWorkspacesDir(), agentId);
 }
 
 export function getAgentVoiceConfig(agentId: string, stateDir?: string): AgentVoiceConfig | null {

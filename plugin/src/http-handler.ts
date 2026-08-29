@@ -31,7 +31,11 @@ import {
   primeVoiceCall,
   startVoiceSession,
 } from "easy/plugin-sdk/easy-voice";
-import { setAgentVoiceConfig, getVoiceBotPublicUrl } from "./voice-config.js";
+import {
+  getVoiceBotPublicUrl,
+  hasVoiceBotUrl,
+  setAgentVoiceConfig,
+} from "easy/plugin-sdk/easy-voice";
 import { isPowerPointPath, renderPowerPointPreviewPdf } from "./pptx-preview.js";
 import { ttlForAgent, vaultInvalidate, vaultStore } from "./vault.js";
 import {
@@ -184,8 +188,6 @@ function getVoiceGatewayId(): string | undefined {
   // Mirror getGatewayToken() — env wins, but fall back to the same
   // openclaw.json config the voice tunnel now reads.
   const token = getGatewayToken();
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { hasVoiceBotUrl } = require("./voice-config.js") as typeof import("./voice-config.js");
   if (!token || !hasVoiceBotUrl()) return undefined;
   const { createHash } = require("crypto");
   return createHash("sha256").update(token).digest("hex").slice(0, 16);
