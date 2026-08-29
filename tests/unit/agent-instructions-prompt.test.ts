@@ -77,8 +77,8 @@ vi.mock("../../easyclaw/src/agents/prompt-config/config.js", async (importOrigin
   getCacheSharedSkillNames: () => ({ forceLoaded: new Set(), hinted: new Set() }),
 }));
 
-vi.mock("../../plugin/src/role-resolvers.js", () => ({ resolveRoleHint: () => "general" }));
-vi.mock("../../plugin/src/agent-workspace.js", () => ({
+vi.mock("../../easyclaw/src/agents/prompt-config/roles.js", () => ({ resolveRoleHint: () => "general" }));
+vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
   resolveAgentWorkspaceDirSync: (agentId: string) =>
     nodePath.join(state.workspacesDir, agentId),
   resolveDefaultAgentId: () => "main",

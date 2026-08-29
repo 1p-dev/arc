@@ -1,12 +1,37 @@
+/**
+ * THE authority on where an existing agent's workspace is.
+ *
+ * Not "a" resolver: a single one, on purpose. File-backed registrations can
+ * carry custom or shared workspace paths, and before 2026-07-31 several call
+ * sites rebuilt `<workspaces>/<agentId>` from the id instead, so a stale
+ * conventional directory could supply an agent's prompt files or receive its
+ * writes while `agent.json.workspace` pointed somewhere else. The fix was to
+ * have one resolver and route every consumer through it.
+ *
+ * The order is the whole contract: the runtime-resolved workspace for the
+ * current run, then a supplied composed config, then a fresh disk config
+ * composed with the per-agent registration files, then -- and only then --
+ * the gateway's own canonical fallback for an unregistered or incomplete
+ * agent.
+ *
+ * `agent-scope.ts` exports `resolveAgentWorkspaceDir` and
+ * `resolveDefaultAgentId` under the same names. Those are STEP FOUR, not
+ * this. Calling them directly for an agent that might be registered is the
+ * shadow-path bug, so they are imported here under `...Gateway...` aliases to
+ * keep the distinction visible at every use.
+ *
+ * Moved out of `plugin/src/agent-workspace.ts` by chunk 13; plugin code
+ * reaches it through `easy/plugin-sdk/easy-agent-workspace`.
+ */
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import {
   resolveAgentWorkspaceDir as resolveGatewayAgentWorkspaceDir,
   resolveDefaultAgentId as resolveGatewayDefaultAgentId,
-} from "easy/plugin-sdk/agent-runtime";
+} from "../agent-scope.js";
 
-import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
-import { getConfigPath } from "easy/plugin-sdk/easy-paths";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { resolveEasyConfigPath } from "../../canon/paths.js";
 
 type AgentEntry = {
   id?: string;
@@ -69,7 +94,7 @@ export function resolveAgentWorkspaceDirSync(
 
   let fallbackConfig = asConfig(options.config) ?? {};
   try {
-    const config = composeDiskConfig(fs.readFileSync(getConfigPath(), "utf-8"));
+    const config = composeDiskConfig(fs.readFileSync(resolveEasyConfigPath(), "utf-8"));
     fallbackConfig = config;
     const registeredWorkspace = workspaceFromConfig(config, agentId);
     if (registeredWorkspace) return registeredWorkspace;
@@ -93,7 +118,7 @@ export async function resolveAgentWorkspaceDir(
 
   let fallbackConfig = asConfig(options.config) ?? {};
   try {
-    const config = composeDiskConfig(await fsp.readFile(getConfigPath(), "utf-8"));
+    const config = composeDiskConfig(await fsp.readFile(resolveEasyConfigPath(), "utf-8"));
     fallbackConfig = config;
     const registeredWorkspace = workspaceFromConfig(config, agentId);
     if (registeredWorkspace) return registeredWorkspace;
@@ -114,7 +139,7 @@ export function resolveDefaultAgentWorkspaceDirSync(config?: unknown): string {
   let resolvedConfig = asConfig(config);
   if (!Array.isArray(resolvedConfig?.agents?.list)) {
     try {
-      resolvedConfig = composeDiskConfig(fs.readFileSync(getConfigPath(), "utf-8"));
+      resolvedConfig = composeDiskConfig(fs.readFileSync(resolveEasyConfigPath(), "utf-8"));
     } catch {
       /* resolve from the supplied config or EasyClaw defaults below */
     }
@@ -128,7 +153,7 @@ export async function listConfiguredAgentWorkspaces(): Promise<
   Array<{ agentId: string; workspaceDir: string }>
 > {
   try {
-    const config = composeDiskConfig(await fsp.readFile(getConfigPath(), "utf-8"));
+    const config = composeDiskConfig(await fsp.readFile(resolveEasyConfigPath(), "utf-8"));
     const list = config?.agents?.list;
     if (!Array.isArray(list)) return [];
     return list.flatMap((entry: AgentEntry) => {

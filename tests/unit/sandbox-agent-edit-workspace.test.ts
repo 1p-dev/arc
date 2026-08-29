@@ -7,7 +7,7 @@ const editMocks = vi.hoisted(() => ({
   resolveWorkspace: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/agent-workspace.js", () => ({
+vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
   resolveAgentWorkspaceDir: editMocks.resolveWorkspace,
 }));
 

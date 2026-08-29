@@ -35,7 +35,7 @@ import {
 // `<state-dir>/openclaw.json`, NOT `~/.openclaw/openclaw.json`). Use the getter
 // at every read/write site, never cache the value.
 import { getConfigPath, getStateDir } from "easy/plugin-sdk/easy-paths";
-import { resolveDefaultAgentWorkspaceDirSync } from "../agent-workspace.js";
+import { resolveDefaultAgentWorkspaceDirSync } from "easy/plugin-sdk/easy-agent-workspace";
 import {
   acquireConfigLock,
   agentFilesMode,

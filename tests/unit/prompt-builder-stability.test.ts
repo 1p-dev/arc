@@ -66,11 +66,11 @@ vi.mock("../../easyclaw/src/agents/prompt-config/config.js", async (importOrigin
   }),
 }));
 
-vi.mock("../../plugin/src/role-resolvers.js", () => ({
+vi.mock("../../easyclaw/src/agents/prompt-config/roles.js", () => ({
   resolveRoleHint: () => "general",
 }));
 
-vi.mock("../../plugin/src/agent-workspace.js", () => ({
+vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
   resolveAgentWorkspaceDirSync: promptMocks.resolveAgentWorkspace,
   resolveDefaultAgentId: (config: any) => config?.agents?.default ?? "main",
 }));

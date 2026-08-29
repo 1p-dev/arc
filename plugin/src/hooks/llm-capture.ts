@@ -8,7 +8,7 @@ import {
   saveCapturedToDisk,
   setLlmInputCapture,
   summariseTools,
-} from "../prompt-capture.js";
+} from "easy/plugin-sdk/easy-prompt-capture";
 import { workspaceList } from "easy/plugin-sdk/easy-workspaces";
 import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
 import {

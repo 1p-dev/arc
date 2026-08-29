@@ -440,6 +440,25 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // had not already reached (3552 -> 3553): the Vault graph was already
     // there through the system-entry writer. Reaches no channel extension.
     { subpath: "easy-voice", modules: 3553 },
+    // The single authority on where an existing agent's workspace is
+    // (agents/registry/agent-workspace.ts): runtime workspace, then a supplied
+    // composed config, then a fresh disk config composed with the per-agent
+    // registration files, then the gateway's canonical fallback.
+    // Nearly all of the 3,486 is ONE import and it is unavoidable: composing
+    // the registration files means reading config, which is the same ~3,480
+    // floor easy-config (3,487) and easy-agents (3,493) pay. Not new weight for
+    // the plugin -- every consumer of this resolver already imported
+    // `easy/plugin-sdk/easy-config` for `composeAgentsIntoConfig` before the
+    // move. Reaches no channel extension.
+    { subpath: "easy-agent-workspace", modules: 3486 },
+    // The role resolvers (agents/prompt-config/roles.ts) and the LLM-input
+    // capture store (agents/prompt-config/capture.ts): the bounded hot cache,
+    // its two disk paths and the tool summariser.
+    // 3,495 is the workspace authority's 3,486 -- the capture files live under
+    // the agent's workspace, so it resolves through the same authority -- plus
+    // the profile registry the role resolvers join against and the prompt-config
+    // module they infer with. Reaches no channel extension.
+    { subpath: "easy-prompt-capture", modules: 3495 },
   ];
 
 describe("migration seam import graph budget", () => {

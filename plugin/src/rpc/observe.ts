@@ -2,11 +2,11 @@ import * as fs from "fs/promises";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
-import { CAPTURES_DIRNAME, CAPTURE_FILENAME, type CapturedLlmInput } from "../prompt-capture.js";
+import { CAPTURES_DIRNAME, CAPTURE_FILENAME, type CapturedLlmInput } from "easy/plugin-sdk/easy-prompt-capture";
 import {
   listConfiguredAgentWorkspaces,
   resolveAgentWorkspaceDir,
-} from "../agent-workspace.js";
+} from "easy/plugin-sdk/easy-agent-workspace";
 import { getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
 
 /**

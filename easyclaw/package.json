@@ -765,6 +765,14 @@
       "types": "./dist/plugin-sdk/easy-voice.d.ts",
       "default": "./dist/plugin-sdk/easy-voice.js"
     },
+    "./plugin-sdk/easy-agent-workspace": {
+      "types": "./dist/plugin-sdk/easy-agent-workspace.d.ts",
+      "default": "./dist/plugin-sdk/easy-agent-workspace.js"
+    },
+    "./plugin-sdk/easy-prompt-capture": {
+      "types": "./dist/plugin-sdk/easy-prompt-capture.d.ts",
+      "default": "./dist/plugin-sdk/easy-prompt-capture.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

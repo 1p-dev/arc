@@ -19,7 +19,7 @@ vi.mock("easy/plugin-sdk/easy-jobs-core", () => ({
   resolveWorkspaceIdForLocalPathSync: () => "ws-test",
 }));
 
-vi.mock("../../plugin/src/agent-workspace.js", () => ({
+vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
   resolveAgentWorkspaceDirSync: workspaceMocks.resolve,
 }));
 

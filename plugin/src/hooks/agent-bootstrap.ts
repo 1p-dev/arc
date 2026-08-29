@@ -9,7 +9,7 @@ import {
   getPromptConfigCached,
   isBootstrapFileEnabled,
 } from "easy/plugin-sdk/easy-prompt-config";
-import { resolveRoleHint } from "../role-resolvers.js";
+import { resolveRoleHint } from "easy/plugin-sdk/easy-prompt-capture";
 import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import { rendersInstructionHierarchy } from "../instruction-files.js";
 

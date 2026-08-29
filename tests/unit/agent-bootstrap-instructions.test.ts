@@ -26,7 +26,7 @@ vi.mock("../../easyclaw/src/agents/prompt-config/config.js", async (importOrigin
   isBootstrapFileEnabled: (_config: unknown, name: string) =>
     name === "AGENTS.md" ? state.agentsFileEnabled : true,
 }));
-vi.mock("../../plugin/src/role-resolvers.js", () => ({ resolveRoleHint: () => "general" }));
+vi.mock("../../easyclaw/src/agents/prompt-config/roles.js", () => ({ resolveRoleHint: () => "general" }));
 vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
   ...(await importOriginal<typeof import("easy/plugin-sdk/easy-agents")>()),
   isAgentSandboxed: () => state.sandboxed,

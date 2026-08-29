@@ -7,7 +7,7 @@ import { configHomePath, getConfigPath, getStateDir } from "easy/plugin-sdk/easy
 import {
   resolveAgentWorkspaceDirSync,
   resolveDefaultAgentId,
-} from "../agent-workspace.js";
+} from "easy/plugin-sdk/easy-agent-workspace";
 
 import type { Run } from "easy/plugin-sdk/easy-orchestration";
 import {
@@ -20,7 +20,7 @@ import {
   shouldSuppressBasePrompt,
   getCustomBasePrompt,
 } from "easy/plugin-sdk/easy-prompt-config";
-import { resolveRoleHint } from "../role-resolvers.js";
+import { resolveRoleHint } from "easy/plugin-sdk/easy-prompt-capture";
 import { resolveSkillVisibility } from "../skills-visibility.js";
 import { resolveSkillWithContext } from "easy/plugin-sdk/easy-skills";
 import { gatherToolVisibilityTurnInputs, resolveToolVisibility } from "../tools-visibility.js";

@@ -2,7 +2,7 @@ import * as nodePath from "path";
 import * as fs from "node:fs/promises";
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { workspaceStatePath } from "easy/plugin-sdk/easy-paths";
-import { resolveDefaultAgentWorkspaceDirSync } from "../agent-workspace.js";
+import { resolveDefaultAgentWorkspaceDirSync } from "easy/plugin-sdk/easy-agent-workspace";
 
 import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
 import { ensureGatewayWarmup, getGatewayWarmupState } from "../gateway-warmup.js";

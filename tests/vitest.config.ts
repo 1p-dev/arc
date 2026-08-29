@@ -385,6 +385,18 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-voice.ts"),
       },
       {
+        // Migration seam. Source rather than dist, like the rest of the easy-*
+        // seams: the suites drive the module the gateway actually ships.
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-agent-workspace$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-agent-workspace.ts"),
+      },
+      {
+        // Migration seam. Source rather than dist, like the rest of the easy-*
+        // seams: the suites drive the module the gateway actually ships.
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-prompt-capture$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-prompt-capture.ts"),
+      },
+      {
         // LAST RESORT, and it must stay last: every explicit entry above wins, including
         // the ones that deliberately point at dist. This catches the subpaths a suite
         // never imports but its GRAPH reaches -- a gateway module pulls the plugin

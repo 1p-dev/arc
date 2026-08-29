@@ -18,7 +18,7 @@ import { getConfigPath, statePath, workspaceDir } from "easy/plugin-sdk/easy-pat
 import {
   resolveAgentWorkspaceDirSync,
   resolveDefaultAgentId,
-} from "./agent-workspace.js";
+} from "easy/plugin-sdk/easy-agent-workspace";
 import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
 import {
   getDefaultConfig,

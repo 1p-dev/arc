@@ -1,8 +1,21 @@
+/**
+ * What was actually sent to the model, kept for the operator.
+ *
+ * A hot cache in front of disk, never the store: disk holds every capture (a
+ * per-session file plus the agent-level "latest"), and the cache is bounded so
+ * an evicted entry is simply read back.
+ *
+ * Moved out of `plugin/src/prompt-capture.ts` by chunk 13; plugin code reaches
+ * it through `easy/plugin-sdk/easy-prompt-capture`. It resolved the workspace
+ * through `role-resolvers.ts`'s re-export before the move and now uses the
+ * workspace authority directly -- same function, one hop fewer.
+ */
 import * as fs from "fs/promises";
 import * as crypto from "crypto";
 import * as nodePath from "path";
 
-import { resolveAgentWorkspaceDir } from "./role-resolvers.js";
+import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 /**
  * Latest-LLM-input capture for an agent. One file per agent, overwritten on
@@ -127,7 +140,10 @@ const LLM_INPUT_CACHE_MAX_ENTRIES = 64;
  * Bounded by the number of agents; a changed prompt replaces the pooled entry
  * and the old string lives only as long as entries that still reference it.
  */
-const internedSystemPromptByAgent = new Map<string, string>();
+const internedSystemPromptByAgent = resolveGlobalSingleton(
+  Symbol.for("easy.prompt-capture.interned-system-prompts.v1"),
+  () => new Map<string, string>(),
+);
 
 export function setLlmInputCapture(cacheKey: string, data: CapturedLlmInput): void {
   const agentId = cacheKey.split("::", 1)[0] ?? cacheKey;

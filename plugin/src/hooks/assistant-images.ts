@@ -23,7 +23,7 @@ import {
   resetFailureLoop,
   type NotFoundCase,
 } from "easy/plugin-sdk/easy-tool-visibility";
-import { resolveAgentWorkspaceDirSync } from "../agent-workspace.js";
+import { resolveAgentWorkspaceDirSync } from "easy/plugin-sdk/easy-agent-workspace";
 
 /** Flatten a tool-result message body (+ runtime error) to scannable text for
  *  the failure-loop tracker. Covers string and content-array shapes. */

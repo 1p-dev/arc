@@ -19,7 +19,7 @@ import {
   ENGRAM_AGENT_ID,
   isAgentSandboxed,
 } from "easy/plugin-sdk/easy-agents";
-import { resolveAgentWorkspaceDir } from "../agent-workspace.js";
+import { resolveAgentWorkspaceDir } from "easy/plugin-sdk/easy-agent-workspace";
 
 import { setAgentToolConfig, deleteAgentToolConfig } from "easy/plugin-sdk/easy-tool-registry";
 import { isKnownGroup } from "easy/plugin-sdk/tool-policy";
