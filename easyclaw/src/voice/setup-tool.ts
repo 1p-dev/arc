@@ -1,27 +1,34 @@
 /**
- * Tool: voice_setup
+ * `voice_setup`, and the credential LINK path underneath it.
  *
- * Link captured voice credentials, list voices, set per-agent voice config.
+ * `linkVoiceCredentialRef` is the only way a voice credential is written: it
+ * takes a permanent native VaultRef from a direct browser capture, proves the
+ * item is an active, non-expiring, right-provider one, grants `voice:<provider>`
+ * use on it, validates the material against the provider, and only then records
+ * the binding. Raw keys and legacy `vault:` tokens are refused before any of
+ * that. The tool is the agent-facing face of the same path plus the voice
+ * listing and the per-agent defaults.
  */
 
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+
+import { resolveEasyStateDir } from "../canon/paths.js";
+import { resolveCredentialLayout } from "../config/credential-paths.js";
+import { getVaultService } from "../vault/runtime.js";
+import type { VaultService } from "../vault/service.js";
+import type {
+  VaultAuthorizationContext,
+  VaultItemMetadata,
+  VaultRef,
+} from "../vault/types.js";
+import { getAgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
 import {
-  getVaultService,
-  type VaultAuthorizationContext,
-  type VaultItemMetadata,
-  type VaultRef,
-  type VaultService,
-} from "easy/plugin-sdk/vault";
-import { resolveCredentialLayout } from "easy/plugin-sdk/state-paths";
-import {
-  listVoiceCredentials,
   listProviderVoices,
+  listVoiceCredentials,
   validateVoiceCredential,
-} from "easy/plugin-sdk/easy-voice";
-import { getAgentVoiceConfig, setAgentVoiceConfig } from "easy/plugin-sdk/easy-voice";
-import { getStateDir } from "easy/plugin-sdk/easy-paths";
+} from "./credentials.js";
 
 type VoiceProviderDefaults = {
   sttModel: string;
@@ -330,7 +337,7 @@ export async function linkVoiceCredentialRef(
       await service.updateItemMetadata(context, item.id, metadata);
     }
 
-    const stateDir = dependencies.stateDir ?? getStateDir();
+    const stateDir = dependencies.stateDir ?? resolveEasyStateDir();
     const bindings = readVoiceBindings(stateDir);
     const previous = bindings.credentials[credentialId];
     bindings.credentials[credentialId] = {

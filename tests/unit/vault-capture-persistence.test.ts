@@ -44,10 +44,6 @@ vi.mock("easy/plugin-sdk/easy-paths", () => ({
   statePath: (...parts: string[]) => nodePath.join(state.managedRoot, ...parts),
 }));
 
-vi.mock("../../plugin/src/tools/voice-credential-save.js", () => ({
-  linkVoiceCredentialRef: vi.fn(),
-}));
-
 // One double, not two: `easy/plugin-sdk/easy-voice` now carries the call
 // registry, the credential store AND the per-agent voice config, so a second
 // `vi.mock` on that specifier would silently replace the first.
@@ -65,6 +61,7 @@ vi.mock("easy/plugin-sdk/easy-voice", () => ({
   // http-handler binds this statically now: the lazy `require` of the same
   // module it already imported eagerly folded into the import with the move.
   hasVoiceBotUrl: vi.fn(() => false),
+  linkVoiceCredentialRef: vi.fn(),
 }));
 
 vi.mock("../../plugin/src/pptx-preview.js", () => ({

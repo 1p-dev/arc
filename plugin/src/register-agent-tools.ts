@@ -61,7 +61,7 @@ import { createSandboxAgentEditTool } from "./tools/sandbox-agent-edit.js";
 import { createAvatarSetTool } from "./tools/avatar-set.js";
 import { createAvatarBrowseTool } from "./tools/avatar-browse.js";
 import { createOnboardingCompleteTool } from "./tools/onboarding-complete.js";
-import { createVoiceCredentialSaveTool } from "./tools/voice-credential-save.js";
+import { createVoiceCredentialSaveTool } from "easy/plugin-sdk/easy-voice";
 import { createAudioSayTool } from "./tools/audio-say.js";
 import { createServeFileTool } from "./tools/serve-file.js";
 import { createHostSiteTool } from "./tools/host-site.js";

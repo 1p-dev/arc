@@ -14,18 +14,23 @@ const {
   validateVoiceCredential: vi.fn(),
 }));
 
-// One double, not two: `easy/plugin-sdk/easy-voice` now carries the call
-// registry, the credential store AND the per-agent voice config, so a second
-// `vi.mock` on that specifier would silently replace the first.
-vi.mock("easy/plugin-sdk/easy-voice", () => ({
+// Doubled at the modules `setup-tool.ts` imports, NOT at the seam. It moved
+// into the gateway with this chunk and now imports `./credentials.js` and
+// `./config.js` directly, so a double aimed at `easy/plugin-sdk/easy-voice`
+// resolves nothing the code under test binds: the real readers run, find no
+// credentials on the machine, and every case fails as `no_credential` -- which
+// reads as a defect in the tool rather than a mis-aimed double.
+vi.mock("../../easyclaw/src/voice/credentials.js", () => ({
   listProviderVoices,
   listVoiceCredentials,
   validateVoiceCredential,
+}));
+vi.mock("../../easyclaw/src/voice/config.js", () => ({
   getAgentVoiceConfig,
   setAgentVoiceConfig,
 }));
 
-import { createVoiceCredentialSaveTool } from "../../plugin/src/tools/voice-credential-save.js";
+import { createVoiceCredentialSaveTool } from "../../easyclaw/src/voice/setup-tool.js";
 
 type ToolResult = { content: Array<{ type: string; text: string }> };
 const linkCredential = vi.fn();

@@ -23,7 +23,7 @@ import {
   removeVoiceCredential,
   resolveVoiceCredentials,
 } from "easy/plugin-sdk/easy-voice";
-import { linkVoiceCredentialRef } from "./tools/voice-credential-save.js";
+import { linkVoiceCredentialRef } from "easy/plugin-sdk/easy-voice";
 import {
   endVoiceSession,
   getVoiceSession,
