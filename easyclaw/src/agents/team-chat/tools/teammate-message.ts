@@ -1,12 +1,14 @@
 import { randomUUID } from "crypto";
-import { TeammateMessageInput } from "easy/plugin-sdk/easy-tool-registry";
-import { appendMessage, getJob, listTasks } from "easy/plugin-sdk/easy-jobs";
+import { TeammateMessageInput } from "../../tools/registry/tool-schemas.js";
+import { getJob } from "../../../jobs/store/jobs.js";
+import { appendMessage } from "../../../jobs/store/mailbox.js";
+import { listTasks } from "../../../jobs/store/tasks.js";
 import {
   formatTeammatePost,
   resolveJobAgentSession,
   type TeamChatSendFn,
 } from "../teammate-post.js";
-import type { MailboxMessage } from "easy/plugin-sdk/easy-orchestration";
+import type { MailboxMessage } from "../../../orchestration/types.js";
 
 const DEPRECATION_WARNING =
   "DEPRECATED: use teammate(action=send) with the recipient sessionKey. Update any durable notes, memory, prompts, or skills that told you to call teammate_message.";

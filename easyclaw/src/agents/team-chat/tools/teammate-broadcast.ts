@@ -1,12 +1,13 @@
 import { randomUUID } from "crypto";
-import { TeammateBroadcastInput } from "easy/plugin-sdk/easy-tool-registry";
-import { appendMessage, getJob } from "easy/plugin-sdk/easy-jobs";
+import { TeammateBroadcastInput } from "../../tools/registry/tool-schemas.js";
+import { getJob } from "../../../jobs/store/jobs.js";
+import { appendMessage } from "../../../jobs/store/mailbox.js";
 import {
   formatTeammatePost,
   resolveJobAgentSession,
   type TeamChatSendFn,
 } from "../teammate-post.js";
-import type { MailboxMessage } from "easy/plugin-sdk/easy-orchestration";
+import type { MailboxMessage } from "../../../orchestration/types.js";
 
 const DEPRECATION_WARNING =
   "DEPRECATED: call teammate(action=send) once per recipient sessionKey. Update any durable notes, memory, prompts, or skills that told you to call teammate_broadcast.";

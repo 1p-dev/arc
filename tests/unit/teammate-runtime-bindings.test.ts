@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   bindTeammatePost,
   bindTeammateSend,
-} from "../../plugin/src/teammate-runtime-bindings.js";
+} from "../../easyclaw/src/agents/team-chat/teammate-runtime-bindings.js";
 
 describe("teammate runtime bindings", () => {
   it("forwards the current causal chain through direct and broadcast delivery", async () => {

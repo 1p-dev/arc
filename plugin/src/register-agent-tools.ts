@@ -30,10 +30,12 @@ import { createTaskSpawnWorkerTool } from "./tools/task-spawn-worker.js";
 import { createWorkerCancelTool, createWorkerListTool, createWorkerStatusTool } from "./tools/workers.js";
 import { createJobRequestInputTool, createJobProvideInputTool } from "./tools/job-operator-input.js";
 import { createTaskSubmitPlanTool } from "./tools/task-submit-plan.js";
-import { createTeammateBroadcastTool } from "./tools/teammate-broadcast.js";
-import { createTeammateInboxTool } from "./tools/teammate-inbox.js";
-import { createTeammateMessageTool } from "./tools/teammate-message.js";
-import { bindTeammateSend } from "./teammate-runtime-bindings.js";
+import {
+  bindTeammateSend,
+  createTeammateBroadcastTool,
+  createTeammateInboxTool,
+  createTeammateMessageTool,
+} from "easy/plugin-sdk/easy-teammate-tools";
 import {
   createOperatorAskTool,
   createOperatorChannelConfigTool,

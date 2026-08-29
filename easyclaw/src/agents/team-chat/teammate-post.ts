@@ -1,4 +1,6 @@
-import { getJob, listRuns, listTasks } from "easy/plugin-sdk/easy-jobs";
+import { getJob } from "../../jobs/store/jobs.js";
+import { listRuns } from "../../jobs/store/runs.js";
+import { listTasks } from "../../jobs/store/tasks.js";
 
 export type TeamChatPostFn = (params: {
   fromSessionKey: string;

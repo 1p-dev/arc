@@ -377,6 +377,10 @@
       "types": "./dist/plugin-sdk/easy-skills.d.ts",
       "default": "./dist/plugin-sdk/easy-skills.js"
     },
+    "./plugin-sdk/easy-teammate-tools": {
+      "types": "./dist/plugin-sdk/easy-teammate-tools.d.ts",
+      "default": "./dist/plugin-sdk/easy-teammate-tools.js"
+    },
     "./plugin-sdk/easy-templates": {
       "types": "./dist/plugin-sdk/easy-templates.d.ts",
       "default": "./dist/plugin-sdk/easy-templates.js"
