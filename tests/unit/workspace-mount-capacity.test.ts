@@ -4,7 +4,7 @@ import {
   assessWorkspaceMountCapacity,
   WORKSPACE_MOUNT_CAPACITY_BLOCK_FRACTION,
   WORKSPACE_MOUNT_CAPACITY_WARNING_FRACTION,
-} from "../../plugin/src/tools/workspace-mounts.js";
+} from "../../easyclaw/src/workspaces/mounts.js";
 
 describe("workspace mount capacity thresholds", () => {
   it("warns only above 20% of available space", () => {

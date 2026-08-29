@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assessMountMirror } from "../../plugin/src/tools/workspace-mounts.js";
+import { assessMountMirror } from "../../easyclaw/src/workspaces/mounts.js";
 
 // #492. A two-way mount only propagates deletions once it has a baseline. The
 // first bisync of a pair legitimately runs `--resync`, and rclone's --resync

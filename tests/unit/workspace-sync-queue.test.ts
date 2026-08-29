@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { enqueueSync, syncQueueStats } from "../../plugin/src/tools/workspace-sync-queue.js";
+import { enqueueSync, syncQueueStats } from "../../easyclaw/src/workspaces/sync-queue.js";
 
 /**
  * The one place that bounds rclone transfers for the whole instance. Every sync

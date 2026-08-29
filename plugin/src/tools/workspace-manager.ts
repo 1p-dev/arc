@@ -2,7 +2,6 @@ import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
-import { forgetSyncStateForMount, forgetSyncStateForWorkspace } from "../sync-baselines.js";
 import {
   deleteLinksForEntity,
   listProjects,
@@ -30,20 +29,22 @@ import {
   workspaceRemoteSize,
   workspaceSyncMount,
 } from "./workspace-sync.js";
-import { enqueueSync } from "./workspace-sync-queue.js";
 import {
   assessMountMirror,
+  assessWorkspaceMountCapacity,
   classifySyncError,
-  syncErrorNeedsResync,
   cleanMountPath,
   describeMountConflict,
+  enqueueSync,
   findMountOverlaps,
-  assessWorkspaceMountCapacity,
+  forgetSyncStateForMount,
+  forgetSyncStateForWorkspace,
   isScheduledSyncCircuitOpen,
   shouldSkipScheduledSync,
+  syncErrorNeedsResync,
   type MountPathInfo,
   type WorkspaceMountCapacityDecision,
-} from "./workspace-mounts.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import { foldDetach } from "./fold-manager.js";
 import { isFoldConfigured } from "./fold-client.js";
 import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";

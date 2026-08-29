@@ -1,5 +1,5 @@
 // Shared path helpers for cloud mount points. Mirrors the server-side rules in
-// plugin/src/tools/workspace-mounts.ts: mount paths are slash-separated with no
+// easyclaw/src/workspaces/mounts.ts: mount paths are slash-separated with no
 // leading/trailing slashes, "" means root, and shares must never nest.
 
 import type { StorageProvider, WorkspaceMountPoint, WorkspaceRemote } from "@/gateway/jobsApi";

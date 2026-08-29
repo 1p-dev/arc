@@ -283,7 +283,7 @@ export async function teardownAgentRegistration(params: {
     // Imported dynamically to match this file's deferred-db idiom: agent teardown
     // must not drag the plugin DB module in when the registration prune is all
     // that runs.
-    const { forgetSyncStateForWorkspace } = await import("./sync-baselines.js");
+    const { forgetSyncStateForWorkspace } = await import("easy/plugin-sdk/easy-workspaces");
     for (const ws of wsRows) {
       db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(ws.id);
       // #467: the baseline and the sync log for this workspace go together.

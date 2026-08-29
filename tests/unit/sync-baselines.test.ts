@@ -19,7 +19,7 @@ import {
   hasSyncBaselineForPair,
   recordSyncBaseline,
   syncBaselineKey,
-} from "../../plugin/src/sync-baselines.js";
+} from "../../easyclaw/src/workspaces/sync-baselines.js";
 
 let tmpDir: string;
 

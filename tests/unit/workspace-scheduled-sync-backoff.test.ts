@@ -6,7 +6,7 @@ import {
   scheduledSyncBackoffMs,
   scheduledSyncPacingMs,
   shouldSkipScheduledSync,
-} from "../../plugin/src/tools/workspace-mounts.js";
+} from "../../easyclaw/src/workspaces/mounts.js";
 
 /**
  * Two independent brakes on the scheduler, both added after live incidents and

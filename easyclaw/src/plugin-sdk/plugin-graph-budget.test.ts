@@ -236,14 +236,23 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // leaves. Cheap because it reaches the project store and nothing that reads
     // config.
     { subpath: "easy-projects-scope", modules: 129 },
-    // Chunk 08's Workspace file layer: the path guard and every read and
-    // mutation on a Workspace on disk, plus the browser-cache contract for a
-    // Workspace file URL. 7 = the two moved modules, the canon (paths,
-    // config-path, env-names) and infra/home-dir behind it, and the seam. It
-    // reaches no store and no config: the layer takes a WorkspaceRef and does
-    // filesystem work. Measured 2026-08-29 with the metafile method above;
-    // reaches no channel extension.
-    { subpath: "easy-workspaces", modules: 7 },
+    // Chunk 08's Workspace layer: the path guard and every read and mutation on
+    // a Workspace on disk, the browser-cache contract for a Workspace file URL,
+    // and since series 08c the sync baseline record, the mount and scheduler
+    // policy and the instance-wide transfer queue.
+    // 32 = the file layer's 7 (the two file modules, the canon paths,
+    // config-path and env-names, infra/home-dir, and the seam), the three
+    // modules that arrived, the orchestration store's graph behind the baseline
+    // record (21 of the 26 the easy-orchestration-db row measures: the rest are
+    // its own seam module and the canon and home-dir modules this seam already
+    // carried), and the truncation helper the sync-error classifier formats
+    // with. The store is where the jump comes from and it is not new weight for
+    // the plugin: `sync-baselines.ts` read the same store through
+    // `easy/plugin-sdk/easy-orchestration-db` before it moved. The mount policy
+    // stays arithmetic with no I/O, and the queue adds only the global-singleton
+    // helper, which the store graph already carries. Measured 2026-08-29 with
+    // the metafile method above; reaches no channel extension.
+    { subpath: "easy-workspaces", modules: 32 },
     { subpath: "easy-paths", modules: 5 },
     { subpath: "easy-infra", modules: 7 },
     { subpath: "easy-platform", modules: 7 },

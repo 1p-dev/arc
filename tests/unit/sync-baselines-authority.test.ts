@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, getDb, markSyncBaselinesAuthoritative, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { recordSyncBaseline } from "../../plugin/src/sync-baselines.js";
+import { recordSyncBaseline } from "../../easyclaw/src/workspaces/sync-baselines.js";
 import { pruneSyncOperations } from "easy/plugin-sdk/easy-domain-events";
 import { refreshSyncOperation, workspaceMountHasSuccessfulSync, workspaceSync } from "../../plugin/src/tools/workspace-sync.js";
 

@@ -1,21 +1,21 @@
 import { createHmac, randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { bisyncSessionName } from "./workspace-mounts.js";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import {
+  bisyncSessionName,
+  enqueueSync,
+  forgetSyncStateForRemote,
   hasSyncBaselineForMount,
   hasSyncBaselineForPair,
-  forgetSyncStateForRemote,
   recordSyncBaseline,
-} from "../sync-baselines.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import { getJob } from "../registry.js";
 import { OAUTH_PROVIDERS } from "easy/plugin-sdk/easy-orchestration";
 import {
   redactGoogleWorkspaceDriveSecrets,
   resolveGoogleWorkspaceDriveFs,
 } from "../google-workspace-drive.js";
-import { enqueueSync } from "./workspace-sync-queue.js";
 import type {
   OAuthProvider,
   OAuthSession,

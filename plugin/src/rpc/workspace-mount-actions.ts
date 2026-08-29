@@ -1,6 +1,6 @@
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { workspaceSyncAll } from "../tools/workspace-manager.js";
-import { classifySyncError } from "../tools/workspace-mounts.js";
+import { classifySyncError } from "easy/plugin-sdk/easy-workspaces";
 import { refreshSyncOperation, rcloneRc } from "../tools/workspace-sync.js";
 
 // Mount-level UI actions owned by the workspaces agent:

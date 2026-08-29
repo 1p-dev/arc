@@ -14,6 +14,8 @@
 // - Same-key exclusion: a queued task never starts while a task for the same
 //   key is still running (concurrent bisyncs of one pair fight over locks).
 
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+
 type SyncPriority = "manual" | "scheduled";
 
 type Waiter = { resolve: (value: unknown) => void; reject: (error: unknown) => void };
@@ -25,10 +27,34 @@ type QueueItem = {
   waiters: Waiter[];
 };
 
-const pending: QueueItem[] = [];
-const pendingByKey = new Map<string, QueueItem>();
-const runningKeys = new Set<string>();
-let runningCount = 0;
+type SyncQueueState = {
+  pending: QueueItem[];
+  pendingByKey: Map<string, QueueItem>;
+  runningKeys: Set<string>;
+  runningCount: number;
+};
+
+/**
+ * The queue is ONE per process, held on the global rather than in module scope.
+ *
+ * Plugin code reaches this module through `easy/plugin-sdk/easy-workspaces`,
+ * which the plugin loader evaluates in its own graph, so the module object the
+ * plugin binds is not the one the gateway's own importers bind. Module-scoped
+ * arrays would give each graph its own queue: the instance-wide cap would
+ * silently become one transfer per graph, and same-key exclusion would stop
+ * excluding, which is precisely the pile-up of concurrent rclone passes over one
+ * pair that this file exists to prevent. `sync-queue.plugin-graph-singleton.test.ts`
+ * proves the two graphs share it, in both directions.
+ */
+const state = resolveGlobalSingleton<SyncQueueState>(
+  Symbol.for("easy.workspaces.sync-queue.state"),
+  () => ({
+    pending: [],
+    pendingByKey: new Map<string, QueueItem>(),
+    runningKeys: new Set<string>(),
+    runningCount: 0,
+  }),
+);
 
 function syncConcurrency(): number {
   const raw = Number.parseInt(process.env.WORKSPACE_SYNC_CONCURRENCY ?? "", 10);
@@ -37,23 +63,23 @@ function syncConcurrency(): number {
 
 function insertByPriority(item: QueueItem): void {
   if (item.priority === "manual") {
-    const firstScheduled = pending.findIndex((entry) => entry.priority === "scheduled");
+    const firstScheduled = state.pending.findIndex((entry) => entry.priority === "scheduled");
     if (firstScheduled >= 0) {
-      pending.splice(firstScheduled, 0, item);
+      state.pending.splice(firstScheduled, 0, item);
       return;
     }
   }
-  pending.push(item);
+  state.pending.push(item);
 }
 
 function drain(): void {
-  while (runningCount < syncConcurrency()) {
-    const index = pending.findIndex((entry) => !runningKeys.has(entry.key));
+  while (state.runningCount < syncConcurrency()) {
+    const index = state.pending.findIndex((entry) => !state.runningKeys.has(entry.key));
     if (index < 0) return;
-    const item = pending.splice(index, 1)[0];
-    pendingByKey.delete(item.key);
-    runningKeys.add(item.key);
-    runningCount += 1;
+    const item = state.pending.splice(index, 1)[0];
+    state.pendingByKey.delete(item.key);
+    state.runningKeys.add(item.key);
+    state.runningCount += 1;
     item
       .run()
       .then(
@@ -61,21 +87,21 @@ function drain(): void {
         (error) => item.waiters.forEach((waiter) => waiter.reject(error)),
       )
       .finally(() => {
-        runningCount -= 1;
-        runningKeys.delete(item.key);
+        state.runningCount -= 1;
+        state.runningKeys.delete(item.key);
         drain();
       });
   }
 }
 
 export function enqueueSync<T>(key: string, priority: SyncPriority, run: () => Promise<T>): Promise<T> {
-  const existing = pendingByKey.get(key);
+  const existing = state.pendingByKey.get(key);
   if (existing) {
     if (priority === "manual" && existing.priority === "scheduled") {
       existing.priority = "manual";
-      const index = pending.indexOf(existing);
+      const index = state.pending.indexOf(existing);
       if (index >= 0) {
-        pending.splice(index, 1);
+        state.pending.splice(index, 1);
         insertByPriority(existing);
       }
     }
@@ -88,12 +114,12 @@ export function enqueueSync<T>(key: string, priority: SyncPriority, run: () => P
   const promise = new Promise<T>((resolve, reject) =>
     item.waiters.push({ resolve: resolve as (value: unknown) => void, reject }),
   );
-  pendingByKey.set(key, item);
+  state.pendingByKey.set(key, item);
   insertByPriority(item);
   drain();
   return promise;
 }
 
 export function syncQueueStats(): { running: number; queued: number } {
-  return { running: runningCount, queued: pending.length };
+  return { running: state.runningCount, queued: state.pending.length };
 }

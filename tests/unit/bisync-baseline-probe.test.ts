@@ -2,10 +2,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bisyncSessionName } from "../../plugin/src/tools/workspace-mounts.js";
+import { bisyncSessionName } from "../../easyclaw/src/workspaces/mounts.js";
 import { rcloneHasBisyncBaseline, workspaceSync, workspaceSyncMount } from "../../plugin/src/tools/workspace-sync.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { recordSyncBaseline } from "../../plugin/src/sync-baselines.js";
+import { recordSyncBaseline } from "../../easyclaw/src/workspaces/sync-baselines.js";
 
 // #556. Our own answer to "has this pair baselined?" is "is there a `done` row",
 // and a pass whose outcome was never read leaves none — so a pair that HAS
