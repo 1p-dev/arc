@@ -12,7 +12,7 @@ vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
 }));
 
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { registerWorkspaceMountActionRpcs } from "../../plugin/src/rpc/workspace-mount-actions.js";
+import { workspaceMountActionHandlers } from "../../easyclaw/src/gateway/server-methods/workspace-mount-actions.js";
 
 describe("workspace mount progress", () => {
   let root: string;
@@ -32,13 +32,11 @@ describe("workspace mount progress", () => {
   });
 
   function progressHandler(): (request: any) => Promise<void> {
-    const methods = new Map<string, (request: any) => Promise<void>>();
-    registerWorkspaceMountActionRpcs({
-      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
-        methods.set(name, handler);
-      },
-    });
-    return methods.get("workspace.mount.progress")!;
+    // The gateway's own handler table since chunk 08 moved these three methods
+    // out of the plugin; the cases below are unchanged.
+    return workspaceMountActionHandlers["workspace.mount.progress"] as unknown as (
+      request: any,
+    ) => Promise<void>;
   }
 
   function seedRunningMount(connectionRefId: string | null): void {

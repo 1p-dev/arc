@@ -1,7 +1,28 @@
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { workspaceSyncAll } from "easy/plugin-sdk/easy-workspaces";
-import { classifySyncError } from "easy/plugin-sdk/easy-workspaces";
-import { refreshSyncOperation, rcloneRc } from "easy/plugin-sdk/easy-workspaces";
+/**
+ * The three mount-level gateway methods the workspaces UI drives:
+ *
+ *   workspace.mount.progress -- live transfer stats for a running sync
+ *   workspace.mount.resync   -- an operator-requested full re-baseline
+ *   workspace.mount.history  -- recent runs with client-facing status text
+ *
+ * Moved here from `plugin/src/rpc/workspace-mount-actions.ts` in chunk 08,
+ * bodies VERBATIM, alongside the other 38 workspace methods. None of the three
+ * needed the plugin runtime, so unlike `workspace.googleDrive.connect` the whole
+ * file crossed.
+ *
+ * They stayed out of the main workspace module in the plugin to keep two agents
+ * off one file, and they stay in their own module here for the same reason: the
+ * rclone stats shapes below are theirs alone.
+ *
+ * Pinned by tests/unit/workspace-mount-progress.test.ts (progress) and
+ * tests/unit/workspace-mount-history-rpc.test.ts (history and resync).
+ */
+
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { workspaceSyncAll } from "../../workspaces/manager.js";
+import { classifySyncError } from "../../workspaces/mounts.js";
+import { rcloneRc, refreshSyncOperation } from "../../workspaces/sync.js";
+import type { GatewayRequestHandlers } from "./types.js";
 
 // Mount-level UI actions owned by the workspaces agent:
 //   workspace.mount.progress -- live transfer stats for a mount's running sync
@@ -29,8 +50,9 @@ type RcloneGroupStats = {
   transferring?: RcloneTransferring[];
 };
 
-export function registerWorkspaceMountActionRpcs(api: any): void {
-  api.registerGatewayMethod("workspace.mount.progress", async ({ params, respond }: any) => {
+
+export const workspaceMountActionHandlers: GatewayRequestHandlers = {
+  "workspace.mount.progress": async ({ params, respond }) => {
     const { workspaceId, mountId } = params as { workspaceId: string; mountId: string };
     try {
       const db = getDb();
@@ -108,9 +130,8 @@ export function registerWorkspaceMountActionRpcs(api: any): void {
     } catch (error) {
       respond(false, { error: "mount_progress_failed", message: error instanceof Error ? error.message : "Failed to read sync progress." });
     }
-  });
-
-  api.registerGatewayMethod("workspace.mount.history", async ({ params, respond }: any) => {
+  },
+  "workspace.mount.history": async ({ params, respond }) => {
     const { workspaceId, mountId, limit } = params as { workspaceId: string; mountId: string; limit?: number };
     try {
       const db = getDb();
@@ -151,9 +172,8 @@ export function registerWorkspaceMountActionRpcs(api: any): void {
     } catch (error) {
       respond(false, { error: "mount_history_failed", message: error instanceof Error ? error.message : "Failed to read sync history." });
     }
-  });
-
-  api.registerGatewayMethod("workspace.mount.resync", async ({ params, respond }: any) => {
+  },
+  "workspace.mount.resync": async ({ params, respond }) => {
     const { workspaceId, mountId } = params as { workspaceId: string; mountId: string };
     try {
       const db = getDb();
@@ -172,5 +192,5 @@ export function registerWorkspaceMountActionRpcs(api: any): void {
     } catch (error) {
       respond(false, { error: "mount_resync_failed", message: error instanceof Error ? error.message : "Failed to start resync." });
     }
-  });
-}
+  },
+};

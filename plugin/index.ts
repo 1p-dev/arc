@@ -25,7 +25,6 @@ import { installWorkerLedgerHooks } from "./src/hooks/worker-ledger.js";
 
 // RPC groups (one module per `<namespace>.*`)
 import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";
-import { registerWorkspaceMountActionRpcs } from "./src/rpc/workspace-mount-actions.js";
 import { registerJobRpcs } from "./src/rpc/job.js";
 import { registerAgentManagementRpcs } from "./src/rpc/agent-management.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
@@ -563,7 +562,6 @@ const teamOrchestration = {
       });
     }
     registerWorkspaceRpcs(api);
-    registerWorkspaceMountActionRpcs(api);
     registerProjectAvatarRpcs(api.registerGatewayMethod.bind(api), stateDir);
     registerProjectSetupRpcs(api);
 

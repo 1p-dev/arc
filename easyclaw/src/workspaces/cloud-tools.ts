@@ -689,7 +689,7 @@ export function createWorkspaceCloudHistoryTool(context: WorkspaceCallerContext 
         const ws = await resolveWorkspace(workspace, context, "use");
         const db = getDb();
         // Ownership check + query shape mirror the workspace.mount.history RPC
-        // (plugin/src/rpc/workspace-mount-actions.ts) -- duplicated rather than
+        // (gateway/server-methods/workspace-mount-actions.ts) -- duplicated rather than
         // imported to keep the tools <-> rpc layering flat.
         const mount = db
           .prepare("SELECT id FROM workspace_mount_points WHERE id = ? AND workspaceId = ?")
