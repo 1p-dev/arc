@@ -12,7 +12,14 @@ const state = vi.hoisted(() => ({
   transcriptPath: "",
 }));
 
-vi.mock("../../chat-catalog/store.js", () => ({
+// Spread the real store and override only the call this suite observes.
+// A bare-object factory blanked the whole module, and `trash/chat-trash.ts`
+// binds `getChatCatalogDb` at module scope (`const getDb = getChatCatalogDb`),
+// so the import threw at collection the moment chunk 09's move gave the chat
+// handlers that dependency. The real `getChatCatalogDb` returns `getEasyDb()`,
+// which `beforeEach` already points at `:memory:`, so nothing else is needed.
+vi.mock("../../chat-catalog/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../chat-catalog/store.js")>()),
   recordExternalUserActivity: vi.fn(),
 }));
 

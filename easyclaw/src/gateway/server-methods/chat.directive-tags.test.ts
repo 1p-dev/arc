@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import {
   GATEWAY_CLIENT_CAPS,
@@ -11,6 +11,7 @@ import {
 } from "../protocol/client-info.js";
 import { ErrorCodes } from "../protocol/index.js";
 import { CHAT_SEND_SESSION_KEY_MAX_LENGTH } from "../protocol/schema/primitives.js";
+import { setEasyDbPathForTests } from "../../easy-db/database.js";
 import type { GatewayRequestContext } from "./types.js";
 
 const mockState = vi.hoisted(() => ({
@@ -47,7 +48,11 @@ const mockState = vi.hoisted(() => ({
   maxActiveSaveMediaCalls: 0,
 }));
 
-vi.mock("../../chat-catalog/store.js", () => ({
+// Spread the real store and override only the call this suite observes; see
+// the note in chat.command-turn-stamping.test.ts. `trash/chat-trash.ts` binds
+// `getChatCatalogDb` at module scope, so blanking the module broke collection.
+vi.mock("../../chat-catalog/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../chat-catalog/store.js")>()),
   recordExternalUserActivity: mockState.recordExternalUserActivity,
 }));
 
@@ -367,7 +372,17 @@ async function runNonStreamingChatSend(params: {
 }
 
 describe("chat directive tag stripping for non-streaming final payloads", () => {
+  // The store is now REAL (only `recordExternalUserActivity` is overridden), and
+  // `getChatCatalogDb()` returns `getEasyDb()`. Without this the first handler
+  // to reach the catalogue would open the operator's actual easy.db from a unit
+  // test. The sibling command-turn suite already did this; this one had no db
+  // setup at all because its double used to blank the whole module.
+  beforeEach(() => {
+    setEasyDbPathForTests(":memory:");
+  });
+
   afterEach(() => {
+    setEasyDbPathForTests(null);
     mockState.finalText = "[[reply_to_current]]";
     mockState.recordExternalUserActivity.mockClear();
     mockState.sessionId = "sess-1";
