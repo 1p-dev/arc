@@ -57,7 +57,7 @@ import {
   type FlowVaultBindingDefinition,
 } from "./flowArtifactRunner.js";
 import { resolveStartInvocation, sourceDeclaresEntryPoint } from "./runtime/flowRunsTool.js";
-import { askOperator, cancelOperatorRequest, type Urgency } from "./operatorChannel.js";
+import { askOperator, cancelOperatorRequest, type Urgency } from "easy/plugin-sdk/easy-operator-channel";
 import {
   claimConversationForRun,
   clearAllConversationLocks,

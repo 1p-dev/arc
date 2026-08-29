@@ -28,20 +28,16 @@ import {
   type OperatorRequestAction,
   type OperatorRequestSource,
   type Urgency,
-} from "./operatorChannel.js";
-import { inAppAdapter } from "./operatorChannels/inApp.js";
-import { createConversationReplyAdapter } from "./operatorChannels/conversation.js";
-import { createTelegramAdapter } from "./operatorChannels/telegram.js";
-import { emitProviderEvent } from "./flowProviderRuntime.js";
-import {
+  createConversationReplyAdapter,
+  createTelegramAdapter,
+  inAppAdapter,
   isConversationLocked,
   projectIdForOperatorRequest,
-  sendRuntimeChannelMessage,
-} from "easy/plugin-sdk/easy-operator-channel";
-import {
   readOperatorChannelConfig,
+  sendRuntimeChannelMessage,
   writeOperatorChannelConfig,
-} from "./operator-channel-store.js";
+} from "easy/plugin-sdk/easy-operator-channel";
+import { emitProviderEvent } from "./flowProviderRuntime.js";
 
 function withProjectId<T extends {
   source: OperatorRequestSource;

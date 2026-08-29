@@ -2,7 +2,7 @@ import {
   findPendingOperatorRequestForReply,
   findSolePendingForChannelTarget,
   isConfiguredOperatorChannelTarget,
-} from "../operatorChannel.js";
+} from "../registry.js";
 import type {
   AdapterInboundMatch,
   OperatorChannelInboundEvent,

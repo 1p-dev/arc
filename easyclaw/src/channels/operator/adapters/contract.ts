@@ -9,7 +9,7 @@
  * The rule order is exact Reply > sole pending > give up.
  */
 
-import type { OperatorChannelTarget, OperatorRequest } from "../operatorChannel.js";
+import type { OperatorChannelTarget, OperatorRequest } from "../registry.js";
 
 // ---------------------------------------------------------------------------
 // Inbound event -- channel-agnostic shape the central router hands to

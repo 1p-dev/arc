@@ -12,11 +12,14 @@
  *   - test: send a test notification on a single channel
  */
 
-import { askOperator, cancelOperatorRequest, normaliseChannelTargets, type OperatorChannelTarget } from "../operatorChannel.js";
 import {
+  askOperator,
+  cancelOperatorRequest,
+  normaliseChannelTargets,
   readOperatorChannelConfig,
   writeOperatorChannelConfig,
-} from "../operator-channel-store.js";
+  type OperatorChannelTarget,
+} from "easy/plugin-sdk/easy-operator-channel";
 
 const OperatorChannelConfigInput = {
   type: "object",

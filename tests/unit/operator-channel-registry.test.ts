@@ -35,9 +35,9 @@ import {
   timeoutPastDeadline,
   type OperatorChannelTargets,
   type OperatorRequest,
-} from "../../plugin/src/operatorChannel.js";
-import { inAppAdapter } from "../../plugin/src/operatorChannels/inApp.js";
-import type { OperatorChannelReturnAdapter } from "../../plugin/src/operatorChannels/contract.js";
+} from "../../easyclaw/src/channels/operator/registry.js";
+import { inAppAdapter } from "../../easyclaw/src/channels/operator/adapters/in-app.js";
+import type { OperatorChannelReturnAdapter } from "../../easyclaw/src/channels/operator/adapters/contract.js";
 
 let tmpDb: string;
 

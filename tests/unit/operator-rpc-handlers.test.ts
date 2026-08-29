@@ -32,16 +32,18 @@ vi.mock("../../plugin/src/flowProviderRuntime.js", () => ({
   emitProviderEvent: mocks.emitProviderEvent,
 }));
 
-vi.mock("../../plugin/src/operator-channel-store.js", () => ({
-  readOperatorChannelConfig: mocks.readOperatorChannelConfig,
-  writeOperatorChannelConfig: mocks.writeOperatorChannelConfig,
-}));
+// The doubles follow the code: `setup-operator-channel.ts` reaches the store,
+// the registry and the outbound send through the seam now, so the seam is
+// where the store functions have to be replaced -- a `vi.mock` of
+// `plugin/src/operator-channel-store.js` would name a module nothing imports.
 
 // importOriginal, not a bare factory: this seam also carries the conversation
 // locks and the project lookup for other importers in the graph, and a factory
 // naming only these three would blank the rest.
 vi.mock("easy/plugin-sdk/easy-operator-channel", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
+  readOperatorChannelConfig: mocks.readOperatorChannelConfig,
+  writeOperatorChannelConfig: mocks.writeOperatorChannelConfig,
   sendRuntimeChannelMessage: mocks.sendRuntimeChannelMessage,
   isConversationLocked: mocks.isConversationLocked,
   projectIdForOperatorRequest: mocks.projectIdForOperatorRequest,
@@ -54,7 +56,7 @@ import {
   getOperatorRequest,
   setOperatorConfigReader,
   setOperatorOutboundSender,
-} from "../../plugin/src/operatorChannel.js";
+} from "../../easyclaw/src/channels/operator/registry.js";
 import { setupOperatorChannel } from "../../plugin/src/setup-operator-channel.js";
 
 type Responded = { ok: boolean; payload: unknown };

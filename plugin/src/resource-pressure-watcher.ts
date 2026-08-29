@@ -26,7 +26,7 @@ import {
   notifyOpenChat,
   type OperatorRequestSource,
   type Urgency,
-} from "./operatorChannel.js";
+} from "easy/plugin-sdk/easy-operator-channel";
 import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,

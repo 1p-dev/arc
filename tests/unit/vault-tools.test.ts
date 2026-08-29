@@ -18,7 +18,7 @@ import { getEffectiveToolsConfig } from "../../easyclaw/src/agents/prompt-config
 import { recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
 import { createOcVaultManageTool } from "../../plugin/src/tools/oc-vault-manage.js";
 import { createOcVaultTool } from "../../plugin/src/tools/oc-vault.js";
-import type { askOperator } from "../../plugin/src/operatorChannel.js";
+import type { askOperator } from "../../easyclaw/src/channels/operator/registry.js";
 import { resolveToolVisibility } from "../../plugin/src/tools-visibility.js";
 import { createVaultAgentContext, createVaultOperatorContext } from "../../plugin/src/vault-access.js";
 import { vaultClear, vaultInvalidate, vaultResolve, vaultStore } from "../../plugin/src/vault.js";

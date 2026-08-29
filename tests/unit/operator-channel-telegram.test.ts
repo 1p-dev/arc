@@ -13,8 +13,8 @@ import {
   setOperatorConfigReader,
   setOperatorOutboundSender,
   type OperatorConfig,
-} from "../../plugin/src/operatorChannel.js";
-import { createTelegramAdapter } from "../../plugin/src/operatorChannels/telegram.js";
+} from "../../easyclaw/src/channels/operator/registry.js";
+import { createTelegramAdapter } from "../../easyclaw/src/channels/operator/adapters/telegram.js";
 
 let tmpDb: string;
 let nextMessageId: number;

@@ -34,7 +34,7 @@ import {
   upsertChannelAdapterProvider,
   type FlowProvider,
 } from "./flowProviderRegistry.js";
-import { listOperatorChannelAdapters } from "./operatorChannel.js";
+import { listOperatorChannelAdapters } from "easy/plugin-sdk/easy-operator-channel";
 import { findChannelByAddress } from "./runtime/contacts.js";
 
 const CHANNEL_PROVIDER_WORKSPACE_ID = "*";

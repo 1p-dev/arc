@@ -12,7 +12,7 @@
  * a message, use operator_notify; if you need a reply, use operator_ask.
  */
 
-import { notifyOpenChat } from "../operatorChannel.js";
+import { notifyOpenChat } from "easy/plugin-sdk/easy-operator-channel";
 
 const OperatorOpenChatInput = {
   type: "object",

@@ -1,6 +1,6 @@
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
-import { notifySiteAssist } from "../operatorChannel.js";
+import { notifySiteAssist } from "easy/plugin-sdk/easy-operator-channel";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
 const PASSTHROUGH_TEST_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:test:`;

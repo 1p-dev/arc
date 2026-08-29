@@ -1,7 +1,24 @@
+/**
+ * The operator channel's configuration document: which channels the operator
+ * wants to be reached on, and the per-urgency routing between them.
+ *
+ * It lives in the resolved state directory as `operator.json` and NOT in
+ * `openclaw.json`: the root config schema is strict, and an unknown key there
+ * crash-loops the gateway.
+ *
+ * Moved from the plugin in plugin-migration chunk 16
+ * (`src/operator-channel-store.ts`); the bodies are the plugin's, and both
+ * imports resolve to the module the seam behind them re-exports rather than to
+ * a lookalike: `statePath`/`configHomePath` were the `easy-paths` seam's names
+ * for `easyStatePath`/`easyConfigHomePath` in the canon, and
+ * `writeJsonFileAtomic` is chunk 11's `migrations/filesystem-migrations.ts`,
+ * reached directly here because a gateway module must never import through a
+ * plugin seam.
+ */
 import fs from "node:fs";
 import path from "node:path";
-import { writeJsonFileAtomic } from "easy/plugin-sdk/easy-filesystem-migrations";
-import { configHomePath, statePath } from "easy/plugin-sdk/easy-paths";
+import { easyConfigHomePath, easyStatePath } from "../../canon/paths.js";
+import { writeJsonFileAtomic } from "../../migrations/filesystem-migrations.js";
 
 export type OperatorChannelConfigDocument = {
   channels?: unknown;
@@ -15,8 +32,8 @@ export type OperatorChannelConfigPaths = {
 
 export function resolveOperatorChannelConfigPaths(): OperatorChannelConfigPaths {
   return {
-    canonical: statePath("operator.json"),
-    legacy: configHomePath("operator.json"),
+    canonical: easyStatePath("operator.json"),
+    legacy: easyConfigHomePath("operator.json"),
   };
 }
 

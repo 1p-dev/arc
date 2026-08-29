@@ -14,7 +14,11 @@
 // plugin deployed against an older gateway simply logs once and does nothing.
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import type { CredentialDegradationEvent } from "easy/plugin-sdk/vault";
-import { askOperator, cancelOperatorRequest, type OperatorRequestSource } from "./operatorChannel.js";
+import {
+  askOperator,
+  cancelOperatorRequest,
+  type OperatorRequestSource,
+} from "easy/plugin-sdk/easy-operator-channel";
 
 const SOURCE: OperatorRequestSource = { kind: "agent", agentId: "system" };
 

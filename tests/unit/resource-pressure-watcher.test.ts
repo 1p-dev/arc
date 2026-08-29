@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   shouldFallback: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/operatorChannel.js", () => ({
+vi.mock("easy/plugin-sdk/easy-operator-channel", () => ({
   askOperator: mocks.askOperator,
   cancelOperatorRequest: mocks.cancelOperatorRequest,
   notifyOpenChat: mocks.notifyOpenChat,

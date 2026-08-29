@@ -6,7 +6,7 @@
  * is wanted, use operator_ask instead.
  */
 
-import { askOperator, cancelOperatorRequest, type Urgency } from "../operatorChannel.js";
+import { askOperator, cancelOperatorRequest, type Urgency } from "easy/plugin-sdk/easy-operator-channel";
 
 const OperatorNotifyInput = {
   type: "object",

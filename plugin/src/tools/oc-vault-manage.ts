@@ -35,7 +35,7 @@ import {
   type VaultProjectIdResolver,
   type VaultToolContext,
 } from "../vault-access.js";
-import { cancelOperatorRequestByDedupeKey } from "../operatorChannel.js";
+import { cancelOperatorRequestByDedupeKey } from "easy/plugin-sdk/easy-operator-channel";
 import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-broker-control.js";
 
 const VAULT_ACTIONS = ["discover", "use", "read", "manage", "share", "delete"] as const;

@@ -37,15 +37,16 @@ vi.mock("../../plugin/src/flowProviderRuntime.js", () => ({
   emitProviderEvent: mocks.emitProviderEvent,
 }));
 
-vi.mock("../../plugin/src/operator-channel-store.js", () => ({
-  readOperatorChannelConfig: mocks.readOperatorChannelConfig,
-  writeOperatorChannelConfig: mocks.writeOperatorChannelConfig,
-}));
+// The doubles follow the code: `setup-operator-channel.ts` reaches the store,
+// the registry and the outbound send through the seam now, so the seam is
+// where the store functions have to be replaced.
 
 // importOriginal: this seam also carries the project lookup and the rest of the
 // lock verbs for other importers in the graph.
 vi.mock("easy/plugin-sdk/easy-operator-channel", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
+  readOperatorChannelConfig: mocks.readOperatorChannelConfig,
+  writeOperatorChannelConfig: mocks.writeOperatorChannelConfig,
   sendRuntimeChannelMessage: mocks.sendRuntimeChannelMessage,
   isConversationLocked: mocks.isConversationLocked,
   projectIdForOperatorRequest: mocks.projectIdForOperatorRequest,
@@ -59,8 +60,8 @@ import {
   registerOperatorChannelAdapter,
   setOperatorConfigReader,
   setOperatorOutboundSender,
-} from "../../plugin/src/operatorChannel.js";
-import type { OperatorChannelReturnAdapter } from "../../plugin/src/operatorChannels/contract.js";
+} from "../../easyclaw/src/channels/operator/registry.js";
+import type { OperatorChannelReturnAdapter } from "../../easyclaw/src/channels/operator/adapters/contract.js";
 import { setupOperatorChannel } from "../../plugin/src/setup-operator-channel.js";
 
 type HookEntry = { handler: (event: unknown, ctx?: unknown) => unknown; opts?: { priority?: number } };

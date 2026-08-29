@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const notifySiteAssist = vi.hoisted(() => vi.fn());
 
-vi.mock("../../plugin/src/operatorChannel.js", () => ({
+vi.mock("easy/plugin-sdk/easy-operator-channel", () => ({
   notifySiteAssist,
 }));
 

@@ -9,14 +9,25 @@
  *   - the reply router (source.kind -> callback)
  *   - the outbound fan-out (delegates to an injected sender)
  *
- * EasyClaw wiring (gateway.send for outbound, inbound_claim for replies) is
- * done in plugin/index.ts; this module stays pure and testable.
+ * The wiring -- the config reader, the outbound sender, the return adapters --
+ * is still installed by `plugin/src/setup-operator-channel.ts` through the
+ * `easy/plugin-sdk/easy-operator-channel` seam, because that file also drives
+ * Flowdown's provider bus (chunk 17). This module stays pure and testable.
+ *
+ * Moved from the plugin in plugin-migration chunk 16 (`src/operatorChannel.ts`);
+ * the bodies are the plugin's. `getDb` was the `easy-orchestration-db` seam's
+ * alias for `getOrchestrationDb`, kept as an alias here so the SQL below is
+ * untouched.
+ *
+ * The one deliberate change is WHERE the injected state lives -- see
+ * `operatorRegistryState` below.
  */
 
 import { randomBytes } from "node:crypto";
-import { getAgentProfile } from "easy/plugin-sdk/easy-agents";
-import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
-import type { OperatorChannelReturnAdapter } from "./operatorChannels/contract.js";
+import { getAgentProfile } from "../../agents/registry/profiles.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -164,27 +175,56 @@ export type OperatorSourceCallback = (
 ) => Promise<{ handled: boolean; error?: string }>;
 
 // ---------------------------------------------------------------------------
-// Module state (injected)
+// Injected state, held per PROCESS rather than per module
 // ---------------------------------------------------------------------------
+//
+// Everything below is filled by one graph and read by another. The plugin
+// loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it with its own
+// jiti instance, so outside a dist runtime this module is evaluated a second
+// time in a registry of its own -- and the split runs straight through the
+// operator channel: `plugin/src/setup-operator-channel.ts` installs the sender,
+// the config reader and the return adapters in the PLUGIN's graph, while the
+// `operator.*` core handlers read them in the gateway's.
+//
+// Two copies would not fail loudly. `askOperator` would find no sender and
+// report `sender_not_wired` for every external channel while still succeeding
+// on the in-app mirror, so the bell would keep working and Telegram would
+// quietly stop; `readConfig` would fall back to `{channels:{}, routing:{}}` and
+// every reply matcher would decide the operator's own chat is not a configured
+// target. Proved in `plugin-graph-singleton.test.ts`, both directions.
+type OperatorRegistryState = {
+  sender: OperatorOutboundSender | null;
+  configReader: (() => OperatorConfig) | null;
+  sourceCallbacks: Map<string, OperatorSourceCallback>;
+  channelAdapters: Map<string, OperatorChannelReturnAdapter>;
+  /** Test seam: overrides how notifyOpenChat checks a target agent's existence. */
+  openChatAgentExists: ((agentId: string) => boolean) | null;
+};
 
-let _sender: OperatorOutboundSender | null = null;
-let _configReader: (() => OperatorConfig) | null = null;
-const _sourceCallbacks = new Map<string, OperatorSourceCallback>();
-const _channelAdapters = new Map<string, OperatorChannelReturnAdapter>();
+const state = resolveGlobalSingleton<OperatorRegistryState>(
+  Symbol.for("easy.operator-channel.registry"),
+  () => ({
+    sender: null,
+    configReader: null,
+    sourceCallbacks: new Map(),
+    channelAdapters: new Map(),
+    openChatAgentExists: null,
+  }),
+);
 
 export function setOperatorOutboundSender(sender: OperatorOutboundSender | null): void {
-  _sender = sender;
+  state.sender = sender;
 }
 
 export function setOperatorConfigReader(reader: (() => OperatorConfig) | null): void {
-  _configReader = reader;
+  state.configReader = reader;
 }
 
 export function registerOperatorSourceCallback(
   kind: OperatorRequestSource["kind"],
   cb: OperatorSourceCallback,
 ): void {
-  _sourceCallbacks.set(kind, cb);
+  state.sourceCallbacks.set(kind, cb);
 }
 
 // --- per-channel return adapters ---
@@ -202,22 +242,22 @@ export function registerOperatorSourceCallback(
 export function registerOperatorChannelAdapter(
   adapter: OperatorChannelReturnAdapter,
 ): void {
-  _channelAdapters.set(adapter.id, adapter);
+  state.channelAdapters.set(adapter.id, adapter);
 }
 
 export function getOperatorChannelAdapter(
   channelId: string,
 ): OperatorChannelReturnAdapter | null {
-  return _channelAdapters.get(channelId) ?? null;
+  return state.channelAdapters.get(channelId) ?? null;
 }
 
 export function listOperatorChannelAdapters(): OperatorChannelReturnAdapter[] {
-  return Array.from(_channelAdapters.values());
+  return Array.from(state.channelAdapters.values());
 }
 
 /** Test helper -- drops all registered adapters. */
 export function clearOperatorChannelAdapters(): void {
-  _channelAdapters.clear();
+  state.channelAdapters.clear();
 }
 
 /**
@@ -231,7 +271,7 @@ async function runCancelAdapters(
   reason: "answered" | "cancelled" | "timed_out",
 ): Promise<void> {
   for (const channelId of request.channels) {
-    const adapter = _channelAdapters.get(channelId);
+    const adapter = state.channelAdapters.get(channelId);
     if (!adapter?.onCancel || !adapter.enabled()) continue;
     try {
       await adapter.onCancel({ request, reason });
@@ -243,7 +283,8 @@ async function runCancelAdapters(
 }
 
 function readConfig(): OperatorConfig {
-  if (_configReader) return _configReader();
+  const reader = state.configReader;
+  if (reader) return reader();
   return { channels: {}, routing: {} };
 }
 
@@ -588,7 +629,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       failed.push({ channel: channelId, error: "no_target_configured" });
       continue;
     }
-    if (!_sender) {
+    const sender = state.sender;
+    if (!sender) {
       failed.push({ channel: channelId, error: "sender_not_wired" });
       continue;
     }
@@ -612,7 +654,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       const target = targets[i];
       const tag = target.label ? `${channelId}[${target.label}]` : targets.length > 1 ? `${channelId}[#${i}]` : channelId;
       try {
-        const result = await _sender({ channel: channelId, target, text: channelText, request });
+        const result = await sender({ channel: channelId, target, text: channelText, request });
         if (result.ok) {
           channelOk = true;
           if (!successfulTarget) successfulTarget = target;
@@ -647,7 +689,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       // e.g. Telegram binds the conversation so future inbound routes
       // through inbound_claim. Best-effort; failures here don't unwind
       // the send.
-      const adapter = _channelAdapters.get(channelId);
+      const adapter = state.channelAdapters.get(channelId);
       // One-way notifications (operator_notify, expectReply === false)
       // must NOT bind the conversation. A binding makes every future
       // plain message on that chat route into the plugin's
@@ -746,17 +788,15 @@ async function notifyInAppAction(
  *     prompt: "Explain the new memory systems layout and how I can use it?",
  *   });
  */
-/** Test seam: overrides how notifyOpenChat checks a target agent's existence. */
-let _openChatAgentExists: ((agentId: string) => boolean) | null = null;
-
 export function setOpenChatAgentExistsReaderForTests(
   reader: ((agentId: string) => boolean) | null,
 ): void {
-  _openChatAgentExists = reader;
+  state.openChatAgentExists = reader;
 }
 
 function openChatAgentExists(agentId: string): boolean {
-  if (_openChatAgentExists) return _openChatAgentExists(agentId);
+  const reader = state.openChatAgentExists;
+  if (reader) return reader(agentId);
   return getAgentProfile(agentId) !== undefined;
 }
 
@@ -1057,7 +1097,7 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   await runCancelAdapters(updated, "answered");
 
   // Route to source-specific callback.
-  const cb = _sourceCallbacks.get(updated.source.kind);
+  const cb = state.sourceCallbacks.get(updated.source.kind);
   let sourceHandled = false;
   if (cb) {
     try {

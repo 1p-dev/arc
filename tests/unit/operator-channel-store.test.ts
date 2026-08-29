@@ -5,12 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const canon = vi.hoisted(() => ({ statePath: vi.fn(), configHomePath: vi.fn() }));
 
-// Only the two resolvers the store calls. Every case below except the
-// path-resolution block passes its paths explicitly, so the double is inert
-// for them by design -- the block that uses it says so.
-vi.mock("easy/plugin-sdk/easy-paths", () => ({
-  statePath: canon.statePath,
-  configHomePath: canon.configHomePath,
+// The double follows the code: the store reaches the canon resolvers
+// directly now, not through the `easy-paths` seam, and a mock of the seam
+// would be inert. importOriginal keeps the rest of the canon real. Every case
+// below except the path-resolution block passes its paths explicitly, so the
+// double is inert for them by design -- the block that uses it says so.
+vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  easyStatePath: canon.statePath,
+  easyConfigHomePath: canon.configHomePath,
 }));
 
 import {
@@ -18,7 +21,7 @@ import {
   resolveOperatorChannelConfigPaths,
   writeOperatorChannelConfig,
   type OperatorChannelConfigPaths,
-} from "../../plugin/src/operator-channel-store.js";
+} from "../../easyclaw/src/channels/operator/store.js";
 
 let root: string;
 let paths: OperatorChannelConfigPaths;

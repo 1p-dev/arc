@@ -40,7 +40,7 @@ import {
   saveAgentImportedVaultCredential,
   type SavedUserPromptVaultCredential,
 } from "../user-prompt-vault.js";
-import { askOperator } from "../operatorChannel.js";
+import { askOperator } from "easy/plugin-sdk/easy-operator-channel";
 import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
 const VAULT_USE_HELP = {

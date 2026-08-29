@@ -35,8 +35,8 @@ import {
   releaseOperatorRequestAction,
   setOpenChatAgentExistsReaderForTests,
   type OperatorConfig,
-} from "../../plugin/src/operatorChannel.js";
-import { createConversationReplyAdapter } from "../../plugin/src/operatorChannels/conversation.js";
+} from "../../easyclaw/src/channels/operator/registry.js";
+import { createConversationReplyAdapter } from "../../easyclaw/src/channels/operator/adapters/conversation.js";
 
 let tmpDb: string;
 
