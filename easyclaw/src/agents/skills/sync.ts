@@ -1433,6 +1433,13 @@ export async function searchSkills(
   return scored.map((r) => r.skill);
 }
 
+/** Drop the index. For tests: it is process-global, so cases leak into each
+ *  other without this and a later case can pass on an earlier one's state. */
+export function resetSearchIndexForTest(): void {
+  indexState.searchIndex = [];
+  indexState.indexedEntries = [];
+}
+
 /**
  * Get the full search index (for the UI skills.search RPC).
  */
