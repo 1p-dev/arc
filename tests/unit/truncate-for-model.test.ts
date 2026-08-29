@@ -124,6 +124,22 @@ describe("every #639 site still routes through the helper", () => {
     { file: "plugin/src/coordination-context.ts", caps: [800] },
   ];
 
+  it("the gallery-index build resolves the helper for real, not as a stub", () => {
+    // scripts/build-gallery-index.mjs bundles template-registry.ts outside any
+    // gateway and stubs `easy-paths` there, because no `easy` package resolves
+    // at build time. The truncation helper must NOT be stubbed the same way:
+    // buildTemplateSearchText runs it over knowledge-file content, so the bytes
+    // of the shipped index depend on the real implementation. Only the plugin
+    // bundle catches a regression here, and only by failing to resolve.
+    const script = fs.readFileSync(
+      path.join(repoRoot, "plugin/scripts/build-gallery-index.mjs"),
+      "utf8",
+    );
+    expect(script).toContain("easyclaw");
+    expect(script).toMatch(/plugin-sdk\\\/easy-infra\$\//);
+    expect(script).toContain("realEasyInfraPlugin");
+  });
+
   for (const site of sites) {
     it(`${site.file} imports the helper and keeps its caps out of raw slices`, () => {
       const source = fs.readFileSync(path.join(repoRoot, site.file), "utf8");
