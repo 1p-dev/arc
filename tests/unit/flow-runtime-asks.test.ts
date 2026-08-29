@@ -63,7 +63,7 @@ vi.mock("../../easyclaw/src/flowdown/runtime/run-waits.js", () => ({
 }));
 
 import { askFlow } from "../../plugin/src/runtime/asks.js";
-import { buildAcceptanceAgentFixtureEnvironment } from "../../plugin/src/runtime/flowBuildAcceptance.js";
+import { buildAcceptanceAgentFixtureEnvironment } from "../../easyclaw/src/flowdown/builds/acceptance.js";
 
 const api = {} as never;
 const resultSchema = {

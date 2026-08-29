@@ -329,11 +329,13 @@ export function assessChannelReadiness(
 ): FlowReadinessIngressResult {
   const checks = providerChecks(snapshot.provider);
   const activationRequired = phase === "activation";
-  checks.push(...channelAccountChecks({
-    channel: snapshot.channel,
-    account: snapshot.account,
-    purpose: "ingress",
-  }));
+  checks.push(
+    ...channelAccountChecks({
+      channel: snapshot.channel,
+      account: snapshot.account,
+      purpose: "ingress",
+    }),
+  );
 
   if (!snapshot.admission) {
     checks.push(
@@ -442,11 +444,9 @@ export function assessChannelReadiness(
   const durableNaturalFire = Boolean(
     snapshot.naturalIngressAt && snapshot.naturalIngressAt >= snapshot.evidenceSince,
   );
-  const recentNaturalFire = durableNaturalFire || hasRecentDiagnostic(
-    snapshot.diagnostics,
-    "flow_trigger_natural_fired",
-    snapshot.evidenceSince,
-  );
+  const recentNaturalFire =
+    durableNaturalFire ||
+    hasRecentDiagnostic(snapshot.diagnostics, "flow_trigger_natural_fired", snapshot.evidenceSince);
   checks.push(
     check(
       "channel_live_evidence",
@@ -459,8 +459,8 @@ export function assessChannelReadiness(
         recentNaturalTriggerFire: recentNaturalFire,
         durableNaturalRun: durableNaturalFire,
         recentAccountInbound: Boolean(
-          snapshot.account?.lastInboundAt
-          && snapshot.account.lastInboundAt >= snapshot.evidenceSince,
+          snapshot.account?.lastInboundAt &&
+          snapshot.account.lastInboundAt >= snapshot.evidenceSince,
         ),
       },
     ),
@@ -609,11 +609,9 @@ export function assessWebhookReadiness(
   const durableNaturalDelivery = Boolean(
     snapshot.naturalIngressAt && snapshot.naturalIngressAt >= snapshot.evidenceSince,
   );
-  const recentNaturalDelivery = durableNaturalDelivery || hasRecentDiagnostic(
-    snapshot.diagnostics,
-    "webhook_natural_fired",
-    snapshot.evidenceSince,
-  );
+  const recentNaturalDelivery =
+    durableNaturalDelivery ||
+    hasRecentDiagnostic(snapshot.diagnostics, "webhook_natural_fired", snapshot.evidenceSince);
   checks.push(
     check(
       "webhook_external_registration",
@@ -650,29 +648,30 @@ export function finaliseFlowReadinessReport(params: {
   generatedAt: string;
 }): FlowReadinessReport {
   const delivery = params.delivery ?? [];
-  const status: FlowReadinessStatus = params.ingress.some((entry) => entry.status === "blocked")
-    || delivery.some((entry) => entry.status === "blocked")
-    ? "blocked"
-    : params.ingress.some((entry) => entry.status === "pending_live_proof")
-      ? "pending_live_proof"
-      : "ready";
+  const status: FlowReadinessStatus =
+    params.ingress.some((entry) => entry.status === "blocked") ||
+    delivery.some((entry) => entry.status === "blocked")
+      ? "blocked"
+      : params.ingress.some((entry) => entry.status === "pending_live_proof")
+        ? "pending_live_proof"
+        : "ready";
   const unsigned = {
     version: 1 as const,
     phase: params.phase,
     status,
     readyForBuild:
-      params.ingress.every((entry) => entry.readyForBuild)
-      && delivery.every((entry) => entry.readyForBuild),
+      params.ingress.every((entry) => entry.readyForBuild) &&
+      delivery.every((entry) => entry.readyForBuild),
     readyForActivation:
-      params.phase === "activation"
-      && params.ingress.every((entry) => entry.readyForActivation)
-      && delivery.every((entry) => entry.readyForActivation),
+      params.phase === "activation" &&
+      params.ingress.every((entry) => entry.readyForActivation) &&
+      delivery.every((entry) => entry.readyForActivation),
     liveProofRequired: params.ingress.some((entry) => entry.liveProofRequired),
     liveProofSatisfied: params.ingress.every((entry) => entry.liveProofSatisfied),
     readyForLive:
-      params.phase === "activation"
-      && params.ingress.every((entry) => entry.readyForLive)
-      && delivery.every((entry) => entry.readyForActivation),
+      params.phase === "activation" &&
+      params.ingress.every((entry) => entry.readyForLive) &&
+      delivery.every((entry) => entry.readyForActivation),
     source: { flowName: params.flowName, sourceHash: params.sourceHash },
     ingress: params.ingress,
     delivery,

@@ -102,6 +102,32 @@ describe("the easyclaw-build stage carries what easyclaw/src imports", () => {
     ).toEqual([]);
   });
 
+  it("no gateway source file is invisible to git", () => {
+    // The root .gitignore carries `build/` for build output, and it matches at
+    // ANY depth -- so `easyclaw/src/<domain>/build/` is ignored too. A module
+    // moved there type-checks, bundles and passes every suite from the working
+    // tree, and is then simply absent from the commit: the seam and its
+    // consumers land importing a file that is not in the repository. Caught
+    // once, on `easyclaw/src/flowdown/build/acceptance.ts`, which is why this
+    // chunk's layer is `builds/`.
+    //
+    // Only NEW files are at risk (gitignore does not affect tracked ones),
+    // which is exactly what --others --ignored lists.
+    const ignored = execFileSync(
+      "git",
+      ["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "easyclaw/src"],
+      { cwd: REPO, encoding: "utf-8", maxBuffer: 32 * 1024 * 1024 },
+    )
+      .split("\0")
+      .filter(Boolean)
+      // node_modules under src is jiti's compile cache, ignored on purpose.
+      .filter((name) => !name.includes("/node_modules/"))
+      .filter((name) => /\.(ts|tsx|mts|mjs|cjs|js|json)$/.test(name));
+    expect(ignored, "these easyclaw/src files are gitignored and would never be committed").toEqual(
+      [],
+    );
+  });
+
   it("control: the census finds the one known escape, so an empty result means something", () => {
     // src/gateway/session-reader-contract.test.ts imports the search-indexer's
     // shape checker. It is exempt (a test file, dockerignored) but it must be

@@ -10,8 +10,9 @@
  * without one. A wrong "ready" here is a flow going live on an ingress nobody
  * proved, and a wrong "blocked" is a build that cannot start at all.
  *
- * The subject is `plugin/src/flowReadiness.ts`, pinned where it sits before it
- * moves to `easyclaw/src/flowdown/ingress/readiness.ts`.
+ * The subject is `easyclaw/src/flowdown/ingress/readiness.ts`; plugin modules
+ * reach the assessors through the `easy/plugin-sdk/easy-flowdown` seam, but
+ * not this reduction -- it stays gateway-only.
  */
 
 import { describe, expect, it } from "vitest";
@@ -20,7 +21,7 @@ import {
   statusForReadinessChecks,
   type FlowReadinessCheck,
   type FlowReadinessCheckStatus,
-} from "../../plugin/src/flowReadiness.js";
+} from "../../easyclaw/src/flowdown/ingress/readiness.js";
 
 function check(
   status: FlowReadinessCheckStatus,

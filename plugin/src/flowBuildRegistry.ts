@@ -6,7 +6,7 @@ import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { newId } from "./flowRegistry.js";
 import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../../flowdown/lib/types.js";
 import type { FlowArtifactSpec } from "./flowArtifactRunner.js";
-import type { AcceptanceSmokeResult } from "./runtime/flowBuildAcceptance.js";
+import { type AcceptanceSmokeResult } from "easy/plugin-sdk/easy-flowdown";
 import { removeFlowBuildArtifactDirectory } from "./flowBuildArtifacts.js";
 
 export type FlowBuildStatus = "built" | "failed";

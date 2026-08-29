@@ -25,8 +25,7 @@ export interface AcceptanceRuntimeFixture {
 
 export type AcceptanceAgentFixture = AcceptanceRuntimeFixture;
 
-export const FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV =
-  "FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_JSON";
+export const FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV = "FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_JSON";
 export const FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV =
   "FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES";
 
@@ -93,37 +92,48 @@ export function resolveAcceptanceSmokeCases(
   if (hasSmokeRuns) {
     const runs = params.smokeRuns as unknown[];
     if (runs.length === 0) {
-      throw new Error("Flowdown build acceptance failed: smokeRuns must contain at least one case.");
+      throw new Error(
+        "Flowdown build acceptance failed: smokeRuns must contain at least one case.",
+      );
     }
     return runs.map((value, index) => {
       if (!isPlainObject(value)) {
         throw new Error(`Flowdown build acceptance failed: smokeRuns[${index}] must be an object.`);
       }
       if (Object.hasOwn(value, "tape") && !Array.isArray(value.tape)) {
-        throw new Error(`Flowdown build acceptance failed: smokeRuns[${index}].tape must be an array.`);
+        throw new Error(
+          `Flowdown build acceptance failed: smokeRuns[${index}].tape must be an array.`,
+        );
       }
       if (Object.hasOwn(value, "input") && !isPlainObject(value.input)) {
-        throw new Error(`Flowdown build acceptance failed: smokeRuns[${index}].input must be an object.`);
+        throw new Error(
+          `Flowdown build acceptance failed: smokeRuns[${index}].input must be an object.`,
+        );
       }
       if (Object.hasOwn(value, "trigger") && !isPlainObject(value.trigger)) {
-        throw new Error(`Flowdown build acceptance failed: smokeRuns[${index}].trigger must be an object.`);
+        throw new Error(
+          `Flowdown build acceptance failed: smokeRuns[${index}].trigger must be an object.`,
+        );
       }
       if (Object.hasOwn(value, "expectedResult") && !isPlainObject(value.expectedResult)) {
-        throw new Error(`Flowdown build acceptance failed: smokeRuns[${index}].expectedResult must be an object.`);
+        throw new Error(
+          `Flowdown build acceptance failed: smokeRuns[${index}].expectedResult must be an object.`,
+        );
       }
       const tape = Array.isArray(value.tape) ? value.tape : [];
       const trigger = isPlainObject(value.trigger) ? value.trigger : null;
       const caseInput = isPlainObject(value.input) ? value.input : null;
       const expectedResult = isPlainObject(value.expectedResult) ? value.expectedResult : null;
-      const expectedResultCode = typeof expectedResult?.code === "string"
-        && expectedResult.code.trim()
-        ? expectedResult.code.trim()
-        : null;
+      const expectedResultCode =
+        typeof expectedResult?.code === "string" && expectedResult.code.trim()
+          ? expectedResult.code.trim()
+          : null;
       return buildSmokeCase({
         index,
-        name: typeof value.name === "string" && value.name.trim()
-          ? value.name.trim()
-          : `smoke-${index + 1}`,
+        name:
+          typeof value.name === "string" && value.name.trim()
+            ? value.name.trim()
+            : `smoke-${index + 1}`,
         caseInput,
         legacyInput,
         trigger,
@@ -136,28 +146,32 @@ export function resolveAcceptanceSmokeCases(
   }
 
   if (hasSmokeTape) {
-    return [buildSmokeCase({
-      index: 0,
-      name: "smoke-1",
-      caseInput: null,
-      legacyInput,
-      trigger: null,
-      tape: params.smokeTape as unknown[],
-      subscriptions,
-      expectedResultCode: null,
-      agentFixturesRequired: false,
-    })];
+    return [
+      buildSmokeCase({
+        index: 0,
+        name: "smoke-1",
+        caseInput: null,
+        legacyInput,
+        trigger: null,
+        tape: params.smokeTape as unknown[],
+        subscriptions,
+        expectedResultCode: null,
+        agentFixturesRequired: false,
+      }),
+    ];
   }
 
   if (legacyInput) {
-    return [{
-      index: 0,
-      name: "smoke-1",
-      input: legacyInput,
-      inputSource: "legacy-smoke-input",
-      trigger: null,
-      tape: null,
-    }];
+    return [
+      {
+        index: 0,
+        name: "smoke-1",
+        input: legacyInput,
+        inputSource: "legacy-smoke-input",
+        trigger: null,
+        tape: null,
+      },
+    ];
   }
 
   throw new Error(
@@ -172,7 +186,8 @@ export function resolveAcceptanceSmokeCases(
  */
 export function resolveAcceptanceAgentFixtures(tape: unknown): AcceptanceAgentFixture[] {
   return resolveAcceptanceRuntimeFixtures(tape).filter((fixture) =>
-    fixture.marker.startsWith("call_agent:"));
+    fixture.marker.startsWith("call_agent:"),
+  );
 }
 
 /**
@@ -195,10 +210,10 @@ export function resolveAcceptanceRuntimeFixtures(tape: unknown): AcceptanceRunti
       ? marker.match(AGENT_FIXTURE_MARKER)
       : marker.match(ASK_FLOW_FIXTURE_MARKER);
     if (
-      !match
-      || !match[1]?.trim()
-      || (isAgentFixture && !match[2]?.trim())
-      || (isFlowFixture && match[2] !== undefined && !match[2].trim())
+      !match ||
+      !match[1]?.trim() ||
+      (isAgentFixture && !match[2]?.trim()) ||
+      (isFlowFixture && match[2] !== undefined && !match[2].trim())
     ) {
       throw new Error(
         isAgentFixture
@@ -255,10 +270,7 @@ export function summariseAcceptanceResult(
   if (savedResults.length > 0) {
     return summariseResultValue(savedResults.at(-1), "event");
   }
-  return summariseResultValue(
-    snapshotOutput,
-    snapshotOutput === undefined ? "none" : "snapshot",
-  );
+  return summariseResultValue(snapshotOutput, snapshotOutput === undefined ? "none" : "snapshot");
 }
 
 function summariseResultValue(
@@ -273,23 +285,21 @@ function summariseResultValue(
     .filter((value): value is boolean => typeof value === "boolean");
   const ok = flags.includes(false) ? false : flags.includes(true) ? true : null;
   const codes = layers
-    .map((layer) => typeof layer.code === "string" ? layer.code.trim() : "")
+    .map((layer) => (typeof layer.code === "string" ? layer.code.trim() : ""))
     .filter(Boolean);
-  const failureCode = codes.find((candidate) => {
-    const normalised = candidate.toLowerCase().replace(/[ -]+/g, "_");
-    return FAILURE_RESULT_CODES.has(normalised) || /error|fail/.test(normalised);
-  }) ?? null;
+  const failureCode =
+    codes.find((candidate) => {
+      const normalised = candidate.toLowerCase().replace(/[ -]+/g, "_");
+      return FAILURE_RESULT_CODES.has(normalised) || /error|fail/.test(normalised);
+    }) ?? null;
   // `ok` owns the business-success contract. Codes are domain vocabulary:
   // a flow may deliberately report a handled `invalid_input` branch as
   // `{ ok:true, code:"invalid_input" }`, and an acceptance case can require
   // that exact outcome. Keep the code heuristic only for legacy results that
   // omitted `ok`; it must never override an explicit success.
-  const code = ok !== true && failureCode ? failureCode : codes[0] ?? null;
-  const failureReason = ok === false
-    ? code || "ok:false"
-    : ok !== true && failureCode
-      ? code
-      : null;
+  const code = ok !== true && failureCode ? failureCode : (codes[0] ?? null);
+  const failureReason =
+    ok === false ? code || "ok:false" : ok !== true && failureCode ? code : null;
 
   return { source, ok, code, failureReason };
 }
@@ -318,9 +328,7 @@ function buildSmokeCase(params: {
       `Flowdown build acceptance failed: smokeRuns[${params.index}] has both trigger and a for:"trigger:..." tape entry. Keep one start fixture per case.`,
     );
   }
-  const triggerFixture = params.trigger ?? (tapeTrigger
-    ? { payload: tapeTrigger.payload }
-    : null);
+  const triggerFixture = params.trigger ?? (tapeTrigger ? { payload: tapeTrigger.payload } : null);
   const triggerMarker = tapeTrigger && typeof tapeTrigger.for === "string" ? tapeTrigger.for : null;
   const triggerInput = triggerFixture
     ? buildTriggerInput({
@@ -345,10 +353,7 @@ function buildSmokeCase(params: {
           ? "trigger-tape"
           : "empty";
 
-  if (
-    params.subscriptions.length > 0
-    && inputSource === "empty"
-  ) {
+  if (params.subscriptions.length > 0 && inputSource === "empty") {
     throw new Error(
       `Flowdown build acceptance failed: smoke case "${params.name}" has trigger subscriptions but no input or trigger fixture. Add smokeRuns[].trigger, smokeRuns[].input, or a for:"trigger:..." tape entry.`,
     );
@@ -361,9 +366,7 @@ function buildSmokeCase(params: {
     inputSource,
     trigger: params.trigger,
     tape: params.tape,
-    ...(params.expectedResultCode
-      ? { expectedResultCode: params.expectedResultCode }
-      : {}),
+    ...(params.expectedResultCode ? { expectedResultCode: params.expectedResultCode } : {}),
     ...(params.agentFixturesRequired ? { agentFixturesRequired: true as const } : {}),
   };
 }
@@ -376,11 +379,11 @@ function buildTriggerInput(params: {
 }): Record<string, unknown> {
   validateNaturalChannelMessageFixture(params.index, params.fixture);
   const fixtureTrigger = isPlainObject(params.fixture.trigger) ? params.fixture.trigger : null;
-  const embeddedDeclaration = fixtureTrigger && isPlainObject(fixtureTrigger.declaration)
-    ? fixtureTrigger.declaration
-    : null;
-  const declaration = embeddedDeclaration
-    ?? matchTriggerSubscription(params.fixture, params.marker, params.subscriptions);
+  const embeddedDeclaration =
+    fixtureTrigger && isPlainObject(fixtureTrigger.declaration) ? fixtureTrigger.declaration : null;
+  const declaration =
+    embeddedDeclaration ??
+    matchTriggerSubscription(params.fixture, params.marker, params.subscriptions);
   if (!declaration) {
     throw new Error(
       `Flowdown build acceptance failed: smoke case ${params.index + 1} declares a trigger fixture but no matching triggerSubscriptions declaration exists.`,
@@ -395,14 +398,16 @@ function buildTriggerInput(params: {
   return {
     ...params.fixture,
     trigger: {
-      id: typeof fixtureTrigger?.id === "string"
-        ? fixtureTrigger.id
-        : `acceptance-smoke:${params.index + 1}`,
-      type: typeof fixtureTrigger?.type === "string"
-        ? fixtureTrigger.type
-        : typeof declaration.type === "string"
-          ? declaration.type
-          : "event",
+      id:
+        typeof fixtureTrigger?.id === "string"
+          ? fixtureTrigger.id
+          : `acceptance-smoke:${params.index + 1}`,
+      type:
+        typeof fixtureTrigger?.type === "string"
+          ? fixtureTrigger.type
+          : typeof declaration.type === "string"
+            ? declaration.type
+            : "event",
       reason: typeof fixtureTrigger?.reason === "string" ? fixtureTrigger.reason : "test_fire",
       declaration,
     },
@@ -417,9 +422,9 @@ function validateNaturalChannelMessageFixture(
   const payload = isPlainObject(fixture.payload) ? fixture.payload : null;
   const message = payload && isPlainObject(payload.message) ? payload.message : null;
   if (
-    message?.channel === "email"
-    && typeof message.messageType === "string"
-    && message.messageType !== "text"
+    message?.channel === "email" &&
+    typeof message.messageType === "string" &&
+    message.messageType !== "text"
   ) {
     throw new Error(
       `Flowdown build acceptance failed: smoke case ${index + 1} uses email messageType ` +
@@ -441,10 +446,11 @@ function matchTriggerSubscription(
   const payload = isPlainObject(fixture.payload) ? fixture.payload : null;
   const message = payload && isPlainObject(payload.message) ? payload.message : null;
   const webhook = payload && isPlainObject(payload.webhook) ? payload.webhook : null;
-  const inferredEventType = markerEventType
-    ?? (message ? "channel.message" : webhook ? "webhook.fired" : null);
-  const inferredQualifier = markerQualifier
-    ?? (typeof message?.channel === "string"
+  const inferredEventType =
+    markerEventType ?? (message ? "channel.message" : webhook ? "webhook.fired" : null);
+  const inferredQualifier =
+    markerQualifier ??
+    (typeof message?.channel === "string"
       ? message.channel
       : typeof webhook?.name === "string"
         ? webhook.name
@@ -453,41 +459,52 @@ function matchTriggerSubscription(
     ? subscriptions.filter((subscription) => subscription.eventType === inferredEventType)
     : subscriptions;
   if (inferredQualifier && matches.length > 0) {
-    matches = matches.filter((subscription) =>
-      subscription.channel === inferredQualifier
-      || subscription.channel === "*"
-      || subscription.name === inferredQualifier
-      || subscription.name === "*"
-      || (isPlainObject(subscription.filter)
-        && (subscription.filter.channel === inferredQualifier
-          || subscription.filter.channel === "*"
-          || subscription.filter.name === inferredQualifier
-          || subscription.filter.name === "*")));
+    matches = matches.filter(
+      (subscription) =>
+        subscription.channel === inferredQualifier ||
+        subscription.channel === "*" ||
+        subscription.name === inferredQualifier ||
+        subscription.name === "*" ||
+        (isPlainObject(subscription.filter) &&
+          (subscription.filter.channel === inferredQualifier ||
+            subscription.filter.channel === "*" ||
+            subscription.filter.name === inferredQualifier ||
+            subscription.filter.name === "*")),
+    );
   }
   if (matches.length > 0 && message) {
     for (const key of ["channel", "accountId", "senderId", "chatId", "messageType"] as const) {
       const actual = message[key];
       if (typeof actual !== "string" || !actual) continue;
-      const declared = matches.filter((subscription) =>
-        typeof subscription[key] === "string"
-        || (isPlainObject(subscription.filter) && typeof subscription.filter[key] === "string"));
+      const declared = matches.filter(
+        (subscription) =>
+          typeof subscription[key] === "string" ||
+          (isPlainObject(subscription.filter) && typeof subscription.filter[key] === "string"),
+      );
       if (declared.length === 0) continue;
-      matches = declared.filter((subscription) =>
-        subscription[key] === actual
-        || subscription[key] === "*"
-        || (isPlainObject(subscription.filter)
-          && (subscription.filter[key] === actual || subscription.filter[key] === "*")));
+      matches = declared.filter(
+        (subscription) =>
+          subscription[key] === actual ||
+          subscription[key] === "*" ||
+          (isPlainObject(subscription.filter) &&
+            (subscription.filter[key] === actual || subscription.filter[key] === "*")),
+      );
     }
   }
   if (matches.length > 0 && webhook && typeof webhook.name === "string") {
-    const declared = matches.filter((subscription) =>
-      typeof subscription.name === "string"
-      || (isPlainObject(subscription.filter) && typeof subscription.filter.name === "string"));
-    if (declared.length > 0) matches = declared.filter((subscription) =>
-      subscription.name === webhook.name
-      || subscription.name === "*"
-      || (isPlainObject(subscription.filter)
-        && (subscription.filter.name === webhook.name || subscription.filter.name === "*")));
+    const declared = matches.filter(
+      (subscription) =>
+        typeof subscription.name === "string" ||
+        (isPlainObject(subscription.filter) && typeof subscription.filter.name === "string"),
+    );
+    if (declared.length > 0)
+      matches = declared.filter(
+        (subscription) =>
+          subscription.name === webhook.name ||
+          subscription.name === "*" ||
+          (isPlainObject(subscription.filter) &&
+            (subscription.filter.name === webhook.name || subscription.filter.name === "*")),
+      );
   }
   return matches.length === 1
     ? matches[0]
@@ -499,9 +516,8 @@ function matchTriggerSubscription(
 function resolveTriggerSubscriptions(params: Record<string, unknown>): Record<string, unknown>[] {
   const direct = Array.isArray(params.triggerSubscriptions) ? params.triggerSubscriptions : null;
   const report = isPlainObject(params.compileReport) ? params.compileReport : null;
-  const nested = report && Array.isArray(report.triggerSubscriptions)
-    ? report.triggerSubscriptions
-    : null;
+  const nested =
+    report && Array.isArray(report.triggerSubscriptions) ? report.triggerSubscriptions : null;
   return (direct ?? nested ?? []).filter(isPlainObject);
 }
 
@@ -514,10 +530,12 @@ function resolveLegacySmokeInput(params: Record<string, unknown>): Record<string
 }
 
 function isTriggerTapeEntry(value: unknown): value is Record<string, unknown> {
-  return isPlainObject(value)
-    && typeof value.for === "string"
-    && value.for.startsWith("trigger:")
-    && Object.hasOwn(value, "payload");
+  return (
+    isPlainObject(value) &&
+    typeof value.for === "string" &&
+    value.for.startsWith("trigger:") &&
+    Object.hasOwn(value, "payload")
+  );
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

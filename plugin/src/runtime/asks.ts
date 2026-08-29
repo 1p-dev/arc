@@ -19,6 +19,8 @@ import type { FlowShape } from "../../../flowdown/lib/types.js";
 import { randomUUID } from "node:crypto";
 import {
   createAsk,
+  FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
+  FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
   listAsks as listPendingAsks,
   markAskTimedOut as markTimedOut,
   markCompleted,
@@ -28,10 +30,6 @@ import {
 } from "easy/plugin-sdk/easy-flowdown";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import { parseSkillNames } from "./skills-injection.js";
-import {
-  FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
-  FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
-} from "./flowBuildAcceptance.js";
 
 // rt.ask_agent invokes the same `callAgent` helper that backs the
 // `flow.runtime.callAgent` gateway method. We import the function

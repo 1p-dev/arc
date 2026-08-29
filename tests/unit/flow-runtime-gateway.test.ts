@@ -15,7 +15,7 @@ import {
 } from "../../plugin/src/flowRuntimeGateway.js";
 import { createFlowRuntimeGrant } from "../../plugin/src/flowRuntimeGrants.js";
 import { getFlowRuntimeLocalBridgeHandlerForTests } from "../../plugin/src/flowRuntimeLocalBridge.js";
-import { buildAcceptanceAgentFixtureEnvironment } from "../../plugin/src/runtime/flowBuildAcceptance.js";
+import { buildAcceptanceAgentFixtureEnvironment } from "../../easyclaw/src/flowdown/builds/acceptance.js";
 import { registerCoreVerbs } from "../../plugin/src/runtime/verbs.js";
 import { setFlowBuildArtifactRootForTests } from "../../plugin/src/flowBuildArtifacts.js";
 import {

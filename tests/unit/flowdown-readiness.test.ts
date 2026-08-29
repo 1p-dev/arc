@@ -6,7 +6,7 @@ import {
   finaliseFlowReadinessReport,
   type ChannelReadinessSnapshot,
   type WebhookReadinessSnapshot,
-} from "../../plugin/src/flowReadiness.js";
+} from "../../easyclaw/src/flowdown/ingress/readiness.js";
 
 const now = Date.parse("2026-07-30T12:00:00.000Z");
 
