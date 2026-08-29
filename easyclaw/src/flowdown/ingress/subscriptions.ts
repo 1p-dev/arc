@@ -3,7 +3,11 @@
 // Two callers:
 //   - Other plugins / subsystems via the in-process API
 //     (registerSubscription / unregisterSubscription).
-//   - The gateway RPC (webhook.subscriptions.* in webhookVerbs.ts).
+//   - The six RPC verbs webhookVerbs.ts registers: webhook.list,
+//     webhook.register, webhook.revoke, webhook.setEnabled,
+//     webhook.endpoint.revoke and webhook.consumer.revoke. (webhook.create is
+//     a seventh webhook verb but a gateway-native one, handled in
+//     src/gateway/server-methods/webhooks.ts, and it does not read this store.)
 //
 // Keeping CRUD here so subscription-consumers.ts can stay pure of DB
 // concerns and remain easy to unit-test.
