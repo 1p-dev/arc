@@ -69,16 +69,17 @@ describe("flow_response — run identity auth", () => {
   it("mints a key and a code on the run", () => {
     const { run } = seedRunWithOpenAsk();
     expect(run.runCode).toMatch(/^FL\d{4,6}$/);
-    expect(run.runKey).toMatch(/^frk_[0-9a-f]{48}$/);
-    // The key is readable via the dedicated accessor, not the run object reads.
-    expect(getRunKey(run.id)).toBe(run.runKey);
+    // The key is readable through the dedicated accessor and NOWHERE else --
+    // not off the run object, not even the one createRun just returned.
+    expect(run).not.toHaveProperty("runKey");
+    expect(getRunKey(run.id)).toMatch(/^frk_[0-9a-f]{48}$/);
   });
 
   it("completes the open ask when the key is correct", async () => {
     const { run, ask } = seedRunWithOpenAsk();
     const res: any = await tool.execute("t", {
       code: run.runCode,
-      key: run.runKey,
+      key: getRunKey(run.id),
       result: { answer: "yes" },
     });
     expect(res.status).toBe("ok");

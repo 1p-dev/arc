@@ -92,20 +92,30 @@ describe("the run key is a secret, and the store keeps it off the object", () =>
     expect(getRunKey(created.id)).toMatch(/^frk_[0-9a-f]{48}$/);
   });
 
-  it("OBSERVED: createRun's own return value DOES carry runKey", () => {
-    // Pinned as it behaves, not as rowToRun's comment describes it. The read
-    // paths suppress the secret; the object createRun hands back does not,
-    // because it is built in memory rather than hydrated from the row.
-    //
-    // Not a live leak today: the single caller (flowArtifactRunner) reads
-    // only id/agentId/workspaceId and passes the object to
-    // createFlowRuntimeGrant, which never touches runKey -- nothing
-    // serialises it. But the shape contradicts the invariant one call site
-    // away, so this case exists to make any future forwarding of createRun's
-    // return value fail loudly here first.
+  it("createRun does not return the key either", () => {
+    // It used to: the object was built in memory with the secret on it, which
+    // contradicted the invariant one call site away. The key is a local inside
+    // createRun now, so the INSERT is the only thing that sees it.
     const created = makeRun();
-    expect(created).toHaveProperty("runKey");
-    expect((created as { runKey?: string }).runKey).toBe(getRunKey(created.id));
+    expect(created).not.toHaveProperty("runKey");
+    expect(Object.keys(created)).not.toContain("runKey");
+    expect(JSON.stringify(created)).not.toContain("frk_");
+  });
+
+  it("control: the authenticating paths can still obtain the key", () => {
+    // The point of suppressing it everywhere is that getRunKey stays the ONE
+    // way in. flowResponseTool and the one-shot webhook path authenticate
+    // against exactly this, so a change that hid the secret from them too
+    // would break inbound resume rather than harden anything.
+    const created = makeRun();
+    const key = getRunKey(created.id);
+    expect(key).toMatch(/^frk_[0-9a-f]{48}$/);
+    // And it is the row's own key, not a freshly minted one.
+    expect(getRunKey(created.id)).toBe(key);
+    const stored = getDb()
+      .prepare("SELECT runKey FROM flow_runs WHERE id = ?")
+      .get(created.id) as { runKey: string };
+    expect(stored.runKey).toBe(key);
   });
 
   it("getRunKey answers null for an unknown run", () => {

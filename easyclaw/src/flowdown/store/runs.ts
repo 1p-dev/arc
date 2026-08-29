@@ -22,8 +22,8 @@ import {
   type FlowEventKind,
 } from "../../../../flowdown/lib/types.js";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { emitFlowRunCancelled, emitFlowRunUpdated } from "../../infra/domain-events/publishers.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -511,6 +511,11 @@ export function createRun(params: CreateRunParams): FlowRun {
   const db = getDb();
   const id = newId();
   const now = nowIso();
+  // The run's private secret. Held as a local, never as a field on the object
+  // this function returns: `rowToRun` keeps it off every run read back from the
+  // store, and a returned object that carried it would be the one way it could
+  // still ride into a gateway or UI payload. Read it with getRunKey().
+  const runKey = newRunKey();
   const run: FlowRun = {
     id,
     flowName: params.flowName,
@@ -532,7 +537,8 @@ export function createRun(params: CreateRunParams): FlowRun {
     projectId: params.projectId,
     mode: params.mode ?? "live",
     shape: params.shape ?? DEFAULT_FLOW_SHAPE,
-    runKey: newRunKey(),
+    // runKey is deliberately absent: it is the local minted above, so the
+    // secret reaches the INSERT and nothing else.
     runCode: newRunCode(),
     buildId: params.buildId ?? null,
     sourceHash: params.sourceHash ?? null,
@@ -591,7 +597,7 @@ export function createRun(params: CreateRunParams): FlowRun {
     sql(run.projectId),
     sql(run.mode),
     sql(run.shape),
-    sql(run.runKey ?? null),
+    sql(runKey),
     sql(run.runCode ?? null),
     sql(run.buildId ?? null),
     sql(run.sourceHash ?? null),
