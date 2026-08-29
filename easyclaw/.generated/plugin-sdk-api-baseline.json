@@ -3889,12 +3889,93 @@
       "entrypoint": "engram",
       "exports": [
         {
+          "declaration": "export function configureEngramCoordinatorClient(client: EngramCoordinatorClient): () => void;",
+          "exportName": "configureEngramCoordinatorClient",
+          "kind": "function",
+          "source": {
+            "line": 44,
+            "path": "src/engram/coordinator-bridge.ts"
+          }
+        },
+        {
+          "declaration": "export function createEngramCoordinatorClientService(api: { runtime: { engram: EngramCoordinatorClient; }; }): { id: string; start(): void; stop(): void; };",
+          "exportName": "createEngramCoordinatorClientService",
+          "kind": "function",
+          "source": {
+            "line": 54,
+            "path": "src/engram/coordinator-bridge.ts"
+          }
+        },
+        {
           "declaration": "export function createEngramStatusTool(): AnyAgentTool;",
           "exportName": "createEngramStatusTool",
           "kind": "function",
           "source": {
             "line": 7,
             "path": "src/engram/status-tool.ts"
+          }
+        },
+        {
+          "declaration": "export function deleteCoordinatedMemory(slug: string): Promise<EngramMemoryDeletion>;",
+          "exportName": "deleteCoordinatedMemory",
+          "kind": "function",
+          "source": {
+            "line": 205,
+            "path": "src/engram/coordinator-bridge.ts"
+          }
+        },
+        {
+          "declaration": "export function readCoordinatedMemorySettings(slug: string): Promise<MemorySystemSettings>;",
+          "exportName": "readCoordinatedMemorySettings",
+          "kind": "function",
+          "source": {
+            "line": 136,
+            "path": "src/engram/coordinator-bridge.ts"
+          }
+        },
+        {
+          "declaration": "export function readCoordinatedMemoryState(slug: string): Promise<CoordinatedMemoryState>;",
+          "exportName": "readCoordinatedMemoryState",
+          "kind": "function",
+          "source": {
+            "line": 129,
+            "path": "src/engram/coordinator-bridge.ts"
+          }
+        },
+        {
+          "declaration": "export function readCoordinatedMemoryStates(slugs: readonly string[]): Promise<Map<string, CoordinatedMemoryState>>;",
+          "exportName": "readCoordinatedMemoryStates",
+          "kind": "function",
+          "source": {
+            "line": 103,
+            "path": "src/engram/coordinator-bridge.ts"
+          }
+        },
+        {
+          "declaration": "export function triggerCoordinatedSleep(slug: string): Promise<EngramSleepTriggerResult>;",
+          "exportName": "triggerCoordinatedSleep",
+          "kind": "function",
+          "source": {
+            "line": 183,
+            "path": "src/engram/coordinator-bridge.ts"
+          }
+        },
+        {
+          "declaration": "export function writeCoordinatedMemorySettings(slug: string, requested: MemorySystemSettings): Promise<MemorySystemSettings>;",
+          "exportName": "writeCoordinatedMemorySettings",
+          "kind": "function",
+          "source": {
+            "line": 142,
+            "path": "src/engram/coordinator-bridge.ts"
+          }
+        },
+        {
+          "declaration": "export type CoordinatedMemoryState = CoordinatedMemoryState;",
+          "exportName": "CoordinatedMemoryState",
+          "kind": "type",
+          "source": {
+            "line": 81,
+            "path": "src/engram/coordinator-bridge.ts"
           }
         },
         {
