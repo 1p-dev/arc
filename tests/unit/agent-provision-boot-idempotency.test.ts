@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as configModule from "easy/plugin-sdk/easy-config";
 import { SKIP_WRITE, mutateConfigFile } from "easy/plugin-sdk/easy-config";
 import { loadToolConfigCache } from "easy/plugin-sdk/easy-tool-registry";
+// Through the canon, never a literal: the fixture's workspaces live wherever
+// `resolveEasyConfigHome` puts them, and hardcoding `<state>/workspaces` here
+// would pass on one layout and silently skip on another.
+import { easyWorkspaceDir } from "../../easyclaw/src/canon/paths.js";
 import { ensureCoreAgents } from "../../plugin/src/agent-provision.js";
 
 /** The real implementation, captured before any spy replaces the export. */
@@ -302,6 +306,44 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     await ensureCoreAgents(makeLogger());
     const after = snapshot();
     expect(after.mtimeMs).toBe(before.mtimeMs);
+  });
+
+  it("refreshes an agent avatar only when the bytes differ", async () => {
+    // `engram` and `flowdown-compiler` take the force-refresh path. It used to
+    // `copyFile` unconditionally and report true every time, so both rewrote
+    // their avatar and logged "refreshed '<id>' avatar" on EVERY boot -- while
+    // its own comment claimed it was a no-op unless the source was newer.
+    // Deploy 28's journal showed exactly those two lines on a converged boot.
+    await ensureCoreAgents(makeLogger());
+
+    const second = makeLogger();
+    await ensureCoreAgents(second);
+    expect(second.lines.filter((l) => l.includes("refreshed"))).toEqual([]);
+
+    // And the file itself is not rewritten: mtime is the observable, since the
+    // bytes were identical either way and a bytes check could not tell the
+    // difference between "skipped" and "rewrote the same thing".
+    const avatar = path.join(easyWorkspaceDir("engram"), "avatar.webp");
+    expect(fs.existsSync(avatar), "fixture has no engram avatar to compare").toBe(true);
+    fs.utimesSync(avatar, FIXED_MTIME, FIXED_MTIME);
+    const before = fs.statSync(avatar).mtimeMs;
+    await ensureCoreAgents(makeLogger());
+    expect(fs.statSync(avatar).mtimeMs).toBe(before);
+  });
+
+  it("DOES refresh an avatar whose bytes have drifted", async () => {
+    // The control for the case above: a comparison that never fires would make
+    // "no refresh" true for the wrong reason, and this path exists precisely so
+    // an install whose asset is stale catches up.
+    await ensureCoreAgents(makeLogger());
+    const avatar = path.join(easyWorkspaceDir("engram"), "avatar.webp");
+    expect(fs.existsSync(avatar), "fixture has no engram avatar to drift").toBe(true);
+    fs.writeFileSync(avatar, "not the shipped asset", "utf-8");
+
+    const log = makeLogger();
+    await ensureCoreAgents(log);
+    expect(log.lines.some((l) => l.includes("refreshed 'engram' avatar"))).toBe(true);
+    expect(fs.readFileSync(avatar, "utf-8")).not.toBe("not the shipped asset");
   });
 
   it("CONTROL: the same comparison notices a real write to this fixture", async () => {

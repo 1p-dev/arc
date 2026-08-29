@@ -583,6 +583,20 @@ async function copyAvatarToWorkspace(
   }
 }
 
+/**
+ * Refresh an agent's workspace avatar from the bundled asset, but only when the
+ * bytes actually differ.
+ *
+ * The comparison is the point. This used to `copyFile` unconditionally and
+ * return true every time, so the two agents that take this path -- `engram` and
+ * `flowdown-compiler` -- rewrote their avatar and logged
+ * "refreshed '<id>' avatar" on EVERY boot, for ever, whether or not anything
+ * had changed. Its own comment claimed it was "a single file copy when the
+ * source mtime is newer; no-op otherwise", which is what it should have been
+ * doing and never was.
+ *
+ * Returns true only when it wrote, so the caller's log line means what it says.
+ */
 async function copyAvatarToWorkspaceOverwrite(
   workspace: string,
   assetFilename: string,
@@ -591,8 +605,19 @@ async function copyAvatarToWorkspaceOverwrite(
   const src = path.join(avatarAssetsDir(), assetFilename);
   const dest = path.join(workspace, AVATAR_FILENAME);
   try {
+    const source = await fs.readFile(src);
+    // Byte comparison rather than mtime: the asset ships in the image, so its
+    // mtime moves with every build while the content is identical. An mtime
+    // check would have "refreshed" on every deploy, which is the behaviour this
+    // is fixing.
+    try {
+      const current = await fs.readFile(dest);
+      if (current.equals(source)) return false;
+    } catch {
+      // Missing or unreadable: fall through and write it.
+    }
     await fs.mkdir(workspace, { recursive: true });
-    await fs.copyFile(src, dest);
+    await fs.writeFile(dest, source);
     return true;
   } catch (err) {
     log.warn(`agent-provision: failed to refresh avatar ${assetFilename} to ${dest}: ${err}`);
@@ -863,9 +888,9 @@ export async function ensureCoreAgents(
         }
       } else if (def.id === "engram") {
         // engram landed as a core agent after the avatar was missing on
-        // the first deploy. Force-refresh on every boot so the asset
-        // catches up on existing installs. Cheap (single file copy when
-        // the source mtime is newer; no-op otherwise).
+        // the first deploy. Re-check on every boot so the asset catches up on
+        // existing installs; `copyAvatarToWorkspaceOverwrite` compares the
+        // bytes first, so a converged install writes nothing and says nothing.
         const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log);
         if (refreshed) log.info(`agent-provision: refreshed '${def.id}' avatar`);
       } else {
@@ -1105,13 +1130,24 @@ export async function ensureCoreAgents(
           //    ENGRAM_AGENT_ENTRY_KEYS survives here, and the next boot repeats
           //    the canonicalisation, the log line and this write, for ever.
           //
-          // Both are silent (the snapshot pass already logged what it found)
-          // and both operate on the fresh read, so neither can resurrect
-          // anything from the stale snapshot.
-          stripUnknownAgentKeys(fresh.agents.list, () => {});
+          // Both operate on the fresh read, so neither can resurrect anything
+          // from the stale snapshot -- and both SAY when they change something.
+          // They were silent, on the reasoning that the snapshot pass had
+          // already logged what it found. That reasoning is wrong: these run on
+          // a DIFFERENT object, so they can repair something the snapshot pass
+          // never saw, and then the boot writes with nothing in the journal
+          // naming the reason. Every other branch that decides to write says
+          // why; these are inside the transaction, so they must too.
+          stripUnknownAgentKeys(fresh.agents.list, (message) => {
+            log.info(`${message} (in the write transaction)`);
+          });
           if (engramCanonicalParams) {
             const freshEngram = fresh.agents.list.find((a: any) => a?.id === ENGRAM_AGENT_ID);
-            if (freshEngram) canonicaliseEngramAgentEntry(freshEngram, engramCanonicalParams);
+            if (freshEngram && canonicaliseEngramAgentEntry(freshEngram, engramCanonicalParams)) {
+              log.info(
+                "agent-provision: restored Engram's canonical system configuration (in the write transaction)",
+              );
+            }
           }
         } else {
           fresh.agents ??= {};
