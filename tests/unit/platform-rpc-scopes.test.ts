@@ -151,12 +151,11 @@ describe("chunk 14 gateway RPC scopes", () => {
 });
 
 describe("chunk 14 methods in the gateway hello advertisement", () => {
-  // `listGatewayMethods()` is BASE_METHODS + named handler-map keys + channel
-  // methods -- NOT `coreGatewayHandlers`. A method that stops being registered
-  // by the plugin therefore leaves `features.methods` unless it is named there,
-  // which is what the `projectsHandlers` entry has always been for. Every name
-  // chunk 14 moves has to arrive in this list in the same commit, or the hello
-  // frame quietly loses it.
+  // `listGatewayMethods()` derives the advertised set from the registered
+  // handlers, so a chunk-14 method is in the frame once it is a core handler
+  // and stays out while the plugin still registers it. The exact set lives in
+  // `easyclaw/src/gateway/server-methods-list.test.ts`; this only checks the
+  // half of it this chunk owns.
   const MOVED_IN_CHUNK_14 = [
     "gateway.restart",
     "agent-tags.list",
@@ -174,6 +173,8 @@ describe("chunk 14 methods in the gateway hello advertisement", () => {
   });
 
   it("still leaves the ones the plugin registers to the plugin", () => {
+    // The plugin's own registrations reach the frame at runtime, through
+    // `loadGatewayPlugins`, not through this list.
     const advertised = new Set(listGatewayMethods());
     const moved = new Set<string>(MOVED_IN_CHUNK_14);
     const present = METHOD_NAMES.filter((method) => !moved.has(method) && advertised.has(method));

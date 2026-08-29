@@ -1,9 +1,6 @@
 import { listChannelPlugins } from "../channels/plugins/index.js";
 import { GATEWAY_EVENT_UPDATE_AVAILABLE } from "./events.js";
-import { agentTagsHandlers } from "./server-methods/agent-tags.js";
-import { projectsHandlers } from "./server-methods/projects.js";
-import { surfaceHandlers } from "./server-methods/surface.js";
-import { todoHandlers } from "./server-methods/todo.js";
+import { coreGatewayHandlers } from "./server-methods.js";
 
 const BASE_METHODS = [
   "health",
@@ -191,25 +188,49 @@ const BASE_METHODS = [
   "chat.send",
 ];
 
+/**
+ * Methods that exist and are deliberately NOT in the hello frame. Everything
+ * else a client can call is advertised, so an omission has to be argued for
+ * here rather than achieved by forgetting.
+ */
+const UNADVERTISED_METHODS = new Set([
+  // The handshake itself. A client that could read this list has already used it.
+  "connect",
+  // Fault injection is an operator drill; the spec routes visibility of an
+  // active one through providers.health, not through the method list.
+  // planning/single-source-of-truth/fault-injection-spec.md s6.
+  "faults.set",
+  "faults.clear",
+  "faults.list",
+]);
+
+/**
+ * What a client sees as `features.methods` in the hello frame: BASE_METHODS,
+ * every registered core handler, and whatever the loaded channel plugins add,
+ * minus the deliberate omissions above.
+ *
+ * Derived from the handlers rather than listed by hand, because the hand-kept
+ * version was wrong. `listGatewayMethods` used to be BASE_METHODS plus a few
+ * handler maps named one at a time, so a method that stopped being
+ * plugin-registered and became a core handler silently left the frame unless
+ * somebody remembered to name it. Chunk 09's 31 session_index / trash methods
+ * left it that way, and 34 core handlers had never been in it at all. Deriving
+ * it means every future move is advertised without anyone remembering.
+ *
+ * BASE_METHODS stays in the union rather than being replaced by it: six of its
+ * names -- exec.approval.list / request / waitDecision / resolve and
+ * secrets.reload / resolve -- are ws-layer `extraHandlers`, built in
+ * server.impl.ts with runtime dependencies and never present in
+ * `coreGatewayHandlers`. Dropping BASE_METHODS would drop them from the frame.
+ */
 export function listGatewayMethods(): string[] {
   const channelMethods = listChannelPlugins().flatMap((plugin) => plugin.gatewayMethods ?? []);
-  // Handler maps whose methods used to be plugin-registered are spread in by
-  // name. This list is what a client sees as `features.methods` in the hello
-  // frame, and it is NOT derived from `coreGatewayHandlers` -- so a method that
-  // moves out of the plugin silently disappears from it unless its map is
-  // named here. `projectsHandlers` set the precedent; `agentTagsHandlers` and
-  // `surfaceHandlers` joined it in plugin-migration chunk 14.
   return Array.from(
-    new Set([
-      ...BASE_METHODS,
-      ...Object.keys(projectsHandlers),
-      ...Object.keys(agentTagsHandlers),
-      ...Object.keys(surfaceHandlers),
-      ...Object.keys(todoHandlers),
-      ...channelMethods,
-    ]),
-  );
+    new Set([...BASE_METHODS, ...Object.keys(coreGatewayHandlers), ...channelMethods]),
+  ).filter((method) => !UNADVERTISED_METHODS.has(method));
 }
+
+export { UNADVERTISED_METHODS };
 
 export const GATEWAY_EVENTS = [
   "connect.challenge",
