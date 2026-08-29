@@ -836,9 +836,42 @@ export async function loadTemplates(forceReload = false): Promise<AgentTemplate[
   return cache.templates;
 }
 
+/**
+ * One template by id, or null.
+ *
+ * GATED BY THE GALLERY. `listSummaries()` is the gallery: bundled entries come
+ * from the pre-built index, user entries from a live scan, and a missing index
+ * falls back to a full scan. This asks it first and only then reads the full
+ * record, so `get` can never answer what `list` does not.
+ *
+ * The alternative -- resolving straight off disk -- is what shipped, and a
+ * deploy copies `templates/` without pruning, so nine packs culled from the
+ * gallery in 2d21a3983 were still on tenant disks and still gettable. The
+ * gallery showed 77; `agent.templates.get("ecommerce-operator")` answered, and
+ * so did `agent.createFromTemplate`. Found live by verify-27.
+ *
+ * The gate is deliberately the LIST FUNCTION and not a second reading of the
+ * index: whatever policy the gallery grows -- an override, a fallback, a filter
+ * -- `get` inherits it by construction rather than by a parallel copy that can
+ * drift the way this one did.
+ */
 export async function getTemplate(id: string): Promise<AgentTemplate | null> {
+  const wanted = id.trim();
+  if (!wanted) return null;
+  const gallery = await listSummaries();
+  if (!gallery.some((summary) => summary.id === wanted)) return null;
   const all = await loadTemplates();
-  return all.find((t) => t.id === id) ?? null;
+  return all.find((t) => t.id === wanted) ?? null;
+}
+
+/** Drop the loaded gallery. Needed because the caches are on the process, so
+ *  `vi.resetModules()` hands a re-evaluated module the same record back. Off
+ *  the seam: nothing outside the gateway may clear a running instance's
+ *  gallery. */
+export function resetTemplateRegistryCacheForTests(): void {
+  cache.templates = null;
+  cache.summaries = null;
+  cache.lite = null;
 }
 
 /**
