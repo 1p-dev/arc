@@ -1,0 +1,267 @@
+/**
+ * `operator.*` -- the operator inbox's whole API surface: the bell, the reply
+ * box, the one-click nudges, and the Communication settings page.
+ *
+ * Eleven methods over the request registry in `channels/operator/registry.ts`
+ * and its `operator.json` config store:
+ *
+ *   ask / respondToRequest / cancelRequest       the two-way lifecycle
+ *   claimAction / finaliseAction / releaseAction the in-app action lease
+ *   listRequests / getRequest                    the inbox reads
+ *   getConfig / setConfig                        the Communication page
+ *   testChannel                                  its "send a test" button
+ *
+ * Moved from the plugin in plugin-migration chunk 16
+ * (`src/setup-operator-channel.ts`, which keeps the config reader, the outbound
+ * sender, the return adapters, the two hooks and the timeout sweep until chunk
+ * 17 frees it from `flowProviderRuntime.ts`). The bodies are the plugin's,
+ * including their envelope: each answers `respond(ok, payload)` with a
+ * hand-shaped payload carrying its own `error` key, never the gateway's
+ * `ErrorShape`, because the operator UI reads those keys. All eleven keep the
+ * WRITE scope they resolved to as unclassified plugin methods
+ * (`method-scopes.ts`), and all eleven join the advertised set
+ * (`server-methods-list.ts`) they were already in as plugin registrations.
+ *
+ * `projectId` is decorated onto every request the inbox reads, so the
+ * project-scoped Activity view can filter without a second round trip.
+ */
+import {
+  askOperator,
+  cancelOperatorRequest,
+  claimOperatorRequestAction,
+  finaliseOperatorRequestAction,
+  getOperatorRequest,
+  listOperatorRequests,
+  normaliseChannelTargets,
+  releaseOperatorRequestAction,
+  respondToOperatorRequest,
+  type OperatorRequestAction,
+  type OperatorRequestSource,
+  type Urgency,
+} from "../../channels/operator/registry.js";
+import {
+  readOperatorChannelConfig,
+  writeOperatorChannelConfig,
+} from "../../channels/operator/store.js";
+import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
+import type { GatewayRequestHandlers } from "./types.js";
+
+function withProjectId<T extends {
+  source: OperatorRequestSource;
+  action?: OperatorRequestAction;
+}>(
+  request: T,
+): T & { projectId?: string } {
+  const actionProjectId =
+    request.action?.kind === "open_chat" ? request.action.projectId : undefined;
+  return {
+    ...request,
+    projectId: actionProjectId ?? projectIdForOperatorRequest(request.source),
+  };
+}
+
+function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === "string") out[k] = v;
+    else if (v != null) out[k] = String(v);
+  }
+  return out;
+}
+
+/** The plugin handed each handler an untyped `params`; keep that reading. */
+function readParams(raw: unknown): Record<string, any> {
+  return (raw ?? {}) as Record<string, any>;
+}
+
+export const operatorHandlers: GatewayRequestHandlers = {
+  "operator.ask": async ({ params: raw, respond }) => {
+    const params = readParams(raw);
+    try {
+      const result = await askOperator({
+        question: String(params?.question ?? ""),
+        context: params?.context,
+        source: (params?.source as OperatorRequestSource) ?? { kind: "agent", agentId: "ui" },
+        urgency: params?.urgency as Urgency | undefined,
+        timeoutMs: typeof params?.timeoutMs === "number" ? params.timeoutMs : undefined,
+        channels: Array.isArray(params?.channels) ? params.channels : undefined,
+      });
+      respond(true, result);
+    } catch (e: any) {
+      respond(false, { error: "ask_failed", message: e?.message ?? String(e) });
+    }
+  },
+
+  "operator.respondToRequest": async ({ params: raw, respond }) => {
+    const params = readParams(raw);
+    try {
+      const result = await respondToOperatorRequest({
+        requestId: params?.requestId,
+        token: params?.token,
+        answer: String(params?.answer ?? ""),
+        via: params?.via ?? "in-app",
+        from: params?.from,
+      });
+      respond(result.ok, result);
+    } catch (e: any) {
+      respond(false, { error: "respond_failed", message: e?.message ?? String(e) });
+    }
+  },
+
+  "operator.cancelRequest": async ({ params: raw, respond }) => {
+    const params = readParams(raw);
+    try {
+      const result = await cancelOperatorRequest({
+        requestId: params?.requestId,
+        reason: params?.reason ?? "cancelled_by_operator",
+      });
+      respond(result.ok, result);
+    } catch (e: any) {
+      respond(false, { error: "cancel_failed", message: e?.message ?? String(e) });
+    }
+  },
+
+  "operator.claimAction": async ({ params: raw, respond }) => {
+    const params = readParams(raw);
+    try {
+      const result = claimOperatorRequestAction({
+        requestId: typeof params?.requestId === "string" ? params.requestId : "",
+      });
+      respond(result.ok, result);
+    } catch (e: any) {
+      respond(false, { error: "claim_action_failed", message: e?.message ?? String(e) });
+    }
+  },
+
+  "operator.finaliseAction": async ({ params: raw, respond }) => {
+    const params = readParams(raw);
+    try {
+      const result = await finaliseOperatorRequestAction({
+        requestId: typeof params?.requestId === "string" ? params.requestId : "",
+        claimToken: typeof params?.claimToken === "string" ? params.claimToken : "",
+      });
+      respond(result.ok, result);
+    } catch (e: any) {
+      respond(false, { error: "finalise_action_failed", message: e?.message ?? String(e) });
+    }
+  },
+
+  "operator.releaseAction": async ({ params: raw, respond }) => {
+    const params = readParams(raw);
+    try {
+      const result = releaseOperatorRequestAction({
+        requestId: typeof params?.requestId === "string" ? params.requestId : "",
+        claimToken: typeof params?.claimToken === "string" ? params.claimToken : "",
+      });
+      respond(result.ok, result);
+    } catch (e: any) {
+      respond(false, { error: "release_action_failed", message: e?.message ?? String(e) });
+    }
+  },
+
+  "operator.listRequests": async ({ params: raw, respond }) => {
+    const params = readParams(raw);
+    try {
+      const requests = listOperatorRequests({
+        status: params?.status,
+        limit: typeof params?.limit === "number" ? params.limit : undefined,
+      }).map(withProjectId);
+      respond(true, { requests });
+    } catch (e: any) {
+      respond(false, { error: "list_failed", message: e?.message ?? String(e) });
+    }
+  },
+
+  "operator.getRequest": async ({ params: raw, respond }) => {
+    const params = readParams(raw);
+    try {
+      const request = getOperatorRequest(params?.requestId);
+      if (!request) return respond(false, { error: "not_found" });
+      respond(true, { request: withProjectId(request) });
+    } catch (e: any) {
+      respond(false, { error: "get_failed", message: e?.message ?? String(e) });
+    }
+  },
+
+  "operator.getConfig": async ({ respond }) => {
+    try {
+      const parsed = readOperatorChannelConfig();
+      respond(true, {
+        channels: normaliseChannelTargets(parsed.channels),
+        routing: parsed.routing ?? {},
+      });
+    } catch (e: any) {
+      respond(false, { error: "get_config_failed", message: e?.message ?? String(e) });
+    }
+  },
+
+  // setConfig replaces wholesale per channel id. Clients send either:
+  //   - an array of targets (canonical: `[{chat_id, label}, {chat_id}]`)
+  //   - a single target object (legacy shortcut; wrapped to a one-element array)
+  //   - `null` to disable the channel entirely
+  // Routing is merged per urgency tier.
+  "operator.setConfig": async ({ params: raw, respond }) => {
+    const params = readParams(raw);
+    try {
+      const existing = readOperatorChannelConfig();
+      const mergedChannels = normaliseChannelTargets(existing.channels);
+
+      if (params?.channels && typeof params.channels === "object") {
+        for (const [id, value] of Object.entries(params.channels)) {
+          if (value === null) {
+            delete mergedChannels[id];
+          } else if (Array.isArray(value)) {
+            const arr = value.filter((v): v is Record<string, unknown> => v !== null && typeof v === "object");
+            if (arr.length === 0) delete mergedChannels[id];
+            else mergedChannels[id] = arr.map((v) => coerceTarget(v));
+          } else if (value && typeof value === "object") {
+            mergedChannels[id] = [coerceTarget(value as Record<string, unknown>)];
+          }
+        }
+      }
+
+      const mergedRouting: Record<string, string[]> = { ...(existing.routing ?? {}) } as Record<string, string[]>;
+      if (params?.routing && typeof params.routing === "object") {
+        for (const [k, v] of Object.entries(params.routing)) {
+          if (Array.isArray(v)) mergedRouting[k] = v as string[];
+        }
+      }
+
+      const next = { channels: mergedChannels, routing: mergedRouting };
+      await writeOperatorChannelConfig(next);
+      respond(true, next);
+    } catch (e: any) {
+      respond(false, { error: "set_config_failed", message: e?.message ?? String(e) });
+    }
+  },
+
+  // testChannel sends a throwaway ask to every target on a single channel and
+  // returns per-target results. The UI can render one pass/fail per target
+  // (tagged `channel[label]` or `channel[#index]`).
+  "operator.testChannel": async ({ params: raw, respond }) => {
+    const params = readParams(raw);
+    try {
+      const channel = String(params?.channel ?? "");
+      if (!channel) return respond(false, { error: "missing_param", message: "channel is required" });
+
+      const ts = new Date().toISOString();
+      const { requestId, notifiedChannels, failedChannels } = await askOperator({
+        question: `Test notification from Communication page at ${ts}`,
+        source: { kind: "agent", agentId: "ui" },
+        urgency: "fyi",
+        channels: [channel],
+        expectReply: false,
+      });
+      await cancelOperatorRequest({ requestId, reason: "test_send" });
+      const ok_ = notifiedChannels.includes(channel);
+      respond(true, {
+        ok: ok_,
+        notified: notifiedChannels,
+        failed: failedChannels,
+        error: ok_ ? undefined : failedChannels.find((f) => f.channel.startsWith(channel))?.error ?? "send_failed",
+      });
+    } catch (e: any) {
+      respond(false, { error: "test_failed", message: e?.message ?? String(e) });
+    }
+  },
+};

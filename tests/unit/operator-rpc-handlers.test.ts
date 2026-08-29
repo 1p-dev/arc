@@ -28,25 +28,38 @@ const mocks = vi.hoisted(() => ({
   projectIdForOperatorRequest: vi.fn(),
 }));
 
+// The doubles name the modules the code under test actually imports. The
+// eleven handlers are gateway modules now and reach the store, the project
+// lookup, the outbound send and the conversation locks DIRECTLY; a `vi.mock`
+// of `easy/plugin-sdk/easy-operator-channel` would be inert against them and
+// the real store would read this machine's operator.json. Mocking the gateway
+// modules covers the plugin registrar too, because the seam re-exports them.
 vi.mock("../../plugin/src/flowProviderRuntime.js", () => ({
   emitProviderEvent: mocks.emitProviderEvent,
 }));
 
-// The doubles follow the code: `setup-operator-channel.ts` reaches the store,
-// the registry and the outbound send through the seam now, so the seam is
-// where the store functions have to be replaced -- a `vi.mock` of
-// `plugin/src/operator-channel-store.js` would name a module nothing imports.
-
-// importOriginal, not a bare factory: this seam also carries the conversation
-// locks and the project lookup for other importers in the graph, and a factory
-// naming only these three would blank the rest.
-vi.mock("easy/plugin-sdk/easy-operator-channel", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+vi.mock("../../easyclaw/src/channels/operator/store.js", () => ({
   readOperatorChannelConfig: mocks.readOperatorChannelConfig,
   writeOperatorChannelConfig: mocks.writeOperatorChannelConfig,
-  sendRuntimeChannelMessage: mocks.sendRuntimeChannelMessage,
-  isConversationLocked: mocks.isConversationLocked,
+  resolveOperatorChannelConfigPaths: () => ({ canonical: "", legacy: "" }),
+}));
+
+vi.mock("../../easyclaw/src/projects/notification-projects.js", () => ({
   projectIdForOperatorRequest: mocks.projectIdForOperatorRequest,
+  projectIdForJobNotification: vi.fn(),
+  projectIdsForJobNotifications: vi.fn(),
+}));
+
+// importOriginal: these two modules carry more than the one function each case
+// replaces, and the seam re-exports the rest of them.
+vi.mock("../../easyclaw/src/channels/runtime-channel-send.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  sendRuntimeChannelMessage: mocks.sendRuntimeChannelMessage,
+}));
+
+vi.mock("../../easyclaw/src/channels/flow-conversation-locks.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isConversationLocked: mocks.isConversationLocked,
 }));
 
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
@@ -57,6 +70,7 @@ import {
   setOperatorConfigReader,
   setOperatorOutboundSender,
 } from "../../easyclaw/src/channels/operator/registry.js";
+import { operatorHandlers } from "../../easyclaw/src/gateway/server-methods/operator.js";
 import { setupOperatorChannel } from "../../plugin/src/setup-operator-channel.js";
 
 type Responded = { ok: boolean; payload: unknown };
@@ -66,25 +80,24 @@ let tmpDb: string;
 let handlers: Record<string, Handler>;
 
 /**
- * Install the operator channel against a fake plugin api and keep the gateway
- * methods it registered. The same registrar wires the config reader, the
- * outbound sender and the adapters, so the handlers below run against the real
- * ones rather than against a hand-built approximation.
+ * The eleven methods are CORE handlers now. The plugin registrar still installs
+ * the config reader, the outbound sender and the return adapters, so it is run
+ * first: the handlers below then answer against the real wiring rather than a
+ * hand-built approximation, exactly as they do in a live gateway.
  */
 function install(): Record<string, Handler> {
-  const registered: Record<string, Handler> = {};
   setupOperatorChannel({
     id: "team-orchestration",
     name: "Job Orchestration",
     source: "/plugins/team-orchestration",
     rootDir: "/plugins/team-orchestration",
-    registerGatewayMethod: (method: string, handler: Handler) => {
-      registered[method] = handler;
+    registerGatewayMethod: (method: string) => {
+      throw new Error(`the plugin must not register ${method} any more`);
     },
     on: vi.fn(),
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   } as never);
-  return registered;
+  return operatorHandlers as unknown as Record<string, Handler>;
 }
 
 async function call(method: string, params?: unknown): Promise<Responded> {
@@ -133,7 +146,7 @@ afterEach(() => {
 });
 
 describe("the operator.* method set (A12)", () => {
-  it("registers exactly these eleven names", () => {
+  it("is exactly these eleven core handlers", () => {
     expect(Object.keys(handlers).toSorted()).toEqual([
       "operator.ask",
       "operator.cancelRequest",

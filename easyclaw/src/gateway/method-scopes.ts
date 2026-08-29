@@ -308,9 +308,25 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "trash.list",
     "trash.subtree",
     "trash.count",
+    // The operator inbox (plugin-migration chunk 16). The three action-lease
+    // verbs were already classified here while the family was still
+    // plugin-registered; the other eight resolved to this same WRITE default as
+    // unclassified plugin methods, and a core handler has to be classified by
+    // name (`method-scopes.test.ts` fails an unclassified `coreGatewayHandlers`
+    // key). WRITE for all eleven, the four reads included, keeps every existing
+    // operator client working exactly as before; loosening a read to
+    // `operator.read` is a separate decision with its own evidence.
+    "operator.ask",
+    "operator.respondToRequest",
+    "operator.cancelRequest",
     "operator.claimAction",
     "operator.finaliseAction",
     "operator.releaseAction",
+    "operator.listRequests",
+    "operator.getRequest",
+    "operator.getConfig",
+    "operator.setConfig",
+    "operator.testChannel",
     "context_connections.bulk_update",
     "fold_sources.create",
     "fold_sources.update",

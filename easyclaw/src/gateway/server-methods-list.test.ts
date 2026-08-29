@@ -140,6 +140,21 @@ const ADVERTISED = [
   "node.rename",
   "observe.session.get",
   "observe.sessions.list",
+  // The operator inbox, plugin-migration chunk 16. All eleven were already in
+  // the live frame as plugin registrations; becoming core handlers moves them
+  // from that bucket into this derived one, so the set the frame carries is
+  // unchanged and this list grows by eleven.
+  "operator.ask",
+  "operator.cancelRequest",
+  "operator.claimAction",
+  "operator.finaliseAction",
+  "operator.getConfig",
+  "operator.getRequest",
+  "operator.listRequests",
+  "operator.releaseAction",
+  "operator.respondToRequest",
+  "operator.setConfig",
+  "operator.testChannel",
   "poll",
   "project.create",
   "project.delete",

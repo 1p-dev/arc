@@ -33,23 +33,38 @@ const mocks = vi.hoisted(() => ({
   projectIdForOperatorRequest: vi.fn(),
 }));
 
+// The doubles name the modules the code under test actually imports. The
+// eleven handlers are gateway modules now and reach the store, the project
+// lookup, the outbound send and the conversation locks DIRECTLY; a `vi.mock`
+// of `easy/plugin-sdk/easy-operator-channel` would be inert against them and
+// the real store would read this machine's operator.json. Mocking the gateway
+// modules covers the plugin registrar too, because the seam re-exports them.
 vi.mock("../../plugin/src/flowProviderRuntime.js", () => ({
   emitProviderEvent: mocks.emitProviderEvent,
 }));
 
-// The doubles follow the code: `setup-operator-channel.ts` reaches the store,
-// the registry and the outbound send through the seam now, so the seam is
-// where the store functions have to be replaced.
-
-// importOriginal: this seam also carries the project lookup and the rest of the
-// lock verbs for other importers in the graph.
-vi.mock("easy/plugin-sdk/easy-operator-channel", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+vi.mock("../../easyclaw/src/channels/operator/store.js", () => ({
   readOperatorChannelConfig: mocks.readOperatorChannelConfig,
   writeOperatorChannelConfig: mocks.writeOperatorChannelConfig,
-  sendRuntimeChannelMessage: mocks.sendRuntimeChannelMessage,
-  isConversationLocked: mocks.isConversationLocked,
+  resolveOperatorChannelConfigPaths: () => ({ canonical: "", legacy: "" }),
+}));
+
+vi.mock("../../easyclaw/src/projects/notification-projects.js", () => ({
   projectIdForOperatorRequest: mocks.projectIdForOperatorRequest,
+  projectIdForJobNotification: vi.fn(),
+  projectIdsForJobNotifications: vi.fn(),
+}));
+
+// importOriginal: these two modules carry more than the one function each case
+// replaces, and the seam re-exports the rest of them.
+vi.mock("../../easyclaw/src/channels/runtime-channel-send.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  sendRuntimeChannelMessage: mocks.sendRuntimeChannelMessage,
+}));
+
+vi.mock("../../easyclaw/src/channels/flow-conversation-locks.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isConversationLocked: mocks.isConversationLocked,
 }));
 
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";

@@ -1,66 +1,39 @@
 /**
  * Wires the operator-channel module into EasyClaw:
- *   - sync config reader from openclaw.json "operator" section
+ *   - sync config reader from the resolved state dir's operator.json
  *   - outbound sender via EasyClaw's session-aware channel runtime
- *   - gateway methods (operator.*)
+ *   - the per-channel return adapters
  *   - inbound_claim hook -- matching replies update the request registry but
  *     remain normal conversation unless an active flow owns the chat
+ *   - message_received hook -- the flow-bridge safety net
  *   - timeout sweep on a 60s timer
+ *
+ * The eleven `operator.*` gateway methods left in plugin-migration chunk 16 and
+ * are core handlers now (easyclaw `src/gateway/server-methods/operator.ts`);
+ * registering one here again would be a duplicate-registration diagnostic. The
+ * registry, its store and its adapters are the gateway's too, reached through
+ * the `easy/plugin-sdk/easy-operator-channel` seam. What keeps this file in the
+ * plugin is `emitProviderEvent` below: Flowdown's provider bus is chunk 17's.
  */
 
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import {
-  askOperator as opAskOperator,
-  claimOperatorRequestAction as opClaimRequestAction,
-  cancelOperatorRequest as opCancelRequest,
-  finaliseOperatorRequestAction as opFinaliseRequestAction,
-  registerOperatorChannelAdapter as opRegisterAdapter,
+  createConversationReplyAdapter,
+  createTelegramAdapter,
   getOperatorChannelAdapter as opGetAdapter,
+  inAppAdapter,
+  isConversationLocked,
   normaliseChannelTargets as opNormaliseChannelTargets,
-  getOperatorRequest as opGetRequest,
-  listOperatorRequests as opListRequests,
+  readOperatorChannelConfig,
+  registerOperatorChannelAdapter as opRegisterAdapter,
   respondToOperatorRequest as opRespondToRequest,
-  releaseOperatorRequestAction as opReleaseRequestAction,
+  sendRuntimeChannelMessage,
   setOperatorConfigReader,
   setOperatorOutboundSender,
   timeoutPastDeadline as opTimeoutPastDeadline,
   type OperatorConfig,
-  type OperatorRequestAction,
-  type OperatorRequestSource,
-  type Urgency,
-  createConversationReplyAdapter,
-  createTelegramAdapter,
-  inAppAdapter,
-  isConversationLocked,
-  projectIdForOperatorRequest,
-  readOperatorChannelConfig,
-  sendRuntimeChannelMessage,
-  writeOperatorChannelConfig,
 } from "easy/plugin-sdk/easy-operator-channel";
 import { emitProviderEvent } from "./flowProviderRuntime.js";
-
-function withProjectId<T extends {
-  source: OperatorRequestSource;
-  action?: OperatorRequestAction;
-}>(
-  request: T,
-): T & { projectId?: string } {
-  const actionProjectId =
-    request.action?.kind === "open_chat" ? request.action.projectId : undefined;
-  return {
-    ...request,
-    projectId: actionProjectId ?? projectIdForOperatorRequest(request.source),
-  };
-}
-
-function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (typeof v === "string") out[k] = v;
-    else if (v != null) out[k] = String(v);
-  }
-  return out;
-}
 
 export function setupOperatorChannel(api: OpenClawPluginApi): void {
   // -- sync config reader -------------------------------------------------
@@ -103,190 +76,6 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
       accountId: result.accountId ?? undefined,
       conversationId: result.conversationId,
     };
-  });
-
-  // Callers are responsible for polling operator.getRequest or using the v2
-  // runtime surface. The old Flowdown interpreter auto-resume path is removed.
-
-  // -- gateway methods ----------------------------------------------------
-  api.registerGatewayMethod("operator.ask", async ({ params, respond }: any) => {
-    try {
-      const result = await opAskOperator({
-        question: String(params?.question ?? ""),
-        context: params?.context,
-        source: (params?.source as OperatorRequestSource) ?? { kind: "agent", agentId: "ui" },
-        urgency: params?.urgency as Urgency | undefined,
-        timeoutMs: typeof params?.timeoutMs === "number" ? params.timeoutMs : undefined,
-        channels: Array.isArray(params?.channels) ? params.channels : undefined,
-      });
-      respond(true, result);
-    } catch (e: any) {
-      respond(false, { error: "ask_failed", message: e?.message ?? String(e) });
-    }
-  });
-
-  api.registerGatewayMethod("operator.respondToRequest", async ({ params, respond }: any) => {
-    try {
-      const result = await opRespondToRequest({
-        requestId: params?.requestId,
-        token: params?.token,
-        answer: String(params?.answer ?? ""),
-        via: params?.via ?? "in-app",
-        from: params?.from,
-      });
-      respond(result.ok, result);
-    } catch (e: any) {
-      respond(false, { error: "respond_failed", message: e?.message ?? String(e) });
-    }
-  });
-
-  api.registerGatewayMethod("operator.cancelRequest", async ({ params, respond }: any) => {
-    try {
-      const result = await opCancelRequest({
-        requestId: params?.requestId,
-        reason: params?.reason ?? "cancelled_by_operator",
-      });
-      respond(result.ok, result);
-    } catch (e: any) {
-      respond(false, { error: "cancel_failed", message: e?.message ?? String(e) });
-    }
-  });
-
-  api.registerGatewayMethod("operator.claimAction", async ({ params, respond }: any) => {
-    try {
-      const result = opClaimRequestAction({
-        requestId: typeof params?.requestId === "string" ? params.requestId : "",
-      });
-      respond(result.ok, result);
-    } catch (e: any) {
-      respond(false, { error: "claim_action_failed", message: e?.message ?? String(e) });
-    }
-  });
-
-  api.registerGatewayMethod("operator.finaliseAction", async ({ params, respond }: any) => {
-    try {
-      const result = await opFinaliseRequestAction({
-        requestId: typeof params?.requestId === "string" ? params.requestId : "",
-        claimToken: typeof params?.claimToken === "string" ? params.claimToken : "",
-      });
-      respond(result.ok, result);
-    } catch (e: any) {
-      respond(false, { error: "finalise_action_failed", message: e?.message ?? String(e) });
-    }
-  });
-
-  api.registerGatewayMethod("operator.releaseAction", async ({ params, respond }: any) => {
-    try {
-      const result = opReleaseRequestAction({
-        requestId: typeof params?.requestId === "string" ? params.requestId : "",
-        claimToken: typeof params?.claimToken === "string" ? params.claimToken : "",
-      });
-      respond(result.ok, result);
-    } catch (e: any) {
-      respond(false, { error: "release_action_failed", message: e?.message ?? String(e) });
-    }
-  });
-
-  api.registerGatewayMethod("operator.listRequests", async ({ params, respond }: any) => {
-    try {
-      const requests = opListRequests({
-        status: params?.status,
-        limit: typeof params?.limit === "number" ? params.limit : undefined,
-      }).map(withProjectId);
-      respond(true, { requests });
-    } catch (e: any) {
-      respond(false, { error: "list_failed", message: e?.message ?? String(e) });
-    }
-  });
-
-  api.registerGatewayMethod("operator.getRequest", async ({ params, respond }: any) => {
-    try {
-      const request = opGetRequest(params?.requestId);
-      if (!request) return respond(false, { error: "not_found" });
-      respond(true, { request: withProjectId(request) });
-    } catch (e: any) {
-      respond(false, { error: "get_failed", message: e?.message ?? String(e) });
-    }
-  });
-
-  api.registerGatewayMethod("operator.getConfig", async ({ respond }: any) => {
-    try {
-      const parsed = readOperatorChannelConfig();
-      respond(true, {
-        channels: opNormaliseChannelTargets(parsed.channels),
-        routing: parsed.routing ?? {},
-      });
-    } catch (e: any) {
-      respond(false, { error: "get_config_failed", message: e?.message ?? String(e) });
-    }
-  });
-
-  // setConfig replaces wholesale per channel id. Clients send either:
-  //   - an array of targets (canonical: `[{chat_id, label}, {chat_id}]`)
-  //   - a single target object (legacy shortcut; wrapped to a one-element array)
-  //   - `null` to disable the channel entirely
-  // Routing is merged per urgency tier.
-  api.registerGatewayMethod("operator.setConfig", async ({ params, respond }: any) => {
-    try {
-      const existing = readOperatorChannelConfig();
-      const mergedChannels = opNormaliseChannelTargets(existing.channels);
-
-      if (params?.channels && typeof params.channels === "object") {
-        for (const [id, value] of Object.entries(params.channels)) {
-          if (value === null) {
-            delete mergedChannels[id];
-          } else if (Array.isArray(value)) {
-            const arr = value.filter((v): v is Record<string, unknown> => v !== null && typeof v === "object");
-            if (arr.length === 0) delete mergedChannels[id];
-            else mergedChannels[id] = arr.map((v) => coerceTarget(v));
-          } else if (value && typeof value === "object") {
-            mergedChannels[id] = [coerceTarget(value as Record<string, unknown>)];
-          }
-        }
-      }
-
-      const mergedRouting: Record<string, string[]> = { ...(existing.routing ?? {}) } as Record<string, string[]>;
-      if (params?.routing && typeof params.routing === "object") {
-        for (const [k, v] of Object.entries(params.routing)) {
-          if (Array.isArray(v)) mergedRouting[k] = v as string[];
-        }
-      }
-
-      const next = { channels: mergedChannels, routing: mergedRouting };
-      await writeOperatorChannelConfig(next);
-      respond(true, next);
-    } catch (e: any) {
-      respond(false, { error: "set_config_failed", message: e?.message ?? String(e) });
-    }
-  });
-
-  // testChannel sends a throwaway ask to every target on a single channel and
-  // returns per-target results. The UI can render one pass/fail per target
-  // (tagged `channel[label]` or `channel[#index]`).
-  api.registerGatewayMethod("operator.testChannel", async ({ params, respond }: any) => {
-    try {
-      const channel = String(params?.channel ?? "");
-      if (!channel) return respond(false, { error: "missing_param", message: "channel is required" });
-
-      const ts = new Date().toISOString();
-      const { requestId, notifiedChannels, failedChannels } = await opAskOperator({
-        question: `Test notification from Communication page at ${ts}`,
-        source: { kind: "agent", agentId: "ui" },
-        urgency: "fyi",
-        channels: [channel],
-        expectReply: false,
-      });
-      await opCancelRequest({ requestId, reason: "test_send" });
-      const ok_ = notifiedChannels.includes(channel);
-      respond(true, {
-        ok: ok_,
-        notified: notifiedChannels,
-        failed: failedChannels,
-        error: ok_ ? undefined : failedChannels.find((f) => f.channel.startsWith(channel))?.error ?? "send_failed",
-      });
-    } catch (e: any) {
-      respond(false, { error: "test_failed", message: e?.message ?? String(e) });
-    }
   });
 
   // -- per-channel return adapters ----------------------------------------
