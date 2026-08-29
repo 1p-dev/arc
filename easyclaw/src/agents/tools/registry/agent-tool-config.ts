@@ -11,7 +11,8 @@
  *
  * Load-once pattern: `loadToolConfigCache()` reads plugin-state.json at
  * plugin init. `getAgentToolConfig()` is synchronous and returns the
- * cached entry. `setAgentToolConfig()` updates both cache and disk.
+ * cached entry. `setAgentToolConfig()` updates both cache and disk, and
+ * writes nothing when the file already holds the entry it would store.
  */
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
@@ -183,6 +184,13 @@ export function getAllAgentToolConfigs(): ToolConfigMap {
 /**
  * Persist an agent's tool config. Updates both the in-memory cache and
  * plugin-state.json atomically-ish (read, mutate, write).
+ *
+ * A save that stores exactly what the file already holds writes nothing and
+ * returns the stored entry: the only difference would be a fresh `updatedAt`,
+ * so a no-op save from the operator's Tools tab would move the "last edit"
+ * stamp and rewrite the file for nothing. Same rule as the boot sweep's
+ * `sameResolvedConfig` skip and the no-op `config.patch` (2026-06-04):
+ * acknowledge without writing.
  */
 export async function setAgentToolConfig(
   agentId: string,
@@ -202,11 +210,32 @@ export async function setAgentToolConfig(
   };
   const state = await readPluginState();
   const map = parseToolConfigMap(state.toolConfig);
+  const current = map[agentId];
+  if (current && sameStoredConfig(current, entry)) {
+    // Nothing to write; the disk map is still the truth, so the cache takes it.
+    cacheState.cache = map;
+    return current;
+  }
   map[agentId] = entry;
   state.toolConfig = map;
   await writePluginState(state);
   cacheState.cache = map;
   return entry;
+}
+
+/**
+ * Do two stored entries say the same thing? `updatedAt` is deliberately not
+ * compared -- it is the stamp a write would refresh, not part of the config.
+ * The lists are compared in order because both sides come out of
+ * `dedupeSort()` on the way in, so an equal-set-but-unsorted entry left by an
+ * older build is still normalised by the next save.
+ */
+function sameStoredConfig(a: AgentToolConfig, b: AgentToolConfig): boolean {
+  return (
+    a.group === b.group &&
+    JSON.stringify(a.alsoAllow) === JSON.stringify(b.alsoAllow) &&
+    JSON.stringify(a.deny) === JSON.stringify(b.deny)
+  );
 }
 
 /** Remove an agent's tool config (falls back to role default on next resolve). */

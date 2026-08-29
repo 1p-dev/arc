@@ -201,6 +201,70 @@ describe("setAgentToolConfig", () => {
     expect(fs.readdirSync(directory)).toEqual(["plugin-state.json"]);
   });
 
+  it("writes nothing when the file already holds this entry, and keeps its stamp", async () => {
+    // The stored entry is what a save of the same group + overrides would
+    // write, apart from `updatedAt`. Rewriting the file for that alone moves
+    // the operator's "last edit" stamp on a no-op save (verify-10 hand-in 2).
+    writeState({
+      toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION,
+      toolConfig: { a: { group: "worker", alsoAllow: ["a", "b"], deny: ["z"], updatedAt: 1000 } },
+      ownerAgent: { a: "main" },
+    });
+    loadToolConfigCache();
+    const before = readBytes();
+
+    // Unsorted and duplicated on the way in: the comparison is against the
+    // normalised entry the store would write, not against the caller's lists.
+    const stored = await setAgentToolConfig("a", {
+      group: "worker",
+      alsoAllow: ["b", "a", "b", ""],
+      deny: ["z"],
+    });
+
+    expect(readBytes()).toBe(before);
+    expect(stored).toEqual({ group: "worker", alsoAllow: ["a", "b"], deny: ["z"], updatedAt: 1000 });
+    expect(getAgentToolConfig("a")).toEqual(stored);
+
+    // Control: the same fixture accepts a write, so the unchanged bytes above
+    // mean "no write", not "cannot write".
+    await setAgentToolConfig("control", { group: "worker" });
+    expect(readBytes()).not.toBe(before);
+  });
+
+  it("rewrites and re-stamps when the group, the allows or the denies differ", async () => {
+    writeState({
+      toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION,
+      toolConfig: { a: { group: "worker", alsoAllow: ["a"], deny: [], updatedAt: 1000 } },
+    });
+    loadToolConfigCache();
+    const started = Date.now();
+
+    let before = readBytes();
+    const denied = await setAgentToolConfig("a", { group: "worker", alsoAllow: ["a"], deny: ["z"] });
+    expect(readBytes()).not.toBe(before);
+    expect(denied).toMatchObject({ group: "worker", alsoAllow: ["a"], deny: ["z"] });
+    expect(denied.updatedAt ?? 0).toBeGreaterThanOrEqual(started);
+
+    before = readBytes();
+    const widened = await setAgentToolConfig("a", {
+      group: "worker",
+      alsoAllow: ["a", "b"],
+      deny: ["z"],
+    });
+    expect(readBytes()).not.toBe(before);
+    expect(widened).toMatchObject({ alsoAllow: ["a", "b"] });
+
+    before = readBytes();
+    const regrouped = await setAgentToolConfig("a", {
+      group: "coordinator",
+      alsoAllow: ["a", "b"],
+      deny: ["z"],
+    });
+    expect(readBytes()).not.toBe(before);
+    expect(regrouped).toMatchObject({ group: "coordinator" });
+    expect(getAgentToolConfig("a")).toEqual(regrouped);
+  });
+
   it("defaults absent override lists to empty", async () => {
     writeState({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION, toolConfig: {} });
     loadToolConfigCache();

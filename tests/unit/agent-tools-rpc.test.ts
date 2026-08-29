@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   set: vi.fn(),
   remove: vi.fn(),
   mutate: vi.fn(),
+  mutateResults: [] as unknown[],
 }));
 
 vi.mock("easy/plugin-sdk/easy-tool-registry", async (importOriginal) => {
@@ -45,10 +46,16 @@ vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
     ...actual,
     mutateConfigFile: async (mutator: (config: Record<string, unknown>) => unknown) => {
       state.mutate();
-      return await mutator({ agents: { list: [state.entry] } });
+      // The real transaction writes when the mutator returns anything but
+      // SKIP_WRITE; the cases below read the verdict out of this list.
+      const verdict = await mutator({ agents: { list: [state.entry] } });
+      state.mutateResults.push(verdict);
+      return verdict;
     },
   };
 });
+
+import { SKIP_WRITE } from "easy/plugin-sdk/easy-config";
 
 import { registerAgentToolsRpc } from "../../plugin/src/tools/agent-tools-rpc.js";
 
@@ -90,6 +97,7 @@ describe("agent tools RPC policy authority", () => {
     state.set.mockClear();
     state.remove.mockClear();
     state.mutate.mockClear();
+    state.mutateResults.length = 0;
 
     handlers = new Map();
     registerAgentToolsRpc({
@@ -181,5 +189,32 @@ describe("agent tools RPC policy authority", () => {
     expect(response.ok).toBe(true);
     expect(state.set).toHaveBeenCalledWith({ group: "worker", alsoAllow: [], deny: [] });
     expect(state.mutate).toHaveBeenCalledOnce();
+  });
+
+  it("acknowledges a save the file already holds without writing the config", async () => {
+    // Control first: the replacement is a real change, so the mutator asks
+    // for a write and the entry's tools are replaced. The second, identical
+    // save resolves to what the entry now holds, so the same fixture and the
+    // same mutator return SKIP_WRITE -- proof of "did not write", not of
+    // "could not write".
+    const first = await call("agent.tools.set", {
+      agentId: "scout",
+      group: "worker",
+      replaceAgentPolicy: true,
+    });
+    expect(first.ok).toBe(true);
+    expect(state.mutateResults).toEqual([true]);
+    const written = JSON.stringify(state.entry.tools);
+
+    const second = await call("agent.tools.set", { agentId: "scout", group: "worker" });
+
+    expect(second.ok).toBe(true);
+    expect(state.mutate).toHaveBeenCalledTimes(2);
+    expect(state.mutateResults[1]).toBe(SKIP_WRITE);
+    expect(JSON.stringify(state.entry.tools)).toBe(written);
+    // The answer to the caller is unchanged: the resolution it asked for.
+    expect((second.payload as { resolved: unknown }).resolved).toEqual(
+      (first.payload as { resolved: unknown }).resolved,
+    );
   });
 });

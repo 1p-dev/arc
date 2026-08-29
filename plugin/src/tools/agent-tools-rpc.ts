@@ -28,6 +28,7 @@ import {
   getGroupTemplate,
   isKnownGroup,
   listGroups,
+  sameResolvedConfig,
   type ResolvedToolConfig,
   type ToolGroup,
 } from "easy/plugin-sdk/tool-policy";
@@ -284,22 +285,43 @@ function inferGroupFromConfig(tools: ResolvedToolConfig): ToolGroup {
  * whose atomic write also refreshes the in-process runtime snapshot -- the
  * old `writeConfigAtomic` was disk-only and relied on a file watcher that
  * never fires on k8s volumes.
+ *
+ * A resolution the agent's entry already holds is acknowledged WITHOUT a
+ * write (`SKIP_WRITE`), by the same predicate the boot sweep skips on
+ * (`sameResolvedConfig`), so the two writers of `agents.list[].tools` agree
+ * on what counts as a change. Rewriting the live config for a no-op save is
+ * the class the 2026-06-04 no-op `config.patch` rule closed on the other
+ * config surface: acknowledge, do not write.
  */
 async function reconcileAgentTools(agentId: string, logger: Logger): Promise<ResolvedToolConfig> {
   let target: ResolvedToolConfig = {};
+  let found = false;
+  let unchanged = false;
   try {
     const result = await mutateConfigFile((config) => {
       const list = Array.isArray(config?.agents?.list) ? (config.agents.list as any[]) : null;
       const entry = list?.find((a) => a.id === agentId);
       if (!entry) return SKIP_WRITE;
+      found = true;
       const isSandbox = isActiveSandboxMode(entry.sandbox);
       target = resolveAgentTools(agentId, deriveStoredRole(entry), !!entry.default, isSandbox);
+      const current: ResolvedToolConfig = (entry.tools ?? {}) as ResolvedToolConfig;
+      if (sameResolvedConfig(current, target)) {
+        unchanged = true;
+        return SKIP_WRITE;
+      }
       entry.tools = target;
       return true;
     });
-    if (result === SKIP_WRITE) {
+    if (result === SKIP_WRITE && !found) {
       logger.warn(`agent.tools.set: agent ${agentId} not found in openclaw.json`);
       return {};
+    }
+    if (unchanged) {
+      logger.info(
+        `agent.tools.set: ${agentId} already resolved (${target.profile ?? "no-profile"}, ${(target.allow ?? target.alsoAllow ?? []).length} allow, ${(target.deny ?? []).length} deny); nothing written`,
+      );
+      return target;
     }
     logger.info(
       `agent.tools.set: wrote ${agentId} (${target.profile ?? "no-profile"}, ${(target.allow ?? target.alsoAllow ?? []).length} allow, ${(target.deny ?? []).length} deny)`,
