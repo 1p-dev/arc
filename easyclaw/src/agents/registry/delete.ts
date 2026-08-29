@@ -121,7 +121,7 @@ export async function teardownAgentRegistration(params: {
         }
         return committedAgentEntry ?? true;
       },
-      { agentFileDeleteIds: [agentId] },
+      { label: "agent-delete", agentFileDeleteIds: [agentId] },
     );
     if (pruneOutcome === SKIP_WRITE) {
       if (pruneSkipReason === "concurrent_create") {

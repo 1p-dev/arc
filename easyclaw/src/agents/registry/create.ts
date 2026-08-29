@@ -576,7 +576,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
             fresh.agents.list.push(agentEntry);
             return true;
           },
-          { lockTimeoutMs: 60_000, agentFileReviveIds: [normalised] },
+          { label: "agent-create", lockTimeoutMs: 60_000, agentFileReviveIds: [normalised] },
         );
         registered = outcome !== SKIP_WRITE;
       } catch (writeErr: any) {

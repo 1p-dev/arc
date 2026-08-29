@@ -136,7 +136,7 @@ const OPEN_DM_POLICY_ALLOW_FROM_RE =
 const CONFIG_AUDIT_LOG_FILENAME = "config-audit.jsonl";
 const loggedInvalidConfigs = new Set<string>();
 
-type ConfigWriteAuditResult = "rename" | "copy-fallback" | "failed";
+type ConfigWriteAuditResult = "rename" | "copy-fallback" | "unchanged" | "failed";
 
 type ConfigWriteAuditRecord = {
   ts: string;
@@ -2399,11 +2399,11 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           }
           // Do NOT apply runtime defaults when writing — user config should only contain
           // explicitly set values. Runtime defaults are applied when loading (issue #6070).
-          const stampedConfigWithAgents = stampConfigVersion(
+          let stampedConfigWithAgents = stampConfigVersion(
             outputConfig,
             snapshot.resolved.meta?.lastTouchedAt,
           );
-          const stampedOutputConfig = stripAgentsListForDisk(stampedConfigWithAgents, deps.env);
+          let stampedOutputConfig = stripAgentsListForDisk(stampedConfigWithAgents, deps.env);
           // A write carrying the redaction placeholder came from a redacted
           // snapshot (config.get), not from the real config. Persisting it
           // replaces live vault pointers with a string that resolves to
@@ -2428,7 +2428,39 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               formatConfigValidationFailure(issue?.path || "<root>", issue?.message ?? "invalid"),
             );
           }
-          const json = JSON.stringify(stampedOutputConfig, null, 2).trimEnd().concat("\n");
+          let json = JSON.stringify(stampedOutputConfig, null, 2).trimEnd().concat("\n");
+          // A mutation whose canonical content is unchanged must not rewrite the
+          // root document. `stampConfigVersion` always advances
+          // meta.lastTouchedAt, so the raw comparison that
+          // `writeRawConfigStructuralTransaction` uses (`plan.raw !==
+          // snapshot.raw`) would never trip here. Re-serialise the candidate
+          // carrying the DISK's stamp instead: if THAT is byte-identical to what
+          // is on disk, the caller changed nothing at the root, so keep the
+          // stamp it already has. `json` is then equal to `snapshot.raw`, which
+          // makes `rootChanged` false and leaves every identity derived from
+          // `json` -- committedRootIdentity, nextHash, the lineage -- describing
+          // the document that is genuinely there.
+          //
+          // This is the files-only case: an agent create or delete writes
+          // `agents/<id>/agent.json` and leaves the root document alone, and
+          // before this it still rotated .bak and stamped a new revision on a
+          // file whose content had not moved.
+          if (snapshot.exists && typeof snapshot.raw === "string" && json !== snapshot.raw) {
+            const diskMeta = (snapshot.parsed as OpenClawConfig | null)?.meta;
+            if (diskMeta) {
+              const carryingDiskStamp = { ...outputConfig, meta: diskMeta } as OpenClawConfig;
+              const withDiskStamp = stripAgentsListForDisk(carryingDiskStamp, deps.env);
+              const withDiskStampJson = JSON.stringify(withDiskStamp, null, 2)
+                .trimEnd()
+                .concat("\n");
+              if (withDiskStampJson === snapshot.raw) {
+                stampedConfigWithAgents = carryingDiskStamp;
+                stampedOutputConfig = withDiskStamp;
+                json = snapshot.raw;
+              }
+            }
+          }
+          const rootChanged = !snapshot.exists || json !== snapshot.raw;
           const standingBackupArtifact = createAgentsListStandingBackupArtifact({
             configPath: writePath,
             sourceRaw: snapshot.raw,
@@ -2557,6 +2589,8 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             dir,
             `${path.basename(writePath)}.${process.pid}.${crypto.randomUUID()}.tmp`,
           );
+          // Only ever created when `rootChanged`; the unlink paths below are
+          // no-ops otherwise.
           const preStageIdentity = readConfigSourceIdentityNow();
           assertConfigSourceUnchanged({
             expected: expectedIdentity,
@@ -2573,6 +2607,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           let stagedAgentFiles: ReturnType<typeof stageAgentEntryFileChanges> | null = null;
           let standingBackupPrepared = false;
           let rootPersisted = false;
+          let stageCommitted = false;
           try {
             if (standingBackupArtifact) {
               await prepareRawConfigPostCommitArtifact({
@@ -2616,88 +2651,101 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               agentFilesPresent: afterStageIdentity.agentFilesPresent,
               agentFilesHash: afterStageIdentity.agentFilesHash,
             };
-            await deps.fs.promises.writeFile(tmp, json, {
-              encoding: "utf-8",
-              mode: 0o600,
-            });
-            if (standingBackupArtifact) {
-              await syncConfigFilePath(tmp, deps.fs.promises);
-            }
+            let writeResult: ConfigWriteAuditResult = rootChanged ? "rename" : "unchanged";
+            if (rootChanged) {
+              await deps.fs.promises.writeFile(tmp, json, {
+                encoding: "utf-8",
+                mode: 0o600,
+              });
+              if (standingBackupArtifact) {
+                await syncConfigFilePath(tmp, deps.fs.promises);
+              }
 
-            const candidateIncludesNow: ConfigIncludeIdentityCollector = new Map();
-            resolveConfigIncludesForRead(
-              stampedOutputConfig,
-              configPath,
-              deps,
-              candidateIncludesNow,
-            );
-            const candidateIdentityNow: ConfigSourceIdentity = {
-              ...createConfigSourceIdentity({
+              const candidateIncludesNow: ConfigIncludeIdentityCollector = new Map();
+              resolveConfigIncludesForRead(
+                stampedOutputConfig,
                 configPath,
-                exists: true,
-                raw: json,
-                includes: candidateIncludesNow,
                 deps,
-              }),
-              canonicalPath,
-            };
-            assertConfigSourceUnchanged({
-              expected: committedIdentity,
-              actual: candidateIdentityNow,
-              phase: "candidate include validation",
-            });
-            assertConfigSourceUnchanged({
-              expected: afterStageIdentity,
-              actual: readConfigSourceIdentityNow(),
-              phase: "atomic replace",
-            });
-            assertConfigWriteLeaseForPath(lease, configPath);
+                candidateIncludesNow,
+              );
+              const candidateIdentityNow: ConfigSourceIdentity = {
+                ...createConfigSourceIdentity({
+                  configPath,
+                  exists: true,
+                  raw: json,
+                  includes: candidateIncludesNow,
+                  deps,
+                }),
+                canonicalPath,
+              };
+              assertConfigSourceUnchanged({
+                expected: committedIdentity,
+                actual: candidateIdentityNow,
+                phase: "candidate include validation",
+              });
+              assertConfigSourceUnchanged({
+                expected: afterStageIdentity,
+                actual: readConfigSourceIdentityNow(),
+                phase: "atomic replace",
+              });
+              assertConfigWriteLeaseForPath(lease, configPath);
 
-            let writeResult: ConfigWriteAuditResult = "rename";
-            let renamed = false;
-            try {
-              await deps.fs.promises.rename(tmp, writePath);
-              renamed = true;
-            } catch (err) {
-              const code = (err as { code?: string }).code;
-              // Windows doesn't reliably support atomic replace via rename when dest exists.
-              if (code === "EPERM" || code === "EEXIST") {
-                assertConfigWriteLeaseForPath(lease, configPath);
-                await deps.fs.promises.copyFile(tmp, writePath);
+              let renamed = false;
+              try {
+                await deps.fs.promises.rename(tmp, writePath);
+                renamed = true;
+              } catch (err) {
+                const code = (err as { code?: string }).code;
+                // Windows doesn't reliably support atomic replace via rename when dest exists.
+                if (code === "EPERM" || code === "EEXIST") {
+                  assertConfigWriteLeaseForPath(lease, configPath);
+                  await deps.fs.promises.copyFile(tmp, writePath);
+                  rootPersisted = true;
+                  persistedState.commit = {
+                    sourceIdentity: committedIdentity,
+                    sourceConfig: stampedOutputConfig,
+                  };
+                  if (standingBackupArtifact) {
+                    await syncConfigFilePath(writePath, deps.fs.promises);
+                  }
+                  await deps.fs.promises.chmod(writePath, 0o600).catch(() => {
+                    // best-effort
+                  });
+                  await deps.fs.promises.unlink(tmp).catch(() => {
+                    // best-effort
+                  });
+                  if (standingBackupArtifact) {
+                    await syncConfigDirectory(path.dirname(writePath), deps.fs.promises);
+                  }
+                  writeResult = "copy-fallback";
+                } else {
+                  await deps.fs.promises.unlink(tmp).catch(() => {
+                    // best-effort
+                  });
+                  throw err;
+                }
+              }
+              if (renamed) {
                 rootPersisted = true;
                 persistedState.commit = {
                   sourceIdentity: committedIdentity,
                   sourceConfig: stampedOutputConfig,
                 };
                 if (standingBackupArtifact) {
-                  await syncConfigFilePath(writePath, deps.fs.promises);
-                }
-                await deps.fs.promises.chmod(writePath, 0o600).catch(() => {
-                  // best-effort
-                });
-                await deps.fs.promises.unlink(tmp).catch(() => {
-                  // best-effort
-                });
-                if (standingBackupArtifact) {
                   await syncConfigDirectory(path.dirname(writePath), deps.fs.promises);
                 }
-                writeResult = "copy-fallback";
-              } else {
-                await deps.fs.promises.unlink(tmp).catch(() => {
-                  // best-effort
-                });
-                throw err;
               }
-            }
-            if (renamed) {
-              rootPersisted = true;
-              persistedState.commit = {
-                sourceIdentity: committedIdentity,
-                sourceConfig: stampedOutputConfig,
-              };
-              if (standingBackupArtifact) {
-                await syncConfigDirectory(path.dirname(writePath), deps.fs.promises);
-              }
+            } else {
+              // Nothing to write: the serialised root is the file already on
+              // disk. Prove it is still that file, re-check the lease, and fall
+              // through -- the staged agent files below are the real change, and
+              // they commit exactly as they would after a root write.
+              assertConfigSourceUnchanged({
+                expected: afterStageIdentity,
+                actual: readConfigSourceIdentityNow(),
+                phase: "unchanged root commit",
+              });
+              assertConfigWriteLeaseForPath(lease, configPath);
             }
             // The root and agent files are now one committed transaction. Advance
             // provenance and invalidate byte caches before any runtime refresh can fail.
@@ -2709,6 +2757,16 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               stampedOutputConfig,
             );
             stagedAgentFiles.commit();
+            stageCommitted = true;
+            // An agent-file-only commit still PERSISTED something. Without this
+            // a later failure would surface as an unpersisted write, and the
+            // caller would be invited to replay a create that already landed.
+            if (!persistedState.commit && stagedAgentFiles.changed) {
+              persistedState.commit = {
+                sourceIdentity: committedIdentity,
+                sourceConfig: stampedOutputConfig,
+              };
+            }
             if (standingBackupArtifact) {
               await publishRawConfigPostCommitArtifact({
                 artifact: standingBackupArtifact,
@@ -2718,13 +2776,28 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               });
               standingBackupPrepared = false;
             }
-            await maintainConfigBackupsFromRaw({
-              configPath: writePath,
-              previousRaw: snapshot.raw,
-              deps,
-            });
-            logConfigOverwrite();
-            logConfigWriteAnomalies();
+            // `.bak` backs up the ROOT document, so it rotates only when the root
+            // was actually replaced. Rotating for an agent-file-only commit costs
+            // a generation of real history and gains a duplicate of the file
+            // already on disk -- and the surviving .bak, describing an EARLIER
+            // root, is the more useful thing to keep.
+            //
+            // `writeRawConfigStructuralTransaction` deliberately keeps the wider
+            // `rootPersisted || stagedAgentFiles.changed` rule: there the
+            // agent-file migration IS the event, and a root checkpoint taken at
+            // that moment is worth a generation. An ordinary create or delete is
+            // not that.
+            if (rootPersisted) {
+              await maintainConfigBackupsFromRaw({
+                configPath: writePath,
+                previousRaw: snapshot.raw,
+                deps,
+              });
+            }
+            if (rootPersisted) {
+              logConfigOverwrite();
+              logConfigWriteAnomalies();
+            }
             await appendWriteAudit(writeResult);
             return {
               sourceIdentity: committedIdentity,
@@ -2734,7 +2807,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             await deps.fs.promises.unlink(tmp).catch(() => {
               // best-effort
             });
-            if (rootPersisted) {
+            if (rootPersisted || stageCommitted) {
               stagedAgentFiles?.commit();
               clearConfigCache();
               clearConfigSnapshotCache();
