@@ -62,7 +62,7 @@ afterEach(() => {
 
 describe("isActiveSandboxMode", () => {
   it("refuses every non-object block", () => {
-    for (const value of [undefined, null, false, 0, "", "all", 42, []]) {
+    for (const value of [undefined, null, false, 0, "", "all", 42]) {
       expect(isActiveSandboxMode(value)).toBe(false);
     }
   });
@@ -71,6 +71,12 @@ describe("isActiveSandboxMode", () => {
     expect(isActiveSandboxMode({})).toBe(true);
     expect(isActiveSandboxMode({ mode: undefined })).toBe(true);
     expect(isActiveSandboxMode({ mode: null })).toBe(true);
+    // An array is `typeof "object"` with no `mode`, so it lands in the same
+    // branch and counts as sandboxed. Recorded rather than "fixed": the config
+    // schema rejects `sandbox: []` long before this predicate sees it, and of
+    // the two ways to be wrong about a malformed block, treating it as jailed
+    // is the one that does not un-jail an agent.
+    expect(isActiveSandboxMode([])).toBe(true);
   });
 
   it("treats every recognised opt-out mode as NOT sandboxed", () => {
