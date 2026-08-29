@@ -49,10 +49,6 @@ export default defineConfig({
     // vi.mock("easy/...").
     alias: [
       {
-        find: /^(?:easy|openclaw)\/plugin-sdk\/skill-catalog$/,
-        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/skill-catalog.ts"),
-      },
-      {
         // The plugin's stores import DEFAULT_PROJECT_ID from here, so without the
         // alias every suite that touches the plugin DB dies at import with
         // "Cannot find package 'easy/plugin-sdk/projects'". Source rather

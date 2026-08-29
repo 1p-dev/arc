@@ -649,10 +649,6 @@
       "types": "./dist/plugin-sdk/tool-file-content.d.ts",
       "default": "./dist/plugin-sdk/tool-file-content.js"
     },
-    "./plugin-sdk/skill-catalog": {
-      "types": "./dist/plugin-sdk/skill-catalog.d.ts",
-      "default": "./dist/plugin-sdk/skill-catalog.js"
-    },
     "./plugin-sdk/update-gate": {
       "types": "./dist/plugin-sdk/update-gate.d.ts",
       "default": "./dist/plugin-sdk/update-gate.js"
