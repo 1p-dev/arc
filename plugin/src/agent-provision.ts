@@ -34,8 +34,8 @@ import {
 } from "./prompt-config.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./voice-config.js";
 import { ensureAuthProfileSymlink, isAuthSingleStore } from "./auth-profiles-link.js";
-import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "./agent-groups.js";
-import { getAgentToolConfig } from "./agent-tool-config.js";
+import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "openclaw/plugin-sdk/tool-policy";
+import { getAgentToolConfig } from "openclaw/plugin-sdk/easy-tool-registry";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { listToolsForAgent } from "openclaw/plugin-sdk/easy-dynamic-tools";
 import {
