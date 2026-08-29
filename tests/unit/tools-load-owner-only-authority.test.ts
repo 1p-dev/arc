@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadTools } from "../../plugin/src/tools-visibility.js";
+import { loadTools } from "../../easyclaw/src/agents/tools/policy/session-loaded-tools.js";
 import { recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
-import { createToolsLoadTool } from "../../plugin/src/tools/tools-load.js";
+import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
 
 /**
  * tools_load's owner-only verdict reads the gateway's name authority, not a
@@ -23,15 +23,21 @@ import { createToolsLoadTool } from "../../plugin/src/tools/tools-load.js";
  * gate (identical input, opposite gate value, opposite outcome).
  */
 
-vi.mock("../../plugin/src/tools-visibility.js", () => ({
+vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", () => ({
   loadTools: vi.fn(),
 }));
 
 // No allowlist ceiling: an unmanaged agent, so the owner-only gate is the
 // only thing standing between the load and the persisted deadlock.
-vi.mock("easy/plugin-sdk/easy-tool-visibility", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-visibility")>()),
+// The loader reads its policy from these two modules directly (they are
+// its siblings now, not seam imports), so this is where the doubles go.
+vi.mock("../../easyclaw/src/agents/tools/policy/allowlist.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/allowlist.js")>()),
   readAgentToolAllowlist: () => null,
+}));
+
+vi.mock("../../easyclaw/src/agents/tools/policy/not-found.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/not-found.js")>()),
   policyDeniedRemedy: () => "ask the operator to add it to your role's tool policy.",
 }));
 
@@ -57,7 +63,7 @@ describe("tools_load owner-only verdicts come from the shared authority", () => 
   });
 
   it("refuses a gateway-owner-only name the registry forgot to flag (non-owner)", async () => {
-    const tool = createToolsLoadTool(undefined, undefined, "worker", false);
+    const tool = createToolsLoadTool(undefined, "worker", false);
 
     const result = await tool.execute(
       "call-drifted-cron",
@@ -75,7 +81,7 @@ describe("tools_load owner-only verdicts come from the shared authority", () => 
 
   it("loads the same name for an owner sender (the gate, not the name, decides)", async () => {
     mockedLoadTools.mockResolvedValue({ added: ["cron"], alreadyPresent: [] });
-    const tool = createToolsLoadTool(undefined, undefined, "worker", true);
+    const tool = createToolsLoadTool(undefined, "worker", true);
 
     const result = await tool.execute(
       "call-owner-cron",
@@ -92,7 +98,7 @@ describe("tools_load owner-only verdicts come from the shared authority", () => 
   });
 
   it("still refuses a registry-flagged owner-only tool for a non-owner (Phase 0 regression pin)", async () => {
-    const tool = createToolsLoadTool(undefined, undefined, "worker", false);
+    const tool = createToolsLoadTool(undefined, "worker", false);
 
     const result = await tool.execute(
       "call-oc-cron",

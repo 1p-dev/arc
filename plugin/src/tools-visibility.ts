@@ -7,21 +7,14 @@
  * `easy/plugin-sdk/tool-policy` seam. This file gathers the inputs the
  * plugin still holds (the effective prompt-config tools, the stored-policy
  * allowlist, the session's loaded tools, the tool registry, speak-back mode)
- * and defers. It also keeps the session-store accessors for
- * `SessionEntry.loadedTools` until chunk 07 stage two moves them.
+ * and defers.
  *
- * Per-session loaded tools live in `SessionEntry.loadedTools` on
- * `~/.openclaw/agents/<agentId>/sessions/sessions.json`. The G1 fork
- * extension that adds that field is in `openclaw/src/config/sessions/types.ts`.
- *
- * Reading: `loadSessionStore` is sync, so the prompt builder's tools-phase
- * hook can read loaded tools without becoming async. Writes (from
- * `tools_load` / `tools_manage`) go through `updateSessionStoreEntry` which
- * holds a file lock and merges atomically.
+ * The session store accessors for `SessionEntry.loadedTools` are the gateway's
+ * too since chunk 07 stage two (`agents/tools/policy/session-loaded-tools.ts`),
+ * reached through `easy/plugin-sdk/easy-tool-visibility`; only the gathering
+ * below is still here.
  */
 
-import * as path from "path";
-import { SessionStore } from "easy/plugin-sdk/config-runtime";
 import {
   resolveToolVisibilityFromInputs,
   type ResolvedToolVisibility,
@@ -30,9 +23,9 @@ import {
 import { getEffectiveToolsConfig } from "./prompt-config.js";
 import type { PromptConfig } from "./prompt-config.js";
 import { listTools } from "easy/plugin-sdk/easy-tool-registry";
-import { getStateDir } from "easy/plugin-sdk/easy-paths";
 import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "./conversation-modes.js";
 import {
+  getLoadedTools,
   readAgentToolAllowlistSync,
   readAgentToolPolicySync,
 } from "easy/plugin-sdk/easy-tool-visibility";
@@ -46,116 +39,6 @@ export {
   requiresTeammateTool,
   type ResolvedToolVisibility,
 } from "easy/plugin-sdk/tool-policy";
-
-// ---------------------------------------------------------------------------
-// Session store access
-// ---------------------------------------------------------------------------
-
-function storePathForAgent(agentId: string): string {
-  return path.join(getStateDir(), "agents", agentId, "sessions", "sessions.json");
-}
-
-/**
- * Read the agent's loadedTools for a session. Sync, since `loadSessionStore`
- * reads + caches the JSON file synchronously. Returns an empty array when
- * the session has no entry yet or has not loaded any extras.
- *
- * This used `skipCache: true` over a stale-read worry (a `tools_load` write
- * followed by a read within the same mtime tick), which cost a full parse of
- * a multi-MB sessions.json on every turn. The worry no longer applies:
- * EasyClaw's store cache validates size as well as mtime, and its write path
- * updates the cache in-process, so a same-process write-then-read is always
- * fresh. `readonlyView` (G1 patch 79973ef) also skips the defensive clone;
- * the store must not be mutated here, so the array is copied before return.
- */
-export function getLoadedTools(agentId: string, sessionKey: string): string[] {
-  if (!agentId || !sessionKey) return [];
-  try {
-    const entry = SessionStore.get(storePathForAgent(agentId), sessionKey);
-    return [...(entry?.loadedTools ?? [])];
-  } catch {
-    // Missing entry, transient race -- treat as "no extras".
-    return [];
-  }
-}
-
-/**
- * Add tool names to the session's `loadedTools` array. Atomic via
- * `updateSessionStore`'s file lock. Returns the diff so callers can detect
- * no-op re-loads and skip the auto-bump.
- *
- * If no session entry exists yet (rare -- tools_load is normally called
- * from inside an active turn), the call is a no-op and reported as
- * "nothing added" so the auto-bump doesn't fire.
- */
-export async function loadTools(
-  agentId: string,
-  sessionKey: string,
-  toolNames: readonly string[],
-): Promise<{ added: string[]; alreadyPresent: string[] }> {
-  if (toolNames.length === 0 || !agentId || !sessionKey) {
-    return { added: [], alreadyPresent: [] };
-  }
-  const added: string[] = [];
-  const alreadyPresent: string[] = [];
-  // No existing entry -> update() no-ops without invoking the updater, so
-  // added/alreadyPresent stay empty (tools_load is a no-op), as before.
-  await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {
-    const current = new Set(existing.loadedTools ?? []);
-    const next = [...(existing.loadedTools ?? [])];
-    for (const name of toolNames) {
-      if (current.has(name)) {
-        alreadyPresent.push(name);
-      } else {
-        current.add(name);
-        next.push(name);
-        added.push(name);
-      }
-    }
-    if (added.length === 0) return null;
-    return { loadedTools: next, updatedAt: Date.now() };
-  });
-  return { added, alreadyPresent };
-}
-
-/**
- * Remove tool names from the session's `loadedTools` array (for
- * `tools_manage action=remove`). Returns the names that were actually
- * present and got removed.
- */
-export async function unloadTools(
-  agentId: string,
-  sessionKey: string,
-  toolNames: readonly string[],
-): Promise<{ removed: string[] }> {
-  if (toolNames.length === 0 || !agentId || !sessionKey) {
-    return { removed: [] };
-  }
-  const removed: string[] = [];
-  await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {
-    if (!existing.loadedTools || existing.loadedTools.length === 0) return null;
-    const drop = new Set(toolNames);
-    const next = existing.loadedTools.filter((n) => {
-      if (drop.has(n)) {
-        removed.push(n);
-        return false;
-      }
-      return true;
-    });
-    if (removed.length === 0) return null;
-    return { loadedTools: next, updatedAt: Date.now() };
-  });
-  return { removed };
-}
-
-/** Clear all loaded tools for a session (for `tools_manage action=reset`). */
-export async function clearLoadedTools(agentId: string, sessionKey: string): Promise<void> {
-  if (!agentId || !sessionKey) return;
-  await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {
-    if (!existing.loadedTools || existing.loadedTools.length === 0) return null;
-    return { loadedTools: [], updatedAt: Date.now() };
-  });
-}
 
 // ---------------------------------------------------------------------------
 // Resolution

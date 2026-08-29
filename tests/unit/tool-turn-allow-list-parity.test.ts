@@ -30,16 +30,10 @@ vi.mock("../../plugin/src/conversation-modes.js", () => ({
 }));
 
 let injectedLoadedTools: string[] = [];
-vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
-  const actual = (await importOriginal()) as { SessionStore: Record<string, unknown> };
-  return {
-    ...actual,
-    SessionStore: {
-      ...actual.SessionStore,
-      get: () => ({ loadedTools: [...injectedLoadedTools] }),
-    },
-  };
-});
+vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js")>()),
+  getLoadedTools: () => [...injectedLoadedTools],
+}));
 
 import {
   resolveTurnAllowList,

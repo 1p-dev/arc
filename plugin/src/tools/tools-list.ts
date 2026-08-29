@@ -23,7 +23,7 @@ import {
   readPromptConfig,
   type PromptConfig,
 } from "../prompt-config.js";
-import { getLoadedTools } from "../tools-visibility.js";
+import { getLoadedTools } from "easy/plugin-sdk/easy-tool-visibility";
 import { listToolsets } from "easy/plugin-sdk/easy-tool-registry";
 
 function ok(data: Record<string, unknown>) {

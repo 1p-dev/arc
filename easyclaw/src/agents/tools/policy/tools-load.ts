@@ -18,16 +18,23 @@
  *
  * Loads PERSIST for the rest of the session. Re-loading an already-loaded
  * tool is a no-op -- detected and skipped.
+ *
+ * Gateway-owned since chunk 07 stage two, beside the policy it enforces: the
+ * hard exclusions, the per-agent allowlist and the owner-only names are all
+ * this directory's. The plugin still REGISTERS the tool (`api.registerTool`
+ * with this factory, through `easy/plugin-sdk/easy-tool-visibility`), so what
+ * the agent sees -- the name, the description bytes, the result shape and
+ * `source: "plugin"` -- is unchanged by the move.
  */
 
-import { isOwnerOnlyToolName } from "easy/plugin-sdk/tool-policy";
-import { loadTools } from "../tools-visibility.js";
-import { getTool } from "easy/plugin-sdk/easy-tool-registry";
-import { getToolset, listToolsets } from "easy/plugin-sdk/easy-tool-registry";
-import { readAgentToolAllowlist, policyDeniedRemedy } from "easy/plugin-sdk/easy-tool-visibility";
-import { toolHardExclusion } from "easy/plugin-sdk/tool-policy";
-import type { PluginRuntime } from "easy/plugin-sdk";
-import { truncateForModel } from "easy/plugin-sdk/easy-infra";
+import { truncateForModel } from "../../../infra/truncate-for-model.js";
+import { getTool } from "../registry/catalog.js";
+import { getToolset, listToolsets } from "../registry/toolsets.js";
+import { readAgentToolAllowlist } from "./allowlist.js";
+import { policyDeniedRemedy } from "./not-found.js";
+import { isOwnerOnlyToolName } from "./owner-only.js";
+import { loadTools } from "./session-loaded-tools.js";
+import { toolHardExclusion } from "./tool-hard-exclusions.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -38,99 +45,25 @@ function err(code: string, message: string) {
 }
 
 // The auto-bump continuation machinery (bump budget, [[oc:tools-loaded]]
-// delivery, yield settle) was removed when tool loading became live-attach:
-// the gateway appends loaded definitions to the running agent, so there is no
-// follow-up turn to schedule. The delivery runtime plumbing below survives
-// because registration still wires it; removing it end-to-end is follow-up
-// cleanup once live-attach has soaked.
+// delivery, yield settle) went when tool loading became live-attach: the
+// gateway appends loaded definitions to the running agent, so there is no
+// follow-up turn to schedule. Its delivery runtime (`configureToolsLoadRuntime`,
+// `deliverToolsLoadContinuation` and the `__g1_toolLoadDeliveryRuntime`
+// candidate store) survived because registration still wired it into a factory
+// argument the factory ignored; chunk 07 stage two deleted it with the move.
 
-/** Signature of the runtime function we use to fire the continuation message. */
-export type SessionDeliverFn = (params: {
-  sessionKey: string;
-  message: string;
-  deliver: boolean;
-  idempotencyKey?: string;
-  channel?: string;
-  accountId?: string;
-  to?: string;
-  threadId?: string | number;
-  inputProvenance?: Parameters<PluginRuntime["subagent"]["run"]>[0]["inputProvenance"];
-  teamChat?: Parameters<PluginRuntime["subagent"]["run"]>[0]["teamChat"];
-}) => Promise<{ runId?: string }>;
-
-interface SessionDeliveryRuntimeStore {
-  candidates: SessionDeliverFn[];
-  preferred?: SessionDeliverFn;
-}
-
-// EasyClaw evaluates the plugin in both gateway-bound and hook-only contexts.
-// Tool factories from either context can become the live registry, so retain
-// every delivery runtime on globalThis and discard only candidates that prove
-// they are unavailable. This mirrors the voice-prime runtime selection: a
-// later hook-only evaluation must never replace the usable gateway runtime.
-const deliveryRuntimeStore: SessionDeliveryRuntimeStore =
-  ((globalThis as any).__g1_toolLoadDeliveryRuntime ??= { candidates: [] });
-
-function registerSessionDeliveryRuntime(deliver: SessionDeliverFn): void {
-  if (!deliveryRuntimeStore.candidates.includes(deliver)) {
-    deliveryRuntimeStore.candidates.unshift(deliver);
-  }
-}
-
-/** Register one delivery candidate for each plugin evaluation context. */
-export function configureToolsLoadRuntime(deliver: SessionDeliverFn): void {
-  registerSessionDeliveryRuntime(deliver);
-}
-
-function isUnavailableSessionDeliveryRuntime(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return /subagent methods are only available during a gateway request|requires a gateway request scope|No scope set/i.test(
-    message,
-  );
-}
-
-async function deliverWithAvailableRuntime(
-  params: Parameters<SessionDeliverFn>[0],
-): Promise<{ runId?: string }> {
-  const candidates = [
-    ...deliveryRuntimeStore.candidates,
-    ...(deliveryRuntimeStore.preferred ? [deliveryRuntimeStore.preferred] : []),
-  ].filter((candidate, index, all) => all.indexOf(candidate) === index);
-
-  let unavailableError: unknown;
-  for (const deliver of candidates) {
-    try {
-      const result = await deliver(params);
-      deliveryRuntimeStore.preferred = deliver;
-      deliveryRuntimeStore.candidates = [deliver];
-      return result;
-    } catch (error) {
-      if (!isUnavailableSessionDeliveryRuntime(error)) {
-        deliveryRuntimeStore.preferred = deliver;
-        throw error;
-      }
-      unavailableError = error;
-      deliveryRuntimeStore.candidates = deliveryRuntimeStore.candidates.filter(
-        (candidate) => candidate !== deliver,
-      );
-      if (deliveryRuntimeStore.preferred === deliver) {
-        deliveryRuntimeStore.preferred = undefined;
-      }
-    }
-  }
-
-  throw unavailableError ?? new Error("Tools load continuation runtime is unavailable.");
-}
-
-/** Shared dispatcher passed to every per-session tools_load factory. */
-export const deliverToolsLoadContinuation: SessionDeliverFn = deliverWithAvailableRuntime;
-
+/**
+ * What the registering context knows about the run this tool instance belongs
+ * to. Only `channel` is read (it names the run's origin in an owner-only
+ * refusal); the rest are carried because the registration site passes them and
+ * a narrower type here would reject its object.
+ */
 export interface SessionDeliveryContext {
   channel?: string;
   accountId?: string;
   to?: string;
   threadId?: string | number;
-  teamChat?: Parameters<PluginRuntime["subagent"]["run"]>[0]["teamChat"];
+  teamChat?: unknown;
 }
 
 // ---------------------------------------------------------------------------
@@ -155,7 +88,6 @@ function asStringArray(value: unknown): string[] {
 
 export function createToolsLoadTool(
   registrationSessionKey?: string,
-  _deliverToSession?: SessionDeliverFn,
   registrationAgentId?: string,
   registrationSenderIsOwner?: boolean,
   deliveryContext?: SessionDeliveryContext,

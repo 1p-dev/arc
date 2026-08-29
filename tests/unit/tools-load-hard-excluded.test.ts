@@ -1,18 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadTools } from "../../plugin/src/tools-visibility.js";
+import { loadTools } from "../../easyclaw/src/agents/tools/policy/session-loaded-tools.js";
 import { recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
-import { createToolsLoadTool } from "../../plugin/src/tools/tools-load.js";
+import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
 
-vi.mock("../../plugin/src/tools-visibility.js", () => ({
+vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", () => ({
   loadTools: vi.fn(),
 }));
 
 // No allowlist: the agent's role policy denies nothing, which is exactly the
 // configuration in which the hard exclusion used to be invisible.
-vi.mock("easy/plugin-sdk/easy-tool-visibility", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-visibility")>()),
+// The loader reads its policy from these two modules directly (they are
+// its siblings now, not seam imports), so this is where the doubles go.
+vi.mock("../../easyclaw/src/agents/tools/policy/allowlist.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/allowlist.js")>()),
   readAgentToolAllowlist: () => null,
+}));
+
+vi.mock("../../easyclaw/src/agents/tools/policy/not-found.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/not-found.js")>()),
   policyDeniedRemedy: () => "ask the operator to add it to your role's tool policy.",
 }));
 
@@ -31,7 +37,7 @@ describe("tools_load and a tool no policy can grant", () => {
   });
 
   it("refuses oc_vault_manage as excluded by design rather than reporting a load", async () => {
-    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+    const tool = createToolsLoadTool(undefined, "main", true);
 
     const result = await tool.execute(
       "call-vault-manage",
@@ -50,7 +56,7 @@ describe("tools_load and a tool no policy can grant", () => {
   });
 
   it("refuses oc_vault for a passthrough agent, which cannot be granted it either", async () => {
-    const tool = createToolsLoadTool(undefined, undefined, "passthrough", true);
+    const tool = createToolsLoadTool(undefined, "passthrough", true);
 
     const result = await tool.execute(
       "call-vault-passthrough",
@@ -64,7 +70,7 @@ describe("tools_load and a tool no policy can grant", () => {
 
   it("loads the rest of the batch and names the excluded tool without loading it", async () => {
     mockedLoadTools.mockResolvedValue({ added: ["web_search"], alreadyPresent: [] });
-    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+    const tool = createToolsLoadTool(undefined, "main", true);
 
     const result = await tool.execute(
       "call-mixed",
@@ -86,7 +92,7 @@ describe("tools_load and a tool no policy can grant", () => {
   it("does not claim a tool is attached when the name does not exist (#564)", async () => {
     // The #513 harm reached by the branch that fix did not touch: an agent told
     // "already attached, no action needed" calls the tool and gets "not found".
-    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+    const tool = createToolsLoadTool(undefined, "main", true);
 
     const result = await tool.execute(
       "call-unknown",
@@ -106,7 +112,7 @@ describe("tools_load and a tool no policy can grant", () => {
     // The direction that must not regress: the sentence is correct for its own
     // case and an agent relies on it to stop retrying.
     mockedLoadTools.mockResolvedValue({ added: [], alreadyPresent: ["web_search"] });
-    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+    const tool = createToolsLoadTool(undefined, "main", true);
 
     const result = await tool.execute(
       "call-already",
@@ -120,7 +126,7 @@ describe("tools_load and a tool no policy can grant", () => {
 
   it("still grants oc_vault to an ordinary agent", async () => {
     mockedLoadTools.mockResolvedValue({ added: ["oc_vault"], alreadyPresent: [] });
-    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+    const tool = createToolsLoadTool(undefined, "main", true);
 
     const result = await tool.execute(
       "call-vault-ordinary",

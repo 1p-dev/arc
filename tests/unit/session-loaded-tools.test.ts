@@ -1,16 +1,11 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("../../plugin/src/conversation-modes.js", () => ({
-  shouldUseSpeakBackMode: () => false,
-  SPEAK_BACK_TOOL: "audio_say",
-}));
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SessionStore, resolveStorePath } from "easy/plugin-sdk/config-runtime";
 import { getStateDir } from "easy/plugin-sdk/easy-paths";
-import { getLoadedTools, loadTools } from "../../plugin/src/tools-visibility.js";
+import { getLoadedTools, loadTools } from "easy/plugin-sdk/easy-tool-visibility";
 
 /**
  * Chunk 07 stage two characterisation: the per-session loaded-tools accessors

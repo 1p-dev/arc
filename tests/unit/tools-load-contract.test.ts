@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadTools } from "../../plugin/src/tools-visibility.js";
-import { readAgentToolAllowlist } from "easy/plugin-sdk/easy-tool-visibility";
+import { loadTools } from "../../easyclaw/src/agents/tools/policy/session-loaded-tools.js";
+import { readAgentToolAllowlist } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
 import { listToolsets, recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
-import { createToolsLoadTool } from "../../plugin/src/tools/tools-load.js";
+import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
 
 /**
  * Chunk 07 stage two characterisation: the tools_load contract the other
@@ -14,13 +14,19 @@ import { createToolsLoadTool } from "../../plugin/src/tools/tools-load.js";
  * every case here must pass unchanged after.
  */
 
-vi.mock("../../plugin/src/tools-visibility.js", () => ({
+vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", () => ({
   loadTools: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/easy-tool-visibility", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-visibility")>()),
+// The loader reads its policy from these two modules directly (they are
+// its siblings now, not seam imports), so this is where the doubles go.
+vi.mock("../../easyclaw/src/agents/tools/policy/allowlist.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/allowlist.js")>()),
   readAgentToolAllowlist: vi.fn(),
+}));
+
+vi.mock("../../easyclaw/src/agents/tools/policy/not-found.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/not-found.js")>()),
   policyDeniedRemedy: (label: string) => `ask the operator to add ${label} in Agents > Advanced > Tools`,
 }));
 
@@ -39,7 +45,7 @@ const EXACT_140 = `${"x".repeat(139)}.`;
 
 describe("tools_load: the definition the model reads", () => {
   it("has stable name, label, description and parameters", () => {
-    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+    const tool = createToolsLoadTool(undefined, "main", true);
     expect({
       name: tool.name,
       label: tool.label,
@@ -68,12 +74,12 @@ describe("tools_load: arguments and context", () => {
   });
 
   it("refuses without a session key, then without an agent id", async () => {
-    const noSession = createToolsLoadTool(undefined, undefined, "main", true);
+    const noSession = createToolsLoadTool(undefined, "main", true);
     expect(await noSession.execute("c", { tools: ["web_search"] }, {})).toMatchObject({
       status: "error",
       error: "no_session",
     });
-    const noAgent = createToolsLoadTool("agent:main:x", undefined, undefined, true);
+    const noAgent = createToolsLoadTool("agent:main:x", undefined, true);
     expect(await noAgent.execute("c", { tools: ["web_search"] }, {})).toMatchObject({
       status: "error",
       error: "no_agent",
@@ -82,14 +88,14 @@ describe("tools_load: arguments and context", () => {
   });
 
   it("falls back to the registration session key and agent id when the call ctx omits them", async () => {
-    const tool = createToolsLoadTool("agent:main:registered", undefined, "main", true);
+    const tool = createToolsLoadTool("agent:main:registered", "main", true);
     const result: Record<string, any> = await tool.execute("c", { tools: ["web_search"] }, undefined);
     expect(result).toMatchObject({ status: "ok", loaded: ["web_search"] });
     expect(mockedLoadTools).toHaveBeenCalledWith("main", "agent:main:registered", ["web_search"]);
   });
 
   it("requires tools or toolsets", async () => {
-    const tool = createToolsLoadTool("agent:main:x", undefined, "main", true);
+    const tool = createToolsLoadTool("agent:main:x", "main", true);
     expect(await tool.execute("c", {}, {})).toMatchObject({ status: "error", error: "missing_argument" });
     expect(await tool.execute("c", { tools: [], toolsets: [] }, {})).toMatchObject({
       status: "error",
@@ -98,13 +104,13 @@ describe("tools_load: arguments and context", () => {
   });
 
   it("accepts a single string where an array is expected, trimming it", async () => {
-    const tool = createToolsLoadTool("agent:main:x", undefined, "main", true);
+    const tool = createToolsLoadTool("agent:main:x", "main", true);
     const result: Record<string, any> = await tool.execute("c", { tools: "  web_search " }, {});
     expect(result).toMatchObject({ status: "ok", loaded: ["web_search"] });
   });
 
   it("refuses a batch of only-unknown toolsets and lists the available ids", async () => {
-    const tool = createToolsLoadTool("agent:main:x", undefined, "main", true);
+    const tool = createToolsLoadTool("agent:main:x", "main", true);
     const result: Record<string, any> = await tool.execute("c", { toolsets: ["no-such-set"] }, {});
     expect(result).toMatchObject({ status: "error", error: "unknown_toolset" });
     expect(result.message).toContain("no-such-set");
@@ -116,7 +122,7 @@ describe("tools_load: arguments and context", () => {
     const set = listToolsets().find((candidate) => candidate.tools.length >= 2)!;
     const [allowed, ...rest] = set.tools;
     mockedAllowlist.mockResolvedValue(new Set([allowed]));
-    const tool = createToolsLoadTool("agent:worker:x", undefined, "worker", true);
+    const tool = createToolsLoadTool("agent:worker:x", "worker", true);
 
     const result: Record<string, any> = await tool.execute("c", { toolsets: [set.id] }, {});
 
@@ -132,7 +138,7 @@ describe("tools_load: arguments and context", () => {
   });
 
   it("carries an unknown toolset alongside a good tool in the payload, and notes it only on the no-op branch", async () => {
-    const tool = createToolsLoadTool("agent:main:x", undefined, "main", true);
+    const tool = createToolsLoadTool("agent:main:x", "main", true);
     const loaded: Record<string, any> = await tool.execute("c", { tools: ["web_search"], toolsets: ["no-such-set"] }, {});
     expect(loaded).toMatchObject({ status: "ok", loaded: ["web_search"], unknownToolsets: ["no-such-set"] });
     // As it is today: the loaded branch's message says nothing about the
@@ -149,7 +155,7 @@ describe("tools_load: arguments and context", () => {
 
   it("refuses when every requested tool is outside the policy, with the one remedy phrase", async () => {
     mockedAllowlist.mockResolvedValue(new Set(["read"]));
-    const tool = createToolsLoadTool("agent:worker:x", undefined, "worker", true);
+    const tool = createToolsLoadTool("agent:worker:x", "worker", true);
     const result: Record<string, any> = await tool.execute("c", { tools: ["web_search", "site_admin"] }, {});
     expect(result).toMatchObject({ status: "error", error: "unavailable_for_agent" });
     expect(result.message).toContain("Not available to this agent (tool policy): web_search, site_admin");
@@ -159,14 +165,14 @@ describe("tools_load: arguments and context", () => {
 
   it("loads the allowed part of a mixed batch and names the denied part", async () => {
     mockedAllowlist.mockResolvedValue(new Set(["web_search"]));
-    const tool = createToolsLoadTool("agent:worker:x", undefined, "worker", true);
+    const tool = createToolsLoadTool("agent:worker:x", "worker", true);
     const result: Record<string, any> = await tool.execute("c", { tools: ["web_search", "site_admin"] }, {});
     expect(result).toMatchObject({ status: "ok", loaded: ["web_search"], unavailableTools: ["site_admin"] });
     expect(result.message).toContain("NOTE: site_admin is not in your role's tool policy");
   });
 
   it("summarises each loaded tool by its first sentence, cut at 137 with a marker only when the marker pays for itself", async () => {
-    const tool = createToolsLoadTool("agent:main:x", undefined, "main", true);
+    const tool = createToolsLoadTool("agent:main:x", "main", true);
     const result: Record<string, any> = await tool.execute(
       "c",
       { tools: ["zz_tlc_long", "zz_tlc_mid", "zz_tlc_exact", "web_search"] },
@@ -197,7 +203,7 @@ describe("tools_load: arguments and context", () => {
 
   it("wraps a thrown store error as load_failed", async () => {
     mockedLoadTools.mockRejectedValue(new Error("disk on fire"));
-    const tool = createToolsLoadTool("agent:main:x", undefined, "main", true);
+    const tool = createToolsLoadTool("agent:main:x", "main", true);
     expect(await tool.execute("c", { tools: ["web_search"] }, {})).toEqual({
       status: "error",
       error: "load_failed",

@@ -1,22 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadTools } from "../../plugin/src/tools-visibility.js";
+import { loadTools } from "../../easyclaw/src/agents/tools/policy/session-loaded-tools.js";
 import {
   clearAutoContinuationPending,
   markAutoContinuationPending,
   peekAutoContinuationPending,
 } from "../../plugin/src/tools/auto-bump-pending.js";
-import { createToolsLoadTool } from "../../plugin/src/tools/tools-load.js";
+import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
 
-vi.mock("../../plugin/src/tools-visibility.js", () => ({
+vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", () => ({
   loadTools: vi.fn(),
 }));
 
 // This suite exercises live attachment, not registration-policy discovery.
 // Policy reader behavior has its own fail-closed integration coverage.
-vi.mock("easy/plugin-sdk/easy-tool-visibility", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-visibility")>()),
+// The loader reads its policy from these two modules directly (they are
+// its siblings now, not seam imports), so this is where the doubles go.
+vi.mock("../../easyclaw/src/agents/tools/policy/allowlist.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/allowlist.js")>()),
   readAgentToolAllowlist: () => null,
+}));
+
+vi.mock("../../easyclaw/src/agents/tools/policy/not-found.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/not-found.js")>()),
   policyDeniedRemedy: () => "Tool policy denied the request.",
 }));
 
@@ -33,7 +39,7 @@ describe("tools_load live attach", () => {
 
   it("returns a same-turn result with the deferred-loading marker and no continuation", async () => {
     const sessionKey = "agent:main:aa:live-attach-success";
-    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+    const tool = createToolsLoadTool(undefined, "main", true);
 
     const result = await tool.execute(
       "call-live-attach",
@@ -54,7 +60,7 @@ describe("tools_load live attach", () => {
   });
 
   it("corrects the singular toolset parameter", async () => {
-    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+    const tool = createToolsLoadTool(undefined, "main", true);
 
     const result = await tool.execute(
       "call-invalid-toolset",
@@ -72,7 +78,7 @@ describe("tools_load live attach", () => {
   });
 
   it("teaches exact-tool loading as the default", () => {
-    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+    const tool = createToolsLoadTool(undefined, "main", true);
 
     expect(tool.description).toContain("Load exact tools by default");
     expect(tool.description).toContain("tools: ['job_create']");
@@ -81,7 +87,7 @@ describe("tools_load live attach", () => {
 
   it("recognises the unprefixed session reports tool", async () => {
     mockedLoadTools.mockResolvedValue({ added: ["session_reports"], alreadyPresent: [] });
-    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+    const tool = createToolsLoadTool(undefined, "main", true);
 
     const result = await tool.execute(
       "call-session-reports",
@@ -99,7 +105,7 @@ describe("tools_load live attach", () => {
   it("no-ops an already-loaded tool without a marker", async () => {
     mockedLoadTools.mockResolvedValue({ added: [], alreadyPresent: ["web_search"] });
     const sessionKey = "agent:main:aa:live-attach-noop";
-    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+    const tool = createToolsLoadTool(undefined, "main", true);
 
     const result = await tool.execute(
       "call-live-attach-noop",
@@ -118,7 +124,7 @@ describe("tools_load live attach", () => {
 
   it("explains missing owner authority and the run origin", async () => {
     const sessionKey = "agent:main:aa:owner-authority-diagnostic";
-    const tool = createToolsLoadTool(undefined, undefined, "main", false, {
+    const tool = createToolsLoadTool(undefined, "main", false, {
       channel: "cron-event",
     });
 

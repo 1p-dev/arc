@@ -3,9 +3,8 @@
 // TEMPORARY migration seam (plugin-to-gateway chunk 07 stage one). The
 // decision logic and the policy data -- group definitions, per-role rollups,
 // tool categories, hard exclusions, the visibility resolver -- live in
-// `src/agents/tools/policy/` (one owner). The plugin's `tools-visibility.ts`,
-// `tools/tools-load.ts` and the group-data importers left in chunks 05 and 13
-// import them from here. This seam stays PURE (data and pure functions, so the
+// `src/agents/tools/policy/` (one owner). The plugin's `tools-visibility.ts`
+// and the group-data importers left in chunks 05 and 13 import them from here. This seam stays PURE (data and pure functions, so the
 // plugin harness resolves it at the real module); the reader, the classifier,
 // the loop tracker and the loader, which all touch IO or process state, are
 // `easy/plugin-sdk/easy-tool-visibility`. Deleted with its last consumer.

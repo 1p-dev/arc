@@ -75,11 +75,7 @@ import { createCliMirrorTool } from "./tools/cli-mirror.js";
 import { createSessionDigestTool } from "easy/plugin-sdk/easy-session-index";
 import { createSkillsSearchTool } from "./tools/skills-search.js";
 import { createToolsSearchTool } from "./tools/tools-search.js";
-import {
-  configureToolsLoadRuntime,
-  createToolsLoadTool,
-  deliverToolsLoadContinuation,
-} from "./tools/tools-load.js";
+import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
 import { createToolsListTool } from "./tools/tools-list.js";
 import { createToolsManageTool } from "./tools/tools-manage.js";
 import { createSaveMemoryTool } from "./tools/save-memory.js";
@@ -207,10 +203,6 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     api.runtime.subagent.run(params);
   const sessionInputForWake = (params: Parameters<typeof api.runtime.sessionInput.deliver>[0]) =>
     api.runtime.sessionInput.deliver(params);
-  // The plugin is evaluated in gateway-bound and hook-only contexts. Retain one
-  // candidate per evaluation so a later hook-only registration cannot strand a
-  // tools_load continuation that needs the gateway runtime.
-  configureToolsLoadRuntime((params) => api.runtime.subagent.run(params));
 
   // --- Agent tools ---
   api.registerTool((ctx: any) =>
@@ -536,16 +528,17 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // --- Tools search + load + self-management (tiered tool visibility) ---
   // sessionKey/workspaceDir/agentId are captured at registration time
   // because the per-call ctx passed to execute() does not reliably carry
-  // session context for plugin tools. tools_load also receives the
-  // runtime delivery function so it can auto-bump the next turn after a
-  // successful load (with a high loop-backstop budget per session).
+  // session context for plugin tools. tools_load is the gateway's factory
+  // (chunk 07 stage two) and the plugin registers it, so what the agent sees
+  // is unchanged; the old runtime delivery argument went with the auto-bump
+  // continuation live-attach replaced.
   api.registerTool((ctx: any) => createToolsSearchTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => {
     // ctx.senderIsOwner: EasyClaw passes the run's owner flag into the plugin
     // tool context (openclaw-tools.ts). tools_load uses it to refuse owner-only
     // loads for a non-owner sender (e.g. a spawned subagent) up-front rather than
     // "loading" a name that can never dispatch.
-    return createToolsLoadTool(ctx.sessionKey, deliverToolsLoadContinuation, ctx.agentId, ctx.senderIsOwner, {
+    return createToolsLoadTool(ctx.sessionKey, ctx.agentId, ctx.senderIsOwner, {
       channel: ctx.messageChannel,
       accountId: ctx.agentAccountId,
       to: ctx.messageTo,

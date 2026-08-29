@@ -80,7 +80,9 @@ let clearAllowlistCache: () => void;
 beforeAll(async () => {
   const visibility = await loadPluginModule("tools-visibility.ts");
   resolveToolVisibility = visibility.resolveToolVisibility;
-  getLoadedTools = visibility.getLoadedTools;
+  // The session's loaded tools are this directory's own module since chunk 07
+  // stage two; the plugin reads them through the easy-tool-visibility seam.
+  ({ getLoadedTools } = await import("./session-loaded-tools.js"));
   const promptConfig = await loadPluginModule("prompt-config.ts");
   getDefaultConfig = promptConfig.getDefaultConfig;
   // The group resolver is this directory's own module; the plugin's copy of

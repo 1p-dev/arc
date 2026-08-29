@@ -14,7 +14,7 @@ import {
   classifyNotFound,
   classifyNotFoundFromAllowlist,
 } from "easy/plugin-sdk/easy-tool-visibility";
-import { createToolsLoadTool } from "../../plugin/src/tools/tools-load.js";
+import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
 
 /**
  * Chunk 07 stage two: "is this NAME owner-only" has ONE source,
@@ -169,7 +169,7 @@ describe("owner-only: tools_load reads the one source", () => {
   it("refuses a seeded name the catalogue never carried a flag for, and a learned plugin name, for a non-owner", async () => {
     recordPluginTool({ name: "connections", description: "connections (fixture)" });
     recordPluginTool({ name: "zz_one_source_loadable", description: "flagged at registration", ownerOnly: true });
-    const tool = createToolsLoadTool(`agent:${WORKER}:one-source`, undefined, WORKER, false);
+    const tool = createToolsLoadTool(`agent:${WORKER}:one-source`, WORKER, false);
     for (const name of ["connections", "zz_one_source_loadable"]) {
       const result: Record<string, any> = await tool.execute("c", { tools: [name] }, {});
       expect(result).toMatchObject({ status: "error", error: "owner_only" });

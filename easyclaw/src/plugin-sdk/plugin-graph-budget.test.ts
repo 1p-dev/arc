@@ -187,15 +187,19 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // (`tool-policy-shared.ts` and the core `tool-catalog.ts` it imports).
     { subpath: "easy-tool-registry", modules: 21 },
     // Chunk 07 stage two's tool-visibility runtime: the per-agent allowlist
-    // reader, the not-found classifier and the in-run failure-loop tracker.
-    // 3,491 = the config graph (3,487, the same weight easy-config carries:
+    // reader, the not-found classifier, the in-run failure-loop tracker, the
+    // session's loaded-tools accessors and the tools_load factory.
+    // 3,550 = the config graph (3,487, the same weight easy-config carries:
     // the reader composes the per-agent files into the config it reads, and
-    // `config/agent-files.ts` alone is 3,483 of it) plus the four policy
-    // modules. The weight is inherent to reading the agent roster, not to the
-    // move: the plugin's own reader reached it through `easy/plugin-sdk/easy-config`.
+    // `config/agent-files.ts` alone is 3,483 of it) plus the session store the
+    // loaded-tools accessors write (the easy-sessions weight, which this graph
+    // mostly already carried) and the seven policy modules. The weight is
+    // inherent to reading the agent roster and the session entry, not to the
+    // move: the plugin's own reader and accessors reached both through
+    // `easy/plugin-sdk/easy-config` and `easy/plugin-sdk/config-runtime`.
     // Measured 2026-08-29 with the metafile method above; reaches no channel
     // extension.
-    { subpath: "easy-tool-visibility", modules: 3491 },
+    { subpath: "easy-tool-visibility", modules: 3550 },
     // Chunk 06's dynamic tools, whole: the schema, storage, the catalogue, the
     // vault-backed secret slots, the executor, the registrar, reprovisioning
     // and the ten authoring tools. 3,512, and the weight was there before the

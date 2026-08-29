@@ -116,7 +116,7 @@ describe("every #639 site still routes through the helper", () => {
     { file: "plugin/src/tools/sandbox-memory-search.ts", caps: [60] },
     { file: "plugin/src/runtime/asks.ts", caps: [500] },
     { file: "plugin/src/turn-failures.ts", caps: [240] },
-    { file: "plugin/src/tools/tools-load.ts", caps: [137] },
+    { file: "easyclaw/src/agents/tools/policy/tools-load.ts", caps: [137] },
     { file: "plugin/src/tools/workspace-mounts.ts", caps: [140] },
     { file: "plugin/src/tools/oc-vault.ts", caps: [299] },
     { file: "plugin/src/tools/workspace-sync.ts", caps: [600] },
