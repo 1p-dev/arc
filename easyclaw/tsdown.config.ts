@@ -162,7 +162,19 @@ export default defineConfig([
     // and bundled hooks in one graph so runtime singletons are emitted once.
     entry: buildUnifiedDistEntries(),
     deps: {
-      neverBundle: ["@lancedb/lancedb", "@larksuiteoapi/node-sdk"],
+      // imapflow, mailparser and nodemailer (the email extension's transports)
+      // carry dynamic requires and iconv data tables that do not survive
+      // bundling; the image cannot resolve them at bundle time anyway, so
+      // keeping them external everywhere makes the bare-metal build resolve
+      // them at runtime from the staged dist/extensions/email/node_modules
+      // exactly as the image does.
+      neverBundle: [
+        "@lancedb/lancedb",
+        "@larksuiteoapi/node-sdk",
+        "imapflow",
+        "mailparser",
+        "nodemailer",
+      ],
     },
   }),
 ]);

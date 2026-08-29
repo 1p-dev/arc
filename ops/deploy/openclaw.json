@@ -45,7 +45,6 @@
     "load": {
       "paths": [
         "/app/team-orchestration",
-        "/app/email",
         "/app/easy-models"
       ]
     },

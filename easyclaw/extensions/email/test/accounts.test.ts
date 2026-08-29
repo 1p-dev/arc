@@ -111,7 +111,7 @@ describe("config parsing + account resolution", () => {
     expect(parsed.accounts.support.quoteStrip).toBe(true);
     expect(parsed.accounts.support.filters.rejectAutoSubmitted).toBe(true);
     expect(parsed.accounts.support.outbound.replyToMode).toBe("thread");
-    expect(parsed.accounts.support.inbound.mode).toBe("imap");
+    expect(parsed.accounts.support.inbound?.mode).toBe("imap");
   });
 
   it("discards unsupported enabled flags", () => {

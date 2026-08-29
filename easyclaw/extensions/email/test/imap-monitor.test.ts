@@ -8,8 +8,16 @@ import {
   type CursorHooks,
   type ImapClient,
   type ImapClientFactory,
+  type PersistedImapFailureState,
 } from "../src/inbound/imap-monitor.js";
 import type { ResolvedEmailAccount } from "../src/types.js";
+
+/** The IMAP half of a fixture account; every account these suites build is IMAP-inbound. */
+function imapOf(account: ResolvedEmailAccount) {
+  const inbound = account.inbound;
+  if (inbound?.mode !== "imap") throw new Error("fixture account is not IMAP-inbound");
+  return inbound.imap;
+}
 
 const fastRetryPolicy = {
   transientDelaysMs: [1, 1],
@@ -181,7 +189,7 @@ describe("ImapMonitor (fake client, polling path)", () => {
     const acct = { ...account };
     acct.inbound = {
       mode: "imap",
-      imap: { ...account.inbound.imap, processExisting: true, useIdle: false, pollIntervalMs: 10 },
+      imap: { ...imapOf(account), processExisting: true, useIdle: false, pollIntervalMs: 10 },
     } as ResolvedEmailAccount["inbound"];
 
     const cs = makeCursorHooks();
@@ -296,7 +304,7 @@ describe("ImapMonitor (fake client, polling path)", () => {
     const sleeps: number[] = [];
     const phases: string[] = [];
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    let state = {
+    let state: PersistedImapFailureState = {
       version: 1 as const,
       fingerprint: "same",
       failureKind: "transient" as const,
@@ -467,7 +475,7 @@ describe("ImapMonitor (fake client, polling path)", () => {
     const monitor = new ImapMonitor(
       makeAccount({
         mode: "imap",
-        imap: { ...makeAccount().inbound!.imap, useIdle: true },
+        imap: { ...imapOf(makeAccount()), useIdle: true },
       }),
       async () => {},
       {
@@ -560,7 +568,7 @@ describe("ImapMonitor (fake client, polling path)", () => {
     const acct = { ...account };
     acct.inbound = {
       mode: "imap",
-      imap: { ...account.inbound.imap, processExisting: true, useIdle: false, pollIntervalMs: 10 },
+      imap: { ...imapOf(account), processExisting: true, useIdle: false, pollIntervalMs: 10 },
     } as ResolvedEmailAccount["inbound"];
 
     const cs = makeCursorHooks();
@@ -589,7 +597,7 @@ describe("ImapMonitor (fake client, polling path)", () => {
     const acct = { ...account };
     acct.inbound = {
       mode: "imap",
-      imap: { ...account.inbound.imap, processExisting: true, useIdle: false, pollIntervalMs: 10 },
+      imap: { ...imapOf(account), processExisting: true, useIdle: false, pollIntervalMs: 10 },
     } as ResolvedEmailAccount["inbound"];
 
     const cs = makeCursorHooks();
@@ -627,7 +635,7 @@ describe("ImapMonitor (fake client, polling path)", () => {
     const acct = { ...account };
     acct.inbound = {
       mode: "imap",
-      imap: { ...account.inbound.imap, processExisting: true, useIdle: false, pollIntervalMs: 10 },
+      imap: { ...imapOf(account), processExisting: true, useIdle: false, pollIntervalMs: 10 },
     } as ResolvedEmailAccount["inbound"];
 
     const cs = makeCursorHooks();
@@ -663,7 +671,7 @@ describe("ImapMonitor (fake client, polling path)", () => {
     const acct = { ...account };
     acct.inbound = {
       mode: "imap",
-      imap: { ...account.inbound.imap, processExisting: true, useIdle: false, pollIntervalMs: 10 },
+      imap: { ...imapOf(account), processExisting: true, useIdle: false, pollIntervalMs: 10 },
     } as ResolvedEmailAccount["inbound"];
 
     const cs = makeCursorHooks();
@@ -699,7 +707,7 @@ describe("ImapMonitor (fake client, polling path)", () => {
     const acct = { ...account };
     acct.inbound = {
       mode: "imap",
-      imap: { ...account.inbound.imap, processExisting: true, useIdle: false, pollIntervalMs: 10 },
+      imap: { ...imapOf(account), processExisting: true, useIdle: false, pollIntervalMs: 10 },
     } as ResolvedEmailAccount["inbound"];
 
     const cs = makeCursorHooks();
@@ -728,7 +736,7 @@ describe("ImapMonitor (fake client, polling path)", () => {
     const acct = { ...account };
     acct.inbound = {
       mode: "imap",
-      imap: { ...account.inbound.imap, processExisting: false, useIdle: false, pollIntervalMs: 10 },
+      imap: { ...imapOf(account), processExisting: false, useIdle: false, pollIntervalMs: 10 },
     } as ResolvedEmailAccount["inbound"];
 
     const cs = makeCursorHooks();
@@ -758,7 +766,7 @@ describe("ImapMonitor (fake client, polling path)", () => {
     const acct = { ...account };
     acct.inbound = {
       mode: "imap",
-      imap: { ...account.inbound.imap, processExisting: false, useIdle: false, pollIntervalMs: 10 },
+      imap: { ...imapOf(account), processExisting: false, useIdle: false, pollIntervalMs: 10 },
     } as ResolvedEmailAccount["inbound"];
 
     const cs = makeCursorHooks();
@@ -804,7 +812,7 @@ describe("ImapMonitor (idle path — connection guards)", () => {
       ...account,
       inbound: {
         mode: "imap",
-        imap: { ...account.inbound.imap, useIdle: true, processExisting: false },
+        imap: { ...imapOf(account), useIdle: true, processExisting: false },
       },
     } as ResolvedEmailAccount;
   }

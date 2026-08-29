@@ -281,7 +281,6 @@ export const emailChannelPlugin = {
     blurb:
       "Receive and send email as a first-class Easy channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounces surfaced to operator inbox.",
     order: 95,
-    markdownCapable: true,
     forceAccountBinding: true,
   },
   capabilities: {

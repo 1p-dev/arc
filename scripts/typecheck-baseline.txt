@@ -16,7 +16,6 @@ tc-easyclaw=0
 tc-ui=0
 tc-plugin=0
 tc-searchidx=0
-tc-email=0
 # tests/ is 516, and the number is NOT 516 type errors in the tests.
 #
 # Measured 2026-08-22, after closing the module-resolution gap this lane used to

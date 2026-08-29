@@ -1,5 +1,7 @@
 import nodemailer, { type Transporter } from "nodemailer";
-import type SMTPTransport from "nodemailer/lib/smtp-transport";
+// The gateway resolves under NodeNext, which takes no directory imports: the
+// explicit index.js maps onto @types/nodemailer's lib/smtp-transport/index.d.ts.
+import type SMTPTransport from "nodemailer/lib/smtp-transport/index.js";
 import type { ResolvedEmailAccount } from "../types.js";
 
 export type SmtpSendInput = {

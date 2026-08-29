@@ -1,7 +1,7 @@
 {
   "id": "email",
-  "entry": "index.ts",
   "channels": ["email"],
+  "enabledByDefault": true,
   "configSchema": {
     "type": "object",
     "additionalProperties": false,

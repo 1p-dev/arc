@@ -174,7 +174,6 @@ add_lane plugin-build        plugin               "npm run build" no-counts
 add_lane ui                  ui                   "npm test"
 add_lane plugin              plugin               "npm test"
 add_lane tests-unit          tests                "npm run test:unit"
-add_lane plugin-email        services/email-channel "npm test"
 add_lane search-indexer      services/search-indexer "npm test"
 if [ "$WITH_E2E" = "1" ]; then
   add_lane easyclaw-e2e      easyclaw "pnpm test:e2e"
@@ -189,7 +188,6 @@ add_tc tc-easyclaw     easyclaw             "pnpm tsgo"
 add_tc tc-ui           ui                   "npm run typecheck"
 add_tc tc-plugin       plugin               "npm run typecheck"
 add_tc tc-tests        tests                "npm run typecheck"
-add_tc tc-email        services/email-channel "npm run typecheck"
 add_tc tc-searchidx    services/search-indexer "npm run typecheck"
 
 # Some packages are red before anyone arrives. Failing the whole run on a

@@ -32,7 +32,7 @@ function createApi(config: unknown) {
     runtime: {
       process: { isGateway: false },
       state: { resolveStateDir },
-    } as PluginRuntime,
+    } as unknown as PluginRuntime,
     config,
     registerChannel,
     registerService,

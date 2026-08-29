@@ -61,7 +61,9 @@ describe("email threading tool context", () => {
   it("declares no other threading surface, so core's defaults are untouched", () => {
     // Any of these would move replyToMode, explicit reply tags or auto-threading
     // for email. The adapter exists only to fix the conversation binding.
-    const threading = emailChannelPlugin.threading;
+    // Widened on purpose: the adapter type declares buildToolContext only, and the
+    // point of the row is that nothing else is declared.
+    const threading = emailChannelPlugin.threading as Record<string, unknown> | undefined;
     expect(threading?.resolveReplyToMode).toBeUndefined();
     expect(threading?.allowExplicitReplyTagsWhenOff).toBeUndefined();
     expect(threading?.allowTagsWhenOff).toBeUndefined();

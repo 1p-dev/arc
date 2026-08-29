@@ -162,7 +162,7 @@ describe("emailChannelPlugin — SDK shape", () => {
     };
     const account = emailChannelPlugin.config.resolveAccount(cfg as never, "support");
     const result = await emailChannelPlugin.security!.assessInbound!(
-      { cfg: cfg as never, accountId: "support", account },
+      { account },
       { senderIds: ["alice@example.com", "notifications@github.com"] }, // pii-ok: public service and example test senders.
     );
 
@@ -199,7 +199,7 @@ describe("emailChannelPlugin — SDK shape", () => {
     };
     const account = emailChannelPlugin.config.resolveAccount(cfg as never, "support");
     const result = await emailChannelPlugin.security!.assessInbound!(
-      { cfg: cfg as never, accountId: "support", account },
+      { account },
       { senderIds: ["support@example.com", "alice@example.com"] },
     );
 
@@ -237,7 +237,7 @@ describe("emailChannelPlugin — SDK shape", () => {
     };
     const account = emailChannelPlugin.config.resolveAccount(cfg as never, "support");
     const result = await emailChannelPlugin.security!.assessInbound!(
-      { cfg: cfg as never, accountId: "support", account },
+      { account },
       { senderIds: ["*"] },
     );
 
@@ -264,7 +264,7 @@ describe("emailChannelPlugin — SDK shape", () => {
     };
     const account = emailChannelPlugin.config.resolveAccount(cfg as never, "support");
     const result = await emailChannelPlugin.security!.assessInbound!(
-      { cfg: cfg as never, accountId: "support", account },
+      { account },
       { senderIds: ["notifications@github.com"] }, // pii-ok: public GitHub notification sender used as a test fixture.
     );
 
@@ -282,7 +282,6 @@ describe("emailChannelPlugin — SDK shape", () => {
     const account = emailChannelPlugin.config.resolveAccount(exampleCfg as never, "support");
     const snapshot = await emailChannelPlugin.status!.buildAccountSnapshot!({
       account,
-      cfg: exampleCfg as never,
       runtime: {
         accountId: "support",
         running: true,
@@ -354,6 +353,9 @@ describe("gateway account lifecycle", () => {
           connected: false,
           healthState: "connecting",
           lastError: null,
+          reconnectAttempts: 0,
+          nextRetryAt: null,
+          failureKind: null,
           lastConnectedAt: null,
           lastInboundAt: null,
           lastOutboundAt: null,
@@ -455,6 +457,9 @@ describe("gateway account lifecycle", () => {
           connected: false,
           healthState: "logged-out",
           lastError: "IMAP authentication failed; update the account credentials.",
+          reconnectAttempts: 0,
+          nextRetryAt: null,
+          failureKind: "authentication",
           lastConnectedAt: null,
           lastInboundAt: null,
           lastOutboundAt: null,

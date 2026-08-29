@@ -151,26 +151,6 @@ RUN CI=true pnpm prune --prod && \
     find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete
 
 # ============================================
-# Stage 2b: Email channel plugin (ISOLATED build)
-# ============================================
-# email's package.json declares `openclaw` (the whole ~2.5GB gateway) as a
-# devDependency. Installing it inline in the final stage baked a ~2.5GB dev layer
-# that `npm prune --omit=dev` could NOT reclaim (a later layer cannot shrink an
-# earlier one), bloating the runtime image. The bundle externalises openclaw
-# (esbuild `external`) and there is no tsc step, so openclaw is only ever
-# installed-then-discarded. Build it here; COPY only the pruned prod result.
-FROM ${EASYCLAW_NODE_IMAGE} AS email-build
-WORKDIR /email
-COPY services/email-channel/package.json services/email-channel/package-lock.json ./
-RUN --mount=type=cache,id=npm-cache,target=/root/.npm NODE_ENV=development npm ci
-COPY services/email-channel/ ./
-RUN node scripts/build.mjs \
-    && rm -rf src/ index.ts test/ scripts/ docs/ tsconfig.json vitest.config.ts zod-repro*.mjs \
-    && sed -i 's|"entry": "index.ts"|"entry": "dist/index.js"|' openclaw.plugin.json \
-    && sed -i 's|"./index.ts"|"./dist/index.js"|g' package.json \
-    && npm prune --omit=dev
-
-# ============================================
 # Stage 3: Final Runtime
 # ============================================
 FROM ${EASYCLAW_NODE_IMAGE} AS document-runtime
@@ -417,8 +397,6 @@ RUN for command_name in \
 # (every release) don't reinstall the dep trees.
 COPY --chown=node:node plugin/package.json plugin/package-lock.json /app/team-orchestration/
 RUN --mount=type=cache,id=npm-cache,target=/root/.npm cd /app/team-orchestration && NODE_ENV=development npm ci
-# (email channel is built in the isolated `email-build` stage above, so its
-#  ~2.5GB `openclaw` devDep never lands in a runtime-image layer.)
 
 # ── Volatile content (changes every release; keep LAST) ─────────────
 
@@ -508,21 +486,10 @@ RUN cd /app/team-orchestration \
 RUN mkdir -p /app/easy-models/node_modules \
     && ln -s /app/team-orchestration/node_modules/openclaw /app/easy-models/node_modules/openclaw
 
-# Email channel: copy the prod-only, already-built result from the isolated
-# `email-build` stage (its dev deps -- incl. the ~2.5GB `openclaw` devDep -- never
-# reach this image). imapflow / mailparser / nodemailer stay external + retained as
-# prod node_modules. The openclaw.plugin.json `entry` is repointed to dist/index.js
-# IN THAT STAGE: a declared-but-missing entry drops the plugin SILENTLY (bare metal
-# ships TS source so it never hit this) -- this is what broke the email channel on
-# Docker deployments, so the rewrite must happen before this copy.
-COPY --from=email-build --chown=node:node /email /app/email
-# Symlink openclaw into the email plugin so its externalised
-# "openclaw/plugin-sdk/*" imports resolve natively (require(esm)), letting the
-# loader skip jiti's babel transform of the 407KB ESM bundle on every fresh
-# pod. Mirrors the team-orchestration/easy-models symlinks and the bare-metal
-# email install, which already carries this link. If resolution ever fails,
-# jiti falls back to the transform, so the worst case is the status quo.
-RUN ln -sfn /app/team-orchestration/node_modules/openclaw /app/email/node_modules/openclaw
+# The email channel is a bundled gateway extension (easyclaw/extensions/email):
+# compiled into /app/dist/extensions/email by the easyclaw build above, with its
+# transports (imapflow, mailparser, nodemailer) staged into that directory's
+# node_modules by runtime-postbuild. Nothing to copy here.
 
 # Stamp build info (version + commit from build args; no .git in context)
 ARG BUILD_COMMIT
