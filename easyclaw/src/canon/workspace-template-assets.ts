@@ -9,7 +9,8 @@
  *
  * ONE fact, one resolver. Until 2026-08-29 the only answer to "where are they"
  * was `path.resolve(dirname(import.meta.url), "..", "workspace-templates")`
- * inside `plugin/src/agent-workspace-bootstrap.ts` -- a directory relative to
+ * inside the agent workspace bootstrap (a plugin file then, and
+ * `agents/registry/agent-workspace-bootstrap.ts` now) -- a directory relative to
  * the module's own location, which happened to land on `plugin/workspace-
  * templates` from both `plugin/src/` and the bundled `plugin/dist/`. That is
  * precisely the shape the path rule forbids: it cannot survive the module

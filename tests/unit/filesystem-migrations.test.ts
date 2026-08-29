@@ -281,8 +281,8 @@ describe("auth profile store migration", () => {
       );
 
       // The boot sequence, in the order auth-profiles-link.ts runs it
-      // (`plugin/src/auth-profiles-link.ts`, which reaches these through the
-      // easy-filesystem-migrations seam since chunk 11 moved the module here).
+      // (`easyclaw/src/agents/auth-profiles/symlinks.ts`, which imports these
+      // directly -- both it and this module are gateway-owned since chunk 11).
       centraliseAuthProfileFile(sourcePath, canonicalPath);
       reconcileCanonicalAuthProfileStore(canonicalPath);
 
