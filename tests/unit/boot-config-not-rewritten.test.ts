@@ -3,9 +3,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mutateConfigFile } from "easy/plugin-sdk/easy-config";
-import { cleanupLegacyModelKeys } from "../../plugin/src/cleanup-legacy-model-keys.js";
+import { cleanupLegacyModelKeys } from "../../easyclaw/src/catalog/cleanup-legacy-model-keys.js";
 import { reconcileDevFakeProvider } from "../../easyclaw/src/dev-fake/index.js";
-import { ensureEasyModelsTrust } from "../../plugin/src/ensure-easy-models-trust.js";
+import { ensureEasyModelsTrust } from "../../easyclaw/src/plugins/ensure-easy-models-trust.js";
 import { checkAndFixModelRouting } from "../../easyclaw/src/catalog/model-routing-check.js";
 import { ensureCoreAgents } from "../../plugin/src/agent-provision.js";
 

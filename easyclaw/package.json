@@ -297,6 +297,10 @@
       "types": "./dist/plugin-sdk/easy-memory.d.ts",
       "default": "./dist/plugin-sdk/easy-memory.js"
     },
+    "./plugin-sdk/easy-model-boot-writers": {
+      "types": "./dist/plugin-sdk/easy-model-boot-writers.d.ts",
+      "default": "./dist/plugin-sdk/easy-model-boot-writers.js"
+    },
     "./plugin-sdk/easy-model-routing-check": {
       "types": "./dist/plugin-sdk/easy-model-routing-check.d.ts",
       "default": "./dist/plugin-sdk/easy-model-routing-check.js"
