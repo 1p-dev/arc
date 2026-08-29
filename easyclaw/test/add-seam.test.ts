@@ -309,6 +309,50 @@ describe("add-seam.mjs", () => {
     expect(result.stdout).toContain("1 seams checked");
   });
 
+  it("--check-all sees a seam that has artefacts but NO entrypoint", () => {
+    // The check iterates registered entrypoints, so a seam whose entrypoint is
+    // missing is not a gap in that list -- it is absent from it. On 2026-08-29 a
+    // rebase onto the per-file registration dropped two seams' entrypoints, the
+    // run reported "0 with gaps", and the only thing that noticed was looking
+    // for the four files by name. A seam is now also discovered from the
+    // artefacts that exist ONLY for a seam.
+    const root = fixture();
+    put(root, "plugin/test/sdk-mocks/easy-orphan.ts", `export const orphan = 1;\n`);
+    put(
+      root,
+      "easyclaw/src/plugin-sdk/budgets/easy-orphan.json",
+      `${JSON.stringify({ subpath: "easy-orphan", modules: 1 }, null, 2)}\n`,
+    );
+
+    const result = run(root, ["--check-all"]);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("easy-orphan");
+    expect(result.stdout).toContain("no entrypoint file");
+  });
+
+  it("--check-all reads the ambient files for what they DECLARE, not their names", () => {
+    // The control for the case above, and it is not hypothetical: deriving the
+    // seam name from the ambient FILENAME reported three false gaps on its
+    // first run. Those files are named for a topic, and one can declare several
+    // subpaths -- `openclaw-plugin-sdk-media.d.ts` declares `agent-runtime` and
+    // `media-understanding-runtime`, and there is no subpath called `media`.
+    const root = fixture();
+    // The fixture always has one gap of its own, so "exits 0" is not available
+    // as the assertion. What must hold is that adding the file changes NOTHING.
+    const before = run(root, ["--check-all"]).stdout;
+    put(
+      root,
+      "plugin/src/types/openclaw-plugin-sdk-topic.d.ts",
+      `declare module "easy/plugin-sdk/easy-old" {\n  export const old: number;\n}\n`,
+    );
+    const after = run(root, ["--check-all"]).stdout;
+
+    // `easy-old` is registered and no seam called `topic` exists, so the
+    // filename must not become a name.
+    expect(after).not.toContain("topic");
+    expect(after).toBe(before);
+  });
+
   it("flags an explicit tests alias that only restates the catch-all", () => {
     // The control for the check above: it must actually fire, or "no redundant
     // alias" is a clean zero from a finder aimed one level off. Fifty such

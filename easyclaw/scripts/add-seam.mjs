@@ -412,6 +412,51 @@ function checkSeam(name, context) {
   return { name, gaps, notes, imported };
 }
 
+/**
+ * Seam names with an artefact on disk but no entrypoint file.
+ *
+ * `--check-all` iterates the REGISTERED entrypoints, so a seam that lost its
+ * registration is not a gap in that list -- it is absent from it, and the run
+ * reports "0 with gaps" while the seam sits there with a module, a mock and a
+ * parity test. That happened on 2026-08-29: a rebase onto the per-file
+ * registration dropped two seams' entrypoints, the check stayed green, and the
+ * only thing that noticed was looking for the four files by name.
+ *
+ * The three directories below hold artefacts that exist ONLY for a seam, so a
+ * name appearing in one without an entrypoint is unambiguous. `plugin-sdk/*.ts`
+ * is deliberately NOT one of them: that directory also holds modules that are
+ * not seams, and treating every file there as one would invent gaps.
+ */
+function orphanedSeamNames(entrypoints) {
+  const known = new Set(entrypoints);
+  const found = new Set();
+  const add = (dir, pattern) => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir)) {
+      const match = pattern.exec(entry);
+      if (match && !known.has(match[1])) found.add(match[1]);
+    }
+  };
+  add(paths.sdkMocks, /^([\w-]+)\.ts$/);
+  add(paths.budgetDir, /^([\w-]+)\.json$/);
+  // The ambient files are read for the subpaths they DECLARE, never for their
+  // own names: they are named for a topic and one file can declare several
+  // subpaths (`openclaw-plugin-sdk-media.d.ts` declares `agent-runtime` and
+  // `media-understanding-runtime`, and no subpath called `media` exists). The
+  // filename heuristic reported three such names as gaps on its first run,
+  // which is how this came to read the contents instead.
+  if (fs.existsSync(paths.typesDir)) {
+    for (const entry of fs.readdirSync(paths.typesDir)) {
+      if (!entry.endsWith(".d.ts")) continue;
+      const text = read(path.join(paths.typesDir, entry));
+      for (const match of text.matchAll(/declare module "(?:easy|openclaw)\/plugin-sdk\/([\w-]+)"/g)) {
+        if (!known.has(match[1])) found.add(match[1]);
+      }
+    }
+  }
+  return [...found].sort();
+}
+
 function checkContext() {
   return {
     entrypoints: readEntrypoints(),
@@ -428,7 +473,8 @@ function checkContext() {
 async function main() {
   if (args.flags["check-all"]) {
     const context = checkContext();
-    const results = context.entrypoints
+    const orphans = orphanedSeamNames(context.entrypoints);
+    const results = [...context.entrypoints, ...orphans]
       .filter((entry) => entry !== "index")
       .map((entry) => checkSeam(entry, context));
     const bad = results.filter((r) => r.gaps.length > 0);
