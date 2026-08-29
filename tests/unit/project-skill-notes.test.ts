@@ -42,8 +42,8 @@ import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
 import {
   readSkillNoteSources,
   sharedSkillNotesDir,
-} from "../../plugin/src/skill-notes.js";
-import { createSaveMemoryTool } from "../../plugin/src/tools/save-memory.js";
+} from "../../easyclaw/src/agents/skills/notes.js";
+import { createSaveMemoryTool } from "../../easyclaw/src/agents/memory/save-memory.js";
 
 let directory: string;
 let previousStateDir: string | undefined;

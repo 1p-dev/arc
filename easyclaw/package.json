@@ -265,6 +265,10 @@
       "types": "./dist/plugin-sdk/easy-knowledge.d.ts",
       "default": "./dist/plugin-sdk/easy-knowledge.js"
     },
+    "./plugin-sdk/easy-memory": {
+      "types": "./dist/plugin-sdk/easy-memory.d.ts",
+      "default": "./dist/plugin-sdk/easy-memory.js"
+    },
     "./plugin-sdk/easy-model-routing-check": {
       "types": "./dist/plugin-sdk/easy-model-routing-check.d.ts",
       "default": "./dist/plugin-sdk/easy-model-routing-check.js"

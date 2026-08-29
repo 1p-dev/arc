@@ -29,7 +29,7 @@ vi.mock("easy/plugin-sdk/runtime", async (importOriginal) => ({
 }));
 
 import { installAssistantImagesHook } from "../../plugin/src/hooks/assistant-images.js";
-import { clearFailures } from "../../plugin/src/turn-failures.js";
+import { clearFailures } from "../../easyclaw/src/agents/memory/turn-failures.js";
 
 type Handler = (event: any, ctx: any) => any;
 

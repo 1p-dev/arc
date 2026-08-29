@@ -42,7 +42,7 @@ import {
   projectSkillArchiveBase,
   type PortableFlowTriggerState,
 } from "./pack.js";
-import { mergeNoteContents } from "../skill-notes.js";
+import { mergeNoteContents } from "easy/plugin-sdk/easy-memory";
 import { getFlowProvider } from "../flowProviderRegistry.js";
 import { listFlows } from "../flowList.js";
 import {

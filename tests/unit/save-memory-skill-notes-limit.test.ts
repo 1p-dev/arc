@@ -42,7 +42,7 @@ vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
   resolveEasyCustomSkillsDir: () => testPaths.customSkillsDir,
 }));
 
-import { createSaveMemoryTool } from "../../plugin/src/tools/save-memory.js";
+import { createSaveMemoryTool } from "../../easyclaw/src/agents/memory/save-memory.js";
 
 const LIMIT_BYTES = 4_096;
 

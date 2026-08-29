@@ -74,7 +74,7 @@ import {
   createMemorySystemGetTool,
   createMemorySystemListTool,
 } from "../../plugin/src/tools/memory-system-manage.js";
-import { createSaveMemoryTool } from "../../plugin/src/tools/save-memory.js";
+import { createSaveMemoryTool } from "../../easyclaw/src/agents/memory/save-memory.js";
 
 let directory: string;
 

@@ -4,7 +4,7 @@ import {
   extractLessonBody,
   lessonOverlap,
   mergeNoteContents,
-} from "../../plugin/src/skill-notes.js";
+} from "../../easyclaw/src/agents/skills/notes.js";
 
 /**
  * The dedupe heuristic that keeps a skill's NOTES.md readable, pinned before it

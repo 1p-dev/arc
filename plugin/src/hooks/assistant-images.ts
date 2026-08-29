@@ -14,7 +14,7 @@ import {
   detectToolFailure,
   TOOL_FAILURE_INLINE_HINT,
   TOOL_SUCCESS_AFTER_FAILURE_HINT,
-} from "../turn-failures.js";
+} from "easy/plugin-sdk/easy-memory";
 import {
   classifyNotFound,
   getInlineLoopStop,

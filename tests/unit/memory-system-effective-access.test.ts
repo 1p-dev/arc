@@ -13,7 +13,7 @@ import {
 } from "../../easyclaw/src/knowledge/memory-system-access-store.js";
 import type { AccessJson } from "../../easyclaw/src/knowledge/memory-systems.js";
 import type { MemorySystemRow } from "../../easyclaw/src/knowledge/memory-systems.js";
-import { accessCheck } from "../../plugin/src/tools/save-memory.js";
+import { accessCheck } from "../../easyclaw/src/agents/memory/save-memory.js";
 import { jailReadAccess } from "../../plugin/src/tools/sandbox-memory-search.js";
 
 const access: AccessJson = {

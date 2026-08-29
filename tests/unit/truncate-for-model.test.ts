@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { truncateForModel } from "easy/plugin-sdk/easy-infra";
-import { getRecentFailures, recordToolFailure } from "../../plugin/src/turn-failures.js";
+import { getRecentFailures, recordToolFailure } from "../../easyclaw/src/agents/memory/turn-failures.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -115,7 +115,7 @@ describe("every #639 site still routes through the helper", () => {
     { file: "easyclaw/src/agents/template-registry.ts", caps: [400] },
     { file: "plugin/src/tools/sandbox-memory-search.ts", caps: [60] },
     { file: "plugin/src/runtime/asks.ts", caps: [500] },
-    { file: "plugin/src/turn-failures.ts", caps: [240] },
+    { file: "easyclaw/src/agents/memory/turn-failures.ts", caps: [240] },
     { file: "easyclaw/src/agents/tools/policy/tools-load.ts", caps: [137] },
     { file: "easyclaw/src/workspaces/mounts.ts", caps: [140] },
     { file: "plugin/src/tools/oc-vault.ts", caps: [299] },

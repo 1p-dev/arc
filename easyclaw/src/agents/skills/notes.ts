@@ -43,9 +43,15 @@ import {
   SKILL_NOTES_MAX_BYTES,
   checkSkillNotesLimit,
   type SkillNotesLimitExceeded,
-} from "easy/plugin-sdk/projects";
-import { writeFileAtomic } from "easy/plugin-sdk/easy-infra";
-import { getConfigHome, getCustomSkillsDir, statePath } from "easy/plugin-sdk/easy-paths";
+} from "../../projects/skill-notes-limit.js";
+import {
+  writeFileAtomic,
+} from "../../infra/atomic-write.js";
+import {
+  easyStatePath as statePath,
+  resolveEasyConfigHome as getConfigHome,
+  resolveEasyCustomSkillsDir as getCustomSkillsDir,
+} from "../../canon/paths.js";
 
 /** Notes read from the applicable homes. A project body is exclusive. */
 export interface SkillNoteSources {

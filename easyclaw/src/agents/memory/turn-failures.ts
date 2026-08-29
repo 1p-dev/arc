@@ -16,8 +16,11 @@
  * within the same conversation, not across cold boots.
  */
 
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "easy/plugin-sdk/easy-tool-visibility";
-import { truncateForModel } from "easy/plugin-sdk/easy-infra";
+import {
+  truncateForModel,
+} from "../../infra/truncate-for-model.js";
 
 interface FailureRecord {
   toolName: string;
@@ -35,9 +38,23 @@ interface FailureStore {
   hintShown: Set<string>;
 }
 
-const store: FailureStore = ((globalThis as any).__turnFailures ??= { map: new Map(), hintShown: new Set() });
-// Migration safety: older globalThis value may not have the hintShown set.
-if (!(store as any).hintShown) (store as any).hintShown = new Set();
+/**
+ * The per-turn failure ledger, held on the process rather than in module scope.
+ *
+ * It was already process-wide, on the string key `__turnFailures`, because the
+ * recorder and the reader sit in different halves: tool results are recorded
+ * from the runtime hooks and read back when the next prompt is built. That
+ * split widens here -- plugin code reaches this module through
+ * `easy/plugin-sdk/easy-memory`, which the plugin loader evaluates in its own
+ * graph -- so the key becomes a symbol on the same singleton helper the rest of
+ * this chunk uses. Two ledgers would mean an agent's failures recorded in one
+ * graph and the "you have already tried this" hint never shown from the other:
+ * silent, and the repetition it exists to stop is the visible symptom.
+ */
+const store = resolveGlobalSingleton<FailureStore>(
+  Symbol.for("easy.agents.memory.turn-failures"),
+  () => ({ map: new Map(), hintShown: new Set() }),
+);
 
 function prune(records: FailureRecord[]): FailureRecord[] {
   const cutoff = Date.now() - FAILURE_TTL_MS;

@@ -77,7 +77,7 @@ import { createToolsSearchTool } from "./tools/tools-search.js";
 import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
 import { createToolsListTool } from "./tools/tools-list.js";
 import { createToolsManageTool } from "./tools/tools-manage.js";
-import { createSaveMemoryTool } from "./tools/save-memory.js";
+import { createSaveMemoryTool } from "easy/plugin-sdk/easy-memory";
 import { createMemorySystemCreateTool } from "./tools/memory-system-create.js";
 import { createMemorySystemRebuildFoldTool } from "./tools/memory-system-rebuild-fold.js";
 import { createProjectListTool } from "./tools/project-list.js";

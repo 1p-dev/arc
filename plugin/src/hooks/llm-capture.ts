@@ -16,7 +16,7 @@ import {
   detectToolFailure,
   isDirectSkillSave,
   recordToolFailure,
-} from "../turn-failures.js";
+} from "easy/plugin-sdk/easy-memory";
 import { recordLlmInput, recordLlmOutput } from "easy/plugin-sdk/easy-agents";
 
 /** Tool names whose successful invocation should emit workspace.files.updated. */

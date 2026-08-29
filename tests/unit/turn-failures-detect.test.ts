@@ -6,7 +6,7 @@ import {
   detectToolFailure,
   isDirectSkillSave,
   recordToolFailure,
-} from "../../plugin/src/turn-failures.js";
+} from "../../easyclaw/src/agents/memory/turn-failures.js";
 
 describe("detectToolFailure — structured details envelope", () => {
   it("treats a RETURNED {status:'error'} (isError false) as a failure", () => {

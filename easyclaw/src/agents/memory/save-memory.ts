@@ -39,16 +39,20 @@
 import { createHash } from "node:crypto";
 import * as path from "path";
 import { existsSync, lstatSync, realpathSync, statSync } from "fs";
-import { clearFailures } from "../turn-failures.js";
-import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
+import { clearFailures } from "./turn-failures.js";
+import {
+  isAgentSandboxed,
+} from "../sandbox/sandboxed-agents.js";
 import {
   appendProjectSkillNote,
   appendProjectSkillOverlayNote,
-  getSessionProjectId,
   readProjectSkillNotesAt,
   replaceProjectSkillNotes,
   replaceProjectSkillOverlayNotes,
-} from "easy/plugin-sdk/projects";
+} from "../../projects/skills-store.js";
+import {
+  getSessionProjectId,
+} from "../../projects/store.js";
 import { resolveSkillWithContext } from "easy/plugin-sdk/easy-skills";
 import {
   appendSkillNote,
@@ -57,21 +61,29 @@ import {
   sharedSkillNotesDir,
   userSkillNotesDir,
   type SkillNoteSources,
-} from "../skill-notes.js";
+} from "../skills/notes.js";
 import {
   getMemorySystem,
   listMemorySystems,
   memorySystemInboxPath,
   type MemorySystemRow,
-} from "easy/plugin-sdk/easy-knowledge";
-import { writeContractRequiresEngramCleanup } from "easy/plugin-sdk/easy-knowledge";
-import { resolveMemorySystemAccess } from "easy/plugin-sdk/easy-knowledge";
+} from "../../knowledge/memory-systems.js";
+import {
+  writeContractRequiresEngramCleanup,
+} from "../../knowledge/memory-system-scaffold.js";
+import {
+  resolveMemorySystemAccess,
+} from "../../knowledge/memory-system-access.js";
 import {
   memorySystemScopePolicy,
   resolveMemorySystemScopePolicies,
-} from "easy/plugin-sdk/easy-knowledge";
-import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
-import { workspaceFindByLocalPath } from "easy/plugin-sdk/easy-workspaces";
+} from "../../knowledge/memory-system-access-store.js";
+import {
+  WorkspaceCallerContext,
+} from "../../workspaces/access.js";
+import {
+  workspaceFindByLocalPath,
+} from "../../workspaces/manager.js";
 
 function err(code: string, message: string) {
   return { status: "error", error: code, message };

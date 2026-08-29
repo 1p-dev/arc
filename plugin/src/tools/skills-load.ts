@@ -9,7 +9,7 @@
 
 import { createSkillsLoadTool as createWithDeps } from "easy/plugin-sdk/easy-skills";
 import { resolveEffectiveHintedSkills } from "easy/plugin-sdk/easy-prompt-config";
-import { limitSkillNoteForLoad, readSkillNoteSources } from "../skill-notes.js";
+import { limitSkillNoteForLoad, readSkillNoteSources } from "easy/plugin-sdk/easy-memory";
 import { bundledRoots } from "../skills-sync.js";
 
 export { classifySkillChangeRoute, type SkillChangeRoute } from "easy/plugin-sdk/easy-skills";
