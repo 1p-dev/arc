@@ -2,13 +2,14 @@
 // curated model ids resolve via registry.find() with NO openclaw.json row.
 //
 // THE ONE PATH (dispatch source for curated models). The old boot injector that
-// wrote curated rows into openclaw.json is REMOVED (replaced by the connection
-// scrub, plugin/src/scrub-curated-models.boot.ts); THIS registration is now how
-// a curated id dispatches. It reads the single source of truth, curated-
-// models.ts, via toModelDefinition. A pre-scrub inline config row still wins
-// resolution first (resolveExplicitModelWithRegistry) -- a deliberate transition
-// seam, dead once every tenant is scrubbed -- but no new curated source is
-// written anywhere. It is a per-run concern because the ModelRegistry is rebuilt
+// wrote curated rows into openclaw.json is REMOVED, and so is the boot scrub
+// that removed its rows again; THIS registration is now how a curated id
+// dispatches. It reads the single source of truth, curated-models.ts, via
+// toModelDefinition. An inline config row still WINS resolution first
+// (resolveExplicitModelWithRegistry), and nothing takes one out of an
+// operator's config any more -- a row left there overrides the curated
+// definition of that id -- but no new curated source is written anywhere.
+// It is a per-run concern because the ModelRegistry is rebuilt
 // fresh for every resolveModel(Async) (see pi-model-discovery.ts discoverModels,
 // which the DISPLAY catalogue now also builds from).
 //
@@ -80,7 +81,8 @@ const CURATED_REGISTRY_PROVIDERS: readonly CuratedRegistryProvider[] = [
 //
 // cloud-ollama: the caller passes the operator key as cloudOllamaApiKey. New
 // connects read it from auth-profiles; older tenants may still use the
-// scrub-created credentials file. It is registered as the provider's real
+// credentials file the retired scrub created, or the config key itself, which
+// the gate reads last. It is registered as the provider's real
 // apiKey, so the authStorage fallback resolver uses it for dispatch.
 // google: a pi-ai bundled provider; auth resolves via auth-profiles / env, so
 // its registered apiKey stays the inert sentinel. toRegistryModels filters to

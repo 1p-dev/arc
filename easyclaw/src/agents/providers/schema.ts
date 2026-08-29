@@ -39,10 +39,9 @@ function normaliseKey(key: string): string {
 /**
  * True when a key names a credential (matched as a normalised substring, so
  * `apiKey` / `api_key` / `X-Api-Key` / `Authorization` all hit, `author` does
- * not). Exported so the seeding migration uses ONE definition of "this is a
- * secret" -- the same one the RPC write-boundary enforces. (The plugin-side
- * connection scrub keeps its own copy: it is a separate deploy bundle and cannot
- * import gateway internals.)
+ * not). The ONE definition of "this is a secret": the seeding migration and the
+ * RPC write-boundary share it, and since the plugin's connection scrub was
+ * retired there is no second copy in the other bundle to keep in lockstep.
  */
 export function isCredentialKey(key: string): boolean {
   const normalised = normaliseKey(key);

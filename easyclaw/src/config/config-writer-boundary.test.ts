@@ -514,8 +514,6 @@ describe("production config writer boundary", () => {
       "plugin/src/rpc/admin.ts",
       "plugin/src/boot/init.ts",
       "plugin/src/dev-fake-provider/index.ts",
-      "plugin/src/scrub-curated-models.boot.ts",
-      "plugin/src/scrub-provider-connections.boot.ts",
     ]) {
       const source = await readRepoSource(caller);
       expect(source, caller).toMatch(/\bmutateConfigFile\b/u);

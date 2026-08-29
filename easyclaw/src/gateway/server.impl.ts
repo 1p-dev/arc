@@ -968,10 +968,11 @@ async function startOwnedGatewayServer(
   const handleConnectionRequest = connectionService
     ? createConnectionOAuthHttpHandler({ service: connectionService, logger: logConnections })
     : undefined;
-  // Providers store: seed provider CONNECTION into providers.db + stamp the marker
-  // BEFORE plugins boot, so the plugin's connection scrub (gated on that marker)
-  // runs the SAME boot instead of deferring to the next restart. One-shot,
-  // fail-open, behaviour-neutral (the overlay does config-wins until the scrub).
+  // Providers store: seed provider CONNECTION into providers.db + stamp the
+  // marker BEFORE plugins boot, so a plugin that reads providers on register
+  // sees the seeded store rather than an empty one. One-shot, fail-open,
+  // behaviour-neutral (the overlay does config-wins, and nothing removes the
+  // config copy).
   migrateProvidersStore(cfgAtStart);
   // Every registered one-time migration, here and nowhere else, before hooks,
   // RPCs and tools exist. This is the slot the chat-catalogue v2 migration

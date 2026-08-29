@@ -9,8 +9,10 @@ import { providersStoreRevision, readProviders } from "./store.js";
  *
  * Transition-safe + behaviour-neutral: CONFIG WINS. A provider the config
  * already defines is left untouched; the overlay only ADDS providers the config
- * lacks. Pre-scrub every provider is still in openclaw.json, so the overlay is a
- * no-op; post-scrub (connection removed from config) the overlay supplies it.
+ * lacks. So the overlay is a no-op for a provider still written in
+ * openclaw.json, and supplies the connection for one that is not (a tenant the
+ * retired connection scrub already cleaned, or a provider connected through the
+ * RPC, which writes the store only).
  * Only CONNECTION is added (baseUrl / api / non-secret meta), plus an empty
  * models[] for reader shape-compatibility (curated/discovered MODELS come from
  * the gateway registry/catalogue, never persisted here); never credentials.
@@ -52,12 +54,12 @@ export function applyProvidersOverlay(cfg: OpenClawConfig): OpenClawConfig {
         ...(provider.baseUrl ? { baseUrl: provider.baseUrl } : {}),
         ...(provider.api ? { api: provider.api } : {}),
         // Empty models[] is REQUIRED for reader shape-compatibility: every
-        // config provider block has always carried a models array (the curated
-        // scrub leaves `models: []`), and readers like models-config.providers.ts
-        // do `provider.models.map(...)` unguarded. The actual curated/discovered
-        // models come from the catalogue/registry, never persisted here -- but
-        // the array must exist or those readers throw on a connection-scrubbed
-        // provider.
+        // config provider block has always carried a models array (the retired
+        // curated scrub left `models: []`), and readers like
+        // models-config.providers.ts do `provider.models.map(...)` unguarded.
+        // The actual curated/discovered models come from the catalogue/registry,
+        // never persisted here -- but the array must exist or those readers
+        // throw on a store-only provider.
         models: [],
       } as ProviderConfig;
       changed = true;

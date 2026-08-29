@@ -428,10 +428,9 @@ export function countProviders(): number {
 
 /**
  * The seeding-migration marker: the value the store was seeded from
- * (`models.providers`), or undefined if it has never been migrated. The plugin's
- * connection scrub gates on this (read directly from providers.db, mirroring how
- * cleanup-legacy-model-keys gates on routing.db) so it only ever removes a
- * connection block AFTER the store holds it. Fail-open: undefined on any error.
+ * (`models.providers`), or undefined if it has never been migrated. It is the
+ * seed's own run-once gate, so a boot that has already seeded does not re-check
+ * every provider. Fail-open: undefined on any error.
  */
 export function providersStoreMigratedFrom(): string | undefined {
   const s = open();
@@ -449,7 +448,7 @@ export function providersStoreMigratedFrom(): string | undefined {
   }
 }
 
-/** Stamp the seeding-migration marker (run-once gate for the connection scrub). */
+/** Stamp the seeding-migration marker (the seed's own run-once gate). */
 export function markProvidersStoreMigrated(from: string): void {
   const s = open();
   if (!s) {

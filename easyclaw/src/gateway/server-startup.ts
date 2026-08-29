@@ -99,8 +99,8 @@ export async function startGatewaySidecars(params: {
     params.log.warn(`model router init failed (continuing on implicit default): ${String(err)}`);
   }
 
-  // Providers store seeding runs earlier (server.impl.ts, before plugins boot) so
-  // the plugin connection scrub gated on its marker runs the same boot. Here we
+  // Providers store seeding runs earlier (server.impl.ts, before plugins boot),
+  // so the overlay serves store-only providers from the first turn. Here we
   // only warm the custom-URL discovery cache in the background (step 6):
   // discovery=true providers (ollama/vllm/etc.) get their models fetched so they
   // resolve via the per-run registry. No-op when there are none; never blocks boot.

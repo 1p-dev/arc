@@ -10,13 +10,12 @@ const log = createSubsystemLogger("providers-store");
  * One-shot, fail-open seeding of provider CONNECTION from openclaw.json into the
  * gateway-owned providers store. Mirrors the Model Router's
  * migrateLegacyRoutingIntoStore exactly: the GATEWAY seeds its store and stamps
- * a `migratedFrom` marker; it does NOT write the config. The orchestration
- * plugin's boot step removes the now-redundant `models.providers` connection
- * blocks through its atomic config writer once the marker is visible (gated, so
- * a block is never removed before the store holds it).
+ * a `migratedFrom` marker; it does NOT write the config, and nothing does: the
+ * plugin boot step that removed the now-redundant `models.providers` connection
+ * blocks was retired, so a block an operator wrote stays where they wrote it.
  *
- * Behaviour-neutral: the connection overlay does config-wins, so the seeded
- * connections change nothing until the plugin scrub removes the config copy.
+ * Behaviour-neutral: the connection overlay does config-wins, so a seeded
+ * connection changes nothing for a provider the config still carries.
  * Run-once via the marker; seeding itself is idempotent (skips ids already in
  * the store), so an operator who populated providers directly via the RPC is
  * never overwritten. Fail-open: any error leaves the store untouched and the
@@ -37,8 +36,8 @@ export function migrateProvidersStore(cfg: OpenClawConfig): {
     }
     const result = seedProvidersStore(cfg);
     // Stamp the marker even when there was nothing to seed (an instance with no
-    // configured providers is still "migrated" -- the scrub has nothing to do
-    // and we must not re-check every boot).
+    // configured providers is still "migrated" -- there is nothing to seed and
+    // we must not re-check every boot).
     markProvidersStoreMigrated("models.providers");
     log.info(
       `seeded providers store from config (${result.seeded.length} seeded, ${result.skipped.length} already present)`,

@@ -18,9 +18,9 @@ import { getProvider, type ProviderRecord, upsertProvider } from "./store.js";
  *    and the per-run registry, not from connection.
  *
  * Behaviour-neutral by construction: the connection overlay does config-wins, so
- * these seeded records change nothing until the connection scrub removes the
- * config copy. The seed MUST run before the scrub (never a window where a
- * provider has neither config nor store).
+ * a seeded record changes nothing while the config still carries that provider,
+ * and supplies the connection for one the config does not. Nothing removes the
+ * config copy: a provider block an operator wrote stays, and keeps winning.
  *
  * `planProviderSeed` is pure (no I/O) so it is throwaway-config unit-testable;
  * `seedProvidersStore` is the idempotent, fail-open boot wrapper.

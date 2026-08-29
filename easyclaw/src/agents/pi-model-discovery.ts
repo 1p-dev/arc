@@ -176,10 +176,10 @@ function resolvePiCredentials(agentDir: string): PiCredentialMap {
 
 const CLOUD_OLLAMA_API_KEY_FILE = "cloud-ollama-api-key";
 
-// The operator's cloud-ollama key, read from the credentials file the scrub
-// migrates it into (<state>/credentials/cloud-ollama-api-key) -- NOT from
-// openclaw.json. Returns the trimmed key, or undefined when absent (the common
-// case: most instances never configured cloud-ollama). Fail-open.
+// The operator's cloud-ollama key, read from the credentials file the retired
+// boot scrub migrated it into (<state>/credentials/cloud-ollama-api-key) -- NOT
+// from openclaw.json. Returns the trimmed key, or undefined when absent (the
+// common case: most instances never configured cloud-ollama). Fail-open.
 function readCloudOllamaApiKey(): string | undefined {
   try {
     const stateDir = resolveStateDir();
@@ -195,10 +195,10 @@ function readCloudOllamaApiKey(): string | undefined {
 }
 
 // The operator's cloud-ollama key as it sits in openclaw.json, read LAST --
-// behind the auth profile and behind the credentials file. The connection scrub
-// that used to mirror it into that file is being retired, so on a
-// legacy-compatible install this is where the key actually lives; without this
-// source cloud-ollama would silently stop registering when the scrub goes.
+// behind the auth profile and behind the credentials file. The boot scrub that
+// mirrored it into that file is gone, so on a legacy-compatible install this is
+// where the key actually lives; without this source cloud-ollama would silently
+// stop registering for anyone whose key was only ever in the config.
 //
 // Never consulted after a vault cutover, and never on a vault-native install:
 // those installations disable inline config credentials deliberately, and a
@@ -346,9 +346,9 @@ type DiscoveredProviderConfigInput = Parameters<ModelRegistry["registerProvider"
 
 /**
  * Register custom-URL providers' DISCOVERED models into the per-run registry from
- * the stale-while-revalidate cache (model-system v2 step 6). After the connection
- * scrub, a discovery=true provider's models live only in the discovery cache, not
- * the config -- this is how they resolve via registry.find(). Sync (reads the
+ * the stale-while-revalidate cache (model-system v2 step 6). A discovery=true
+ * provider's models live in the discovery cache, not in the config -- this is
+ * how they resolve via registry.find(). Sync (reads the
  * cache + store, no network); a background refresh is kicked separately. Fail-open.
  */
 function registerDiscoveredProviders(registry: Pick<ModelRegistry, "registerProvider">): void {
@@ -445,7 +445,7 @@ export async function discoverModels(
     );
   }
   // Register custom-URL providers' discovered models from the cache (step 6), so
-  // their models resolve after the connection scrub removes them from config.
+  // their models resolve even when the config carries no rows for them.
   registerDiscoveredProviders(registry);
   if (deferInitialRefresh) {
     if (typeof runtime.finishBootstrap !== "function") {
