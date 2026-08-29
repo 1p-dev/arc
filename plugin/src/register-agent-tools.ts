@@ -157,10 +157,12 @@ import {
   createWorkspaceSearchTool,
   createWorkspaceShowTool,
   createWorkspacePreviewTool,
-  createPreviewUrlTool,
-  createPanelCommandTool,
   createWorkspaceUpdateTool,
 } from "easy/plugin-sdk/easy-workspaces";
+// The operator's right-panel tools were written inside workspaces/tools.ts and
+// reached the plugin through easy-workspaces until 2026-08-29. They touch no
+// workspace, so they moved to chunk 14 and carry their own seam.
+import { createPanelCommandTool, createPreviewUrlTool } from "easy/plugin-sdk/easy-panel-tools";
 import {
   createWorkspaceCloudStatusTool,
   createWorkspaceCloudConnectTool,

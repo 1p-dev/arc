@@ -309,6 +309,10 @@
       "types": "./dist/plugin-sdk/easy-orchestration-db.d.ts",
       "default": "./dist/plugin-sdk/easy-orchestration-db.js"
     },
+    "./plugin-sdk/easy-panel-tools": {
+      "types": "./dist/plugin-sdk/easy-panel-tools.d.ts",
+      "default": "./dist/plugin-sdk/easy-panel-tools.js"
+    },
     "./plugin-sdk/easy-paths": {
       "types": "./dist/plugin-sdk/easy-paths.d.ts",
       "default": "./dist/plugin-sdk/easy-paths.js"

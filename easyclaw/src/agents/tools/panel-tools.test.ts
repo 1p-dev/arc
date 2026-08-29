@@ -9,9 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * coverage was one field-shape case each in
  * `tests/unit/plugin-tool-result-contracts.test.ts`.
  *
- * These are the pins for that logic. They live at the tools' destination and
- * import them from where they still sit, so the extraction that follows changes
- * one specifier.
+ * These are the pins for that logic, written before the extraction that gave
+ * the two tools their own modules.
  */
 
 const registry = vi.hoisted(() => ({
@@ -41,9 +40,9 @@ vi.mock("../../workspaces/access.js", async (importOriginal) => ({
   },
 }));
 
+import { createPanelCommandTool, PANEL_COMMANDS } from "./panel-command.js";
+import { createPreviewUrlTool } from "./preview-url.js";
 import { PanelCommandInput } from "./registry/tool-schemas.js";
-// Still in `workspaces/tools.ts` at this commit; extracted in the next one.
-import { createPanelCommandTool, createPreviewUrlTool } from "../../workspaces/tools.js";
 
 type ToolResult = { content: Array<{ text: string }> };
 
@@ -89,11 +88,11 @@ describe("panel_command dispatch", () => {
   // in the enum alone is rejected as unknown after passing validation -- both
   // silent, and neither visible from either file on its own.
   it("accepts exactly the commands the schema enum advertises", async () => {
-    // One direction only until the handler's own Set is exported with the
-    // extraction: this catches an enum entry the handler rejects, not a Set
-    // entry the enum never lets through.
     const advertised: readonly string[] = PanelCommandInput.properties.command.enum;
     expect(advertised.length).toBeGreaterThan(10);
+    // Both directions. A Set entry the enum never advertises is unreachable:
+    // AJV rejects the parameter before the handler is asked.
+    expect([...PANEL_COMMANDS].toSorted()).toEqual([...advertised].toSorted());
     for (const command of advertised) {
       const result = await panel({
         command,
