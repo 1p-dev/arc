@@ -43,7 +43,6 @@ import {
   registerProjectAvatarRpcs,
   removeProjectAvatarImage,
 } from "easy/plugin-sdk/easy-project-avatars";
-import { registerProjectSetupRpcs } from "./src/project-setup.js";
 
 // Flowdown linting RPC handlers (one-line stubs registered here so the
 // pair stays close to the other flowdown.* glue below).
@@ -563,7 +562,6 @@ const teamOrchestration = {
     }
     registerWorkspaceRpcs(api);
     registerProjectAvatarRpcs(api.registerGatewayMethod.bind(api), stateDir);
-    registerProjectSetupRpcs(api);
 
     // skills.content / skills.search / skills.refresh moved to src/rpc/skills.ts.
     registerSkillsRpcs(api);

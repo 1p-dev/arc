@@ -25,6 +25,7 @@ const BASE_METHODS = [
   "ui.prefs.get",
   "ui.prefs.set",
   "sidebar.chats.list",
+  "project.setup.create",
   "workspace.create",
   "workspace.delete",
   "workspace.files.copy",

@@ -401,7 +401,7 @@ describe("runFoldBindingHealSweep", () => {
   it("heals rows, deletes the provably-safe orphan duplicate, reports the rest, and gates on a persisted marker", async () => {
     await wipeRegistry();
     const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { runFoldBindingHealSweep, readHealDb, FOLD_HEAL_VERSION } = await import("../../plugin/src/fold-heal.js");
+    const { runFoldBindingHealSweep, readHealDb, FOLD_HEAL_VERSION } = await import("../../easyclaw/src/knowledge/fold-heal.js");
 
     const mainWs = fs.mkdtempSync(path.join(stateDir, "main-ws-"));
     const ws = path.join(stateDir, "ws-sweep");
@@ -453,7 +453,7 @@ describe("runFoldBindingHealSweep", () => {
 
   it("does not write the marker when the orphan sweep cannot reach fold", async () => {
     await wipeRegistry();
-    const { runFoldBindingHealSweep, readHealDb } = await import("../../plugin/src/fold-heal.js");
+    const { runFoldBindingHealSweep, readHealDb } = await import("../../easyclaw/src/knowledge/fold-heal.js");
     const mainWs = fs.mkdtempSync(path.join(stateDir, "main-ws2-"));
     foldMock.listProjects.mockRejectedValue(new Error("connect ECONNREFUSED"));
 
@@ -466,7 +466,7 @@ describe("runFoldBindingHealSweep", () => {
 
 describe("waitForFold", () => {
   it("returns true once fold answers health, false when it never does", async () => {
-    const { waitForFold } = await import("../../plugin/src/fold-heal.js");
+    const { waitForFold } = await import("../../easyclaw/src/knowledge/fold-heal.js");
     // Live tenant roll 2026-07-03: fold came up ~22s AFTER the sweep fired
     // and the whole roll-to-fix pass no-opped. The wait retries past that.
     foldMock.health
@@ -483,7 +483,7 @@ describe("runFoldEmptyIndexProbe", () => {
   it("queues one incremental reindex for empty/behind indexes — memory systems and workspace corpora", async () => {
     await wipeRegistry();
     const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { runFoldEmptyIndexProbe } = await import("../../plugin/src/fold-heal.js");
+    const { runFoldEmptyIndexProbe } = await import("../../easyclaw/src/knowledge/fold-heal.js");
 
     // Memory system with a file and an empty index.
     const ws = path.join(stateDir, "ws-probe");
@@ -523,7 +523,7 @@ describe("runFoldNoChunksHeal", () => {
   it("deletes only no_chunks markers, queues one incremental reindex, and is once-per-instance", async () => {
     await wipeRegistry();
     const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { runFoldNoChunksHeal, readHealDb, healDbPath, FOLD_NO_CHUNKS_HEAL_VERSION } = await import("../../plugin/src/fold-heal.js");
+    const { runFoldNoChunksHeal, readHealDb, healDbPath, FOLD_NO_CHUNKS_HEAL_VERSION } = await import("../../easyclaw/src/knowledge/fold-heal.js");
 
     const mainWs = path.join(stateDir, "main-nochunks-a");
     // Pre-existing binding-sweep marker must survive the merge.
@@ -587,7 +587,7 @@ describe("runFoldNoChunksHeal", () => {
   it("records a per-project failure without stopping the pass, and still writes the marker", async () => {
     await wipeRegistry();
     const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { runFoldNoChunksHeal, readHealDb, FOLD_NO_CHUNKS_HEAL_VERSION } = await import("../../plugin/src/fold-heal.js");
+    const { runFoldNoChunksHeal, readHealDb, FOLD_NO_CHUNKS_HEAL_VERSION } = await import("../../easyclaw/src/knowledge/fold-heal.js");
 
     const mainWs = path.join(stateDir, "main-nochunks-b");
     const ws = path.join(stateDir, "ws-nochunks-b");
@@ -631,7 +631,7 @@ describe("runFoldNoChunksHeal pagination", () => {
   it("finds every marker when the server caps pages below the requested limit", async () => {
     await wipeRegistry();
     const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { runFoldNoChunksHeal } = await import("../../plugin/src/fold-heal.js");
+    const { runFoldNoChunksHeal } = await import("../../easyclaw/src/knowledge/fold-heal.js");
 
     const mainWs = path.join(stateDir, "main-nochunks-c");
     const ws = path.join(stateDir, "ws-nochunks-c");
@@ -675,7 +675,7 @@ describe("runFoldNoChunksHeal pagination", () => {
 describe("runFoldBindingHealSweep workspace dead bindings", () => {
   it("clears a binding only on a definitive 404, leaves transient failures and live bindings alone", async () => {
     await wipeRegistry();
-    const { runFoldBindingHealSweep } = await import("../../plugin/src/fold-heal.js");
+    const { runFoldBindingHealSweep } = await import("../../easyclaw/src/knowledge/fold-heal.js");
     const { FoldApiError } = await import("../../easyclaw/src/knowledge/fold-client.js");
     const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
 
@@ -714,7 +714,7 @@ describe("runFoldBindingHealSweep workspace dead bindings", () => {
   it("the v3 marker write preserves the no-chunks heal field", async () => {
     await wipeRegistry();
     const { runFoldBindingHealSweep, readHealDb, healDbPath, FOLD_HEAL_VERSION } =
-      await import("../../plugin/src/fold-heal.js");
+      await import("../../easyclaw/src/knowledge/fold-heal.js");
 
     const mainWs = path.join(stateDir, "main-wsdead-b");
     fs.mkdirSync(path.dirname(healDbPath(mainWs)), { recursive: true });

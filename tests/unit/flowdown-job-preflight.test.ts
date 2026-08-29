@@ -35,7 +35,7 @@ import {
   deriveIssuedFlowReadinessReportId,
   saveIssuedFlowReadinessReport,
 } from "../../plugin/src/flowReadinessRegistry.js";
-import { createProvisionedProject } from "../../plugin/src/project-setup.js";
+import { createProvisionedProject } from "../../easyclaw/src/projects/setup.js";
 import { setSystemAgentIds } from "easy/plugin-sdk/projects";
 import {
   appendActivity,

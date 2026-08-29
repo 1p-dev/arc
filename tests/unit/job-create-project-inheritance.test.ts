@@ -11,7 +11,7 @@ import {
   listProjectsForEntity,
   setSessionProjectId,
 } from "easy/plugin-sdk/projects";
-import { createProvisionedProject } from "../../plugin/src/project-setup.js";
+import { createProvisionedProject } from "../../easyclaw/src/projects/setup.js";
 import { listJobs } from "easy/plugin-sdk/easy-jobs";
 import { createJobCreateTool } from "../../plugin/src/tools/job-create.js";
 

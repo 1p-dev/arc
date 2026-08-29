@@ -25,8 +25,8 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { FoldApiError, isFoldConfigured, getFoldClient } from "easy/plugin-sdk/easy-fold";
+import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { FoldApiError, isFoldConfigured, getFoldClient } from "./fold-client.js";
 
 type Log = { info?: (msg: string) => void; warn?: (msg: string) => void };
 
@@ -141,13 +141,11 @@ export async function runFoldBindingHealSweep(opts: {
   const client = await getFoldClient();
   if (!client) return skipped("fold_not_configured");
 
-  const { listMemorySystems, foldIndexedRoot } = await import("easy/plugin-sdk/easy-knowledge");
-  const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import(
-    "easy/plugin-sdk/easy-fold"
-  );
+  const { listMemorySystems, foldIndexedRoot } = await import("./memory-systems.js");
+  const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("./fold-manager.js");
   // The Fold path mapping is the canon's, taken directly rather than through
   // the Fold manager's re-export: one source of truth for a path helper.
-  const { toFoldPath } = await import("easy/plugin-sdk/easy-paths");
+  const { toFoldPath } = await import("../canon/paths.js");
 
   const result: HealSweepResult = { ran: true, healed: [], failed: [], orphansDeleted: [], orphansReported: [], workspaceBindingsCleared: [] };
 
@@ -200,7 +198,7 @@ export async function runFoldBindingHealSweep(opts: {
     }
     if (result.workspaceBindingsCleared.length > 0) {
       try {
-        const { ensureFoldAttachedForAgentWorkspaces } = await import("easy/plugin-sdk/easy-fold");
+        const { ensureFoldAttachedForAgentWorkspaces } = await import("./fold-manager.js");
         const re = await ensureFoldAttachedForAgentWorkspaces(logger);
         logger?.info?.(`[fold-heal] auto-attach after dead-binding clear: attached=${re.attached} failed=${re.failed}`);
       } catch (err) {
@@ -340,7 +338,7 @@ export async function runFoldNoChunksHeal(opts: {
   const client = await getFoldClient();
   if (!client) return skipped("fold_not_configured");
 
-  const { listMemorySystems } = await import("easy/plugin-sdk/easy-knowledge");
+  const { listMemorySystems } = await import("./memory-systems.js");
   const refs: Array<{ ref: string; projectRef: string }> = [];
   for (const row of listMemorySystems()) {
     const projectRef = row.fold_project_id || row.fold_project;
@@ -440,8 +438,8 @@ export async function runFoldEmptyIndexProbe(opts?: { logger?: Log }): Promise<E
   const client = await getFoldClient();
   if (!client) return result;
 
-  const { listMemorySystems } = await import("easy/plugin-sdk/easy-knowledge");
-  const { ensureMemorySystemIndexed, countFilesUnder } = await import("easy/plugin-sdk/easy-fold");
+  const { listMemorySystems } = await import("./memory-systems.js");
+  const { ensureMemorySystemIndexed, countFilesUnder } = await import("./fold-manager.js");
 
   for (const row of listMemorySystems()) {
     if (!row.fold_project_id && !row.fold_project) continue;

@@ -33,10 +33,10 @@ import {
   ensureProjectDefaultWorkspace,
   ensureProjectDefaults,
   registerProjectDefaultWorkspaceReconciler,
-  registerProjectSetupRpcs,
   resolveProjectDefaultWorkspace,
   setManagedProjectDefaultWorkspace,
-} from "../../plugin/src/project-setup.js";
+} from "../../easyclaw/src/projects/setup.js";
+import { projectSetupHandlers } from "../../easyclaw/src/gateway/server-methods/project-setup.js";
 import { buildProjectContextSearchScope } from "../../plugin/src/tools/context-search.js";
 import {
   ensureDefaultWorkspace,
@@ -330,15 +330,15 @@ describe("Project default Workspace provisioning", () => {
   });
 
   it("serves project.setup.create through the same provisioning service", async () => {
-    const methods = new Map<string, (ctx: any) => Promise<void>>();
-    registerProjectSetupRpcs({
-      registerGatewayMethod(name: string, handler: (ctx: any) => Promise<void>) {
-        methods.set(name, handler);
-      },
-    } as never);
+    // The gateway's own handler table since chunk 08 moved this method out of
+    // the plugin; the assertions below are unchanged.
+    const methods = projectSetupHandlers as unknown as Record<
+      string,
+      (ctx: any) => Promise<void>
+    >;
     const respond = vi.fn();
 
-    await methods.get("project.setup.create")!({
+    await methods["project.setup.create"]!({
       params: { name: "RPC Project", description: "Created together" },
       respond,
     });
@@ -438,5 +438,70 @@ describe("Project default Workspace provisioning", () => {
     const second = await ensureProjectDefaults();
     expect(second).toMatchObject({ checked: 4, provisioned: 0, preserved: 1 });
     expect(second.failures).toEqual(first.failures);
+  });
+});
+
+/**
+ * The two process-wide guards, pinned before this module moves to the gateway.
+ * Both sat on `globalThis` string keys and both exist to stop ONE project being
+ * provisioned twice, by different routes:
+ *
+ *  - the setup LOCK dedupes concurrent `ensureProjectDefaultWorkspace` calls,
+ *    so the second joins the first's promise instead of provisioning again;
+ *  - the create DEPTH tells the projects-changed reconciler to stand down while
+ *    `createProvisionedProject` is already handling that create.
+ *
+ * Neither was covered by the thirteen cases above, and neither fails loudly:
+ * the symptom is a second Workspace, or a race between two provisioning passes
+ * over one canonical path.
+ */
+describe("the process-wide provisioning guards", () => {
+  it("dedupes concurrent provisioning of one Project into a single pass", async () => {
+    const project = createProject({ name: "Concurrent" });
+
+    // Both callers must get the SAME result object, which is the observable
+    // form of "they shared one in-flight promise".
+    const [first, second] = await Promise.all([
+      ensureProjectDefaultWorkspace(project.id),
+      ensureProjectDefaultWorkspace(project.id),
+    ]);
+    expect(first).toBe(second);
+
+    // One Workspace at the canonical path, found by the same lookup the
+    // provisioning path uses to decide whether one already exists.
+    expect(await workspaceFindByLocalPath(canonicalProjectWorkspacePath(project.id))).toBeTruthy();
+    expect(first.workspaceCreated).toBe(true);
+    expect(second.workspaceCreated).toBe(true);
+  });
+
+  it("releases the lock, so a later call provisions rather than reusing a settled promise", async () => {
+    const project = createProject({ name: "Sequential" });
+    const first = await ensureProjectDefaultWorkspace(project.id);
+    const second = await ensureProjectDefaultWorkspace(project.id);
+
+    // A lock that never cleared would hand back the first promise forever,
+    // which looks identical until the Workspace is deleted underneath it.
+    expect(second).not.toBe(first);
+    expect(second.defaultWorkspace.id).toBe(first.defaultWorkspace.id);
+  });
+
+  it("keeps the reconciler out of a create that is already provisioning", async () => {
+    const provisioned: string[] = [];
+    const stop = registerProjectDefaultWorkspaceReconciler({
+      onFailure: (projectId) => provisioned.push(`failed:${projectId}`),
+    });
+    try {
+      const result = await createProvisionedProject({ name: "Guarded" });
+      // The reconciler listens for the same create event this call emits. The
+      // depth counter is what stops it starting a second provisioning pass
+      // over the canonical path while this one holds it.
+      expect(await workspaceFindByLocalPath(canonicalProjectWorkspacePath(result.project.id)))
+        .toBeTruthy();
+      // The reconciler never reported a failure, because it never ran a second
+      // provisioning pass to fail at.
+      expect(provisioned).toEqual([]);
+    } finally {
+      stop();
+    }
   });
 });

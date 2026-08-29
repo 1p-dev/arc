@@ -75,6 +75,7 @@ import { uiPrefsHandlers } from "./server-methods/ui-prefs.js";
 import { updateHandlers } from "./server-methods/update.js";
 import { usageHandlers } from "./server-methods/usage.js";
 import { voiceHandlers } from "./server-methods/voice.js";
+import { projectSetupHandlers } from "./server-methods/project-setup.js";
 import { workspaceMountActionHandlers } from "./server-methods/workspace-mount-actions.js";
 import { workspaceHandlers } from "./server-methods/workspace.js";
 import { voicewakeHandlers } from "./server-methods/voicewake.js";
@@ -136,6 +137,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...voiceHandlers,
   ...workspaceHandlers,
   ...workspaceMountActionHandlers,
+  ...projectSetupHandlers,
   ...voicewakeHandlers,
   ...healthHandlers,
   ...channelsHandlers,

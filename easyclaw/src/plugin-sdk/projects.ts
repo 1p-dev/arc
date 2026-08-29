@@ -201,3 +201,30 @@ export {
   setProjectMemoryAccess,
   type MemoryLinkPolicy,
 } from "../projects/memory-access.js";
+
+/**
+ * Project provisioning (chunk 08). Creating a Project and creating its
+ * mandatory default Workspace are ONE operation: `createProvisionedProject`
+ * compensates by removing the Project again if the Workspace cannot be made,
+ * rather than leaving a half-made one behind.
+ *
+ * Two process-wide guards sit behind these and are NOT on the seam: the setup
+ * lock that dedupes concurrent provisioning of one Project, and the create
+ * depth that keeps the reconciler out of a create already in flight. Both live
+ * on one singleton so the loader's second graph shares them; a caller reaching
+ * past these functions would be a caller neither guard covers.
+ *
+ * Leaves with `tools/project-admin.ts`, `backup/import.ts`, `tools/job-create.ts`
+ * and `boot/init.ts`.
+ */
+export {
+  canonicalProjectWorkspacePath,
+  createProvisionedProject,
+  ensureProjectDefaults,
+  ensureProjectDefaultWorkspace,
+  registerProjectDefaultWorkspaceReconciler,
+  resolveProjectDefaultWorkspace,
+  setManagedProjectDefaultWorkspace,
+  type ProjectSetupCreateInput,
+  type ProjectSetupResult,
+} from "../projects/setup.js";

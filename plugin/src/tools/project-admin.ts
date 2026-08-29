@@ -11,7 +11,7 @@ import {
   createProvisionedProject,
   ensureProjectDefaults,
   setManagedProjectDefaultWorkspace,
-} from "../project-setup.js";
+} from "easy/plugin-sdk/projects";
 
 function required(value: unknown, error: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error(error);

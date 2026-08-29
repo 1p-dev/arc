@@ -259,6 +259,7 @@ const ADVERTISED = [
   "sessions.usage.timeseries",
   "set-sentry",
   "sidebar.chats.list",
+  "project.setup.create",
   // The workspace surface, moved out of the plugin in chunk 08 (38 methods).
   // `workspace.googleDrive.connect` is deliberately absent: it needs the
   // plugin runtime and is still registered plugin-side, so it is advertised

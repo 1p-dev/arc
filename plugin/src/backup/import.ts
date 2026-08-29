@@ -53,7 +53,7 @@ import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import {
   canonicalProjectWorkspacePath,
   ensureProjectDefaultWorkspace,
-} from "../project-setup.js";
+} from "easy/plugin-sdk/projects";
 import { installImportedProjectAvatar } from "easy/plugin-sdk/easy-project-avatars";
 import { durableFoldProjectId, PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
 import { splitFlowId } from "./pack.js";

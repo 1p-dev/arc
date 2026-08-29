@@ -1,8 +1,6 @@
 import * as nodePath from "node:path";
 import * as fs from "node:fs/promises";
 
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-
 import {
   DEFAULT_PROJECT_ID,
   assertProjectId,
@@ -11,17 +9,18 @@ import {
   getProject,
   getProjectLink,
   listProjects,
-  onProjectsChanged,
   resolveProjectIdByIdOrName,
   setProjectDefaultWorkspace,
   setProjectDefaultWorkspaceIfMissing,
   setProjectLink,
   type Project,
   type ProjectAvatar,
-} from "easy/plugin-sdk/projects";
-import { isStandaloneProjectWorkspaceId } from "easy/plugin-sdk/easy-projects-scope";
-import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
-import { resolveWorkspaceBase } from "easy/plugin-sdk/easy-workspaces";
+} from "./store.js";
+import { onProjectsChanged } from "./events.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { isStandaloneProjectWorkspaceId } from "./workspace-scope.js";
+import type { Workspace } from "../orchestration/types.js";
+import { resolveWorkspaceBase } from "../workspaces/files.js";
 import {
   ensureDefaultWorkspace,
   ensureNamedWorkspaceForLocalPath,
@@ -29,7 +28,7 @@ import {
   workspaceFindByLocalPath,
   workspaceGet,
   workspaceList,
-} from "easy/plugin-sdk/easy-workspaces";
+} from "../workspaces/manager.js";
 
 export type ProjectSetupCreateInput = {
   name: string;
@@ -54,30 +53,47 @@ export type ProjectDefaultWorkspaceReconcilerOptions = {
   onFailure?: (projectId: string, error: unknown) => void;
 };
 
-const setupState = globalThis as typeof globalThis & {
-  __easyProjectWorkspaceSetupLocks?: Map<string, Promise<ProjectSetupResult>>;
-  __easyProjectServiceCreateDepth?: number;
-};
-const setupLocks = (setupState.__easyProjectWorkspaceSetupLocks ??= new Map());
+/**
+ * The two process-wide guards against provisioning ONE project twice, held on
+ * the process rather than in module scope.
+ *
+ * `locks` dedupes concurrent `ensureProjectDefaultWorkspace` calls -- the
+ * second joins the first's promise. `createDepth` tells the projects-changed
+ * reconciler to stand down while `createProvisionedProject` is already handling
+ * that same create.
+ *
+ * They were already process-wide, on the `globalThis` string keys
+ * `__easyProjectWorkspaceSetupLocks` and `__easyProjectServiceCreateDepth`,
+ * because the reconciler and the provisioning path have always been different
+ * callers. The seam widens that into two module graphs, so the keys become one
+ * symbol on the shared singleton. Split them and BOTH guards fail open at once:
+ * the reconciler fires during a provisioned create AND the lock does not see
+ * it, so two passes race over one canonical Workspace path. Neither throws.
+ *
+ * A box rather than the map alone, because the depth is a mutable number and
+ * both graphs have to see the current value, not the first one.
+ */
+const setupState = resolveGlobalSingleton<{
+  locks: Map<string, Promise<ProjectSetupResult>>;
+  createDepth: number;
+}>(Symbol.for("easy.projects.setup-guards"), () => ({ locks: new Map(), createDepth: 0 }));
+const setupLocks = setupState.locks;
 
 function createProjectForProvisioning(input: ProjectSetupCreateInput): Project {
-  setupState.__easyProjectServiceCreateDepth =
-    (setupState.__easyProjectServiceCreateDepth ?? 0) + 1;
+  setupState.createDepth += 1;
   try {
     return createProject(input);
   } finally {
-    setupState.__easyProjectServiceCreateDepth = Math.max(
-      0,
-      (setupState.__easyProjectServiceCreateDepth ?? 1) - 1,
-    );
+    setupState.createDepth = Math.max(0, setupState.createDepth - 1);
   }
 }
 
-function errorMessage(error: unknown): string {
+/** Exported for the `project.setup.create` handler, which is the gateway's. */
+export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function required(value: unknown, error: string): string {
+export function required(value: unknown, error: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error(error);
   return value.trim();
 }
@@ -383,7 +399,7 @@ export function registerProjectDefaultWorkspaceReconciler(
     if (
       event.action !== "create" ||
       !projectId ||
-      (setupState.__easyProjectServiceCreateDepth ?? 0) > 0
+      setupState.createDepth > 0
     ) return;
     void ensureProjectDefaultWorkspace(projectId).catch((error) => {
       options.onFailure?.(projectId, error);
@@ -407,28 +423,8 @@ export async function setManagedProjectDefaultWorkspace(input: {
   };
 }
 
-function readAvatar(value: unknown): ProjectAvatar | undefined {
+export function readAvatar(value: unknown): ProjectAvatar | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== "object") throw new Error("invalid_project_avatar");
   return value as ProjectAvatar;
-}
-
-export function registerProjectSetupRpcs(api: OpenClawPluginApi): void {
-  api.registerGatewayMethod("project.setup.create", async ({ params, respond }: any) => {
-    try {
-      const input = (params ?? {}) as Record<string, unknown>;
-      const result = await createProvisionedProject({
-        name: required(input.name, "project_name_required"),
-        description:
-          typeof input.description === "string" || input.description === null
-            ? input.description
-            : null,
-        ...(input.avatar !== undefined ? { avatar: readAvatar(input.avatar) } : {}),
-      });
-      respond(true, { ...result, created: true });
-    } catch (error) {
-      const message = errorMessage(error);
-      respond(false, { error: message.split(":", 1)[0], message });
-    }
-  });
 }
