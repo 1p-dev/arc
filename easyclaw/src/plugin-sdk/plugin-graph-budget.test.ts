@@ -292,12 +292,14 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // `reachesChannelExtension` branch below stays for the next honest exception.
     { subpath: "easy-session-files", modules: 3540 },
     { subpath: "easy-sessions", modules: 3550 },
-    // The skill precedence chain: the projects store and its skills library
-    // (the resolver probes the active project first), the gateway skill catalog
-    // behind the workspace leg, the agent role and sandbox-flag caches, and the
-    // canon path resolver under all of it. Measured by scripts/add-seam.mjs
-    // with the metafile method above; reaches no channel extension.
-    { subpath: "easy-skills", modules: 3585 },
+    // The skill precedence chain and the visibility resolver: the projects store
+    // and its skills library (the resolver probes the active project first), the
+    // gateway skill catalog behind the workspace leg, the agent role and
+    // sandbox-flag caches, the session index behind the per-session loaded-skill
+    // list, and the canon path resolver under all of it. 3,585 before visibility
+    // joined; the session store is what the extra 52 are. Reaches no channel
+    // extension.
+    { subpath: "easy-skills", modules: 3637 },
     // Chunk 15's jobs store: the writer of record for jobs, runs, tasks,
     // messages, activities and task_sessions in jobs/orchestration.db, read and
     // written by the ~40 job/task/run/teammate tools, the orchestrator, the job

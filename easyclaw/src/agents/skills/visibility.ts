@@ -1,0 +1,328 @@
+/**
+ * Tiered skill visibility resolution.
+ *
+ * Given an agent's resolved skills policy and the sources it can see, decides
+ * which skills are force-loaded (full content), hinted (name + description) or
+ * discoverable (search only). The prompt builder renders the result, so the
+ * ORDER of `forceLoaded` is prompt byte order and the `promptScope` on each
+ * entry is what splits the prompt into cache-reusable sections.
+ *
+ * The policy is an INPUT, not a lookup. `getEffectiveSkillsConfig` and the role
+ * default tables live in the plugin's prompt-config, which is another chunk's
+ * file and another chunk's decision, and the gateway never imports from the
+ * plugin. So the caller resolves the policy and the live-mode force-loads and
+ * hands them in; everything this module decides -- the merge, the order, the
+ * scope and the jail -- is here, and is pure with respect to where its inputs
+ * came from.
+ */
+
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { easyConfigHomePath } from "../../canon/paths.js";
+import { readProjectSkillsConfig } from "../../projects/skills-store.js";
+import { getLoadedSkills } from "../../sessions/session-skill-state.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import {
+  catalogSkillMeta,
+  resolveActiveProjectId,
+  resolveSkillWithContext,
+  type SkillResolutionContext,
+} from "./resolution.js";
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+/** A skill as the search index carries it. */
+export interface SearchableSkill {
+  name: string;
+  description: string;
+  emoji?: string;
+  tags: string[];
+  tier: "core" | "deferred";
+  /** Absolute path to SKILL.md. */
+  path: string;
+  /** True if this skill was discovered from the calling agent's workspace. */
+  isWorkspaceLocal?: boolean;
+  /** True when the skill belongs to the active project. */
+  isProjectLocal?: boolean;
+  projectId?: string;
+  projectLibrary?: "skills" | "skill-data";
+  projectVisibility?: "force" | "hint" | "search" | "routed";
+  /** Role audience. `undefined` = universal, visible to all agents. */
+  role?: string;
+}
+
+export interface ResolvedSkillVisibility {
+  /** Skills with full SKILL.md content to inject into the prompt. */
+  forceLoaded: Array<{
+    name: string;
+    content: string;
+    path: string;
+    promptScope?: PromptSkillScope;
+  }>;
+  /** Skills to show as name + description hints. */
+  hinted: Array<{
+    name: string;
+    description: string;
+    path: string;
+    emoji?: string;
+    promptScope?: PromptSkillScope;
+  }>;
+  /** Skills not in the prompt, discoverable via skills_search. */
+  discoverable: Array<{ name: string; description: string }>;
+}
+
+/** Where a rendered skill may be reused in the base-prompt cache. */
+export type PromptSkillScope = "shared" | "role" | "agent";
+
+/**
+ * Everything the resolver cannot reach for itself. The caller owns each of
+ * these because each is another chunk's code or another module's state.
+ */
+export interface SkillVisibilityInputs {
+  /** The agent's resolved policy, sandbox already applied. */
+  effective: { forceLoaded: string[]; hinted: string[] };
+  /** True when the agent is jailed. Decides the discovery scope. */
+  isSandbox: boolean;
+  /**
+   * Names a live mode force-loads this turn, in the order they join the set:
+   * a live voice call, then speak-back mode. Re-derived every turn by the
+   * caller from the registries that own those lifetimes, so a mode can never
+   * get stuck on or off the way a persisted pin could.
+   */
+  modeForced: string[];
+  /** The global search index. */
+  searchIndex: SearchableSkill[];
+  /** Workspace-local skills under `<workspaceDir>/skills/`. */
+  discoverWorkspaceSkills: (workspaceDir: string) => Promise<SearchableSkill[]>;
+  /** Searchable skills of the active project. */
+  discoverProjectSkills: (context: SkillResolutionContext) => Promise<SearchableSkill[]>;
+}
+
+function promptScopeForResolvedSource(source: string): PromptSkillScope {
+  if (source === "workspace") return "agent";
+  if (source.startsWith("project/") || source.startsWith("global/")) return "role";
+  return "shared";
+}
+
+function promptScopeForSearchEntry(entry: SearchableSkill): PromptSkillScope {
+  if (entry.isWorkspaceLocal) return "agent";
+  if (entry.isProjectLocal || entry.role) return "role";
+  return "shared";
+}
+
+// ---------------------------------------------------------------------------
+// Resolution
+// ---------------------------------------------------------------------------
+
+// Per-workspace cache of discovered workspace-local skills, stat-validated on
+// <workspace>/skills/ (mtime+size). resolveSkillVisibility runs on every prompt
+// build, and discoverWorkspaceSkills walks the workspace tree + parses each
+// SKILL.md's frontmatter -- without this, every turn for every agent would pay
+// a full filesystem scan. The common case (no <workspace>/skills/ dir, e.g.
+// non-forged agents) costs a single fs.stat that ENOENTs; forged agents only
+// re-scan when their skills dir actually changes (a forge install / sweep bumps
+// the dir mtime). Force-loaded bodies are still stat-cached per-file downstream
+// via readFileCached, so an in-place SKILL.md edit still takes effect there.
+//
+// The cache sits on a `Symbol.for` slot because the plugin loader compiles this
+// module in a registry of its own: two module-scoped Maps would mean the plugin
+// graph and the gateway graph each pay their own first scan of every workspace,
+// on the per-turn hot path this cache exists to keep off the clock.
+const WORKSPACE_SKILLS_CACHE_KEY = Symbol.for("easy.agents.skills.workspace-discovery-cache");
+const workspaceSkillsCache = resolveGlobalSingleton(
+  WORKSPACE_SKILLS_CACHE_KEY,
+  () => new Map<string, { mtimeMs: number; size: number; skills: SearchableSkill[] }>(),
+);
+
+async function discoverWorkspaceSkillsCached(
+  workspaceDir: string,
+  discover: (dir: string) => Promise<SearchableSkill[]>,
+): Promise<SearchableSkill[]> {
+  const skillsRoot = path.join(workspaceDir, "skills");
+  let mtimeMs: number;
+  let size: number;
+  try {
+    const st = await fs.stat(skillsRoot);
+    mtimeMs = st.mtimeMs;
+    size = st.size;
+  } catch {
+    return []; // no skills dir -> nothing to merge (cheap path for non-forged agents)
+  }
+  const cached = workspaceSkillsCache.get(workspaceDir);
+  if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.skills;
+  const skills = await discover(workspaceDir);
+  workspaceSkillsCache.set(workspaceDir, { mtimeMs, size, skills });
+  return skills;
+}
+
+/** Drop the workspace discovery cache. For tests and for a forced refresh. */
+export function resetWorkspaceSkillsCacheForTest(): void {
+  workspaceSkillsCache.clear();
+}
+
+/**
+ * Resolve which skills go into each tier for a given agent.
+ *
+ * @param inputs - the policy and the sources; see SkillVisibilityInputs
+ * @param agentId - The agent's identifier
+ * @param sessionKey - The current session key (for runtime promotions)
+ * @param workspaceDir - The agent's workspace dir. When set, the agent's own
+ *   `<workspace>/skills/` is checked FIRST for force-loaded bodies and merged
+ *   over the global index for hinted metadata, so forge-installed pack skills
+ *   (which live in the workspace, not the global dir) resolve from the agent's
+ *   own copy.
+ */
+export async function resolveSkillVisibilityFromInputs(
+  inputs: SkillVisibilityInputs,
+  agentId: string,
+  sessionKey: string,
+  workspaceDir?: string,
+): Promise<ResolvedSkillVisibility> {
+  // Sandboxed agents were routed through the sandbox-aware defaults by the
+  // caller, so they force-load only `sandbox-agent-core` (never the nano-skill
+  // stack + nano-agent-security) and see no hints by default.
+  const { effective, isSandbox } = inputs;
+  const resolutionContext: SkillResolutionContext = isSandbox
+    ? { workspaceDir, agentId }
+    : { sessionKey, workspaceDir, agentId };
+  const activeProjectId = isSandbox ? undefined : resolveActiveProjectId(resolutionContext);
+  const [projectSkills, projectConfig] = activeProjectId
+    ? await Promise.all([
+        inputs.discoverProjectSkills(resolutionContext),
+        readProjectSkillsConfig(activeProjectId).catch(() => ({
+          version: 1 as const,
+          forceLoaded: [],
+          hinted: [],
+        })),
+      ])
+    : [[], { version: 1 as const, forceLoaded: [], hinted: [] }];
+  // Non-sandbox agents see the global skill index with their workspace skills
+  // merged on top; sandboxed (jailed) agents see ONLY their workspace skills.
+  let allSkills = inputs.searchIndex;
+  if (isSandbox) {
+    // Jailed agents discover ONLY their own workspace skills -- never the global
+    // catalogue. The catalogue isn't loadable from a jail (skills_load isn't in
+    // the sandbox floor) and rendering its names/descriptions into a
+    // customer-facing prompt leaks the platform's skill taxonomy. Their
+    // force-loaded core skills (sandbox-agent-core, ...) are resolved separately
+    // below, so this does not affect them.
+    allSkills = [];
+    if (workspaceDir) {
+      try {
+        allSkills = await discoverWorkspaceSkillsCached(workspaceDir, inputs.discoverWorkspaceSkills);
+      } catch { /* workspace scan is best-effort */ }
+    }
+  } else if (workspaceDir) {
+    // Merge the agent's own workspace skills over the global index so a
+    // forge-installed pack skill (which lives in <workspace>/skills/ after the
+    // forge->workspace migration, not the global dir) resolves its hinted
+    // metadata from the agent's own copy instead of rendering blank. Workspace
+    // wins on name collisions; best-effort (missing/empty workspace -> no-op).
+    try {
+      const local = await discoverWorkspaceSkillsCached(workspaceDir, inputs.discoverWorkspaceSkills);
+      if (local.length > 0) {
+        const localNames = new Set(local.map((s) => s.name));
+        allSkills = [...local, ...allSkills.filter((s) => !localNames.has(s.name))];
+      }
+    } catch { /* workspace scan is best-effort */ }
+  }
+  if (projectSkills.length > 0) {
+    const projectNames = new Set(projectSkills.map((skill) => skill.name));
+    allSkills = [...projectSkills, ...allSkills.filter((skill) => !projectNames.has(skill.name))];
+  }
+  const skillsDir = easyConfigHomePath("skills");
+  // Collect per-session loaded skills from SessionEntry.loadedSkills.
+  // Names only -- content is resolved fresh each turn through the
+  // stat-validated file cache, so SKILL.md edits still take effect
+  // immediately without paying a full read per turn.
+  const loadedSessionSkills = getLoadedSkills(agentId, sessionKey);
+
+  // Build the force-loaded set (config + per-session loaded + live modes).
+  // Keep nano entries ahead of non-nano entries here; the prompt renderer then
+  // partitions that stable order into shared, role and agent cache scopes.
+  // Per-session-loaded nano-skills join the nano block in load order.
+  const merged = [
+    ...effective.forceLoaded,
+    ...projectConfig.forceLoaded,
+    ...loadedSessionSkills,
+    ...inputs.modeForced,
+  ];
+  const seen = new Set<string>();
+  const deduped = merged.filter((n) => {
+    if (seen.has(n)) return false;
+    seen.add(n);
+    return true;
+  });
+  const isNano = (n: string): boolean => n.startsWith("nano-");
+  const nanos = deduped.filter(isNano);
+  const rest = deduped.filter((n) => !isNano(n));
+  const ordered = [...nanos, ...rest];
+  const forceLoadedNames = new Set(ordered);
+  const hintedNames = new Set(
+    [...effective.hinted, ...projectConfig.hinted].filter((n) => !forceLoadedNames.has(n)),
+  );
+
+  // Resolve force-loaded: read SKILL.md content. Role-specific dir wins
+  // over universal -- matches the resolution order used by skills_load
+  // and searchSkills.
+  const forceLoaded: ResolvedSkillVisibility["forceLoaded"] = [];
+  for (const name of forceLoadedNames) {
+    const resolved = await resolveSkillWithContext(name, resolutionContext);
+    if (resolved) {
+      forceLoaded.push({
+        name,
+        content: resolved.content,
+        path: resolved.skillFile,
+        promptScope: promptScopeForResolvedSource(resolved.source),
+      });
+    }
+  }
+
+  // Resolve hinted: get metadata from search index
+  const hinted: ResolvedSkillVisibility["hinted"] = [];
+  for (const name of hintedNames) {
+    const entry = allSkills.find((s) => s.name === name);
+    if (entry) {
+      if (!entry.description) console.log(`[skills-visibility] WARN: skill "${name}" in index but no description`);
+      hinted.push({
+        name: entry.name,
+        description: entry.description,
+        path: entry.path,
+        emoji: entry.emoji,
+        promptScope: promptScopeForSearchEntry(entry),
+      });
+    } else {
+      // Not in the search index (children are excluded by design). The
+      // catalog carries every source, so resolve the metadata there and warn
+      // only on a genuine absence.
+      const meta = await catalogSkillMeta(name);
+      if (meta) {
+        hinted.push({
+          name,
+          description: meta.description,
+          path: meta.path,
+          emoji: meta.emoji,
+          promptScope: "shared",
+        });
+      } else {
+        console.log(`[skills-visibility] WARN: skill "${name}" not in search index (${allSkills.length} indexed)`);
+        hinted.push({
+          name,
+          description: "",
+          path: path.join(skillsDir, name, "SKILL.md"),
+          promptScope: "shared",
+        });
+      }
+    }
+  }
+
+  // Everything else is discoverable
+  const usedNames = new Set([...forceLoadedNames, ...hintedNames]);
+  const discoverable = allSkills
+    .filter((s) => !usedNames.has(s.name))
+    .map((s) => ({ name: s.name, description: s.description }));
+
+  return { forceLoaded, hinted, discoverable };
+}

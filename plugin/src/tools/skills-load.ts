@@ -53,7 +53,7 @@ import {
   type LimitedSkillNote,
   type SkillNoteSources,
 } from "../skill-notes.js";
-import { loadSkill } from "../skills-visibility.js";
+import { loadSkill } from "easy/plugin-sdk/easy-session-index";
 import { formatResolvedSkillSource } from "../skill-output.js";
 
 /**

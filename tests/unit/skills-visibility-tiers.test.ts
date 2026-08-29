@@ -1,31 +1,35 @@
 /**
  * Pins for chunk 10-skills of the plugin migration.
  *
- * Characterises `resolveSkillVisibility` and `readSkillContent` as they behave
- * TODAY in `plugin/src/skills-visibility.ts`, so the move into
- * `easyclaw/src/agents/skills/` can be proved behaviour-preserving. Nothing
- * here asserts what the code SHOULD do; every assertion is the present truth.
- * The module had no unit coverage before this: the only suite that called it
- * (`project-skills-runtime.test.ts`) made one call, and the visibility smoke
- * suite is a live e2e that needs WS and SSH to a real gateway.
+ * Drives `resolveSkillVisibilityFromInputs` in
+ * `easyclaw/src/agents/skills/visibility.ts`, where the decision now lives, and
+ * the plugin's thin caller that feeds it. Every assertion is behaviour the
+ * plugin resolver had before the move; nothing here asserts what the code
+ * SHOULD do.
+ *
+ * The policy is an INPUT to the gateway module, so most cases hand it in
+ * directly and the suite says exactly what it is testing. The last block drives
+ * the plugin caller instead, to prove it gathers the right inputs -- the half a
+ * pure-function test cannot see.
  *
  * What is deliberately real, not stubbed:
  *  - `plugin/src/prompt-config.ts`. The role force/hint defaults, the nano
  *    baseline, the sandbox kernel set and the retired-name strips are the
- *    policy this resolver applies, and they are pure functions of the agent id.
- *    Stubbing them would pin the plumbing and lose the policy.
+ *    policy the caller resolves, and they are pure functions of the agent id.
+ *    The cases below build their `effective` input by calling it for real, so
+ *    the pin is of the policy and not of a hand-written stand-in.
  *  - the canon path resolver. Every skills path here comes from `EASY_HOME`
- *    through `configHomePath` / `getCustomSkillsDir`; no literal and no
+ *    through the canon's `easyConfigHomePath`; no literal and no
  *    `os.homedir()` mock (AGENTS.md rule 4, and the reason T1's handed-in
  *    `legacy-memory-style-skills` case was red).
  *
- * What is stubbed, and why: the collaborators that reach disk or process state
- * on the turn path -- the search index and workspace/project discovery
- * (`skills-sync.ts`), the precedence chain (the `easy/plugin-sdk/easy-skills` seam), the session
- * loaded-skills accessor (the `easy-session-index` seam), and the two live-mode
- * registries (voice, speak-back). Each belongs to another module or another
- * chunk; this suite pins the MERGE, the ORDER and the SCOPE decisions that
- * belong to skills-visibility itself.
+ * What is stubbed, and why: the three modules the gateway resolver IMPORTS that
+ * reach disk or process state -- the precedence chain (`./resolution.js`), the
+ * session loaded-skills accessor (`sessions/session-skill-state.js`) and the
+ * project skills config (`projects/skills-store.js`). They are mocked at those
+ * modules, not at the seams that re-export them: a mock aimed at a seam the
+ * code no longer goes through is an inert double that lets the suite pass or
+ * fail for the wrong reason.
  *
  * Coverage matrix rows A1-A22, G5, H1:
  * .local/plugin-migration/10-skills/TESTS.md
@@ -69,17 +73,7 @@ const stubs = vi.hoisted(() => ({
   skillFileFor: ((_name: string) => "") as (name: string) => string,
 }));
 
-vi.mock("../../plugin/src/skills-sync.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  getSearchIndex: () => stubs.searchIndex,
-  discoverWorkspaceSkills: async (dir: string) => {
-    stubs.workspaceDiscoveryCalls.push(dir);
-    return stubs.workspaceSkills.get(dir) ?? [];
-  },
-  discoverProjectSkills: async () => stubs.projectSkills,
-}));
-
-vi.mock("easy/plugin-sdk/easy-skills", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/agents/skills/resolution.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveActiveProjectId: () => stubs.activeProjectId,
   resolveSkillWithContext: async (name: string, context: Record<string, unknown>) => {
@@ -95,19 +89,29 @@ vi.mock("easy/plugin-sdk/easy-skills", async (importOriginal) => ({
   catalogSkillMeta: async (name: string) => stubs.catalogMeta.get(name) ?? null,
 }));
 
+vi.mock("../../easyclaw/src/sessions/session-skill-state.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getLoadedSkills: () => stubs.sessionLoaded,
+}));
+
+vi.mock("../../easyclaw/src/projects/skills-store.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readProjectSkillsConfig: async () => stubs.projectConfig,
+}));
+
 vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isAgentSandboxed: (agentId: string) => stubs.sandboxed.has(agentId),
 }));
 
-vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
+vi.mock("../../plugin/src/skills-sync.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  getLoadedSkills: () => stubs.sessionLoaded,
-}));
-
-vi.mock("easy/plugin-sdk/projects", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  readProjectSkillsConfig: async () => stubs.projectConfig,
+  getSearchIndex: () => stubs.searchIndex,
+  discoverWorkspaceSkills: async (dir: string) => {
+    stubs.workspaceDiscoveryCalls.push(dir);
+    return stubs.workspaceSkills.get(dir) ?? [];
+  },
+  discoverProjectSkills: async () => stubs.projectSkills,
 }));
 
 vi.mock("../../plugin/src/voice-sessions.js", async (importOriginal) => ({
@@ -120,20 +124,56 @@ vi.mock("../../plugin/src/conversation-modes.js", async (importOriginal) => ({
   shouldUseSpeakBackMode: () => stubs.speakBack,
 }));
 
-import { configHomePath, getCustomSkillsDir } from "easy/plugin-sdk/easy-paths";
+import { easyConfigHomePath } from "../../easyclaw/src/canon/paths.js";
+import {
+  resetWorkspaceSkillsCacheForTest,
+  resolveSkillVisibilityFromInputs,
+  type SkillVisibilityInputs,
+} from "../../easyclaw/src/agents/skills/visibility.js";
 import { SPEAK_BACK_SKILL } from "../../plugin/src/conversation-modes.js";
 import {
   DEPRECATED_FORCE_LOADED_SKILLS,
   RETIRED_HINTED_SKILLS,
   ROLE_FORCE_DEFAULTS,
+  getEffectiveSkillsConfig,
   type PromptConfig,
 } from "../../plugin/src/prompt-config.js";
-import { readSkillContent, resolveSkillVisibility } from "../../plugin/src/skills-visibility.js";
+import { resolveSkillVisibility } from "../../plugin/src/skills-visibility.js";
 import { VOICE_SKILL } from "../../plugin/src/voice-sessions.js";
 
 /** An agent id whose role defaults are empty on BOTH tiers, so a merge test
  *  shows the merge and nothing else. `engram` is that id today. */
 const BARE_AGENT = "engram";
+
+/**
+ * Drive the gateway resolver with the same arguments the plugin caller takes,
+ * so each case reads as the behaviour it pins rather than as input plumbing.
+ * The policy comes from the REAL prompt-config, and the live-mode names are
+ * assembled exactly as the caller assembles them.
+ */
+async function visibility(
+  cfg: PromptConfig,
+  agentId: string,
+  sessionKey: string,
+  workspaceDir?: string,
+) {
+  const isSandbox = stubs.sandboxed.has(agentId);
+  const inputs: SkillVisibilityInputs = {
+    effective: getEffectiveSkillsConfig(cfg, agentId, isSandbox),
+    isSandbox,
+    modeForced: [
+      ...(stubs.voiceActive ? [VOICE_SKILL] : []),
+      ...(stubs.speakBack ? [SPEAK_BACK_SKILL] : []),
+    ],
+    searchIndex: stubs.searchIndex as SkillVisibilityInputs["searchIndex"],
+    discoverWorkspaceSkills: async (dir: string) => {
+      stubs.workspaceDiscoveryCalls.push(dir);
+      return (stubs.workspaceSkills.get(dir) ?? []) as SkillVisibilityInputs["searchIndex"];
+    },
+    discoverProjectSkills: async () => stubs.projectSkills as SkillVisibilityInputs["searchIndex"],
+  };
+  return await resolveSkillVisibilityFromInputs(inputs, agentId, sessionKey, workspaceDir);
+}
 
 let home: string;
 let previousHome: string | undefined;
@@ -157,7 +197,7 @@ function indexEntry(name: string, overrides: Partial<IndexEntry> = {}): IndexEnt
     description: `${name} description`,
     tags: [],
     tier: "deferred",
-    path: configHomePath("skills", name, "SKILL.md"),
+    path: easyConfigHomePath("skills", name, "SKILL.md"),
     ...overrides,
   };
 }
@@ -192,7 +232,8 @@ beforeEach(() => {
   stubs.catalogMeta = new Map();
   stubs.resolveCalls = [];
   stubs.workspaceDiscoveryCalls = [];
-  stubs.skillFileFor = (name: string) => configHomePath("skills", name, "SKILL.md");
+  resetWorkspaceSkillsCacheForTest();
+  stubs.skillFileFor = (name: string) => easyConfigHomePath("skills", name, "SKILL.md");
 });
 
 afterEach(() => {
@@ -204,7 +245,7 @@ afterEach(() => {
 
 describe("skills-visibility: the force-loaded set", () => {
   it("passes main's role defaults through with dedup and the deprecated strip", async () => {
-    const result = await resolveSkillVisibility(config(), "main", "sess", workspace);
+    const result = await visibility(config(), "main", "sess", workspace);
 
     const expected = [
       ...new Set(ROLE_FORCE_DEFAULTS.main!.filter((n) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(n))),
@@ -226,7 +267,7 @@ describe("skills-visibility: the force-loaded set", () => {
     stubs.voiceActive = true;
     stubs.speakBack = true;
 
-    const result = await resolveSkillVisibility(config(), BARE_AGENT, "sess", workspace);
+    const result = await visibility(config(), BARE_AGENT, "sess", workspace);
 
     expect(result.forceLoaded.map((s) => s.name)).toEqual([
       "from-project",
@@ -237,7 +278,7 @@ describe("skills-visibility: the force-loaded set", () => {
   });
 
   it("still carries the nano baseline and security when an agent configures its own list", async () => {
-    const result = await resolveSkillVisibility(
+    const result = await visibility(
       config({ forceLoaded: ["custom-one"], hinted: [] }),
       BARE_AGENT,
       "sess",
@@ -251,7 +292,7 @@ describe("skills-visibility: the force-loaded set", () => {
   });
 
   it("orders nano skills ahead of the rest and preserves order inside each block", async () => {
-    const result = await resolveSkillVisibility(
+    const result = await visibility(
       config({ forceLoaded: ["job-coordinator", "nano-todo", "toolbox"], hinted: [] }),
       BARE_AGENT,
       "sess",
@@ -273,24 +314,24 @@ describe("skills-visibility: the force-loaded set", () => {
     stubs.projectConfig = { version: 1, forceLoaded: ["shared-name"], hinted: [] };
     stubs.sessionLoaded = ["shared-name", "session-only"];
 
-    const result = await resolveSkillVisibility(config(), BARE_AGENT, "sess", workspace);
+    const result = await visibility(config(), BARE_AGENT, "sess", workspace);
 
     expect(result.forceLoaded.map((s) => s.name)).toEqual(["shared-name", "session-only"]);
   });
 
   it("force-loads channel-voice for the lifetime of a live call, and only then", async () => {
     stubs.voiceActive = true;
-    const withCall = await resolveSkillVisibility(config(), BARE_AGENT, "sess", workspace);
+    const withCall = await visibility(config(), BARE_AGENT, "sess", workspace);
     expect(withCall.forceLoaded.map((s) => s.name)).toEqual([VOICE_SKILL]);
 
     stubs.voiceActive = false;
-    const withoutCall = await resolveSkillVisibility(config(), BARE_AGENT, "sess", workspace);
+    const withoutCall = await visibility(config(), BARE_AGENT, "sess", workspace);
     expect(withoutCall.forceLoaded).toEqual([]);
   });
 
   it("force-loads audio-respond in speak-back mode", async () => {
     stubs.speakBack = true;
-    const result = await resolveSkillVisibility(config(), BARE_AGENT, "sess", workspace);
+    const result = await visibility(config(), BARE_AGENT, "sess", workspace);
     expect(result.forceLoaded.map((s) => s.name)).toEqual([SPEAK_BACK_SKILL]);
   });
 
@@ -298,7 +339,7 @@ describe("skills-visibility: the force-loaded set", () => {
     stubs.unresolvable.add("absent");
     stubs.sessionLoaded = ["present", "absent"];
 
-    const result = await resolveSkillVisibility(config(), BARE_AGENT, "sess", workspace);
+    const result = await visibility(config(), BARE_AGENT, "sess", workspace);
 
     expect(result.forceLoaded.map((s) => s.name)).toEqual(["present"]);
     // The miss is still attempted -- it is dropped, not skipped.
@@ -308,7 +349,7 @@ describe("skills-visibility: the force-loaded set", () => {
   it("gives the passthrough agent no force-loaded and no hinted skills", async () => {
     stubs.searchIndex = [indexEntry("alpha")];
 
-    const result = await resolveSkillVisibility(config(), "passthrough", "sess", workspace);
+    const result = await visibility(config(), "passthrough", "sess", workspace);
 
     expect(result.forceLoaded).toEqual([]);
     expect(result.hinted).toEqual([]);
@@ -321,7 +362,7 @@ describe("skills-visibility: sandbox jailing", () => {
   it("force-loads only the sandbox kernel set, never the nano baseline", async () => {
     stubs.sandboxed.add("sandy");
 
-    const result = await resolveSkillVisibility(config(), "sandy", "sess", workspace);
+    const result = await visibility(config(), "sandy", "sess", workspace);
 
     expect(new Set(result.forceLoaded.map((s) => s.name))).toEqual(
       new Set(ROLE_FORCE_DEFAULTS.sandbox!),
@@ -334,7 +375,7 @@ describe("skills-visibility: sandbox jailing", () => {
   it("keeps a configured sandbox list but re-adds the required nano pair", async () => {
     stubs.sandboxed.add("sandy");
 
-    const result = await resolveSkillVisibility(
+    const result = await visibility(
       config({ forceLoaded: ["sandbox-agent-core"], hinted: [] }),
       "sandy",
       "sess",
@@ -363,7 +404,7 @@ describe("skills-visibility: sandbox jailing", () => {
   it("still renders an EXPLICITLY configured hint list to a jailed agent", async () => {
     stubs.sandboxed.add("sandy");
 
-    const result = await resolveSkillVisibility(
+    const result = await visibility(
       config({ forceLoaded: [], hinted: ["leak-me"] }),
       "sandy",
       "sess",
@@ -379,7 +420,7 @@ describe("skills-visibility: sandbox jailing", () => {
     const jailed = freshWorkspace(true);
     stubs.workspaceSkills.set(jailed, [indexEntry("own-pack", { isWorkspaceLocal: true })]);
 
-    const result = await resolveSkillVisibility(config(), "sandy", "sess", jailed);
+    const result = await visibility(config(), "sandy", "sess", jailed);
 
     expect(result.discoverable.map((s) => s.name)).toEqual(["own-pack"]);
   });
@@ -388,7 +429,7 @@ describe("skills-visibility: sandbox jailing", () => {
     stubs.sandboxed.add("sandy");
     stubs.searchIndex = [indexEntry("platform-internals")];
 
-    const result = await resolveSkillVisibility(config(), "sandy", "sess", undefined);
+    const result = await visibility(config(), "sandy", "sess", undefined);
 
     expect(result.discoverable).toEqual([]);
   });
@@ -396,7 +437,7 @@ describe("skills-visibility: sandbox jailing", () => {
   it("resolves a jailed agent's bodies without a session key", async () => {
     stubs.sandboxed.add("sandy");
 
-    await resolveSkillVisibility(config(), "sandy", "sess", workspace);
+    await visibility(config(), "sandy", "sess", workspace);
 
     expect(stubs.resolveCalls.length).toBeGreaterThan(0);
     for (const call of stubs.resolveCalls) {
@@ -418,7 +459,7 @@ describe("skills-visibility: the merged index", () => {
       indexEntry("shared", { description: "workspace copy", isWorkspaceLocal: true }),
     ]);
 
-    const result = await resolveSkillVisibility(config(), BARE_AGENT, "sess", ws);
+    const result = await visibility(config(), BARE_AGENT, "sess", ws);
 
     expect(result.discoverable).toEqual([
       { name: "shared", description: "workspace copy" },
@@ -437,7 +478,7 @@ describe("skills-visibility: the merged index", () => {
       indexEntry("shared", { description: "project copy", isProjectLocal: true }),
     ];
 
-    const result = await resolveSkillVisibility(config(), BARE_AGENT, "sess", ws);
+    const result = await visibility(config(), BARE_AGENT, "sess", ws);
 
     expect(result.discoverable).toEqual([{ name: "shared", description: "project copy" }]);
   });
@@ -446,7 +487,7 @@ describe("skills-visibility: the merged index", () => {
     stubs.searchIndex = [indexEntry("forced"), indexEntry("hint-me"), indexEntry("left-over")];
     stubs.sessionLoaded = ["forced"];
 
-    const result = await resolveSkillVisibility(
+    const result = await visibility(
       config({ forceLoaded: [], hinted: ["hint-me"] }),
       BARE_AGENT,
       "sess",
@@ -460,14 +501,14 @@ describe("skills-visibility: the merged index", () => {
     const ws = freshWorkspace(true);
     stubs.workspaceSkills.set(ws, [indexEntry("cached", { isWorkspaceLocal: true })]);
 
-    await resolveSkillVisibility(config(), BARE_AGENT, "sess", ws);
-    await resolveSkillVisibility(config(), BARE_AGENT, "sess", ws);
+    await visibility(config(), BARE_AGENT, "sess", ws);
+    await visibility(config(), BARE_AGENT, "sess", ws);
     expect(stubs.workspaceDiscoveryCalls.filter((d) => d === ws)).toHaveLength(1);
 
     // A workspace with no skills/ dir costs one ENOENT stat and never discovers:
     // the cheap path every non-forged agent takes on every turn.
     const bare = freshWorkspace(false);
-    const result = await resolveSkillVisibility(config(), BARE_AGENT, "sess", bare);
+    const result = await visibility(config(), BARE_AGENT, "sess", bare);
     expect(stubs.workspaceDiscoveryCalls).not.toContain(bare);
     expect(result.discoverable).toEqual([]);
   });
@@ -478,7 +519,7 @@ describe("skills-visibility: hints", () => {
     stubs.searchIndex = [indexEntry("both")];
     stubs.sessionLoaded = ["both"];
 
-    const result = await resolveSkillVisibility(
+    const result = await visibility(
       config({ forceLoaded: [], hinted: ["both"] }),
       BARE_AGENT,
       "sess",
@@ -490,14 +531,14 @@ describe("skills-visibility: hints", () => {
   });
 
   it("renders a search-hidden child's description from the catalog", async () => {
-    const childPath = configHomePath("skill-data", "skill-learning", "SKILL.md");
+    const childPath = easyConfigHomePath("skill-data", "skill-learning", "SKILL.md");
     stubs.catalogMeta.set("skill-learning", {
       description: "how to turn a lesson into a skill",
       emoji: "📚",
       path: childPath,
     });
 
-    const result = await resolveSkillVisibility(
+    const result = await visibility(
       config({ forceLoaded: [], hinted: ["skill-learning"] }),
       BARE_AGENT,
       "sess",
@@ -518,7 +559,7 @@ describe("skills-visibility: hints", () => {
   it("warns and renders blank only for a genuinely absent hinted skill", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
 
-    const result = await resolveSkillVisibility(
+    const result = await visibility(
       config({ forceLoaded: [], hinted: ["ghost"] }),
       BARE_AGENT,
       "sess",
@@ -529,7 +570,7 @@ describe("skills-visibility: hints", () => {
       {
         name: "ghost",
         description: "",
-        path: configHomePath("skills", "ghost", "SKILL.md"),
+        path: easyConfigHomePath("skills", "ghost", "SKILL.md"),
         promptScope: "shared",
       },
     ]);
@@ -542,7 +583,7 @@ describe("skills-visibility: hints", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     stubs.searchIndex = [indexEntry("blank", { description: "" })];
 
-    const result = await resolveSkillVisibility(
+    const result = await visibility(
       config({ forceLoaded: [], hinted: ["blank"] }),
       BARE_AGENT,
       "sess",
@@ -558,7 +599,7 @@ describe("skills-visibility: hints", () => {
   it("strips retired hint names for every role", async () => {
     stubs.searchIndex = RETIRED_HINTED_SKILLS.map((name) => indexEntry(name));
 
-    const result = await resolveSkillVisibility(
+    const result = await visibility(
       config({ forceLoaded: [], hinted: [...RETIRED_HINTED_SKILLS] }),
       "main",
       "sess",
@@ -573,7 +614,7 @@ describe("skills-visibility: hints", () => {
     stubs.projectConfig = { version: 1, forceLoaded: [], hinted: ["project-hint"] };
     stubs.projectSkills = [indexEntry("project-hint", { isProjectLocal: true })];
 
-    const result = await resolveSkillVisibility(
+    const result = await visibility(
       config({ forceLoaded: [], hinted: ["agent-hint"] }),
       BARE_AGENT,
       "sess",
@@ -597,7 +638,7 @@ describe("skills-visibility: prompt cache scopes", () => {
     for (const [name, source] of cases) stubs.sources.set(name, source);
     stubs.sessionLoaded = cases.map(([name]) => name);
 
-    const result = await resolveSkillVisibility(config(), BARE_AGENT, "sess", workspace);
+    const result = await visibility(config(), BARE_AGENT, "sess", workspace);
 
     expect(Object.fromEntries(result.forceLoaded.map((s) => [s.name, s.promptScope]))).toEqual({
       "from-workspace": "agent",
@@ -616,7 +657,7 @@ describe("skills-visibility: prompt cache scopes", () => {
     stubs.activeProjectId = "proj-1";
     stubs.projectSkills = [indexEntry("project-skill", { isProjectLocal: true })];
 
-    const result = await resolveSkillVisibility(
+    const result = await visibility(
       config({
         forceLoaded: [],
         hinted: ["ws-skill", "role-skill", "plain-skill", "project-skill"],
@@ -644,7 +685,7 @@ describe("skills-visibility: notes stay off the prompt path", () => {
     stubs.sources.set("noted", "workspace");
     stubs.sessionLoaded = ["noted"];
 
-    const result = await resolveSkillVisibility(config(), BARE_AGENT, "sess", ws);
+    const result = await visibility(config(), BARE_AGENT, "sess", ws);
 
     expect(result.forceLoaded.map((s) => s.name)).toEqual(["noted"]);
     expect(JSON.stringify(result)).not.toContain("SHOULD_NEVER_REACH_THE_PROMPT");
@@ -652,72 +693,59 @@ describe("skills-visibility: notes stay off the prompt path", () => {
 });
 
 /**
- * `readSkillContent` has NO caller anywhere in the repository (census,
- * 2026-08-29): the last one was the prompt-builder's channel-skill injection,
- * which now goes through `resolveSkillWithContext`. It is pinned here rather
- * than left unpinned because its candidate list is the only remaining written
- * statement of the role-directory search order, and because a dead export that
- * the move deletes should be deleted deliberately, with a test to delete
- * alongside it, not quietly.
+ * The gateway resolver is pure with respect to where its inputs came from, so a
+ * pure-function test cannot see the half that matters in production: whether
+ * the plugin caller gathers the RIGHT inputs. These drive
+ * `plugin/src/skills-visibility.ts` itself.
  */
-describe("readSkillContent (dead export -- deletion candidate)", () => {
-  function place(dir: string, name: string, marker: string): void {
-    mkdirSync(join(dir, name), { recursive: true });
-    writeFileSync(join(dir, name, "SKILL.md"), marker, "utf8");
-  }
+describe("the plugin caller: what it hands the gateway", () => {
+  it("passes the sandbox-aware policy for a jailed agent", async () => {
+    stubs.sandboxed.add("sandy");
 
-  it("walks workspace, the three role dirs, custom-skills, then the global dir", async () => {
-    // One name per rung so the stat-validated file cache cannot blur the order.
-    const ws = freshWorkspace(true);
-    place(join(ws, "skills"), "rung-workspace", "WORKSPACE");
-    place(configHomePath("skills-main"), "rung-main", "MAIN");
-    place(configHomePath("skills-sandbox"), "rung-sandbox", "SANDBOX");
-    place(configHomePath("skills-worker"), "rung-worker", "WORKER");
-    place(getCustomSkillsDir(), "rung-custom", "CUSTOM");
-    place(configHomePath("skills"), "rung-global", "GLOBAL");
+    const result = await resolveSkillVisibility(config(), "sandy", "sess", workspace);
 
-    await expect(readSkillContent("rung-workspace", ws)).resolves.toBe("WORKSPACE");
-    await expect(readSkillContent("rung-main", ws)).resolves.toBe("MAIN");
-    await expect(readSkillContent("rung-sandbox", ws)).resolves.toBe("SANDBOX");
-    await expect(readSkillContent("rung-worker", ws)).resolves.toBe("WORKER");
-    await expect(readSkillContent("rung-custom", ws)).resolves.toBe("CUSTOM");
-    await expect(readSkillContent("rung-global", ws)).resolves.toBe("GLOBAL");
-    await expect(readSkillContent("rung-missing", ws)).resolves.toBeNull();
+    // Proof it asked prompt-config with isSandbox=true: the kernel set, not the
+    // nano baseline, is what came back.
+    expect(new Set(result.forceLoaded.map((s) => s.name))).toEqual(
+      new Set(ROLE_FORCE_DEFAULTS.sandbox!),
+    );
+    expect(result.forceLoaded.map((s) => s.name)).not.toContain("nano-agent-security");
   });
 
-  it("prefers the earlier rung when a name exists twice", async () => {
-    const ws = freshWorkspace(true);
-    place(join(ws, "skills"), "duplicated", "WORKSPACE");
-    place(configHomePath("skills-main"), "duplicated", "MAIN");
-    place(getCustomSkillsDir(), "duplicated", "CUSTOM");
-    place(configHomePath("skills"), "duplicated", "GLOBAL");
-    await expect(readSkillContent("duplicated", ws)).resolves.toBe("WORKSPACE");
-
-    place(configHomePath("skills-main"), "role-over-custom", "MAIN");
-    place(getCustomSkillsDir(), "role-over-custom", "CUSTOM");
-    await expect(readSkillContent("role-over-custom")).resolves.toBe("MAIN");
-
-    place(getCustomSkillsDir(), "custom-over-global", "CUSTOM");
-    place(configHomePath("skills"), "custom-over-global", "GLOBAL");
-    await expect(readSkillContent("custom-over-global")).resolves.toBe("CUSTOM");
+  it("passes the ordinary policy for an unjailed agent", async () => {
+    const result = await resolveSkillVisibility(config(), "main", "sess", workspace);
+    expect(result.forceLoaded.map((s) => s.name)).toEqual([
+      ...new Set(ROLE_FORCE_DEFAULTS.main!.filter((n) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(n))),
+    ]);
   });
 
-  it("delegates to the precedence chain when a context is supplied", async () => {
+  it("puts the voice skill before the speak-back skill in modeForced", async () => {
+    stubs.voiceActive = true;
+    stubs.speakBack = true;
+
+    const result = await resolveSkillVisibility(config(), BARE_AGENT, "sess", workspace);
+
+    expect(result.forceLoaded.map((s) => s.name)).toEqual([VOICE_SKILL, SPEAK_BACK_SKILL]);
+  });
+
+  it("hands over the search index and the workspace discovery function", async () => {
+    stubs.searchIndex = [indexEntry("from-the-index")];
     const ws = freshWorkspace(true);
-    place(join(ws, "skills"), "on-disk-too", "ON_DISK");
+    stubs.workspaceSkills.set(ws, [indexEntry("from-the-workspace", { isWorkspaceLocal: true })]);
 
-    await expect(
-      readSkillContent("on-disk-too", ws, { agentId: BARE_AGENT, sessionKey: "sess" }),
-    ).resolves.toBe("body of on-disk-too");
-    expect(stubs.resolveCalls.at(-1)).toEqual({
-      name: "on-disk-too",
-      context: { agentId: BARE_AGENT, sessionKey: "sess", workspaceDir: ws },
-    });
+    const result = await resolveSkillVisibility(config(), BARE_AGENT, "sess", ws);
 
-    // A context miss is a miss: there is no fall-back to the candidate walk.
-    stubs.unresolvable.add("on-disk-too");
-    await expect(
-      readSkillContent("on-disk-too", ws, { agentId: BARE_AGENT }),
-    ).resolves.toBeNull();
+    expect(result.discoverable.map((s) => s.name)).toEqual([
+      "from-the-workspace",
+      "from-the-index",
+    ]);
+    // Control: the workspace function was actually called, so an empty result
+    // could not have come from never asking.
+    expect(stubs.workspaceDiscoveryCalls).toContain(ws);
+  });
+
+  it("adds no mode skills when neither mode is live", async () => {
+    const result = await resolveSkillVisibility(config(), BARE_AGENT, "sess", workspace);
+    expect(result.forceLoaded).toEqual([]);
   });
 });
