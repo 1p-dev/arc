@@ -1,0 +1,139 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Chunk 05 characterisation: the advertised tool list, byte for byte, for a
+ * fixed configuration across every agent kind.
+ *
+ * The catalogue is an INPUT to the visibility resolver: its listing supplies
+ * the discoverable tier, the descriptions of every advertised tool and the
+ * expansion of the `"*"` sentinel, in registry order. 07's allow-order
+ * snapshot pins the force-loaded ORDER; this pins all three tiers (force-
+ * loaded, hinted, discoverable) against a fixed registry, so a catalogue
+ * change that alters what any agent kind is told about shows up as a diff.
+ *
+ * The fixture registers, as plugin tools, every name any group template or
+ * role default mentions that the built-in mirror does not already carry --
+ * the shape the live registry has after boot, minus the tools nothing
+ * advertises. Everything else (policy, groups, hard exclusions) is the real
+ * code path, and the session store is stubbed to hold no loaded tools.
+ */
+
+vi.mock("../../plugin/src/conversation-modes.js", () => ({
+  shouldUseSpeakBackMode: () => false,
+  SPEAK_BACK_TOOL: "audio_say",
+}));
+
+vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
+  const actual = (await importOriginal()) as { SessionStore: Record<string, unknown> };
+  return {
+    ...actual,
+    SessionStore: { ...actual.SessionStore, get: () => undefined },
+  };
+});
+
+import { __clearAllowlistCache } from "../../plugin/src/agent-tool-allowlist.js";
+import { listGroups, resolveTools, type ToolGroup } from "../../plugin/src/agent-groups.js";
+import { getDefaultConfig, type AgentRoleHint } from "../../plugin/src/prompt-config.js";
+import { getTool, listTools, recordPluginTool } from "../../plugin/src/tool-registry.js";
+import { resolveToolVisibility } from "../../plugin/src/tools-visibility.js";
+
+function roleFor(group: ToolGroup, isSandbox: boolean): AgentRoleHint {
+  if (isSandbox) return "sandbox";
+  if (group === "main" || group === "coordinator" || group === "engram" || group === "passthrough") {
+    return group;
+  }
+  return "worker";
+}
+
+const ROLES: AgentRoleHint[] = ["main", "coordinator", "worker", "engram", "passthrough", "sandbox"];
+
+/** Every name a template or a role default can advertise, registered once. */
+function registerFixtureTools(): string[] {
+  const names = new Set<string>();
+  for (const group of listGroups()) {
+    const resolved = resolveTools(group.id);
+    for (const name of [...(resolved.allow ?? []), ...(resolved.alsoAllow ?? [])]) names.add(name);
+  }
+  for (const role of ROLES) {
+    const config = getDefaultConfig(role);
+    for (const name of [...config.tools.forceLoaded, ...config.tools.hinted]) names.add(name);
+  }
+  const added: string[] = [];
+  for (const name of [...names].sort()) {
+    if (name === "*" || getTool(name)) continue;
+    recordPluginTool({ name, description: `fixture ${name}` });
+    added.push(name);
+  }
+  return added;
+}
+
+describe("advertised tool list is byte-identical per agent kind for a fixed catalogue", () => {
+  let directory: string;
+  let configPath: string;
+  let previousConfigPath: string | undefined;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "tool-registry-advertised-"));
+    configPath = path.join(directory, "openclaw.json");
+    previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
+    process.env.OPENCLAW_CONFIG_PATH = configPath;
+    __clearAllowlistCache();
+  });
+
+  afterEach(() => {
+    __clearAllowlistCache();
+    if (previousConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
+    else process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("registers the fixture and lists it in registry order", () => {
+    const added = registerFixtureTools();
+    expect(added.length).toBeGreaterThan(50);
+    const names = listTools().map((tool) => tool.name);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+    expect(names).toMatchSnapshot();
+  });
+
+  it("emits the pinned three tiers for every group, and for the jailed support agent", () => {
+    registerFixtureTools();
+    const rows: string[] = [];
+    const kinds: Array<{ group: ToolGroup; isSandbox: boolean }> = [
+      ...listGroups().map((group) => ({ group: group.id, isSandbox: false })),
+      { group: "support", isSandbox: true },
+    ];
+    for (const { group, isSandbox } of kinds) {
+      fs.writeFileSync(
+        configPath,
+        JSON.stringify({
+          agents: {
+            list: [
+              {
+                id: group,
+                tools: resolveTools(group),
+                ...(isSandbox ? { sandbox: { mode: "all" } } : {}),
+              },
+            ],
+          },
+        }),
+      );
+      __clearAllowlistCache();
+      const visibility = resolveToolVisibility(
+        getDefaultConfig(roleFor(group, isSandbox)),
+        group,
+        `agent:${group}:advertised:${isSandbox}`,
+        isSandbox,
+      );
+      const tier = (list: Array<{ name: string; description: string }>) =>
+        list.map((tool) => `${tool.name}=${tool.description}`).join(" ");
+      rows.push(`${group} sandbox=${isSandbox}`);
+      rows.push(`  forceLoaded :: ${tier(visibility.forceLoaded)}`);
+      rows.push(`  hinted      :: ${tier(visibility.hinted)}`);
+      rows.push(`  discoverable :: ${tier(visibility.discoverable)}`);
+    }
+    expect(rows.join("\n")).toMatchSnapshot();
+  });
+});

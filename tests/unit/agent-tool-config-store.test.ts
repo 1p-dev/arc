@@ -1,0 +1,258 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  deleteAgentToolConfig,
+  getAgentToolConfig,
+  getAllAgentToolConfigs,
+  loadToolConfigCache,
+  setAgentToolConfig,
+} from "../../plugin/src/agent-tool-config.js";
+
+/**
+ * Chunk 05 characterisation: the per-agent tool-config store in
+ * plugin-state.json (`toolConfig[agentId]` + `toolConfigVersion`), pinned
+ * before it moves to the gateway.
+ *
+ * TOOL_CONFIG_VERSION is the destructive one: a stored version below it wipes
+ * every operator override on the next load (agent-tool-groups.md, "what a
+ * bump actually costs"). The constant is private to the module, so it is
+ * pinned by the number the migration WRITES, not by reading it back.
+ */
+
+const CURRENT_TOOL_CONFIG_VERSION = 13;
+
+let directory: string;
+let statePath: string;
+let previousStateDir: string | undefined;
+
+function writeState(state: Record<string, unknown>): void {
+  fs.writeFileSync(statePath, JSON.stringify(state, null, 2) + "\n", "utf-8");
+}
+
+function readState(): Record<string, unknown> {
+  return JSON.parse(fs.readFileSync(statePath, "utf-8")) as Record<string, unknown>;
+}
+
+function readBytes(): string {
+  return fs.readFileSync(statePath, "utf-8");
+}
+
+const worker = { group: "worker", alsoAllow: ["oc_cron"], deny: [] };
+
+beforeEach(() => {
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-tool-config-"));
+  statePath = path.join(directory, "plugin-state.json");
+  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  process.env.OPENCLAW_STATE_DIR = directory;
+});
+
+afterEach(() => {
+  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  fs.rmSync(directory, { recursive: true, force: true });
+  vi.restoreAllMocks();
+});
+
+describe("TOOL_CONFIG_VERSION migration on load", () => {
+  it("wipes every override and stamps the current version when the stored version is older", () => {
+    writeState({ toolConfigVersion: 12, toolConfig: { a: worker, b: worker }, ownerAgent: { a: "main" } });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    loadToolConfigCache();
+
+    expect(readState()).toEqual({
+      toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION,
+      toolConfig: {},
+      ownerAgent: { a: "main" },
+    });
+    expect(getAgentToolConfig("a")).toBeNull();
+    expect(log).toHaveBeenCalledWith(
+      `[agent-tool-config] migrated v12 -> v${CURRENT_TOOL_CONFIG_VERSION}: cleared 2 per-agent override(s); agents now resolve from pure group defaults`,
+    );
+  });
+
+  it("treats a missing version as v0 and migrates the same way", () => {
+    writeState({ toolConfig: { a: worker } });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    loadToolConfigCache();
+
+    expect(readState()).toEqual({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION, toolConfig: {} });
+  });
+
+  it("leaves a file at the current version untouched, byte for byte", () => {
+    writeState({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION, toolConfig: { a: worker } });
+    const before = readBytes();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    loadToolConfigCache();
+
+    expect(readBytes()).toBe(before);
+    expect(getAgentToolConfig("a")).toEqual(worker);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("never downgrades a file a newer build wrote", () => {
+    writeState({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION + 1, toolConfig: { a: worker } });
+    const before = readBytes();
+
+    loadToolConfigCache();
+
+    expect(readBytes()).toBe(before);
+    expect(getAgentToolConfig("a")).toEqual(worker);
+  });
+
+  it("creates the file at the current version on a fresh install, with no overrides", () => {
+    // An absent file reads as v0, so the very first load stamps the version
+    // and writes an empty map: a fresh install is born migrated.
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    loadToolConfigCache();
+
+    expect(getAllAgentToolConfigs()).toEqual({});
+    expect(readState()).toEqual({ toolConfig: {}, toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION });
+    expect(log).toHaveBeenCalledWith(
+      `[agent-tool-config] migrated v0 -> v${CURRENT_TOOL_CONFIG_VERSION}: cleared 0 per-agent override(s); agents now resolve from pure group defaults`,
+    );
+  });
+});
+
+describe("parsing stored entries", () => {
+  it("drops entries without a known group and filters non-string list members", () => {
+    writeState({
+      toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION,
+      toolConfig: {
+        keep: { group: "coordinator", alsoAllow: ["x", 1, null], deny: "not-a-list", updatedAt: 5 },
+        unknownGroup: { group: "wizard", alsoAllow: [] },
+        noGroup: { alsoAllow: ["x"] },
+        notAnObject: "worker",
+        stringUpdatedAt: { group: "worker", updatedAt: "yesterday" },
+      },
+    });
+
+    loadToolConfigCache();
+
+    expect(getAllAgentToolConfigs()).toEqual({
+      keep: { group: "coordinator", alsoAllow: ["x"], deny: [], updatedAt: 5 },
+      stringUpdatedAt: { group: "worker", alsoAllow: [], deny: [] },
+    });
+  });
+
+  it("hands out a copy of the cache, not the cache itself", () => {
+    writeState({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION, toolConfig: { a: worker } });
+    loadToolConfigCache();
+
+    const snapshot = getAllAgentToolConfigs();
+    delete snapshot.a;
+
+    expect(getAgentToolConfig("a")).toEqual(worker);
+  });
+});
+
+describe("setAgentToolConfig", () => {
+  it("refuses the engram system agent and an unknown group without writing", async () => {
+    writeState({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION, toolConfig: {} });
+    loadToolConfigCache();
+    const before = readBytes();
+
+    await expect(setAgentToolConfig("engram", { group: "worker" })).rejects.toThrow(
+      "protected_system_agent",
+    );
+    await expect(
+      setAgentToolConfig("a", { group: "wizard" as unknown as "worker" }),
+    ).rejects.toThrow("unknown tool group: wizard");
+
+    expect(readBytes()).toBe(before);
+  });
+
+  it("stores a deduplicated, sorted, stamped entry and keeps the file's other keys", async () => {
+    writeState({
+      toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION,
+      toolConfig: { other: worker },
+      ownerAgent: { a: "main" },
+      preloadSkills: { a: ["x"] },
+    });
+    loadToolConfigCache();
+    const started = Date.now();
+
+    const stored = await setAgentToolConfig("a", {
+      group: "worker",
+      alsoAllow: ["b", "a", "b", ""],
+      deny: ["z", "y", "z"],
+    });
+
+    expect(stored).toEqual({
+      group: "worker",
+      alsoAllow: ["a", "b"],
+      deny: ["y", "z"],
+      updatedAt: expect.any(Number),
+    });
+    expect(stored.updatedAt).toBeGreaterThanOrEqual(started);
+    expect(getAgentToolConfig("a")).toEqual(stored);
+    expect(readState()).toEqual({
+      toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION,
+      toolConfig: { other: worker, a: stored },
+      ownerAgent: { a: "main" },
+      preloadSkills: { a: ["x"] },
+    });
+    expect(fs.readdirSync(directory)).toEqual(["plugin-state.json"]);
+  });
+
+  it("defaults absent override lists to empty", async () => {
+    writeState({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION, toolConfig: {} });
+    loadToolConfigCache();
+
+    const stored = await setAgentToolConfig("a", { group: "support" });
+
+    expect(stored).toMatchObject({ group: "support", alsoAllow: [], deny: [] });
+  });
+});
+
+describe("deleteAgentToolConfig", () => {
+  it("does nothing for an agent with no entry, on a file a later write proves writable", async () => {
+    writeState({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION, toolConfig: { keep: worker } });
+    loadToolConfigCache();
+    const before = readBytes();
+
+    await deleteAgentToolConfig("absent");
+    expect(readBytes()).toBe(before);
+
+    // Control: the same fixture accepts a write, so the unchanged bytes above
+    // mean "no write", not "cannot write".
+    await setAgentToolConfig("control", { group: "worker" });
+    expect(readBytes()).not.toBe(before);
+  });
+
+  it("removes the entry and persists the rest", async () => {
+    writeState({
+      toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION,
+      toolConfig: { gone: worker, keep: worker },
+      ownerAgent: { gone: "main" },
+    });
+    loadToolConfigCache();
+
+    await deleteAgentToolConfig("gone");
+
+    expect(getAgentToolConfig("gone")).toBeNull();
+    expect(getAgentToolConfig("keep")).toEqual(worker);
+    expect(readState()).toEqual({
+      toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION,
+      toolConfig: { keep: worker },
+      ownerAgent: { gone: "main" },
+    });
+  });
+});
+
+describe("lazy first load", () => {
+  it("reads the file on the first read when nothing loaded the cache explicitly", async () => {
+    writeState({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION, toolConfig: { a: worker } });
+    vi.resetModules();
+    const fresh = await import("../../plugin/src/agent-tool-config.js");
+
+    expect(fresh.getAgentToolConfig("a")).toEqual(worker);
+    expect(fresh.getAllAgentToolConfigs()).toEqual({ a: worker });
+  });
+});
