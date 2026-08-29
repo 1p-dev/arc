@@ -19,14 +19,19 @@ import {
  */
 
 const CONFIG_KEY_FIXTURE = "cloud-ollama-key-fixture-not-a-real-value";
+const SECRET_FIXTURE = "acme-key-fixture-not-a-real-value";
 
-function harness(parsed: unknown) {
+function harness(parsed: unknown, options?: { vaultNative?: boolean }) {
   const append = vi.fn().mockResolvedValue({ ok: true });
   const run = () =>
     reportProviderConfigNotices({
       append: append as never,
       resolveSessionKey: () => "agent:main:main",
       readParsedConfig: async () => parsed,
+      // Default legacy-compatible, which is the fleet: the plaintext-credential
+      // notice is vault-native only, and injecting the profile keeps every case
+      // off the real installation file.
+      isVaultNative: () => options?.vaultNative === true,
       now: () => 1_700_000_000_000,
     });
   return { append, run };
@@ -37,6 +42,7 @@ describe("findProviderConfigIssues", () => {
     expect(findProviderConfigIssues({ models: {} })).toEqual({
       cloudOllamaConfigKey: false,
       injectedCuratedRows: [],
+      inlineCredentialPaths: [],
     });
   });
 
@@ -54,6 +60,7 @@ describe("findProviderConfigIssues", () => {
       expect(findProviderConfigIssues(parsed)).toEqual({
         cloudOllamaConfigKey: false,
         injectedCuratedRows: [],
+        inlineCredentialPaths: [],
       });
     }
   });
@@ -113,6 +120,37 @@ describe("findProviderConfigIssues", () => {
     expect(found.injectedCuratedRows).toEqual([]);
   });
 
+  it("finds a literal provider credential wherever it sits, including a header map", () => {
+    // `commands/onboard-custom.ts` writes `apiKey`, and `headers["api-key"]` for
+    // Azure, straight into the provider block: the live route that puts a
+    // plaintext credential in config on any install.
+    const found = findProviderConfigIssues({
+      models: {
+        providers: {
+          acme: { apiKey: SECRET_FIXTURE, baseUrl: "https://api.acme.test/v1" },
+          azure: { headers: { "api-key": SECRET_FIXTURE }, meta: { note: "not a secret" } },
+        },
+      },
+    });
+    expect(found.inlineCredentialPaths).toEqual([
+      "models.providers.acme.apiKey",
+      "models.providers.azure.headers.api-key",
+    ]);
+  });
+
+  it("does NOT count an env reference or an env-var name as a credential in the file", () => {
+    // Paired with the case above: identical shapes, only the values differ.
+    const found = findProviderConfigIssues({
+      models: {
+        providers: {
+          acme: { apiKey: "${ACME_API_KEY}", baseUrl: "https://api.acme.test/v1" },
+          azure: { headers: { "api-key": "AZURE_OPENAI_KEY" } },
+        },
+      },
+    });
+    expect(found.inlineCredentialPaths).toEqual([]);
+  });
+
   it("names a row with no id rather than dropping it", () => {
     const found = findProviderConfigIssues({
       models: { providers: { google: { models: [{ api: "google-generative-ai" }] } } },
@@ -149,6 +187,44 @@ describe("notice text", () => {
     expect(text).toContain("9 model row(s)");
     expect(text).toContain("and 3 more");
     expect(text).not.toContain("anthropic/model-8");
+  });
+});
+
+describe("the plaintext-credential notice is vault-native only", () => {
+  const parsed = {
+    models: {
+      providers: {
+        acme: {
+          baseUrl: "https://api.acme.test/v1",
+          api: "openai-completions",
+          apiKey: SECRET_FIXTURE,
+        },
+      },
+    },
+  };
+
+  it("tells a vault-native install its key is outside the vault", async () => {
+    const { append, run } = harness(parsed, { vaultNative: true });
+    await expect(run()).resolves.toEqual({ reported: ["inline-credential"] });
+    const [params] = append.mock.calls[0];
+    expect(params.text).toContain("models.providers.acme.apiKey");
+    expect(params.text).toContain("Settings > Providers");
+    expect(params.data).toMatchObject({
+      source: "provider-config",
+      keys: ["models.providers.acme.apiKey"],
+      count: 1,
+    });
+    expect(JSON.stringify(append.mock.calls)).not.toContain(SECRET_FIXTURE);
+  });
+
+  it("says nothing to a legacy-compatible install about the SAME config", async () => {
+    // The pair that makes the gate the thing being measured. An inline config
+    // credential on a legacy-compatible install is a supported source that
+    // dispatch reads and that retiring the scrubs did not change; a notice
+    // there would fire on most of the fleet, every boot, about nothing new.
+    const { append, run } = harness(parsed, { vaultNative: false });
+    await expect(run()).resolves.toEqual({ reported: [] });
+    expect(append).not.toHaveBeenCalled();
   });
 });
 

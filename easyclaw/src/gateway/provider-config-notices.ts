@@ -1,6 +1,8 @@
+import { isCredentialKey } from "../agents/providers/schema.js";
 import { readConfigFileSnapshot } from "../config/io.js";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { isVaultNativeInstallation } from "../vault/installation-profile.js";
 import { appendBootSystemEntry } from "./system-entry.js";
 
 const log = createSubsystemLogger("gateway/provider-config-notices");
@@ -59,6 +61,13 @@ export type ProviderConfigFindings = {
   cloudOllamaConfigKey: boolean;
   /** `<provider>/<id>` refs of injector-shaped curated rows still in config. */
   injectedCuratedRows: string[];
+  /**
+   * Dotted paths of literal credentials inside `models.providers`. Reported on
+   * a VAULT-NATIVE install only -- see the notice's own note -- but computed
+   * here for every config, so the gate is one decision in one place and the
+   * pure function stays free of I/O.
+   */
+  inlineCredentialPaths: string[];
 };
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -108,8 +117,56 @@ function hasDispatchApi(model: unknown): boolean {
  * Pure, and total on garbage: a missing, non-object or partial config yields no
  * findings rather than an error.
  */
+/**
+ * Every path under a provider block whose key names a credential AND whose value
+ * is a literal secret. Walks nested objects and arrays, because the credential
+ * an operator ends up with is not always a top-level `apiKey`: the custom
+ * onboarding flow writes `headers["api-key"]` for Azure
+ * (`commands/onboard-custom.ts`), and the retired scrub stripped nested header
+ * maps for the same reason.
+ *
+ * The key half is `isCredentialKey`, the gateway's ONE definition of "this is a
+ * secret" (agents/providers/schema.ts), shared with the providers-store seed and
+ * the RPC write boundary. The value half is this module's, and it is what stops
+ * the walk reporting an environment reference as a config secret.
+ */
+function collectInlineCredentialPaths(
+  value: unknown,
+  path: string,
+  found: string[],
+  depth = 0,
+): void {
+  if (depth > 6) {
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) =>
+      collectInlineCredentialPaths(item, `${path}[${index}]`, found, depth + 1),
+    );
+    return;
+  }
+  const record = asRecord(value);
+  if (!record) {
+    return;
+  }
+  for (const [key, child] of Object.entries(record)) {
+    const childPath = `${path}.${key}`;
+    if (isCredentialKey(key)) {
+      if (isLiteralSecret(child)) {
+        found.push(childPath);
+      }
+      continue;
+    }
+    collectInlineCredentialPaths(child, childPath, found, depth + 1);
+  }
+}
+
 export function findProviderConfigIssues(parsed: unknown): ProviderConfigFindings {
-  const empty: ProviderConfigFindings = { cloudOllamaConfigKey: false, injectedCuratedRows: [] };
+  const empty: ProviderConfigFindings = {
+    cloudOllamaConfigKey: false,
+    injectedCuratedRows: [],
+    inlineCredentialPaths: [],
+  };
   const providers = asRecord(asRecord(asRecord(parsed)?.models)?.providers);
   if (!providers) {
     return empty;
@@ -132,7 +189,12 @@ export function findProviderConfigIssues(parsed: unknown): ProviderConfigFinding
     }
   }
 
-  return { cloudOllamaConfigKey, injectedCuratedRows };
+  const inlineCredentialPaths: string[] = [];
+  for (const [providerId, block] of Object.entries(providers)) {
+    collectInlineCredentialPaths(block, `models.providers.${providerId}`, inlineCredentialPaths);
+  }
+
+  return { cloudOllamaConfigKey, injectedCuratedRows, inlineCredentialPaths };
 }
 
 /**
@@ -144,9 +206,9 @@ export function findProviderConfigIssues(parsed: unknown): ProviderConfigFinding
  * the same sentence.
  */
 const RECONNECT_REMEDY =
-  "Connect it again under Settings > Providers (the providers.connect RPC): " +
-  "the key is stored in the encrypted vault and the config copy stops being read, " +
-  "so you can then delete it from openclaw.json.";
+  "Connecting the provider again under Settings > Providers (the providers.connect RPC) " +
+  "stores the key in the encrypted vault and stamps the account's cutover marker, after " +
+  "which the config copy is no longer read and can be removed.";
 
 export function formatCloudOllamaConfigKeyNotice(): string {
   return (
@@ -161,13 +223,42 @@ export function formatInjectedCuratedRowsNotice(rows: readonly string[]): string
   const listed = rows.slice(0, MAX_LISTED_ROWS).join(", ");
   const rest = rows.length - MAX_LISTED_ROWS;
   const tail = rest > 0 ? `, and ${rest} more` : "";
+  // Descriptive, not instruction-shaped: this text is prompt-visible, so an
+  // imperative reads to the model as a task it has been given. It states what is
+  // true and what removing the rows would mean; the operator decides.
   return (
     `openclaw.json defines ${rows.length} model row(s) for providers whose catalogue this ` +
     `build owns: ${listed}${tail}. An inline config row WINS over the gateway's curated ` +
     "registry, so those rows -- not the platform catalogue -- decide each model's context " +
     "window, cost and capabilities, and a row for a withdrawn model keeps it selectable. " +
-    "Nothing removes them any more. Delete those entries from models.providers.<id>.models " +
-    "in openclaw.json and the ids resolve from the registry again."
+    "Nothing removes them any more; without them those ids resolve from the registry."
+  );
+}
+
+/**
+ * The plaintext-credential notice, and why it fires on a VAULT-NATIVE install
+ * only.
+ *
+ * On a legacy-compatible install an inline config credential is a supported,
+ * documented source that dispatch reads (last) and that the operator may have
+ * had there for months: nothing about retiring the scrubs changed it, and a
+ * notice on every such tenant every boot is the noise this module exists to
+ * avoid. A vault-native install is the opposite case. It keeps credentials in
+ * the vault by construction, the retired connection scrub used to be what moved
+ * a stray inline key out of config, and a live route still puts one there --
+ * `commands/onboard-custom.ts` writes `apiKey` (and Azure `headers["api-key"]`)
+ * straight into the provider block. So on those installs the key now sits in
+ * plain text with nothing coming to collect it, and that is worth one line.
+ */
+export function formatInlineCredentialNotice(paths: readonly string[]): string {
+  const listed = paths.slice(0, MAX_LISTED_ROWS).join(", ");
+  const rest = paths.length - MAX_LISTED_ROWS;
+  const tail = rest > 0 ? `, and ${rest} more` : "";
+  return (
+    `openclaw.json holds ${paths.length} provider credential(s) in plain text: ` +
+    `${listed}${tail}. This installation keeps its credentials in the encrypted vault, so ` +
+    "these are outside it, and anything that can read the config file can read them. " +
+    `${RECONNECT_REMEDY}`
   );
 }
 
@@ -191,10 +282,12 @@ export async function reportProviderConfigNotices(deps?: {
   append?: typeof appendBootSystemEntry;
   resolveSessionKey?: () => string;
   readParsedConfig?: () => Promise<unknown>;
+  isVaultNative?: () => boolean;
   now?: () => number;
 }): Promise<{ reported: string[] }> {
   const append = deps?.append ?? appendBootSystemEntry;
   const resolveSessionKey = deps?.resolveSessionKey ?? resolveMainSessionKeyFromConfig;
+  const isVaultNative = deps?.isVaultNative ?? (() => isVaultNativeInstallation());
   const processStart = deps?.now ? deps.now() : PROCESS_START_MS;
   const reported: string[] = [];
   try {
@@ -210,6 +303,20 @@ export async function reportProviderConfigNotices(deps?: {
         text: formatCloudOllamaConfigKeyNotice(),
         // The PATH, never the value: this entry is durable and reaches the model.
         data: { source: "provider-config", key: CLOUD_OLLAMA_KEY_PATH },
+      });
+    }
+    // Gated, and gated HERE rather than in the finder: one decision, one place,
+    // and the pure function stays testable without a filesystem.
+    if (findings.inlineCredentialPaths.length > 0 && isVaultNative()) {
+      notices.push({
+        finding: "inline-credential",
+        text: formatInlineCredentialNotice(findings.inlineCredentialPaths),
+        // Paths only. The entry is durable and reaches the model.
+        data: {
+          source: "provider-config",
+          keys: findings.inlineCredentialPaths.slice(0, MAX_LISTED_ROWS),
+          count: findings.inlineCredentialPaths.length,
+        },
       });
     }
     if (findings.injectedCuratedRows.length > 0) {
