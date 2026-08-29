@@ -42,7 +42,7 @@ import {
   WorkspaceShowInput,
   WorkspaceWriteFileInput,
 } from "easy/plugin-sdk/easy-tool-registry";
-import { getJob, getJobIdForSession, updatePlanTimestampForWorkspace } from "../registry.js";
+import { getJob, getJobIdForSession, updatePlanTimestampForWorkspace } from "easy/plugin-sdk/easy-jobs";
 import { getFlowdownCompileDispatch } from "../flowdownCompileDispatchRegistry.js";
 import { listProjectsForEntity } from "easy/plugin-sdk/projects";
 import {

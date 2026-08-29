@@ -1,5 +1,4 @@
-// Characterisation pins for the RUNS half of the orchestration store
-// (chunk 15: plugin/src/registry.ts -> easyclaw/src/jobs/store/).
+// The RUNS half of the orchestration store.
 //
 // A job's runs are ordered by an explicit `order` column rather than by time,
 // and the job row carries a denormalised copy of the run ids that only the
@@ -8,19 +7,16 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodePath from "node:path";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { subscribeDomainEvents } from "easy/plugin-sdk/easy-domain-events";
-import type { DomainEvent } from "easy/plugin-sdk/easy-domain-events";
 import {
-  appendJobRunId,
-  getJob,
-  insertRun,
-  listRuns,
-  saveJob,
-  saveRuns,
-  updateRun,
-} from "../../plugin/src/registry.js";
-import { dropTempStore, makeTempStoreDir, mkJob, mkRun, T0 } from "./jobs-store-support.js";
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
+import type { DomainEvent } from "../../infra/domain-events/types.js";
+import { getJob, saveJob } from "./jobs.js";
+import { appendJobRunId, insertRun, listRuns, saveRuns, updateRun } from "./runs.js";
+import { dropTempStore, makeTempStoreDir, mkJob, mkRun, T0 } from "./store-test-support.js";
 
 const JOB = "job-runs";
 
@@ -30,7 +26,7 @@ let unsubscribe: (() => void) | undefined;
 
 beforeEach(() => {
   tmpDir = makeTempStoreDir("jobs-store-runs");
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
   seen = [];
   unsubscribe = subscribeDomainEvents((event) => {
     seen.push(event);
@@ -40,8 +36,8 @@ beforeEach(() => {
 afterEach(() => {
   unsubscribe?.();
   unsubscribe = undefined;
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   dropTempStore(tmpDir);
 });
 
@@ -91,7 +87,7 @@ describe("run read shapes", () => {
   it("parses a stringified order, and falls back to 0 when it is not a number", async () => {
     await insertRun(mkRun("r1", JOB));
     await insertRun(mkRun("r2", JOB));
-    const db = getDb();
+    const db = getOrchestrationDb();
     db.prepare(`UPDATE runs SET "order" = '7' WHERE id = 'r1'`).run();
     db.prepare(`UPDATE runs SET "order" = 'not a number' WHERE id = 'r2'`).run();
 

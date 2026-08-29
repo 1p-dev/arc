@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskAddInput } from "easy/plugin-sdk/easy-tool-registry";
-import { appendActivity, buildActivity, getJob, listRuns, listTasks, insertRun, updateRun, appendJobRunId, insertTask } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listRuns, listTasks, insertRun, updateRun, appendJobRunId, insertTask } from "easy/plugin-sdk/easy-jobs";
 import { withJobLock } from "../job-mutex.js";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { authoriseRunMutation, refusedContent } from "./task-authorise.js";

@@ -23,7 +23,7 @@ import {
   listTasks,
   claimTaskConditional,
   updateTaskFields,
-} from "../../plugin/src/registry.js";
+} from "easy/plugin-sdk/easy-jobs";
 import { findMissingDeclaredOutputs } from "../../plugin/src/tools/task-complete.js";
 import { TaskCompleteInput } from "easy/plugin-sdk/easy-tool-registry";
 import type { Job, Task } from "easy/plugin-sdk/easy-orchestration";

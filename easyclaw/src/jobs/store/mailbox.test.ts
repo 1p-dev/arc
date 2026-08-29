@@ -1,6 +1,4 @@
-// Characterisation pins for the MAILBOX and ACTIVITY halves of the
-// orchestration store (chunk 15: plugin/src/registry.ts ->
-// easyclaw/src/jobs/store/).
+// The MAILBOX and the ACTIVITY log.
 //
 // The mailbox is how agents and the operator talk to each other about a job,
 // and it had no direct test at all. What matters and is pinned here: the
@@ -11,19 +9,16 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodePath from "node:path";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { subscribeDomainEvents } from "easy/plugin-sdk/easy-domain-events";
-import type { DomainEvent } from "easy/plugin-sdk/easy-domain-events";
 import {
-  appendActivity,
-  appendMessage,
-  buildActivity,
-  listActivities,
-  listMessages,
-  markMessagesRead,
-  saveMessages,
-} from "../../plugin/src/registry.js";
-import { dropTempStore, makeTempStoreDir, mkActivity, mkMessage, T0 } from "./jobs-store-support.js";
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
+import type { DomainEvent } from "../../infra/domain-events/types.js";
+import { appendActivity, buildActivity, listActivities } from "./activities.js";
+import { appendMessage, listMessages, markMessagesRead, saveMessages } from "./mailbox.js";
+import { dropTempStore, makeTempStoreDir, mkActivity, mkMessage, T0 } from "./store-test-support.js";
 
 const JOB = "job-mailbox";
 
@@ -33,7 +28,7 @@ let unsubscribe: (() => void) | undefined;
 
 beforeEach(() => {
   tmpDir = makeTempStoreDir("jobs-store-mailbox");
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
   seen = [];
   unsubscribe = subscribeDomainEvents((event) => {
     seen.push(event);
@@ -43,8 +38,8 @@ beforeEach(() => {
 afterEach(() => {
   unsubscribe?.();
   unsubscribe = undefined;
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   dropTempStore(tmpDir);
 });
 
@@ -98,7 +93,7 @@ describe("mailbox reads", () => {
   });
 
   it("reads inputNeeded as a boolean whatever the column holds", async () => {
-    const db = getDb();
+    const db = getOrchestrationDb();
     const insert = db.prepare(
       `INSERT INTO messages (id, jobId, fromAgentId, inputNeeded, body, sentAt, readBy)
        VALUES (?, ?, 'coord', ?, 'b', ?, '[]')`,

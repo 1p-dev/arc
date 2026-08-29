@@ -21,7 +21,7 @@ import {
   saveRuns,
   saveTasks,
   type JobView,
-} from "../../plugin/src/registry.js";
+} from "easy/plugin-sdk/easy-jobs";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const VIEWS: JobView[] = [

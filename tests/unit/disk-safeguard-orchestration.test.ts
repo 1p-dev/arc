@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   loadSeam: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/registry.js", () => ({
+vi.mock("easy/plugin-sdk/easy-jobs", () => ({
   listJobs: mocks.listJobs,
 }));
 

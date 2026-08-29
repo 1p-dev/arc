@@ -33,7 +33,7 @@ import {
   listRuns,
   listTasks,
   saveJob,
-} from "../registry.js";
+} from "easy/plugin-sdk/easy-jobs";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { listProjectsForEntity } from "easy/plugin-sdk/projects";
 import { JobCreateInput } from "easy/plugin-sdk/easy-tool-registry";

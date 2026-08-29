@@ -24,7 +24,7 @@ vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
   workspaceList: async () => (workspace ? [workspace] : []),
 }));
 
-vi.mock("../../plugin/src/registry.js", () => ({
+vi.mock("easy/plugin-sdk/easy-jobs", () => ({
   getJob: async () => null,
   listActivities: async () => [],
   listRuns: async () => [],

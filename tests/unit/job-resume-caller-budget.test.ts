@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { getJob, saveJob } from "../../plugin/src/registry.js";
+import { getJob, saveJob } from "easy/plugin-sdk/easy-jobs";
 import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
 import { resumeBudgetExhausted } from "../../plugin/src/job-safety.js";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";

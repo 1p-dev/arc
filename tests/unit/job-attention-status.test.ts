@@ -12,7 +12,7 @@ import {
   saveJob,
   saveRuns,
   saveTasks,
-} from "../../plugin/src/registry.js";
+} from "easy/plugin-sdk/easy-jobs";
 import { createJobCloseTool } from "../../plugin/src/tools/job-close.js";
 import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
 import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";

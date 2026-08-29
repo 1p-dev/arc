@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskFailInput } from "easy/plugin-sdk/easy-tool-registry";
-import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, updateTaskFields } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, updateTaskFields } from "easy/plugin-sdk/easy-jobs";
 import type { MailboxMessage } from "easy/plugin-sdk/easy-orchestration";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";

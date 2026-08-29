@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   resolveJobAgentSession: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/registry.js", () => ({
+vi.mock("easy/plugin-sdk/easy-jobs", () => ({
   appendMessage: mocks.appendMessage,
   getJob: mocks.getJob,
   listTasks: mocks.listTasks,

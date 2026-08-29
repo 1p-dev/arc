@@ -24,7 +24,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { saveJob, saveRuns } from "../../plugin/src/registry.js";
+import { saveJob, saveRuns } from "easy/plugin-sdk/easy-jobs";
 import { registerJobRpcs } from "../../plugin/src/rpc/job.js";
 import type { Job, Run } from "easy/plugin-sdk/easy-orchestration";
 

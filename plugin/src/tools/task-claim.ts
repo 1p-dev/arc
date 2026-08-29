@@ -1,6 +1,6 @@
 import * as fs from "fs/promises";
 import { TaskClaimInput } from "easy/plugin-sdk/easy-tool-registry";
-import { appendActivity, buildActivity, getJob, getTask, recordTaskSession, upsertJobTeamMember, listTasks, claimTaskConditional, updateTaskFields } from "../registry.js";
+import { appendActivity, buildActivity, getJob, getTask, recordTaskSession, upsertJobTeamMember, listTasks, claimTaskConditional, updateTaskFields } from "easy/plugin-sdk/easy-jobs";
 import { getAgentProfile } from "easy/plugin-sdk/easy-agents";
 import { validateJobAgentMembership } from "../job-project-scope.js";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";

@@ -23,8 +23,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const activity = vi.hoisted(() => ({ shouldThrow: false }));
-vi.mock("../../plugin/src/registry.js", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../plugin/src/registry.js")>();
+vi.mock("easy/plugin-sdk/easy-jobs", async (importOriginal) => {
+  const real = await importOriginal<typeof import("easy/plugin-sdk/easy-jobs")>();
   return {
     ...real,
     appendActivity: async (...args: Parameters<typeof real.appendActivity>) => {
@@ -38,7 +38,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { getJob, listRuns, listTasks, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
+import { getJob, listRuns, listTasks, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import { listWorkerRuns, recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
 import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";

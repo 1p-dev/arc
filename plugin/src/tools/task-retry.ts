@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskRetryInput } from "easy/plugin-sdk/easy-tool-registry";
-import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, updateTaskFields } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, updateTaskFields } from "easy/plugin-sdk/easy-jobs";
 import type { MailboxMessage } from "easy/plugin-sdk/easy-orchestration";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";

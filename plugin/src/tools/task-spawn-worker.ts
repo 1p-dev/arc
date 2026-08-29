@@ -44,7 +44,7 @@ import fs from "node:fs";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 
 import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
-import { getJob, listTasks, recordTaskSession } from "../registry.js";
+import { getJob, listTasks, recordTaskSession } from "easy/plugin-sdk/easy-jobs";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { governorCheck } from "../resource-governor.js";
@@ -669,7 +669,7 @@ export function createTaskSpawnWorkerTool(
         // extra job_status round-trip on the coordinator side. Reuse the
         // `job` resolved above for the workspace contract.
         const refreshed = job
-          ? (await import("../registry.js")).listTasks(jobId)
+          ? (await import("easy/plugin-sdk/easy-jobs")).listTasks(jobId)
           : null;
         const task = refreshed ? (await refreshed).find((t) => t.id === taskId) : claim.task;
 

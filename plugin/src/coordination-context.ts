@@ -13,7 +13,7 @@ import { getStateDir, statePath } from "easy/plugin-sdk/easy-paths";
 import { buildSandboxConstraints } from "easy/plugin-sdk/easy-job-sandbox";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 export { deriveRunStatus } from "./job-safety.js";
-import { saveJob } from "./registry.js";
+import { saveJob } from "easy/plugin-sdk/easy-jobs";
 import { initLocalWorkspace } from "easy/plugin-sdk/easy-workspaces";
 import type { Job, Run, Task, WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 import { truncateForModel } from "easy/plugin-sdk/easy-infra";

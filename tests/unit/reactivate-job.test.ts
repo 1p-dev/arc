@@ -9,7 +9,7 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { appendJobRunId, getJob, insertRun, saveJob } from "../../plugin/src/registry.js";
+import { appendJobRunId, getJob, insertRun, saveJob } from "easy/plugin-sdk/easy-jobs";
 import { reactivateJobIfNeeded } from "../../plugin/src/tools/reactivate-job.js";
 import type { Job, Run } from "easy/plugin-sdk/easy-orchestration";
 

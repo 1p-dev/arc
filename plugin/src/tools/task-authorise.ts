@@ -16,7 +16,7 @@
 // with no coordinatorSessionKey set are allowed too (legacy / pre-fix
 // rows). The guard fires only when we can prove a cross-lane intrusion.
 
-import { listRuns } from "../registry.js";
+import { listRuns } from "easy/plugin-sdk/easy-jobs";
 import type { Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 export interface AuthoriseResult {

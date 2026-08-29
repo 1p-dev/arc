@@ -20,7 +20,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { saveJob } from "../../plugin/src/registry.js";
+import { saveJob } from "easy/plugin-sdk/easy-jobs";
 import { createJobDeleteTool } from "../../plugin/src/tools/job-delete.js";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 

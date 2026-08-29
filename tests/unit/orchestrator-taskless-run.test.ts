@@ -6,7 +6,7 @@ import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-d
 import type { TaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { checkJob } from "../../plugin/src/orchestrator.js";
 import { resumeTriggerStillApplies } from "../../plugin/src/orchestrator-reconciliation.js";
-import { getJob, listMessages, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
+import { getJob, listMessages, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 // The coordinator's transcript decides whether the orchestrator believes a

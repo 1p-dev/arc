@@ -1,5 +1,4 @@
-// Characterisation pins for the TASKS half of the orchestration store
-// (chunk 15: plugin/src/registry.ts -> easyclaw/src/jobs/store/).
+// The TASKS half of the orchestration store.
 //
 // tests/unit/task-store-atomic.test.ts already pins the property that makes
 // the lost-update clobber impossible (one row per mutation). What is pinned
@@ -10,10 +9,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodePath from "node:path";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { subscribeDomainEvents } from "easy/plugin-sdk/easy-domain-events";
-import type { DomainEvent } from "easy/plugin-sdk/easy-domain-events";
-import type { Task } from "easy/plugin-sdk/easy-orchestration";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
+import type { DomainEvent } from "../../infra/domain-events/types.js";
+import type { Task } from "../../orchestration/types.js";
 import {
   claimTaskConditional,
   getTask,
@@ -22,8 +25,8 @@ import {
   listTasksByAgent,
   saveTasks,
   updateTaskFields,
-} from "../../plugin/src/registry.js";
-import { dropTempStore, makeTempStoreDir, mkTask, T0 } from "./jobs-store-support.js";
+} from "./tasks.js";
+import { dropTempStore, makeTempStoreDir, mkTask, T0 } from "./store-test-support.js";
 
 const JOB = "job-tasks";
 
@@ -33,7 +36,7 @@ let unsubscribe: (() => void) | undefined;
 
 beforeEach(() => {
   tmpDir = makeTempStoreDir("jobs-store-tasks");
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
   seen = [];
   unsubscribe = subscribeDomainEvents((event) => {
     seen.push(event);
@@ -44,8 +47,8 @@ afterEach(() => {
   unsubscribe?.();
   unsubscribe = undefined;
   vi.restoreAllMocks();
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   dropTempStore(tmpDir);
 });
 
@@ -113,7 +116,7 @@ describe("task read shapes", () => {
     // The column is NOT NULL, but SQLite's affinity leaves a non-numeric
     // string as TEXT, which is exactly what a bad writer would leave behind.
     await insertTask(JOB, mkTask("t1", JOB));
-    getDb().prepare("UPDATE tasks SET recoveryAttempts = 'many' WHERE id = 't1'").run();
+    getOrchestrationDb().prepare("UPDATE tasks SET recoveryAttempts = 'many' WHERE id = 't1'").run();
     expect((await getTask("t1", JOB))!.recoveryAttempts).toBe(0);
   });
 });

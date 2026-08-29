@@ -27,7 +27,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { resumeJob } from "../../plugin/src/orchestrator.js";
-import { getJob, listRuns, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
+import { getJob, listRuns, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-resume-dead-run";
@@ -173,7 +173,7 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     expect(payload.status).toBe("ok");
     expect(payload.revived).toMatchObject({ fromStatus: "active", runs: 1, tasks: 1 });
 
-    const { listTasks } = await import("../../plugin/src/registry.js");
+    const { listTasks } = await import("easy/plugin-sdk/easy-jobs");
     expect((await listRuns(JOB_ID)).find((r) => r.id === RUN_ID)?.status).toBe("active");
     expect((await listTasks(JOB_ID)).every((t) => t.status === "pending")).toBe(true);
   });
@@ -252,7 +252,7 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     const { createJobCancelTool } = await import("../../plugin/src/tools/job-cancel.js");
     const { reactivateJobIfNeeded } = await import("../../plugin/src/tools/reactivate-job.js");
     const { createJobResumeTool } = await import("../../plugin/src/tools/job-resume.js");
-    const { listTasks } = await import("../../plugin/src/registry.js");
+    const { listTasks } = await import("easy/plugin-sdk/easy-jobs");
 
     await saveJob(makeJob());
     await saveRuns(JOB_ID, [makeRun("active")]);

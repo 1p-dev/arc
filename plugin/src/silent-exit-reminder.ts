@@ -25,7 +25,7 @@ import { randomUUID } from "node:crypto";
 
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
-import { findClaimedTasksForSession } from "./registry.js";
+import { findClaimedTasksForSession } from "easy/plugin-sdk/easy-jobs";
 import { isOperatorEngaged } from "./operator-engagement.js";
 import { extractGatewayChannelFromSessionKey } from "easy/plugin-sdk/easy-routing";
 import {

@@ -1,5 +1,5 @@
 import { TeammateInboxInput } from "easy/plugin-sdk/easy-tool-registry";
-import { listMessages, markMessagesRead } from "../registry.js";
+import { listMessages, markMessagesRead } from "easy/plugin-sdk/easy-jobs";
 
 export function createTeammateInboxTool(agentId?: string) {
   return {

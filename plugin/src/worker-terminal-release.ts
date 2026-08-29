@@ -20,7 +20,7 @@
 
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "./coordinator-wake.js";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { appendActivity, buildActivity, findClaimedTasksForSession, recordTaskSession, updateTaskFields } from "./registry.js";
+import { appendActivity, buildActivity, findClaimedTasksForSession, recordTaskSession, updateTaskFields } from "easy/plugin-sdk/easy-jobs";
 import { clearWorkerInFlight } from "./tools/worker-inflight-tracker.js";
 import { getWorkerRunBySession, workerStatusFromHookOutcome } from "./worker-ledger.js";
 

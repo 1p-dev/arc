@@ -7,7 +7,7 @@ import {
   insertRun,
   listRuns,
   updateRun,
-} from "../registry.js";
+} from "easy/plugin-sdk/easy-jobs";
 import { withJobLock } from "../job-mutex.js";
 import type {
   FlowdownCompileWorkflow,

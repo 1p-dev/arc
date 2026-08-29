@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
 import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
-import { getJob, listRuns, listTasks, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
+import { getJob, listRuns, listTasks, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import { listWorkerRuns, recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
@@ -169,7 +169,7 @@ describe("resuming a cancelled job", () => {
     await call(cancelTool(), { jobId: JOB_ID, reason: "stop" });
     await call(resumeTool(), { jobId: JOB_ID, reason: "resume" });
 
-    const { listMessages } = await import("../../plugin/src/registry.js");
+    const { listMessages } = await import("easy/plugin-sdk/easy-jobs");
     const body = (await listMessages(JOB_ID)).at(-1)?.body ?? "";
     expect(body).toMatch(/revived/i);
     expect(body).toMatch(/worker_list/);

@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { getJob, listMessages, listRuns, saveJob, saveMessages, updateRun } from "../registry.js";
+import { getJob, listMessages, listRuns, saveJob, saveMessages, updateRun } from "easy/plugin-sdk/easy-jobs";
 import { clearOperatorAttention } from "../job-safety.js";
 import {
   describeOutstandingPlanItems,

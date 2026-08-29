@@ -1,4 +1,4 @@
-import { saveJob } from "../registry.js";
+import { saveJob } from "easy/plugin-sdk/easy-jobs";
 import { clearOperatorAttention, clearTerminalNotifications } from "../job-safety.js";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 

@@ -28,7 +28,7 @@ import {
   saveTasks,
   toJobSummary,
   updateRun,
-} from "../registry.js";
+} from "easy/plugin-sdk/easy-jobs";
 import {
   backfillRunSessionKeys,
   deriveRunStatus,

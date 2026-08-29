@@ -22,7 +22,7 @@ import { createJobCloseTool } from "../../plugin/src/tools/job-close.js";
 import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
 import { createRunCompleteTool } from "../../plugin/src/tools/run-complete.js";
 import { parsePlanCheckboxes } from "../../plugin/src/job-plan-progress.js";
-import { getJob, listMessages, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
+import { getJob, listMessages, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-plan-gate";

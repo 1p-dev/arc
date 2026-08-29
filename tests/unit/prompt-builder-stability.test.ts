@@ -168,7 +168,7 @@ vi.mock("easy/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
   isOrchestrationAgent: () => jobState.orchestration,
 }));
 
-vi.mock("../../plugin/src/registry.js", () => ({
+vi.mock("easy/plugin-sdk/easy-jobs", () => ({
   listJobs: async () => jobState.jobs,
   listRuns: async () => jobState.runs,
   listTasks: async () => jobState.tasks,

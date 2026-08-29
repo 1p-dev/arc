@@ -27,7 +27,7 @@ import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import type { TaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { resumeJob } from "../../plugin/src/orchestrator.js";
-import { getJob, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
+import { getJob, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import type { Job, Run } from "easy/plugin-sdk/easy-orchestration";
 
 // Capacity is not what this suite is about: say "available" to both questions

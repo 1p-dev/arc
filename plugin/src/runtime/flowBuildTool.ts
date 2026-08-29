@@ -47,7 +47,7 @@ import {
 } from "../flowRuntimeGateway.js";
 import { flowProjectEntityId } from "easy/plugin-sdk/projects";
 import { ensureProjectEntityLinked } from "easy/plugin-sdk/easy-projects-scope";
-import { getJob, getJobIdForSession, listJobs, listRuns, listTasks } from "../registry.js";
+import { getJob, getJobIdForSession, listJobs, listRuns, listTasks } from "easy/plugin-sdk/easy-jobs";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 import { getWorkerRunBySession } from "../worker-ledger.js";
 import {

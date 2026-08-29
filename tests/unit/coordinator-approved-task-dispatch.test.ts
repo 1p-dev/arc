@@ -41,7 +41,7 @@ import {
   listMessages,
   saveJob,
   updateTaskFields,
-} from "../../plugin/src/registry.js";
+} from "easy/plugin-sdk/easy-jobs";
 import { claimTaskInternal } from "../../plugin/src/tools/task-claim.js";
 import { createTaskApprovePlanTool } from "../../plugin/src/tools/task-approve-plan.js";
 import { createTaskRejectPlanTool } from "../../plugin/src/tools/task-reject-plan.js";

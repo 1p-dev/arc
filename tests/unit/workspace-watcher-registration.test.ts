@@ -47,7 +47,7 @@ vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   emitWorkspaceFilesUpdated: () => undefined,
 }));
 
-vi.mock("../../plugin/src/registry.js", () => ({
+vi.mock("easy/plugin-sdk/easy-jobs", () => ({
   updatePlanTimestampForWorkspace: () => undefined,
 }));
 

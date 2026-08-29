@@ -46,7 +46,7 @@ import {
   listTasks,
   saveJob,
   updateTaskFields,
-} from "../../plugin/src/registry.js";
+} from "easy/plugin-sdk/easy-jobs";
 import { JobCreateInput, JobRunInput } from "easy/plugin-sdk/easy-tool-registry";
 import { createFlowdownCheckCapabilitiesTool } from "../../plugin/src/tools/flowdown-check-capabilities.js";
 import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";

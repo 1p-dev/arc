@@ -1,9 +1,7 @@
-// Characterisation pins for the JOBS half of the orchestration store
-// (chunk 15: plugin/src/registry.ts -> easyclaw/src/jobs/store/).
+// The JOBS half of the orchestration store.
 //
-// Written against the plugin implementation where it sits, so the move can be
-// proved behaviour-preserving. Everything here runs against a real SQLite
-// store on a temp path, because the interesting behaviour IS the SQL: the
+// Everything here runs against a real SQLite store on a temp path, because the
+// interesting behaviour IS the SQL: the
 // insert-only `runs` column on the job upsert, the two delete paths' sweep of
 // the worker ledger, the workspace settle's four outcomes, the derived counts
 // and the read-time job/session lookup.
@@ -14,9 +12,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { subscribeDomainEvents } from "easy/plugin-sdk/easy-domain-events";
-import type { DomainEvent } from "easy/plugin-sdk/easy-domain-events";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
+import type { DomainEvent } from "../../infra/domain-events/types.js";
 import {
   clearJobs,
   countActiveRuns,
@@ -24,8 +26,6 @@ import {
   deleteRun,
   getJob,
   getJobIdForSession,
-  insertRun,
-  insertTask,
   listJobs,
   listJobsPaged,
   persistJobRecord,
@@ -33,8 +33,10 @@ import {
   toJobSummary,
   updatePlanTimestampForWorkspace,
   upsertJobTeamMember,
-} from "../../plugin/src/registry.js";
-import { dropTempStore, makeTempStoreDir, mkJob, mkRun, mkTask, T0 } from "./jobs-store-support.js";
+} from "./jobs.js";
+import { insertRun } from "./runs.js";
+import { insertTask } from "./tasks.js";
+import { dropTempStore, makeTempStoreDir, mkJob, mkRun, mkTask, T0 } from "./store-test-support.js";
 
 let tmpDir: string;
 let seen: DomainEvent[];
@@ -42,7 +44,7 @@ let unsubscribe: (() => void) | undefined;
 
 beforeEach(() => {
   tmpDir = makeTempStoreDir("jobs-store-jobs");
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
   seen = [];
   unsubscribe = subscribeDomainEvents((event) => {
     seen.push(event);
@@ -52,8 +54,8 @@ beforeEach(() => {
 afterEach(() => {
   unsubscribe?.();
   unsubscribe = undefined;
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   dropTempStore(tmpDir);
 });
 
@@ -105,7 +107,7 @@ describe("row shape: what comes back out of the jobs table", () => {
     // Any `job.team.members.some(...)` on it threw out of before_prompt_build,
     // and EasyClaw then silently fell back to its native base prompt.
     await saveJob(mkJob("j1"));
-    getDb()
+    getOrchestrationDb()
       .prepare("UPDATE jobs SET team = ? WHERE id = ?")
       .run(JSON.stringify({ coordinator: { agentId: "c", role: "coordinator", mode: "normal" } }), "j1");
 
@@ -117,7 +119,7 @@ describe("row shape: what comes back out of the jobs table", () => {
 
   it("normalises an absent team to a whole one rather than throwing", async () => {
     await saveJob(mkJob("j1"));
-    getDb().prepare("UPDATE jobs SET team = '' WHERE id = ?").run("j1");
+    getOrchestrationDb().prepare("UPDATE jobs SET team = '' WHERE id = ?").run("j1");
 
     const job = await getJob("j1");
     expect(job!.team).toEqual({
@@ -313,7 +315,7 @@ describe("getJobIdForSession", () => {
 
   it("falls back to the worker ledger when no run claims the key", async () => {
     await saveJob(mkJob("j1"));
-    getDb()
+    getOrchestrationDb()
       .prepare(
         `INSERT INTO job_worker_runs (id, jobId, runId, taskId, agentId, workerSessionKey, spawnedAt, status)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -450,7 +452,7 @@ describe("clearJobs", () => {
     await saveJob(mkJob("j1"));
     await insertRun(mkRun("r1", "j1"));
     await insertTask("j1", mkTask("t1", "j1"));
-    const db = getDb();
+    const db = getOrchestrationDb();
     db.prepare(
       `INSERT INTO messages (id, jobId, fromAgentId, inputNeeded, body, sentAt, readBy)
        VALUES (?, ?, ?, 0, ?, ?, '[]')`,
@@ -475,7 +477,7 @@ describe("deleteJob", () => {
     await saveJob(mkJob(id, { workspaces: workspaces as never }));
     await insertRun(mkRun(`${id}-r1`, id));
     await insertTask(id, mkTask(`${id}-t1`, id));
-    const db = getDb();
+    const db = getOrchestrationDb();
     db.prepare(
       `INSERT INTO messages (id, jobId, fromAgentId, inputNeeded, body, sentAt, readBy)
        VALUES (?, ?, ?, 0, ?, ?, '[]')`,
@@ -490,7 +492,7 @@ describe("deleteJob", () => {
   }
 
   function counts(id: string): Record<string, number> {
-    const db = getDb();
+    const db = getOrchestrationDb();
     const one = (sql: string): number =>
       ((db.prepare(sql).get(id) as { c: number } | undefined)?.c ?? 0);
     return {
@@ -570,7 +572,7 @@ describe("deleteJob", () => {
 
   it("still reports the delete when the workspace row is unreadable JSON", async () => {
     await seedJob("j1");
-    getDb().prepare("UPDATE jobs SET workspaces = 'not json' WHERE id = ?").run("j1");
+    getOrchestrationDb().prepare("UPDATE jobs SET workspaces = 'not json' WHERE id = ?").run("j1");
 
     expect(await deleteJob("j1")).toEqual({ deleted: true });
   });
@@ -583,7 +585,7 @@ describe("deleteRun", () => {
     await insertRun(mkRun("r2", "j1"));
     await insertTask("j1", mkTask("t1", "j1", { runId: "r1" }));
     await insertTask("j1", mkTask("t2", "j1", { runId: "r2" }));
-    const db = getDb();
+    const db = getOrchestrationDb();
     db.prepare(
       `INSERT INTO activities (id, jobId, taskId, kind, agent, timestamp) VALUES (?, ?, ?, ?, ?, ?)`,
     ).run("a1", "j1", "t1", "log", "coord", T0);
@@ -603,7 +605,7 @@ describe("deleteRun", () => {
     const result = await deleteRun("j1", "r1");
 
     expect(result).toEqual({ deleted: true });
-    const db = getDb();
+    const db = getOrchestrationDb();
     expect(db.prepare("SELECT id FROM runs WHERE jobId = 'j1'").all()).toEqual([{ id: "r2" }]);
     expect(db.prepare("SELECT id FROM tasks WHERE jobId = 'j1'").all()).toEqual([{ id: "t2" }]);
     expect(db.prepare("SELECT id FROM activities WHERE jobId = 'j1'").all()).toEqual([{ id: "a2" }]);

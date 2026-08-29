@@ -1,7 +1,7 @@
 import type { FlowdownCompileDispatch } from "./flowdownCompileDispatchRegistry.js";
 import { clearFlowdownCompileDispatches, refreshFlowdownCompileDispatches } from "./flowdownCompileDispatchRegistry.js";
 import { consumeIssuedFlowdownJobDispatchPermit } from "./flowdownDispatchPermitRegistry.js";
-import { persistJobRecord, publishJobSaved } from "./registry.js";
+import { persistJobRecord, publishJobSaved } from "easy/plugin-sdk/easy-jobs";
 import { rollbackClaim } from "./tools/task-claim.js";
 import type { FlowdownCompileWorkflow, Job } from "easy/plugin-sdk/easy-orchestration";
 import { isWorkerTerminal, listWorkerRuns, markWorkerTerminal } from "./worker-ledger.js";

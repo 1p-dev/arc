@@ -8,7 +8,7 @@ import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/d
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createProject, setProjectLink, setSessionProjectId } from "easy/plugin-sdk/projects";
 import { createProvisionedProject } from "../../plugin/src/project-setup.js";
-import { listJobs, listRuns } from "../../plugin/src/registry.js";
+import { listJobs, listRuns } from "easy/plugin-sdk/easy-jobs";
 import {
   createJobCreateTool,
   resolveJobCreatedBySession,

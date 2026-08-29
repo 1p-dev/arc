@@ -1,5 +1,5 @@
 import { JobStatusInput } from "easy/plugin-sdk/easy-tool-registry";
-import { getJob, listMessages, listRuns, listTasks } from "../registry.js";
+import { getJob, listMessages, listRuns, listTasks } from "easy/plugin-sdk/easy-jobs";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 import { getAgentProfile } from "easy/plugin-sdk/easy-agents";
 import { deriveRunStatus } from "../job-safety.js";

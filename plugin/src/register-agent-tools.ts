@@ -8,7 +8,7 @@ import { createJobCreateTool, resolveJobCreatedBySession } from "./tools/job-cre
 import { createJobListTool } from "./tools/job-list.js";
 import { createJobResumeTool } from "./tools/job-resume.js";
 import { resumeJob } from "./orchestrator.js";
-import { getJob } from "./registry.js";
+import { getJob } from "easy/plugin-sdk/easy-jobs";
 import { createTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { createJobStatusTool } from "./tools/job-status.js";
 import { createJobRunTool } from "./tools/job-run.js";

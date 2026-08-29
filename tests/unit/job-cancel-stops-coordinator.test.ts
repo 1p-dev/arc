@@ -24,7 +24,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
-import { saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
+import { saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-cancel-stops-coordinator";

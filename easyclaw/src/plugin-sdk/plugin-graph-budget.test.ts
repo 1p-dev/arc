@@ -298,6 +298,22 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // canon path resolver under all of it. Measured by scripts/add-seam.mjs
     // with the metafile method above; reaches no channel extension.
     { subpath: "easy-skills", modules: 3585 },
+    // Chunk 15's jobs store: the writer of record for jobs, runs, tasks,
+    // messages, activities and task_sessions in jobs/orchestration.db, read and
+    // written by the ~40 job/task/run/teammate tools, the orchestrator, the job
+    // RPCs and the workspace watcher.
+    // 135 = the eight store modules, the orchestration store and its migrator
+    // (the easy-orchestration-db row's 26), the domain-event publishers and bus
+    // (the easy-domain-events row's 31, which shares the store's leaves), and
+    // the projects store the two delete paths and the project-scoped listings
+    // read -- which is where nearly all of it comes from: the easy-projects-scope
+    // row measures that same graph at 129. It is not new weight for the plugin.
+    // `registry.ts` imported `easy/plugin-sdk/projects`, `easy-domain-events`
+    // and `easy-orchestration-db` before it moved, so every one of these modules
+    // was already in the graph of every plugin file that touched a job.
+    // Measured 2026-08-29 with the metafile method above; reaches no channel
+    // extension.
+    { subpath: "easy-jobs", modules: 135 },
   ];
 
 describe("migration seam import graph budget", () => {

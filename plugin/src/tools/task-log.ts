@@ -1,5 +1,5 @@
 import { TaskLogInput } from "easy/plugin-sdk/easy-tool-registry";
-import { listTasks, appendActivity, buildActivity } from "../registry.js";
+import { listTasks, appendActivity, buildActivity } from "easy/plugin-sdk/easy-jobs";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import { touchWorkerSession, workerCancellationRequested } from "../worker-ledger.js";

@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TeammateMessageInput } from "easy/plugin-sdk/easy-tool-registry";
-import { appendMessage, getJob, listTasks } from "../registry.js";
+import { appendMessage, getJob, listTasks } from "easy/plugin-sdk/easy-jobs";
 import {
   formatTeammatePost,
   resolveJobAgentSession,

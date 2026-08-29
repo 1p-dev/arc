@@ -27,7 +27,7 @@ import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { retireClearedFlowdownStages } from "../../plugin/src/flowdownWorkflowReplacement.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
-import { getTask, insertRun, insertTask, saveJob } from "../../plugin/src/registry.js";
+import { getTask, insertRun, insertTask, saveJob } from "easy/plugin-sdk/easy-jobs";
 import { claimTaskInternal } from "../../plugin/src/tools/task-claim.js";
 import {
   getWorkerRunBySession,

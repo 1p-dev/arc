@@ -18,7 +18,7 @@ import type {
   DiskSafeguardChangeEvent,
   DiskSafeguardStatus,
 } from "easy/plugin-sdk/resource-monitor";
-import { listJobs } from "./registry.js";
+import { listJobs } from "easy/plugin-sdk/easy-jobs";
 import { loadDiskSafeguardSeam } from "./disk-safeguard-seam.js";
 import { createJobCancelTool } from "./tools/job-cancel.js";
 

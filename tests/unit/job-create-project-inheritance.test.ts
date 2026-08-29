@@ -12,7 +12,7 @@ import {
   setSessionProjectId,
 } from "easy/plugin-sdk/projects";
 import { createProvisionedProject } from "../../plugin/src/project-setup.js";
-import { listJobs } from "../../plugin/src/registry.js";
+import { listJobs } from "easy/plugin-sdk/easy-jobs";
 import { createJobCreateTool } from "../../plugin/src/tools/job-create.js";
 
 /**

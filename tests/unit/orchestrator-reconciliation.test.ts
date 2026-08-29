@@ -11,7 +11,7 @@ import {
   saveJob,
   saveRuns,
   saveTasks,
-} from "../../plugin/src/registry.js";
+} from "easy/plugin-sdk/easy-jobs";
 import {
   createJobProvideInputTool,
   createJobRequestInputTool,

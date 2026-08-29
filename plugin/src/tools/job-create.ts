@@ -9,7 +9,7 @@ import {
   publishJobSaved,
   saveJob,
   updateRun,
-} from "../registry.js";
+} from "easy/plugin-sdk/easy-jobs";
 import { initLocalWorkspace, jobDirInWorkspace } from "easy/plugin-sdk/easy-workspaces";
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
 import type {

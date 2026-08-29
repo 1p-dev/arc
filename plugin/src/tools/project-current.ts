@@ -4,7 +4,7 @@ import {
   listProjectsForEntity,
   resolveProjectIdByIdOrName,
 } from "easy/plugin-sdk/projects";
-import { getJobIdForSession } from "../registry.js";
+import { getJobIdForSession } from "easy/plugin-sdk/easy-jobs";
 import { changeSessionProject } from "easy/plugin-sdk/easy-session-index";
 
 function assertJobProjectSwitchAllowed(sessionKey: string, targetProjectId: string): void {

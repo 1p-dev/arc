@@ -5,7 +5,7 @@ import {
   listMessages,
   saveJob,
   saveMessages,
-} from "../registry.js";
+} from "easy/plugin-sdk/easy-jobs";
 import { clearTerminalNotifications } from "../job-safety.js";
 import { reviveCancelledJobWork } from "../job-revive.js";
 

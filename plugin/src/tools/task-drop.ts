@@ -1,5 +1,5 @@
 import { TaskDropInput } from "easy/plugin-sdk/easy-tool-registry";
-import { appendActivity, buildActivity, getJob, listTasks, recordTaskSession, saveJob, updateTaskFields } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listTasks, recordTaskSession, saveJob, updateTaskFields } from "easy/plugin-sdk/easy-jobs";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";

@@ -1,6 +1,4 @@
-// Characterisation pins for the TASK SESSION TIMELINE half of the
-// orchestration store (chunk 15: plugin/src/registry.ts ->
-// easyclaw/src/jobs/store/).
+// The TASK SESSION TIMELINE.
 //
 // task_sessions is the append-only record of every session that ever touched a
 // task, and it backs the Team tab, the silent-exit reminder and logs_query's
@@ -11,17 +9,21 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodePath from "node:path";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { saveJob } from "./jobs.js";
+import { insertRun } from "./runs.js";
 import {
   findClaimedTasksForSession,
-  insertRun,
-  insertTask,
   listJobSessions,
   listTaskSessions,
   recordTaskSession,
-  saveJob,
-} from "../../plugin/src/registry.js";
-import { dropTempStore, makeTempStoreDir, mkJob, mkRun, mkTask } from "./jobs-store-support.js";
+} from "./task-sessions.js";
+import { insertTask } from "./tasks.js";
+import { dropTempStore, makeTempStoreDir, mkJob, mkRun, mkTask } from "./store-test-support.js";
 
 const JOB = "job-sessions";
 
@@ -29,17 +31,17 @@ let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = makeTempStoreDir("jobs-store-task-sessions");
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
 });
 
 afterEach(() => {
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   dropTempStore(tmpDir);
 });
 
 function rawSessions(): Array<Record<string, unknown>> {
-  return getDb()
+  return getOrchestrationDb()
     .prepare("SELECT * FROM task_sessions ORDER BY rowid ASC")
     .all() as Array<Record<string, unknown>>;
 }
@@ -56,7 +58,7 @@ function seedSession(over: Record<string, unknown>): void {
     message: null,
     ...over,
   };
-  getDb()
+  getOrchestrationDb()
     .prepare(
       `INSERT INTO task_sessions (id, jobId, taskId, sessionKey, agentId, role, recordedAt, message)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,

@@ -50,7 +50,7 @@ import {
   sessionIndexSetProjectId,
   sessionIndexSetProjectIds,
 } from "../../easyclaw/src/chat-catalog/session-index.js";
-import { clearJobs, deleteJob, listJobsPaged, listJobsView } from "../../plugin/src/registry.js";
+import { clearJobs, deleteJob, listJobsPaged, listJobsView } from "easy/plugin-sdk/easy-jobs";
 import { filterSearchHitsForProject } from "../../plugin/src/rpc/search-events.js";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 import { createProjectListTool } from "../../plugin/src/tools/project-list.js";

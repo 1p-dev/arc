@@ -11,7 +11,7 @@ import {
   saveMessages,
   saveRuns,
   saveTasks,
-} from "../registry.js";
+} from "easy/plugin-sdk/easy-jobs";
 import { listWorkerRuns, markWorkerTerminal } from "../worker-ledger.js";
 import {
   queueJobCancellationTurn,

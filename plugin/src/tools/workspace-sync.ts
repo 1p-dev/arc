@@ -12,7 +12,7 @@ import {
   redactGoogleWorkspaceDriveSecrets,
   resolveGoogleWorkspaceDriveFs,
 } from "easy/plugin-sdk/easy-workspaces";
-import { getJob } from "../registry.js";
+import { getJob } from "easy/plugin-sdk/easy-jobs";
 import { OAUTH_PROVIDERS } from "easy/plugin-sdk/easy-orchestration";
 import type {
   OAuthProvider,

@@ -1,5 +1,5 @@
 import { DebugJobTraceInput } from "easy/plugin-sdk/easy-tool-registry";
-import { getJob, listRuns, listTasks, listActivities } from "../registry.js";
+import { getJob, listRuns, listTasks, listActivities } from "easy/plugin-sdk/easy-jobs";
 import { loadSessionStore, resolveSessionFile, analyseTranscriptTokens, readSystemPrompt, parseAgentIdFromKey, indexDeletedSessions, findDeletedTranscriptByTime, type SessionMeta, type TokenBreakdown, type DeletedSessionEntry } from "easy/plugin-sdk/easy-session-files";
 
 type SessionProbe = {

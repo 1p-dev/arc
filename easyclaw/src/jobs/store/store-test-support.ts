@@ -1,4 +1,4 @@
-// Shared fixtures for the jobs-store characterisation pins (chunk 15).
+// Shared fixtures for the jobs-store suites.
 //
 // The store is the writer of record for jobs, runs, tasks, messages,
 // activities and task_sessions in jobs/orchestration.db. These builders make a
@@ -14,7 +14,7 @@ import type {
   Run,
   Task,
   TaskActivity,
-} from "easy/plugin-sdk/easy-orchestration";
+} from "../../orchestration/types.js";
 
 export const T0 = "2026-08-01T00:00:00.000Z";
 

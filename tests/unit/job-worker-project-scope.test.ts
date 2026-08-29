@@ -15,7 +15,7 @@ import {
   insertRun,
   insertTask,
   saveJob,
-} from "../../plugin/src/registry.js";
+} from "easy/plugin-sdk/easy-jobs";
 import { claimTaskInternal } from "../../plugin/src/tools/task-claim.js";
 import { createTaskSpawnWorkerTool } from "../../plugin/src/tools/task-spawn-worker.js";
 import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";

@@ -14,7 +14,7 @@ import {
   saveMessages,
   updateTaskFields,
   updateRun,
-} from "./registry.js";
+} from "easy/plugin-sdk/easy-jobs";
 import { withJobLock } from "./job-mutex.js";
 import { resolveJobOperatorSession } from "./job-operator-address.js";
 import { ensureJobWorkspace, makeCoordinationSessionKey, transcriptAgeMs } from "./coordination-context.js";

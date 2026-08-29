@@ -1,4 +1,4 @@
-import { listJobs } from "../registry.js";
+import { listJobs } from "easy/plugin-sdk/easy-jobs";
 
 export function createJobListTool() {
   return {

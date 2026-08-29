@@ -1,0 +1,558 @@
+/**
+ * The jobs table: reads, the upsert, the team merge, and the two delete paths.
+ *
+ * The store is the writer of record for `jobs` in `jobs/orchestration.db`, and
+ * two of its rules are load bearing enough to say out loud here: the job's
+ * denormalised `runs` array is INSERT-ONLY on the upsert (only the narrow
+ * appendJobRunId / deleteRun operations may change it, so a full save from a
+ * stale snapshot cannot erase a run appended in the meantime), and everything a
+ * delete must ALWAYS do -- the worker ledger, the project links, the directory
+ * on disk -- lives beside the rows it deletes rather than in a caller.
+ */
+
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { getOrchestrationDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import {
+  emitJobDeleted,
+  emitJobUpdated,
+  emitRunsUpdated,
+  emitTasksUpdated,
+} from "../../infra/domain-events/publishers.js";
+import { deleteLinksForEntity, projectMembershipSet } from "../../projects/store.js";
+import type { Job, JobSummary, TeamMember } from "../../orchestration/types.js";
+import { normaliseJobTeam, rowToJob, sql } from "./rows.js";
+
+// ---------------------------------------------------------------------------
+// Jobs
+// ---------------------------------------------------------------------------
+
+export async function listJobs(_base?: string): Promise<Job[]> {
+  const db = getOrchestrationDb();
+  const rows = db.prepare("SELECT * FROM jobs ORDER BY updatedAt DESC").all() as Record<string, unknown>[];
+  const jobs = rows.map(rowToJob);
+  attachJobCounts(db, jobs);
+  return jobs;
+}
+
+/**
+ * Aggregate active-run count for the header badge: runs in status 'active' that
+ * belong to a job whose status is also 'active'. Matches the UI's previous
+ * derivation (summing counts.runsActive over active jobs) but as a single COUNT
+ * query, so the header no longer pulls the whole job list (~118 KB) just to add
+ * up one integer. Backs the `job.stats` RPC.
+ */
+export function countActiveRuns(): number {
+  const db = getOrchestrationDb();
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS cnt FROM runs
+       WHERE status = 'active'
+         AND jobId IN (SELECT id FROM jobs WHERE status = 'active')`,
+    )
+    .get() as { cnt?: number } | undefined;
+  return row?.cnt ?? 0;
+}
+
+/**
+ * Project a full {@link Job} down to the {@link JobSummary} shipped to list
+ * views — strips the two large free-text blobs (`description`, `plan`) and
+ * passes everything else through. Used by the `job.list` RPC when the caller
+ * asks for `summary: true`; the full text is still available via `job.get`.
+ */
+export function toJobSummary(job: Job): JobSummary {
+  const { description: _description, plan: _plan, team, orchestrator, ...rest } = job;
+  return {
+    ...rest,
+    team: {
+      coordinator: team.coordinator,
+      members: (team.members ?? []).map((m) => ({ agentId: m.agentId, role: m.role })),
+      config: team.config,
+    },
+    orchestrator: orchestrator && {
+      needsResume: orchestrator.needsResume,
+      needsResumeReason: orchestrator.needsResumeReason,
+      pendingReview: orchestrator.pendingReview && { summary: orchestrator.pendingReview.summary },
+      bailedOutAt: orchestrator.bailedOutAt,
+      needsOperatorAt: orchestrator.needsOperatorAt,
+      needsOperatorReason: orchestrator.needsOperatorReason,
+    },
+  };
+}
+
+function attachJobCounts(db: ReturnType<typeof getOrchestrationDb>, jobs: Job[]): void {
+  if (jobs.length === 0) return;
+  const ids = jobs.map((j) => j.id);
+  const placeholders = ids.map(() => "?").join(",");
+
+  const taskRows = db
+    .prepare(`SELECT jobId, status, COUNT(*) as cnt FROM tasks WHERE jobId IN (${placeholders}) GROUP BY jobId, status`)
+    .all(...ids) as Array<{ jobId: string; status: string; cnt: number }>;
+
+  const runRows = db
+    .prepare(`SELECT jobId, status, COUNT(*) as cnt FROM runs WHERE jobId IN (${placeholders}) GROUP BY jobId, status`)
+    .all(...ids) as Array<{ jobId: string; status: string; cnt: number }>;
+
+  const agentRows = db
+    .prepare(`SELECT DISTINCT jobId, assignedTo FROM tasks WHERE jobId IN (${placeholders}) AND assignedTo IS NOT NULL`)
+    .all(...ids) as Array<{ jobId: string; assignedTo: string }>;
+
+  const taskMap = new Map<string, { total: number; done: number; failed: number }>();
+  for (const r of taskRows) {
+    const entry = taskMap.get(r.jobId) ?? { total: 0, done: 0, failed: 0 };
+    entry.total += r.cnt;
+    if (r.status === "done") entry.done += r.cnt;
+    if (r.status === "failed") entry.failed += r.cnt;
+    taskMap.set(r.jobId, entry);
+  }
+
+  const runMap = new Map<string, { total: number; active: number; done: number; failed: number }>();
+  for (const r of runRows) {
+    const entry = runMap.get(r.jobId) ?? { total: 0, active: 0, done: 0, failed: 0 };
+    entry.total += r.cnt;
+    if (r.status === "active") entry.active += r.cnt;
+    if (r.status === "done") entry.done += r.cnt;
+    if (r.status === "failed") entry.failed += r.cnt;
+    runMap.set(r.jobId, entry);
+  }
+
+  const agentMap = new Map<string, string[]>();
+  const SKIP_AGENTS = new Set(["coordinator", "unknown"]);
+  for (const r of agentRows) {
+    if (SKIP_AGENTS.has(r.assignedTo)) continue;
+    const entry = agentMap.get(r.jobId) ?? [];
+    entry.push(r.assignedTo);
+    agentMap.set(r.jobId, entry);
+  }
+
+  for (const job of jobs) {
+    const t = taskMap.get(job.id) ?? { total: 0, done: 0, failed: 0 };
+    const r = runMap.get(job.id) ?? { total: 0, active: 0, done: 0, failed: 0 };
+    job.counts = {
+      tasks: t.total,
+      tasksDone: t.done,
+      tasksFailed: t.failed,
+      runs: r.total,
+      runsActive: r.active,
+      runsDone: r.done,
+      runsFailed: r.failed,
+    };
+    job.agents = agentMap.get(job.id) ?? [];
+  }
+}
+
+export type ListJobsParams = {
+  search?: string;
+  status?: Job["status"];
+  projectId?: string;
+  offset?: number;
+  limit?: number;
+};
+
+export type ListJobsResult = {
+  jobs: Job[];
+  total: number;
+  offset: number;
+  limit: number;
+};
+
+export async function listJobsPaged(params?: ListJobsParams): Promise<ListJobsResult> {
+  const db = getOrchestrationDb();
+  const { search, status, projectId, offset = 0, limit = 20 } = params ?? {};
+
+  const conditions: string[] = [];
+  const bindings: unknown[] = [];
+
+  if (status) {
+    conditions.push("status = ?");
+    bindings.push(status);
+  }
+  if (search) {
+    conditions.push("(title LIKE ? OR slug LIKE ? OR shortDescription LIKE ? OR description LIKE ?)");
+    const pattern = `%${search}%`;
+    bindings.push(pattern, pattern, pattern, pattern);
+  }
+  if (projectId) {
+    const jobIds = [...projectMembershipSet(projectId, "job")];
+    if (jobIds.length === 0) return { jobs: [], total: 0, offset, limit };
+    conditions.push(`jobs.id IN (${jobIds.map(() => "?").join(", ")})`);
+    bindings.push(...jobIds);
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+  const countRow = db.prepare(`SELECT COUNT(*) as cnt FROM jobs ${where}`).get(...sqlParams(...bindings)) as Record<string, unknown>;
+  const total = (countRow.cnt as number) ?? 0;
+
+  const rows = db.prepare(
+    `SELECT * FROM jobs ${where} ORDER BY updatedAt DESC LIMIT ? OFFSET ?`,
+  ).all(...sqlParams(...bindings, limit, offset)) as Record<string, unknown>[];
+
+  const jobs = rows.map(rowToJob);
+  attachJobCounts(db, jobs);
+  return { jobs, total, offset, limit };
+}
+
+export async function getJob(jobId: string, _base?: string): Promise<Job | null> {
+  const db = getOrchestrationDb();
+  const row = db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId) as Record<string, unknown> | undefined;
+  return row ? rowToJob(row) : null;
+}
+
+/**
+ * Resolve the job that owns a coordinator or worker session.
+ *
+ * Session keys are durable job identities. Keep this lookup in the registry
+ * rather than parsing coordinator key shapes so resumed sessions remain
+ * covered by their persisted run and worker records.
+ */
+export function getJobIdForSession(sessionKeyValue: string): string | null {
+  const sessionKey = sessionKeyValue.trim();
+  if (!sessionKey) return null;
+  const db = getOrchestrationDb();
+
+  const coordinator = db
+    .prepare("SELECT jobId FROM runs WHERE coordinatorSessionKey = ? ORDER BY createdAt DESC LIMIT 1")
+    .get(...sqlParams(sessionKey)) as { jobId: string } | undefined;
+  if (coordinator?.jobId) return coordinator.jobId;
+
+  const worker = db
+    .prepare(
+      `SELECT jobId FROM job_worker_runs
+        WHERE workerSessionKey = ?
+        ORDER BY COALESCE(lastSeenAt, linkedAt, spawnedAt) DESC
+        LIMIT 1`,
+    )
+    .get(...sqlParams(sessionKey)) as { jobId: string } | undefined;
+  if (worker?.jobId) return worker.jobId;
+  return null;
+}
+
+/** Persist a Job row without publishing an update event. Transactional callers
+ * use this so the event is emitted only after their wider commit succeeds. */
+export function persistJobRecord(job: Job): void {
+  const db = getOrchestrationDb();
+  // `runs` is insert-only here. Existing-job membership is owned by the
+  // narrow appendJobRunId/deleteRun operations, so a full save from an older
+  // Job snapshot cannot erase a run appended in the meantime.
+  db.prepare(
+    `INSERT INTO jobs (id, slug, title, shortDescription, description, status, createdAt, updatedAt, workspaces, team, orchestrator, runs, createdByAgent, createdBySession, operatorSession, plan, planUpdatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       slug = excluded.slug,
+       title = excluded.title,
+       shortDescription = excluded.shortDescription,
+       description = excluded.description,
+       status = excluded.status,
+       createdAt = excluded.createdAt,
+       updatedAt = excluded.updatedAt,
+       workspaces = excluded.workspaces,
+       team = excluded.team,
+       orchestrator = excluded.orchestrator,
+       createdByAgent = excluded.createdByAgent,
+       createdBySession = excluded.createdBySession,
+       operatorSession = excluded.operatorSession,
+       plan = excluded.plan,
+       planUpdatedAt = excluded.planUpdatedAt`,
+  ).run(
+    sql(job.id),
+    sql(job.slug),
+    sql(job.title),
+    sql(job.shortDescription),
+    sql(job.description),
+    sql(job.status),
+    sql(job.createdAt),
+    sql(job.updatedAt),
+    JSON.stringify(job.workspaces ?? []),
+    JSON.stringify(job.team ?? {}),
+    job.orchestrator ? JSON.stringify(job.orchestrator) : null,
+    JSON.stringify(job.runs ?? []),
+    sql(job.createdByAgent),
+    sql(job.createdBySession),
+    sql(job.operatorSession),
+    sql(job.plan),
+    sql(job.planUpdatedAt),
+  );
+}
+
+export function publishJobSaved(jobId: string): void {
+  emitJobUpdated(jobId);
+}
+
+export async function saveJob(job: Job, _base?: string): Promise<void> {
+  persistJobRecord(job);
+  emitJobUpdated(job.id);
+}
+
+/**
+ * Add a worker to the stored job team without rewriting a stale Job snapshot.
+ *
+ * Parallel task claims can both begin from the same in-memory Job. Serialising
+ * this narrow read-merge-write keeps every member while leaving the rest of the
+ * job row untouched.
+ */
+export function upsertJobTeamMember(
+  jobId: string,
+  member: TeamMember,
+  updatedAt = new Date().toISOString(),
+): boolean {
+  const db = getOrchestrationDb();
+  let added = false;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const row = db.prepare("SELECT team FROM jobs WHERE id = ?").get(jobId) as
+      | { team: string }
+      | undefined;
+    if (!row) throw new Error(`Job ${jobId} not found.`);
+
+    const team = normaliseJobTeam(JSON.parse(row.team || "{}"));
+    const exists = team.members.some((candidate) => candidate.agentId === member.agentId);
+    if (!exists) team.members.push(member);
+    added = !exists;
+
+    db.prepare("UPDATE jobs SET team = ?, updatedAt = ? WHERE id = ?").run(
+      JSON.stringify(team),
+      updatedAt,
+      jobId,
+    );
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  emitJobUpdated(jobId);
+  return added;
+}
+
+/**
+ * Update planUpdatedAt for the active job whose workspaces[0].(uri, path)
+ * matches the given (workspace URI, basePath) pair.
+ *
+ * Called when an agent writes plan.md via workspace_write_file. Matching
+ * on URI alone is unsafe when multiple jobs share a workspace (every
+ * Flowdown compile job points at /workspaces/main); the basePath
+ * disambiguates per-job. `basePath = ""` matches workspace-root writes
+ * (jobs with no `path` field).
+ */
+export async function updatePlanTimestampForWorkspace(uri: string, basePath: string): Promise<void> {
+  const db = getOrchestrationDb();
+  const now = new Date().toISOString();
+  // Filter candidates by URI (still indexed-friendly via LIKE), then
+  // disambiguate on the path field in JS.
+  const jsonUri = uri.replace(/\\/g, "\\\\");
+  const candidates = db.prepare(
+    `SELECT id, workspaces FROM jobs WHERE status = 'active' AND workspaces LIKE ?`,
+  ).all(`%"uri":"${jsonUri}"%`) as Array<{ id: string; workspaces: string }>;
+  if (candidates.length === 0) return;
+
+  const matching: string[] = [];
+  for (const row of candidates) {
+    try {
+      const ws = JSON.parse(row.workspaces || "[]");
+      const w0 = ws[0];
+      if (!w0 || w0.uri !== uri) continue;
+      if ((w0.path ?? "") === basePath) matching.push(row.id);
+    } catch {
+      continue;
+    }
+  }
+  if (matching.length === 0) return;
+
+  const update = db.prepare(`UPDATE jobs SET planUpdatedAt = ? WHERE id = ?`);
+  for (const id of matching) {
+    update.run(now, id);
+    emitJobUpdated(id);
+  }
+}
+
+export type ClearJobsResult = {
+  jobs: number;
+  runs: number;
+  tasks: number;
+  messages: number;
+  activities: number;
+};
+
+export async function clearJobs(_base?: string): Promise<ClearJobsResult> {
+  const db = getOrchestrationDb();
+  db.exec("BEGIN");
+  try {
+    const jobIds = db.prepare("SELECT id FROM jobs").all() as Array<{ id: string }>;
+    for (const { id } of jobIds) deleteLinksForEntity("job", id);
+    const jobsResult = db.prepare("DELETE FROM jobs").run() as { changes?: number };
+    const runsResult = db.prepare("DELETE FROM runs").run() as { changes?: number };
+    const tasksResult = db.prepare("DELETE FROM tasks").run() as { changes?: number };
+    const messagesResult = db.prepare("DELETE FROM messages").run() as { changes?: number };
+    const activitiesResult = db.prepare("DELETE FROM activities").run() as { changes?: number };
+    db.prepare("DELETE FROM flow_compile_dispatches").run();
+
+    db.exec("COMMIT");
+    return {
+      jobs: jobsResult.changes ?? 0,
+      runs: runsResult.changes ?? 0,
+      tasks: tasksResult.changes ?? 0,
+      messages: messagesResult.changes ?? 0,
+      activities: activitiesResult.changes ?? 0,
+    };
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/**
+ * What became of a job's directory on disk when the job was deleted.
+ *
+ * Deleting the files outright would be the wrong default -- they are the
+ * workers' output and nothing else has a copy -- so the rule is: remove the
+ * directory when it is EMPTY (nothing to lose), otherwise keep it and say where
+ * it is, so an operator reclaiming space knows what to go and look at.
+ */
+export type WorkspaceOutcome =
+  | { path: string; state: "removed" }
+  | { path: string; state: "kept"; reason: "not empty" }
+  | { path: string; state: "absent" }
+  | { path: string; state: "unknown"; error: string };
+
+async function settleJobWorkspaces(
+  workspaces: Array<{ provider?: string; uri?: string; path?: string }> | undefined,
+): Promise<WorkspaceOutcome[]> {
+  const outcomes: WorkspaceOutcome[] = [];
+  for (const workspace of workspaces ?? []) {
+    if (workspace.provider !== "local" || !workspace.uri || !workspace.path) continue;
+    const directory = path.join(workspace.uri, workspace.path);
+    try {
+      const entries = await fs.readdir(directory);
+      if (entries.length === 0) {
+        await fs.rmdir(directory);
+        outcomes.push({ path: directory, state: "removed" });
+      } else {
+        outcomes.push({ path: directory, state: "kept", reason: "not empty" });
+      }
+    } catch (err: any) {
+      if (err?.code === "ENOENT") outcomes.push({ path: directory, state: "absent" });
+      else outcomes.push({ path: directory, state: "unknown", error: err?.message ?? String(err) });
+    }
+  }
+  return outcomes;
+}
+
+/**
+ * Delete a job and everything that belongs to it, including its directory.
+ *
+ * The workspace settle lives HERE, in the shared layer, rather than in a
+ * caller. #636 put it in `job_delete` the tool, so `job.delete` the RPC -- which
+ * is the UI's Delete Job -- never got it: it returned a bare boolean and left
+ * the directory behind, even when empty (#642). #635's ledger delete went into
+ * this function instead and held on both routes without anyone checking.
+ *
+ * One fix in the shared layer held; the one in a caller did not. So the rule the
+ * pair teaches is that anything a delete must ALWAYS do belongs beside the rows
+ * it deletes, where a third caller cannot miss it.
+ *
+ * The workspaces are read BEFORE the transaction, because the refs go with the
+ * job row; the disk is touched only after the rows are actually gone.
+ */
+export async function deleteJob(
+  jobId: string,
+): Promise<{ deleted: boolean; workspaces?: WorkspaceOutcome[] }> {
+  const db = getOrchestrationDb();
+  // Read the refs before the rows that hold them are deleted.
+  const jobRow = db.prepare("SELECT workspaces FROM jobs WHERE id = ?").get(jobId) as
+    | { workspaces?: string }
+    | undefined;
+  let workspaceRefs: Array<{ provider?: string; uri?: string; path?: string }> = [];
+  try {
+    workspaceRefs = jobRow?.workspaces ? JSON.parse(jobRow.workspaces) : [];
+  } catch {
+    workspaceRefs = [];
+  }
+  let committed = false;
+  db.exec("BEGIN");
+  try {
+    db.prepare("DELETE FROM activities WHERE taskId IN (SELECT id FROM tasks WHERE jobId = ?)").run(jobId);
+    db.prepare("DELETE FROM messages WHERE jobId = ?").run(jobId);
+    db.prepare("DELETE FROM flow_compile_dispatches WHERE jobId = ?").run(jobId);
+    db.prepare("DELETE FROM tasks WHERE jobId = ?").run(jobId);
+    db.prepare("DELETE FROM runs WHERE jobId = ?").run(jobId);
+    // The worker ledger goes with the job. Without this the rows outlive every
+    // job ever deleted: 244 of them on one dev box, all terminal, all pointing
+    // at a job that no longer exists. Two costs -- the table grows for ever,
+    // and any diagnostic asking "are there worker rows with no job?" starts
+    // with a backlog of false positives it has no reason to expect.
+    // `workerSessionKey` is UNIQUE here, so the rows also hold keys for ever.
+    db.prepare("DELETE FROM job_worker_runs WHERE jobId = ?").run(jobId);
+    deleteLinksForEntity("job", jobId);
+    const result = db.prepare("DELETE FROM jobs WHERE id = ?").run(jobId) as { changes?: number };
+    db.exec("COMMIT");
+    committed = (result.changes ?? 0) > 0;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+  if (!committed) return { deleted: false };
+  emitJobDeleted(jobId);
+  // The disk is touched only after the rows are actually gone, and OUTSIDE the
+  // try/catch above: a filesystem failure here must not reach a ROLLBACK for a
+  // transaction that has already committed. settleJobWorkspaces never throws --
+  // it reports `unknown` with the error instead -- but the boundary is what
+  // guarantees that, not its current implementation.
+  const workspaces = await settleJobWorkspaces(workspaceRefs);
+  return workspaces.length ? { deleted: true, workspaces } : { deleted: true };
+}
+
+/**
+ * Delete a single run from a job: its tasks + their activities, the run row, and
+ * the run id from the job's `runs` array. The job and its other runs are left
+ * intact. Used by the operator "Delete Run" action (job.runDelete RPC).
+ */
+export async function deleteRun(jobId: string, runId: string): Promise<{ deleted: boolean }> {
+  const db = getOrchestrationDb();
+  db.exec("BEGIN");
+  try {
+    db.prepare(
+      "DELETE FROM activities WHERE taskId IN (SELECT id FROM tasks WHERE jobId = ? AND runId = ?)",
+    ).run(jobId, runId);
+    db.prepare(
+      "DELETE FROM flow_compile_dispatches WHERE jobId = ? AND taskId IN (SELECT id FROM tasks WHERE jobId = ? AND runId = ?)",
+    ).run(jobId, jobId, runId);
+    db.prepare("DELETE FROM tasks WHERE jobId = ? AND runId = ?").run(jobId, runId);
+    // The run's worker rows go with it, for the same reason deleteJob's do.
+    // This is the operator's "Delete Run" action in the UI, so it was the
+    // second route by which orphaned ledger rows accumulated -- closing only
+    // the job path would have left the count growing.
+    db.prepare("DELETE FROM job_worker_runs WHERE jobId = ? AND runId = ?").run(jobId, runId);
+    const result = db.prepare("DELETE FROM runs WHERE id = ? AND jobId = ?").run(runId, jobId) as { changes?: number };
+
+    // Drop the run id from the job's denormalised runs array.
+    const row = db.prepare("SELECT runs FROM jobs WHERE id = ?").get(jobId) as { runs?: string } | undefined;
+    if (row?.runs) {
+      let runIds: string[] = [];
+      try { runIds = JSON.parse(row.runs) as string[]; } catch { runIds = []; }
+      const filtered = runIds.filter((id) => id !== runId);
+      if (filtered.length !== runIds.length) {
+        db.prepare("UPDATE jobs SET runs = ?, updatedAt = ? WHERE id = ?").run(
+          JSON.stringify(filtered),
+          new Date().toISOString(),
+          jobId,
+        );
+      }
+    }
+
+    db.exec("COMMIT");
+    const deleted = Number(result.changes ?? 0) > 0;
+    if (deleted) {
+      emitRunsUpdated(jobId);
+      emitTasksUpdated(jobId);
+      emitJobUpdated(jobId);
+    }
+    return { deleted };
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/** Shared with {@link file://./job-views.ts}, which pages in SQL and then
+ *  attaches the same derived counts to the page it read. */
+export { attachJobCounts };

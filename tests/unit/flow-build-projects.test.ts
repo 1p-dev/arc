@@ -43,7 +43,7 @@ vi.mock("../../plugin/src/flowdownCompileDispatchRegistry.js", () => ({
   verifyFlowdownCompileContext: mocks.verifyFlowdownCompileContext,
 }));
 
-vi.mock("../../plugin/src/registry.js", () => ({
+vi.mock("easy/plugin-sdk/easy-jobs", () => ({
   getJob: mocks.getJob,
   getJobIdForSession: mocks.getJobIdForSession,
   listRuns: mocks.listRuns,
