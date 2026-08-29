@@ -7,6 +7,12 @@ const GATEWAY_CLIENT_CONSTRUCTOR_PATTERN = /new\s+GatewayClient\s*\(/;
 const ALLOWED_GATEWAY_CLIENT_CALLSITES = new Set([
   "src/acp/server.ts",
   "src/gateway/call.ts",
+  // The loopback client constructs one to call this gateway over its own
+  // loopback socket. It joined the population in `aec856b41` (chunk 09's
+  // sessions cutover), not in any of the model-tool moves: this guard matches
+  // `new GatewayClient(`, and those tools call `withLoopbackGateway` and
+  // construct nothing.
+  "src/gateway/loopback/client.ts",
   "src/gateway/operator-approvals-client.ts",
   "src/gateway/probe.ts",
   "src/node-host/runner.ts",
