@@ -8,13 +8,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
-import {
-  resolveEasyConfigPath,
-  resolveEasyStateDir,
-  resolveEasyWorkspacesDir,
-} from "../canon/paths.js";
+import { resolveEasyConfigPath } from "../canon/paths.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
+import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 const CONFIG_FILENAME = "voice-config.json";
@@ -108,21 +106,45 @@ export type AgentVoiceConfig = {
   updatedAt?: string;
 };
 
+/**
+ * The live config file for a caller's layout.
+ *
+ * Through the canon, never a hand-built join. `OPENCLAW_CONFIG_PATH` wins in
+ * both branches, because the live config is at that path whatever state
+ * directory a caller names; without it the canon answers
+ * `<stateDir>/openclaw.json`, which is what a caller passing `stateDir` means.
+ */
+function resolveConfigPathFor(stateDir?: string): string {
+  const explicit = stateDir?.trim();
+  return explicit
+    ? resolveEasyConfigPath({ ...process.env, OPENCLAW_STATE_DIR: explicit })
+    : resolveEasyConfigPath();
+}
+
+/**
+ * Where this agent's `voice-config.json` lives.
+ *
+ * The workspace is `resolveAgentWorkspaceDir`'s answer and nobody else's. This
+ * module used to read the config itself, take `agent.workspace` raw, and fall
+ * back to `<workspacesDir>/<agentId>` -- a directory the rest of the platform
+ * does not consider that agent's workspace (the authority's fallback for a
+ * non-default agent is `<stateDir>/workspace-<id>`). An unreadable config makes
+ * that fallback fire, which is exactly what the hand-built config path caused
+ * on every host where the config home is not under the state directory.
+ *
+ * An unreadable config is passed to the authority as an empty one, so even then
+ * the answer is the authority's default rather than a local invention.
+ */
 function resolveWorkspace(agentId: string, stateDir?: string): string {
-  const base = stateDir?.trim() || resolveEasyStateDir();
-  // Try to read the config to find the workspace path.
+  let config: OpenClawConfig = {} as OpenClawConfig;
   try {
-    const configPath = path.join(base, "openclaw.json");
-    const config = composeAgentsIntoConfig(JSON.parse(fs.readFileSync(configPath, "utf-8")));
-    const agents = config?.agents?.list;
-    if (Array.isArray(agents)) {
-      const agent = agents.find((a: any) => a.id === agentId);
-      if (agent?.workspace) return agent.workspace;
-    }
-  } catch { /* fall through to default */ }
-  // Workspaces are HOME-relative regardless of stateDir override (matches
-  // openclaw's default-agent workspace resolver).
-  return path.join(resolveEasyWorkspacesDir(), agentId);
+    config = composeAgentsIntoConfig(
+      JSON.parse(fs.readFileSync(resolveConfigPathFor(stateDir), "utf-8")) as OpenClawConfig,
+    );
+  } catch {
+    // No readable config: the authority's own defaults decide.
+  }
+  return resolveAgentWorkspaceDir(config, agentId);
 }
 
 export function getAgentVoiceConfig(agentId: string, stateDir?: string): AgentVoiceConfig | null {
