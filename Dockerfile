@@ -108,6 +108,31 @@ RUN --mount=type=cache,id=easyclaw-pnpm-store,target=/root/.local/share/pnpm/sto
 
 COPY easyclaw/ ./
 
+# The Flowdown compiler library, for the GATEWAY build -- a fourth copy of it,
+# in a stage of its own, and the path is the whole point.
+#
+# The repository keeps `flowdown/` as a SIBLING of `easyclaw/`, and this stage
+# maps `easyclaw/` onto /app, so a gateway module at
+# /app/src/flowdown/runtime/x.ts reaching `../../../../flowdown/lib/types.js`
+# resolves to **/flowdown/lib/types.js** -- the container root, not /app. The
+# obvious `COPY flowdown/ ./` puts it at /app/flowdown, where that import does
+# not resolve; the target below preserves the repository's geometry exactly.
+#
+# Nothing needs it here yet: no easyclaw/src module imports the library at the
+# time of writing, and the two easyclaw files that look like they do
+# (src/workspaces/tools.ts, src/plugin-sdk/easy-tool-registry.ts) import the
+# gateway's OWN src/flowdown/, a different directory with the same basename.
+# It is here ahead of chunk 17, which moves twenty-six plugin modules that DO
+# import it, because without it those moves type-check and bundle on a dev
+# checkout -- where flowdown/ is simply present -- and fail only here.
+#
+# Build-stage only. `runtime-assets` derives from this stage but the final
+# image copies just /app/{node_modules,dist,package.json,openclaw.mjs} out of
+# it, so /flowdown never ships; the runtime image's own flowdown copies (see
+# the plugin section below) are for the plugin's three relative paths and are
+# untouched by this.
+COPY flowdown/ /flowdown/
+
 # Normalize extension paths now so runtime COPY preserves safe modes
 # without adding a second full extensions layer.
 RUN for dir in /app/extensions /app/.agent /app/.agents; do \
