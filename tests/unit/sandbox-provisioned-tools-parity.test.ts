@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SANDBOX_BUILTINS } from "easy/plugin-sdk/tool-policy";
-import { resolveAgentTools } from "../../plugin/src/agent-provision.js";
+import { resolveAgentTools } from "../../easyclaw/src/agents/registry/provision.js";
 
 /**
  * The floor is a constant; what a real agent gets is MATERIALISED from it by

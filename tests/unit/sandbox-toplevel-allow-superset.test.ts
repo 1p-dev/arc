@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveAgentTools } from "../../plugin/src/agent-provision.js";
+import { resolveAgentTools } from "../../easyclaw/src/agents/registry/provision.js";
 
 // EasyClaw's construction pipeline INTERSECTS the top-level tools.allow
 // (agentPolicy step) with the jail policy (sandbox step). If the jail floor

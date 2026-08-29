@@ -15,7 +15,7 @@ import {
   isCoreAgentId,
   isRetainedAgentToolPolicy,
   resolveAgentTools,
-} from "../../plugin/src/agent-provision.js";
+} from "../../easyclaw/src/agents/registry/provision.js";
 
 /**
  * CHUNK 13 PIN -- the provisioning RESOLUTION contract, characterised against

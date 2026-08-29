@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { AgentEntrySchema } from "../../easyclaw/src/config/zod-schema.agent-runtime.js";
-import { ALLOWED_AGENT_KEYS } from "../../plugin/src/agent-provision.js";
+import { ALLOWED_AGENT_KEYS } from "../../easyclaw/src/agents/registry/provision.js";
 
 /**
  * `ALLOWED_AGENT_KEYS` is a hand-kept mirror of `AgentEntrySchema`, and since

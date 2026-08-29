@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as configModule from "easy/plugin-sdk/easy-config";
@@ -10,7 +11,25 @@ import { loadToolConfigCache } from "easy/plugin-sdk/easy-tool-registry";
 // `resolveEasyConfigHome` puts them, and hardcoding `<state>/workspaces` here
 // would pass on one layout and silently skip on another.
 import { easyWorkspaceDir } from "../../easyclaw/src/canon/paths.js";
-import { ensureCoreAgents } from "../../plugin/src/agent-provision.js";
+import { ensureCoreAgents } from "../../easyclaw/src/agents/registry/provision.js";
+
+/**
+ * The avatar assets are bundled PLUGIN content, and provisioning now takes the
+ * directory as a dependency rather than resolving it relative to itself -- a
+ * gateway module cannot resolve a path into the plugin. Point at the real
+ * assets, which is what boot does.
+ */
+const PROVISION_DEPS = {
+  avatarAssetsDir: path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "..",
+    "..",
+    "plugin",
+    "assets",
+    "avatars",
+  ),
+};
+
 
 /** The real implementation, captured before any spy replaces the export. */
 const actualMutateConfigFile = mutateConfigFile;
@@ -97,7 +116,7 @@ afterEach(() => {
 describe("ensureCoreAgents over a state dir it has already provisioned", () => {
   it("provisions the core agents on the first pass", async () => {
     const log = makeLogger();
-    await ensureCoreAgents(log);
+    await ensureCoreAgents(log, PROVISION_DEPS);
     const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     const ids = (config.agents?.list ?? []).map((a: { id: string }) => a.id).sort();
     // The provisioning view is `BUILTIN_PROFILES` filtered to rows carrying an
@@ -110,7 +129,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
   });
 
   it("gives the passthrough agent a deny-all policy and no ordinary bootstrap files", async () => {
-    await ensureCoreAgents(makeLogger());
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
     const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     const passthrough = (config.agents?.list ?? []).find(
       (a: { id: string }) => a.id === "passthrough",
@@ -119,7 +138,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
   });
 
   it("keeps Engram on the minimal canonical entry shape", async () => {
-    await ensureCoreAgents(makeLogger());
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
     const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     const engram = (config.agents?.list ?? []).find((a: { id: string }) => a.id === "engram");
     expect(engram).toBeDefined();
@@ -130,11 +149,11 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
   });
 
   it("RECORDS whether a second pass rewrites the config, and whether it re-logs the Engram line", async () => {
-    await ensureCoreAgents(makeLogger());
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
     const before = backdate();
 
     const second = makeLogger();
-    await ensureCoreAgents(second);
+    await ensureCoreAgents(second, PROVISION_DEPS);
     const after = snapshot();
 
     // The two facts verify-09 measured on mai, measured here instead of read
@@ -152,10 +171,10 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
   });
 
   it("RECORDS the same for a THIRD pass, so a two-pass fixed point is not mistaken for convergence", async () => {
-    await ensureCoreAgents(makeLogger());
-    await ensureCoreAgents(makeLogger());
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
     const before = backdate();
-    await ensureCoreAgents(makeLogger());
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
     const after = snapshot();
     expect({
       rewrote: after.mtimeMs !== before.mtimeMs,
@@ -172,7 +191,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     // and every boot logged the line and rewrote the file, for ever. The
     // transaction now canonicalises the FRESH entry as well, so the repair
     // lands and the second boot has nothing to do.
-    await ensureCoreAgents(makeLogger());
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
     const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     const engram = config.agents.list.find((a: { id: string }) => a.id === "engram");
     expect(engram).toBeDefined();
@@ -180,10 +199,10 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
 
     const first = makeLogger();
-    await ensureCoreAgents(first);
+    await ensureCoreAgents(first, PROVISION_DEPS);
     const before = backdate();
     const second = makeLogger();
-    await ensureCoreAgents(second);
+    await ensureCoreAgents(second, PROVISION_DEPS);
     const after = snapshot();
 
     expect({
@@ -210,7 +229,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     // the whole sweep -- resolved tool policies, identity fixes, new core-agent
     // registrations -- was dropped with it. The strip now runs on the fresh
     // config too, inside the lock, which is the copy that gets validated.
-    await ensureCoreAgents(makeLogger());
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
     const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     config.agents.list.push({
       id: "ada",
@@ -221,10 +240,10 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
 
     const first = makeLogger();
-    await ensureCoreAgents(first);
+    await ensureCoreAgents(first, PROVISION_DEPS);
     const before = backdate();
     const second = makeLogger();
-    await ensureCoreAgents(second);
+    await ensureCoreAgents(second, PROVISION_DEPS);
     const after = snapshot();
 
     expect({
@@ -264,7 +283,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     // write by comparing raw `JSON.stringify`. Same content, different key and
     // array order, so the decision came out "changed" for a config that needed
     // nothing.
-    await ensureCoreAgents(makeLogger());
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
 
     const outcomes: unknown[] = [];
     const spy = vi.spyOn(configModule, "mutateConfigFile");
@@ -274,7 +293,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
       return outcome;
     }) as typeof mutateConfigFile);
     try {
-      await ensureCoreAgents(makeLogger());
+      await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
     } finally {
       spy.mockRestore();
     }
@@ -288,7 +307,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     // The shape behind deploy 26. `sameResolvedConfig` sorts before comparing,
     // so the pre-lock pass has always got this right; it was the transaction
     // that reordered and then noticed its own reordering.
-    await ensureCoreAgents(makeLogger());
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
     const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     let permuted = false;
     for (const agent of config.agents.list) {
@@ -303,7 +322,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
 
     const before = backdate();
-    await ensureCoreAgents(makeLogger());
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
     const after = snapshot();
     expect(after.mtimeMs).toBe(before.mtimeMs);
   });
@@ -314,10 +333,10 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     // their avatar and logged "refreshed '<id>' avatar" on EVERY boot -- while
     // its own comment claimed it was a no-op unless the source was newer.
     // Deploy 28's journal showed exactly those two lines on a converged boot.
-    await ensureCoreAgents(makeLogger());
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
 
     const second = makeLogger();
-    await ensureCoreAgents(second);
+    await ensureCoreAgents(second, PROVISION_DEPS);
     expect(second.lines.filter((l) => l.includes("refreshed"))).toEqual([]);
 
     // And the file itself is not rewritten: mtime is the observable, since the
@@ -327,7 +346,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     expect(fs.existsSync(avatar), "fixture has no engram avatar to compare").toBe(true);
     fs.utimesSync(avatar, FIXED_MTIME, FIXED_MTIME);
     const before = fs.statSync(avatar).mtimeMs;
-    await ensureCoreAgents(makeLogger());
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
     expect(fs.statSync(avatar).mtimeMs).toBe(before);
   });
 
@@ -335,13 +354,13 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     // The control for the case above: a comparison that never fires would make
     // "no refresh" true for the wrong reason, and this path exists precisely so
     // an install whose asset is stale catches up.
-    await ensureCoreAgents(makeLogger());
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
     const avatar = path.join(easyWorkspaceDir("engram"), "avatar.webp");
     expect(fs.existsSync(avatar), "fixture has no engram avatar to drift").toBe(true);
     fs.writeFileSync(avatar, "not the shipped asset", "utf-8");
 
     const log = makeLogger();
-    await ensureCoreAgents(log);
+    await ensureCoreAgents(log, PROVISION_DEPS);
     expect(log.lines.some((l) => l.includes("refreshed 'engram' avatar"))).toBe(true);
     expect(fs.readFileSync(avatar, "utf-8")).not.toBe("not the shipped asset");
   });
@@ -350,7 +369,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     // Without this, every assertion above could pass on a fixture the config
     // schema refuses, where no writer could have written anything and the
     // absence of a write says nothing. (R2, 57b8ece13.)
-    await ensureCoreAgents(makeLogger());
+    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
     const before = backdate();
     await mutateConfigFile((config: Record<string, unknown>) => {
       const agents = config.agents as { list: Array<Record<string, unknown>> };

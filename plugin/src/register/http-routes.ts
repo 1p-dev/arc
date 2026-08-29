@@ -12,7 +12,7 @@ import {
 import { readSiteSettings, toClientSettings } from "easy/plugin-sdk/easy-site-settings";
 import { createBrandingHttpHandler, readBrandingIndex } from "easy/plugin-sdk/easy-branding";
 import { handleWorkspaceOAuthCallback } from "easy/plugin-sdk/easy-workspaces";
-import { avatarAssetsDir, avatarPoolDir } from "../agent-provision.js";
+import { avatarAssetsDir, avatarPoolDir } from "../avatar-assets.js";
 import { getConfigHome, workspaceDir as resolveWorkspaceDir } from "easy/plugin-sdk/easy-paths";
 import {
   configureProjectAvatarStorage,

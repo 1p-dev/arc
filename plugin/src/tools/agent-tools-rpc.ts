@@ -20,7 +20,7 @@ import {
   ensureOrdinaryAgentRuntimeTools,
   isRetainedAgentToolPolicy,
   resolveAgentTools,
-} from "../agent-provision.js";
+} from "easy/plugin-sdk/easy-agent-provision";
 import { isActiveSandboxMode } from "easy/plugin-sdk/easy-agents";
 import type { AgentRole } from "easy/plugin-sdk/easy-agent-provisioning";
 

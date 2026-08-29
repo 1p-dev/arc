@@ -21,7 +21,7 @@ vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
 
 import { resolveTools, sameResolvedConfig } from "easy/plugin-sdk/tool-policy";
 import { getAgentToolConfig, loadToolConfigCache } from "easy/plugin-sdk/easy-tool-registry";
-import { isRetainedAgentToolPolicy, resolveAgentTools } from "../../plugin/src/agent-provision.js";
+import { isRetainedAgentToolPolicy, resolveAgentTools } from "../../easyclaw/src/agents/registry/provision.js";
 import { registerAgentToolsRpc } from "../../plugin/src/tools/agent-tools-rpc.js";
 
 /**

@@ -31,7 +31,7 @@ import * as fsSync from "node:fs";
 import * as path from "path";
 import { composeAgentsIntoConfig, readAgentEntryFile } from "easy/plugin-sdk/easy-config";
 import { getConfigPath, statePath } from "easy/plugin-sdk/easy-paths";
-import { isCoreAgentId } from "../agent-provision.js";
+import { isCoreAgentId } from "easy/plugin-sdk/easy-agent-provision";
 import { partitionBindingsForDeletedAgent } from "easy/plugin-sdk/config-runtime";
 import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import { listMemorySystems } from "easy/plugin-sdk/easy-knowledge";

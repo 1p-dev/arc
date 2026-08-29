@@ -28,7 +28,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { createHash } from "crypto";
-import { avatarPoolDir } from "../agent-provision.js";
+import { avatarPoolDir } from "../avatar-assets.js";
 import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
 import { getConfigPath, getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
 

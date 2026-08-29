@@ -10,21 +10,20 @@
  * files are never overwritten.
  */
 
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
 import * as fs from "fs/promises";
-import { existsSync } from "fs";
 import * as path from "path";
-import { getConfigPath, statePath, workspaceDir } from "easy/plugin-sdk/easy-paths";
+
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { easyStatePath, easyWorkspaceDir, resolveEasyConfigPath } from "../../canon/paths.js";
 import {
   resolveAgentWorkspaceDirSync,
   resolveDefaultAgentId,
-} from "easy/plugin-sdk/easy-agent-workspace";
+} from "./agent-workspace.js";
 import {
   bootstrapAgentWorkspace,
-  cleanPassthroughWorkspace,
   seedMainAgentWorkspace,
   type AgentRole,
-} from "easy/plugin-sdk/easy-agent-provisioning";
+} from "./agent-workspace-bootstrap.js";
 import {
   getDefaultConfig,
   getDefaultForceLoadedSkills,
@@ -36,20 +35,36 @@ import {
   writePromptConfig,
   writePromptConfigIfMissing,
   type PromptConfig,
-} from "easy/plugin-sdk/easy-prompt-config";
-import { getAgentVoiceConfig, setAgentVoiceConfig } from "easy/plugin-sdk/easy-voice";
-import { ensureAuthProfileSymlink, isAuthSingleStore } from "easy/plugin-sdk/easy-agent-provisioning";
-import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "easy/plugin-sdk/tool-policy";
-import { getAgentToolConfig } from "easy/plugin-sdk/easy-tool-registry";
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { listToolsForAgent } from "easy/plugin-sdk/easy-dynamic-tools";
+} from "../prompt-config/config.js";
+import { getAgentVoiceConfig, setAgentVoiceConfig } from "../../voice/config.js";
+import { ensureAuthProfileSymlink, isAuthSingleStore } from "../auth-profiles/symlinks.js";
 import {
-  type AgentProfile,
-  BUILTIN_PROFILES,
-  ENGRAM_AGENT_ID,
-  isActiveSandboxMode,
-  persistAgentProfile,
-} from "easy/plugin-sdk/easy-agents";
+  applyDynamicTools,
+  resolveTools,
+  sameResolvedConfig,
+  type ResolvedToolConfig,
+  type ToolGroup,
+} from "../tools/policy/agent-groups.js";
+import { getAgentToolConfig } from "../tools/registry/agent-tool-config.js";
+import { getTaggedLogger } from "../../logging/tagged-log.js";
+import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
+import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
+import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
+import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
+// The plugin-sdk alias for `writeAgentProfile`; gateway code uses the real name.
+import { writeAgentProfile } from "../agent-registry.js";
+export type ProvisionLogger = { info: (msg: string) => void; warn: (msg: string) => void };
+
+/**
+ * What provisioning cannot resolve for itself.
+ *
+ * The avatar assets are bundled PLUGIN content -- `plugin/assets/avatars` --
+ * and a gateway module has no business resolving a path relative to the plugin
+ * directory. The plugin passes it in from `plugin/src/avatar-assets.ts`, which
+ * is where the layout knowledge belongs and stays.
+ */
+export type ProvisionDeps = { avatarAssetsDir: string };
+
 const AVATAR_FILENAME = "avatar.webp";
 const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
 const TOOLS_LOAD_NAME = "tools_load";
@@ -345,11 +360,11 @@ export function isCoreAgentId(agentId: string): boolean {
 }
 
 function agentWorkspaceDir(agentId: string): string {
-  return workspaceDir(agentId);
+  return easyWorkspaceDir(agentId);
 }
 
 function agentDir(agentId: string): string {
-  return statePath("agents", agentId);
+  return easyStatePath("agents", agentId);
 }
 
 function findAgent(config: Record<string, any>, agentId: string): Record<string, any> | undefined {
@@ -486,7 +501,7 @@ function stripUnknownAgentKeys(
 async function persistCanonicalEngramProfile(): Promise<void> {
   const profile = BUILTIN_PROFILES.find((candidate) => candidate.agentId === ENGRAM_AGENT_ID);
   if (!profile) throw new Error("Engram builtin profile is missing");
-  await persistAgentProfile({ ...profile, preloadSkills: [] });
+  await writeAgentProfile({ ...profile, preloadSkills: [] });
 }
 
 async function ensureFlowdownCompilerPromptConfig(
@@ -531,36 +546,6 @@ async function ensureFlowdownCompilerPromptConfig(
   log.info("agent-provision: enforced Flowdown compiler force-loaded skills (tools handled by role kernel)");
 }
 
-/** Resolve the avatars asset directory relative to this module. */
-export function avatarAssetsDir(): string {
-  const thisFile = new URL(import.meta.url).pathname;
-  // On Windows the pathname starts with /C:/ -- normalize
-  const normalised = process.platform === "win32" ? thisFile.slice(1) : thisFile;
-  const moduleDir = path.dirname(normalised);
-  const candidates = [
-    // mai loads root index.ts/index.js copies from the plugin directory.
-    path.resolve(moduleDir, "assets", "avatars"),
-    // Source and dist builds resolve via src/.. or dist/...
-    path.resolve(moduleDir, "..", "assets", "avatars"),
-  ];
-  return candidates.find((candidate) => existsSync(candidate)) ?? candidates[1]!;
-}
-
-/** Resolve the spare-avatar-pool asset directory (plugin/assets/avatar-pool) --
- *  the canonical home for the bundled unassigned pool images + index.json.
- *  Same candidate-path strategy as avatarAssetsDir(). */
-export function avatarPoolDir(): string {
-  const thisFile = new URL(import.meta.url).pathname;
-  const normalised = process.platform === "win32" ? thisFile.slice(1) : thisFile;
-  const moduleDir = path.dirname(normalised);
-  const candidates = [
-    path.resolve(moduleDir, "assets", "avatar-pool"),
-    path.resolve(moduleDir, "..", "assets", "avatar-pool"),
-    path.resolve(moduleDir, "..", "..", "assets", "avatar-pool"),
-  ];
-  return candidates.find((candidate) => existsSync(candidate)) ?? candidates[1]!;
-}
-
 /**
  * Copy an avatar asset into the agent's workspace as `avatar.png`.
  * Idempotent -- skips if the target already exists.
@@ -568,9 +553,10 @@ export function avatarPoolDir(): string {
 async function copyAvatarToWorkspace(
   workspace: string,
   assetFilename: string,
-  log: { info: (msg: string) => void; warn: (msg: string) => void },
+  log: ProvisionLogger,
+  avatarAssetsDir: string,
 ): Promise<boolean> {
-  const src = path.join(avatarAssetsDir(), assetFilename);
+  const src = path.join(avatarAssetsDir, assetFilename);
   const dest = path.join(workspace, AVATAR_FILENAME);
   try {
     await fs.access(dest);
@@ -605,9 +591,10 @@ async function copyAvatarToWorkspace(
 async function copyAvatarToWorkspaceOverwrite(
   workspace: string,
   assetFilename: string,
-  log: { info: (msg: string) => void; warn: (msg: string) => void },
+  log: ProvisionLogger,
+  avatarAssetsDir: string,
 ): Promise<boolean> {
-  const src = path.join(avatarAssetsDir(), assetFilename);
+  const src = path.join(avatarAssetsDir, assetFilename);
   const dest = path.join(workspace, AVATAR_FILENAME);
   try {
     const source = await fs.readFile(src);
@@ -660,7 +647,8 @@ export const ensurePlannerAgents = ensureCoreAgents;
  * Not part of CORE_AGENTS -- only materialises when the operator requests it.
  */
 export async function ensureDebuggerAgent(
-  log: { info: (msg: string) => void; warn: (msg: string) => void },
+  log: ProvisionLogger,
+  deps: ProvisionDeps,
 ): Promise<void> {
   // Existence pre-check on a composed read; the registration itself happens
   // under the shared config lock below (#139), re-checked against the fresh
@@ -669,7 +657,7 @@ export async function ensureDebuggerAgent(
   let config: Record<string, any>;
   try {
     config = composeAgentsIntoConfig(
-      JSON.parse(await fs.readFile(getConfigPath(), "utf-8")) as Record<string, any>,
+      JSON.parse(await fs.readFile(resolveEasyConfigPath(), "utf-8")) as Record<string, any>,
     );
   } catch {
     throw new Error("Could not read openclaw.json");
@@ -714,7 +702,7 @@ export async function ensureDebuggerAgent(
   }
 
   // Copy a suitable avatar
-  await copyAvatarToWorkspace(workspace, "general.webp", log);
+  await copyAvatarToWorkspace(workspace, "general.webp", log, deps.avatarAssetsDir);
 
   try {
     const outcome = await mutateConfigFile(
@@ -741,12 +729,13 @@ export async function ensureDebuggerAgent(
 }
 
 export async function ensureCoreAgents(
-  log: { info: (msg: string) => void; warn: (msg: string) => void },
+  log: ProvisionLogger,
+  deps: ProvisionDeps,
 ): Promise<void> {
   // Read config
   let raw: string;
   try {
-    raw = await fs.readFile(getConfigPath(), "utf-8");
+    raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
   } catch {
     log.warn("agent-provision: could not read openclaw.json, skipping");
     return;
@@ -780,16 +769,16 @@ export async function ensureCoreAgents(
         ? agentWorkspaceDir(def.id)
         : configuredWorkspace;
 
-      // Passthrough agent: clean up stale files and ensure tools are denied.
+      // Passthrough agent: ensure tools are denied.
+      //
+      // The boot-time `cleanPassthroughWorkspace` sweep that used to run here is
+      // gone. It existed to undo bootstrap files that `ensureAgentWorkspace`
+      // re-seeded on every passthrough turn, because its guard read an OPTIONAL
+      // `agentId` that no call site passed. That guard is armed now (the
+      // parameter is required, so the compiler holds all nine sites to it), so
+      // nothing seeds the workspace and there is nothing to clean. Pinned by
+      // `tests/unit/passthrough-workspace-stays-bare.test.ts`.
       if (def.role === "passthrough") {
-        try {
-          const removed = await cleanPassthroughWorkspace(existingWorkspace);
-          if (removed.length > 0) {
-            log.info(`agent-provision: cleaned passthrough workspace (${removed.join(", ")})`);
-          }
-        } catch (err) {
-          log.warn(`agent-provision: failed to clean passthrough workspace: ${err}`);
-        }
         // Ensure tools deny-all is set on existing passthrough agents.
         if (!existing.tools || !Array.isArray(existing.tools.deny) || !existing.tools.deny.includes("*")) {
           existing.tools = { deny: ["*"] };
@@ -806,7 +795,7 @@ export async function ensureCoreAgents(
           configChanged = true;
           log.info(`agent-provision: set identity.avatar on '${def.id}'`);
         }
-        await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log);
+        await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log, deps.avatarAssetsDir);
         continue;
       }
 
@@ -836,7 +825,7 @@ export async function ensureCoreAgents(
         } catch (err) {
           log.warn(`agent-provision: failed to enforce Engram prompt config: ${err}`);
         }
-        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log);
+        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log, deps.avatarAssetsDir);
         if (refreshed) log.info("agent-provision: refreshed 'engram' avatar");
         try {
           await persistCanonicalEngramProfile();
@@ -884,7 +873,7 @@ export async function ensureCoreAgents(
         log.info(`agent-provision: set identity.avatar on '${def.id}'`);
       }
       if (def.id === "flowdown-compiler") {
-        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log);
+        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log, deps.avatarAssetsDir);
         if (refreshed) log.info(`agent-provision: refreshed '${def.id}' avatar`);
         try {
           await ensureFlowdownCompilerPromptConfig(existingWorkspace, log);
@@ -896,10 +885,10 @@ export async function ensureCoreAgents(
         // the first deploy. Re-check on every boot so the asset catches up on
         // existing installs; `copyAvatarToWorkspaceOverwrite` compares the
         // bytes first, so a converged install writes nothing and says nothing.
-        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log);
+        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log, deps.avatarAssetsDir);
         if (refreshed) log.info(`agent-provision: refreshed '${def.id}' avatar`);
       } else {
-        await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log);
+        await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log, deps.avatarAssetsDir);
       }
       seedVoiceConfig(def, log);
       continue;
@@ -956,7 +945,7 @@ export async function ensureCoreAgents(
     }
 
     // Copy avatar into workspace
-    await copyAvatarToWorkspace(workspace, def.avatarAsset, log);
+    await copyAvatarToWorkspace(workspace, def.avatarAsset, log, deps.avatarAssetsDir);
     if (def.id === "flowdown-compiler") {
       try {
         await ensureFlowdownCompilerPromptConfig(workspace, log);
@@ -1035,7 +1024,7 @@ export async function ensureCoreAgents(
   // not been set yet. Kernel + notebook skills load via the tiered force-load
   // path (see defaultSandboxConfig); no native-injection migration is needed.
   {
-    const { setAgentOwner, getAgentOwner } = await import("easy/plugin-sdk/easy-agents");
+    const { setAgentOwner, getAgentOwner } = await import("../sandbox/ownership.js");
     for (const agent of config.agents.list) {
       if (!agent.id || !agent.sandbox) continue;
       // Record owner.

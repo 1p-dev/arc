@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   _resetUnknownRoleWarningsForTests,
   resolveAgentTools,
-} from "../../plugin/src/agent-provision.js";
+} from "../../easyclaw/src/agents/registry/provision.js";
 import { setGlobalPluginLogger } from "easy/plugin-sdk/easy-infra";
 
 /**

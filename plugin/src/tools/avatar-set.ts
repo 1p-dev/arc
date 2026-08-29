@@ -10,7 +10,7 @@ import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "easy/plug
 import * as fs from "fs/promises";
 import * as path from "path";
 import { getConfigPath, getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
-import { avatarPoolDir } from "../agent-provision.js";
+import { avatarPoolDir } from "../avatar-assets.js";
 import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
 
 const AVATAR_FILENAME = "avatar.webp";

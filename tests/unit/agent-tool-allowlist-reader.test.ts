@@ -31,7 +31,7 @@ import {
 import {
   ensureOrdinaryAgentRuntimeTools,
   isRetainedAgentToolPolicy,
-} from "../../plugin/src/agent-provision.js";
+} from "../../easyclaw/src/agents/registry/provision.js";
 
 const COORD_ONLY = ["task_spawn_worker", "task_approve_plan", "task_reject_plan", "job_request_input"];
 

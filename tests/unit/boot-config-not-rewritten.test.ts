@@ -1,13 +1,27 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mutateConfigFile } from "easy/plugin-sdk/easy-config";
 import { cleanupLegacyModelKeys } from "../../easyclaw/src/catalog/cleanup-legacy-model-keys.js";
 import { reconcileDevFakeProvider } from "../../easyclaw/src/dev-fake/index.js";
 import { ensureEasyModelsTrust } from "../../easyclaw/src/plugins/ensure-easy-models-trust.js";
 import { checkAndFixModelRouting } from "../../easyclaw/src/catalog/model-routing-check.js";
-import { ensureCoreAgents } from "../../plugin/src/agent-provision.js";
+import { ensureCoreAgents } from "../../easyclaw/src/agents/registry/provision.js";
+
+/** Provisioning takes the bundled PLUGIN avatar directory as a dependency now. */
+const PROVISION_DEPS = {
+  avatarAssetsDir: path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "..",
+    "..",
+    "plugin",
+    "assets",
+    "avatars",
+  ),
+};
+
 
 /**
  * The POSITIVE pin for "the gateway does not rewrite an operator's config".
@@ -272,14 +286,14 @@ describe("the boot chain does not rewrite openclaw.json", () => {
     // all -- it must carry `models.providers` through untouched.
     writeFixture();
     const log = makeLogger();
-    await ensureCoreAgents(log);
+    await ensureCoreAgents(log, PROVISION_DEPS);
     expect(log.lines.join("\n")).toContain("agent-provision: updated openclaw.json");
 
     const before = snapshot();
     fs.utimesSync(configPath, FIXED_MTIME, FIXED_MTIME);
     const backdated = snapshot();
     const second = makeLogger();
-    await ensureCoreAgents(second);
+    await ensureCoreAgents(second, PROVISION_DEPS);
     const after = snapshot();
 
     expect(after.bytes).toBe(backdated.bytes);

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveTools } from "easy/plugin-sdk/tool-policy";
-import { canonicaliseEngramAgentEntry } from "../../plugin/src/agent-provision.js";
+import { canonicaliseEngramAgentEntry } from "../../easyclaw/src/agents/registry/provision.js";
 import { getAgentProfile } from "../../easyclaw/src/agents/registry/profiles.js";
 import { getStateDir } from "easy/plugin-sdk/easy-paths";
 import { setAgentToolConfig } from "easy/plugin-sdk/easy-tool-registry";

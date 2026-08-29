@@ -19,7 +19,7 @@ vi.mock("easy/plugin-sdk/easy-config", () => ({
 vi.mock("easy/plugin-sdk/easy-agent-provisioning", () => ({
   bootstrapAgentWorkspace: vi.fn(async () => ({ filesWritten: [] })),
 }));
-vi.mock("../../plugin/src/agent-provision.js", () => ({
+vi.mock("../../easyclaw/src/agents/registry/provision.js", () => ({
   avatarAssetsDir: () => "/does-not-exist",
   WORKER_PLUGIN_TOOLS: [],
 }));
