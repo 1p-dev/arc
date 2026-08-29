@@ -407,6 +407,50 @@ export function canonicaliseEngramAgentEntry(
   return changed;
 }
 
+/**
+ * Keys an agent entry may carry: a hand-kept mirror of `AgentEntrySchema`.
+ * Anything else fails that schema's `.strict()` check, so an entry carrying one
+ * cannot be written at all -- not the entry, not the file. They leak in through
+ * `site_admin update_agent` and other unguarded writers.
+ *
+ * The mirror has to be exact in BOTH directions, and only became load-bearing
+ * on 2026-08-29. Before that the strip ran on a snapshot that was thrown away,
+ * so a key missing from this list cost nothing; now the strip runs on the
+ * config that gets written, and a missing key means the sweep DELETES an
+ * operator's valid block on the next boot. `sentry` was missing when this
+ * became live and would have been the first casualty.
+ * `tests/unit/agent-provision-allowed-keys.test.ts` compares the two sets.
+ */
+export const ALLOWED_AGENT_KEYS = new Set([
+  "id", "default", "name", "workspace", "agentDir", "model",
+  "thinkingDefault", "reasoningDefault", "fastModeDefault",
+  "skills", "memorySearch", "humanDelay", "sentry", "heartbeat",
+  "identity", "groupChat", "subagents", "sandbox",
+  "params", "tools", "runtime", "emoji",
+]);
+
+/**
+ * Drop every key outside `ALLOWED_AGENT_KEYS` from each entry. `report` is
+ * called once per removed key; the in-lock pass passes a no-op so the same
+ * removal is not logged twice per boot.
+ */
+function stripUnknownAgentKeys(
+  list: Array<Record<string, any>>,
+  report: (message: string) => void,
+): boolean {
+  let changed = false;
+  for (const agent of list) {
+    if (!agent || typeof agent !== "object") continue;
+    for (const key of Object.keys(agent)) {
+      if (ALLOWED_AGENT_KEYS.has(key)) continue;
+      delete agent[key];
+      changed = true;
+      report(`agent-provision: stripped unknown key '${key}' from agent '${agent.id}'`);
+    }
+  }
+  return changed;
+}
+
 async function persistCanonicalEngramProfile(): Promise<void> {
   const profile = BUILTIN_PROFILES.find((candidate) => candidate.agentId === ENGRAM_AGENT_ID);
   if (!profile) throw new Error("Engram builtin profile is missing");
@@ -663,6 +707,9 @@ export async function ensureCoreAgents(
 
   let configChanged = false;
   const createdCoreAgentIds: string[] = [];
+  let engramCanonicalParams:
+    | { name: string; emoji: string; workspace: string; agentDir: string; tools: ResolvedToolConfig }
+    | undefined;
   for (const def of CORE_AGENTS) {
     const existing = findAgent(config, def.id);
 
@@ -707,13 +754,20 @@ export async function ensureCoreAgents(
       if (def.role === "engram") {
         const canonicalAgentDir = agentDir(def.id);
         const targetTools = resolveAgentTools(def.id, def.role, false);
-        if (canonicaliseEngramAgentEntry(existing, {
+        // Kept so the transaction below can canonicalise the FRESH entry too.
+        // Canonicalising only this snapshot leaves the write-back copying just
+        // `tools` and `identity`, so a key outside ENGRAM_AGENT_ENTRY_KEYS
+        // survives on disk and the next boot repeats the whole pass -- the
+        // "restored Engram's canonical system configuration" line verify-09 saw
+        // on every boot on mai.
+        engramCanonicalParams = {
           name: def.name,
           emoji: def.emoji,
           workspace: existingWorkspace,
           agentDir: canonicalAgentDir,
           tools: targetTools,
-        })) {
+        };
+        if (canonicaliseEngramAgentEntry(existing, engramCanonicalParams)) {
           configChanged = true;
           log.info("agent-provision: restored Engram's canonical system configuration");
         }
@@ -861,22 +915,21 @@ export async function ensureCoreAgents(
 
   // Strip keys not in the AgentEntrySchema to prevent .strict() validation failures.
   // These can leak in via site_admin update_agent or other unguarded writes.
-  const ALLOWED_AGENT_KEYS = new Set([
-    "id", "default", "name", "workspace", "agentDir", "model",
-    "thinkingDefault", "reasoningDefault", "fastModeDefault",
-    "skills", "memorySearch", "humanDelay", "heartbeat",
-    "identity", "groupChat", "subagents", "sandbox",
-    "params", "tools", "runtime", "emoji",
-  ]);
-  for (const agent of config.agents.list) {
-    for (const key of Object.keys(agent)) {
-      if (!ALLOWED_AGENT_KEYS.has(key)) {
-        delete agent[key];
-        configChanged = true;
-        log.info(`agent-provision: stripped unknown key '${key}' from agent '${agent.id}'`);
-      }
-    }
-  }
+  //
+  // This pass runs TWICE, on two different objects, and it has to. Here it runs
+  // on the pre-lock snapshot, where its only job is to set `configChanged` so
+  // the transaction below is opened at all. `stripUnknownAgentKeys` runs again
+  // on the FRESH config inside the lock, and that is the copy the schema
+  // validates and the writer persists. Stripping only the snapshot -- which is
+  // what this did until 2026-08-29 -- prevented nothing: the fresh config still
+  // carried the key, `.strict()` refused the write, and every boot logged
+  // "stripped unknown key" followed by "failed to write openclaw.json" while
+  // the whole sweep (resolved tool policies, identity fixes, new core agent
+  // registrations) was dropped on the floor.
+  stripUnknownAgentKeys(config.agents.list, (message) => {
+    configChanged = true;
+    log.info(message);
+  });
 
   // Sweep non-core agents: resolve each one's tool config from its stored
   // group + overrides. Main agent (default: true) is resolved like any other
@@ -980,7 +1033,8 @@ export async function ensureCoreAgents(
     // #137 clobber class: the gateway's next own config write reverted the
     // sweep's tool/identity sync until the following restart.
     try {
-      await mutateConfigFile((fresh) => {
+      const outcome = await mutateConfigFile((fresh) => {
+        const before = JSON.stringify(fresh);
         if (Array.isArray(fresh.agents?.list)) {
           for (const agent of fresh.agents.list) {
             const ours = config.agents.list.find((a: any) => a.id === agent.id);
@@ -997,16 +1051,46 @@ export async function ensureCoreAgents(
               fresh.agents.list.push(ours);
             }
           }
+          // The two repairs that decide whether this write is ACCEPTED and
+          // whether the next boot has anything left to do. Both were applied to
+          // the pre-lock snapshot only, and the merge above copies nothing but
+          // `tools` and `identity`, so neither ever reached disk:
+          //
+          //  - the unknown-key strip. `.strict()` validates THIS object, so a
+          //    key the snapshot pass removed but this one still carries makes
+          //    the write fail outright and drops the whole sweep.
+          //  - the Engram canonicalisation. Without it a key outside
+          //    ENGRAM_AGENT_ENTRY_KEYS survives here, and the next boot repeats
+          //    the canonicalisation, the log line and this write, for ever.
+          //
+          // Both are silent (the snapshot pass already logged what it found)
+          // and both operate on the fresh read, so neither can resurrect
+          // anything from the stale snapshot.
+          stripUnknownAgentKeys(fresh.agents.list, () => {});
+          if (engramCanonicalParams) {
+            const freshEngram = fresh.agents.list.find((a: any) => a?.id === ENGRAM_AGENT_ID);
+            if (freshEngram) canonicaliseEngramAgentEntry(freshEngram, engramCanonicalParams);
+          }
         } else {
           fresh.agents ??= {};
           fresh.agents.list = createdCoreAgentIds
             .map((agentId) => config.agents.list.find((a: any) => a.id === agentId))
             .filter(Boolean);
         }
+        // A reconciler writes when the content differs and not otherwise.
+        // `mutateConfigFile` has no diff check of its own -- any return but
+        // SKIP_WRITE writes -- so without this a `configChanged` flag raised by
+        // a repair that turns out to be a no-op against the fresh config still
+        // moves the file's bytes and mtime on every boot. That is what
+        // `tests/unit/boot-config-not-rewritten.test.ts` exists to forbid for
+        // the other boot writers, and this one is now held to it too.
+        if (JSON.stringify(fresh) === before) return SKIP_WRITE;
         return true;
         // Generous lock budget: boot writers queue on the shared config lock.
       }, { lockTimeoutMs: 60_000, agentFileReviveIds: createdCoreAgentIds });
-      log.info("agent-provision: updated openclaw.json with core agents");
+      if (outcome !== SKIP_WRITE) {
+        log.info("agent-provision: updated openclaw.json with core agents");
+      }
     } catch (err) {
       log.warn(`agent-provision: failed to write openclaw.json: ${err}`);
     }

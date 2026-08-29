@@ -7,6 +7,7 @@ import { cleanupLegacyModelKeys } from "../../plugin/src/cleanup-legacy-model-ke
 import { reconcileDevFakeProvider } from "../../plugin/src/dev-fake-provider/index.js";
 import { ensureEasyModelsTrust } from "../../plugin/src/ensure-easy-models-trust.js";
 import { checkAndFixModelRouting } from "../../plugin/src/model-routing-check.js";
+import { ensureCoreAgents } from "../../plugin/src/agent-provision.js";
 
 /**
  * The POSITIVE pin for "the gateway does not rewrite an operator's config".
@@ -23,9 +24,9 @@ import { checkAndFixModelRouting } from "../../plugin/src/model-routing-check.js
  * existed to remove goes through the boot chain and comes out with the same
  * bytes and the same mtime.
  *
- * The boot chain still has four config writers, and each is named here with the
- * gate that makes it a no-op, so this test says "nothing wrote" rather than
- * "nothing ran":
+ * The boot chain still has six config writers. Each is named here with the gate
+ * that makes it a no-op on this fixture, so this test says "nothing wrote"
+ * rather than "nothing ran":
  *
  *  - `reconcileDevFakeProvider` -- env-gated dev fixture (EASY_DEV_FAKE_PROVIDER,
  *    deleted below). With it off it only removes dev-fake entries, and this
@@ -40,17 +41,34 @@ import { checkAndFixModelRouting } from "../../plugin/src/model-routing-check.js
  *    skips entirely when the easy-models extension is not installed beside it.
  *  - `checkAndFixModelRouting` -- rewrites stale curated pins; the fixture pins
  *    no models at all, so it finds no edits.
+ *  - `ensureCoreAgents` -- the agent provisioning sweep, named here on
+ *    2026-08-29. It is the one writer in the chain that is SUPPOSED to write:
+ *    it registers the core agents, resolves every agent's tool policy and
+ *    repairs identities, so on a fresh state dir it writes plenty and the
+ *    fixture below (which has no `agents` block at all) would be provisioned
+ *    rather than left alone. It is therefore not in the byte-identical run; it
+ *    has its own case at the bottom of this file, holding it to the weaker but
+ *    correct rule -- write once, then converge. That rule is what it broke:
+ *    until 2026-08-29 its `mutateConfigFile` mutator returned `true`
+ *    unconditionally, so a repair that turned out to be a no-op against the
+ *    fresh config still moved the file's bytes and mtime, and verify-09
+ *    measured two writes with three distinct hashes in one boot on mai. The
+ *    mutator now compares the fresh config before and after its own edits and
+ *    returns SKIP_WRITE when they match. The shapes that made it write for ever
+ *    -- an Engram key outside the canonical seven, an unknown key on any entry
+ *    -- are in `agent-provision-boot-idempotency.test.ts`.
  *  - the `plugin-data-migration` pass (`plugin/src/boot/init.ts:527`) -- NOT
  *    EXERCISABLE IN ISOLATION: it is written inline in the boot body rather than
  *    in a module this test can import, so the list is complete but the run below
- *    is four of five. It is SKIP_WRITE unless `pluginData` exists (it does not
+ *    is five of six. It is SKIP_WRITE unless `pluginData` exists (it does not
  *    here), it moves `preloadSkills` into `plugin-state.json` and deletes
  *    `pluginData`, and it never reads or writes `models.providers` -- so it
  *    cannot touch a key the retired scrubs took even when it does write.
  *
- * A sixth writer appearing in the chain does not fail this test by itself, which
- * is what `config-writer-boundary.test.ts` is for. What fails here is any of
- * them touching a key the retired scrubs used to take.
+ * A further writer appearing in the chain does not fail this test by itself,
+ * which is what `config-writer-boundary.test.ts` is for. What fails here is any
+ * of them touching a key the retired scrubs used to take, or moving the file's
+ * mtime with nothing to say.
  */
 
 // Shaped like a row the retired injector wrote, and schema-valid (`name` is
@@ -230,6 +248,39 @@ describe("the boot chain does not rewrite openclaw.json", () => {
     });
     expect(results["easy-models-trust"]).toMatchObject({ changed: false });
     expect(results["model-routing-check"]).toMatchObject({ edits: [] });
+  });
+
+  it("the provisioning sweep writes once and then converges", async () => {
+    // `ensureCoreAgents` is the boot writer that is MEANT to write, so the rule
+    // it is held to here is the weaker one: having done its work, a second run
+    // over its own output must leave the file alone. It failed that rule until
+    // 2026-08-29 (verify-09 on mai: two writes, three hashes, one boot).
+    //
+    // The fixture is deliberately the models-only one the rest of this file
+    // uses: no `agents` block, so the first pass has the full registration to
+    // do and the second has none. The retired scrubs' keys are checked again
+    // afterwards, because this writer rewrites the whole file when it writes at
+    // all -- it must carry `models.providers` through untouched.
+    writeFixture();
+    const log = makeLogger();
+    await ensureCoreAgents(log);
+    expect(log.lines.join("\n")).toContain("agent-provision: updated openclaw.json");
+
+    const before = snapshot();
+    fs.utimesSync(configPath, FIXED_MTIME, FIXED_MTIME);
+    const backdated = snapshot();
+    const second = makeLogger();
+    await ensureCoreAgents(second);
+    const after = snapshot();
+
+    expect(after.bytes).toBe(backdated.bytes);
+    expect(after.mtimeMs).toBe(backdated.mtimeMs);
+    expect(second.lines.join("\n")).not.toContain("failed to write openclaw.json");
+
+    const config = JSON.parse(before.bytes);
+    expect(config.models.providers.anthropic.models).toEqual([CURATED_ROW]);
+    expect(config.models.providers["cloud-ollama"].apiKey).toBe(CLOUD_OLLAMA_KEY);
+    expect(config.models.providers.acme.apiKey).toBe(INLINE_CREDENTIAL);
   });
 
   it("CONTROL: the same comparison notices a write of one key", async () => {

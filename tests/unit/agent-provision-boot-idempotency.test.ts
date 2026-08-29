@@ -155,14 +155,15 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     }).toEqual({ rewrote: false, contentChanged: false });
   });
 
-  it("RECORDS what an Engram entry carrying an extra ALLOWED key does to every later boot", async () => {
+  it("canonicalises an Engram entry carrying an extra ALLOWED key ONCE, then converges", async () => {
     // The shape verify-09's mai config is most likely in. `emoji` is a valid
     // agent key (it survives the ALLOWED_AGENT_KEYS strip) but is NOT one of
-    // the seven keys `canonicaliseEngramAgentEntry` keeps, so canonicalisation
-    // deletes it from the in-memory copy and reports a change -- while the
-    // write-back copies only `tools` and `identity` onto the fresh config, so
-    // the key survives on disk. If that is the loop, every boot from here logs
-    // the Engram line and rewrites the file, for ever.
+    // the seven keys `canonicaliseEngramAgentEntry` keeps. Until 2026-08-29 the
+    // canonicalisation ran on the pre-lock snapshot only and the write-back
+    // copied nothing but `tools` and `identity`, so the key survived on disk
+    // and every boot logged the line and rewrote the file, for ever. The
+    // transaction now canonicalises the FRESH entry as well, so the repair
+    // lands and the second boot has nothing to do.
     await ensureCoreAgents(makeLogger());
     const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     const engram = config.agents.list.find((a: { id: string }) => a.id === "engram");
@@ -186,20 +187,21 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
       ),
     }).toEqual({
       firstRelogged: true,
-      secondRelogged: true,
-      secondRewrote: true,
-      emojiStillOnDisk: true,
+      secondRelogged: false,
+      secondRewrote: false,
+      emojiStillOnDisk: false,
     });
   });
 
-  it("RECORDS what an ORDINARY agent carrying an unknown key does to every later boot", async () => {
-    // The same shape one level up. The sweep strips keys outside
-    // ALLOWED_AGENT_KEYS "to prevent .strict() validation failures", sets
-    // configChanged, and logs the strip -- but the write-back copies only
-    // `tools` and `identity`, so the key survives on disk exactly as Engram's
-    // does. `notAKey` is not in the agent schema, which is the whole point:
-    // this is the leak the strip exists to clean, arriving through
-    // site_admin update_agent or another unguarded writer.
+  it("strips an unknown key from an ordinary agent, and the write is ACCEPTED", async () => {
+    // The same shape one level up, and the more serious half. `notAKey` is not
+    // in the agent schema; the strip exists to remove exactly this, arriving
+    // through site_admin update_agent or another unguarded writer. Until
+    // 2026-08-29 the strip ran on the pre-lock snapshot while `.strict()`
+    // validated the fresh config, so the write was REFUSED on every boot and
+    // the whole sweep -- resolved tool policies, identity fixes, new core-agent
+    // registrations -- was dropped with it. The strip now runs on the fresh
+    // config too, inside the lock, which is the copy that gets validated.
     await ensureCoreAgents(makeLogger());
     const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     config.agents.list.push({
@@ -224,22 +226,21 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
       keyStillOnDisk: JSON.parse(after.bytes).agents.list.some(
         (a: { id: string; notAKey?: string }) => a.id === "ada" && a.notAKey !== undefined,
       ),
-      // The write is attempted -- `configChanged` is set by the strip -- and
-      // then REFUSED, because the key the strip removed from the stale
-      // snapshot is still on the fresh config the schema validates.
-      writeFailed: second.lines.some((l) =>
-        l.includes("agent-provision: failed to write openclaw.json"),
-      ),
-      wroteSuccessfully: second.lines.some((l) =>
+      // The first pass must WRITE, not merely try: "the key is gone" is only
+      // a fix if the transaction that removes it was accepted.
+      firstWroteSuccessfully: first.lines.some((l) =>
         l.includes("agent-provision: updated openclaw.json with core agents"),
+      ),
+      anyWriteFailed: [...first.lines, ...second.lines].some((l) =>
+        l.includes("agent-provision: failed to write openclaw.json"),
       ),
     }).toEqual({
       firstStripped: true,
-      secondStripped: true,
+      secondStripped: false,
       secondRewrote: false,
-      keyStillOnDisk: true,
-      writeFailed: true,
-      wroteSuccessfully: false,
+      keyStillOnDisk: false,
+      firstWroteSuccessfully: true,
+      anyWriteFailed: false,
     });
   });
 
