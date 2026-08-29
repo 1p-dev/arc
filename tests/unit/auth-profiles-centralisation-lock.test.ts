@@ -19,7 +19,7 @@ import type { OpenClawConfig } from "../../easyclaw/src/config/config.js";
 import {
   discoverAuthProfileStorePaths,
   migrateAuthProfilesToSingleStore,
-} from "../../plugin/src/auth-profiles-link.js";
+} from "../../easyclaw/src/agents/auth-profiles/symlinks.js";
 
 const previousEnvironment = {
   home: process.env.HOME,

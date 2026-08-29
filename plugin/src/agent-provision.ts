@@ -19,7 +19,12 @@ import {
   resolveAgentWorkspaceDirSync,
   resolveDefaultAgentId,
 } from "easy/plugin-sdk/easy-agent-workspace";
-import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
+import {
+  bootstrapAgentWorkspace,
+  cleanPassthroughWorkspace,
+  seedMainAgentWorkspace,
+  type AgentRole,
+} from "easy/plugin-sdk/easy-agent-provisioning";
 import {
   getDefaultConfig,
   getDefaultForceLoadedSkills,
@@ -33,7 +38,7 @@ import {
   type PromptConfig,
 } from "easy/plugin-sdk/easy-prompt-config";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "easy/plugin-sdk/easy-voice";
-import { ensureAuthProfileSymlink, isAuthSingleStore } from "./auth-profiles-link.js";
+import { ensureAuthProfileSymlink, isAuthSingleStore } from "easy/plugin-sdk/easy-agent-provisioning";
 import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "easy/plugin-sdk/tool-policy";
 import { getAgentToolConfig } from "easy/plugin-sdk/easy-tool-registry";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";

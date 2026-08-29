@@ -205,6 +205,10 @@
       "types": "./dist/plugin-sdk/easy-agent-model-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-model-tools.js"
     },
+    "./plugin-sdk/easy-agent-provisioning": {
+      "types": "./dist/plugin-sdk/easy-agent-provisioning.d.ts",
+      "default": "./dist/plugin-sdk/easy-agent-provisioning.js"
+    },
     "./plugin-sdk/easy-agent-workspace": {
       "types": "./dist/plugin-sdk/easy-agent-workspace.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-workspace.js"
@@ -380,10 +384,6 @@
     "./plugin-sdk/easy-voice": {
       "types": "./dist/plugin-sdk/easy-voice.d.ts",
       "default": "./dist/plugin-sdk/easy-voice.js"
-    },
-    "./plugin-sdk/easy-workspace-templates": {
-      "types": "./dist/plugin-sdk/easy-workspace-templates.d.ts",
-      "default": "./dist/plugin-sdk/easy-workspace-templates.js"
     },
     "./plugin-sdk/easy-workspaces": {
       "types": "./dist/plugin-sdk/easy-workspaces.d.ts",

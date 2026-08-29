@@ -18,8 +18,8 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { resolveAgentDir } from "easy/plugin-sdk/agent-runtime";
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
+import { resolveAgentDir } from "../agent-scope.js";
+import { loadConfig } from "../../config/config.js";
 import {
   isAuthSingleStoreConfigured as gatewayAuthSingleStoreConfigured,
   isAuthSingleStoreEnabled,
@@ -28,8 +28,15 @@ import {
   centraliseAuthProfileFile,
   normaliseCanonicalAuthProfileStore,
   reconcileCanonicalAuthProfileStore,
-} from "easy/plugin-sdk/easy-filesystem-migrations";
-import { configHomePath, getCanonicalAuthDir, statePath } from "easy/plugin-sdk/easy-paths";
+} from "../../migrations/filesystem-migrations.js";
+import {
+  easyConfigHomePath as configHomePath,
+  easyStatePath as statePath,
+  resolveEasyCanonicalAuthDir,
+} from "../../canon/paths.js";
+
+/** The plugin reached this through the seam's zero-arg alias; keep the shape. */
+const getCanonicalAuthDir = (): string => resolveEasyCanonicalAuthDir();
 
 const AUTH_PROFILE_FILENAME = "auth-profiles.json";
 

@@ -19,9 +19,13 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { workspaceStatePath } from "easy/plugin-sdk/easy-paths";
-import { readWorkspaceTemplateAsset } from "easy/plugin-sdk/easy-workspace-templates";
-import { type AgentRoleHint, buildSmartDefault, writePromptConfigIfMissing } from "easy/plugin-sdk/easy-prompt-config";
+import { easyWorkspaceStatePath as workspaceStatePath } from "../../canon/paths.js";
+import { readWorkspaceTemplateAsset } from "../../canon/workspace-template-assets.js";
+import {
+  type AgentRoleHint,
+  buildSmartDefault,
+  writePromptConfigIfMissing,
+} from "../prompt-config/config.js";
 
 // ---------------------------------------------------------------------------
 // Helpers

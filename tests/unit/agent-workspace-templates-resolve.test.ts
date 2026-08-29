@@ -6,7 +6,7 @@ import {
   bootstrapAgentWorkspace,
   cleanPassthroughWorkspace,
   seedMainAgentWorkspace,
-} from "../../plugin/src/agent-workspace-bootstrap.js";
+} from "../../easyclaw/src/agents/registry/agent-workspace-bootstrap.js";
 
 /**
  * THE GUARD FOR MOVING `agent-workspace-bootstrap.ts` INTO THE GATEWAY.

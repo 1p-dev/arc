@@ -20,7 +20,7 @@ import {
   type AuthProfileCredential,
 } from "easy/plugin-sdk/provider-auth";
 import { refreshProviderOAuthProfile } from "easy/plugin-sdk/provider-oauth-refresh";
-import { isAuthSingleStore } from "./auth-profiles-link.js";
+import { isAuthSingleStore } from "easy/plugin-sdk/easy-agent-provisioning";
 import { getCanonicalAuthDir, getStateDir } from "easy/plugin-sdk/easy-paths";
 
 // ---------------------------------------------------------------------------

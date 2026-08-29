@@ -6,9 +6,9 @@
  * plugin can reach code that now lives in the gateway, and it is deleted in the
  * commit that moves the last of them. Not public plugin API.
  *
- * Three consumers, and the third is why this seam is unusual:
- *   - `plugin/src/auth-profiles-link.ts` (chunk 11) -- the auth-store symlink
- *     centralisation;
+ * TWO consumers now -- `auth-profiles-link.ts` became a gateway module in
+ * chunk 11 and imports this directly -- and the second is why the seam is
+ * unusual:
  *   - `plugin/src/operator-channel-store.ts` (chunk 16) -- `writeJsonFileAtomic`
  *     alone;
  *   - `plugin/scripts/docker-setup.mjs` -- the CONTAINER PRE-FLIGHT script. It

@@ -99,7 +99,7 @@ export async function deprovisionSandboxUser(agentId: string): Promise<void> {
   }
 }
 
-import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
+import { bootstrapAgentWorkspace } from "easy/plugin-sdk/easy-agent-provisioning";
 import { avatarAssetsDir, WORKER_PLUGIN_TOOLS } from "../agent-provision.js";
 import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "easy/plugin-sdk/easy-workspaces";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";

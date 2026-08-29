@@ -22,7 +22,7 @@ import {
   resolveAgentTools,
 } from "../agent-provision.js";
 import { isActiveSandboxMode } from "easy/plugin-sdk/easy-agents";
-import type { AgentRole } from "../agent-workspace-bootstrap.js";
+import type { AgentRole } from "easy/plugin-sdk/easy-agent-provisioning";
 
 import {
   getGroupTemplate,

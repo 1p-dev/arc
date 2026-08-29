@@ -14,7 +14,9 @@ vi.mock("easy/plugin-sdk/easy-config", () => ({
   mutateConfigFile: configWrite.mutateConfigFile,
   SKIP_WRITE: configWrite.skip,
 }));
-vi.mock("../../plugin/src/agent-workspace-bootstrap.js", () => ({
+// The consumer imports the seam now (chunk 11 moved the module to the
+// gateway), so mocking the old plugin path would be INERT.
+vi.mock("easy/plugin-sdk/easy-agent-provisioning", () => ({
   bootstrapAgentWorkspace: vi.fn(async () => ({ filesWritten: [] })),
 }));
 vi.mock("../../plugin/src/agent-provision.js", () => ({

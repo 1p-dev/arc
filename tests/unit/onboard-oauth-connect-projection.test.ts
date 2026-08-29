@@ -20,7 +20,9 @@ vi.mock("easy/plugin-sdk/easy-paths", () => ({
   getStateDir: () => paths.stateDir,
   statePath: (...parts: string[]) => [paths.stateDir, ...parts].join("/"),
 }));
-vi.mock("../../plugin/src/auth-profiles-link.js", () => ({
+// The consumer imports the seam now (chunk 11 moved the module to the
+// gateway), so mocking the old plugin path would be INERT.
+vi.mock("easy/plugin-sdk/easy-agent-provisioning", () => ({
   ensureAuthProfileSymlinks: vi.fn(),
   isAuthSingleStore: () => true,
 }));

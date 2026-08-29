@@ -31,8 +31,8 @@ import {
 } from "./catalog.js";
 import { createDevFakeServer } from "./server.js";
 import { reconcileDevFakeRouting } from "./routing.js";
-import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
-import { ensureAuthProfileSymlink } from "../auth-profiles-link.js";
+import { bootstrapAgentWorkspace } from "easy/plugin-sdk/easy-agent-provisioning";
+import { ensureAuthProfileSymlink } from "easy/plugin-sdk/easy-agent-provisioning";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 
 type Logger = { info: (m: string) => void; warn: (m: string) => void };

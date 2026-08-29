@@ -7,7 +7,7 @@ import {
   ensureAuthProfileSymlinks,
   isAuthSingleStoreConfigured,
   migrateAuthProfilesToSingleStore,
-} from "./auth-profiles-link.js";
+} from "easy/plugin-sdk/easy-agent-provisioning";
 
 type Logger = {
   info(msg: string): void;

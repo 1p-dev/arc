@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { bootstrapAgentWorkspace } from "../../plugin/src/agent-workspace-bootstrap.js";
+import { bootstrapAgentWorkspace } from "../../easyclaw/src/agents/registry/agent-workspace-bootstrap.js";
 
 // Created agents are BORN CONFIGURED: no self-onboarding gate. The forge/main
 // conducts onboarding up-front and confirms the agent works (create-agent /
