@@ -158,12 +158,12 @@ describe("add-seam.mjs", () => {
       types: "./dist/plugin-sdk/easy-fixture.d.ts",
       default: "./dist/plugin-sdk/easy-fixture.js",
     });
-    // ... and the untouched keys survive, in order
+    // ... the block is sorted, and the keys that are not plugin-sdk keep their place
     expect(Object.keys(readJson(root, "easyclaw/package.json").exports)).toEqual([
       ".",
       "./plugin-sdk",
-      "./plugin-sdk/easy-old",
       "./plugin-sdk/easy-fixture",
+      "./plugin-sdk/easy-old",
       "./package.json",
     ]);
     // 3. ambient block, carrying the body given on the command line
@@ -190,17 +190,21 @@ describe("add-seam.mjs", () => {
     expect(after.status).toBe(0);
   });
 
-  it("adds its own package export and moves nobody else's", () => {
-    // The regression this pins: the exports block used to be REBUILT from the
-    // entrypoint list, so every key whose position in package.json differed
-    // from its position in that list was silently re-sorted. A lane adding one
-    // seam then had four other lanes' entries in its own diff, and had to
-    // notice. The two files are allowed to disagree on order.
+  it("derives the export block in sorted order, leaving other keys alone", () => {
+    // Two regressions meet here. The block used to be REBUILT in the entrypoint
+    // list's order, so any key whose position differed was silently re-sorted
+    // and one lane's diff carried four other lanes' entries (lane-10,
+    // 2026-08-29). The fix for that -- append one key after the last
+    // ./plugin-sdk entry -- put every lane's export on the same line instead,
+    // which is what conflicted three times the same day.
+    //
+    // Sorting by key settles both: the block is rebuilt every run, so it is
+    // stable rather than order-dependent, and a name lands where its own
+    // spelling puts it, which no other lane shares.
     const root = fixture();
     const pkgPath = path.join(root, "easyclaw/package.json");
     const pkg = JSON.parse(readText(root, "easyclaw/package.json"));
-    // Deliberately DISAGREE with the entrypoint order: entrypoints say
-    // ["index", "easy-old"], package.json now says easy-old before ./plugin-sdk.
+    // Deliberately out of order, and with a non-plugin-sdk key on each side.
     pkg.exports = {
       ".": pkg.exports["."],
       "./plugin-sdk/easy-old": pkg.exports["./plugin-sdk/easy-old"],
@@ -208,33 +212,30 @@ describe("add-seam.mjs", () => {
       "./package.json": pkg.exports["./package.json"],
     };
     fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
-    const before = readText(root, "easyclaw/package.json");
+    const beforeExports = JSON.parse(readText(root, "easyclaw/package.json")).exports;
 
     const added = run(root, ["easy-fixture", "--exports", path.join(root, "exports-body.d.ts")]);
     expect(added.stderr).toBe("");
     expect(added.status).toBe(0);
 
     const after = readJson(root, "easyclaw/package.json").exports;
-    // The disagreeing order survives untouched, and the new key lands after the
-    // last ./plugin-sdk entry rather than reshuffling the block.
     expect(Object.keys(after)).toEqual([
       ".",
-      "./plugin-sdk/easy-old",
       "./plugin-sdk",
       "./plugin-sdk/easy-fixture",
+      "./plugin-sdk/easy-old",
       "./package.json",
     ]);
     expect(after["./plugin-sdk/easy-fixture"]).toEqual({
       types: "./dist/plugin-sdk/easy-fixture.d.ts",
       default: "./dist/plugin-sdk/easy-fixture.js",
     });
-    // Every pre-existing entry is byte-identical to what it was.
-    const beforeExports = JSON.parse(before).exports;
+    // Every pre-existing entry keeps its VALUE; only the block's order moved.
     for (const key of Object.keys(beforeExports)) {
       expect(after[key]).toEqual(beforeExports[key]);
     }
-    // Control: the assertion above would pass on an empty diff too, so prove
-    // the run actually did something.
+    // Control: the loop above would pass on an empty diff too, so prove the run
+    // actually added something.
     expect(Object.keys(after)).toHaveLength(Object.keys(beforeExports).length + 1);
   });
 

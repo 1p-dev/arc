@@ -53,6 +53,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { withSortedPluginSdkExports } from "./lib/plugin-sdk-entries.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -194,54 +195,27 @@ function addEntrypoint(name, changed) {
   );
 }
 
+// DERIVED, sorted, from the entrypoint files -- never appended to.
+//
+// This used to add one key after the last `./plugin-sdk` entry, which put every
+// lane's export on the same line and is one of the four points that conflicted
+// on 2026-08-29. Before that it rebuilt the block from the entrypoint list in
+// THAT list's order, which silently re-sorted entries and put four other lanes'
+// keys in one lane's diff (lane-10, same day). Sorting by name fixes both: the
+// block is rebuilt every time, so it is stable, and each name lands at the
+// position its own spelling dictates, which no other lane shares.
+//
+// The derivation is shared with sync-plugin-sdk-exports.mjs, so the tool a lane
+// runs and the check CI runs cannot disagree.
 function addPackageExport(name, changed) {
-  // Adds ONE key and moves nothing. This used to rebuild the whole
-  // `./plugin-sdk*` block from the entrypoint list, which silently re-sorted
-  // every entry whose position in package.json differed from its position in
-  // the entrypoints file -- so a lane adding one seam committed four other
-  // lanes' entries moving, and had to spot that in its own diff (lane-10,
-  // 2026-08-29). The two files are allowed to disagree on order; only
-  // membership matters, and `--check` is what verifies membership.
   const pkg = readJson(paths.packageJson);
-  const key = name === "index" ? "./plugin-sdk" : `./plugin-sdk/${name}`;
-  const value = {
-    types: `./dist/plugin-sdk/${name}.d.ts`,
-    default: `./dist/plugin-sdk/${name}.js`,
-  };
   const existing = pkg.exports ?? {};
-  if (JSON.stringify(existing[key]) === JSON.stringify(value)) return;
-
-  // Where a NEW key goes: straight after the last `./plugin-sdk` entry, so the
-  // block stays together; failing that, after "."; failing that, at the end.
-  // An existing key is corrected where it already sits.
-  const keys = Object.keys(existing);
-  const hasKey = Object.prototype.hasOwnProperty.call(existing, key);
-  let anchor = -1;
-  for (let i = 0; i < keys.length; i += 1) {
-    if (keys[i].startsWith("./plugin-sdk")) anchor = i;
-  }
-  if (anchor === -1) anchor = keys.indexOf(".");
-
-  const next = {};
-  let placed = false;
-  for (let i = 0; i < keys.length; i += 1) {
-    const k = keys[i];
-    if (k === key) {
-      next[k] = value;
-      placed = true;
-      continue;
-    }
-    next[k] = existing[k];
-    if (!hasKey && !placed && i === anchor) {
-      next[key] = value;
-      placed = true;
-    }
-  }
-  if (!placed) next[key] = value;
-
+  const next = withSortedPluginSdkExports(existing, readEntrypoints());
+  if (JSON.stringify(existing) === JSON.stringify(next)) return;
   pkg.exports = next;
   write(paths.packageJson, `${JSON.stringify(pkg, null, 2)}\n`);
-  changed.push(`package.json: exports "./plugin-sdk/${name}"`);
+  const key = name === "index" ? "./plugin-sdk" : `./plugin-sdk/${name}`;
+  changed.push(`package.json: exports "${key}" (block re-derived in sorted order)`);
 }
 
 function addAmbientBlock(name, exportsFile, changed) {

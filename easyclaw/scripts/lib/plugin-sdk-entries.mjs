@@ -51,16 +51,55 @@ export function buildPluginSdkSpecifiers() {
   );
 }
 
-export function buildPluginSdkPackageExports() {
+export function buildPluginSdkPackageExports(entries = pluginSdkEntrypoints) {
+  // Sorted, because the entry names arrive sorted from the directory. That is
+  // the whole point: a lane adding `easy-alpha` writes near the top of the block
+  // and a lane adding `easy-zulu` near the bottom, so two seams registered on
+  // the same afternoon are two distant hunks rather than one shared line.
   return Object.fromEntries(
-    pluginSdkEntrypoints.map((entry) => [
-      entry === "index" ? "./plugin-sdk" : `./plugin-sdk/${entry}`,
-      {
-        types: `./dist/plugin-sdk/${entry}.d.ts`,
-        default: `./dist/plugin-sdk/${entry}.js`,
-      },
-    ]),
+    entries
+      .map((entry) => [
+        entry === "index" ? "./plugin-sdk" : `./plugin-sdk/${entry}`,
+        {
+          types: `./dist/plugin-sdk/${entry}.d.ts`,
+          default: `./dist/plugin-sdk/${entry}.js`,
+        },
+      ])
+      // By KEY, so the block reads alphabetically and `./plugin-sdk` itself --
+      // a prefix of every other key -- sorts to the front where it belongs.
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
   );
+}
+
+/**
+ * Replace the whole `./plugin-sdk*` block of an exports map with the derived,
+ * sorted one, leaving every other key where it is and as it is.
+ *
+ * The block is rebuilt rather than appended to. Appending one key is what put
+ * every lane's export on the same line; rebuilding puts each name at the
+ * position its own spelling dictates, which no other lane shares. One
+ * derivation, used by both `sync-plugin-sdk-exports.mjs` and `add-seam.mjs`, so
+ * the tool a lane runs and the check CI runs cannot disagree.
+ */
+export function withSortedPluginSdkExports(currentExports, entries = pluginSdkEntrypoints) {
+  const derived = buildPluginSdkPackageExports(entries);
+  const next = {};
+  let inserted = false;
+  const insert = () => {
+    if (inserted) return;
+    Object.assign(next, derived);
+    inserted = true;
+  };
+  for (const [key, value] of Object.entries(currentExports)) {
+    if (key.startsWith("./plugin-sdk")) {
+      insert();
+      continue;
+    }
+    next[key] = value;
+    if (key === ".") insert();
+  }
+  insert();
+  return next;
 }
 
 export function listPluginSdkDistArtifacts() {

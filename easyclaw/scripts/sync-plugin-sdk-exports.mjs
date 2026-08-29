@@ -2,34 +2,13 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { buildPluginSdkPackageExports } from "./lib/plugin-sdk-entries.mjs";
+import { withSortedPluginSdkExports } from "./lib/plugin-sdk-entries.mjs";
 
 const checkOnly = process.argv.includes("--check");
 const packageJsonPath = path.join(process.cwd(), "package.json");
 const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
 const currentExports = packageJson.exports ?? {};
-const syncedPluginSdkExports = buildPluginSdkPackageExports();
-
-const nextExports = {};
-let insertedPluginSdkExports = false;
-for (const [key, value] of Object.entries(currentExports)) {
-  if (key.startsWith("./plugin-sdk")) {
-    if (!insertedPluginSdkExports) {
-      Object.assign(nextExports, syncedPluginSdkExports);
-      insertedPluginSdkExports = true;
-    }
-    continue;
-  }
-  nextExports[key] = value;
-  if (key === "." && !insertedPluginSdkExports) {
-    Object.assign(nextExports, syncedPluginSdkExports);
-    insertedPluginSdkExports = true;
-  }
-}
-
-if (!insertedPluginSdkExports) {
-  Object.assign(nextExports, syncedPluginSdkExports);
-}
+const nextExports = withSortedPluginSdkExports(currentExports);
 
 const nextExportsJson = JSON.stringify(nextExports);
 const currentExportsJson = JSON.stringify(currentExports);
