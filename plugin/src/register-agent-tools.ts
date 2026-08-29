@@ -64,13 +64,17 @@ import { createOnboardingCompleteTool } from "./tools/onboarding-complete.js";
 import { createVoiceCredentialSaveTool } from "easy/plugin-sdk/easy-voice";
 import { createAudioSayTool } from "easy/plugin-sdk/easy-voice";
 import { createHostSiteTool, createServeFileTool } from "easy/plugin-sdk/easy-hosting";
+import {
+  createCliMirrorTool,
+  createDebugJobTraceTool,
+  createDebugSessionListTool,
+  createDebugSessionReadTool,
+  createLogsQueryTool,
+} from "easy/plugin-sdk/easy-diagnostic-tools";
 import { createWhatsAppConnectTool } from "./tools/whatsapp-connect.js";
 import { createSiteAdminTool } from "easy/plugin-sdk/easy-site-admin";
-import { createDebugSessionListTool } from "./tools/debug-session-list.js";
-import { createDebugSessionReadTool } from "./tools/debug-session-read.js";
 import { createChatInfoTool } from "./tools/chat-info.js";
 import { createEnvInfoTool } from "./tools/env-info.js";
-import { createCliMirrorTool } from "./tools/cli-mirror.js";
 import { createSessionDigestTool } from "easy/plugin-sdk/easy-session-index";
 import { createSkillsSearchTool } from "./tools/skills-search.js";
 import { createToolsSearchTool } from "./tools/tools-search.js";
@@ -121,8 +125,6 @@ import {
   bindFireApi as bindFlowTriggersFireApi,
 } from "./tools/flow-triggers.js";
 import { createListFlowsTool } from "./tools/flow-admin.js";
-import { createDebugJobTraceTool } from "./tools/debug-job-trace.js";
-import { createLogsQueryTool } from "./tools/logs-query.js";
 import { createUserPromptTool } from "./tools/user-prompt.js";
 import { createTodoTool } from "./tools/todo.js";
 import { createOcVaultTool } from "./tools/oc-vault.js";

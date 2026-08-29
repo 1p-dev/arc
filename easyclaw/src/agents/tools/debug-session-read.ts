@@ -1,5 +1,6 @@
-import { DebugSessionReadInput } from "easy/plugin-sdk/easy-tool-registry";
-import { loadSessionMeta, resolveSessionFile, readTranscript, readSystemPrompt, analyseTranscriptTokens, estimateTokens, mapTranscriptEntryForDebug, parseAgentIdFromKey, findDeletedTranscriptById } from "easy/plugin-sdk/easy-session-files";
+import { DebugSessionReadInput } from "./registry/tool-schemas.js";
+import { loadSessionMeta, resolveSessionFile, parseAgentIdFromKey, findDeletedTranscriptById } from "../../sessions/session-files.js";
+import { readTranscript, readSystemPrompt, analyseTranscriptTokens, estimateTokens, mapTranscriptEntryForDebug } from "../../sessions/transcript-read.js";
 import * as fs from "fs/promises";
 
 export function createDebugSessionReadTool() {

@@ -1,6 +1,10 @@
-import { DebugJobTraceInput } from "easy/plugin-sdk/easy-tool-registry";
-import { getJob, listRuns, listTasks, listActivities } from "easy/plugin-sdk/easy-jobs";
-import { loadSessionStore, resolveSessionFile, analyseTranscriptTokens, readSystemPrompt, parseAgentIdFromKey, indexDeletedSessions, findDeletedTranscriptByTime, type SessionMeta, type TokenBreakdown, type DeletedSessionEntry } from "easy/plugin-sdk/easy-session-files";
+import { DebugJobTraceInput } from "./registry/tool-schemas.js";
+import { listActivities } from "../../jobs/store/activities.js";
+import { getJob } from "../../jobs/store/jobs.js";
+import { listRuns } from "../../jobs/store/runs.js";
+import { listTasks } from "../../jobs/store/tasks.js";
+import { loadSessionStore, resolveSessionFile, parseAgentIdFromKey, indexDeletedSessions, findDeletedTranscriptByTime, type SessionMeta, type DeletedSessionEntry } from "../../sessions/session-files.js";
+import { analyseTranscriptTokens, readSystemPrompt, type TokenBreakdown } from "../../sessions/transcript-read.js";
 
 type SessionProbe = {
   sessionKey: string;

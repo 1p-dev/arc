@@ -217,6 +217,10 @@
       "types": "./dist/plugin-sdk/easy-context-sources.d.ts",
       "default": "./dist/plugin-sdk/easy-context-sources.js"
     },
+    "./plugin-sdk/easy-diagnostic-tools": {
+      "types": "./dist/plugin-sdk/easy-diagnostic-tools.d.ts",
+      "default": "./dist/plugin-sdk/easy-diagnostic-tools.js"
+    },
     "./plugin-sdk/easy-domain-events": {
       "types": "./dist/plugin-sdk/easy-domain-events.d.ts",
       "default": "./dist/plugin-sdk/easy-domain-events.js"

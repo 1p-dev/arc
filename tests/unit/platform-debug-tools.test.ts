@@ -60,9 +60,9 @@ vi.mock("../../easyclaw/src/jobs/store/activities.js", async (o) => ({
   ...acts,
 }));
 
-import { createDebugJobTraceTool } from "../../plugin/src/tools/debug-job-trace.js";
-import { createDebugSessionListTool } from "../../plugin/src/tools/debug-session-list.js";
-import { createDebugSessionReadTool } from "../../plugin/src/tools/debug-session-read.js";
+import { createDebugJobTraceTool } from "../../easyclaw/src/agents/tools/debug-job-trace.js";
+import { createDebugSessionListTool } from "../../easyclaw/src/agents/tools/debug-session-list.js";
+import { createDebugSessionReadTool } from "../../easyclaw/src/agents/tools/debug-session-read.js";
 
 function parse(r: { content: Array<{ text?: string }> }): any {
   return JSON.parse(r.content[0]?.text ?? "{}");

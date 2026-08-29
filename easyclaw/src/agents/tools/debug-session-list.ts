@@ -1,5 +1,5 @@
-import { DebugSessionListInput } from "easy/plugin-sdk/easy-tool-registry";
-import { listSessionKeys } from "easy/plugin-sdk/easy-session-files";
+import { DebugSessionListInput } from "./registry/tool-schemas.js";
+import { listSessionKeys } from "../../sessions/session-files.js";
 
 export function createDebugSessionListTool() {
   return {

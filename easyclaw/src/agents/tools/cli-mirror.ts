@@ -1,16 +1,14 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
-import {
-  buildAgentRuntimeBaseEnv,
-  prepareAgentExecRuntime,
-} from "easy/plugin-sdk/vault";
+import { buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
+import { prepareAgentExecRuntime } from "../../infra/exec-runtime.js";
 import {
   issueLocalRuntimeGatewayCapability,
   LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
   revokeLocalRuntimeGatewayCapability,
-} from "easy/plugin-sdk/gateway-runtime";
-import { CliMirrorInput } from "easy/plugin-sdk/easy-tool-registry";
+} from "../../gateway/local-runtime-capability.js";
+import { CliMirrorInput } from "./registry/tool-schemas.js";
 
 /**
  * cli_mirror — run a CLI command and/or tail a file, mirroring its output into
