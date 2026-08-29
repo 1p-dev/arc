@@ -263,7 +263,8 @@ Check the server logs
     expect(isSentryContentEffectivelyEmpty("<!-- no close\n- real task")).toBe(false);
   });
 
-  // Pin: the shipped SENTRY.md workspace templates (plugin/workspace-templates/*/SENTRY.md)
+  // Pin: the shipped SENTRY.md workspace templates
+  // (easyclaw/assets/workspace-templates/*/SENTRY.md since chunk 11's ruling B2)
   // must read as dormant out of the box, or every new agent would burn tokens each beat.
   // If a template ever changes, update these strings AND re-confirm they stay dormant.
   it("treats the shipped SENTRY.md templates as dormant (off by default)", () => {

@@ -100,6 +100,13 @@ docs/.local/
 tmp/
 IDENTITY.md
 USER.md
+# ...but the SHIPPED workspace templates include a USER.md per role, and the
+# rule above is a bare filename, so it matches at any depth. Without this
+# negation `assets/workspace-templates/*/USER.md` is silently untracked: the
+# files sit in a working tree, every local test passes, and a fresh clone or a
+# CI build ships three fewer templates than the author saw. (Same class as the
+# `Core/` rule that once ignored any `core/` directory here.)
+!assets/workspace-templates/*/USER.md
 .tgz
 .idea
 

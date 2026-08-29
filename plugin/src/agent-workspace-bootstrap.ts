@@ -2,7 +2,7 @@
  * Shared workspace bootstrap for provisioned agents.
  *
  * Loads workspace files (AGENTS.md, ROLE.md, USER.md, HEARTBEAT.md)
- * from plugin/workspace-templates/{main,worker,coordinator}/
+ * from the gateway's assets/workspace-templates/{main,worker,coordinator}/
  * and writes them into agent workspaces. Worker templates support {{variable}}
  * interpolation for name, domain, description, and emoji.
  *
@@ -20,6 +20,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { workspaceStatePath } from "easy/plugin-sdk/easy-paths";
+import { readWorkspaceTemplateAsset } from "easy/plugin-sdk/easy-workspace-templates";
 import { type AgentRoleHint, buildSmartDefault, writePromptConfigIfMissing } from "easy/plugin-sdk/easy-prompt-config";
 
 // ---------------------------------------------------------------------------
@@ -65,18 +66,18 @@ async function markSetupCompleted(workspace: string): Promise<boolean> {
 // Template loading
 // ---------------------------------------------------------------------------
 
-/** Resolve the workspace-templates directory relative to this module. */
-function workspaceTemplatesDir(): string {
-  const thisFile = new URL(import.meta.url).pathname;
-  // On Windows the pathname starts with /C:/ -- normalise
-  const normalised = process.platform === "win32" ? thisFile.slice(1) : thisFile;
-  return path.resolve(path.dirname(normalised), "..", "workspace-templates");
-}
-
-/** Read a single template file from plugin/workspace-templates/<role>/<filename>. */
+/**
+ * Read a single template file, e.g. ("worker", "AGENTS.md").
+ *
+ * The templates are GATEWAY ASSETS since 2026-08-29 (coordinator ruling B2):
+ * `easyclaw/assets/workspace-templates/`, copied into `dist/` by both build
+ * lines and located by one canon fact. This module used to resolve them as
+ * `path.resolve(dirname(import.meta.url), "..", "workspace-templates")` -- a
+ * directory relative to its own file, which worked only for as long as the
+ * module and the templates shipped together in `plugin/`.
+ */
 async function loadWorkspaceTemplate(role: string, filename: string): Promise<string> {
-  const filePath = path.join(workspaceTemplatesDir(), role, filename);
-  return fs.readFile(filePath, "utf-8");
+  return readWorkspaceTemplateAsset(role, filename);
 }
 
 /** Replace {{key}} placeholders with values from vars. */
@@ -100,16 +101,14 @@ const DOMAIN_EMOJIS: Record<string, string> = {
 
 
 /**
- * Load ROLE.md for an agent. Checks plugin/workspace-templates/roles/<name>.md
+ * Load ROLE.md for an agent. Checks assets/workspace-templates/roles/<name>.md
  * first (per-agent role file), then falls back to roles/_default.md.
  */
 async function loadRoleFile(name: string): Promise<string> {
-  const rolesDir = path.join(workspaceTemplatesDir(), "roles");
-  const agentRolePath = path.join(rolesDir, `${name}.md`);
   try {
-    return await fs.readFile(agentRolePath, "utf-8");
+    return readWorkspaceTemplateAsset("roles", `${name}.md`);
   } catch {
-    return fs.readFile(path.join(rolesDir, "_default.md"), "utf-8");
+    return readWorkspaceTemplateAsset("roles", "_default.md");
   }
 }
 
@@ -143,7 +142,7 @@ async function buildFilesForRole(
 }
 
 /**
- * Build the main agent's workspace files from plugin/workspace-templates/main/.
+ * Build the main agent's workspace files from assets/workspace-templates/main/.
  * These are static (no interpolation needed).
  */
 async function buildMainAgentFiles(): Promise<Array<[string, string]>> {

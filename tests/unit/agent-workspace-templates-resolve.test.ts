@@ -11,17 +11,22 @@ import {
 /**
  * THE GUARD FOR MOVING `agent-workspace-bootstrap.ts` INTO THE GATEWAY.
  *
- * The module finds its content with `path.resolve(dirname(import.meta.url),
- * "..", "workspace-templates")` -- a directory relative to the module's own
- * location on disk. In the plugin that resolves to `plugin/workspace-templates`
- * from both `plugin/src/` and the bundled `plugin/dist/`, which is why nobody
- * has had to think about it.
+ * ORIGINALLY the guard for moving `agent-workspace-bootstrap.ts` into the
+ * gateway: the module found its content with
+ * `path.resolve(dirname(import.meta.url), "..", "workspace-templates")`, a
+ * directory relative to its own file, which landed on
+ * `plugin/workspace-templates` from both `plugin/src/` and the bundled
+ * `plugin/dist/` -- which is why nobody had to think about it, and why moving
+ * the module would have thrown ENOENT on every role's first template read and
+ * broken agent PROVISIONING silently.
  *
- * Move the module to `easyclaw/src/**` without moving or re-resolving the
- * templates and `../workspace-templates` points at a directory that does not
- * exist. Every role's first template read then throws ENOENT, and what breaks
- * is agent PROVISIONING -- a path the unit suites reach with fixtures, so a
- * green run would not say a word about it.
+ * That is now RESOLVED rather than hypothetical. Coordinator ruling B2 made the
+ * templates gateway assets under `easyclaw/assets/workspace-templates/`, copied
+ * into `dist/` by both build lines, behind one canon fact
+ * (`easyclaw/src/canon/workspace-template-assets.ts`) that the plugin reaches
+ * through the `easy-workspace-templates` seam. So these cases now pin the
+ * OUTCOME of that move: whatever the resolver answers, the bytes an agent is
+ * provisioned with are still the bytes in the repository.
  *
  * `agent-workspace-born-configured.test.ts` covers the marker and the seed-once
  * rule. It does NOT read a single template file: its assertions are about
@@ -33,7 +38,21 @@ import {
 
 /** The templates as they sit in the repository, read independently of the
  *  module under test so the two can be compared rather than assumed equal. */
-const TEMPLATES_ROOT = path.resolve(process.cwd(), "..", "plugin", "workspace-templates");
+// Repointed by coordinator ruling B2 (2026-08-29): the templates are gateway
+// ASSETS now (`easyclaw/assets/workspace-templates/`, copied into `dist/` by
+// both build lines), located by the canon fact
+// `easyclaw/src/canon/workspace-template-assets.ts`. This constant is the
+// deliberate hand-repoint the original version of this file predicted would be
+// needed -- it is the one assertion here that names a directory directly, and
+// it is still read independently of the module under test so the two can be
+// compared rather than assumed equal.
+const TEMPLATES_ROOT = path.resolve(
+  process.cwd(),
+  "..",
+  "easyclaw",
+  "assets",
+  "workspace-templates",
+);
 function readTemplate(role: string, filename: string): string {
   return fs.readFileSync(path.join(TEMPLATES_ROOT, role, filename), "utf-8");
 }
