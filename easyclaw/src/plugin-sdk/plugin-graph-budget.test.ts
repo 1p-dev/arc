@@ -38,7 +38,7 @@ const FORBIDDEN: Array<{ label: string; pattern: RegExp }> = [
   { label: "agent command surface", pattern: /^src\/commands\/agent\.ts$/ },
   {
     label: "channel extensions",
-    pattern: /^extensions\/(whatsapp|discord|slack|telegram|signal|matrix|irc|line|msteams)\//,
+    pattern: /^extensions\/(whatsapp|discord|slack|telegram|signal|matrix|irc|line|msteams|email)\//,
   },
 ];
 
