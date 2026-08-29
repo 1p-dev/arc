@@ -467,8 +467,10 @@ describe("production config writer boundary", () => {
 
   it("keeps plugin agent and site-admin mutations on the shared transaction surfaces", async () => {
     const callers = [
-      ["plugin/src/tools/agent-create.ts", /\bmutateConfigFile\b/u],
-      ["plugin/src/agent-delete-core.ts", /\bmutateConfigFile\b/u],
+      // Moved into the gateway in plugin-migration chunk 13, same as the
+      // site-admin writer below: the ratchet follows the code.
+      ["easyclaw/src/agents/registry/create.ts", /\bmutateConfigFile\b/u],
+      ["easyclaw/src/agents/registry/delete.ts", /\bmutateConfigFile\b/u],
       // Moved into the gateway in plugin-migration chunk 14. The ratchet
       // follows the code: this writer must still go through the lease.
       ["easyclaw/src/agents/tools/site-admin.ts", /\bconfigWriteLease\b/u],
@@ -480,9 +482,9 @@ describe("production config writer boundary", () => {
       expect(source, caller).not.toMatch(/\b(?:writeConfigFileAtomic|withConfigWriteLock)\b/u);
     }
 
-    const createSource = await readRepoSource("plugin/src/tools/agent-create.ts");
-    const deleteSource = await readRepoSource("plugin/src/agent-delete-core.ts");
-    const provisionSource = await readRepoSource("plugin/src/agent-provision.ts");
+    const createSource = await readRepoSource("easyclaw/src/agents/registry/create.ts");
+    const deleteSource = await readRepoSource("easyclaw/src/agents/registry/delete.ts");
+    const provisionSource = await readRepoSource("easyclaw/src/agents/registry/provision.ts");
     expect(createSource).toMatch(/agentFileReviveIds\s*:/u);
     expect(deleteSource).toMatch(/agentFileDeleteIds\s*:/u);
     expect(provisionSource).toMatch(/agentFileReviveIds:\s*\["debugger"\]/u);
@@ -497,8 +499,8 @@ describe("production config writer boundary", () => {
     // named files exist, and the site_admin entry names the file that actually
     // defines the tool.
     const guarded = [
-      "plugin/src/tools/agent-create.ts",
-      "plugin/src/agent-delete-core.ts",
+      "easyclaw/src/agents/registry/create.ts",
+      "easyclaw/src/agents/registry/delete.ts",
       "easyclaw/src/agents/tools/site-admin.ts",
     ];
     for (const relativePath of guarded) {

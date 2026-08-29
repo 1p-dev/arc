@@ -15,14 +15,14 @@
 import * as fs from "fs";
 import * as fsp from "fs/promises";
 import * as path from "path";
-import { getStateDir } from "easy/plugin-sdk/easy-paths";
+import { resolveEasyStateDir } from "../../canon/paths.js";
 
 type TitleMap = Record<string, string>;
 
 let _cache: TitleMap | null = null;
 
 function pluginStatePath(): string {
-  return path.join(getStateDir(), "plugin-state.json");
+  return path.join(resolveEasyStateDir(), "plugin-state.json");
 }
 
 function readPluginStateSync(): Record<string, unknown> {

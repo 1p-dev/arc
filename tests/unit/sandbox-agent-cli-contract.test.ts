@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const scriptPath = path.join(repoRoot, "plugin", "scripts", "sandbox-agent.sh");
-const toolPath = path.join(repoRoot, "plugin", "src", "tools", "agent-create.ts");
+const toolPath = path.join(repoRoot, "easyclaw", "src", "agents", "registry", "create.ts");
 
 /**
  * The plugin shells out to `sandbox-agent`, a script in this repo that is

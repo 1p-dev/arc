@@ -14,7 +14,8 @@
  *   - REFUSES protected agents: `main`, the config's default agent, and
  *     core-provisioned agents (`ensureCoreAgents` re-creates those every
  *     boot, so "deleting" one just resurrects it silently).
- *   - FULL teardown via the shared core (agent-delete-core.ts — the same
+ *   - FULL teardown via the shared core (the gateway's
+ *     agents/registry/delete.ts — the same
  *     steps the agent.delete RPC runs): registration file + tombstone +
  *     agents.list, security-group + credentials symlink, fold detach,
  *     plugin DB rows, in-memory registry + profile.json, preloadSkills,
@@ -35,7 +36,7 @@ import { isCoreAgentId } from "easy/plugin-sdk/easy-agent-provision";
 import { partitionBindingsForDeletedAgent } from "easy/plugin-sdk/config-runtime";
 import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import { listMemorySystems } from "easy/plugin-sdk/easy-knowledge";
-import { teardownAgentRegistration } from "../agent-delete-core.js";
+import { teardownAgentRegistration } from "easy/plugin-sdk/easy-agent-lifecycle";
 import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
 
 function jsonText(data: unknown) {

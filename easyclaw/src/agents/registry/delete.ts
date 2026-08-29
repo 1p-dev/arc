@@ -15,11 +15,11 @@
 import * as fs from "fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import * as nodePath from "path";
-import { getWorkspacesDir, statePath } from "easy/plugin-sdk/easy-paths";
-import { partitionBindingsForDeletedAgent } from "easy/plugin-sdk/config-runtime";
-import { mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
-import { deleteLinksForEntity } from "easy/plugin-sdk/projects";
-import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
+import { easyStatePath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { partitionBindingsForDeletedAgent } from "../../config/bindings.js";
+import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { deleteLinksForEntity } from "../../projects/store.js";
+import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 
 export interface TeardownLogger {
   info?: (msg: string) => void;
@@ -159,12 +159,12 @@ export async function teardownAgentRegistration(params: {
   const agentWorkspace: string =
     typeof agentEntry.workspace === "string" && agentEntry.workspace
       ? agentEntry.workspace
-      : nodePath.join(getWorkspacesDir(), agentId);
+      : nodePath.join(resolveEasyWorkspacesDir(), agentId);
 
   let db: DatabaseSync | null = null;
   try {
-    const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
-    db = getDb();
+    const { getOrchestrationDb } = await import("../../easy-db/orchestration-store.js");
+    db = getOrchestrationDb();
   } catch (err) {
     record("plugin_db_open", false, String(err));
   }
@@ -195,9 +195,9 @@ export async function teardownAgentRegistration(params: {
     record("fold_detach", false, "plugin database unavailable after commit");
   } else try {
     const wsRows = db.prepare("SELECT id, foldProjectId FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string; foldProjectId: string | null }>;
-    const { isFoldConfigured } = await import("easy/plugin-sdk/easy-fold");
+    const { isFoldConfigured } = await import("../../knowledge/fold-client.js");
     if (isFoldConfigured()) {
-      const { foldDetach } = await import("easy/plugin-sdk/easy-fold");
+      const { foldDetach } = await import("../../knowledge/fold-manager.js");
       for (const ws of wsRows) {
         if (ws.foldProjectId) {
           try { await foldDetach(ws.id); } catch { /* non-critical */ }
@@ -213,7 +213,7 @@ export async function teardownAgentRegistration(params: {
   if (!db) {
     record("workspace_remotes", false, "plugin database unavailable after commit");
   } else try {
-    const { workspaceRemotesDisconnect } = await import("easy/plugin-sdk/easy-workspaces");
+    const { workspaceRemotesDisconnect } = await import("../../workspaces/sync.js");
     const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
     for (const ws of wsRows) {
       const mountRows = db.prepare("SELECT remoteId FROM workspace_mount_points WHERE workspaceId = ?").all(ws.id) as Array<{ remoteId: string }>;
@@ -235,7 +235,7 @@ export async function teardownAgentRegistration(params: {
     agentEntry.sandbox.mode !== "off"
   ) {
     try {
-      const { deprovisionSandboxUser } = await import("./tools/agent-create.js");
+      const { deprovisionSandboxUser } = await import("./create.js");
       await deprovisionSandboxUser(agentId);
       record("sandbox_deprovision", true, "attempted (best-effort) — verify with `sandbox-agent check`");
     } catch (err) {
@@ -251,8 +251,8 @@ export async function teardownAgentRegistration(params: {
     // faults its Space on every Engram scan (issue #342). Ownership covers
     // agent-primary Spaces; containment covers shared Spaces registered inside
     // the agent's workspace, which carry no owner and would otherwise survive.
-    const { listMemorySystems, deleteMemorySystem } = await import("easy/plugin-sdk/easy-knowledge");
-    const { deleteCoordinatedMemory } = await import("easy/plugin-sdk/engram");
+    const { listMemorySystems, deleteMemorySystem } = await import("../../knowledge/memory-systems.js");
+    const { deleteCoordinatedMemory } = await import("../../engram/coordinator-bridge.js");
     const orphaned = listMemorySystems().filter((row) => {
       if (row.owner_agent_id === agentId) return true;
       if (!agentWorkspace) return false;
@@ -283,7 +283,7 @@ export async function teardownAgentRegistration(params: {
     // Imported dynamically to match this file's deferred-db idiom: agent teardown
     // must not drag the plugin DB module in when the registration prune is all
     // that runs.
-    const { forgetSyncStateForWorkspace } = await import("easy/plugin-sdk/easy-workspaces");
+    const { forgetSyncStateForWorkspace } = await import("../../workspaces/sync-baselines.js");
     for (const ws of wsRows) {
       db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(ws.id);
       // #467: the baseline and the sync log for this workspace go together.
@@ -294,7 +294,7 @@ export async function teardownAgentRegistration(params: {
     db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
     db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
     deleteLinksForEntity("agent", agentId);
-    const { cleanupDeletedAgentLegacyContextDefaults } = await import("easy/plugin-sdk/easy-context-sources");
+    const { cleanupDeletedAgentLegacyContextDefaults } = await import("../../context-sources/service.js");
     const legacyCleanup = cleanupDeletedAgentLegacyContextDefaults(agentId);
     record(
       "plugin_db_rows",
@@ -310,8 +310,8 @@ export async function teardownAgentRegistration(params: {
   //    cached copy too so a recreated agent on the same id cannot inherit the
   //    dead agent's role, domain and strengths.
   try {
-    const { clearAgentProfileCache } = await import("easy/plugin-sdk/agent-runtime");
-    await fs.unlink(statePath("agents", agentId, "profile.json")).catch(() => {});
+    const { clearAgentProfileCache } = await import("../agent-registry.js");
+    await fs.unlink(easyStatePath("agents", agentId, "profile.json")).catch(() => {});
     clearAgentProfileCache(agentId);
     record("registry_and_profile", true);
   } catch (err) {
@@ -320,7 +320,7 @@ export async function teardownAgentRegistration(params: {
 
   // 8) preloadSkills entry in plugin-state.json.
   try {
-    const pluginStatePath = statePath("extensions", "team-orchestration", "plugin-state.json");
+    const pluginStatePath = easyStatePath("extensions", "team-orchestration", "plugin-state.json");
     const raw = await fs.readFile(pluginStatePath, "utf-8");
     const state = JSON.parse(raw);
     if (state.preloadSkills?.[agentId]) {
@@ -335,10 +335,10 @@ export async function teardownAgentRegistration(params: {
   // 9) Optional data trash (the RPC/UI path).
   if (trashData) {
     try {
-      const trashBase = statePath(".trash");
+      const trashBase = easyStatePath(".trash");
       await fs.mkdir(trashBase, { recursive: true });
       const ts = Date.now();
-      const agentStateDir = statePath("agents", agentId);
+      const agentStateDir = easyStatePath("agents", agentId);
       if (agentWorkspace) {
         let workspaceContainsAgentState = false;
         try {

@@ -548,12 +548,13 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       respond(false, { error: "cannot_delete_default", message: "Cannot delete the default agent." }); return;
     }
 
-    // The full teardown lives in the shared core (agent-delete-core.ts) —
+    // The full teardown lives in the shared core (the gateway's
+    // agents/registry/delete.ts, via easy-agent-lifecycle) —
     // one implementation for this RPC (trashes data, the UI contract) and the
     // confirm-locked agent_delete tool (keeps data). The core also writes the
     // deletion tombstone that stops the upsert-only agent-files mirror from
     // resurrecting the registration off a stale composed config.
-    const { teardownAgentRegistration } = await import("../agent-delete-core.js");
+    const { teardownAgentRegistration } = await import("easy/plugin-sdk/easy-agent-lifecycle");
     const report = await teardownAgentRegistration({
       agentId,
       agentEntry,

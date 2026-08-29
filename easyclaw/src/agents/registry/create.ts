@@ -2,19 +2,23 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { execFile as execFileCb } from "child_process";
 import { promisify } from "util";
-import { AgentCreateInput } from "easy/plugin-sdk/easy-tool-registry";
-import { getConfigPath, statePath, workspaceDir } from "easy/plugin-sdk/easy-paths";
+import { AgentCreateInput } from "../tools/registry/tool-schemas.js";
+import {
+  easyStatePath,
+  easyWorkspaceDir,
+  resolveEasyConfigPath,
+} from "../../canon/paths.js";
 import {
   composeAgentsIntoConfig,
   mutateConfigFile,
   SKIP_WRITE,
-} from "easy/plugin-sdk/easy-config";
-import {
-  ENGRAM_AGENT_ID,
-  persistAgentProfile,
-  persistPreloadSkills,
-  setAgentOwner,
-} from "easy/plugin-sdk/easy-agents";
+} from "../../config/mutate.js";
+import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
+// `persistAgentProfile` was the seam's name for this; the gateway calls it
+// by its own.
+import { writeAgentProfile } from "../agent-registry.js";
+import { persistPreloadSkills } from "./preload-skills.js";
+import { setAgentOwner } from "../sandbox/ownership.js";
 const execFile = promisify(execFileCb);
 
 const SANDBOX_AGENT_CLI = "/usr/local/bin/sandbox-agent";
@@ -99,14 +103,17 @@ export async function deprovisionSandboxUser(agentId: string): Promise<void> {
   }
 }
 
-import { bootstrapAgentWorkspace } from "easy/plugin-sdk/easy-agent-provisioning";
-import { resolveAvatarAssetsDir } from "easy/plugin-sdk/easy-paths";
-import { WORKER_PLUGIN_TOOLS } from "easy/plugin-sdk/easy-agent-provision";
-import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "easy/plugin-sdk/easy-workspaces";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { deleteLinksForEntity } from "easy/plugin-sdk/projects";
-import { ensureProjectEntityLinked } from "easy/plugin-sdk/easy-projects-scope";
-import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
+import { bootstrapAgentWorkspace } from "./agent-workspace-bootstrap.js";
+import { resolveAvatarAssetsDir } from "../../canon/avatar-assets.js";
+import { WORKER_PLUGIN_TOOLS } from "./provision.js";
+import {
+  ensureNamedWorkspaceForLocalPath,
+  workspaceFindByLocalPath,
+} from "../../workspaces/manager.js";
+import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { deleteLinksForEntity } from "../../projects/store.js";
+import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
+import { resolveCreationProjectIds } from "../../projects/store.js";
 
 const AVATAR_FILENAME = "avatar.webp";
 
@@ -147,16 +154,16 @@ async function copyAvatarToWorkspace(workspace: string, domain: string): Promise
 }
 
 function agentWorkspaceDir(agentId: string): string {
-  return workspaceDir(agentId);
+  return easyWorkspaceDir(agentId);
 }
 
 function agentDir(agentId: string): string {
-  return statePath("agents", agentId);
+  return easyStatePath("agents", agentId);
 }
 
 async function readConfigOrNull(): Promise<Record<string, any> | null> {
   try {
-    const raw = await fs.readFile(getConfigPath(), "utf-8");
+    const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
     return composeAgentsIntoConfig(JSON.parse(raw));
   } catch {
     return null;
@@ -363,7 +370,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       // profile.json IS the registry: the gateway reads it per call and
       // revalidates by stat, so there is nothing to register in memory.
       // Persist profile + preloadSkills to plugin-state.json (NOT openclaw.json -- validator rejects unknown keys)
-      await persistAgentProfile({
+      await writeAgentProfile({
         agentId: normalised,
         name,
         domain,
@@ -392,7 +399,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       // defaults loaded lazily by the prompt-config layer.
       if (sandbox) {
         try {
-          const { getDefaultConfig, writePromptConfigIfMissing } = await import("easy/plugin-sdk/easy-prompt-config");
+          const { getDefaultConfig, writePromptConfigIfMissing } = await import("../prompt-config/config.js");
           await writePromptConfigIfMissing(workspace, getDefaultConfig("sandbox"));
         } catch {
           // Non-fatal -- the role default still applies at read time.
@@ -411,7 +418,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       // working-dir (kind="agent") is the only user-facing surface.
       let agentWorkspaceId: string | null = null;
       try {
-        const db = getDb();
+        const db = getOrchestrationDb();
         const now = new Date().toISOString();
         // Detect adoption BEFORE the ensure: a row already matched by localPath
         // is someone else's (or a previous life's) -- the rollback must restore
@@ -456,8 +463,8 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       if (agentWorkspaceId) {
         try {
           const [{ foldAttach }, { isFoldConfigured }] = await Promise.all([
-            import("easy/plugin-sdk/easy-fold"),
-            import("easy/plugin-sdk/easy-fold"),
+            import("../../knowledge/fold-manager.js"),
+            import("../../knowledge/fold-client.js"),
           ]);
           if (isFoldConfigured()) {
             await foldAttach({
@@ -500,7 +507,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       // hardcoded allow-list, and the sweep then inferred `worker` role
       // and broadened tools to workspace_delete / job_* /
       // task_* / oc_sessions_spawn -- catastrophic for a public-facing bot.
-      const { resolveTools } = await import("easy/plugin-sdk/tool-policy");
+      const { resolveTools } = await import("../tools/policy/agent-groups.js");
       const sandboxToolConfig = resolveTools("support");
       const agentEntry: Record<string, unknown> = {
         id: normalised,
@@ -525,7 +532,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       // rejects unknown keys on agent entries. See agent-title.ts.
       if (title) {
         try {
-          const { setAgentTitle } = await import("../agent-title.js");
+          const { setAgentTitle } = await import("./title.js");
           await setAgentTitle(normalised, title);
         } catch {
           // Non-fatal -- title is a display-only field
@@ -652,7 +659,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
           // as registered -- we cannot prove the resources are unowned).
           let idRegistered = true;
           try {
-            const rawCfg = JSON.parse(await fs.readFile(getConfigPath(), "utf-8"));
+            const rawCfg = JSON.parse(await fs.readFile(resolveEasyConfigPath(), "utf-8"));
             idRegistered = !!findAgent(composeAgentsIntoConfig(rawCfg), normalised);
           } catch {
             idRegistered = true;
@@ -669,7 +676,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
             // are cleaned up normally.
             if (adoptedWorkspaceOriginal) {
               try {
-                getDb()
+                getOrchestrationDb()
                   .prepare("UPDATE workspaces SET agentId = ?, kind = ? WHERE id = ?")
                   .run(
                     adoptedWorkspaceOriginal.agentId,
@@ -682,7 +689,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
                 // the whole rollback.
               }
             }
-            const { teardownAgentRegistration } = await import("../agent-delete-core.js");
+            const { teardownAgentRegistration } = await import("./delete.js");
             const report = await teardownAgentRegistration({
               agentId: normalised,
               agentEntry: {

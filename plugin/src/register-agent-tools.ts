@@ -42,7 +42,7 @@ import {
   createOperatorNotifyTool,
   createOperatorOpenChatTool,
 } from "easy/plugin-sdk/easy-operator-channel";
-import { createAgentCreateTool } from "./tools/agent-create.js";
+import { createAgentCreateTool } from "easy/plugin-sdk/easy-agent-lifecycle";
 import { createAgentDeleteTool } from "./tools/agent-delete.js";
 import { createAgentProfileUpdateTool } from "./tools/agent-profile-update.js";
 import { createAgentForgeTool } from "./tools/agent-forge.js";

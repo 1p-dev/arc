@@ -59,8 +59,8 @@ vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
   writeConfigFile: configRuntime.writeConfigFile,
 }));
 
-vi.mock("../../plugin/src/tools/agent-create.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../plugin/src/tools/agent-create.js")>()),
+vi.mock("../../easyclaw/src/agents/registry/create.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/registry/create.js")>()),
   deprovisionSandboxUser: sandboxRuntime.deprovisionSandboxUser,
 }));
 
@@ -427,7 +427,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("keeps the canonical tombstone while the UI/RPC trash path removes agent data", async () => {
-    const { teardownAgentRegistration } = await import("../../plugin/src/agent-delete-core.js");
+    const { teardownAgentRegistration } = await import("../../easyclaw/src/agents/registry/delete.js");
     const id = "scratch-ui-trash";
     const agentFile = writeAgentFile(id);
     const agentDir = path.dirname(agentFile);
@@ -468,7 +468,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("continues independent post-commit cleanup when the plugin database cannot open", async () => {
-    const { teardownAgentRegistration } = await import("../../plugin/src/agent-delete-core.js");
+    const { teardownAgentRegistration } = await import("../../easyclaw/src/agents/registry/delete.js");
     const { getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const id = "scratch-db-unavailable";
     const fixture = await seedFailedDeleteFixture(id);
@@ -522,7 +522,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("refuses a stale delete when the fresh locked entry became protected", async () => {
-    const { teardownAgentRegistration } = await import("../../plugin/src/agent-delete-core.js");
+    const { teardownAgentRegistration } = await import("../../easyclaw/src/agents/registry/delete.js");
     const id = "scratch-stale-protected";
     const oldWorkspace = path.join(stateDir, "ws", `${id}-old`);
     const freshWorkspace = path.join(stateDir, "ws", `${id}-fresh`);
@@ -565,7 +565,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("uses the exact fresh predecessor for cleanup after a non-protected concurrent update", async () => {
-    const { teardownAgentRegistration } = await import("../../plugin/src/agent-delete-core.js");
+    const { teardownAgentRegistration } = await import("../../easyclaw/src/agents/registry/delete.js");
     const id = "scratch-stale-updated";
     const oldWorkspace = path.join(stateDir, "ws", `${id}-old`);
     const freshWorkspace = path.join(stateDir, "ws", `${id}-fresh`);

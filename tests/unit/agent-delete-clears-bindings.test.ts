@@ -19,14 +19,18 @@ const read = (rel: string) => readFileSync(path.join(repoRoot, rel), "utf8");
  */
 describe("both delete paths share one binding rule", () => {
   it("the plugin teardown calls the shared partition", () => {
-    const core = read("plugin/src/agent-delete-core.ts");
+    // Moved into the gateway in plugin-migration chunk 13. The guard follows
+    // the code, and reads it from disk -- so the path is load-bearing: point it
+    // at a file that no longer exists and this passes for the wrong reason.
+    const core = read("easyclaw/src/agents/registry/delete.ts");
     expect(
       core.includes("partitionBindingsForDeletedAgent"),
-      "agent-delete-core must clear bindings through the shared rule, not its own filter",
+      "the teardown must clear bindings through the shared rule, not its own filter",
     ).toBe(true);
-    // Imported from the SDK seam, not copied. A local reimplementation would
-    // pass the line above while reintroducing the divergence.
-    expect(core).toMatch(/from "easy\/plugin-sdk\/config-runtime"/);
+    // Imported, not copied. A local reimplementation would pass the line above
+    // while reintroducing the divergence. Gateway code imports the module
+    // directly now rather than through the config-runtime seam.
+    expect(core).toMatch(/from "\.\.\/\.\.\/config\/bindings\.js"/);
     expect(core).toContain("fresh.bindings =");
   });
 

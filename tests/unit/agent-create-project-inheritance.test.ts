@@ -23,12 +23,12 @@ const mocks = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock("easy/plugin-sdk/projects", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/projects")>()),
+vi.mock("../../easyclaw/src/projects/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/projects/store.js")>()),
   resolveCreationProjectIds: mocks.resolveCreationProjectIds,
 }));
 
-import { createAgentCreateTool } from "../../plugin/src/tools/agent-create.js";
+import { createAgentCreateTool } from "../../easyclaw/src/agents/registry/create.js";
 
 const SESSION_KEY = "agent:main:aa:creating-chat";
 
