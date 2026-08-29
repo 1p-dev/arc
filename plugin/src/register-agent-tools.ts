@@ -56,7 +56,7 @@ import {
 import {
   createSandboxMemorySearchTool,
   createSandboxSearchGetFileTool,
-} from "./tools/sandbox-memory-search.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import { createSuggestionRecordTool } from "./tools/suggestion-record.js";
 import { createSandboxAgentEditTool } from "./tools/sandbox-agent-edit.js";
 import { createAvatarSetTool } from "./tools/avatar-set.js";

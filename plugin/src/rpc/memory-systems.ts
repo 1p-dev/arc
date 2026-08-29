@@ -706,7 +706,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       // relative to. Additive: existing consumers keep reading `text`.
       let indexedRoot: string | null = null;
       try {
-        const { indexedRootForSystem } = await import("../tools/sandbox-memory-search.js");
+        const { indexedRootForSystem } = await import("easy/plugin-sdk/easy-knowledge");
         indexedRoot = indexedRootForSystem(row);
       } catch {
         /* best-effort -- links degrade, text/hits still work */

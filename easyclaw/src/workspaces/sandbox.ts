@@ -4,7 +4,7 @@
  * A "share" is one row in `sandbox_workspace_shares`: it grants a sandboxed
  * agent read access to a named workspace, served entirely HOST-SIDE by the
  * sandbox KB proxy tools (`sandbox_search_get_file` lists/reads granted
- * files; see tools/sandbox-memory-search.ts). Nothing is materialised on
+ * files; see ../knowledge/sandbox-memory-search.ts). Nothing is materialised on
  * disk: no bind mounts, no symlinks, no ACL copies. Revocation is dropping
  * the row.
  *

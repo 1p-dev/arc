@@ -22,11 +22,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   DEFAULT_WINDOW_BYTES,
   MAX_OVERRIDE_WINDOW_BYTES,
+  byteRangeForLines,
+  indexedRootForSystem,
   jailReadAccess,
   listFilesUnderRoot,
   readFileWindow,
   resolveFileUnderRoot,
-} from "../../plugin/src/tools/sandbox-memory-search.js";
+} from "../../easyclaw/src/knowledge/sandbox-memory-search.js";
 import type { MemorySystemRow } from "../../easyclaw/src/knowledge/memory-systems.js";
 
 let base: string;
@@ -326,5 +328,98 @@ describe("listFilesUnderRoot", () => {
   it("fails closed on a missing root", async () => {
     const r = await listFilesUnderRoot(path.join(base, "gone"));
     expect("error" in r && r.error).toBe("root_missing");
+  });
+});
+
+// ── byteRangeForLines: the line -> byte mapping search hits are fetched by ──
+
+/**
+ * Added before the module moves to the gateway. A search hit reports
+ * `lines: "120-160"`, and this is what turns that into a byte window so the
+ * follow-up read does not page from offset 0. It streams in 64KB chunks, so
+ * the cases below deliberately cross a chunk boundary: an off-by-one that only
+ * shows up on the second chunk is exactly what a single-chunk fixture misses.
+ */
+describe("byteRangeForLines", () => {
+  let linesFile: string;
+  let bigFile: string;
+  let noTrailingNewline: string;
+
+  beforeAll(() => {
+    linesFile = path.join(root, "lines.md");
+    // 5 lines, each "line N\n"; line 1 at offset 0, line 2 at 7, and so on.
+    fs.writeFileSync(linesFile, "line 1\nline 2\nline 3\nline 4\nline 5\n");
+    noTrailingNewline = path.join(root, "no-eol.md");
+    fs.writeFileSync(noTrailingNewline, "alpha\nbeta");
+    bigFile = path.join(root, "big.md");
+    // 99 padding chars + a newline = exactly 100 bytes per line, so line 1000
+    // starts at byte 99,900 -- well past the 64KB chunk the scanner reads in.
+    fs.writeFileSync(bigFile, Array.from({ length: 2000 }, (_, i) => `${String(i + 1).padStart(99, "x")}\n`).join(""));
+  });
+
+  it("maps an inclusive range to its byte span, terminator included", async () => {
+    const span = await byteRangeForLines(linesFile, 2, 3);
+    expect(span.offset).toBe(7);
+    // "line 2\nline 3\n" is 14 bytes: the END line's newline is inside the span.
+    expect(span.length).toBe(14);
+    expect(span.startBeyondEof).toBe(false);
+    expect(fs.readFileSync(linesFile).subarray(span.offset, span.offset + span.length!).toString())
+      .toBe("line 2\nline 3\n");
+  });
+
+  it("starts at byte 0 for line 1 without scanning for a terminator first", async () => {
+    expect((await byteRangeForLines(linesFile, 1, 1)).offset).toBe(0);
+  });
+
+  it("returns a null length when no end line is given, meaning read to EOF", async () => {
+    const span = await byteRangeForLines(linesFile, 4);
+    expect(span.offset).toBe(21);
+    // null is the signal to the caller, not zero: zero would read nothing.
+    expect(span.length).toBeNull();
+  });
+
+  it("reports a start beyond EOF rather than guessing an offset", async () => {
+    const span = await byteRangeForLines(linesFile, 99, 100);
+    expect(span.startBeyondEof).toBe(true);
+    expect(span.length).toBe(0);
+    expect(span.offset).toBe(fs.statSync(linesFile).size);
+  });
+
+  it("clamps an end line past EOF to what the file actually has", async () => {
+    const span = await byteRangeForLines(linesFile, 4, 99);
+    expect(span.startBeyondEof).toBe(false);
+    expect(span.offset).toBe(21);
+    expect(span.offset + span.length!).toBe(fs.statSync(linesFile).size);
+  });
+
+  it("handles a last line with no trailing newline", async () => {
+    const span = await byteRangeForLines(noTrailingNewline, 2, 2);
+    expect(span.offset).toBe(6);
+    expect(fs.readFileSync(noTrailingNewline).subarray(span.offset, span.offset + span.length!).toString())
+      .toBe("beta");
+  });
+
+  it("crosses the 64KB chunk boundary without losing count", async () => {
+    const span = await byteRangeForLines(bigFile, 1000, 1000);
+    // Line N starts at (N-1)*100 exactly, so a chunk-boundary off-by-one shows
+    // up here as a shifted offset rather than as a wrong-looking string.
+    expect(span.offset).toBe(999 * 100);
+    expect(span.length).toBe(100);
+  });
+});
+
+// ── indexedRootForSystem: the root that must agree with the Fold attach ──
+
+describe("indexedRootForSystem", () => {
+  it("is the parent of the inbox, which is what the Fold project indexes", () => {
+    const systemRoot = path.join(root, "kb-system");
+    fs.mkdirSync(path.join(systemRoot, "memory", "inbox"), { recursive: true });
+    const resolved = indexedRootForSystem({ system_root: systemRoot } as MemorySystemRow);
+    // Search hits carry project-root-relative file_paths, so this MUST be the
+    // same directory attachFoldToMemorySystem registers as the project root.
+    // If the two ever disagree, every hit resolves to the wrong file or to
+    // nothing, and sandbox_search_get_file reports not_found for a file the
+    // search just returned.
+    expect(resolved).toBe(path.join(systemRoot, "memory"));
   });
 });

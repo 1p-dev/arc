@@ -14,7 +14,7 @@ import {
 import type { AccessJson } from "../../easyclaw/src/knowledge/memory-systems.js";
 import type { MemorySystemRow } from "../../easyclaw/src/knowledge/memory-systems.js";
 import { accessCheck } from "../../easyclaw/src/agents/memory/save-memory.js";
-import { jailReadAccess } from "../../plugin/src/tools/sandbox-memory-search.js";
+import { jailReadAccess } from "../../easyclaw/src/knowledge/sandbox-memory-search.js";
 
 const access: AccessJson = {
   audience: "internal",

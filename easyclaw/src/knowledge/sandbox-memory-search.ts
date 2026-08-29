@@ -41,16 +41,16 @@ import {
   getMemorySystem,
   inboxPath,
   type MemorySystemRow,
-} from "easy/plugin-sdk/easy-knowledge";
+} from "./memory-systems.js";
 import {
   FoldClient,
   getFoldClient,
   type FoldSearchResult,
-} from "easy/plugin-sdk/easy-fold";
-import { resolveFoldEndpointCredential } from "easy/plugin-sdk/easy-fold";
-import { listSharesForAgent, getShare } from "easy/plugin-sdk/easy-workspaces";
-import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
-import { truncateForModel } from "easy/plugin-sdk/easy-infra";
+} from "./fold-client.js";
+import { resolveFoldEndpointCredential } from "./fold-endpoint-credentials.js";
+import { listSharesForAgent, getShare } from "../workspaces/sandbox.js";
+import { workspaceGet } from "../workspaces/manager.js";
+import { truncateForModel } from "../infra/truncate-for-model.js";
 
 // ── Limits ───────────────────────────────────────────────────────────
 

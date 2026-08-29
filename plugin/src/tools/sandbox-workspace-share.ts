@@ -4,7 +4,7 @@
  * Main-side tools for granting a sandboxed agent read access to a named
  * workspace. A share is a pure ACCESS GRANT (a DB row) -- the sandboxed
  * agent reads granted files through the host-side proxy tool
- * `sandbox_search_get_file` (see sandbox-memory-search.ts). Nothing is
+ * `sandbox_search_get_file` (see easyclaw/src/knowledge/sandbox-memory-search.ts). Nothing is
  * mounted or copied; revoking the row revokes access instantly.
  *
  * (The old bind-mount transport is retired -- see sandbox-workspaces.ts.)

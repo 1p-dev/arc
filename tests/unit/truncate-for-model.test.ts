@@ -113,7 +113,7 @@ describe("every #639 site still routes through the helper", () => {
     { file: "plugin/src/flowProviderRegistry.ts", caps: [300] },
     { file: "easyclaw/src/knowledge/memory-systems.ts", caps: [280, 120] },
     { file: "easyclaw/src/agents/template-registry.ts", caps: [400] },
-    { file: "plugin/src/tools/sandbox-memory-search.ts", caps: [60] },
+    { file: "easyclaw/src/knowledge/sandbox-memory-search.ts", caps: [60] },
     { file: "plugin/src/runtime/asks.ts", caps: [500] },
     { file: "easyclaw/src/agents/memory/turn-failures.ts", caps: [240] },
     { file: "easyclaw/src/agents/tools/policy/tools-load.ts", caps: [137] },
