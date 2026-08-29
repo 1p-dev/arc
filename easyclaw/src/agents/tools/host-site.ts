@@ -32,8 +32,8 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import * as crypto from "crypto";
 
-import { writeFileAtomic } from "easy/plugin-sdk/easy-infra";
-import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
+import { writeFileAtomic } from "../../infra/atomic-write.js";
+import { workspaceGet } from "../../workspaces/manager.js";
 import type { AppSpec, AppState, AppUrlBinding, SiteKind } from "./host-app/types.js";
 import { DEFAULT_RESPAWN_POLICY } from "./host-app/types.js";
 import {
@@ -46,17 +46,17 @@ import {
   type SupervisorDeps,
 } from "./host-app/supervisor.js";
 import { shouldAutostart } from "./host-app/reconciler.js";
-import { createEasyAdminClientFromEnv } from "../easy-admin/client.js";
+import { createEasyAdminClientFromEnv } from "../../platform/easy-admin/client.js";
 import { ensureStableBinding, releasePublicAllocation } from "./host-app/easy-admin-binding.js";
 import {
   createPluginSubagentBackend,
   createLoopbackGatewaySubagentBackend,
   shouldFallbackToLoopbackSubagent,
-} from "easy/plugin-sdk/easy-gateway";
+} from "../../gateway/loopback/subagent-backend.js";
 import {
   requireWorkspaceBasePathAccess,
   type WorkspaceCallerContext,
-} from "easy/plugin-sdk/easy-workspaces";
+} from "../../workspaces/access.js";
 
 // ── Types ────────────────────────────────────────────────────────────────
 

@@ -20,7 +20,7 @@ import * as fsSync from "fs";
 import * as path from "path";
 import { resolveManagedEasyTmpDir } from "easy/plugin-sdk/infra-runtime";
 import { resolveCredentialLayout } from "easy/plugin-sdk/state-paths";
-import { serveFilePath, removeServedFile } from "./serve-file.js";
+import { removeServedFile, serveFilePath } from "easy/plugin-sdk/easy-hosting";
 import { getConfigPath, getStateDir, statePath } from "easy/plugin-sdk/easy-paths";
 
 

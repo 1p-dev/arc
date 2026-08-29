@@ -19,8 +19,8 @@ import {
   type AppMountView,
   type SpawnedChild,
   type SupervisorDeps,
-} from "../../plugin/src/tools/host-app/supervisor.js";
-import type { AppState } from "../../plugin/src/tools/host-app/types.js";
+} from "../../easyclaw/src/agents/tools/host-app/supervisor.js";
+import type { AppState } from "../../easyclaw/src/agents/tools/host-app/types.js";
 
 /** A controllable fake child: emit "exit" by hand, or via kill(). */
 class FakeChild extends EventEmitter {

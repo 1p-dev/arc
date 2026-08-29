@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   shouldAutostart,
   type AutostartCandidate,
-} from "../../plugin/src/tools/host-app/reconciler.js";
+} from "../../easyclaw/src/agents/tools/host-app/reconciler.js";
 
 function app(over: Partial<AutostartCandidate> = {}): AutostartCandidate {
   return {

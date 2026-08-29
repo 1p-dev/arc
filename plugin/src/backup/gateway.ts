@@ -4,7 +4,7 @@
 //   import { registerBackupGatewayMethods } from "./src/backup/gateway.js";
 //   registerBackupGatewayMethods(api, { platformVersion });
 
-import { serveFilePath } from "../tools/serve-file.js";
+import { serveFilePath } from "easy/plugin-sdk/easy-hosting";
 import { listAudit, type AuditAction } from "./audit.js";
 import { startExport } from "./export.js";
 import {

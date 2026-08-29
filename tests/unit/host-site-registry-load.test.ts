@@ -28,7 +28,7 @@ const workspaceGet = vi.fn();
 vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceGet: (id: string) => workspaceGet(id),
 }));
-vi.mock("../../plugin/src/tools/host-app/supervisor.js", () => ({
+vi.mock("../../easyclaw/src/agents/tools/host-app/supervisor.js", () => ({
   appLogs: vi.fn(),
   appRuntime: vi.fn(),
   defaultSpawn: vi.fn(),
@@ -36,10 +36,10 @@ vi.mock("../../plugin/src/tools/host-app/supervisor.js", () => ({
   restartApp: vi.fn(),
   stopApp: vi.fn(),
 }));
-vi.mock("../../plugin/src/easy-admin/client.js", () => ({
+vi.mock("../../easyclaw/src/platform/easy-admin/client.js", () => ({
   createEasyAdminClientFromEnv: () => null,
 }));
-vi.mock("../../plugin/src/tools/host-app/easy-admin-binding.js", () => ({
+vi.mock("../../easyclaw/src/agents/tools/host-app/easy-admin-binding.js", () => ({
   ensureStableBinding: vi.fn(),
   releasePublicAllocation: vi.fn(),
 }));
@@ -66,7 +66,7 @@ const {
   reconcileHostApps,
   tryServeMountedSite,
   __resetHostSiteStateForTests,
-} = await import("../../plugin/src/tools/host-site.js");
+} = await import("../../easyclaw/src/agents/tools/host-site.js");
 
 const MOUNT_ID = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
 

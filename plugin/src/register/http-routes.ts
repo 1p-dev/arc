@@ -4,8 +4,11 @@ import * as nodePath from "path";
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import { jobsHttpHandler } from "../http-handler.js";
-import { serveFileHttpHandler } from "../tools/serve-file.js";
-import { initHostSite, reconcileHostApps } from "../tools/host-site.js";
+import {
+  initHostSite,
+  reconcileHostApps,
+  serveFileHttpHandler,
+} from "easy/plugin-sdk/easy-hosting";
 import { readSiteSettings, toClientSettings } from "easy/plugin-sdk/easy-site-settings";
 import { createBrandingHttpHandler, readBrandingIndex } from "easy/plugin-sdk/easy-branding";
 import { handleWorkspaceOAuthCallback } from "easy/plugin-sdk/easy-workspaces";
@@ -15,7 +18,7 @@ import {
   configureProjectAvatarStorage,
   handleProjectAvatarHttpRequest,
 } from "../project-avatars.js";
-import { registerEasyAdminCompatibilityRoute } from "../easy-admin/compat-http.js";
+import { registerEasyAdminCompatibilityRoute } from "easy/plugin-sdk/easy-hosting";
 import { loadAgentAvatarHttpImage, type AgentAvatarHttpImage } from "../agent-avatar-image.js";
 
 /**
@@ -28,7 +31,7 @@ import { loadAgentAvatarHttpImage, type AgentAvatarHttpImage } from "../agent-av
  *   - `/__files__/...` — generic file-serve handler (skill assets,
  *     workspace media). The handler also dispatches host_site
  *     directory mounts on a token-match, so multi-file static sites
- *     piggy-back on this same route (see plugin/src/tools/host-site.ts).
+ *     piggy-back on this same route (see easyclaw/src/agents/tools/host-site.ts).
  *   - `/__branding__/...` — operator-customisable branding assets
  *     (logo, favicon, theme) read from a stateDir-rooted directory
  *   - `/__avatars__/<agentId>` — agent avatar lookup. Replaces the

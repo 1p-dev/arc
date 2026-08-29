@@ -11,7 +11,7 @@ const sup = vi.hoisted(() => ({
   appLogs: vi.fn(() => ["listening on :5173"]),
   appRuntime: vi.fn(() => ({ running: true, awaitingRespawn: false, pid: 111 })),
 }));
-vi.mock("../../plugin/src/tools/host-app/supervisor.js", () => ({
+vi.mock("../../easyclaw/src/agents/tools/host-app/supervisor.js", () => ({
   ...sup,
   defaultSpawn: () => {
     throw new Error("defaultSpawn must not be called in the tool test");
@@ -52,7 +52,7 @@ import {
   createHostSiteTool,
   initHostSite,
   reconcileHostApps,
-} from "../../plugin/src/tools/host-site.js";
+} from "../../easyclaw/src/agents/tools/host-site.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 

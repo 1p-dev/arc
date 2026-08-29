@@ -14,14 +14,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const tmp = vi.hoisted(() => ({ dir: "" }));
 
-vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => ({
+// The double names the module the code IMPORTS. serve-file is a gateway module
+// now and reaches the managed tmp dir directly; a double of the old
+// `easy/plugin-sdk/infra-runtime` seam is inert against it, and the base64
+// cases would silently write into the machine's real managed temp directory.
+vi.mock("../../easyclaw/src/infra/managed-temp.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveManagedEasyTmpDir: () => tmp.dir,
 }));
 
 // host-site owns the other half of the /__files__ namespace. These pins are
 // about the ephemeral half, so the site dispatchers are doubled to decline.
-vi.mock("../../plugin/src/tools/host-site.js", () => ({
+vi.mock("../../easyclaw/src/agents/tools/host-site.js", () => ({
   tryServeMountedSite: vi.fn(async () => false),
   tryServeMountedSitePost: vi.fn(async () => false),
 }));
@@ -34,7 +38,7 @@ import {
   serveBase64,
   serveFileHttpHandler,
   serveFilePath,
-} from "../../plugin/src/tools/serve-file.js";
+} from "../../easyclaw/src/agents/tools/serve-file.js";
 
 let root: string;
 let filePath: string;

@@ -26,7 +26,7 @@ import {
   ackHostSiteMigration,
   hostSiteMigrationStatus,
   initHostSite,
-} from "../../plugin/src/tools/host-site.js";
+} from "../../easyclaw/src/agents/tools/host-site.js";
 
 const MARKER = ".host-site-migration-v1.json";
 

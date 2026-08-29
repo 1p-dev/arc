@@ -241,6 +241,10 @@
       "types": "./dist/plugin-sdk/easy-gateway-warmup.d.ts",
       "default": "./dist/plugin-sdk/easy-gateway-warmup.js"
     },
+    "./plugin-sdk/easy-hosting": {
+      "types": "./dist/plugin-sdk/easy-hosting.d.ts",
+      "default": "./dist/plugin-sdk/easy-hosting.js"
+    },
     "./plugin-sdk/easy-infra": {
       "types": "./dist/plugin-sdk/easy-infra.d.ts",
       "default": "./dist/plugin-sdk/easy-infra.js"

@@ -16,7 +16,7 @@
  * not actually routing (#487).
  */
 
-import type { BindingResponse, EasyAdminClient } from "../../easy-admin/client.js";
+import type { BindingResponse, EasyAdminClient } from "../../../platform/easy-admin/client.js";
 import type { AppUrlBinding } from "./types.js";
 
 async function findBindingId(

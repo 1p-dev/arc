@@ -19,7 +19,7 @@ import {
   prepareAgentChildLaunch,
   type PrepareAgentChildLaunchInput,
   type PreparedAgentChildLaunch,
-} from "easy/plugin-sdk/easy-agent-child-runtime";
+} from "../../child-runtime.js";
 import { attachChildProcessBridge } from "./child-bridge.js";
 import { decideRespawn } from "./respawn-policy.js";
 import type { AppSpec, AppState } from "./types.js";

@@ -1,6 +1,6 @@
 /**
  * Types for permanently-hosted managed apps. These extend the host_site
- * registry (plugin/src/tools/host-site.ts) so one maintained list covers both
+ * registry (../host-site.ts) so one maintained list covers both
  * static mounts and process-backed permanent sites.
  *
  * Durable INTENT (argv, port, autostart, url binding) lives in the registry
