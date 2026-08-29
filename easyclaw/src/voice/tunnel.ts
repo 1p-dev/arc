@@ -1,16 +1,27 @@
-import { createHash } from "crypto";
+/**
+ * The gateway's end of the shared voice-bot tunnel.
+ *
+ * One outbound WebSocket to the voice-bot, authenticated by a gateway id
+ * derived from the gateway token. The voice-bot drives calls over it: `llm.*`
+ * requests are proxied to this gateway's own OpenAI-compatible endpoint and
+ * streamed back, and `control.*` requests start, acknowledge, end and configure
+ * calls through the same registry the `voice.*` RPCs use.
+ */
+import { createHash } from "node:crypto";
+
 import WebSocket from "ws";
+
+import { setAgentVoiceConfig } from "./config.js";
+import { resolveVoiceCredentials } from "./credentials.js";
 import {
   acknowledgeVoiceSessionPreparation,
   armVoiceSessionPreparationLease,
-  startVoiceSession,
   endVoiceSession,
   getVoiceSession,
-  recordVoiceCallEnded,
   primeVoiceCall,
-} from "easy/plugin-sdk/easy-voice";
-import { resolveVoiceCredentials } from "easy/plugin-sdk/easy-voice";
-import { setAgentVoiceConfig } from "easy/plugin-sdk/easy-voice";
+  recordVoiceCallEnded,
+  startVoiceSession,
+} from "./sessions.js";
 
 type Logger = { info: (msg: string, ...args: any[]) => void; warn: (msg: string, ...args: any[]) => void; error: (msg: string, ...args: any[]) => void };
 
@@ -390,8 +401,7 @@ export class VoiceTunnelClient {
     }
 
     if (action === "end") {
-      const { endVoiceSession: endSession } = await import("easy/plugin-sdk/easy-voice");
-      const session = endSession({
+      const session = endVoiceSession({
         sessionKey: body?.sessionKey,
         callId: body?.callId,
         instanceId: body?.instanceId ?? body?.instance_id,

@@ -34,17 +34,10 @@ vi.mock("easy/plugin-sdk/system-entry", () => ({ appendSystemEntry: vi.fn() }));
 vi.mock("easy/plugin-sdk/easy-paths", () => ({
   getConfigPath: () => "missing-openclaw.json",
 }));
-vi.mock("../../plugin/src/voice-tunnel.js", () => ({
-  VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK: "preparation-ack-v1",
-  VoiceTunnelClient: class VoiceTunnelClient {
-    connect() {}
-    getGatewayId() { return "gateway-test"; }
-    supportsCapability(capability: string) { return capability === "preparation-ack-v1"; }
-  },
-}));
 // One double, not two: `easy/plugin-sdk/easy-voice` now carries the call
-// registry, the credential store AND the per-agent voice config, so a second
-// `vi.mock` on that specifier would silently replace the first.
+// registry, the credential store, the per-agent voice config AND the tunnel
+// client, so a second `vi.mock` on that specifier would silently replace the
+// first. Four separate doubles have collapsed into this one over the chunk.
 vi.mock("easy/plugin-sdk/easy-voice", () => ({
   armVoiceSessionPreparationLease,
   configureVoicePrimeRuntime,
@@ -63,6 +56,12 @@ vi.mock("easy/plugin-sdk/easy-voice", () => ({
   getVoiceBotUrl,
   getVoiceBotPublicUrl,
   hasVoiceBotUrl,
+  VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK: "preparation-ack-v1",
+  VoiceTunnelClient: class VoiceTunnelClient {
+    connect() {}
+    getGatewayId() { return "gateway-test"; }
+    supportsCapability(capability: string) { return capability === "preparation-ack-v1"; }
+  },
 }));
 
 import { installVoiceTunnelAndRpcs } from "../../plugin/src/rpc/voice.js";

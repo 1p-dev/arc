@@ -1,0 +1,478 @@
+/**
+ * The coverage the tunnel move owes: `plugin/src/voice-tunnel.ts` had none.
+ *
+ * This is the gateway's only outbound socket to the voice-bot, and everything
+ * on it is live-call machinery: the capability handshake decides whether
+ * preparation leases are armed at all, the control dispatch starts and ends
+ * real calls, and the LLM proxy carries every spoken turn. None of it was
+ * pinned, and the failures it can produce are quiet ones -- a capability that
+ * stops being negotiated, a routing header that stops being sent, a reconnect
+ * that hammers the voice-bot instead of backing off.
+ *
+ * `ws` is doubled with an event-emitting fake rather than a real socket, so the
+ * module under test is unchanged: it still does `new WebSocket(url)`.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The fake socket is defined INSIDE vi.hoisted with no imports of its own: a
+// hoisted factory runs before this module's imports are initialised, so
+// reaching for `node:events` here is a "cannot access before initialization"
+// at collect time. A dozen lines of emitter is the cheaper answer.
+const { sockets, FakeWebSocket } = vi.hoisted(() => {
+  const sockets: FakeSocket[] = [];
+  type Handler = (...args: unknown[]) => void;
+  class FakeSocket {
+    static OPEN = 1;
+    static CLOSED = 3;
+    readyState = 1;
+    sent: string[] = [];
+    closed?: { code: number; reason: string };
+    private handlers = new Map<string, Handler[]>();
+    constructor(public url: string) {
+      sockets.push(this);
+    }
+    on(event: string, handler: Handler): this {
+      const list = this.handlers.get(event) ?? [];
+      list.push(handler);
+      this.handlers.set(event, list);
+      return this;
+    }
+    off(event: string, handler: Handler): this {
+      this.handlers.set(
+        event,
+        (this.handlers.get(event) ?? []).filter((h) => h !== handler),
+      );
+      return this;
+    }
+    listenerCount(event: string): number {
+      return (this.handlers.get(event) ?? []).length;
+    }
+    emit(event: string, ...args: unknown[]): void {
+      for (const handler of [...(this.handlers.get(event) ?? [])]) handler(...args);
+    }
+    send(data: string): void {
+      this.sent.push(data);
+    }
+    close(code: number, reason: string): void {
+      this.closed = { code, reason };
+      this.readyState = 3;
+    }
+    frames(): Array<Record<string, unknown>> {
+      return this.sent.map((raw) => JSON.parse(raw) as Record<string, unknown>);
+    }
+  }
+  return { sockets, FakeWebSocket: FakeSocket };
+});
+
+type FakeSocket = InstanceType<typeof FakeWebSocket>;
+
+vi.mock("ws", () => ({ default: FakeWebSocket }));
+
+const { sessions, credentials, config } = vi.hoisted(() => ({
+  sessions: {
+    acknowledgeVoiceSessionPreparation: vi.fn(),
+    armVoiceSessionPreparationLease: vi.fn(),
+    endVoiceSession: vi.fn(),
+    getVoiceSession: vi.fn(),
+    primeVoiceCall: vi.fn(async () => ({ runId: "run-1" })),
+    recordVoiceCallEnded: vi.fn(),
+    startVoiceSession: vi.fn(),
+  },
+  credentials: { resolveVoiceCredentials: vi.fn(async () => ({})) },
+  config: { setAgentVoiceConfig: vi.fn() },
+}));
+
+vi.mock("./sessions.js", () => sessions);
+vi.mock("./credentials.js", () => credentials);
+vi.mock("./config.js", () => config);
+
+const { deriveGatewayId, VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK, VoiceTunnelClient } =
+  await import("./tunnel.js");
+
+const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+
+function build(opts: Partial<{ voiceBotUrl: string; gatewayPort: number }> = {}) {
+  return new VoiceTunnelClient({
+    voiceBotUrl: opts.voiceBotUrl ?? "https://voice.example",
+    gatewayToken: "tok-abc",
+    gatewayPort: opts.gatewayPort,
+    stateDir: "/state",
+    logger,
+  });
+}
+
+/** Bring a client up to the authenticated, capability-negotiated state. */
+function connected(capabilities: string[] = [VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK]) {
+  const client = build();
+  client.connect();
+  const socket = sockets.at(-1)!;
+  socket.emit("open");
+  socket.emit(
+    "message",
+    JSON.stringify({ type: "auth_ok", gatewayId: "gw", version: "9.9.9", capabilities }),
+  );
+  return { client, socket };
+}
+
+async function control(socket: FakeSocket, method: string, body: unknown): Promise<unknown> {
+  socket.sent.length = 0;
+  socket.emit("message", JSON.stringify({ type: "request", id: "c1", method, body }));
+  await vi.waitFor(() => expect(socket.sent.length).toBeGreaterThan(0));
+  const frame = socket.frames().at(-1)!;
+  return { status: frame.status, body: JSON.parse(String(frame.body)) };
+}
+
+beforeEach(() => {
+  sockets.length = 0;
+  vi.clearAllMocks();
+  sessions.primeVoiceCall.mockResolvedValue({ runId: "run-1" });
+  credentials.resolveVoiceCredentials.mockResolvedValue({});
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("gateway identity", () => {
+  it("derives a stable 16-hex id from the token", () => {
+    const id = deriveGatewayId("tok-abc");
+    expect(id).toMatch(/^[0-9a-f]{16}$/);
+    expect(deriveGatewayId("tok-abc")).toBe(id);
+    expect(deriveGatewayId("tok-abd")).not.toBe(id);
+    // The token itself must not be recoverable from, or present in, the id.
+    expect(id).not.toContain("tok-abc");
+  });
+
+  it("reports the id it authenticates with", () => {
+    const client = build();
+    expect(client.getGatewayId()).toBe(deriveGatewayId("tok-abc"));
+  });
+});
+
+describe("connecting", () => {
+  it("appends /tunnel once, never twice", () => {
+    build().connect();
+    expect(sockets.at(-1)!.url).toBe("https://voice.example/tunnel");
+    build({ voiceBotUrl: "https://voice.example/tunnel" }).connect();
+    expect(sockets.at(-1)!.url).toBe("https://voice.example/tunnel");
+    build({ voiceBotUrl: "https://voice.example///" }).connect();
+    expect(sockets.at(-1)!.url).toBe("https://voice.example/tunnel");
+  });
+
+  it("sends auth on open, with the gateway id and the token", () => {
+    const client = build();
+    client.connect();
+    const socket = sockets.at(-1)!;
+    socket.emit("open");
+    expect(socket.frames()).toEqual([
+      { type: "auth", gatewayId: client.getGatewayId(), token: "tok-abc" },
+    ]);
+  });
+
+  it("is not connected, and claims no capability, before auth_ok", () => {
+    const client = build();
+    client.connect();
+    const socket = sockets.at(-1)!;
+    socket.emit("open");
+    // The socket is OPEN but unauthenticated: capabilities must stay off, or a
+    // lease is armed for a voice-bot that never agreed to acknowledge it.
+    expect(client.isConnected()).toBe(true);
+    expect(client.supportsCapability(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK)).toBe(false);
+    socket.emit(
+      "message",
+      JSON.stringify({
+        type: "auth_ok",
+        capabilities: [VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK],
+      }),
+    );
+    expect(client.supportsCapability(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK)).toBe(true);
+  });
+
+  it("negotiates only the capabilities the voice-bot sent, trimmed", () => {
+    const { client } = connected(["  preparation-ack-v1  ", "other", 7 as unknown as string]);
+    expect(client.supportsCapability("preparation-ack-v1")).toBe(true);
+    expect(client.supportsCapability("other")).toBe(true);
+    expect(client.supportsCapability("absent")).toBe(false);
+  });
+
+  it("reports the voice-bot version and the connection in status()", () => {
+    const { client } = connected();
+    expect(client.status()).toEqual({
+      configured: true,
+      connected: true,
+      gatewayId: client.getGatewayId(),
+      voiceBotUrl: "https://voice.example",
+      voiceBotVersion: "9.9.9",
+    });
+  });
+
+  it("drops capabilities and the connection on close", () => {
+    vi.useFakeTimers();
+    const { client, socket } = connected();
+    socket.readyState = 3;
+    socket.emit("close", 1006, Buffer.from("gone"));
+    expect(client.isConnected()).toBe(false);
+    expect(client.supportsCapability(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK)).toBe(false);
+  });
+
+  it("backs off exponentially and stops reconnecting once disconnected", () => {
+    vi.useFakeTimers();
+    const { client, socket } = connected();
+    const before = sockets.length;
+    socket.emit("close", 1006, Buffer.from(""));
+    vi.advanceTimersByTime(999);
+    expect(sockets.length).toBe(before);
+    vi.advanceTimersByTime(1);
+    expect(sockets.length).toBe(before + 1);
+
+    // Second failure waits twice as long: a voice-bot that is down must not be
+    // hammered every second by every gateway.
+    sockets.at(-1)!.emit("close", 1006, Buffer.from(""));
+    vi.advanceTimersByTime(1999);
+    expect(sockets.length).toBe(before + 1);
+    vi.advanceTimersByTime(1);
+    expect(sockets.length).toBe(before + 2);
+
+    client.disconnect();
+    sockets.at(-1)!.emit("close", 1006, Buffer.from(""));
+    vi.advanceTimersByTime(60_000);
+    expect(sockets.length).toBe(before + 2);
+  });
+
+  it("answers a voice-bot ping with a pong", () => {
+    const { socket } = connected();
+    socket.sent.length = 0;
+    socket.emit("message", JSON.stringify({ type: "ping" }));
+    expect(socket.frames()).toEqual([{ type: "pong" }]);
+  });
+
+  it("ignores a frame that is not JSON", () => {
+    const { client, socket } = connected();
+    socket.emit("message", "not json at all");
+    expect(client.isConnected()).toBe(true);
+  });
+});
+
+describe("health ping", () => {
+  it("round-trips and reports the latency", async () => {
+    const { client, socket } = connected();
+    socket.sent.length = 0;
+    const pending = client.ping();
+    const sent = socket.frames().at(-1)!;
+    expect(sent).toMatchObject({ type: "request", method: "health.ping" });
+    socket.emit("message", JSON.stringify({ type: "response", id: sent.id }));
+    await expect(pending).resolves.toBeTypeOf("number");
+  });
+
+  it("rejects on timeout and stops listening", async () => {
+    vi.useFakeTimers();
+    const { client, socket } = connected();
+    const pending = client.ping(5000);
+    const before = socket.listenerCount("message");
+    vi.advanceTimersByTime(5000);
+    await expect(pending).rejects.toThrow("tunnel ping timed out");
+    // The handler is removed, or every timed-out ping leaks one for the life of
+    // the socket.
+    expect(socket.listenerCount("message")).toBe(before - 1);
+  });
+
+  it("refuses to ping a socket that is not open", async () => {
+    const client = build();
+    await expect(client.ping()).rejects.toThrow("tunnel not connected");
+  });
+});
+
+describe("control requests", () => {
+  it("starts a call, resolving credentials before touching the registry", async () => {
+    const session = { sessionKey: "agent:main:v", callId: "c", instanceId: "i" };
+    credentials.resolveVoiceCredentials.mockResolvedValue({
+      sttCredentialId: "stt-1",
+      ttsCredentialId: "tts-1",
+    });
+    sessions.startVoiceSession.mockReturnValue(session);
+    const { socket } = connected();
+
+    const result = await control(socket, "control.start", { sessionKey: "agent:main:v" });
+
+    // Order matters: an invalid provider key must fail as a start error rather
+    // than leave voice mode active with no usable call.
+    expect(credentials.resolveVoiceCredentials).toHaveBeenCalledWith(
+      expect.objectContaining({ stateDir: "/state" }),
+    );
+    expect(sessions.startVoiceSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:v",
+        instanceIdRequired: true,
+        sttCredentialId: "stt-1",
+        ttsCredentialId: "tts-1",
+      }),
+    );
+    expect(sessions.primeVoiceCall).toHaveBeenCalledWith(session);
+    expect(sessions.armVoiceSessionPreparationLease).toHaveBeenCalledWith(session);
+    expect(result).toMatchObject({ status: 200, body: { ok: true, sessionKey: "agent:main:v" } });
+  });
+
+  it("arms no lease when the voice-bot cannot acknowledge one", async () => {
+    sessions.startVoiceSession.mockReturnValue({ sessionKey: "k", callId: "c", instanceId: "i" });
+    const { socket } = connected([]);
+    await control(socket, "control.start", {});
+    expect(sessions.startVoiceSession).toHaveBeenCalledWith(
+      expect.objectContaining({ instanceIdRequired: false }),
+    );
+    expect(sessions.armVoiceSessionPreparationLease).not.toHaveBeenCalled();
+  });
+
+  it("treats a start on a live chat as a reconnect: no second prime", async () => {
+    sessions.getVoiceSession.mockReturnValue({ sessionKey: "k", sttProvider: "openai" });
+    sessions.startVoiceSession.mockReturnValue({ sessionKey: "k", callId: "c", instanceId: "i" });
+    const { socket } = connected();
+    await control(socket, "control.start", { sessionKey: "k" });
+    expect(sessions.primeVoiceCall).not.toHaveBeenCalled();
+    expect(sessions.armVoiceSessionPreparationLease).not.toHaveBeenCalled();
+  });
+
+  it("ends the call it just registered when the prime fails", async () => {
+    const session = { sessionKey: "k", callId: "c", instanceId: "i" };
+    sessions.startVoiceSession.mockReturnValue(session);
+    sessions.primeVoiceCall.mockRejectedValue(new Error("prime exploded"));
+    const { socket } = connected();
+
+    const result = await control(socket, "control.start", {});
+
+    expect(sessions.endVoiceSession).toHaveBeenCalledWith({
+      sessionKey: "k",
+      callId: "c",
+      instanceId: "i",
+    });
+    expect(result).toMatchObject({ status: 500, body: { error: "prime exploded" } });
+  });
+
+  it("acknowledges a prepared call, and 404s an unknown one", async () => {
+    sessions.acknowledgeVoiceSessionPreparation.mockReturnValue({
+      sessionKey: "k",
+      callId: "c",
+      instanceId: "i",
+    });
+    const { socket } = connected();
+    await expect(control(socket, "control.ack", { sessionKey: "k" })).resolves.toMatchObject({
+      status: 200,
+      body: { ok: true, instanceId: "i" },
+    });
+
+    sessions.acknowledgeVoiceSessionPreparation.mockReturnValue(undefined);
+    await expect(control(socket, "control.ack", { sessionKey: "k" })).resolves.toMatchObject({
+      status: 404,
+      body: { error: "voice_session_not_found" },
+    });
+  });
+
+  it("ends a call and writes the ended marker", async () => {
+    const session = { sessionKey: "k", callId: "c", instanceId: "i" };
+    sessions.endVoiceSession.mockReturnValue(session);
+    const { socket } = connected();
+    const result = await control(socket, "control.end", { sessionKey: "k", instance_id: "i" });
+    expect(sessions.endVoiceSession).toHaveBeenCalledWith({
+      sessionKey: "k",
+      callId: undefined,
+      instanceId: "i",
+    });
+    expect(sessions.recordVoiceCallEnded).toHaveBeenCalledWith(session);
+    expect(result).toMatchObject({ status: 200, body: { ok: true } });
+  });
+
+  it("writes no ended marker for a call it could not find", async () => {
+    sessions.endVoiceSession.mockReturnValue(undefined);
+    const { socket } = connected();
+    const result = await control(socket, "control.end", { sessionKey: "gone" });
+    expect(sessions.recordVoiceCallEnded).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ status: 404 });
+  });
+
+  it("updates the agent's voice config without storing the agent id in it", async () => {
+    const { socket } = connected();
+    await control(socket, "control.update-config", { agentId: "support", ttsVoiceId: "rachel" });
+    expect(config.setAgentVoiceConfig).toHaveBeenCalledWith(
+      "support",
+      { ttsVoiceId: "rachel" },
+      "/state",
+    );
+  });
+
+  it("defaults the agent to main when the voice-bot names none", async () => {
+    const { socket } = connected();
+    await control(socket, "control.update-config", { ttsVoiceId: "alloy" });
+    expect(config.setAgentVoiceConfig).toHaveBeenCalledWith("main", { ttsVoiceId: "alloy" }, "/state");
+  });
+
+  it("400s an unknown control action and an unknown method family", async () => {
+    const { socket } = connected();
+    await expect(control(socket, "control.teleport", {})).resolves.toMatchObject({
+      status: 400,
+      body: { error: "unknown control action: teleport" },
+    });
+    await expect(control(socket, "sorcery.begin", {})).resolves.toMatchObject({
+      status: 400,
+      body: { error: "unknown method: sorcery.begin" },
+    });
+  });
+});
+
+describe("LLM proxying", () => {
+  it("routes through the voice surface and forwards only x-openclaw-* headers", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+        new Response("{}", { status: 200 }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { socket } = connected();
+      socket.emit(
+        "message",
+        JSON.stringify({
+          type: "request",
+          id: "llm-1",
+          method: "llm.chat",
+          headers: { "x-openclaw-session": "s1", cookie: "must-not-travel" },
+          body: { stream: false },
+        }),
+      );
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(url).toBe("http://127.0.0.1:18789/v1/chat/completions");
+      const headers = init!.headers as Record<string, string>;
+      // The routing surface is what puts a live call on the latency-sensitive
+      // chain and reverts the route afterwards.
+      expect(headers["x-easy-routing-surface"]).toBe("voice");
+      expect(headers.Authorization).toBe("Bearer tok-abc");
+      expect(headers["x-openclaw-session"]).toBe("s1");
+      expect(headers.cookie).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("targets the gateway port the environment names", async () => {
+    const previous = process.env.OPENCLAW_GATEWAY_PORT;
+    process.env.OPENCLAW_GATEWAY_PORT = "19999";
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+        new Response("{}", { status: 200 }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const client = build();
+      client.connect();
+      const socket = sockets.at(-1)!;
+      socket.emit("open");
+      socket.emit("message", JSON.stringify({ type: "auth_ok", capabilities: [] }));
+      socket.emit(
+        "message",
+        JSON.stringify({ type: "request", id: "llm-2", method: "llm.chat", body: {} }),
+      );
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(fetchMock.mock.calls[0]![0]).toBe("http://127.0.0.1:19999/v1/chat/completions");
+    } finally {
+      vi.unstubAllGlobals();
+      if (previous === undefined) delete process.env.OPENCLAW_GATEWAY_PORT;
+      else process.env.OPENCLAW_GATEWAY_PORT = previous;
+    }
+  });
+});
