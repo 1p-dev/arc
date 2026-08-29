@@ -316,10 +316,12 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // 3,585 for resolution alone, 3,637 once visibility brought the session
     // store, 3,641 with sync (the stemmer and the config mutator, both already
     // reached by another route), 3,644 with the output formatters and the two
-    // tool factories, 3,645 with the skills RPC handlers -- they reach the same
-    // project store and skills modules the seam already carried, so the whole
-    // RPC surface costs one module. Reaches no channel extension.
-    { subpath: "easy-skills", modules: 3645 },
+    // tool factories, 3,645 with the skills RPC handlers and 3,647 with
+    // skills_load -- the handlers and the loader reach the same project store
+    // and skills modules the seam already carried, so the whole RPC surface
+    // cost one module and the loader two (the tool-policy allow-list reader).
+    // Reaches no channel extension.
+    { subpath: "easy-skills", modules: 3647 },
     // Chunk 15's jobs store: the writer of record for jobs, runs, tasks,
     // messages, activities and task_sessions in jobs/orchestration.db, read and
     // written by the ~40 job/task/run/teammate tools, the orchestrator, the job
