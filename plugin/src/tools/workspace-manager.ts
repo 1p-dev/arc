@@ -46,7 +46,7 @@ import {
   workspaceSyncMount,
 } from "./workspace-sync.js";
 import { foldDetach } from "./fold-manager.js";
-import { isFoldConfigured } from "./fold-client.js";
+import { isFoldConfigured } from "easy/plugin-sdk/easy-fold";
 import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
 
 function assertMutableWorkspace(row: Record<string, unknown>): void {

@@ -3,10 +3,12 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import {
   claimVaultMigration,
   completeVaultMigration,
-  getVaultInstallationProfile,
   releaseVaultMigration,
-} from "easy/plugin-sdk/vault";
-import { getConfigPath, statePath } from "easy/plugin-sdk/easy-paths";
+} from "../vault/runtime.js";
+import { getVaultInstallationProfile } from "../vault/installation-profile.js";
+import { readConfigFileSnapshotForWrite, writeConfigFile } from "../config/io.js";
+import { easyStatePath, resolveEasyConfigPath } from "../canon/paths.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   readFoldSourceCredential,
   setFoldSourceCredential,
@@ -48,6 +50,15 @@ type MigrationState = {
   report: FoldCredentialMigrationReport;
 };
 
+/**
+ * The narrow view this module needs of a config snapshot.
+ *
+ * It stays structural rather than binding `OpenClawConfig` because `fold` is
+ * not a declared key on that type: this module reads and unsets `fold.token`,
+ * which the config layer carries as free-form structure. Reading it as a record
+ * is what the plugin copy did too; only the two casts below are new, and they
+ * sit at the boundary rather than through the file.
+ */
 type ConfigSnapshotForWrite = {
   snapshot: {
     valid: boolean;
@@ -56,27 +67,28 @@ type ConfigSnapshotForWrite = {
   writeOptions: Record<string, unknown>;
 };
 
-async function loadConfigRuntime(): Promise<{
-  readConfigFileSnapshotForWrite: () => Promise<ConfigSnapshotForWrite>;
-  writeConfigFile: (
-    config: Record<string, unknown>,
-    options?: Record<string, unknown>,
-  ) => Promise<void>;
-}> {
-  const moduleId = "easy/plugin-sdk/config-runtime";
-  return await import(
-    /* @vite-ignore */ moduleId
-  ) as unknown as {
-    readConfigFileSnapshotForWrite: () => Promise<ConfigSnapshotForWrite>;
-    writeConfigFile: (
-      config: Record<string, unknown>,
-      options?: Record<string, unknown>,
-    ) => Promise<void>;
-  };
-}
+/**
+ * The one-shot endpoint migration and the report it leaves behind, held on the
+ * process rather than in module scope.
+ *
+ * Plugin code reaches this module through `easy/plugin-sdk/easy-fold`, which
+ * the plugin loader evaluates in its own graph. Two module scopes would mean
+ * two migrations and two reports: the second migration would scrub an already
+ * scrubbed config and `.env`, and the report an operator is shown would depend
+ * on which graph they happened to ask. The cross-process claim
+ * (`claimVaultMigration`) guards `initialiseFoldEndpointCredentials`, but not
+ * the lazy path through `resolveFoldEndpointCredential`, which builds the state
+ * on first use.
+ */
+type FoldEndpointCredentialState = {
+  migrationPromise: Promise<MigrationState> | null;
+  latestReport: FoldCredentialMigrationReport | null;
+};
 
-let migrationPromise: Promise<MigrationState> | null = null;
-let latestReport: FoldCredentialMigrationReport | null = null;
+const state = resolveGlobalSingleton<FoldEndpointCredentialState>(
+  Symbol.for("easy.knowledge.fold-endpoint-credentials.state"),
+  () => ({ migrationPromise: null, latestReport: null }),
+);
 
 function createEmptyReport(): FoldCredentialMigrationReport {
   return {
@@ -91,7 +103,7 @@ function createEmptyReport(): FoldCredentialMigrationReport {
 
 function createEmptyState(): MigrationState {
   const report = createEmptyReport();
-  latestReport = report;
+  state.latestReport = report;
   return { endpoints: new Map(), report };
 }
 
@@ -146,7 +158,7 @@ async function readFoldConfig(): Promise<{
 }> {
   let rawFold: Record<string, unknown> = {};
   try {
-    const parsed = JSON.parse(await readFile(getConfigPath(), "utf8")) as Record<string, unknown>;
+    const parsed = JSON.parse(await readFile(resolveEasyConfigPath(), "utf8")) as Record<string, unknown>;
     const value = parsed.fold;
     if (value && typeof value === "object" && !Array.isArray(value)) {
       rawFold = value as Record<string, unknown>;
@@ -158,8 +170,7 @@ async function readFoldConfig(): Promise<{
   let fold = { url: nonEmpty(rawFold.url), token: nonEmpty(rawFold.token) }; // secret-scan-ok
   if (!fold.url || fold.token) {
     try {
-      const runtime = await loadConfigRuntime();
-      const snapshot = await runtime.readConfigFileSnapshotForWrite();
+      const snapshot = (await readConfigFileSnapshotForWrite()) as unknown as ConfigSnapshotForWrite;
       if (!snapshot.snapshot.valid) return { fold };
       const value = snapshot.snapshot.config.fold;
       const resolved = value && typeof value === "object" && !Array.isArray(value)
@@ -258,7 +269,7 @@ function parseEnvAssignmentValue(raw: string): string {
 
 async function scrubDotenv(valuesByName: Map<string, Set<string>>): Promise<number> {
   if (valuesByName.size === 0) return 0;
-  const pathname = statePath(".env");
+  const pathname = easyStatePath(".env");
   let raw: string;
   try {
     raw = await readFile(pathname, "utf8");
@@ -293,11 +304,13 @@ async function scrubConfigToken(params: {
     ? nonEmpty((fold as Record<string, unknown>).token)
     : null;
   if (current !== params.config.token) return 0;
-  const runtime = await loadConfigRuntime();
-  await runtime.writeConfigFile(params.snapshot.snapshot.config, {
-    ...params.snapshot.writeOptions,
-    unsetPaths: [["fold", "token"]],
-  });
+  await writeConfigFile(
+    params.snapshot.snapshot.config as unknown as Parameters<typeof writeConfigFile>[0],
+    {
+      ...params.snapshot.writeOptions,
+      unsetPaths: [["fold", "token"]],
+    } as Parameters<typeof writeConfigFile>[1],
+  );
   return 1;
 }
 
@@ -336,7 +349,7 @@ async function migrateConfiguredEndpoints(): Promise<MigrationState> {
   }
 
   const preserveLegacySources =
-    getVaultInstallationProfile({ stateDir: statePath() }).profile === "legacy-compatible";
+    getVaultInstallationProfile({ stateDir: easyStatePath() }).profile === "legacy-compatible";
   if (!preserveLegacySources && read.fold.token && defaultUrl) {
     const configId = foldEndpointCredentialId({
       url: defaultUrl,
@@ -354,7 +367,7 @@ async function migrateConfiguredEndpoints(): Promise<MigrationState> {
     ? 0
     : await scrubDotenv(migratedDotenvValues);
   report.externallyManagedNames = [...new Set(report.externallyManagedNames)].sort();
-  latestReport = report;
+  state.latestReport = report;
   return { endpoints, report };
 }
 
@@ -377,13 +390,13 @@ async function migrateConfiguredEndpointsOnce(): Promise<MigrationState> {
 }
 
 export async function initialiseFoldEndpointCredentials(): Promise<FoldCredentialMigrationReport> {
-  if (!migrationPromise) {
-    migrationPromise = migrateConfiguredEndpointsOnce().catch((error) => {
-      migrationPromise = null;
+  if (!state.migrationPromise) {
+    state.migrationPromise = migrateConfiguredEndpointsOnce().catch((error) => {
+      state.migrationPromise = null;
       throw error;
     });
   }
-  return (await migrationPromise).report;
+  return (await state.migrationPromise).report;
 }
 
 export async function resolveFoldEndpointCredential(params: {
@@ -391,13 +404,14 @@ export async function resolveFoldEndpointCredential(params: {
   tokenVar: string;
   label?: string;
 }): Promise<ResolvedFoldEndpointCredential | null> {
-  const state = await (migrationPromise ?? (migrationPromise = migrateConfiguredEndpoints()));
+  const migration = await (state.migrationPromise ??
+    (state.migrationPromise = migrateConfiguredEndpoints()));
   const key = endpointKey(params.url, params.tokenVar);
-  const cached = state.endpoints.get(key);
+  const cached = migration.endpoints.get(key);
   if (cached) return cached;
 
   const read = await readFoldConfig();
-  const report = state.report;
+  const report = migration.report;
   const migratedDotenvValues = new Map<string, Set<string>>();
   const includeConfigToken =
     params.tokenVar === "FOLD_TOKEN" &&
@@ -413,8 +427,8 @@ export async function resolveFoldEndpointCredential(params: {
     report,
     migratedDotenvValues,
   });
-  if (resolved) state.endpoints.set(key, resolved);
-  if (getVaultInstallationProfile({ stateDir: statePath() }).profile !== "legacy-compatible") {
+  if (resolved) migration.endpoints.set(key, resolved);
+  if (getVaultInstallationProfile({ stateDir: easyStatePath() }).profile !== "legacy-compatible") {
     if (read.fold.token && includeConfigToken) {
       report.configValuesRemoved += await scrubConfigToken({
         config: read.fold,
@@ -424,7 +438,7 @@ export async function resolveFoldEndpointCredential(params: {
     report.dotenvValuesRemoved += await scrubDotenv(migratedDotenvValues);
   }
   report.externallyManagedNames = [...new Set(report.externallyManagedNames)].sort();
-  latestReport = report;
+  state.latestReport = report;
   return resolved;
 }
 
@@ -436,10 +450,10 @@ export async function resolveDefaultFoldEndpointCredential(): Promise<ResolvedFo
 }
 
 export function getFoldCredentialMigrationReport(): FoldCredentialMigrationReport | null {
-  return latestReport ? structuredClone(latestReport) : null;
+  return state.latestReport ? structuredClone(state.latestReport) : null;
 }
 
 export function resetFoldEndpointCredentialsForTests(): void {
-  migrationPromise = null;
-  latestReport = null;
+  state.migrationPromise = null;
+  state.latestReport = null;
 }

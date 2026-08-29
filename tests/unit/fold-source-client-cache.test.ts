@@ -24,7 +24,7 @@ import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-d
 import {
   linkFoldSourceCredential,
   resetFoldSourceCredentialStoreForTests,
-} from "../../plugin/src/fold-source-credentials.js";
+} from "../../easyclaw/src/knowledge/fold-source-credentials.js";
 import { getFoldSourcesService } from "../../plugin/src/fold-sources/default-service.js";
 import { createProject } from "easy/plugin-sdk/projects";
 

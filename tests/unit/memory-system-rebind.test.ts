@@ -57,7 +57,7 @@ const foldMock = {
   createProject: vi.fn(),
 };
 
-vi.mock("../../plugin/src/tools/fold-client.js", () => ({
+vi.mock("../../easyclaw/src/knowledge/fold-client.js", () => ({
   isFoldConfigured: () => true,
   getFoldClient: () => foldMock,
 }));

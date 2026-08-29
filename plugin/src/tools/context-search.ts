@@ -55,7 +55,7 @@ import {
 import { getAgentWorkspaceIdSync, workspaceGetDefault } from "./workspace-manager.js";
 import {
   type FoldSearchResult,
-} from "./fold-client.js";
+} from "easy/plugin-sdk/easy-fold";
 import { gateWidthFromEnv, type GateRunOptions } from "easy/plugin-sdk/easy-infra";
 import {
   flowProjectEntityId,

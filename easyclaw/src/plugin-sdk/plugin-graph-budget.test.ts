@@ -322,6 +322,20 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // Measured 2026-08-29 with the metafile method above; reaches no channel
     // extension.
     { subpath: "easy-jobs", modules: 135 },
+    // Chunk 08's Fold layer: the HTTP client for a Fold instance, the endpoint
+    // credential resolver with its one-shot vault migration, the per-source
+    // credential grants, and the input contracts of the Fold sources surface.
+    // 3,489 is almost entirely the VAULT: `getVaultService` reaches the vault
+    // runtime, which reaches the config graph, which is the ~3,480 floor every
+    // seam in this neighbourhood pays (easy-config 3,487, easy-agents 3,493).
+    // It is not new weight for the plugin -- eight plugin files already reach
+    // the same graph through `easy/plugin-sdk/vault`, which measures 8,711 on
+    // its own. Making the config write lazy again was tried and measured: it
+    // changes nothing, because the vault runtime carries the config graph
+    // whatever this module does. The client itself is a fetch wrapper over the
+    // gate helper and costs a handful. Measured by scripts/add-seam.mjs with
+    // the metafile method above; reaches no channel extension.
+    { subpath: "easy-fold", modules: 3489 },
   ];
 
 describe("migration seam import graph budget", () => {

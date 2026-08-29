@@ -26,7 +26,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { FoldApiError, isFoldConfigured, getFoldClient } from "./tools/fold-client.js";
+import { FoldApiError, isFoldConfigured, getFoldClient } from "easy/plugin-sdk/easy-fold";
 
 type Log = { info?: (msg: string) => void; warn?: (msg: string) => void };
 

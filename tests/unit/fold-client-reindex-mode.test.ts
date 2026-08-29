@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { FoldClient } from "../../plugin/src/tools/fold-client.js";
+import { FoldClient } from "../../easyclaw/src/knowledge/fold-client.js";
 
 function jsonResponse(body: unknown): Response {
   return {

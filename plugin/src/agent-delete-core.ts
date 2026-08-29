@@ -195,7 +195,7 @@ export async function teardownAgentRegistration(params: {
     record("fold_detach", false, "plugin database unavailable after commit");
   } else try {
     const wsRows = db.prepare("SELECT id, foldProjectId FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string; foldProjectId: string | null }>;
-    const { isFoldConfigured } = await import("./tools/fold-client.js");
+    const { isFoldConfigured } = await import("easy/plugin-sdk/easy-fold");
     if (isFoldConfigured()) {
       const { foldDetach } = await import("./tools/fold-manager.js");
       for (const ws of wsRows) {

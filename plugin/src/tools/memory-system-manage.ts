@@ -763,7 +763,7 @@ export function createMemorySystemAttachFoldTool() {
         const slug = typeof params.slug === "string" ? params.slug.trim() : "";
         if (!slug) return err("invalid_slug", "slug required");
 
-        const { isFoldConfigured } = await import("./fold-client.js");
+        const { isFoldConfigured } = await import("easy/plugin-sdk/easy-fold");
         if (!isFoldConfigured()) return err("fold_not_configured", "Fold is not configured on this install (no FOLD_URL).");
 
         const row = getMemorySystem(slug);

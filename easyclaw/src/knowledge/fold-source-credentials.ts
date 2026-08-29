@@ -1,30 +1,51 @@
 import { timingSafeEqual } from "node:crypto";
 import { readFile, unlink } from "node:fs/promises";
 import path from "node:path";
-import {
-  getVaultService,
-  getVaultInstallationProfile,
-  type VaultAuthorizationContext,
-  type VaultItemMetadata,
-  type VaultRef,
-  type VaultService,
-  type VaultStoredItem,
-} from "easy/plugin-sdk/vault";
-import { resolveCredentialLayout } from "easy/plugin-sdk/state-paths";
+import { getVaultService } from "../vault/runtime.js";
+import { getVaultInstallationProfile } from "../vault/installation-profile.js";
+import type { VaultService } from "../vault/service.js";
+import type {
+  VaultAuthorizationContext,
+  VaultItemMetadata,
+  VaultRef,
+  VaultStoredItem,
+} from "../vault/types.js";
+import { resolveCredentialLayout } from "../config/credential-paths.js";
 import {
   FoldSourcesError,
   optionalFoldSourceCredentialRef,
   parseFoldSourceCredentialRef,
 } from "./fold-sources/types.js";
-import { getStateDir, statePath } from "easy/plugin-sdk/easy-paths";
+import { easyStatePath, resolveEasyStateDir } from "../canon/paths.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 const SOURCE_TYPE = "fold-source";
-let migrationPromise: Promise<void> | null = null;
-let mutationQueue: Promise<void> = Promise.resolve();
+
+/**
+ * The legacy-import guard and the write serialiser, held on the process rather
+ * than in module scope.
+ *
+ * Plugin code reaches this module through `easy/plugin-sdk/easy-fold`, which
+ * the plugin loader evaluates in its own graph, while the gateway's own callers
+ * import it directly. Two module scopes would mean two of each: the one-shot
+ * legacy import would run twice, and the second run would fail unlinking a file
+ * the first already removed; and the mutation queue would stop serialising --
+ * two writers racing the vault for one source, with the surviving item decided
+ * by scheduling. Neither failure announces itself.
+ */
+type FoldSourceCredentialState = {
+  migrationPromise: Promise<void> | null;
+  mutationQueue: Promise<void>;
+};
+
+const state = resolveGlobalSingleton<FoldSourceCredentialState>(
+  Symbol.for("easy.knowledge.fold-source-credentials.state"),
+  () => ({ migrationPromise: null, mutationQueue: Promise.resolve() }),
+);
 
 export function resetFoldSourceCredentialStoreForTests(): void {
-  migrationPromise = null;
-  mutationQueue = Promise.resolve();
+  state.migrationPromise = null;
+  state.mutationQueue = Promise.resolve();
 }
 
 function validateSourceId(sourceId: string): string {
@@ -67,8 +88,8 @@ function integrationContext(sourceId: string, projectId?: string): VaultAuthoriz
 
 async function withMutation<T>(operation: () => Promise<T>): Promise<T> {
   let release!: () => void;
-  const previous = mutationQueue;
-  mutationQueue = new Promise<void>((resolve) => {
+  const previous = state.mutationQueue;
+  state.mutationQueue = new Promise<void>((resolve) => {
     release = resolve;
   });
   await previous;
@@ -149,7 +170,7 @@ async function saveLegacyCredential(
 
 async function migrateLegacyStore(): Promise<void> {
   const legacyPath = path.join(
-    resolveCredentialLayout({ stateDir: getStateDir() }).stateCredentialsDir,
+    resolveCredentialLayout({ stateDir: resolveEasyStateDir() }).stateCredentialsDir,
     "fold-sources.json",
   );
   let credentials: Record<string, string>; // secret-scan-ok
@@ -185,19 +206,19 @@ async function migrateLegacyStore(): Promise<void> {
       expected.fill(0);
     }
   }
-  if (getVaultInstallationProfile({ stateDir: statePath() }).profile !== "legacy-compatible") {
+  if (getVaultInstallationProfile({ stateDir: easyStatePath() }).profile !== "legacy-compatible") {
     await unlink(legacyPath);
   }
 }
 
 async function readyService(): Promise<VaultService> {
-  if (!migrationPromise) {
-    migrationPromise = withMutation(migrateLegacyStore).catch((error) => {
-      migrationPromise = null;
+  if (!state.migrationPromise) {
+    state.migrationPromise = withMutation(migrateLegacyStore).catch((error) => {
+      state.migrationPromise = null;
       throw error;
     });
   }
-  await migrationPromise;
+  await state.migrationPromise;
   return getVaultService();
 }
 

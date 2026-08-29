@@ -9,7 +9,7 @@ import * as path from "path";
 import * as fs from "node:fs";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { reindexFoldProject, type FoldReindexActionResult } from "../fold-runtime/reindex.js";
-import { getFoldClient, getFoldBaseUrl, isFoldConfigured, type FoldProject, type FoldProjectStats, type FoldSearchResult, type FoldNotifyChangesResponse, type FoldMemory, type FoldHealthResponse } from "./fold-client.js";
+import { getFoldClient, getFoldBaseUrl, isFoldConfigured, type FoldProject, type FoldProjectStats, type FoldSearchResult, type FoldNotifyChangesResponse, type FoldMemory, type FoldHealthResponse } from "easy/plugin-sdk/easy-fold";
 
 // Normalise a subdir param: strip leading/trailing slashes, reject "..", reject empty.
 function normaliseSubdir(subdir: string | undefined): string | undefined {

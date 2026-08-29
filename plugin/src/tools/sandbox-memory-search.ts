@@ -46,8 +46,8 @@ import {
   FoldClient,
   getFoldClient,
   type FoldSearchResult,
-} from "./fold-client.js";
-import { resolveFoldEndpointCredential } from "../fold-endpoint-credentials.js";
+} from "easy/plugin-sdk/easy-fold";
+import { resolveFoldEndpointCredential } from "easy/plugin-sdk/easy-fold";
 import { listSharesForAgent, getShare } from "../sandbox-workspaces.js";
 import { workspaceGet } from "./workspace-manager.js";
 import { truncateForModel } from "easy/plugin-sdk/easy-infra";

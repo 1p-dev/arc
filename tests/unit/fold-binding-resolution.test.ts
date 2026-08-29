@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { FoldClient, FoldProject } from "../../plugin/src/tools/fold-client.js";
+import type { FoldClient, FoldProject } from "../../easyclaw/src/knowledge/fold-client.js";
 
 import { resolveCandidateProject } from "../../plugin/src/fold-runtime/resolve-candidate.js";
 

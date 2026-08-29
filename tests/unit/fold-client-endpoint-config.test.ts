@@ -4,6 +4,8 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { resetFoldClientStateForTests } from "../../easyclaw/src/knowledge/fold-client.js";
+
 /**
  * How the Fold client decides WHICH endpoint it is talking to, pinned before it
  * moves.
@@ -21,14 +23,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * tests steer with the canonical override rather than by writing to a guessed
  * location, because k8s and bare metal put it in different places.
  *
- * The module caches its config read once per evaluation and never invalidates
- * it, so every case re-imports the module through `vi.resetModules()`. That is
- * also why the cache itself is pinned: it is observable, and a relocation that
- * quietly made the read repeat would change how the process behaves when an
- * operator edits the config while the gateway is up.
+ * The module caches its config read once and never invalidates it, so the cache
+ * itself is pinned: it is observable, and a change that quietly made the read
+ * repeat would change when a running gateway notices an endpoint change.
+ *
+ * That cache lives on the PROCESS, not in module scope, so the plugin loader's
+ * second graph cannot disagree with the gateway about whether Fold is
+ * configured. `vi.resetModules()` therefore does not clear it -- it re-evaluates
+ * the module and hands it back the same record -- and each case calls
+ * `resetFoldClientStateForTests()` as well.
  */
 
-type FoldClientModule = typeof import("../../plugin/src/tools/fold-client.js");
+type FoldClientModule = typeof import("../../easyclaw/src/knowledge/fold-client.js");
 
 let stateDir: string;
 let configPath: string;
@@ -43,6 +49,7 @@ beforeEach(async () => {
   stateDir = await mkdtemp(path.join(os.tmpdir(), "fold-client-endpoint-"));
   configPath = path.join(stateDir, "easy.json");
   process.env.EASY_CONFIG_PATH = configPath;
+  resetFoldClientStateForTests();
   vi.resetModules();
 });
 
@@ -51,8 +58,9 @@ afterEach(async () => {
     if (saved[key] === undefined) delete process.env[key];
     else process.env[key] = saved[key];
   }
+  resetFoldClientStateForTests();
   vi.resetModules();
-  vi.doUnmock("../../plugin/src/fold-endpoint-credentials.js");
+  vi.doUnmock("../../easyclaw/src/knowledge/fold-endpoint-credentials.js");
   await rm(stateDir, { recursive: true, force: true });
 });
 
@@ -65,7 +73,7 @@ async function writeConfig(contents: unknown): Promise<void> {
 }
 
 async function loadClientModule(): Promise<FoldClientModule> {
-  return (await import("../../plugin/src/tools/fold-client.js")) as FoldClientModule;
+  return (await import("../../easyclaw/src/knowledge/fold-client.js")) as FoldClientModule;
 }
 
 describe("resolving the Fold endpoint URL", () => {
@@ -146,6 +154,7 @@ describe("resolving the Fold endpoint URL", () => {
 
   it("ignores a fold.url that is not a non-empty string", async () => {
     for (const url of [42, null, "", "   ", { href: "https://x" }]) {
+      resetFoldClientStateForTests();
       vi.resetModules();
       await writeConfig({ fold: { url } });
 
@@ -173,7 +182,7 @@ describe("the cached Fold client", () => {
   async function loadWithCredential(
     resolve: () => Promise<{ url: string; credentialId: string; token: string } | null>,
   ): Promise<FoldClientModule> {
-    vi.doMock("../../plugin/src/fold-endpoint-credentials.js", () => ({
+    vi.doMock("../../easyclaw/src/knowledge/fold-endpoint-credentials.js", () => ({
       resolveDefaultFoldEndpointCredential: resolve,
     }));
     return await loadClientModule();

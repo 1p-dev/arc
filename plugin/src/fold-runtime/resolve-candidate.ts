@@ -1,4 +1,4 @@
-import type { FoldClient, FoldProject } from "../tools/fold-client.js";
+import type { FoldClient, FoldProject } from "easy/plugin-sdk/easy-fold";
 
 /**
  * Why a Fold index row is in the state it is.

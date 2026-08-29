@@ -11,9 +11,10 @@ import {
   getGate,
   gateWidthFromEnv,
   type GateRunOptions,
-} from "easy/plugin-sdk/easy-infra";
-import { getConfigPath } from "easy/plugin-sdk/easy-paths";
-import { resolveDefaultFoldEndpointCredential } from "../fold-endpoint-credentials.js";
+} from "../infra/request-gate.js";
+import { resolveEasyConfigPath } from "../canon/paths.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { resolveDefaultFoldEndpointCredential } from "./fold-endpoint-credentials.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -830,23 +831,43 @@ export class FoldClient {
 // Singleton
 // ---------------------------------------------------------------------------
 
-let _client: { credentialId: string; client: FoldClient } | null = null;
-let _configCache: { url: string | null } | undefined;
+/**
+ * The cached client and the once-read endpoint config, held on the process
+ * rather than in module scope.
+ *
+ * Plugin code reaches this module through `easy/plugin-sdk/easy-fold`, which
+ * the plugin loader evaluates in its own graph. The per-endpoint search gate is
+ * already process-wide (`getGate` keeps its registry on the global), so a split
+ * would not double the concurrency bound -- that was checked rather than
+ * assumed. What a split WOULD produce is two config caches, read at different
+ * moments: one graph can answer `isFoldConfigured()` true while the other
+ * answers false for the same process, and the two never reconcile because
+ * neither ever re-reads.
+ */
+type FoldClientState = {
+  client: { credentialId: string; client: FoldClient } | null;
+  configCache: { url: string | null } | undefined;
+};
+
+const state = resolveGlobalSingleton<FoldClientState>(
+  Symbol.for("easy.knowledge.fold-client.state"),
+  () => ({ client: null, configCache: undefined }),
+);
 
 function readFoldConfigFromOpenclaw(): { url: string | null } {
-  if (_configCache !== undefined) return _configCache;
+  if (state.configCache !== undefined) return state.configCache;
   try {
     // The config path is resolved by the canon, never spelled out: k8s and bare
     // metal put it in different places. Read once and cached below, so an
     // operator's edit needs a restart.
-    const raw = readFileSync(getConfigPath(), "utf-8");
+    const raw = readFileSync(resolveEasyConfigPath(), "utf-8");
     const parsed = JSON.parse(raw) as { fold?: { url?: unknown } };
     const url = typeof parsed?.fold?.url === "string" && parsed.fold.url.trim() ? parsed.fold.url.trim() : null;
-    _configCache = { url };
+    state.configCache = { url };
   } catch {
-    _configCache = { url: null };
+    state.configCache = { url: null };
   }
-  return _configCache;
+  return state.configCache;
 }
 
 function resolveFoldUrl(): string | null {
@@ -859,9 +880,9 @@ function resolveFoldUrl(): string | null {
 export async function getFoldClient(): Promise<FoldClient | null> {
   const resolved = await resolveDefaultFoldEndpointCredential();
   if (!resolved) return null;
-  if (_client?.credentialId === resolved.credentialId) return _client.client;
+  if (state.client?.credentialId === resolved.credentialId) return state.client.client;
   const client = new FoldClient(resolved.url, resolved.token);
-  _client = { credentialId: resolved.credentialId, client };
+  state.client = { credentialId: resolved.credentialId, client };
   return client;
 }
 
@@ -874,6 +895,19 @@ export function isFoldConfigured(): boolean {
  *  stored `fold_endpoint_url` against the endpoint the client actually talks
  *  to — healing a binding against the WRONG endpoint on multi-endpoint
  *  installs would corrupt it. */
+/**
+ * Drop the cached client and the once-read config.
+ *
+ * Needed because the state is on the process: `vi.resetModules()` re-evaluates
+ * the module but hands it back the SAME record, which is exactly the property
+ * the two-graph proof relies on. Off the seam: nothing outside the gateway may
+ * clear a running instance's endpoint.
+ */
+export function resetFoldClientStateForTests(): void {
+  state.client = null;
+  state.configCache = undefined;
+}
+
 export function getFoldBaseUrl(): string | null {
   const url = resolveFoldUrl();
   return url ? url.replace(/\/+$/, "") : null;

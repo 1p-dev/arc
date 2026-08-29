@@ -10,7 +10,7 @@ vi.mock("../../plugin/src/memory-systems.js", () => ({
   getMemorySystem: mocks.getMemorySystem,
 }));
 
-vi.mock("../../plugin/src/tools/fold-client.js", () => ({
+vi.mock("../../easyclaw/src/knowledge/fold-client.js", () => ({
   getFoldClient: vi.fn(async () => ({
     getProjectStats: mocks.getProjectStats,
     reindexProject: mocks.reindexProject,

@@ -32,8 +32,8 @@ import {
   getFoldBaseUrl,
   getFoldClient,
   type FoldProject,
-} from "./tools/fold-client.js";
-import { resolveFoldEndpointCredential } from "./fold-endpoint-credentials.js";
+} from "easy/plugin-sdk/easy-fold";
+import { resolveFoldEndpointCredential } from "easy/plugin-sdk/easy-fold";
 import { foldIndexedRoot, listMemorySystems } from "./memory-systems.js";
 import {
   DEFAULT_PROJECT_ID,
@@ -195,7 +195,7 @@ export async function getClientForSource(source: ContextSource): Promise<FoldCli
     const cacheKey = `manual:${source.id}`;
     let client = _clientCache.get(cacheKey);
     if (!client) {
-      const { withFoldSourceCredential } = await import("./fold-source-credentials.js");
+      const { withFoldSourceCredential } = await import("easy/plugin-sdk/easy-fold");
       // Native refs resolve only while constructing the trusted Fold client.
       // A missing ref and legacy item deliberately produces an unauthenticated
       // client. Existing pre-cutover items remain a read fallback.

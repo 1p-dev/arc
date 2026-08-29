@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import type { VaultRef } from "easy/plugin-sdk/vault";
 
-import type { FoldProject } from "../tools/fold-client.js";
+import type { FoldProject } from "easy/plugin-sdk/easy-fold";
 import {
   FoldSourcesError,
   optionalFoldSourceCredentialRef,
@@ -17,7 +17,7 @@ import {
   type FoldSourcesListResult,
   type FoldSourceUpdateInput,
   type ManualFoldSourceItem,
-} from "./types.js";
+} from "easy/plugin-sdk/easy-fold";
 
 type Awaitable<T> = T | Promise<T>;
 

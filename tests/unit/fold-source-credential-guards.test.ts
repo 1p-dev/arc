@@ -15,7 +15,7 @@ import {
   revokeFoldSourceCredentialGrant,
   setFoldSourceCredential,
   withFoldSourceCredential,
-} from "../../plugin/src/fold-source-credentials.js";
+} from "../../easyclaw/src/knowledge/fold-source-credentials.js";
 import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,

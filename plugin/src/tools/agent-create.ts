@@ -456,7 +456,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
         try {
           const [{ foldAttach }, { isFoldConfigured }] = await Promise.all([
             import("./fold-manager.js"),
-            import("./fold-client.js"),
+            import("easy/plugin-sdk/easy-fold"),
           ]);
           if (isFoldConfigured()) {
             await foldAttach({

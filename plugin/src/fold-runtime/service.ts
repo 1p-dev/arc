@@ -9,7 +9,7 @@ import {
   type ContextSource,
 } from "../context-sources.js";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { getFoldBaseUrl, FoldApiError, type FoldClient, type FoldProject, type FoldProjectHealthResponse, type FoldProjectPauseDetails, type FoldProjectTokenUsageDay, type FoldProjectTokenUsageRange, type FoldProjectTokenUsageTotals } from "../tools/fold-client.js";
+import { getFoldBaseUrl, FoldApiError, type FoldClient, type FoldProject, type FoldProjectHealthResponse, type FoldProjectPauseDetails, type FoldProjectTokenUsageDay, type FoldProjectTokenUsageRange, type FoldProjectTokenUsageTotals } from "easy/plugin-sdk/easy-fold";
 import { listMemorySystems, type MemorySystemRow } from "../memory-systems.js";
 import {
   listProjects as listEasyProjects,

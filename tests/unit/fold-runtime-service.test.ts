@@ -7,7 +7,7 @@ import {
   sanitiseFoldRuntimeError,
   type FoldRuntimeUsageItem,
 } from "../../plugin/src/fold-runtime/service.js";
-import { FoldApiError } from "../../plugin/src/tools/fold-client.js";
+import { FoldApiError } from "../../easyclaw/src/knowledge/fold-client.js";
 
 function usageItem(
   runtimeId: string,

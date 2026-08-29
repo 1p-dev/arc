@@ -63,10 +63,10 @@ const foldMock = {
   health: vi.fn(),
 };
 
-vi.mock("../../plugin/src/tools/fold-client.js", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/knowledge/fold-client.js", async (importOriginal) => ({
   // Real module first: FoldApiError must be the REAL class, because the
   // workspace dead-binding heal decides destructive clears via instanceof.
-  ...(await importOriginal<typeof import("../../plugin/src/tools/fold-client.js")>()),
+  ...(await importOriginal<typeof import("../../easyclaw/src/knowledge/fold-client.js")>()),
   isFoldConfigured: () => true,
   getFoldClient: () => foldMock,
   getFoldBaseUrl: () => "http://fold.test.invalid:3030",
@@ -676,7 +676,7 @@ describe("runFoldBindingHealSweep workspace dead bindings", () => {
   it("clears a binding only on a definitive 404, leaves transient failures and live bindings alone", async () => {
     await wipeRegistry();
     const { runFoldBindingHealSweep } = await import("../../plugin/src/fold-heal.js");
-    const { FoldApiError } = await import("../../plugin/src/tools/fold-client.js");
+    const { FoldApiError } = await import("../../easyclaw/src/knowledge/fold-client.js");
     const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
 
     const mainWs = path.join(stateDir, "main-wsdead-a");

@@ -8,18 +8,24 @@ const configRuntime = vi.hoisted(() => ({
   writeConfigFile: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/config-runtime", () => configRuntime);
+// The gateway module the credential migration now calls directly. Mocking the
+// `easy/plugin-sdk/config-runtime` subpath here would be an inert double: it is
+// a different module id, and nothing in this graph imports it any more.
+vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/config/io.js")>()),
+  ...configRuntime,
+}));
 
 import {
   foldEndpointCredentialId,
   initialiseFoldEndpointCredentials,
   resetFoldEndpointCredentialsForTests,
   resolveDefaultFoldEndpointCredential,
-} from "../../plugin/src/fold-endpoint-credentials.js";
+} from "../../easyclaw/src/knowledge/fold-endpoint-credentials.js";
 import {
   readFoldSourceCredential,
   resetFoldSourceCredentialStoreForTests,
-} from "../../plugin/src/fold-source-credentials.js";
+} from "../../easyclaw/src/knowledge/fold-source-credentials.js";
 import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,

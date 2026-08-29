@@ -737,6 +737,10 @@
       "types": "./dist/plugin-sdk/easy-jobs.d.ts",
       "default": "./dist/plugin-sdk/easy-jobs.js"
     },
+    "./plugin-sdk/easy-fold": {
+      "types": "./dist/plugin-sdk/easy-fold.d.ts",
+      "default": "./dist/plugin-sdk/easy-fold.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

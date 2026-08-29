@@ -6,7 +6,7 @@ import {
   isKnownFoldProjectActivity,
   isKnownFoldProjectHealthStatus,
   isKnownFoldProjectPausePhase,
-} from "../../plugin/src/tools/fold-client.js";
+} from "../../easyclaw/src/knowledge/fold-client.js";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return {

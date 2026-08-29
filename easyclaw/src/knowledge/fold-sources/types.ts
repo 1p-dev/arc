@@ -1,4 +1,4 @@
-import type { VaultRef } from "easy/plugin-sdk/vault";
+import type { VaultRef } from "../../vault/types.js";
 
 export type FoldSourceProjectSummary = {
   id: string;

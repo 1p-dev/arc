@@ -3,7 +3,7 @@ import {
   FoldReindexActionError,
   reindexFoldProject,
 } from "../fold-runtime/reindex.js";
-import { getFoldClient } from "./fold-client.js";
+import { getFoldClient } from "easy/plugin-sdk/easy-fold";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

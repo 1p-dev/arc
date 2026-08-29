@@ -4,7 +4,7 @@ import {
   FoldSourcesError,
   optionalFoldSourceCredentialRef,
   rejectLegacyFoldSourceCredentialInput,
-} from "../fold-sources/types.js";
+} from "easy/plugin-sdk/easy-fold";
 
 type ServiceProvider =
   | FoldSourcesService
