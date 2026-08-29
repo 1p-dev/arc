@@ -15,7 +15,7 @@
  * search-indexer contract test will then tell you whether its parser needs to
  * move with you. Do not relax an `exact` node to make this pass.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -38,24 +38,32 @@ import { checkShape } from "../../../services/search-indexer/contracts/gateway-s
 
 installGatewayTestHooks();
 
+// Repointed when the root chore edc6e0ff5 moved the tree to `services/`. This
+// is a read BY PATH, so it does not fail like a stale import does: nothing here
+// is resolved at build time, and a wrong path only shows up as an ENOENT at
+// collection -- or, worse, as a suite that quietly stops guarding anything if
+// the read is ever made forgiving. The static `check-shape.mjs` import above
+// already pointed at `services/`; only this hand-built path lagged.
 const CONTRACT_DIR = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
   "..",
   "..",
+  "services",
   "search-indexer",
   "contracts",
   "gateway-session-reader",
 );
+const CONTRACT_FILE = path.join(CONTRACT_DIR, "contract.json");
 
 type EndpointContract = {
   shape: Record<string, unknown>;
   sample: unknown;
 };
 
-const contract = JSON.parse(
-  readFileSync(path.join(CONTRACT_DIR, "contract.json"), "utf8"),
-) as { endpoints: Record<string, EndpointContract> };
+const contract = JSON.parse(readFileSync(CONTRACT_FILE, "utf8")) as {
+  endpoints: Record<string, EndpointContract>;
+};
 
 const SESSION_KEY = "agent:main:main";
 const cleanupDirs: string[] = [];
@@ -238,6 +246,17 @@ describe("gateway session-reader wire contract", () => {
     } finally {
       await harness.close();
     }
+  });
+
+  test("the contract file this suite reads is really there, at the path it names", () => {
+    // CONTROL for the by-path read. Everything below asserts against `contract`,
+    // so if the path were wrong this file would fail at import with an ENOENT
+    // and never reach a test -- but that is luck, not design: it holds only
+    // while the read stays strict. Assert the location and that what came back
+    // is the contract, so a future "tolerate a missing file" change cannot turn
+    // this suite into one that passes by having nothing to check.
+    expect(existsSync(CONTRACT_FILE), `${CONTRACT_FILE} does not exist`).toBe(true);
+    expect(Object.keys(contract.endpoints).toSorted()).toEqual(["catalog", "history", "reports"]);
   });
 
   test("the recorded samples still satisfy the contract they were captured under", () => {

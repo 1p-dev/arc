@@ -137,7 +137,10 @@ describe("the icon-ref path guard", () => {
     // because every ref happens to fail. A well-formed ref reaches the fetch;
     // stub it so the test makes no network call.
     // The collection endpoint answers JSON, not raw SVG.
-    const fetchMock = vi.fn(async () =>
+    // Declare the parameters the real call passes: with none declared, the mock's
+    // `calls` is a zero-length tuple and reading `calls[0][0]` below does not
+    // type-check (TS2493).
+    const fetchMock = vi.fn(async (_input: URL | RequestInfo, _init?: RequestInit) =>
       new Response(
         JSON.stringify({
           prefix: "mdi",
