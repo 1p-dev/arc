@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { getWorkerRunBySession } from "./worker-ledger.js";
+import { getWorkerRunBySession } from "easy/plugin-sdk/easy-jobs";
 import type { PluginLogger } from "easy/plugin-sdk";
 import {
   appendActivity,

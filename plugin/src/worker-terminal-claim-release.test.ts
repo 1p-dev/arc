@@ -15,7 +15,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { findClaimedTasksForSession } from "easy/plugin-sdk/easy-jobs";
-import { getWorkerRunBySession, markWorkerEndedFromHook, recordWorkerSpawn } from "./worker-ledger.js";
+import { getWorkerRunBySession, markWorkerEndedFromHook, recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
 import { classifyStuckClaim } from "./orchestrator.js";
 import { releaseClaimsForTerminalWorker } from "./worker-terminal-release.js";
 

@@ -322,7 +322,9 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // messages, activities and task_sessions in jobs/orchestration.db, read and
     // written by the ~40 job/task/run/teammate tools, the orchestrator, the job
     // RPCs and the workspace watcher.
-    // 135 = the eight store modules, the orchestration store and its migrator
+    // 136 = the nine store modules (the worker ledger joined them in series 2,
+    // and is the whole of the +1: it reaches the store, the publishers and the
+    // types, all of which were already here), the orchestration store and its migrator
     // (the easy-orchestration-db row's 26), the domain-event publishers and bus
     // (the easy-domain-events row's 31, which shares the store's leaves), and
     // the projects store the two delete paths and the project-scoped listings
@@ -333,7 +335,7 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // was already in the graph of every plugin file that touched a job.
     // Measured 2026-08-29 with the metafile method above; reaches no channel
     // extension.
-    { subpath: "easy-jobs", modules: 135 },
+    { subpath: "easy-jobs", modules: 136 },
     // Chunk 08's Fold layer: the HTTP client for a Fold instance, the endpoint
     // credential resolver with its one-shot vault migration, the per-source
     // credential grants, and the input contracts of the Fold sources surface.

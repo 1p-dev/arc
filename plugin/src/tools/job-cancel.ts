@@ -12,7 +12,7 @@ import {
   saveRuns,
   saveTasks,
 } from "easy/plugin-sdk/easy-jobs";
-import { listWorkerRuns, markWorkerTerminal } from "../worker-ledger.js";
+import { listWorkerRuns, markWorkerTerminal } from "easy/plugin-sdk/easy-jobs";
 import {
   queueJobCancellationTurn,
   type JobCancellationTurnResult,

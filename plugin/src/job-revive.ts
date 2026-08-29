@@ -40,7 +40,7 @@
 
 import { listRuns, listTasks, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import type { Run, Task } from "easy/plugin-sdk/easy-orchestration";
-import { reviveCancelledWorkerRuns } from "./worker-ledger.js";
+import { reviveCancelledWorkerRuns } from "easy/plugin-sdk/easy-jobs";
 
 export type JobReviveSummary = {
   runsRevived: number;

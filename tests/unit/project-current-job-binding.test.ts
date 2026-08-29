@@ -29,7 +29,7 @@ import {
 import { insertRun, saveJob } from "easy/plugin-sdk/easy-jobs";
 import { createProjectCurrentTool } from "../../plugin/src/tools/project-current.js";
 import type { Job, Run } from "easy/plugin-sdk/easy-orchestration";
-import { recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
+import { recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
 
 let directory: string;
 

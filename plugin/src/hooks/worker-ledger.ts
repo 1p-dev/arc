@@ -6,7 +6,7 @@ import {
   pruneOldTerminalWorkerRuns,
   reapStaleWorkerRuns,
   resumeWorkerSessionForActiveClaim,
-} from "../worker-ledger.js";
+} from "easy/plugin-sdk/easy-jobs";
 
 const PRUNED = Symbol.for("easy.workerLedger.pruned");
 

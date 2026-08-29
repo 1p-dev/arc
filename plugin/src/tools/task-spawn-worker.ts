@@ -51,7 +51,7 @@ import { governorCheck } from "../resource-governor.js";
 import { authoriseRunMutation } from "./task-authorise.js";
 import { markWorkerInFlight } from "./worker-inflight-tracker.js";
 import { providerCapacityHold } from "../provider-capacity.js";
-import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "../worker-ledger.js";
+import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "easy/plugin-sdk/easy-jobs";
 import { describeFlowdownCorrectionMove } from "../flowdownCorrectionMove.js";
 import {
   classifyFlowdownCompileComplexity,

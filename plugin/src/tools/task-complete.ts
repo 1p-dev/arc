@@ -13,7 +13,7 @@ import {
 import { withJobLock } from "../job-mutex.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
-import { markWorkerTerminal, workerCancellationRequested } from "../worker-ledger.js";
+import { markWorkerTerminal, workerCancellationRequested } from "easy/plugin-sdk/easy-jobs";
 
 const log = getTaggedLogger("task-complete");
 

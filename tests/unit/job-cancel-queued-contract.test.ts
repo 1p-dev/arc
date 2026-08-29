@@ -30,7 +30,7 @@ import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-d
 import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
 import { createTaskAddTool } from "../../plugin/src/tools/task-add.js";
 import { getJob, listRuns, listTasks, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
-import { recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
+import { recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-cancel-queued";

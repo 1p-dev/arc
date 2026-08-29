@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  closeOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
 import {
   getWorkerRunBySession,
   listWorkerRuns,
@@ -13,7 +15,7 @@ import {
   recordWorkerSpawn,
   recordWorkerSpawnResult,
   workerCancellationRequested,
-} from "../../plugin/src/worker-ledger.js";
+} from "./worker-ledger.js";
 
 let tmpDir: string;
 let tmpDb: string;
@@ -21,12 +23,12 @@ let tmpDb: string;
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "worker-ledger-"));
   tmpDb = nodePath.join(tmpDir, "test.db");
-  setDbPathForTests(tmpDb);
+  setOrchestrationDbPathForTests(tmpDb);
 });
 
 afterEach(() => {
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   nodeFs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -44,8 +46,8 @@ describe("worker ledger", () => {
     });
     recordWorkerSpawnResult("agent:coder:subagent:worker-1", "run-openclaw-1");
 
-    closeDb();
-    setDbPathForTests(tmpDb);
+    closeOrchestrationDb();
+    setOrchestrationDbPathForTests(tmpDb);
 
     const rows = listWorkerRuns({ jobId: "job-1" });
     expect(rows).toHaveLength(1);
@@ -139,7 +141,11 @@ describe("worker ledger", () => {
 
     expect(result.deleted).toBe(1);
     expect(getWorkerRunBySession("agent:coder:subagent:old-terminal")).toBeNull();
-    expect(getWorkerRunBySession("agent:coder:subagent:recent-terminal")).toMatchObject({ status: "done" });
-    expect(getWorkerRunBySession("agent:coder:subagent:live")).toMatchObject({ status: "spawning" });
+    expect(getWorkerRunBySession("agent:coder:subagent:recent-terminal")).toMatchObject({
+      status: "done",
+    });
+    expect(getWorkerRunBySession("agent:coder:subagent:live")).toMatchObject({
+      status: "spawning",
+    });
   });
 });

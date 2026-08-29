@@ -7,7 +7,7 @@ import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { governorCheck } from "../resource-governor.js";
 import { resolveJobPlanLocation } from "../job-plan-progress.js";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
-import { getWorkerRunBySession, resumeWorkerSessionForActiveClaim } from "../worker-ledger.js";
+import { getWorkerRunBySession, resumeWorkerSessionForActiveClaim } from "easy/plugin-sdk/easy-jobs";
 
 const log = getTaggedLogger("task-claim");
 

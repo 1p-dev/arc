@@ -43,14 +43,15 @@ vi.mock("../../plugin/src/flowdownCompileDispatchRegistry.js", () => ({
   verifyFlowdownCompileContext: mocks.verifyFlowdownCompileContext,
 }));
 
+// One factory, not two: the jobs store and the worker ledger were separate
+// plugin modules and had a `vi.mock` each. They are one seam now, and a second
+// call on the same specifier REPLACES the first -- the store's four doubles
+// would have vanished silently, leaving the tool calling undefined.
 vi.mock("easy/plugin-sdk/easy-jobs", () => ({
   getJob: mocks.getJob,
   getJobIdForSession: mocks.getJobIdForSession,
   listRuns: mocks.listRuns,
   listTasks: mocks.listTasks,
-}));
-
-vi.mock("../../plugin/src/worker-ledger.js", () => ({
   getWorkerRunBySession: mocks.getWorkerRunBySession,
 }));
 

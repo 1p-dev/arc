@@ -4,7 +4,7 @@ import {
   listWorkerRuns,
   markWorkerTerminal,
   type ListWorkerRunsParams,
-} from "../worker-ledger.js";
+} from "easy/plugin-sdk/easy-jobs";
 import { terminationStateFromStops } from "./termination-state.js";
 
 type SubagentRunFn = (params: {

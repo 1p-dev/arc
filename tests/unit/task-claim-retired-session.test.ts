@@ -33,7 +33,7 @@ import {
   getWorkerRunBySession,
   markWorkerTerminal,
   recordWorkerSpawn,
-} from "../../plugin/src/worker-ledger.js";
+} from "easy/plugin-sdk/easy-jobs";
 import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
 import type { FlowdownCompileDispatch } from "../../plugin/src/flowdownCompileDispatchRegistry.js";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";

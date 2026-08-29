@@ -73,7 +73,7 @@ import {
   recordWorkerSpawn,
   reviveCancelledWorkerRuns,
   resumeWorkerSessionForActiveClaim,
-} from "../../plugin/src/worker-ledger.js";
+} from "easy/plugin-sdk/easy-jobs";
 import type {
   FlowdownCompileWorkflowRequest,
   FlowdownJobDispatchPermit,

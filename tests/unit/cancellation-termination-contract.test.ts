@@ -23,7 +23,7 @@ import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
 import { createWorkerCancelTool } from "../../plugin/src/tools/workers.js";
-import { recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
+import { recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
 import { saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import { terminationStateFromStops } from "../../plugin/src/tools/termination-state.js";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";

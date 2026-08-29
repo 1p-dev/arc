@@ -4,7 +4,7 @@ import { consumeIssuedFlowdownJobDispatchPermit } from "./flowdownDispatchPermit
 import { persistJobRecord, publishJobSaved } from "easy/plugin-sdk/easy-jobs";
 import { rollbackClaim } from "./tools/task-claim.js";
 import type { FlowdownCompileWorkflow, Job } from "easy/plugin-sdk/easy-orchestration";
-import { isWorkerTerminal, listWorkerRuns, markWorkerTerminal } from "./worker-ledger.js";
+import { isWorkerTerminal, listWorkerRuns, markWorkerTerminal } from "easy/plugin-sdk/easy-jobs";
 
 export type FlowdownWorkflowReplacementMode = "clear-stages" | "refresh-active-stage";
 

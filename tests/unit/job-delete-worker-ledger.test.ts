@@ -21,7 +21,7 @@ import * as path from "node:path";
 
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { deleteJob, deleteRun, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
-import { listWorkerRuns, recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
+import { listWorkerRuns, recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-delete-ledger";

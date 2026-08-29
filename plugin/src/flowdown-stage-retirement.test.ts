@@ -23,7 +23,7 @@ import {
   markWorkerTerminal,
   recordWorkerSpawn,
   reviveCancelledWorkerRuns,
-} from "./worker-ledger.js";
+} from "easy/plugin-sdk/easy-jobs";
 
 const JOB = "job-458";
 const RUN = "run-458";

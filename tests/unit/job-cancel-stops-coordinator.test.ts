@@ -204,7 +204,7 @@ describe("cancelling a job stops its coordinator", () => {
     // carried on to the end of it. Worse, the stop text ASKS it not to call
     // task_complete on a cancelled task, which a queued message cannot even
     // deliver until the turn is over.
-    const { recordWorkerSpawn } = await import("../../plugin/src/worker-ledger.js");
+    const { recordWorkerSpawn } = await import("easy/plugin-sdk/easy-jobs");
     await seed();
     recordWorkerSpawn({
       jobId: JOB_ID,
