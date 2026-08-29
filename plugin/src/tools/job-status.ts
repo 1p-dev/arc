@@ -2,8 +2,11 @@ import { JobStatusInput } from "easy/plugin-sdk/easy-tool-registry";
 import { getJob, listMessages, listRuns, listTasks } from "easy/plugin-sdk/easy-jobs";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 import { getAgentProfile } from "easy/plugin-sdk/easy-agents";
-import { deriveRunStatus } from "../job-safety.js";
-import { MAX_LISTED_PLAN_ITEMS, readJobPlanProgress } from "../job-plan-progress.js";
+import {
+  deriveRunStatus,
+  MAX_LISTED_PLAN_ITEMS,
+  readJobPlanProgress,
+} from "easy/plugin-sdk/easy-jobs-core";
 import { orderJobRuns } from "../job-runs.js";
 import {
   ENGAGEMENT_WINDOW_MS,

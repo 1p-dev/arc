@@ -745,6 +745,10 @@
       "types": "./dist/plugin-sdk/easy-knowledge.d.ts",
       "default": "./dist/plugin-sdk/easy-knowledge.js"
     },
+    "./plugin-sdk/easy-jobs-core": {
+      "types": "./dist/plugin-sdk/easy-jobs-core.d.ts",
+      "default": "./dist/plugin-sdk/easy-jobs-core.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

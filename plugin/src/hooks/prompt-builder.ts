@@ -69,7 +69,7 @@ import {
   escapeRegex,
   isActiveJob,
   readPlanFile,
-} from "../coordination-context.js";
+} from "easy/plugin-sdk/easy-jobs-core";
 import { buildSandboxStatusLine } from "easy/plugin-sdk/easy-job-sandbox";
 import { readFileCached } from "easy/plugin-sdk/easy-infra";
 import { readCachedDiskSafeguardStatus } from "../disk-safeguard-seam.js";

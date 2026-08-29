@@ -1,5 +1,5 @@
 import { saveJob } from "easy/plugin-sdk/easy-jobs";
-import { clearOperatorAttention, clearTerminalNotifications } from "../job-safety.js";
+import { clearOperatorAttention, clearTerminalNotifications } from "easy/plugin-sdk/easy-jobs-core";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 
 /**

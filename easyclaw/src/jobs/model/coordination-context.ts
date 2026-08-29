@@ -1,22 +1,29 @@
 /**
- * Helpers for the job-coordination pipeline: deriving run status,
- * resolving workspaces, making canonical coordinator/subagent session
- * keys, and building the system-prompt context strings that coordinator
- * and worker agents see when they spawn.
+ * Helpers for the job-coordination pipeline: resolving workspaces, making
+ * canonical coordinator/subagent session keys, and building the system-prompt
+ * context strings that coordinator and worker agents see when they spawn.
+ *
+ * The plan and context files are read ONLY at the job's basePath. The main
+ * workspace root is shared across every job, so a leftover plan.md from a
+ * previous job leaks straight into unrelated prompts -- observed 2026-05-20,
+ * when yesterday's haiku plan turned up in a Flowdown compile coordinator.
+ *
+ * `deriveRunStatus` used to be re-exported from here as well as from
+ * `./safety.js`. One door now: both modules sit behind the same seam, so every
+ * consumer reaches the one definition and nothing has two names for it.
  */
 
-import * as fs from "fs/promises";
 import { statSync } from "node:fs";
-import { SessionStore } from "easy/plugin-sdk/config-runtime";
-import * as path from "path";
-import { getStateDir, statePath } from "easy/plugin-sdk/easy-paths";
-import { buildSandboxConstraints } from "easy/plugin-sdk/easy-job-sandbox";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-export { deriveRunStatus } from "./job-safety.js";
-import { saveJob } from "easy/plugin-sdk/easy-jobs";
-import { initLocalWorkspace } from "easy/plugin-sdk/easy-workspaces";
-import type { Job, Run, Task, WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
-import { truncateForModel } from "easy/plugin-sdk/easy-infra";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { easyStatePath, resolveEasyStateDir } from "../../canon/paths.js";
+import { SessionStore } from "../../config/sessions.js";
+import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { truncateForModel } from "../../infra/truncate-for-model.js";
+import { buildSandboxConstraints } from "../../orchestration/sandbox-constraints.js";
+import type { Job, Run, Task, WorkspaceRef } from "../../orchestration/types.js";
+import { initLocalWorkspace } from "../../workspaces/files.js";
+import { saveJob } from "../store/jobs.js";
 
 export function workspaceErrorMessage(error: unknown): string {
   if (!(error instanceof Error)) return "workspace_operation_failed";
@@ -81,16 +88,16 @@ export function resolveTranscriptPathForSession(sessionKey: string): string | nu
   const m = sessionKey.match(/^agent:([^:]+)/);
   const agentId = m ? m[1] : (sessionKey.includes(":") ? null : sessionKey);
   if (!agentId) return null;
-  const storePath = statePath("agents", agentId, "sessions", "sessions.json");
+  const storePath = easyStatePath("agents", agentId, "sessions", "sessions.json");
   try {
     const entry = SessionStore.get(storePath, sessionKey) as
       | { sessionFile?: string; sessionId?: string }
       | undefined;
     if (!entry) return null;
     const sessionFile = entry.sessionFile
-      ?? (entry.sessionId ? statePath("agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);
+      ?? (entry.sessionId ? easyStatePath("agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);
     if (!sessionFile) return null;
-    return sessionFile.startsWith("/") ? sessionFile : path.join(getStateDir(), sessionFile);
+    return sessionFile.startsWith("/") ? sessionFile : path.join(resolveEasyStateDir(), sessionFile);
   } catch {
     return null;
   }
@@ -122,7 +129,7 @@ export function normaliseLocalPath(localPath: string): string {
 
 export function resolveWorkspaceIdForLocalPathSync(localPath: string): string | null {
   const target = normaliseLocalPath(localPath);
-  const db = getDb();
+  const db = getOrchestrationDb();
   const rows = db.prepare("SELECT id, localPath FROM workspaces").all() as Array<{
     id?: string;
     localPath?: string;

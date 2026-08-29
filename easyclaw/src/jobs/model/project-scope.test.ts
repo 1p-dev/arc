@@ -13,24 +13,27 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { createProject, linkEntity } from "easy/plugin-sdk/projects";
-import { getEasyDb } from "../../easyclaw/src/easy-db/database.js";
+import {
+  closeOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { createProject, linkEntity } from "../../projects/store.js";
+import { getEasyDb } from "../../easy-db/database.js";
 import {
   resolveJobProjectScope,
   validateJobAgentMembership,
-} from "../../plugin/src/job-project-scope.js";
+} from "./project-scope.js";
 
 let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "jobs-core-project-scope-"));
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
 });
 
 afterEach(() => {
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {

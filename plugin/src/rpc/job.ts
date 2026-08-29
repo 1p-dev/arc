@@ -31,16 +31,17 @@ import {
 } from "easy/plugin-sdk/easy-jobs";
 import {
   backfillRunSessionKeys,
+  clearOperatorAttention,
   deriveRunStatus,
   ensureJobWorkspace,
   ensureJobWorkspaceSelection,
   makeCoordinationSessionKey,
   normaliseLocalPath,
+  resumeBudgetExhausted,
   workspaceErrorMessage,
-} from "../coordination-context.js";
+} from "easy/plugin-sdk/easy-jobs-core";
 import { withJobLock } from "../job-mutex.js";
 import { resumeJob } from "../orchestrator.js";
-import { resumeBudgetExhausted, clearOperatorAttention } from "../job-safety.js";
 import { createTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { buildJobResumePrompt } from "../job-prompt.js";
 import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";

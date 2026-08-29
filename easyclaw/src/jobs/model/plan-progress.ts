@@ -1,5 +1,5 @@
 /**
- * job-plan-progress -- what the job's living plan still says is outstanding (#272).
+ * What the job's living plan still says is outstanding (#272).
  *
  * A job's mandatory stages are already written down. Every job-planning template
  * lays its phases out as markdown checkboxes in `plan.md`, and `task_claim`
@@ -18,7 +18,7 @@
 
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
-import type { Job } from "easy/plugin-sdk/easy-orchestration";
+import type { Job } from "../../orchestration/types.js";
 
 /** Guard against reading a pathological plan into memory. */
 const MAX_PLAN_BYTES = 256 * 1024;

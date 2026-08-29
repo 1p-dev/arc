@@ -20,10 +20,10 @@ const transcript = { ageMs: null as number | null };
 // there is no operator action outstanding -- they are already here.
 const operator = { engaged: false, interrupted: false };
 
-vi.mock("../../plugin/src/coordination-context.js", async () => {
+vi.mock("easy/plugin-sdk/easy-jobs-core", async () => {
   const actual = await vi.importActual<
-    typeof import("../../plugin/src/coordination-context.js")
-  >("../../plugin/src/coordination-context.js");
+    typeof import("easy/plugin-sdk/easy-jobs-core")
+  >("easy/plugin-sdk/easy-jobs-core");
   return { ...actual, transcriptAgeMs: () => transcript.ageMs };
 });
 

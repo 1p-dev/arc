@@ -110,7 +110,7 @@ export async function getTestPlan(
  * refactor jobs no longer have their own per-job workspace; they live as
  * a subdirectory of the default workspace (path = `jobs/YYYY/MMM/<slug>`).
  * plan.md must be written/read at `<path>/plan.md` to match
- * `readPlanFile` in plugin/src/coordination-context.ts.
+ * `readPlanFile` in easyclaw/src/jobs/model/coordination-context.ts.
  */
 async function getJobWorkspaceRef(
   client: GatewayTestClient,

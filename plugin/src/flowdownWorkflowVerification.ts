@@ -1,7 +1,7 @@
 import fs from "node:fs";
 
 import { parseFlow } from "../../flowdown/lib/parser.js";
-import { resolveWorkspaceIdForLocalPathSync } from "./coordination-context.js";
+import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
 import {
   classifyFlowdownCompileComplexity,
   verifyFlowdownOperatorPreflightPermit,

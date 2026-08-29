@@ -20,7 +20,7 @@ import {
 } from "../flowdownIngressContract.js";
 import { verifyIssuedFlowReadinessReport } from "../flowReadinessRegistry.js";
 import { issueFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistry.js";
-import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
+import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
 import { workspaceGet } from "./workspace-manager.js";
 import { resolveFlowdownCapabilityInventory } from "../flowdownCapabilityInventory.js";
 import { checkFlowdownCredentialIdentities, FlowdownCredentialIdentitySchema } from "easy/plugin-sdk/easy-tool-registry";

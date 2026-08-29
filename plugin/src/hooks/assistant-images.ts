@@ -7,7 +7,7 @@ import {
   detectAssistantImages,
   saveAssistantImages,
 } from "../assistant-images.js";
-import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
+import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
 import { resolveSessionProjectWorkspace } from "easy/plugin-sdk/runtime";
 import {
   consumeSuccessHint,

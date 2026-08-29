@@ -121,7 +121,7 @@ describe("every #639 site still routes through the helper", () => {
     { file: "plugin/src/tools/oc-vault.ts", caps: [299] },
     { file: "easyclaw/src/workspaces/sync.ts", caps: [600] },
     { file: "plugin/src/job-prompt.ts", caps: [600, 200] },
-    { file: "plugin/src/coordination-context.ts", caps: [800] },
+    { file: "easyclaw/src/jobs/model/coordination-context.ts", caps: [800] },
   ];
 
   it("the gallery-index build resolves the helper for real, not as a stub", () => {

@@ -20,7 +20,7 @@ import {
   requireWorkspacePathAccess,
   type WorkspaceCallerContext,
 } from "../workspace-access.js";
-import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
+import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
 import { inspectFlowdownOperatorPreflight } from "../flowdownOperatorPreflight.js";
 import {
   completeFlowdownSemanticLint,

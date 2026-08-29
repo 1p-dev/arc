@@ -10,13 +10,13 @@
 // the UI both read), and hasPendingOperatorWork.
 
 import { describe, expect, it } from "vitest";
-import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import type { Job, Run, Task } from "../../orchestration/types.js";
 import {
   clearOperatorAttention,
   clearTerminalNotifications,
   deriveRunStatus,
   hasPendingOperatorWork,
-} from "../../plugin/src/job-safety.js";
+} from "./safety.js";
 
 const T = "2026-08-01T00:00:00.000Z";
 

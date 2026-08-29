@@ -42,7 +42,7 @@ import {
 } from "../flowReadiness.js";
 import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
 import type { WorkspaceCallerContext } from "../workspace-access.js";
-import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
+import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
 import { resolveAgentFlowPath } from "./flowdown-lint.js";
 import { checkFlowExecutionProjectBinding } from "../flowExecutionProject.js";
 import { listRuns as listFlowRuns } from "../flowRegistry.js";

@@ -1,5 +1,5 @@
 /**
- * job-safety -- platform-level job/orchestrator safety helpers (#29).
+ * Platform-level job/orchestrator safety helpers (#29).
  *
  * Pure + dependency-free so the resume-limit and dirty-completion rules can be
  * unit-tested without the orchestrator's I/O. The orchestrator and the
@@ -7,7 +7,7 @@
  * behaviour is consistent and honours per-job config.
  */
 
-import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import type { Job, Run, Task } from "../../orchestration/types.js";
 
 /**
  * Per-job cap on automatic coordinator resume attempts. A job may set

@@ -15,7 +15,7 @@ const projectWorkspaceMocks = vi.hoisted(() => ({
 }));
 
 // The hook resolves the workspace id via SQLite; pin it to a constant instead.
-vi.mock("../../plugin/src/coordination-context.js", () => ({
+vi.mock("easy/plugin-sdk/easy-jobs-core", () => ({
   resolveWorkspaceIdForLocalPathSync: () => "ws-test",
 }));
 

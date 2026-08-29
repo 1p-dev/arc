@@ -13,13 +13,11 @@ import { withJobLock } from "../job-mutex.js";
 import {
   classifyTerminal,
   clearOperatorAttention,
-  hasPendingOperatorWork,
-} from "../job-safety.js";
-import {
   describeOutstandingPlanItems,
+  hasPendingOperatorWork,
   MAX_LISTED_PLAN_ITEMS,
   readJobPlanProgress,
-} from "../job-plan-progress.js";
+} from "easy/plugin-sdk/easy-jobs-core";
 import {
   queueJobCompletionTurn,
   type JobCompletionTurnResult,

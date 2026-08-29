@@ -8,7 +8,7 @@ import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/d
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { getJob, saveJob } from "easy/plugin-sdk/easy-jobs";
 import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
-import { resumeBudgetExhausted } from "../../plugin/src/job-safety.js";
+import { resumeBudgetExhausted } from "easy/plugin-sdk/easy-jobs-core";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 
 /**

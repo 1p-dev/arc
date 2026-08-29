@@ -9,7 +9,7 @@ import {
   classifyTerminal,
   clearOperatorAttention,
   hasPendingOperatorWork,
-} from "../job-safety.js";
+} from "easy/plugin-sdk/easy-jobs-core";
 import { withJobLock } from "../job-mutex.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import { clearWorkerInFlight } from "./worker-inflight-tracker.js";

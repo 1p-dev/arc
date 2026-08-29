@@ -1,8 +1,14 @@
-import {
-  listProjectsForEntity,
-  projectMembershipSet,
-  type Project,
-} from "easy/plugin-sdk/projects";
+/**
+ * The Project a job belongs to, and the agents that Project makes available.
+ *
+ * A security boundary: it is what stands between "the coordinator picked an
+ * agent" and "the coordinator picked an agent from another customer's
+ * Project". Jobs are single-Project entities, and a missing or ambiguous
+ * binding is treated as an invalid boundary rather than as licence to fall
+ * back to the global agent registry.
+ */
+
+import { listProjectsForEntity, projectMembershipSet, type Project } from "../../projects/store.js";
 
 export type JobProjectScope =
   | {

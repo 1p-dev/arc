@@ -3,7 +3,7 @@ import * as path from "path";
 import type { Job, Run, Task, WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 import { buildExecWrapper } from "easy/plugin-sdk/easy-job-sandbox";
 import { buildAgentSelectionBlock } from "easy/plugin-sdk/easy-agents";
-import { resolveJobProjectScope } from "./job-project-scope.js";
+import { resolveJobProjectScope } from "easy/plugin-sdk/easy-jobs-core";
 import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
 // ---------------------------------------------------------------------------

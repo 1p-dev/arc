@@ -1,11 +1,11 @@
 import { randomUUID } from "crypto";
 import { getJob, listMessages, listRuns, saveJob, saveMessages, updateRun } from "easy/plugin-sdk/easy-jobs";
-import { clearOperatorAttention } from "../job-safety.js";
 import {
+  clearOperatorAttention,
   describeOutstandingPlanItems,
   MAX_LISTED_PLAN_ITEMS,
   readJobPlanProgress,
-} from "../job-plan-progress.js";
+} from "easy/plugin-sdk/easy-jobs-core";
 import { emitJobUpdated } from "easy/plugin-sdk/easy-domain-events";
 
 export function createJobCloseTool() {

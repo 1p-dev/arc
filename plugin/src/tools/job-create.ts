@@ -11,7 +11,7 @@ import {
   updateRun,
 } from "easy/plugin-sdk/easy-jobs";
 import { initLocalWorkspace, jobDirInWorkspace } from "easy/plugin-sdk/easy-workspaces";
-import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
+import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
 import type {
   FlowdownCompileWorkflow,
   FlowdownCompileWorkflowRequest,

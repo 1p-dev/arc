@@ -4,7 +4,7 @@ import {
   resolveMaxResumeAttempts,
   resumeBudgetExhausted,
   classifyTerminal,
-} from "../../plugin/src/job-safety.js";
+} from "./safety.js";
 
 // #29: platform-level resume cap (incl 0) and dirty-completion classification.
 

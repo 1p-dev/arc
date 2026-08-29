@@ -6,7 +6,7 @@
 // orchestrator auto-complete).
 
 import { describe, it, expect } from "vitest";
-import { clearOperatorAttention } from "../../plugin/src/job-safety.js";
+import { clearOperatorAttention } from "./safety.js";
 
 describe("clearOperatorAttention", () => {
   it("clears every attention/resume flag but preserves unrelated orchestrator fields", () => {
@@ -23,7 +23,7 @@ describe("clearOperatorAttention", () => {
       // unrelated fields that MUST survive
       completionNotifiedAt: "2026-06-23T13:33:36.949Z",
       resumeAttempts: 2,
-    } as NonNullable<import("easy/plugin-sdk/easy-orchestration").Job["orchestrator"]>);
+    } as NonNullable<import("../../orchestration/types.js").Job["orchestrator"]>);
 
     expect(out.needsOperatorAt).toBeUndefined();
     expect(out.needsOperatorReason).toBeUndefined();

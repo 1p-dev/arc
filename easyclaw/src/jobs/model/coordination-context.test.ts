@@ -16,8 +16,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import type { Job, Task, WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import type { Job, Task, WorkspaceRef } from "../../orchestration/types.js";
 import {
   backfillRunSessionKeys,
   buildCoordinatorContext,
@@ -31,7 +35,7 @@ import {
   resolveWorkspaceIdForLocalPathSync,
   transcriptAgeMs,
   workspaceErrorMessage,
-} from "../../plugin/src/coordination-context.js";
+} from "./coordination-context.js";
 
 const T = "2026-08-01T00:00:00.000Z";
 
@@ -39,12 +43,12 @@ let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "jobs-core-coordination-"));
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
 });
 
 afterEach(() => {
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -175,7 +179,7 @@ describe("small helpers", () => {
 
 describe("resolveWorkspaceIdForLocalPathSync", () => {
   function seedWorkspace(id: string, localPath: string): void {
-    getDb()
+    getOrchestrationDb()
       .prepare(
         "INSERT INTO workspaces (id, slug, name, localPath, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)",
       )

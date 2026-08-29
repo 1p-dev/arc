@@ -13,14 +13,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import type { Job } from "easy/plugin-sdk/easy-orchestration";
+import type { Job } from "../../orchestration/types.js";
 import {
   MAX_LISTED_PLAN_ITEMS,
   describeOutstandingPlanItems,
   parsePlanCheckboxes,
   readJobPlanProgress,
   resolveJobPlanLocation,
-} from "../../plugin/src/job-plan-progress.js";
+} from "./plan-progress.js";
 
 let tmpDir: string;
 

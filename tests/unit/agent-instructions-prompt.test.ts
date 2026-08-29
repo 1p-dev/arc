@@ -164,7 +164,7 @@ vi.mock("easy/plugin-sdk/easy-jobs", () => ({
   updateRun: async () => undefined,
 }));
 vi.mock("../../plugin/src/job-prompt.js", () => ({ buildJobSystemPrompt: async () => "" }));
-vi.mock("../../plugin/src/coordination-context.js", () => ({
+vi.mock("easy/plugin-sdk/easy-jobs-core", () => ({
   buildCoordinatorContext: () => "",
   buildTaskWorkerContext: async () => "",
   ensureJobWorkspace: async () => undefined,
