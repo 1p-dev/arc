@@ -1,11 +1,15 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { mutateConfigFile } from "easy/plugin-sdk/easy-config";
+import * as configModule from "easy/plugin-sdk/easy-config";
+import { SKIP_WRITE, mutateConfigFile } from "easy/plugin-sdk/easy-config";
 import { loadToolConfigCache } from "easy/plugin-sdk/easy-tool-registry";
 import { ensureCoreAgents } from "../../plugin/src/agent-provision.js";
+
+/** The real implementation, captured before any spy replaces the export. */
+const actualMutateConfigFile = mutateConfigFile;
 
 /**
  * CHUNK 13 PIN -- what a SECOND boot does to `openclaw.json`.
@@ -242,6 +246,62 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
       firstWroteSuccessfully: true,
       anyWriteFailed: false,
     });
+  });
+
+  it("a sweep that finds nothing to change does not CALL the writer at all", async () => {
+    // Stronger than "the bytes match", and the difference is the whole point of
+    // this case. Deploy 26 wrote a content-identical config: every byte the
+    // same except `meta.lastTouchedAt`, which the writer stamps on any write.
+    // A bytes-equal assertion cannot see that, because the stamp is applied
+    // below the level this test compares. Counting transactions can.
+    //
+    // Root cause it guards: the transaction assigned freshly built `tools` and
+    // `identity` objects onto EVERY matching entry, then decided whether to
+    // write by comparing raw `JSON.stringify`. Same content, different key and
+    // array order, so the decision came out "changed" for a config that needed
+    // nothing.
+    await ensureCoreAgents(makeLogger());
+
+    const outcomes: unknown[] = [];
+    const spy = vi.spyOn(configModule, "mutateConfigFile");
+    spy.mockImplementation(async (mutator: never, opts: never) => {
+      const outcome = await actualMutateConfigFile(mutator, opts);
+      outcomes.push(outcome);
+      return outcome;
+    });
+    try {
+      await ensureCoreAgents(makeLogger());
+    } finally {
+      spy.mockRestore();
+    }
+
+    // Either it never opened a transaction, or every transaction it opened
+    // declined to write. Both are "no write"; neither is "wrote the same bytes".
+    expect(outcomes.every((outcome) => outcome === SKIP_WRITE)).toBe(true);
+  });
+
+  it("a stored tool list in a different ORDER is not a change", async () => {
+    // The shape behind deploy 26. `sameResolvedConfig` sorts before comparing,
+    // so the pre-lock pass has always got this right; it was the transaction
+    // that reordered and then noticed its own reordering.
+    await ensureCoreAgents(makeLogger());
+    const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    let permuted = false;
+    for (const agent of config.agents.list) {
+      const list = agent.tools?.alsoAllow ?? agent.tools?.allow;
+      if (Array.isArray(list) && list.length > 1) {
+        list.reverse();
+        permuted = true;
+        break;
+      }
+    }
+    expect(permuted, "fixture has no multi-entry tool list to permute").toBe(true);
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
+
+    const before = backdate();
+    await ensureCoreAgents(makeLogger());
+    const after = snapshot();
+    expect(after.mtimeMs).toBe(before.mtimeMs);
   });
 
   it("CONTROL: the same comparison notices a real write to this fixture", async () => {

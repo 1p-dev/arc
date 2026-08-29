@@ -430,6 +430,33 @@ export const ALLOWED_AGENT_KEYS = new Set([
 ]);
 
 /**
+ * A serialisation that does not depend on key order.
+ *
+ * The write decision below compares the fresh config before and after this
+ * pass's edits. `JSON.stringify` would make that decision depend on the ORDER
+ * keys happen to sit in, and the sweep itself reorders things: it assigns
+ * freshly built `tools` / `identity` objects whose key and array order come
+ * from the resolver rather than from disk. So a config that needed no change at
+ * all could still serialise differently and be written -- content-identical,
+ * with only `meta.lastTouchedAt` moving. That is what deploy 26 did, and it is
+ * the same class of defect as the key-order-sensitive compare in the dev-fake
+ * reconciler.
+ *
+ * `sameResolvedConfig` already sorts before comparing tool lists, which is why
+ * the pre-lock pass got this right and only the transaction got it wrong.
+ */
+function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+/**
  * Drop every key outside `ALLOWED_AGENT_KEYS` from each entry. `report` is
  * called once per removed key; the in-lock pass passes a no-op so the same
  * removal is not logged twice per boot.
@@ -747,6 +774,7 @@ export async function ensureCoreAgents(
         if (existing.identity.avatar !== AVATAR_FILENAME) {
           existing.identity.avatar = AVATAR_FILENAME;
           configChanged = true;
+          log.info(`agent-provision: set identity.avatar on '${def.id}'`);
         }
         await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log);
         continue;
@@ -818,6 +846,12 @@ export async function ensureCoreAgents(
       if (existing.identity.avatar !== AVATAR_FILENAME) {
         existing.identity.avatar = AVATAR_FILENAME;
         configChanged = true;
+        // Said out loud, like every other branch that decides to write. These
+        // two identity branches were the only ones that set `configChanged`
+        // silently, so a boot could decide to rewrite the config and leave no
+        // record of why -- the same gap as the unlabelled `Config overwrite:`
+        // line, one level down.
+        log.info(`agent-provision: set identity.avatar on '${def.id}'`);
       }
       if (def.id === "flowdown-compiler") {
         const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log);
@@ -1035,12 +1069,19 @@ export async function ensureCoreAgents(
     // sweep's tool/identity sync until the following restart.
     try {
       const outcome = await mutateConfigFile((fresh) => {
-        const before = JSON.stringify(fresh);
+        const before = stableStringify(fresh);
         if (Array.isArray(fresh.agents?.list)) {
           for (const agent of fresh.agents.list) {
             const ours = config.agents.list.find((a: any) => a.id === agent.id);
-            if (ours) {
+            if (!ours) continue;
+            // Only where it DIFFERS. Assigning unconditionally replaced a
+            // stored object with a freshly built one of equal content but
+            // different key and array order, which is a change to any
+            // order-sensitive comparison and to nothing else.
+            if (!sameResolvedConfig(agent.tools ?? {}, ours.tools ?? {})) {
               agent.tools = ours.tools;
+            }
+            if (stableStringify(agent.identity) !== stableStringify(ours.identity)) {
               agent.identity = ours.identity;
             }
           }
@@ -1085,7 +1126,7 @@ export async function ensureCoreAgents(
         // moves the file's bytes and mtime on every boot. That is what
         // `tests/unit/boot-config-not-rewritten.test.ts` exists to forbid for
         // the other boot writers, and this one is now held to it too.
-        if (JSON.stringify(fresh) === before) return SKIP_WRITE;
+        if (stableStringify(fresh) === before) return SKIP_WRITE;
         return true;
         // Generous lock budget: boot writers queue on the shared config lock.
       }, {
