@@ -240,8 +240,9 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // a Workspace on disk, the browser-cache contract for a Workspace file URL,
     // and since series 08c/08d the sync baseline record, the mount and scheduler
     // policy, the instance-wide transfer queue and the Google Workspace Drive
-    // bridge.
-    // 34 = the file layer's 7 (the two file modules, the canon paths,
+    // bridge; since 08e the directory-download archive, the large-upload
+    // tracker, the mount-shadow refusal and the `workspace.list` filter.
+    // 38 = the file layer's 7 (the two file modules, the canon paths,
     // config-path and env-names, infra/home-dir, and the seam), the three
     // modules that arrived, the orchestration store's graph behind the baseline
     // record (21 of the 26 the easy-orchestration-db row measures: the rest are
@@ -254,9 +255,14 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // helper, which the store graph already carries. The Drive bridge is the
     // last two: it takes its credentials from a runtime the gateway registers
     // at RPC time rather than from a client library, so it reaches nothing else.
+    // 08e's four leaves are 4 for 4: the zip writer is hand-rolled over node
+    // builtins with no library behind it, the tracker holds its map on the
+    // global-singleton helper already counted here, the mount-shadow refusal has
+    // no imports at all, and the list filter binds only an orchestration TYPE,
+    // which erases.
     // Measured 2026-08-29 with the metafile method above; reaches no channel
     // extension.
-    { subpath: "easy-workspaces", modules: 34 },
+    { subpath: "easy-workspaces", modules: 38 },
     { subpath: "easy-paths", modules: 5 },
     { subpath: "easy-infra", modules: 7 },
     { subpath: "easy-platform", modules: 7 },

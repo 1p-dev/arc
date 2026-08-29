@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   selectWorkspacesForList,
-} from "../../plugin/src/rpc/workspace-list-query.js";
+} from "../../easyclaw/src/workspaces/list-query.js";
 import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
 
 function workspace(

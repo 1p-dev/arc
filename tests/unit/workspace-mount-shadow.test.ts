@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mountShadowConflict } from "../../plugin/src/tools/workspace-mount-shadow.js";
+import { mountShadowConflict } from "../../easyclaw/src/workspaces/mount-shadow.js";
 
 /**
  * The Zendesk 2307 shape: a job-scoped write names the mounted folder, so it

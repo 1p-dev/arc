@@ -54,6 +54,8 @@ import {
   readWorkspaceFileForDownload,
   searchWorkspace,
   writeWorkspaceFileFromBase64,
+  maybeRecordUpload,
+  base64ByteLength,
 } from "easy/plugin-sdk/easy-workspaces";
 import {
   emitJobDeleted,
@@ -61,7 +63,6 @@ import {
   emitWorkspaceFilesUpdated,
 } from "easy/plugin-sdk/easy-domain-events";
 import { findOwningWorkspaceIdForLocalPath } from "../events/search-documents.js";
-import { maybeRecordUpload, base64ByteLength } from "../large-upload-tracker.js";
 import { createTaskAddTool } from "../tools/task-add.js";
 import { projectMembershipSet } from "easy/plugin-sdk/projects";
 import { projectIdsForJobNotifications } from "../notification-projects.js";

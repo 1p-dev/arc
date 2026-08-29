@@ -1,4 +1,4 @@
-import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
+import type { Workspace } from "../orchestration/types.js";
 
 export type WorkspaceListParams = {
   agentId?: string;

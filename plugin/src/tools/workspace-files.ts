@@ -9,7 +9,6 @@ import {
   workspaceMountList,
   workspaceUpdate,
 } from "./workspace-manager.js";
-import { mountShadowConflict } from "./workspace-mount-shadow.js";
 import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
 import {
   deleteWorkspaceFile,
@@ -20,6 +19,7 @@ import {
   writeWorkspaceFileFromPath,
   writeWorkspaceFileFromText,
   WORKSPACE_TOOL_INLINE_BYTE_LIMIT,
+  mountShadowConflict,
 } from "easy/plugin-sdk/easy-workspaces";
 import {
   buildToolPayloadWarning,

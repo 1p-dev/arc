@@ -137,7 +137,8 @@ vi.mock("easy/plugin-sdk/easy-tool-visibility", async (importOriginal) => ({
   ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-visibility")>()),
   consumeNotFoundWarning: () => null,
 }));
-vi.mock("../../plugin/src/large-upload-tracker.js", () => ({
+vi.mock("easy/plugin-sdk/easy-workspaces", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-workspaces")>()),
   hasPendingLargeUploads: () => false,
   getPendingLargeUploadsForDir: () => [],
   renderLargeUploadSection: () => "",

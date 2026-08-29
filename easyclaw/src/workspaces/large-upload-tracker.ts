@@ -8,9 +8,18 @@
  * drag-drop path). Those run in the gateway context and return their result
  * to the UI, not to the agent -- the agent only finds out a big file landed
  * when it next takes a turn. This module bridges the two halves: the upload
- * handler records the event; the `before_prompt_build` hook (hooks context)
- * reads it. State is shared across the plugin's two eval contexts via
- * `globalThis`, the same mechanism `llmInputCache` uses.
+ * handler records the event; the `before_prompt_build` hook reads it.
+ *
+ * The two halves do not share a module scope. The recording sites and the
+ * prompt hook still live in the plugin and reach this module through
+ * `easy/plugin-sdk/easy-workspaces`, which the plugin loader evaluates in its
+ * own graph, while the gateway's own callers import it directly; the plugin
+ * additionally evaluates its hooks context separately. Held in module scope the
+ * map would be one per graph, so an upload recorded on the RPC side would be
+ * invisible to the hook that renders it and the feature would simply never
+ * fire -- silently, because nothing here throws. So the state lives on
+ * `resolveGlobalSingleton`, and `large-upload-tracker.plugin-graph-singleton.test.ts`
+ * holds it there.
  *
  * This is the UX half of the attachment work -- help the agent and user
  * decide what to do with the file. The stability half (the search-index crawl
@@ -20,6 +29,8 @@
  */
 
 import * as path from "node:path";
+
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 export interface LargeUploadItem {
   /** Workspace-relative path of the uploaded file. */
@@ -39,7 +50,10 @@ interface Store {
   map: Map<string, LargeUploadItem[]>;
 }
 
-const store: Store = ((globalThis as any).__largeUploadTracker ??= { map: new Map() });
+const store = resolveGlobalSingleton<Store>(
+  Symbol.for("easy.workspaces.large-upload-tracker.state"),
+  () => ({ map: new Map<string, LargeUploadItem[]>() }),
+);
 
 /** Plain files are flagged at/above this size. Override via env. */
 const DEFAULT_LARGE_BYTES = 25 * 1024 * 1024;

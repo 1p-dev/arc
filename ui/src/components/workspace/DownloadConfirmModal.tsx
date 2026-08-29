@@ -14,7 +14,7 @@ import { formatBytes } from "@/lib/bytes";
 // (a handful, not thousands), so the user knows what they're about to pull.
 // Shown only past the size/count thresholds in WorkspaceExplorer.
 
-/** Matches MAX_ZIP_SIZE in plugin/src/zip-builder.ts -- bigger downloads fail server-side. */
+/** Matches MAX_ZIP_SIZE in easyclaw/src/workspaces/zip-builder.ts -- bigger downloads fail server-side. */
 const ZIP_LIMIT_BYTES = 500 * 1024 * 1024;
 
 interface DownloadConfirmModalProps {

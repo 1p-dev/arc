@@ -50,7 +50,7 @@ import {
   hasPendingLargeUploads,
   getPendingLargeUploadsForDir,
   renderLargeUploadSection,
-} from "../large-upload-tracker.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../runtime/promptHook.js";
 import { getLatestUserText, hasSiteContextMarker } from "../prompt-helpers.js";
 import { buildMainUpdateDirective } from "easy/plugin-sdk/update-gate";
