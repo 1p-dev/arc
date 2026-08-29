@@ -31,6 +31,7 @@ import {
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,
+  requireWorkspaceFileAccess,
   workspaceCallerContext,
   type WorkspaceCallerContext,
 } from "../../plugin/src/workspace-access.js";
@@ -1196,6 +1197,89 @@ describe("Workspace refusal messages", () => {
   it("still reports a Workspace that does not exist as not found", async () => {
     await expect(
       requireWorkspaceAccess("11111111-2222-3333-4444-555555555555", { agentId: "main" }, "use"),
+    ).rejects.toThrow("workspace_not_found_or_inaccessible");
+  });
+});
+
+/**
+ * The path-scoped entry point, which the file tools call for every read and
+ * write. `requireWorkspaceAccess` above answers "may this caller touch this
+ * Workspace"; this one answers "may it touch this PATH inside it", and the two
+ * refusals below are the ones a traversal attempt meets first -- before the
+ * file layer's physical containment check ever runs.
+ */
+describe("Workspace path-scoped access", () => {
+  it("refuses a basePath that escapes, is absolute, or is not a path at all", async () => {
+    const workspace = await createWorkspace({
+      name: "Base path guard",
+      projectIds: [DEFAULT_PROJECT_ID],
+    });
+    setProjectLink({
+      projectId: DEFAULT_PROJECT_ID,
+      entityType: "workspace",
+      entityId: workspace.id,
+      access: "manage",
+    });
+    const context: WorkspaceCallerContext = { agentId: "main", sessionKey: "agent:main:main" };
+
+    // `/etc` is deliberately NOT here: a leading slash is stripped, so it
+    // addresses the workspace's own `etc`. It is a control below.
+    for (const basePath of ["..", "../escape", "jobs/../..", ".", "C:/windows", "a\0b"]) {
+      await expect(
+        requireWorkspaceFileAccess(workspace.id, basePath, "notes.txt", context, "use"),
+        JSON.stringify(basePath),
+      ).rejects.toThrow("invalid_workspace_base_path");
+    }
+
+    // The controls: a normal basePath is accepted, and so are the spellings
+    // that normalise to one. A LEADING SLASH is stripped rather than read as
+    // absolute -- `/etc` addresses the workspace's own `etc`, never the
+    // host's -- and backslashes become separators.
+    for (const basePath of ["jobs", "jobs/2026", "/jobs", "/etc", "jobs\\2026", " jobs "]) {
+      await expect(
+        requireWorkspaceFileAccess(workspace.id, basePath, "notes.txt", context, "use"),
+        JSON.stringify(basePath),
+      ).resolves.toMatchObject({ workspace: { id: workspace.id } });
+    }
+  });
+
+  it("refuses a relative path that climbs out of its basePath", async () => {
+    const workspace = await createWorkspace({
+      name: "Relative path guard",
+      projectIds: [DEFAULT_PROJECT_ID],
+    });
+    setProjectLink({
+      projectId: DEFAULT_PROJECT_ID,
+      entityType: "workspace",
+      entityId: workspace.id,
+      access: "manage",
+    });
+    const context: WorkspaceCallerContext = { agentId: "main", sessionKey: "agent:main:main" };
+
+    // Out of the basePath and out of the Workspace root: both are the same
+    // refusal, because the root a path is measured against IS the basePath
+    // when one is given.
+    for (const relative of ["../outside.txt", "../../outside.txt", "a/../../outside.txt"]) {
+      await expect(
+        requireWorkspaceFileAccess(workspace.id, "jobs", relative, context, "use"),
+        relative,
+      ).rejects.toThrow("invalid_workspace_path");
+    }
+    await expect(
+      requireWorkspaceFileAccess(workspace.id, undefined, "../outside.txt", context, "use"),
+    ).rejects.toThrow("invalid_workspace_path");
+
+    // The control: a `..` that stays inside is not an escape.
+    await expect(
+      requireWorkspaceFileAccess(workspace.id, "jobs", "a/../notes.txt", context, "use"),
+    ).resolves.toMatchObject({ basePath: "jobs" });
+  });
+
+  it("reports a missing Workspace as not found rather than as a path error", async () => {
+    const context: WorkspaceCallerContext = { agentId: "main", sessionKey: "agent:main:main" };
+
+    await expect(
+      requireWorkspaceFileAccess("no-such-workspace", undefined, "notes.txt", context, "use"),
     ).rejects.toThrow("workspace_not_found_or_inaccessible");
   });
 });
