@@ -36,7 +36,7 @@ import {
 import { resolveConversationBindingRecord } from "easy/plugin-sdk/conversation-runtime";
 import { findChannelByAddress } from "./contacts.js";
 import { callAgent } from "../flowRuntimeGateway.js";
-import { findExpiredWebhooks, revokeWebhook } from "../webhooks/webhook.js";
+import { findExpiredWebhooks, revokeWebhook } from "easy/plugin-sdk/easy-flowdown";
 
 let _api: OpenClawPluginApi | null = null;
 let _sweepTimer: NodeJS.Timeout | null = null;

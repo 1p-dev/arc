@@ -8,8 +8,8 @@
  * (what counts as "the same subscription") decides whether re-registering on
  * every boot accumulates duplicates and fires a consumer N times.
  *
- * The subject is `plugin/src/webhooks/subscriptions.ts`, pinned where it sits
- * before it moves to `easyclaw/src/flowdown/ingress/subscriptions.ts`.
+ * The subject is `easyclaw/src/flowdown/ingress/subscriptions.ts`; plugin
+ * modules reach it through the `easy/plugin-sdk/easy-flowdown` seam.
  */
 
 import * as nodeFs from "node:fs";
@@ -25,7 +25,7 @@ import {
   registerSubscription,
   unregisterSubscription,
   unregisterSubscriptionsByOwnerTag,
-} from "../../plugin/src/webhooks/subscriptions.js";
+} from "../../easyclaw/src/flowdown/ingress/subscriptions.js";
 
 let tmpDb: string;
 

@@ -21,12 +21,11 @@
 // either fireCompiledTrigger (flow) or fireConsumer (non-flow). Same
 // pattern when channel-message dispatch is extended later.
 
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import { publishEvent } from "easy/plugin-sdk/easy-flowdown";
+import type { OpenClawPluginApi } from "../../plugins/types.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { publishEvent } from "../runtime/event-bus.js";
 
-export type Consumer =
-  | { kind: "callback"; id: string }
-  | { kind: "event"; topic: string };
+export type Consumer = { kind: "callback"; id: string } | { kind: "event"; topic: string };
 
 export type ConsumerCallbackArgs = {
   /** What fired this — for logging / diagnostics. e.g. "webhook_received". */
@@ -39,7 +38,30 @@ export type ConsumerCallbackArgs = {
 
 export type ConsumerCallback = (args: ConsumerCallbackArgs) => Promise<void> | void;
 
-const callbacks = new Map<string, ConsumerCallback>();
+/**
+ * The in-process callback registry, held on a global slot rather than at
+ * module scope.
+ *
+ * This module is evaluated TWICE -- once in the gateway's graph, once in the
+ * plugin loader's, which reaches it through `easy/plugin-sdk/easy-flowdown`.
+ * The registrar and the firer would sit on opposite sides of that line the
+ * moment either one moves: a subsystem calls registerSubscriptionCallback
+ * wherever it happens to live, and the webhook ingress fires it.
+ *
+ * LATENT TODAY, and said plainly so the next reader does not go looking for
+ * the live bug: nothing in the tree calls registerSubscriptionCallback outside
+ * tests, so the "callback" consumer kind has no production registrar and the
+ * map is empty in both graphs. It is on the slot because the failure it would
+ * produce is silent -- fireConsumer answers `no callback registered for id`,
+ * the ingress logs one per-row outcome nobody watches, and the subscription
+ * simply stops arriving -- and because this migration is what will put a
+ * registrar on the other side of the line.
+ */
+const CALLBACKS_KEY = Symbol.for("easy.flowdown.ingress.subscription-callbacks");
+
+function callbackRegistry(): Map<string, ConsumerCallback> {
+  return resolveGlobalSingleton(CALLBACKS_KEY, () => new Map<string, ConsumerCallback>());
+}
 
 /**
  * Register an in-process callback for the "callback" consumer kind.
@@ -48,17 +70,20 @@ const callbacks = new Map<string, ConsumerCallback>();
  * the prior handler (last-writer-wins) — keep ids stable + unique.
  */
 export function registerSubscriptionCallback(id: string, fn: ConsumerCallback): () => void {
-  if (!id || typeof id !== "string") throw new Error("registerSubscriptionCallback: id is required");
-  if (typeof fn !== "function") throw new Error("registerSubscriptionCallback: fn must be a function");
-  callbacks.set(id, fn);
+  if (!id || typeof id !== "string")
+    throw new Error("registerSubscriptionCallback: id is required");
+  if (typeof fn !== "function")
+    throw new Error("registerSubscriptionCallback: fn must be a function");
+  callbackRegistry().set(id, fn);
   return () => {
-    if (callbacks.get(id) === fn) callbacks.delete(id);
+    const registry = callbackRegistry();
+    if (registry.get(id) === fn) registry.delete(id);
   };
 }
 
 /** Visible for tests + diagnostics. */
 export function listRegisteredCallbacks(): string[] {
-  return Array.from(callbacks.keys());
+  return Array.from(callbackRegistry().keys());
 }
 
 /**
@@ -72,7 +97,7 @@ export async function fireConsumer(
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   switch (consumer.kind) {
     case "callback": {
-      const fn = callbacks.get(consumer.id);
+      const fn = callbackRegistry().get(consumer.id);
       if (!fn) return { ok: false, reason: `no callback registered for id: ${consumer.id}` };
       try {
         await fn(args);
@@ -108,8 +133,10 @@ export async function fireConsumer(
  */
 export function consumerKey(consumer: Consumer): string {
   switch (consumer.kind) {
-    case "callback": return `callback:${consumer.id}`;
-    case "event":    return `event:${consumer.topic}`;
+    case "callback":
+      return `callback:${consumer.id}`;
+    case "event":
+      return `event:${consumer.topic}`;
   }
 }
 
@@ -129,9 +156,10 @@ export function parseConsumer(json: string): Consumer {
  *  Useful when a subsystem reloads. */
 export function unregisterCallbacksWithPrefix(prefix: string): number {
   let removed = 0;
-  for (const id of [...callbacks.keys()]) {
+  const registry = callbackRegistry();
+  for (const id of [...registry.keys()]) {
     if (id.startsWith(prefix)) {
-      callbacks.delete(id);
+      registry.delete(id);
       removed += 1;
     }
   }
@@ -140,6 +168,6 @@ export function unregisterCallbacksWithPrefix(prefix: string): number {
 
 // Test-only: clear the registry entirely (vitest beforeEach uses this).
 export const __testing = {
-  clear: () => callbacks.clear(),
-  size: () => callbacks.size,
+  clear: () => callbackRegistry().clear(),
+  size: () => callbackRegistry().size,
 };

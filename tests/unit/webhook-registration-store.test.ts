@@ -8,8 +8,8 @@
  * hooks), so the entropy of the minted name, the expiry cap and the three ways
  * a row stops being active are all security surface, not bookkeeping.
  *
- * The subject is `plugin/src/webhooks/webhook.ts`, pinned where it sits before
- * it moves to `easyclaw/src/flowdown/ingress/webhook-registry.ts`.
+ * The subject is `easyclaw/src/flowdown/ingress/webhook-registry.ts`; plugin
+ * modules reach it through the `easy/plugin-sdk/easy-flowdown` seam.
  */
 
 import * as nodeFs from "node:fs";
@@ -29,7 +29,7 @@ import {
   revokeWebhook,
   revokeWebhooksForRun,
   type RegisterWebhookSuccess,
-} from "../../plugin/src/webhooks/webhook.js";
+} from "../../easyclaw/src/flowdown/ingress/webhook-registry.js";
 
 const ENV_KEY = "OPENCLAW_PUBLIC_URL";
 let tmpDb: string;

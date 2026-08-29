@@ -17,7 +17,7 @@ import {
   registerSubscriptionCallback,
   unregisterCallbacksWithPrefix,
   type Consumer,
-} from "../../plugin/src/webhooks/subscriptionConsumers.js";
+} from "../../easyclaw/src/flowdown/ingress/subscription-consumers.js";
 
 // publishEvent is called by the "event" consumer kind. Mock it so we
 // can assert it was called without needing the real event bus.

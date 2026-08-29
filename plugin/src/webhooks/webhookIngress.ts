@@ -23,19 +23,21 @@ import { getVaultService, type VaultRef } from "easy/plugin-sdk/vault";
 import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "easy/plugin-sdk/projects";
 import { publishEvent } from "easy/plugin-sdk/easy-flowdown";
 import {
+  fireConsumer,
+  listSubscriptions,
   lookupActiveWebhook,
+  recordSubscriptionFire,
   recordWebhookDelivery,
   revokeWebhook,
+  type SubscriptionRow,
   type WebhookRow,
-} from "./webhook.js";
+} from "easy/plugin-sdk/easy-flowdown";
 import { fireCompiledTrigger, getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
 import type { FlowTriggerSubscription } from "../flowTriggerRegistry.js";
 import {
   genericWebhookSubscriptionCanDispatch,
   webhookSubscriptionName,
 } from "../flowWebhookScope.js";
-import { fireConsumer } from "./subscriptionConsumers.js";
-import { listSubscriptions, recordSubscriptionFire, type SubscriptionRow } from "./subscriptions.js";
 
 const ROUTE_PREFIX = "/webhooks/";
 const MAX_BODY_TIMEOUT_MS = 30_000;

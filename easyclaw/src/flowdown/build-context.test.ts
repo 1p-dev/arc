@@ -18,7 +18,6 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
 import { describe, expect, it } from "vitest";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -40,11 +39,11 @@ function easyclawBuildStage(): string {
  * sibling import carries no directory name and text matching walks past it.
  */
 function outOfPackageImports(): { file: string; specifier: string; target: string }[] {
-  const files = execFileSync(
-    "git",
-    ["ls-files", "-z", "easyclaw/src"],
-    { cwd: REPO, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 },
-  )
+  const files = execFileSync("git", ["ls-files", "-z", "easyclaw/src"], {
+    cwd: REPO,
+    encoding: "utf-8",
+    maxBuffer: 64 * 1024 * 1024,
+  })
     .split("\0")
     .filter((name) => /\.(ts|tsx|mts|mjs|cjs)$/.test(name));
   expect(files.length, "git ls-files found no easyclaw sources").toBeGreaterThan(500);

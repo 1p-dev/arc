@@ -14,7 +14,7 @@
 // the underlying registry isn't flow-specific. Flow consumers reach
 // these via `rt.webhook.*` in the runtime SDK; non-flow consumers
 // (other plugins, agent tools) call them directly via the gateway
-// or in-process from `plugin/src/webhooks/webhook.ts`.
+// or in-process from `easyclaw/src/flowdown/ingress/webhook-registry.ts`.
 //
 // Failure-as-data: register returns {ok:false, error, reason} for
 // recoverable issues (feature unavailable, invalid input). Only
@@ -26,9 +26,14 @@ import type { OpenClawPluginApi } from "easy/plugin-sdk";
 // surfaces it; the lifecycle RPCs manage it.
 import { listEndpoints, revokeEndpoint, setEndpointEnabled } from "easy/plugin-sdk/infra-runtime";
 import { registerRuntimeMethod } from "../runtime/registerRuntimeMethod.js";
-import { listActiveWebhooks, registerWebhook, revokeWebhook } from "./webhook.js";
+import {
+  listActiveWebhooks,
+  listSubscriptions,
+  registerWebhook,
+  revokeWebhook,
+  unregisterSubscription,
+} from "easy/plugin-sdk/easy-flowdown";
 import { getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
-import { listSubscriptions, unregisterSubscription } from "./subscriptions.js";
 import { getPublicBaseUrl, getRuntimeCapabilities } from "easy/plugin-sdk/easy-flowdown";
 
 export function registerWebhookVerbs(api: OpenClawPluginApi): void {

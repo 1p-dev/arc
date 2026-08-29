@@ -5,12 +5,12 @@
 //     (registerSubscription / unregisterSubscription).
 //   - The gateway RPC (webhook.subscriptions.* in webhookVerbs.ts).
 //
-// Keeping CRUD here so subscriptionConsumers.ts can stay pure of DB
+// Keeping CRUD here so subscription-consumers.ts can stay pure of DB
 // concerns and remain easy to unit-test.
 
 import { randomBytes } from "node:crypto";
-import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
-import { type Consumer, consumerKey, parseConsumer } from "./subscriptionConsumers.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { type Consumer, consumerKey, parseConsumer } from "./subscription-consumers.js";
 
 export type SubscriptionFilter = Record<string, unknown>;
 
@@ -111,9 +111,7 @@ export function registerSubscription(input: RegisterSubscriptionInput): Subscrip
 }
 
 export function unregisterSubscription(id: string): boolean {
-  const result = getDb()
-    .prepare(`DELETE FROM subscription_registrations WHERE id = ?`)
-    .run(id);
+  const result = getDb().prepare(`DELETE FROM subscription_registrations WHERE id = ?`).run(id);
   return result.changes > 0;
 }
 
@@ -124,12 +122,22 @@ export function unregisterSubscriptionsByOwnerTag(ownerTag: string): number {
   return Number(result.changes ?? 0);
 }
 
-export function listSubscriptions(opts: { eventType?: string; ownerTag?: string; enabledOnly?: boolean } = {}): SubscriptionRow[] {
+export function listSubscriptions(
+  opts: { eventType?: string; ownerTag?: string; enabledOnly?: boolean } = {},
+): SubscriptionRow[] {
   const conditions: string[] = [];
   const params: unknown[] = [];
-  if (opts.eventType) { conditions.push("eventType = ?"); params.push(opts.eventType); }
-  if (opts.ownerTag) { conditions.push("ownerTag = ?"); params.push(opts.ownerTag); }
-  if (opts.enabledOnly !== false) { conditions.push("enabled = 1"); }
+  if (opts.eventType) {
+    conditions.push("eventType = ?");
+    params.push(opts.eventType);
+  }
+  if (opts.ownerTag) {
+    conditions.push("ownerTag = ?");
+    params.push(opts.ownerTag);
+  }
+  if (opts.enabledOnly !== false) {
+    conditions.push("enabled = 1");
+  }
   const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
   const rows = getDb()
     .prepare(
@@ -184,7 +192,8 @@ function hydrate(row: RawRow): SubscriptionRow {
 function safeJsonObject(s: string): SubscriptionFilter {
   try {
     const parsed = JSON.parse(s);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as SubscriptionFilter;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      return parsed as SubscriptionFilter;
   } catch {
     // fall through
   }
