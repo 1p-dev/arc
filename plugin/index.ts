@@ -29,7 +29,6 @@ import { registerWorkspaceMountActionRpcs } from "./src/rpc/workspace-mount-acti
 import { registerJobRpcs } from "./src/rpc/job.js";
 import { registerAgentManagementRpcs } from "./src/rpc/agent-management.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
-import { installConversationModeRpcs } from "./src/rpc/conversation-mode.js";
 import { registerOnboardRpcs } from "./src/rpc/onboard.js";
 import { registerChatRpcs } from "./src/rpc/chat.js";
 import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
@@ -488,9 +487,6 @@ const teamOrchestration = {
 
     // Voice tunnel setup + every voice.* gateway method moved to src/rpc/voice.ts.
     installVoiceTunnelAndRpcs(api, stateDir);
-
-    // Session-scoped interaction modes such as webchat speak-back.
-    installConversationModeRpcs(api);
 
     registerSiteSettingsRpc(api, stateDir);
 

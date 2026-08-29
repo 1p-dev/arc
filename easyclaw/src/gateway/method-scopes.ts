@@ -273,6 +273,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "session_index.usage",
     "session_index.reindex",
     "session_index.context_usage",
+    // Session-scoped conversation modes (plugin-migration chunk 12). WRITE for
+    // both actions, the `get` included: that is the scope an unclassified
+    // plugin method resolved to before it became a core handler, and loosening
+    // a read is a separate decision. Same reasoning as the session index above.
+    "chat.mode",
     "session_index.reconcile",
     "trash.move",
     "trash.cleanupAbsent",
