@@ -1022,7 +1022,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     let sandboxKnowledge: string | null = null;
     if (agentEntry?.sandbox) {
       try {
-        const { loadSandboxKnowledge } = await import("../sandbox-knowledge.js");
+        const { loadSandboxKnowledge } = await import("easy/plugin-sdk/easy-sandbox-knowledge");
         const result = await loadSandboxKnowledge(workspaceDir);
         sandboxKnowledge = result?.content ?? null;
       } catch {

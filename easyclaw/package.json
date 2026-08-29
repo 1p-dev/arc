@@ -369,6 +369,14 @@
       "types": "./dist/plugin-sdk/easy-routing.d.ts",
       "default": "./dist/plugin-sdk/easy-routing.js"
     },
+    "./plugin-sdk/easy-sandbox-boot": {
+      "types": "./dist/plugin-sdk/easy-sandbox-boot.d.ts",
+      "default": "./dist/plugin-sdk/easy-sandbox-boot.js"
+    },
+    "./plugin-sdk/easy-sandbox-knowledge": {
+      "types": "./dist/plugin-sdk/easy-sandbox-knowledge.d.ts",
+      "default": "./dist/plugin-sdk/easy-sandbox-knowledge.js"
+    },
     "./plugin-sdk/easy-session-directives": {
       "types": "./dist/plugin-sdk/easy-session-directives.d.ts",
       "default": "./dist/plugin-sdk/easy-session-directives.js"

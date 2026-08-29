@@ -471,7 +471,7 @@ const teamOrchestration = {
     // IIFE because register() is sync; we fire and forget.
     (async () => {
       try {
-        const { reconcileSandboxUsersOnStartup } = await import("./src/sandbox-users.js");
+        const { reconcileSandboxUsersOnStartup } = await import("easy/plugin-sdk/easy-sandbox-boot");
         await bootTime("sandbox:reconcile-users", () => reconcileSandboxUsersOnStartup({
           info: (m) => api.logger.info(m),
           warn: (m) => api.logger.warn(m),

@@ -32,14 +32,29 @@ type Logger = { info: (m: string) => void; warn: (m: string) => void };
  *  running unbundled (dev/jiti). */
 async function bundledCliPath(): Promise<string | null> {
   const dir = import.meta.dirname ?? __dirname;
-  const candidates = [
-    path.join(dir, "sandbox-agent.sh"), // dist/index.cjs -> dist/sandbox-agent.sh
-    path.join(dir, "..", "..", "scripts", "sandbox-agent.sh"), // src/... -> plugin/scripts/
-  ];
-  for (const p of candidates) {
+  // In production this module is bundled into the plugin's dist/index.cjs and
+  // the script sits beside it (plugin/scripts/build.mjs copies it there), so
+  // the first candidate is the one that fires on every deploy.
+  //
+  // Unbundled -- dev, jiti, vitest -- `dir` is this file's own directory in the
+  // GATEWAY source tree, and the script still lives in the plugin package. The
+  // old fallback was a fixed `../../scripts` walk that was correct only while
+  // this file lived at `plugin/src/`: after the move to the gateway it resolved
+  // to nothing, and the function answered null, which the caller reports as the
+  // silent "unavailable". So search upward for the script instead of counting
+  // directories -- the answer stays right wherever this module ends up.
+  const candidates = [path.join(dir, "sandbox-agent.sh")];
+  let cursor = dir;
+  for (let depth = 0; depth < 8; depth += 1) {
+    candidates.push(path.join(cursor, "plugin", "scripts", "sandbox-agent.sh"));
+    const parent = path.dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+  for (const candidate of candidates) {
     try {
-      await fs.access(p);
-      return p;
+      await fs.access(candidate);
+      return candidate;
     } catch {
       /* next */
     }
@@ -60,30 +75,52 @@ async function sha256(file: string): Promise<string | null> {
  * Returns "current" | "installed" | "unavailable" (no bundled copy /
  * non-linux) | "failed" (stale but could not install).
  */
-export async function ensureSandboxCliCurrent(log?: Logger): Promise<string> {
+/**
+ * Test seam. The two things that make this module untestable as written are
+ * both absolute facts about the host: where the CLI goes, and that installing
+ * it means invoking `sudo`. Both default to exactly what boot does, so this is
+ * an injection point and not a behaviour change -- and it is what lets the
+ * no-sudo-when-current guarantee below be a test rather than a comment.
+ */
+export type SandboxCliDeps = {
+  targetPath?: string;
+  install?: (bundled: string, target: string) => Promise<void>;
+};
+
+export async function ensureSandboxCliCurrent(
+  log?: Logger,
+  deps: SandboxCliDeps = {},
+): Promise<string> {
   if (process.platform !== "linux") return "unavailable";
   const bundled = await bundledCliPath();
   if (!bundled) return "unavailable";
 
-  const [want, have] = await Promise.all([sha256(bundled), sha256(CLI_TARGET)]);
+  const target = deps.targetPath ?? CLI_TARGET;
+  const [want, have] = await Promise.all([sha256(bundled), sha256(target)]);
   if (!want) return "unavailable";
+  // The overwhelmingly common case, and always true in a freshly built
+  // container: return BEFORE any sudo is attempted.
   if (have === want) return "current";
 
+  const install =
+    deps.install ??
+    (async (from: string, to: string) => {
+      await execFile("sudo", ["-n", "install", "-m", "755", "-o", "root", "-g", "root", from, to], {
+        timeout: 15_000,
+      });
+    });
+
   try {
-    await execFile(
-      "sudo",
-      ["-n", "install", "-m", "755", "-o", "root", "-g", "root", bundled, CLI_TARGET],
-      { timeout: 15_000 },
-    );
+    await install(bundled, target);
     log?.info(
-      `sandbox-cli: ${have ? "updated" : "installed"} ${CLI_TARGET} from the plugin bundle (${want.slice(0, 12)})`,
+      `sandbox-cli: ${have ? "updated" : "installed"} ${target} from the plugin bundle (${want.slice(0, 12)})`,
     );
     return "installed";
   } catch (err) {
     // Only worth a warning when the host copy is genuinely stale/missing --
     // provisioning would use (or hard-fail on) the old one.
     log?.warn(
-      `sandbox-cli: ${CLI_TARGET} is ${have ? "stale" : "missing"} and self-install failed (no non-interactive sudo?): ${
+      `sandbox-cli: ${target} is ${have ? "stale" : "missing"} and self-install failed (no non-interactive sudo?): ${
         err instanceof Error ? err.message : String(err)
       }`,
     );

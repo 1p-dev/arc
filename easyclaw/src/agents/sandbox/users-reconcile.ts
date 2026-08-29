@@ -10,7 +10,7 @@
  * sandbox-agent CLI's idempotent `agent create <id> --no-register`.
  *
  * Category 1 gating (reconciliation of EPHEMERAL state): runs every boot,
- * globalThis-gated so the ~6 plugin register() contexts fire it once per
+ * singleton-gated so the ~6 plugin register() contexts fire it once per
  * process. Cheap no-op when the user already exists (bare metal): useradd is
  * skipped, the identity key in ~/.openclaw/sandbox-keys (PVC) is REUSED --
  * never regenerated -- so the identityFile configured in openclaw.json stays
@@ -25,8 +25,9 @@ import { execFile as execFileCb } from "child_process";
 import { promisify } from "util";
 import * as fs from "fs/promises";
 
-import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
-import { getConfigPath } from "easy/plugin-sdk/easy-paths";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 const execFile = promisify(execFileCb);
 
@@ -39,7 +40,7 @@ type AgentEntry = {
 
 /** Sandboxed agent ids from agents.list (mode set and not "off"). */
 async function listSandboxedAgentIds(): Promise<string[]> {
-  const raw = await fs.readFile(getConfigPath(), "utf-8");
+  const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
   const config = composeAgentsIntoConfig(JSON.parse(raw));
   const list: AgentEntry[] = Array.isArray(config?.agents?.list) ? config.agents.list : [];
   return list
@@ -47,10 +48,18 @@ async function listSandboxedAgentIds(): Promise<string[]> {
     .map((a) => a.id as string);
 }
 
-declare global {
-  // eslint-disable-next-line no-var
-  var __ocSandboxUsersReconciled: boolean | undefined;
-}
+/**
+ * ONE boot gate across BOTH module graphs. The ~6 plugin `register()` contexts
+ * already race to call this once per process, and once the plugin reaches this
+ * module through a seam the loader evaluates it a second time -- so a per-graph
+ * flag would let the sweep run twice, shelling out to `sudo` once per sandboxed
+ * agent for nothing. Idempotent, so the cost is boot latency rather than
+ * damage, which is exactly why it would never be noticed.
+ */
+const gate = resolveGlobalSingleton(
+  Symbol.for("easy.agents.sandbox-users-reconciled"),
+  () => ({ done: false }),
+);
 
 /**
  * Ensure every sandboxed agent's jail user exists. Best-effort: a failure on
@@ -61,8 +70,8 @@ declare global {
 export async function reconcileSandboxUsersOnStartup(
   logger: { info: (m: string) => void; warn: (m: string) => void },
 ): Promise<void> {
-  if (globalThis.__ocSandboxUsersReconciled) return;
-  globalThis.__ocSandboxUsersReconciled = true;
+  if (gate.done) return;
+  gate.done = true;
 
   let agentIds: string[];
   try {
