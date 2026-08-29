@@ -4,7 +4,7 @@ const bridge = vi.hoisted(() => ({
   trigger: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/engram-coordinator-bridge.js", () => ({
+vi.mock("../../easyclaw/src/engram/coordinator-bridge.js", () => ({
   readCoordinatedMemoryState: vi.fn(),
   readCoordinatedMemoryStates: vi.fn(),
   readCoordinatedMemorySettings: vi.fn(),

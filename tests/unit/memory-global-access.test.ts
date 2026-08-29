@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../plugin/src/engram-coordinator-bridge.js", () => ({
+vi.mock("../../easyclaw/src/engram/coordinator-bridge.js", () => ({
   readCoordinatedMemoryState: vi.fn(async (slug: string) => ({
     settings: {
       sleep: { enabled: true, threshold_files: 10, threshold_minutes: 60 },

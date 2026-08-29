@@ -32,8 +32,8 @@ vi.mock("easy/plugin-sdk/easy-knowledge", async (importOriginal) => ({
   deleteMemorySystem,
 }));
 
-vi.mock("../engram-coordinator-bridge.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../engram-coordinator-bridge.js")>()),
+vi.mock("easy/plugin-sdk/engram", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/engram")>()),
   deleteCoordinatedMemory,
 }));
 

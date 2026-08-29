@@ -29,7 +29,7 @@ import {
   readCoordinatedMemorySettings,
   triggerCoordinatedSleep,
   writeCoordinatedMemorySettings,
-} from "../engram-coordinator-bridge.js";
+} from "easy/plugin-sdk/engram";
 import { emitMemorySystemsUpdated } from "easy/plugin-sdk/easy-domain-events";
 import {
   getGlobalMemoryAccess,

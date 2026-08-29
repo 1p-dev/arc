@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { configureEngramCoordinatorClient } from "../../plugin/src/engram-coordinator-bridge.js";
+import { configureEngramCoordinatorClient } from "../../easyclaw/src/engram/coordinator-bridge.js";
 
 // agent_delete — the safe, CONFIRM-LOCKED delete path (there was none: the
 // admin TOOL surface had create/update/inspect only, and hand-editing

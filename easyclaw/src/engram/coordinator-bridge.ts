@@ -1,10 +1,10 @@
-import type { PluginRuntime } from "easy/plugin-sdk";
+import type { PluginRuntime } from "../plugins/runtime/types.js";
 import {
   type EngramMemoryCoordinatorState,
   type EngramMemoryDeletion,
   type EngramMemorySettings,
   type EngramSleepTriggerResult,
-} from "easy/plugin-sdk/engram";
+} from "./types.js";
 
 import {
   applySettingsToRow,
@@ -12,20 +12,41 @@ import {
   readSettings,
   writeSettings,
   type MemorySystemSettings,
-} from "easy/plugin-sdk/easy-knowledge";
+} from "../knowledge/memory-systems.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 type EngramCoordinatorClient = Pick<
   PluginRuntime["engram"],
   "getMemoryStates" | "triggerSleep" | "updateMemorySettings" | "deleteMemory"
 >;
 
-let coordinatorClient: EngramCoordinatorClient | null = null;
+/**
+ * The bound coordinator client, held on the process rather than in module scope.
+ *
+ * The two ends are in different module graphs and always were: the plugin's
+ * boot binds the client (through `createEngramCoordinatorClientService`), while
+ * the readers below are called from Memory Space tools and RPCs that the
+ * gateway now owns. A module-scoped variable would mean the gateway's copy is
+ * never bound at all, and every Memory Space call would fail with
+ * `engram_coordinator_client_unavailable` -- which is a loud failure rather
+ * than a silent one, but a total one.
+ *
+ * A box rather than the client itself, because the binding is replaced and
+ * cleared over a gateway's life and both graphs have to see the same current
+ * value, not the same first value.
+ */
+const binding = resolveGlobalSingleton<{ client: EngramCoordinatorClient | null }>(
+  Symbol.for("easy.engram.coordinator-client"),
+  () => ({ client: null }),
+);
 
 /** Bind the exact-loader-authorised gateway compatibility client. */
 export function configureEngramCoordinatorClient(client: EngramCoordinatorClient): () => void {
-  coordinatorClient = client;
+  binding.client = client;
   return () => {
-    if (coordinatorClient === client) coordinatorClient = null;
+    // Identity-guarded: a disposer that fires after a replacement took over
+    // must not unbind the live client. Restart orderings really do that.
+    if (binding.client === client) binding.client = null;
   };
 }
 
@@ -47,8 +68,8 @@ export function createEngramCoordinatorClientService(api: {
 }
 
 function requireCoordinatorClient(): EngramCoordinatorClient {
-  if (!coordinatorClient) throw new Error("engram_coordinator_client_unavailable");
-  return coordinatorClient;
+  if (!binding.client) throw new Error("engram_coordinator_client_unavailable");
+  return binding.client;
 }
 
 function requireMemorySystem(slug: string) {

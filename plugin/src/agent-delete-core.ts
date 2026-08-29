@@ -252,7 +252,7 @@ export async function teardownAgentRegistration(params: {
     // agent-primary Spaces; containment covers shared Spaces registered inside
     // the agent's workspace, which carry no owner and would otherwise survive.
     const { listMemorySystems, deleteMemorySystem } = await import("easy/plugin-sdk/easy-knowledge");
-    const { deleteCoordinatedMemory } = await import("./engram-coordinator-bridge.js");
+    const { deleteCoordinatedMemory } = await import("easy/plugin-sdk/engram");
     const orphaned = listMemorySystems().filter((row) => {
       if (row.owner_agent_id === agentId) return true;
       if (!agentWorkspace) return false;

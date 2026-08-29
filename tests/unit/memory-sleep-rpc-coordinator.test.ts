@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   trigger: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/engram-coordinator-bridge.js", () => ({
+vi.mock("../../easyclaw/src/engram/coordinator-bridge.js", () => ({
   deleteCoordinatedMemory: mocks.deleteCoordinated,
   readCoordinatedMemoryState: mocks.readState,
   readCoordinatedMemoryStates: mocks.readStates,
