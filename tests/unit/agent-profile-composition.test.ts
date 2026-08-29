@@ -137,6 +137,40 @@ describe("reserved system agents", () => {
   });
 });
 
+describe("registration is the authority, not the card", () => {
+  it("gives no profile for an unregistered ordinary agent, card on disk or not", () => {
+    register([{ id: "general" }]);
+    writeCard("ghost", {
+      agentId: "ghost",
+      name: "Ghost",
+      domain: "general",
+      role: "worker",
+      capabilities: ["haunting"],
+      strengths: "appearing where it was not invited",
+      antiPatterns: [],
+    });
+
+    // Fail closed. A `profile.json` left behind by a delete, a restore or a
+    // half-finished create is not a registration, and the two places that read
+    // profiles -- the coordinator's selection block and context_search's
+    // `agents` provider -- must not resurrect the agent from it.
+    expect(getAgentProfile("ghost")).toBeUndefined();
+    expect(getAllAgentProfiles().map((p) => p.agentId)).not.toContain("ghost");
+  });
+
+  it("still resolves a reserved system agent with no registration row", () => {
+    register([{ id: "general" }]);
+
+    // The one deliberate exception in the other direction: engram and
+    // passthrough answer whether or not anything registered them.
+    expect(getAgentProfile("engram")?.role).toBe("engram");
+    expect(getAgentProfile("passthrough")?.role).toBe("passthrough");
+    expect(getAllAgentProfiles().map((p) => p.agentId)).toEqual(
+      expect.arrayContaining(["engram", "passthrough"]),
+    );
+  });
+});
+
 describe("composing a card over the built-in defaults", () => {
   it("uses the built-in profile when the agent has no card", () => {
     register([{ id: "general" }]);
