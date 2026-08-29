@@ -1,8 +1,12 @@
-import {
-  bulkMembership,
-  getSessionProjectId,
-  listProjectsForEntity,
-} from "easy/plugin-sdk/projects";
+/**
+ * Which project a notification belongs to.
+ *
+ * Moved from the plugin in plugin-migration chunk 16 (`src/notification-projects.ts`);
+ * the bodies are the plugin's. It reached the project store through the
+ * `easy/plugin-sdk/projects` seam, which re-exports `projects/store.ts`, so the
+ * import beside it here is the same three functions.
+ */
+import { bulkMembership, getSessionProjectId, listProjectsForEntity } from "./store.js";
 
 type NotificationSource =
   | { kind: "agent"; sessionKey?: string }

@@ -15,7 +15,7 @@ import { getConfigPath } from "easy/plugin-sdk/easy-paths";
 import {
   resolveDefaultEmailAccountId,
   sendRuntimeChannelMessage,
-} from "./runtime/channelSend.js";
+} from "easy/plugin-sdk/easy-operator-channel";
 import { completeAskWithReply } from "./runtime/dispatcher.js";
 import { listAsks } from "./runtime/pendingAsks.js";
 import {
@@ -64,7 +64,7 @@ import {
   listConversationLocks,
   releaseConversationLock,
   releaseConversationLocksByRunId,
-} from "./flowConversationLocks.js";
+} from "easy/plugin-sdk/easy-operator-channel";
 import {
   createFlowBuild,
   cleanupFlowBuildArtifacts,

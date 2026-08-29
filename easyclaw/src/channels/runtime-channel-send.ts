@@ -1,6 +1,22 @@
+/**
+ * The one outbound path from server-side callers -- operator alerts, flow
+ * artifacts, `askHuman` -- to a real channel. Conversational channels go
+ * through the gateway's session-aware runtime so the send lands in the
+ * channel's canonical agent session; email alone keeps its native runtime
+ * because older email bundles are not registered chat-channel transports.
+ *
+ * Moved from the plugin in plugin-migration chunk 16 (`src/runtime/channelSend.ts`);
+ * the bodies are the plugin's. It still takes the plugin api handle as its
+ * first argument because the outbound sender it uses hangs off
+ * `api.runtime.channel.outbound` -- changing that is a separate decision.
+ */
 import { existsSync, readFileSync } from "node:fs";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import { getConfigPath } from "easy/plugin-sdk/easy-paths";
+import { resolveEasyConfigPath } from "../canon/paths.js";
+import type { OpenClawPluginApi } from "../plugins/types.js";
+
+// `getConfigPath` is the name the `easy-paths` seam gave the canon resolver;
+// it is `() => resolveEasyConfigPath()`, so the alias keeps the body unchanged.
+const getConfigPath = (): string => resolveEasyConfigPath();
 
 type RuntimeChannelSendParams = {
   channel: string;

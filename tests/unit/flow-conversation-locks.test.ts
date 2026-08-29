@@ -23,10 +23,10 @@ const mocks = vi.hoisted(() => ({
   unbindConversationBindingRecord: vi.fn(),
 }));
 
-// Narrow factory rather than importOriginal: the seam re-exports the gateway's
-// live binding registry and channel session recorders, and in THIS file the
-// only importer of it is the module under test, so nothing else is blanked.
-vi.mock("easy/plugin-sdk/conversation-runtime", () => ({
+// The double follows the code: the module under test now imports the binding
+// records directly, so a `vi.mock` of the old `conversation-runtime` seam
+// would be inert and the real binding registry would run.
+vi.mock("../../easyclaw/src/bindings/records.js", () => ({
   createConversationBindingRecord: mocks.createConversationBindingRecord,
   unbindConversationBindingRecord: mocks.unbindConversationBindingRecord,
 }));
@@ -41,7 +41,7 @@ import {
   releaseConversationLock,
   releaseConversationLocksByRunId,
   setConversationLockBindingId,
-} from "../../plugin/src/flowConversationLocks.js";
+} from "../../easyclaw/src/channels/flow-conversation-locks.js";
 
 const { createConversationBindingRecord, unbindConversationBindingRecord } = mocks;
 

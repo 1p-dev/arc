@@ -23,13 +23,18 @@
  * The lock table is small and bounded by TTL. Expired rows get GC'd
  * lazily on read paths; the unbind for those rows is scheduled
  * fire-and-forget so reads stay sync.
+ *
+ * Moved from the plugin in plugin-migration chunk 16
+ * (`src/flowConversationLocks.ts`); the bodies are the plugin's. It lives
+ * beside the binding machinery it drives rather than under `channels/operator/`:
+ * the operator channel only READS a lock, and every writer is Flowdown's
+ * (chunk 17).
  */
 
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import {
-  createConversationBindingRecord,
-  unbindConversationBindingRecord,
-} from "easy/plugin-sdk/conversation-runtime";
+import { createConversationBindingRecord, unbindConversationBindingRecord } from "../bindings/records.js";
+// `getDb` is the name the plugin's `easy-orchestration-db` seam gave
+// `getOrchestrationDb`; kept as an alias so the bodies below are untouched.
+import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
 
 export interface ConversationLock {
   channel: string;

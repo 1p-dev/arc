@@ -66,7 +66,7 @@ import {
 import { findOwningWorkspaceIdForLocalPath } from "../events/search-documents.js";
 import { createTaskAddTool } from "../tools/task-add.js";
 import { projectMembershipSet } from "easy/plugin-sdk/projects";
-import { projectIdsForJobNotifications } from "../notification-projects.js";
+import { projectIdsForJobNotifications } from "easy/plugin-sdk/easy-operator-channel";
 import { orderJobRuns } from "../job-runs.js";
 
 /**

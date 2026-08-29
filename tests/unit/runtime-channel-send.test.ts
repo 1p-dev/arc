@@ -18,19 +18,24 @@ import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ getConfigPath: vi.fn() }));
+const mocks = vi.hoisted(() => ({ resolveEasyConfigPath: vi.fn() }));
 
-// `easy-paths` is the canon resolver seam. Only the config path is used here,
-// and only by `resolveDefaultEmailAccountId`.
-vi.mock("easy/plugin-sdk/easy-paths", () => ({
-  getConfigPath: mocks.getConfigPath,
+// The double follows the code: the module under test reaches the canon
+// resolver directly now, not through the `easy-paths` seam, and a `vi.mock` of
+// the seam would be inert -- the real resolver would answer this machine's
+// config path and the fixtures would read whatever is on it.
+// `importOriginal` keeps the rest of the canon real for anything else in the
+// graph; only the one resolver is replaced.
+vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveEasyConfigPath: mocks.resolveEasyConfigPath,
 }));
 
 import {
   deriveEmailSubject,
   resolveDefaultEmailAccountId,
   sendRuntimeChannelMessage,
-} from "../../plugin/src/runtime/channelSend.js";
+} from "../../easyclaw/src/channels/runtime-channel-send.js";
 
 type Api = Parameters<typeof sendRuntimeChannelMessage>[0];
 
@@ -50,7 +55,7 @@ function writeConfig(value: unknown): void {
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "channel-send-"));
   configPath = nodePath.join(tmpDir, "openclaw.json");
-  mocks.getConfigPath.mockReturnValue(configPath);
+  mocks.resolveEasyConfigPath.mockReturnValue(configPath);
   delete (globalThis as Record<string, unknown>)[EMAIL_GLOBAL_KEY];
   delete process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS;
   delete process.env.FLOWDOWN_ACCEPTANCE_SMOKE;
@@ -346,9 +351,9 @@ describe("resolveDefaultEmailAccountId (H4)", () => {
 
   it("reads the config through the canon resolver, never a literal path", () => {
     writeConfig({ channels: { email: { accounts: { only: {} } } } });
-    mocks.getConfigPath.mockClear();
+    mocks.resolveEasyConfigPath.mockClear();
     resolveDefaultEmailAccountId();
-    expect(mocks.getConfigPath).toHaveBeenCalledTimes(1);
+    expect(mocks.resolveEasyConfigPath).toHaveBeenCalledTimes(1);
   });
 });
 

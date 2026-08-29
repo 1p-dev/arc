@@ -33,9 +33,11 @@ import { inAppAdapter } from "./operatorChannels/inApp.js";
 import { createConversationReplyAdapter } from "./operatorChannels/conversation.js";
 import { createTelegramAdapter } from "./operatorChannels/telegram.js";
 import { emitProviderEvent } from "./flowProviderRuntime.js";
-import { isConversationLocked } from "./flowConversationLocks.js";
-import { projectIdForOperatorRequest } from "./notification-projects.js";
-import { sendRuntimeChannelMessage } from "./runtime/channelSend.js";
+import {
+  isConversationLocked,
+  projectIdForOperatorRequest,
+  sendRuntimeChannelMessage,
+} from "easy/plugin-sdk/easy-operator-channel";
 import {
   readOperatorChannelConfig,
   writeOperatorChannelConfig,
