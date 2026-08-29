@@ -12,18 +12,18 @@
  * Owner-gated: the calling agent must be the owner of the target
  * sandboxed agent (`ownerAgentId`, default "main").
  */
-import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
+import { composeAgentsIntoConfig } from "../../../config/mutate.js";
 import * as fs from "fs/promises";
-import { getConfigPath } from "easy/plugin-sdk/easy-paths";
+import { resolveEasyConfigPath } from "../../../canon/paths.js";
 
-import { assertOwnerOrThrow } from "easy/plugin-sdk/easy-agents";
-import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
+import { assertOwnerOrThrow } from "../ownership.js";
+import { workspaceGet } from "../../../workspaces/manager.js";
 import {
   insertShare,
   deleteShare,
   getShare,
   listSharesForAgent,
-} from "easy/plugin-sdk/easy-workspaces";
+} from "../../../workspaces/sandbox.js";
 
 type AgentEntry = {
   id: string;
@@ -34,7 +34,7 @@ type AgentEntry = {
 
 async function readAgentEntry(agentId: string): Promise<AgentEntry | null> {
   try {
-    const raw = await fs.readFile(getConfigPath(), "utf-8");
+    const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
     const config = composeAgentsIntoConfig(JSON.parse(raw));
     const list = config?.agents?.list;
     if (!Array.isArray(list)) return null;

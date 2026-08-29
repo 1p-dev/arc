@@ -54,16 +54,16 @@ import {
   createRoutingTool,
 } from "easy/plugin-sdk/easy-agent-model-tools";
 import {
+  createSandboxWorkspaceListTool,
   createSandboxWorkspaceShareTool,
   createSandboxWorkspaceUnshareTool,
-  createSandboxWorkspaceListTool,
-} from "./tools/sandbox-workspace-share.js";
+} from "easy/plugin-sdk/easy-sandbox-tools";
 import {
   createSandboxMemorySearchTool,
   createSandboxSearchGetFileTool,
 } from "easy/plugin-sdk/easy-knowledge";
 import { createSuggestionRecordTool } from "./tools/suggestion-record.js";
-import { createSandboxAgentEditTool } from "./tools/sandbox-agent-edit.js";
+import { createSandboxAgentEditTool } from "easy/plugin-sdk/easy-sandbox-tools";
 import { createAvatarSetTool } from "./tools/avatar-set.js";
 import { createAvatarBrowseTool } from "./tools/avatar-browse.js";
 import { createOnboardingCompleteTool } from "./tools/onboarding-complete.js";

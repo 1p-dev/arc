@@ -11,20 +11,25 @@ vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
   resolveAgentWorkspaceDir: editMocks.resolveWorkspace,
 }));
 
-vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-agents")>()),
+// `easy-agents` was one seam over two gateway modules; the doubles follow
+// the code to each. A double left on the seam would be inert.
+vi.mock("../../easyclaw/src/agents/sandbox/ownership.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   assertOwnerOrThrow: () => undefined,
+}));
+vi.mock("../../easyclaw/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   isAgentSandboxed: () => true,
 }));
 
-vi.mock("easy/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-registry")>()),
+vi.mock("../../easyclaw/src/agents/tools/registry/agent-tool-config.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   deleteAgentToolConfig: vi.fn(),
   setAgentToolConfig: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/tool-policy", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/tool-policy")>()),
+vi.mock("../../easyclaw/src/agents/tools/policy/agent-groups.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   isKnownGroup: () => true,
 }));
 
@@ -39,7 +44,7 @@ vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceGet: vi.fn(),
 }));
 
-import { createSandboxAgentEditTool } from "../../plugin/src/tools/sandbox-agent-edit.js";
+import { createSandboxAgentEditTool } from "../../easyclaw/src/agents/sandbox/tools/agent-edit.js";
 
 let root: string;
 let customWorkspace: string;

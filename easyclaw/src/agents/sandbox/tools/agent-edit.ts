@@ -14,22 +14,23 @@
  */
 import * as fs from "fs/promises";
 import * as path from "path";
-import {
-  assertOwnerOrThrow,
-  ENGRAM_AGENT_ID,
-  isAgentSandboxed,
-} from "easy/plugin-sdk/easy-agents";
-import { resolveAgentWorkspaceDir } from "easy/plugin-sdk/easy-agent-workspace";
+import { assertOwnerOrThrow } from "../ownership.js";
+import { ENGRAM_AGENT_ID } from "../../policy/system-agents.js";
+import { isAgentSandboxed } from "../sandboxed-agents.js";
+import { resolveAgentWorkspaceDir } from "../../registry/agent-workspace.js";
 
-import { setAgentToolConfig, deleteAgentToolConfig } from "easy/plugin-sdk/easy-tool-registry";
-import { isKnownGroup } from "easy/plugin-sdk/tool-policy";
 import {
-  insertShare,
+  deleteAgentToolConfig,
+  setAgentToolConfig,
+} from "../../tools/registry/agent-tool-config.js";
+import { isKnownGroup } from "../../tools/policy/agent-groups.js";
+import {
   deleteShare,
   getShare,
+  insertShare,
   listSharesForAgent,
-} from "easy/plugin-sdk/easy-workspaces";
-import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
+} from "../../../workspaces/sandbox.js";
+import { workspaceGet } from "../../../workspaces/manager.js";
 type Edits = {
   group?: string;
   alsoAllow?: string[];
