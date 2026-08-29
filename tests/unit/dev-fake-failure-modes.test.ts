@@ -10,26 +10,27 @@ import {
   pickRandomFailMode,
   readFailEveryConfig,
   resolveFailMode,
-  resolveStreamFailAfterChunks,
   shouldFailEvery,
 } from "../../plugin/src/dev-fake-provider/failure-modes.js";
 
 /**
- * `failure-modes.ts` is 261 lines with no test of its own. It is the fixture
- * every provider-failure drill runs through, so a change here silently changes
- * what those drills exercise -- the failure a tester thinks they provoked is
- * not the failure the gateway classified.
+ * `failure-modes.ts` is the fixture every provider-failure drill runs through,
+ * so a change here silently changes what those drills exercise -- the failure a
+ * tester thinks they provoked is not the failure the gateway classified.
  *
- * Two things beyond the plumbing are pinned because the module's header argues
- * for them and nothing else holds them:
+ * **Read `plugin/src/dev-fake-provider/mid-stream-failure.test.ts` first.** It
+ * is the colocated suite and it already owns the mid-stream half: that only the
+ * two `stream-*` modes classify as mid-stream, that they stay out of the random
+ * pool, that they are reachable by name, the frame-count override, and the
+ * degrade to a pre-output error on a non-streaming request. Nothing here
+ * repeats it.
  *
- *  - `error random` must NEVER pick a mid-stream mode. Mid-stream failure is a
- *    targeted instrument (partial content, then death, no usage block); making
- *    `random` sometimes do that would change every existing drill without
- *    anyone noticing.
- *  - each response body embeds the keywords openclaw's failover matchers key
- *    on, which is the whole point of the fixture. The status codes and the
- *    error `type` strings are that contract.
+ * What was NOT held anywhere, and is held here: the mode vocabulary itself, the
+ * response contract (each body embeds the keywords openclaw's failover matchers
+ * key on, which is the whole point of the fixture), and the entire trigger
+ * layer -- `resolveFailMode`, `readFailEveryConfig`, `shouldFailEvery` and the
+ * `decideFailure` precedence that decides, per request, whether a turn fails at
+ * all.
  */
 
 describe("the mode vocabulary", () => {
@@ -48,14 +49,15 @@ describe("the mode vocabulary", () => {
     expect([...MID_STREAM_FAIL_MODES]).toEqual(["stream-error", "stream-drop"]);
   });
 
-  it("every mid-stream mode is also an ordinary mode", () => {
+  it("every mid-stream mode is also an ordinary mode, and a non-string is neither", () => {
+    // Which modes are mid-stream is the colocated suite's; the containment
+    // relation and the non-string guard are not.
     for (const mode of MID_STREAM_FAIL_MODES) {
       expect(isFakeFailMode(mode)).toBe(true);
-      expect(isMidStreamFailMode(mode)).toBe(true);
     }
-    expect(isMidStreamFailMode("rate-limit")).toBe(false);
     expect(isFakeFailMode("nonsense")).toBe(false);
     expect(isFakeFailMode(42)).toBe(false);
+    expect(isMidStreamFailMode(42)).toBe(false);
   });
 
   it("resolveFailMode falls back to rate-limit for anything unrecognised", () => {
@@ -93,16 +95,9 @@ describe("failureResponseFor", () => {
 });
 
 describe("pickRandomFailMode", () => {
-  it("never picks a mid-stream mode, at either end of the range", () => {
-    // The rule the header argues for: `error random` means "some provider
-    // error", and a mid-stream failure has to be asked for by name.
-    for (const value of [0, 0.25, 0.5, 0.75, 0.999999]) {
-      const mode = pickRandomFailMode(() => value);
-      expect(isMidStreamFailMode(mode), `${value} -> ${mode}`).toBe(false);
-      expect(isFakeFailMode(mode)).toBe(true);
-    }
-  });
-
+  // That the pool excludes the mid-stream modes is the colocated suite's claim.
+  // These two are the other half of the same function: that it reaches
+  // everything else, and what it does at the edge of the range.
   it("reaches every non-mid-stream mode across the range", () => {
     const pool = FAKE_FAIL_MODES.filter((m) => !isMidStreamFailMode(m));
     const seen = new Set(pool.map((_, i) => pickRandomFailMode(() => i / pool.length)));
@@ -115,6 +110,11 @@ describe("pickRandomFailMode", () => {
 });
 
 describe("parseFailDirective", () => {
+  // The colocated suite proves ONE directive reaches a mid-stream mode by name.
+  // The grammar -- which spellings mean random, and what must fall through to an
+  // ordinary echo -- is here, because a typo turning into an injected failure is
+  // the way a drill lies to the person running it.
+
   it.each(["error", "error random", "fail random", "  ERROR  ", "Error Random"])(
     "reads %s as random",
     (text) => {
@@ -179,17 +179,6 @@ describe("the fail-every cadence", () => {
     ]);
     expect(shouldFailEvery(3, 0)).toBe(false);
     expect(shouldFailEvery(0, 3)).toBe(false);
-  });
-
-  it("resolveStreamFailAfterChunks defaults to 2 so there is always real partial output", () => {
-    expect(resolveStreamFailAfterChunks({})).toBe(2);
-    expect(resolveStreamFailAfterChunks({ EASY_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER: "5" })).toBe(5);
-    for (const raw of ["0", "-1", "abc", ""]) {
-      expect(
-        resolveStreamFailAfterChunks({ EASY_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER: raw }),
-        raw,
-      ).toBe(2);
-    }
   });
 });
 

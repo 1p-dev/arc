@@ -121,4 +121,39 @@ describe("isSubscriptionServed: any OAuth credential of the provider proves the 
     vi.mocked(resolveAuthStorePathForDisplay).mockReturnValue(storePath);
     expect(isSubscriptionServed("anthropic")).toBe(false);
   });
+
+  // Added by chunk 11 before the move: the two claims the module's header makes
+  // that nothing here held.
+
+  it("is unaffected by AVAILABILITY: a disabled or cooled account still proves the plan", () => {
+    // The header states this as a separate axis, and it is the one that would
+    // reintroduce #524 from the other direction: an operator who switches an
+    // account off for the afternoon has not stopped paying for the plan, and a
+    // routing decision that says otherwise sends the turn to a per-token model.
+    writeStore({
+      "anthropic:frank": {
+        ...OAUTH("anthropic"),
+        disabled: true,
+        cooldownUntil: "2099-01-01T00:00:00.000Z",
+      },
+    });
+    expect(isSubscriptionServed("anthropic")).toBe(true);
+  });
+
+  it.each([
+    ["a profiles value that is not an object", { version: 1, profiles: [] }],
+    ["no profiles key at all", { version: 1 }],
+    ["a null credential", { version: 1, profiles: { "anthropic:default": null } }],
+    ["a scalar credential", { version: 1, profiles: { "anthropic:default": "oauth" } }],
+  ])("reads %s as unclassified rather than throwing", (_label, document) => {
+    // A malformed STORE was covered; a well-formed store with malformed
+    // CONTENTS was not, and the loop walks `Object.entries` of whatever it
+    // finds. Each of these reaches a different guard.
+    storeDir = fs.mkdtempSync(path.join(os.tmpdir(), "model-billing-"));
+    const storePath = path.join(storeDir, "auth-profiles.json");
+    fs.writeFileSync(storePath, JSON.stringify(document));
+    vi.mocked(resolveAuthStorePathForDisplay).mockReturnValue(storePath);
+    expect(() => isSubscriptionServed("anthropic")).not.toThrow();
+    expect(isSubscriptionServed("anthropic")).toBe(false);
+  });
 });
