@@ -66,7 +66,7 @@ import { createAudioSayTool } from "./tools/audio-say.js";
 import { createServeFileTool } from "./tools/serve-file.js";
 import { createHostSiteTool } from "./tools/host-site.js";
 import { createWhatsAppConnectTool } from "./tools/whatsapp-connect.js";
-import { createSiteAdminTool } from "./tools/site-admin.js";
+import { createSiteAdminTool } from "easy/plugin-sdk/easy-site-admin";
 import { createDebugSessionListTool } from "./tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "./tools/debug-session-read.js";
 import { createChatInfoTool } from "./tools/chat-info.js";

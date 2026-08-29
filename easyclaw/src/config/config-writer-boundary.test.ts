@@ -469,7 +469,9 @@ describe("production config writer boundary", () => {
     const callers = [
       ["plugin/src/tools/agent-create.ts", /\bmutateConfigFile\b/u],
       ["plugin/src/agent-delete-core.ts", /\bmutateConfigFile\b/u],
-      ["plugin/src/tools/site-admin.ts", /\bconfigWriteLease\b/u],
+      // Moved into the gateway in plugin-migration chunk 14. The ratchet
+      // follows the code: this writer must still go through the lease.
+      ["easyclaw/src/agents/tools/site-admin.ts", /\bconfigWriteLease\b/u],
     ] as const;
 
     for (const [caller, requiredBoundary] of callers) {
@@ -485,6 +487,31 @@ describe("production config writer boundary", () => {
     expect(deleteSource).toMatch(/agentFileDeleteIds\s*:/u);
     expect(provisionSource).toMatch(/agentFileReviveIds:\s*\["debugger"\]/u);
     expect(provisionSource).toMatch(/agentFileReviveIds:\s*createdCoreAgentIds/u);
+  });
+
+  it("guards files that exist, and the ones it names are the real writers", async () => {
+    // The ratchet above reads its targets BY PATH. `fs.readFile` throws on a
+    // vanished file, so a move that forgets to repoint fails loudly -- but a
+    // path repointed at some other file that happens to satisfy the pattern
+    // would pass while guarding nothing. These two checks close that: the
+    // named files exist, and the site_admin entry names the file that actually
+    // defines the tool.
+    const guarded = [
+      "plugin/src/tools/agent-create.ts",
+      "plugin/src/agent-delete-core.ts",
+      "easyclaw/src/agents/tools/site-admin.ts",
+    ];
+    for (const relativePath of guarded) {
+      await expect(
+        fs.access(path.join(REPO_ROOT, relativePath)),
+        `${relativePath} is named by the writer ratchet but does not exist`,
+      ).resolves.toBeUndefined();
+    }
+
+    const siteAdmin = await readRepoSource("easyclaw/src/agents/tools/site-admin.ts");
+    // Identity, not just a matching pattern: this is the site_admin tool.
+    expect(siteAdmin).toMatch(/name:\s*"site_admin"/u);
+    expect(siteAdmin).toMatch(/export function createSiteAdminTool\b/u);
   });
 
   it("keeps raw plugin config writers away from the canonical live config", async () => {

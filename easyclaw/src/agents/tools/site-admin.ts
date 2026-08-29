@@ -16,9 +16,9 @@ import {
   clearUpdateGate,
   UPDATE_LOCK_STALE_MS,
   type UpdateCompletionOutcome,
-} from "easy/plugin-sdk/update-gate";
-import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
-import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
+} from "../../update-gate/index.js";
+import { getEasyBuildInfo } from "../../platform/build-info.js";
+import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import {
   diffConfig,
   diffUnretainedRequest,
@@ -34,18 +34,17 @@ import {
 // OPENCLAW_CONFIG_PATH and OPENCLAW_STATE_DIR (k8s tenants put the real file at
 // `<state-dir>/openclaw.json`, NOT `~/.openclaw/openclaw.json`). Use the getter
 // at every read/write site, never cache the value.
-import { getConfigPath, getStateDir } from "easy/plugin-sdk/easy-paths";
-import { resolveDefaultAgentWorkspaceDirSync } from "easy/plugin-sdk/easy-agent-workspace";
+import { resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
+import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import {
-  acquireConfigLock,
   agentFilesMode,
-  composeAgentsIntoConfig,
   readAgentEntryFile,
   stripAgentsListForDisk,
-} from "easy/plugin-sdk/easy-config";
-import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
-function configPath(): string { return getConfigPath(); }
-function backupDir(): string { return path.join(getStateDir(), "config-backups"); }
+} from "../../config/agent-files.js";
+import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
+import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
+function configPath(): string { return resolveEasyConfigPath(); }
+function backupDir(): string { return path.join(resolveEasyStateDir(), "config-backups"); }
 
 /**
  * Validate a config object against the gateway's Zod schema by writing it
@@ -64,9 +63,7 @@ const VALIDATOR_UNAVAILABLE_PREFIX = "__SCHEMA_VALIDATOR_UNAVAILABLE__:";
 async function validateConfig(config: Record<string, any>): Promise<string[] | null> {
   const tmpPath = configPath() + ".validate-tmp";
   try {
-    const { readConfigFileSnapshotForWrite } = await import(
-      /* webpackIgnore: true */ "easy/plugin-sdk/config-runtime"
-    );
+    const { readConfigFileSnapshotForWrite } = await import("../../config/io.js");
 
     // Write candidate config to a temp file
     await fs.writeFile(tmpPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
@@ -322,13 +319,11 @@ async function writeConfig(
     await release();
   };
   try {
-    const {
-      isConfigWriteConflictError,
-      readConfigFileSnapshotForWrite,
-      writeConfigFile,
-    } = await import(
-      /* webpackIgnore: true */ "easy/plugin-sdk/config-runtime"
-    );
+    const [{ readConfigFileSnapshotForWrite, writeConfigFile }, { isConfigWriteConflictError }] =
+      await Promise.all([
+        import("../../config/io.js"),
+        import("../../config/write-transaction.js"),
+      ]);
     const baseline = await readConfigFileSnapshotForWrite();
     let before: Record<string, any> = {};
     let beforeRaw: string | null = null;
@@ -1230,11 +1225,9 @@ export function createSiteAdminTool(sessionKey?: string) {
             typeof params.reason === "string" && params.reason.trim()
               ? `site_admin: ${params.reason.trim().slice(0, 160)}`
               : "site_admin";
-          let scheduled: import("easy/plugin-sdk/gateway-restart").ScheduledRestart;
+          let scheduled: import("../../infra/restart.js").ScheduledRestart;
           try {
-            const { scheduleGatewaySigusr1Restart } = await import(
-              /* webpackIgnore: true */ "easy/plugin-sdk/gateway-restart"
-            );
+            const { scheduleGatewaySigusr1Restart } = await import("../../infra/restart.js");
             scheduled = scheduleGatewaySigusr1Restart({ delayMs: 0, reason });
           } catch (e: any) {
             return err("restart_failed", e?.message ?? String(e));
@@ -1271,7 +1264,7 @@ export function createSiteAdminTool(sessionKey?: string) {
           try {
             const targetVersion =
               ((globalThis as any).__updateGateCurrentVersion as string | undefined) ??
-              getBuildInfo().version;
+              getEasyBuildInfo().version;
             const result = await beginUpdateWalkthrough({
               mainWorkspace: mainWs,
               sessionKey,
@@ -1313,7 +1306,7 @@ export function createSiteAdminTool(sessionKey?: string) {
 
         case "clear_update": {
           const mainWs = resolveDefaultAgentWorkspaceDirSync(config);
-          const currentVersion = getBuildInfo().version;
+          const currentVersion = getEasyBuildInfo().version;
           const reason = typeof params.reason === "string" && params.reason.length > 0
             ? params.reason
             : "walkthrough-complete";

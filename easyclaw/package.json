@@ -301,6 +301,10 @@
       "types": "./dist/plugin-sdk/easy-sessions.d.ts",
       "default": "./dist/plugin-sdk/easy-sessions.js"
     },
+    "./plugin-sdk/easy-site-admin": {
+      "types": "./dist/plugin-sdk/easy-site-admin.d.ts",
+      "default": "./dist/plugin-sdk/easy-site-admin.js"
+    },
     "./plugin-sdk/easy-skills": {
       "types": "./dist/plugin-sdk/easy-skills.d.ts",
       "default": "./dist/plugin-sdk/easy-skills.js"

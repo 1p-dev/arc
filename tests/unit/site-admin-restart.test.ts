@@ -13,11 +13,17 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 const sched = vi.hoisted(() => ({ schedule: vi.fn() }));
 
-vi.mock("easy/plugin-sdk/gateway-restart", () => ({
+// The double names the module the code IMPORTS. site_admin is a gateway module
+// now and dynamically imports `infra/restart.js` directly; a double of the old
+// `easy/plugin-sdk/gateway-restart` seam is inert against it. `importOriginal`
+// keeps the rest of that module real -- a bare factory would blank the other
+// restart exports the graph needs.
+vi.mock("../../easyclaw/src/infra/restart.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   scheduleGatewaySigusr1Restart: (opts: unknown) => sched.schedule(opts),
 }));
 
-import { createSiteAdminTool } from "../../plugin/src/tools/site-admin.js";
+import { createSiteAdminTool } from "../../easyclaw/src/agents/tools/site-admin.js";
 
 let tempDir: string;
 const savedEnv: Record<string, string | undefined> = {};

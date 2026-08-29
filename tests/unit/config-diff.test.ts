@@ -6,7 +6,7 @@ import {
   summariseConfigDiff,
   unpersistedAgentIds,
   withoutGeneratedConfigMeta,
-} from "../../plugin/src/tools/config-diff.js";
+} from "../../easyclaw/src/agents/tools/config-diff.js";
 import { stripAgentsListForDisk } from "easy/plugin-sdk/easy-config";
 
 // #73: the config writer reports back what changed (the diff alert) on every
