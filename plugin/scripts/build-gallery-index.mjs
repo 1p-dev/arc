@@ -32,7 +32,11 @@ import { createRequire } from "module";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pluginRoot = path.resolve(__dirname, "..");
 const registrySrc = path.join(pluginRoot, "src", "template-registry.ts");
-const outputPath = path.join(pluginRoot, "templates", "packs", "_gallery-index.json");
+// Output override, for the test that proves the build cannot pick up a
+// developer's own templates. Nothing in the product sets it.
+const outputPath =
+  process.env.AGENCY_GALLERY_INDEX_OUT ||
+  path.join(pluginRoot, "templates", "packs", "_gallery-index.json");
 
 // ---------------------------------------------------------------------------
 // 1. Bundle template-registry.ts into a temporary ESM module so we can run
@@ -117,7 +121,9 @@ const registry = require(tmpFile);
 // Tell the CJS-loaded registry where bundled templates live. At plugin
 // runtime this is derived from import.meta.url, which is undefined under
 // CJS -- so we inject it explicitly here.
-process.env.AGENCY_BUNDLED_TEMPLATES_DIR = path.join(pluginRoot, "templates");
+// `??=`, not `=`: the test that proves this build cannot pick up a
+// developer's own templates points it at a fixture instead.
+process.env.AGENCY_BUNDLED_TEMPLATES_DIR ??= path.join(pluginRoot, "templates");
 
 const templates = await registry.loadTemplates();
 const summaries = templates
