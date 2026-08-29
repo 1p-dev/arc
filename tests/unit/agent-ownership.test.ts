@@ -20,7 +20,7 @@ import {
   getAllAgentOwners,
   loadAgentOwnershipCache,
   setAgentOwner,
-} from "../../plugin/src/agent-ownership.js";
+} from "../../easyclaw/src/agents/sandbox/ownership.js";
 
 let directory = "";
 let statePath = "";

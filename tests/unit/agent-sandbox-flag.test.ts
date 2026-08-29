@@ -23,7 +23,7 @@ import {
   isActiveSandboxMode,
   isAgentSandboxed,
   listSandboxedAgents,
-} from "../../plugin/src/agent-sandbox.js";
+} from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
 
 let directory = "";
 let configPath = "";
