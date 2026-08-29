@@ -169,6 +169,11 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // the owner, and putting it in config-path.ts makes a cycle (config-path already
     // imports home-dir).
     { subpath: "easy-orchestration", modules: 3 },
+    // Chunk 04's job sandbox builders: the exec-wrapper uid decision and the
+    // worker's sandbox prompt block. Two modules -- itself and
+    // `orchestration/sandbox-constraints.ts` -- because its only other import
+    // is the orchestration type vocabulary, which is erased.
+    { subpath: "easy-job-sandbox", modules: 2 },
     { subpath: "easy-routing", modules: 4 },
     // The domain event bus, its publishers, its store and the maintenance
     // pass. 31 = the store seam's 26 plus the four event modules and the
@@ -191,7 +196,11 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // 3,486 is most of the anthropic entry's own 4,200 ceiling. Both of these reach it
     // through the config graph, which pulls the plugin runtime; neither reaches a channel
     // extension, which is the line that matters, but neither is cheap either.
-    { subpath: "easy-agents", modules: 3487 },
+    // 3,487 -> 3,493, measured 2026-08-29 by chunk 04 with the metafile diff: the
+    // five agent predicates it moved (sandbox flag, ownership, skill role,
+    // profiles and their built-in data) plus `config/mutate.ts`, whose own
+    // dependencies this graph already carried. Still no channel extension.
+    { subpath: "easy-agents", modules: 3493 },
     { subpath: "easy-config", modules: 3487 },
     // Both measured 2026-08-29 after side chunk R4 cut the two edges behind the former
     // "known exception" rows. easy-sessions was 8,685, the 2026-08-13 incident's own

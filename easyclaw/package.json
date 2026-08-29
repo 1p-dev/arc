@@ -709,6 +709,10 @@
       "types": "./dist/plugin-sdk/easy-projects-scope.d.ts",
       "default": "./dist/plugin-sdk/easy-projects-scope.js"
     },
+    "./plugin-sdk/easy-job-sandbox": {
+      "types": "./dist/plugin-sdk/easy-job-sandbox.d.ts",
+      "default": "./dist/plugin-sdk/easy-job-sandbox.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

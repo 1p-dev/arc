@@ -120,6 +120,13 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-orchestration.ts"),
       },
       {
+        // Migration seam for the job sandbox builders (the exec wrapper's uid
+        // decision and the worker's sandbox prompt block). Source rather than
+        // dist so the byte-for-byte prompt pin runs against the real text.
+        find: /^openclaw\/plugin-sdk\/easy-job-sandbox$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-job-sandbox.ts"),
+      },
+      {
         // Migration seam for the platform layout fact (canon/paths.ts): every
         // state, config, workspace, skills and Fold path the plugin resolves.
         // Source rather than dist, same reason.
