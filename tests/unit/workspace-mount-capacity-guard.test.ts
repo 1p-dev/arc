@@ -7,7 +7,7 @@ import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestr
 import {
   configureGoogleWorkspaceDriveRuntime,
   resetGoogleWorkspaceDriveRuntimeForTests,
-} from "../../plugin/src/google-workspace-drive.js";
+} from "../../easyclaw/src/workspaces/google-workspace-drive.js";
 import { workspaceMountAdd } from "../../plugin/src/tools/workspace-manager.js";
 import {
   resetWorkspaceRemoteSizeCacheForTests,

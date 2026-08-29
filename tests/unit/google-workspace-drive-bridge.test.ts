@@ -10,7 +10,7 @@ import {
   redactGoogleWorkspaceDriveSecrets,
   resetGoogleWorkspaceDriveRuntimeForTests,
   resolveGoogleWorkspaceDriveFs,
-} from "../../plugin/src/google-workspace-drive.js";
+} from "../../easyclaw/src/workspaces/google-workspace-drive.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { workspaceSyncAll } from "../../plugin/src/tools/workspace-manager.js";
 import {

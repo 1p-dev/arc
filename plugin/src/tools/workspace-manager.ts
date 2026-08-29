@@ -19,17 +19,8 @@ import type {
   Workspace,
   WorkspaceMountPoint,
 } from "easy/plugin-sdk/easy-orchestration";
-import { resolveWorkspaceBase } from "easy/plugin-sdk/easy-workspaces";
 import {
-  pollOperationToCompletion,
-  rcloneRc,
-  workspaceMountHasSuccessfulSync,
-  workspaceRemoteGetForProject,
-  workspaceRemoteMkdir,
-  workspaceRemoteSize,
-  workspaceSyncMount,
-} from "./workspace-sync.js";
-import {
+  resolveWorkspaceBase,
   assessMountMirror,
   assessWorkspaceMountCapacity,
   classifySyncError,
@@ -45,6 +36,15 @@ import {
   type MountPathInfo,
   type WorkspaceMountCapacityDecision,
 } from "easy/plugin-sdk/easy-workspaces";
+import {
+  pollOperationToCompletion,
+  rcloneRc,
+  workspaceMountHasSuccessfulSync,
+  workspaceRemoteGetForProject,
+  workspaceRemoteMkdir,
+  workspaceRemoteSize,
+  workspaceSyncMount,
+} from "./workspace-sync.js";
 import { foldDetach } from "./fold-manager.js";
 import { isFoldConfigured } from "./fold-client.js";
 import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";

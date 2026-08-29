@@ -9,13 +9,11 @@ import {
   hasSyncBaselineForMount,
   hasSyncBaselineForPair,
   recordSyncBaseline,
+  redactGoogleWorkspaceDriveSecrets,
+  resolveGoogleWorkspaceDriveFs,
 } from "easy/plugin-sdk/easy-workspaces";
 import { getJob } from "../registry.js";
 import { OAUTH_PROVIDERS } from "easy/plugin-sdk/easy-orchestration";
-import {
-  redactGoogleWorkspaceDriveSecrets,
-  resolveGoogleWorkspaceDriveFs,
-} from "../google-workspace-drive.js";
 import type {
   OAuthProvider,
   OAuthSession,

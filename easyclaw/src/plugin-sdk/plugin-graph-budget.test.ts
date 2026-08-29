@@ -238,9 +238,10 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     { subpath: "easy-projects-scope", modules: 129 },
     // Chunk 08's Workspace layer: the path guard and every read and mutation on
     // a Workspace on disk, the browser-cache contract for a Workspace file URL,
-    // and since series 08c the sync baseline record, the mount and scheduler
-    // policy and the instance-wide transfer queue.
-    // 32 = the file layer's 7 (the two file modules, the canon paths,
+    // and since series 08c/08d the sync baseline record, the mount and scheduler
+    // policy, the instance-wide transfer queue and the Google Workspace Drive
+    // bridge.
+    // 34 = the file layer's 7 (the two file modules, the canon paths,
     // config-path and env-names, infra/home-dir, and the seam), the three
     // modules that arrived, the orchestration store's graph behind the baseline
     // record (21 of the 26 the easy-orchestration-db row measures: the rest are
@@ -250,9 +251,12 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // the plugin: `sync-baselines.ts` read the same store through
     // `easy/plugin-sdk/easy-orchestration-db` before it moved. The mount policy
     // stays arithmetic with no I/O, and the queue adds only the global-singleton
-    // helper, which the store graph already carries. Measured 2026-08-29 with
-    // the metafile method above; reaches no channel extension.
-    { subpath: "easy-workspaces", modules: 32 },
+    // helper, which the store graph already carries. The Drive bridge is the
+    // last two: it takes its credentials from a runtime the gateway registers
+    // at RPC time rather than from a client library, so it reaches nothing else.
+    // Measured 2026-08-29 with the metafile method above; reaches no channel
+    // extension.
+    { subpath: "easy-workspaces", modules: 34 },
     { subpath: "easy-paths", modules: 5 },
     { subpath: "easy-infra", modules: 7 },
     { subpath: "easy-platform", modules: 7 },
