@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { agentApplier, type ApplyContext } from "../../plugin/src/backup/apply.js";
 import type { ManifestEntity } from "../../plugin/src/backup/manifest.js";
 import { mutateConfigFile } from "easy/plugin-sdk/easy-config";
+// mutateConfigFile hands the mutator a Record<string, any>, so the roster entry
+// needs its type named here to be checked at all.
+import type { AgentConfig } from "../../easyclaw/src/config/types.agents.js";
 
 let root: string;
 let configPath: string;
@@ -128,7 +131,7 @@ describe("backup config rollback", () => {
 
     await mutateConfigFile(
       (fresh) => {
-        const agent = fresh.agents?.list?.find((entry) => entry.id === "work");
+        const agent = fresh.agents?.list?.find((entry: AgentConfig) => entry.id === "work");
         if (!agent) throw new Error("fixture agent missing after backup apply");
         agent.name = "External Winner";
         agent.model = "winner/model";

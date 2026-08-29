@@ -11,7 +11,9 @@ import {
   setDbPathForTests,
   sqlParams,
 } from "easy/plugin-sdk/easy-orchestration-db";
-import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
+import { startExport } from "../../plugin/src/backup/export.js";
+// The record type is the registry's; export.js imports it without re-exporting.
+import type { ExportRecord } from "../../plugin/src/backup/registry.js";
 import {
   applyImport,
   createImportRecord,

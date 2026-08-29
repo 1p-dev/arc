@@ -97,7 +97,9 @@ describe("Google Workspace OAuth material projection", () => {
 
   it("refreshes once, caches the access token in memory and returns only the token", async () => {
     let now = 1_000_000;
-    const fetch = vi.fn(async () =>
+    // Declared with the arguments the projector passes, so `mock.calls[0][1]` is
+    // the RequestInit this case reads rather than an element of an empty tuple.
+    const fetch = vi.fn(async (_url: URL | RequestInfo, _init?: RequestInit) =>
       new Response(
         JSON.stringify({
           access_token: "temporary-access-token", // secret-scan-ok
@@ -121,7 +123,8 @@ describe("Google Workspace OAuth material projection", () => {
     expect(first.toString("utf8")).toBe("temporary-access-token");
     expect(second.toString("utf8")).toBe("temporary-access-token");
     expect(fetch).toHaveBeenCalledTimes(1);
-    const request = fetch.mock.calls[0]?.[1] as RequestInit;
+    const request = fetch.mock.calls[0]?.[1];
+    if (!request) throw new Error("the projector did not call fetch with a request init");
     expect(request.method).toBe("POST");
     expect(String(request.body)).toContain("grant_type=refresh_token");
     expect(String(request.body)).toContain("refresh_token=refresh-token"); // secret-scan-ok

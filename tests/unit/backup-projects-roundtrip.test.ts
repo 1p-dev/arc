@@ -15,7 +15,9 @@ import {
   setEntityProjects,
   setSessionProjectId,
 } from "easy/plugin-sdk/projects";
-import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
+import { startExport } from "../../plugin/src/backup/export.js";
+// The record type is the registry's; export.js imports it without re-exporting.
+import type { ExportRecord } from "../../plugin/src/backup/registry.js";
 import {
   applyImport,
   createImportRecord,

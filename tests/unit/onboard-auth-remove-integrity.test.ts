@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
 
 const paths = vi.hoisted(() => ({ configPath: "" }));
 const coreAuth = vi.hoisted(() => ({
@@ -101,7 +102,9 @@ describe("handleOnboardAuthRemove auth-store integrity (#351)", () => {
   let rootDir: string;
   let stateDir: string;
   let storePath: string;
-  let killSpy: ReturnType<typeof vi.spyOn>;
+  // `ReturnType<typeof vi.spyOn>` drops the generics and resolves to the
+  // constraint, which no concrete spy satisfies; name the spied function.
+  let killSpy: MockInstance<typeof process.kill>;
   let savedEnv: Map<string, string | undefined>;
 
   beforeEach(() => {

@@ -20,7 +20,9 @@ import {
   setDbPathForTests,
   sqlParams,
 } from "easy/plugin-sdk/easy-orchestration-db";
-import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
+import { startExport } from "../../plugin/src/backup/export.js";
+// The record type is the registry's; export.js imports it without re-exporting.
+import type { ExportRecord } from "../../plugin/src/backup/registry.js";
 import {
   applyImport,
   createImportRecord,
@@ -167,7 +169,12 @@ function installLegacyV5Manifest(record: ExportRecord, importId: string): void {
     name.endsWith(".master-manifest.json")
   );
   if (!sidecar) throw new Error("export master manifest not found");
-  const manifest = readExportManifest(record) as MasterManifestV6 & { schemaVersion: number };
+  // Omit, not intersect: `6 & number` is `6`, so an intersection cannot widen
+  // the literal this fixture has to downgrade.
+  const manifest = readExportManifest(record) as Omit<MasterManifestV6, "schemaVersion"> & {
+    schemaVersion: number;
+    projects: MasterManifestV6["projects"];
+  };
   manifest.schemaVersion = 5;
   for (const project of manifest.projects) delete (project as { defaultWorkspaceSourceId?: string | null }).defaultWorkspaceSourceId;
   writeFileSync(

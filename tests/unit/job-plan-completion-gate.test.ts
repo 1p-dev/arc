@@ -247,7 +247,7 @@ describe("#272 completion gate", () => {
     expect((await getJob(JOB_ID))?.status).toBe("completed");
 
     const messages = await listMessages(JOB_ID);
-    const note = messages.find((m) => m.subject.includes("plan items still unchecked"));
+    const note = messages.find((m) => m.subject?.includes("plan items still unchecked"));
     expect(note?.body).toContain("Operator accepted the draft");
   });
 
@@ -318,7 +318,7 @@ describe("#272 completion gate", () => {
     expect((await getJob(JOB_ID))?.status).toBe("completed");
 
     const messages = await listMessages(JOB_ID);
-    const note = messages.find((m) => m.subject.includes("plan items still unchecked"));
+    const note = messages.find((m) => m.subject?.includes("plan items still unchecked"));
     expect(note?.body).toContain("Operator accepted the draft as final");
   });
 

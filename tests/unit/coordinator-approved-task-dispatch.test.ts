@@ -250,7 +250,7 @@ describe("#371 recovered coordinator dispatching an approved task", () => {
     // The recovery message must name the dispatch route, since this is what a
     // recovering coordinator actually reads.
     const recovery = (await listMessages(JOB_ID)).find((message) =>
-      message.subject.startsWith("Auto-recovered:"),
+      message.subject?.startsWith("Auto-recovered:"),
     );
     expect(recovery?.body).toMatch(/do NOT submit another plan/i);
     expect(recovery?.body).toContain("task_spawn_worker");

@@ -48,7 +48,9 @@ import {
   registerMemorySystem,
   writeSettings,
 } from "../../plugin/src/memory-systems.js";
-import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
+import { startExport } from "../../plugin/src/backup/export.js";
+// The record type is the registry's; export.js imports it without re-exporting.
+import type { ExportRecord } from "../../plugin/src/backup/registry.js";
 import { projectSkillArchiveBase } from "../../plugin/src/backup/pack.js";
 import {
   applyImport,

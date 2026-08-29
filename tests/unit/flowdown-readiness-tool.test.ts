@@ -38,24 +38,33 @@ afterEach(() => {
   rmSync(dbRoot, { recursive: true, force: true });
 });
 
+// `webhookEventScope` reads the declaration only, but a subscription is a whole
+// registry row: built here in full so a new required field is caught rather than
+// cast away, and every field but the declaration is the same for both rows.
+function subscription(declaration: Record<string, unknown>): FlowTriggerSubscription {
+  return {
+    id: "trigger-1",
+    subscriptionId: "sub-1",
+    flowName: "readiness",
+    flowPath: "/tmp/readiness/FLOW.md",
+    workspaceId: "ws_test",
+    type: "webhook",
+    state: "active",
+    declaration,
+    registeredAt: 0,
+    fireCount: 0,
+    nextFireAt: null,
+  };
+}
+
 describe("flowdown_check_readiness tool", () => {
   it("requires webhook subscriptions to cover every expected event type", () => {
-    const subscription = {
-      declaration: {
-        filter: {
-          eventTypes: ["push"],
-        },
-      },
-    } as FlowTriggerSubscription;
+    const pushOnly = subscription({ filter: { eventTypes: ["push"] } });
 
-    expect(webhookEventScope([subscription], ["push", "pull_request"])).toBe("mismatch");
+    expect(webhookEventScope([pushOnly], ["push", "pull_request"])).toBe("mismatch");
     expect(webhookEventScope([
-      subscription,
-      {
-        declaration: {
-          eventTypes: ["pull_request"],
-        },
-      } as FlowTriggerSubscription,
+      pushOnly,
+      subscription({ eventTypes: ["pull_request"] }),
     ], ["push", "pull_request"])).toBe("compatible");
   });
 

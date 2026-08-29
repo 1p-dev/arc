@@ -178,12 +178,16 @@ describe("taskless active run watchdog (#315)", () => {
   it("keeps a job parked when it is already awaiting operator input", async () => {
     const job = makeJob({
       orchestrator: {
+        // The record job_operator_input writes: a summary and the questions
+        // list. `question` was never a field of it, so the cast was hiding a
+        // fixture the orchestrator can never read back.
         pendingReview: {
-          question: "Which account should I bill this to?",
+          summary: "Which account should I bill this to?",
+          questions: ["Which account should I bill this to?"],
           requestedAt: minutesAgo(45),
         },
       },
-    } as Partial<Job>);
+    });
     await saveJob(job);
     await saveRuns(JOB_ID, [makeRun()]);
     await saveTasks(JOB_ID, []);

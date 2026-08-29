@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
 import { chooseOAuthProfileId } from "../../easyclaw/src/agents/auth-profiles/accounts.js";
 
 // Second-subscription overwrite regression: a second, DIFFERENT Anthropic
@@ -83,7 +84,9 @@ function bearerOf(init: RequestInit | undefined): string {
 }
 
 describe("OAuth multi-account connect", () => {
-  let killSpy: ReturnType<typeof vi.spyOn>;
+  // `ReturnType<typeof vi.spyOn>` drops the generics and resolves to the
+  // constraint, which no concrete spy satisfies; name the spied function.
+  let killSpy: MockInstance<typeof process.kill>;
 
   beforeEach(() => {
     vi.clearAllMocks();

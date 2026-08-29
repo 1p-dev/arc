@@ -20,7 +20,9 @@ import {
 } from "../../plugin/src/flowTriggerRegistry.js";
 import { listFlows } from "../../plugin/src/flowList.js";
 import { fireCompiledTrigger } from "../../plugin/src/flowTriggerRuntime.js";
-import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
+import { startExport } from "../../plugin/src/backup/export.js";
+// The record type is the registry's; export.js imports it without re-exporting.
+import type { ExportRecord } from "../../plugin/src/backup/registry.js";
 import {
   createImportRecord,
   importStagingDir,
@@ -35,6 +37,7 @@ import {
   flowPacker,
 } from "../../plugin/src/backup/pack.js";
 import { flowApplier } from "../../plugin/src/backup/apply.js";
+import type { CollisionResolution } from "../../plugin/src/backup/apply.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { DEFAULT_PROJECT_ID, bulkMembership, linkEntity } from "easy/plugin-sdk/projects";
 import {
@@ -796,9 +799,14 @@ describe("backup export -> import round trip (workspace + flow)", () => {
     })).rejects.toThrow(/changed after review/i);
     seedWorkspace();
 
-    // clone is rejected up-front, before any write.
+    // clone is rejected up-front, before any write. "clone" is deliberately not a
+    // CollisionResolution ("overwrite" | "skip"); the cast is what lets the test
+    // hand the runtime the value a stale client would send.
     await expect(
-      applyImport(imp.id, { perEntity: { "workspace:ws_1": "clone" }, missingDeps: "abort" }),
+      applyImport(imp.id, {
+        perEntity: { "workspace:ws_1": "clone" as CollisionResolution },
+        missingDeps: "abort",
+      }),
     ).rejects.toThrow(/clone/i);
 
     // Apply re-validates integrity (it does not re-extract): delete an extracted

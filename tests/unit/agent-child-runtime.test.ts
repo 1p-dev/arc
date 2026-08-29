@@ -70,6 +70,10 @@ describe("agent child runtime boundary", () => {
       command: input.command,
       execCommand: input.command,
       workdir: input.workdir,
+      // The direct arm carries both, and the real builder fills them from the
+      // same source (easyclaw/src/infra/exec-runtime.ts:194). Without it the
+      // mock was a runtime no caller can be handed, and the cast below hid it.
+      transportEnv: input.env,
       env: input.env,
       usePty: false,
       runtimeIdentity: undefined,
@@ -84,7 +88,7 @@ describe("agent child runtime boundary", () => {
         env: { PATH: "/usr/bin" },
         platform: "win32",
       },
-      { prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime },
+      { prepareRuntime: prepareRuntime },
     );
 
     expect(launch).toMatchObject({
@@ -108,6 +112,10 @@ describe("agent child runtime boundary", () => {
       command: input.command,
       execCommand: input.command,
       workdir: input.workdir,
+      // The direct arm carries both, and the real builder fills them from the
+      // same source (easyclaw/src/infra/exec-runtime.ts:194). Without it the
+      // mock was a runtime no caller can be handed, and the cast below hid it.
+      transportEnv: input.env,
       env: input.env,
       usePty: false,
       runtimeIdentity: undefined,
@@ -124,7 +132,7 @@ describe("agent child runtime boundary", () => {
           requireIsolation: true,
           augmentEnvironment,
         },
-        { prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime },
+        { prepareRuntime: prepareRuntime },
       ),
     ).rejects.toThrow(/requires OS identity separation/u);
     expect(augmentEnvironment).not.toHaveBeenCalled();
@@ -138,6 +146,10 @@ describe("agent child runtime boundary", () => {
       command: input.command,
       execCommand: input.command,
       workdir: input.workdir,
+      // The direct arm carries both, and the real builder fills them from the
+      // same source (easyclaw/src/infra/exec-runtime.ts:194). Without it the
+      // mock was a runtime no caller can be handed, and the cast below hid it.
+      transportEnv: input.env,
       env: input.env,
       usePty: false,
       runtimeIdentity: undefined,
@@ -153,7 +165,7 @@ describe("agent child runtime boundary", () => {
           env: { PATH: "/usr/bin" },
           platform: "linux",
         },
-        { prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime },
+        { prepareRuntime: prepareRuntime },
       ),
     ).rejects.toThrow(/requires OS identity separation/u);
   });

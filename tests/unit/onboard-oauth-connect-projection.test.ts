@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
 
 const paths = vi.hoisted(() => ({ root: "", canonicalDir: "", stateDir: "" }));
 const coreAuth = vi.hoisted(() => ({
@@ -42,7 +43,9 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
 }));
 
 describe("OpenAI OAuth connect CLI projection", () => {
-  let killSpy: ReturnType<typeof vi.spyOn>;
+  // `ReturnType<typeof vi.spyOn>` drops the generics and resolves to the
+  // constraint, which no concrete spy satisfies; name the spied function.
+  let killSpy: MockInstance<typeof process.kill>;
 
   beforeEach(() => {
     vi.clearAllMocks();

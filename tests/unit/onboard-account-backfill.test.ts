@@ -44,6 +44,9 @@ function status(storedAccount: AccountProfile): OnboardStatus {
         source: "profile",
         type: "oauth",
         account: storedAccount,
+        // Every real builder sets it (onboard-auth.ts:556, 618, 682); the
+        // fixture was a ProviderInfo the status reader never produces.
+        providerSwitchedOff: false,
       },
     ],
   };
