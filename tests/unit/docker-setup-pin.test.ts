@@ -45,9 +45,15 @@ beforeEach(() => {
   configFile = join(root, "openclaw.json");
 
   // The image ships team-orchestration only; email/easy-models absent here to
-  // prove the guard ignores ids not present in the image.
+  // prove the guard ignores ids not present in the image. The roots mirror
+  // docker-setup.mjs: the two path-rooted plugins under /app, and the email
+  // channel under the gateway's compiled extensions tree.
   writePlugin(join(imageRoot, "team-orchestration"), "team-orchestration", "aac25d0");
-  bundledRoots = ["team-orchestration", "email", "easy-models"].map((id) => join(imageRoot, id));
+  bundledRoots = [
+    join(imageRoot, "team-orchestration"),
+    join(imageRoot, "easy-models"),
+    join(imageRoot, "dist", "extensions", "email"),
+  ];
 });
 
 afterEach(() => {
@@ -106,6 +112,21 @@ describe("pinBundledPlugins", () => {
 
     expect(readFileSync(configFile, "utf-8")).toBe(configRaw);
     expect(existsSync(emailShadow)).toBe(true);
+  });
+
+  it("quarantines a stale email copy once the image ships the bundled extension", () => {
+    // The email channel's image root is dist/extensions/email. A copy left under
+    // the discovery root by an older deploy (origin global, which outranks
+    // bundled when tracked) is moved aside exactly like a team-orchestration one.
+    writePlugin(join(imageRoot, "dist", "extensions", "email"), "email", "r3");
+    const staleEmail = join(discoveryRoot, "email");
+    writePlugin(staleEmail, "email", "old");
+    writeFileSync(configFile, JSON.stringify({ plugins: { load: { paths: [] } } }));
+
+    run();
+
+    expect(existsSync(staleEmail)).toBe(false);
+    expect(existsSync(join(`${staleEmail}.legacy`, "openclaw.plugin.json"))).toBe(true);
   });
 
   it("is idempotent", () => {

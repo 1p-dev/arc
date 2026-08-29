@@ -6,7 +6,12 @@ import { isConfigWriteConflictError } from "./write-transaction.js";
 
 type MutableConfig = Record<string, any>;
 
-const IMAGE_OWNED_PLUGIN_IDS = ["team-orchestration", "email", "easy-models"] as const;
+// Plugins the image owns at `<bundledRoot>/<id>` and loads through
+// `plugins.load.paths`. The email channel is not one of them: it is a bundled
+// gateway extension, discovered from the image's dist tree with origin
+// `bundled` and never through a load path.
+const IMAGE_OWNED_PLUGIN_IDS = ["team-orchestration", "easy-models"] as const;
+const BUNDLED_EMAIL_ID = "email";
 const EASY_RIDER_ORIGIN = "chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb";
 
 export interface ContainerConfigReconcileResult {
@@ -107,7 +112,9 @@ export function applyContainerConfigBootstrap(
   }
   const managedWhatsappRoot = path.join(bundledRoot, "dist", "extensions", "whatsapp");
   const whatsappPresent = manifestId(managedWhatsappRoot) === "whatsapp";
-  if (bundled.size === 0 && !whatsappPresent) return null;
+  const bundledEmailRoot = path.join(bundledRoot, "dist", "extensions", BUNDLED_EMAIL_ID);
+  const emailPresent = manifestId(bundledEmailRoot) === BUNDLED_EMAIL_ID;
+  if (bundled.size === 0 && !whatsappPresent && !emailPresent) return null;
 
   const config = structuredClone(input);
   const changes: string[] = [];
@@ -269,6 +276,37 @@ export function applyContainerConfigBootstrap(
     changes.push("pinned image-owned plugin paths");
   }
 
+  // Retired image root. The email channel was loaded through `<bundledRoot>/email`
+  // before it became a bundled extension, and a tenant config written by an
+  // earlier boot still names that root (or a state-dir alias of it, or another
+  // copy carrying its manifest id, all of which used to be canonicalised onto
+  // it). Discovery reports a missing load path at level error and validation
+  // turns that into a config issue, so the entries are dropped here, before
+  // discovery, on every boot of an image that carries the bundled extension and
+  // no longer carries the root. Per-boot convergence on the image, like the
+  // Google paths below, not a migration; deletable once the fleet floor
+  // contains this change and no tenant config names the root.
+  const retiredEmailRoot = path.join(bundledRoot, BUNDLED_EMAIL_ID);
+  if (emailPresent && manifestId(retiredEmailRoot) !== BUNDLED_EMAIL_ID) {
+    const retiredEmailAliases = new Set([
+      retiredEmailRoot,
+      ...[...quarantinedDiscoveryRoots].map((root) => path.join(root, BUNDLED_EMAIL_ID)),
+    ]);
+    const keptPaths = (load.paths as unknown[]).filter((entry) => {
+      if (typeof entry !== "string") return true;
+      if (retiredEmailAliases.has(entry)) return false;
+      return manifestId(entry) !== BUNDLED_EMAIL_ID;
+    });
+    if (keptPaths.length !== (load.paths as unknown[]).length) {
+      for (const entry of load.paths as unknown[]) {
+        if (!keptPaths.includes(entry)) {
+          changes.push(`removed retired image-owned plugin path ${String(entry)}`);
+        }
+      }
+      load.paths = keptPaths;
+    }
+  }
+
   const removedGooglePaths = new Set([
     "/usr/lib/node_modules/@alfe.ai/openclaw-google",
     "/usr/local/lib/node_modules/@alfe.ai/openclaw-google",
@@ -286,9 +324,15 @@ export function applyContainerConfigBootstrap(
     entries["easy-models"] = { enabled: true };
     changes.push("enabled easy-models");
   }
+  if (emailPresent && entries[BUNDLED_EMAIL_ID] === undefined) {
+    // Seeded only when undefined: an operator's `enabled: false` stays.
+    entries[BUNDLED_EMAIL_ID] = { enabled: true };
+    changes.push("enabled email");
+  }
+  const imageOwnedIds = [...bundled.keys(), ...(emailPresent ? [BUNDLED_EMAIL_ID] : [])];
   const installs = plugins.installs;
   if (installs && typeof installs === "object" && !Array.isArray(installs)) {
-    for (const id of bundled.keys()) {
+    for (const id of imageOwnedIds) {
       if ((installs as MutableConfig)[id] === undefined) continue;
       delete (installs as MutableConfig)[id];
       changes.push(`removed image-owned install record ${id}`);
@@ -310,6 +354,7 @@ export function applyContainerConfigBootstrap(
     const id = manifestId(pluginPath);
     if (id) discovered.add(id);
   }
+  if (emailPresent) discovered.add(BUNDLED_EMAIL_ID);
   const currentAllow = Array.isArray(plugins.allow)
     ? plugins.allow.filter(
         (entry: unknown): entry is string => typeof entry === "string" && !!entry,

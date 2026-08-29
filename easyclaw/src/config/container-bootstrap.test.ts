@@ -93,11 +93,15 @@ describe("container config bootstrap", () => {
   });
 
   it("maps quarantined state-extension aliases without relying on their removed manifests", () => {
-    const imageOwnedIds = ["team-orchestration", "email", "easy-models"] as const;
+    const imageOwnedIds = ["team-orchestration", "easy-models"] as const;
     for (const id of imageOwnedIds) {
       writePluginManifest(path.join(bundledRoot, id), id);
     }
-    const stateExtensionPaths = imageOwnedIds.map((id) =>
+    // The email channel is a bundled extension: its state-dir alias is retired
+    // rather than mapped, because the bundled copy needs no load path at all.
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
+    const aliasIds = [...imageOwnedIds, "email"] as const;
+    const stateExtensionPaths = aliasIds.map((id) =>
       path.join(env.OPENCLAW_STATE_DIR!, "extensions", id),
     );
     for (const retiredPath of stateExtensionPaths) {
@@ -109,9 +113,9 @@ describe("container config bootstrap", () => {
         plugins: {
           load: { paths: [...stateExtensionPaths, userPluginRoot] },
           installs: Object.fromEntries([
-            ...imageOwnedIds.map((id) => [
+            ...aliasIds.map((id) => [
               id,
-              { source: "path", sourcePath: stateExtensionPaths[imageOwnedIds.indexOf(id)] },
+              { source: "path", sourcePath: stateExtensionPaths[aliasIds.indexOf(id)] },
             ]),
             ["my-plugin", { source: "path", sourcePath: userPluginRoot }],
           ]),
@@ -124,7 +128,7 @@ describe("container config bootstrap", () => {
       ...imageOwnedIds.map((id) => path.join(bundledRoot, id)),
       userPluginRoot,
     ]);
-    for (const id of imageOwnedIds) {
+    for (const id of aliasIds) {
       expect(applied?.config.plugins.installs[id]).toBeUndefined();
     }
     expect(applied?.config.plugins.installs["my-plugin"]).toEqual({
@@ -133,15 +137,15 @@ describe("container config bootstrap", () => {
     });
   });
 
-  it("canonicalises an image-owned email root and completes the allowlist from its manifest", () => {
-    // Pinned before side chunk R3 moves the channel into dist/extensions: the
-    // image-owned root is appended to the load paths and its manifest id joins
-    // plugins.allow. R3 flips this row when /app/email stops existing.
+  it("no longer treats a <root>/email manifest as an image-owned load path", () => {
+    // The email channel is a bundled extension, so nothing is appended for a
+    // leftover manifest at the retired root, and nothing is dropped either
+    // while that root still carries one (the drop below needs the root gone).
     const emailRoot = path.join(bundledRoot, "email");
     writePluginManifest(emailRoot, "email");
 
     const applied = applyContainerConfigBootstrap(
-      { plugins: { load: { paths: [path.join(bundledRoot, "team-orchestration")] } } },
+      { plugins: { load: { paths: [path.join(bundledRoot, "team-orchestration"), emailRoot] } } },
       env,
     );
 
@@ -149,18 +153,17 @@ describe("container config bootstrap", () => {
       path.join(bundledRoot, "team-orchestration"),
       emailRoot,
     ]);
-    expect(applied?.config.plugins.allow).toEqual(["email", "team-orchestration"]);
     expect(applied?.config.plugins.entries.email).toBeUndefined();
-    expect(applied?.changes).toContain("pinned image-owned plugin paths");
-    expect(applied?.changes).toContain("completed bundled-safe plugin allowlist");
+    expect(applied?.changes).not.toContain("pinned image-owned plugin paths");
+    expect(applied?.changes).not.toContain(`removed retired image-owned plugin path ${emailRoot}`);
   });
 
-  it("leaves a stale image-owned email root in place when the image no longer carries it", () => {
-    // Pinned before R3 as the defect its cutover fixes: with /app/email gone
-    // from the image, the entry survives the reconcile, and discovery then
-    // reports `plugin path not found` at level error, which validation turns
-    // into a config issue (CLI fail-closed, gateway CONFIG_SANITIZED). The
-    // bundled dist tree is present but nothing reads it yet.
+  it("drops the retired <root>/email load path once the image carries the bundled extension instead", () => {
+    // A config written by an earlier boot names /app/email. With the root gone,
+    // discovery would report `plugin path not found` at level error and
+    // validation would turn that into a config issue (CLI fail-closed, gateway
+    // CONFIG_SANITIZED), so the reconcile drops it before discovery, keeps
+    // `email` allowed, seeds the entries record and clears the install record.
     const retiredEmailRoot = path.join(bundledRoot, "email");
     const bundledEmailRoot = path.join(bundledRoot, "dist", "extensions", "email");
     writePluginManifest(bundledEmailRoot, "email");
@@ -179,22 +182,52 @@ describe("container config bootstrap", () => {
 
     expect(applied?.config.plugins.load.paths).toEqual([
       path.join(bundledRoot, "team-orchestration"),
-      retiredEmailRoot,
     ]);
     expect(applied?.config.plugins.allow).toEqual(["email", "team-orchestration"]);
-    expect(applied?.config.plugins.entries.email).toBeUndefined();
-    expect(applied?.config.plugins.installs.email).toEqual({
-      source: "path",
-      sourcePath: retiredEmailRoot,
-    });
-    expect(applied?.changes).not.toContain(
+    expect(applied?.config.plugins.entries.email).toEqual({ enabled: true });
+    expect(applied?.config.plugins.installs.email).toBeUndefined();
+    expect(applied?.changes).toContain(
       `removed retired image-owned plugin path ${retiredEmailRoot}`,
     );
+    expect(applied?.changes).toContain("enabled email");
+    expect(applied?.changes).toContain("removed image-owned install record email");
+    expect(applied?.changes).not.toContain("completed bundled-safe plugin allowlist");
+
+    // Idempotent: the second pass over the reconciled config changes nothing.
+    const again = applyContainerConfigBootstrap(applied!.config, env);
+    expect(again?.changes).toEqual([]);
+    expect(again?.config).toEqual(applied?.config);
   });
 
-  it("does not yet complete the allowlist from the bundled email extension on a fresh container", () => {
-    // Pinned before R3: a fresh container gets `email` into plugins.allow only
-    // through the image-owned root. R3's cutover completes it from the dist tree.
+  it("drops every other load path that carries the email manifest, as the image root used to absorb them", () => {
+    // Before the move, any load path resolving to the `email` id was rewritten
+    // onto the image root, so the image copy always won. The bundled copy needs
+    // no load path, so those entries go instead; the outcome is the same.
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
+    const customEmailCopy = path.join(root, "custom", "email-plugin");
+    writePluginManifest(customEmailCopy, "email");
+    const stateAlias = path.join(env.OPENCLAW_STATE_DIR!, "extensions", "email");
+
+    const applied = applyContainerConfigBootstrap(
+      { plugins: { load: { paths: [stateAlias, customEmailCopy, userPluginRoot] } } },
+      env,
+    );
+
+    expect(applied?.config.plugins.load.paths).toEqual([
+      userPluginRoot,
+      path.join(bundledRoot, "team-orchestration"),
+    ]);
+    expect(applied?.changes).toContain(`removed retired image-owned plugin path ${stateAlias}`);
+    expect(applied?.changes).toContain(
+      `removed retired image-owned plugin path ${customEmailCopy}`,
+    );
+    expect(applied?.config.plugins.allow).toEqual(["email", "my-plugin", "team-orchestration"]);
+  });
+
+  it("completes the allowlist and seeds the entries record from the bundled email extension on a fresh container", () => {
+    // A fresh container has no load path to learn `email` from any more: the
+    // reconcile detects the extension under the image's dist tree (the
+    // whatsapp precedent) and completes allow + entries (the easy-models one).
     const bundledEmailRoot = path.join(bundledRoot, "dist", "extensions", "email");
     writePluginManifest(bundledEmailRoot, "email");
 
@@ -203,8 +236,29 @@ describe("container config bootstrap", () => {
     expect(applied?.config.plugins.load.paths).toEqual([
       path.join(bundledRoot, "team-orchestration"),
     ]);
-    expect(applied?.config.plugins.allow).toEqual(["team-orchestration"]);
-    expect(applied?.config.plugins.entries.email).toBeUndefined();
+    expect(applied?.config.plugins.allow).toEqual(["email", "team-orchestration"]);
+    expect(applied?.config.plugins.entries.email).toEqual({ enabled: true });
+    expect(applied?.changes).toContain("enabled email");
+    expect(applied?.changes).toContain("completed bundled-safe plugin allowlist");
+  });
+
+  it("keeps an allowlist that already names email unchanged", () => {
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
+
+    const applied = applyContainerConfigBootstrap(
+      {
+        plugins: {
+          load: { paths: [path.join(bundledRoot, "team-orchestration")] },
+          allow: ["email", "team-orchestration"],
+          entries: { email: { enabled: true } },
+        },
+      },
+      env,
+    );
+
+    expect(applied?.config.plugins.allow).toEqual(["email", "team-orchestration"]);
+    expect(applied?.changes).not.toContain("completed bundled-safe plugin allowlist");
+    expect(applied?.changes).not.toContain("enabled email");
   });
 
   it("leaves email alone on an image that ships neither root", () => {

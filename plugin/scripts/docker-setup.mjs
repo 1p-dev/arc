@@ -342,9 +342,13 @@ function installExtensions() {
 //
 // Overridable so the path can be redirected away from /app in tests.
 const BUNDLED_PLUGIN_ROOT = process.env.OPENCLAW_BUNDLED_PLUGIN_ROOT || "/app";
-const BUNDLED_PLUGIN_ROOTS = ["team-orchestration", "email", "easy-models"].map((id) =>
-  path.join(BUNDLED_PLUGIN_ROOT, id),
-);
+const BUNDLED_PLUGIN_ROOTS = [
+  ...["team-orchestration", "easy-models"].map((id) => path.join(BUNDLED_PLUGIN_ROOT, id)),
+  // The email channel is a bundled gateway extension, so the image root the
+  // sweep keys on is its compiled dist tree, the same root the gateway's
+  // container reconcile detects it under.
+  path.join(BUNDLED_PLUGIN_ROOT, "dist", "extensions", "email"),
+];
 // The single directory openclaw auto-discovers as "global" origin. It mirrors
 // openclaw resolveConfigDir(): $OPENCLAW_STATE_DIR/extensions when the state dir
 // is set (containers -> /data/state/extensions), else $HOME/.openclaw/extensions.
