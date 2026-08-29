@@ -151,6 +151,26 @@ describe("findProviderConfigIssues", () => {
     expect(found.inlineCredentialPaths).toEqual([]);
   });
 
+  it("says nothing about the legacy model keys, which are a different module's business", () => {
+    // `agents.defaults.model` and `agents.list[].model` are schema-accepted,
+    // unread, and cleanup-legacy-model-keys still removes them at boot. The
+    // design says they get no warning: one about a harmless key teaches
+    // operators to ignore the ones that matter. Silent today only because this
+    // module never looks at `agents`, which is exactly the kind of silence that
+    // stops being true by accident, so it is pinned.
+    const legacy = {
+      agents: {
+        defaults: { model: "anthropic/claude-opus-4-8" },
+        list: [{ id: "main", model: "openai/gpt-5.5" }],
+      },
+    };
+    expect(findProviderConfigIssues(legacy)).toEqual({
+      cloudOllamaConfigKey: false,
+      injectedCuratedRows: [],
+      inlineCredentialPaths: [],
+    });
+  });
+
   it("names a row with no id rather than dropping it", () => {
     const found = findProviderConfigIssues({
       models: { providers: { google: { models: [{ api: "google-generative-ai" }] } } },
@@ -229,12 +249,31 @@ describe("the plaintext-credential notice is vault-native only", () => {
 });
 
 describe("reportProviderConfigNotices", () => {
-  it("writes NOTHING for a config with neither finding", async () => {
-    const { append, run } = harness({
+  it("writes NOTHING for a config with no finding, legacy model keys included", async () => {
+    // The legacy model keys are in this fixture deliberately: they are the keys
+    // the design says get no warning, and the assertion below is the only thing
+    // that says so out loud.
+    const clean = {
+      agents: {
+        defaults: { model: "anthropic/claude-opus-4-8" },
+        list: [{ id: "main", model: "openai/gpt-5.5" }],
+      },
       models: { providers: { anthropic: { models: [] }, "my-vllm": { baseUrl: "http://x" } } },
-    });
+    };
+    const { append, run } = harness(clean);
     await expect(run()).resolves.toEqual({ reported: [] });
     expect(append).not.toHaveBeenCalled();
+
+    // Paired: the same config plus one reportable key writes exactly one
+    // notice, so the silence above is a decision and not a dead code path.
+    const paired = harness({
+      ...clean,
+      models: {
+        providers: { ...clean.models.providers, "cloud-ollama": { apiKey: CONFIG_KEY_FIXTURE } },
+      },
+    });
+    await expect(paired.run()).resolves.toEqual({ reported: ["cloud-ollama-config-key"] });
+    expect(paired.append).toHaveBeenCalledTimes(1);
   });
 
   it("writes one boot notice per finding, on the main session, and never the value", async () => {
