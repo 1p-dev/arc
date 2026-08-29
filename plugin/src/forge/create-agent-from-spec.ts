@@ -5,7 +5,7 @@ import { createAgentCreateTool } from "easy/plugin-sdk/easy-agent-lifecycle";
 import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
 import { applyPackToAgent, type ApplyPackResult, type ForgeLogger } from "./apply-pack.js";
 import { materialisePack, specPackSource, PackVerifyError } from "./pack-source.js";
-import type { AgentSpec } from "./agent-spec.js";
+import type { AgentSpec } from "easy/plugin-sdk/easy-forge-spec";
 
 /**
  * THE single agent-creation orchestrator. Every creation journey -- the Forge

@@ -129,12 +129,12 @@ vi.mock("easy/plugin-sdk/easy-voice", () => ({
   buildConversationModeContext: () => "",
 }));
 
-vi.mock("../../plugin/src/forge-directive.js", () => ({
+// One double, because both directives now come from one seam: a second
+// vi.mock on the same specifier replaces the first, and the forge stubs would
+// vanish silently.
+vi.mock("easy/plugin-sdk/easy-session-directives", () => ({
   buildForgeSessionDirective: () => "",
   isForgeSession: () => false,
-}));
-
-vi.mock("../../plugin/src/flow-editor-directive.js", () => ({
   buildFlowEditorDirective: () => "",
   isFlowEditorSession: () => false,
 }));

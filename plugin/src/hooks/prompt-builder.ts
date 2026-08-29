@@ -43,8 +43,12 @@ import {
 } from "easy/plugin-sdk/easy-routing";
 import { buildSurfaceContext, hasDynamicSurface } from "easy/plugin-sdk/easy-sessions";
 import { buildConversationModeContext } from "easy/plugin-sdk/easy-voice";
-import { buildForgeSessionDirective, isForgeSession } from "../forge-directive.js";
-import { buildFlowEditorDirective, isFlowEditorSession } from "../flow-editor-directive.js";
+import {
+  buildFlowEditorDirective,
+  buildForgeSessionDirective,
+  isFlowEditorSession,
+  isForgeSession,
+} from "easy/plugin-sdk/easy-session-directives";
 import { consumeNotFoundWarning } from "easy/plugin-sdk/easy-tool-visibility";
 import {
   hasPendingLargeUploads,

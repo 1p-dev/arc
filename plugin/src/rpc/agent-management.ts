@@ -17,10 +17,12 @@ import {
 } from "easy/plugin-sdk/easy-session-index";
 import { seedAuthoritativeSessionTitle } from "easy/plugin-sdk/easy-session-index";
 import { parseAgentIdFromKey } from "easy/plugin-sdk/easy-session-files";
-import { forgeActiveSessions } from "../forge-directive.js";
-import { flowEditorSessions } from "../flow-editor-directive.js";
+import {
+  flowEditorSessions,
+  forgeActiveSessions,
+} from "easy/plugin-sdk/easy-session-directives";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
-import type { AgentSpec } from "../forge/agent-spec.js";
+import type { AgentSpec } from "easy/plugin-sdk/easy-forge-spec";
 import {
   type AgentToolsConfig,
   buildAgentsProfilesResponse,

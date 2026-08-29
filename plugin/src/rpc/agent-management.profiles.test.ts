@@ -68,8 +68,10 @@ vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
 vi.mock("easy/plugin-sdk/easy-session-files", () => ({
   parseAgentIdFromKey: vi.fn(),
 }));
-vi.mock("../forge-directive.js", () => ({ forgeActiveSessions: new Map() }));
-vi.mock("../flow-editor-directive.js", () => ({ flowEditorSessions: new Map() }));
+vi.mock("easy/plugin-sdk/easy-session-directives", () => ({
+  forgeActiveSessions: new Map(),
+  flowEditorSessions: new Map(),
+}));
 vi.mock("../forge/create-agent-from-spec.js", () => ({ createAgentFromSpec: vi.fn() }));
 
 type Handler = (ctx: {

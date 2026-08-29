@@ -2,7 +2,7 @@ import * as nodePath from "path";
 import { configHomePath } from "easy/plugin-sdk/easy-paths";
 import * as fs from "fs/promises";
 import { spawn } from "child_process";
-import type { PackSourceHandle, AgentSpec } from "./agent-spec.js";
+import type { AgentSpec, PackSourceHandle } from "easy/plugin-sdk/easy-forge-spec";
 
 /**
  * Raised when an UNTRUSTED pack (synthesised today, remote later) fails the

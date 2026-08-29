@@ -1,7 +1,7 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
-import type { AgentSpec } from "./agent-spec.js";
+import type { AgentSpec } from "easy/plugin-sdk/easy-forge-spec";
 
 /** Minimal logger surface (matches `api.logger`). */
 export interface ForgeLogger {

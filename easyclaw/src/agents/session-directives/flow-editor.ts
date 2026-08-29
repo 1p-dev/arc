@@ -8,8 +8,9 @@
  */
 
 import * as nodePath from "path";
-import { getConfigHome } from "easy/plugin-sdk/easy-paths";
-import { sessionIndexGet } from "easy/plugin-sdk/easy-session-index";
+import { resolveEasyConfigHome } from "../../canon/paths.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 
 export interface FlowEditorSessionState {
   workspaceId: string;
@@ -19,7 +20,19 @@ export interface FlowEditorSessionState {
   ts: number;
 }
 
-export const flowEditorSessions = new Map<string, FlowEditorSessionState>();
+/**
+ * ONE state map across BOTH module graphs, for the same reason as
+ * `forgeActiveSessions`: the RPC writes it, the prompt builder reads it, and
+ * the plugin loader evaluates this module twice. The `sessionIndexGet`
+ * fallback in `isFlowEditorSession` would mask a split for the boolean while
+ * `getFlowEditorState` still returned undefined -- so the session would be
+ * recognised as a flow editor whose flow is unknown, which is the confusing
+ * half-working shape rather than a clean failure.
+ */
+export const flowEditorSessions = resolveGlobalSingleton(
+  Symbol.for("easy.agents.flow-editor-sessions"),
+  () => new Map<string, FlowEditorSessionState>(),
+);
 
 export function isFlowEditorSession(sessionKey: string): boolean {
   if (!sessionKey) return false;
@@ -33,7 +46,7 @@ export function getFlowEditorState(sessionKey: string): FlowEditorSessionState |
 
 export function buildFlowEditorDirective(sessionKey: string): string {
   const state = flowEditorSessions.get(sessionKey);
-  const openclawHome = getConfigHome();
+  const openclawHome = resolveEasyConfigHome();
   const flowRouterSkillPath = nodePath.join(openclawHome, "skills", "flow-router", "SKILL.md");
   const flowdownSkillPath = nodePath.join(openclawHome, "skills", "flowdown", "SKILL.md");
 

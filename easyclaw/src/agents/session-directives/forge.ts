@@ -11,9 +11,22 @@
  */
 
 import * as nodePath from "path";
-import { getConfigHome } from "easy/plugin-sdk/easy-paths";
+import { resolveEasyConfigHome } from "../../canon/paths.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
-export const forgeActiveSessions = new Map<string, number>();
+/**
+ * ONE flag map across BOTH module graphs. `forge.session.activate` sets it from
+ * the RPC and the prompt builder reads it a turn later; once the plugin reaches
+ * this module through a seam, the loader evaluates it a second time in its own
+ * graph, and two maps mean the RPC writes one and the prompt builder reads the
+ * other. Nothing throws -- the forge section is simply absent and the operator
+ * gets a generic assistant. Worse here than for the flow editor, which has a
+ * durable session-index fallback to rescue it; this map is the only authority.
+ */
+export const forgeActiveSessions = resolveGlobalSingleton(
+  Symbol.for("easy.agents.forge-active-sessions"),
+  () => new Map<string, number>(),
+);
 
 export function isForgeSession(sessionKey: string): boolean {
   if (!sessionKey) return false;
@@ -23,7 +36,7 @@ export function isForgeSession(sessionKey: string): boolean {
 export function buildForgeSessionDirective(): string {
   // Emit absolute paths so main doesn't guess a prefix and hit ENOENT (cwd at
   // runtime is the agent workspace, not the openclaw root).
-  const openclawHome = getConfigHome();
+  const openclawHome = resolveEasyConfigHome();
   const forgeSkillPath = nodePath.join(openclawHome, "skills-main", "forge", "SKILL.md");
   return [
     "## Forge session",
