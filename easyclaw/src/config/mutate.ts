@@ -143,6 +143,10 @@ export async function mutateConfigFile<T>(
       configWriteLease: release.lease,
       agentFileDeleteIds: opts.agentFileDeleteIds,
       agentFileReviveIds: opts.agentFileReviveIds,
+      // The label already names this write on the lock; carry it to the
+      // `Config overwrite:` line so an unexpected boot write says who made it
+      // instead of leaving the reader to guess from the neighbouring log lines.
+      writerLabel: opts.label,
     });
     writeCompleted = true;
     return result;

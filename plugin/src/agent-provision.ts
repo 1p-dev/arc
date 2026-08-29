@@ -672,6 +672,7 @@ export async function ensureDebuggerAgent(
         // Generous lock budget: creation must queue behind other writers.
         lockTimeoutMs: 60_000,
         agentFileReviveIds: ["debugger"],
+        label: "debugger-agent-provision",
       },
     );
     if (outcome !== SKIP_WRITE) {
@@ -1087,7 +1088,11 @@ export async function ensureCoreAgents(
         if (JSON.stringify(fresh) === before) return SKIP_WRITE;
         return true;
         // Generous lock budget: boot writers queue on the shared config lock.
-      }, { lockTimeoutMs: 60_000, agentFileReviveIds: createdCoreAgentIds });
+      }, {
+        lockTimeoutMs: 60_000,
+        agentFileReviveIds: createdCoreAgentIds,
+        label: "core-agents-provision",
+      });
       if (outcome !== SKIP_WRITE) {
         log.info("agent-provision: updated openclaw.json with core agents");
       }

@@ -192,6 +192,18 @@ export type ConfigWriteOptions = {
   expectedConfigSource?: ConfigSourceIdentity;
   /** Exact active path-bound lease for deliberate nested plugin/core writes. */
   configWriteLease?: ConfigWriteLease;
+  /**
+   * Who is writing, for the `Config overwrite:` line.
+   *
+   * Without it that line names the file and the hashes and nothing else, so an
+   * unexpected boot write can only be attributed by ADJACENCY -- "it happened
+   * half a second after this other log line". That has now misattributed the
+   * same boot write three times (verify-09's report, the round's follow-up, and
+   * a source review that ruled out all three named suspects). A writer that
+   * cannot be named cannot be fixed, so every caller that can name itself
+   * should.
+   */
+  writerLabel?: string;
 };
 
 export type ReadConfigFileSnapshotForWriteResult = {
@@ -2467,8 +2479,12 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             }
             const changeSummary =
               typeof changedPathCount === "number" ? `, changedPaths=${changedPathCount}` : "";
+            // `writer=` is the whole point of this line for a boot: three
+            // separate attempts to attribute an unexpected boot write went by
+            // log adjacency and two of them named the wrong code.
+            const writer = options.writerLabel ? `writer=${options.writerLabel}, ` : "writer=unlabelled, ";
             deps.logger.warn(
-              `Config overwrite: ${configPath} (sha256 ${previousHash ?? "unknown"} -> ${nextHash}, backup=${writePath}.bak${changeSummary})`,
+              `Config overwrite: ${configPath} (${writer}sha256 ${previousHash ?? "unknown"} -> ${nextHash}, backup=${writePath}.bak${changeSummary})`,
             );
           };
           const logConfigWriteAnomalies = () => {
@@ -3176,6 +3192,7 @@ export async function writeConfigFile(
               unsetPaths: options.unsetPaths,
               agentFileDeleteIds: options.agentFileDeleteIds,
               agentFileReviveIds: options.agentFileReviveIds,
+              writerLabel: options.writerLabel,
             });
           } catch (error) {
             if (!(error instanceof ConfigPersistedWriteError)) {

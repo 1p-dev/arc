@@ -283,6 +283,36 @@ describe("the boot chain does not rewrite openclaw.json", () => {
     expect(config.models.providers.acme.apiKey).toBe(INLINE_CREDENTIAL);
   });
 
+  it("names its writer on the Config overwrite line", async () => {
+    // Three attempts to attribute an unexpected boot write on mai went by log
+    // ADJACENCY -- "it happened half a second after this other line" -- and two
+    // of them named code that cannot write config at all (an avatar copy and a
+    // workspace cleanup). The line now carries `writer=<label>`, so the next
+    // one is read rather than guessed. `writer=unlabelled` is the honest answer
+    // for a caller that did not say.
+    const lines: string[] = [];
+    const restore = console.warn;
+    console.warn = (...args: unknown[]) => { lines.push(args.map(String).join(" ")); };
+    try {
+      writeFixture();
+      process.env.OPENCLAW_TEST_CONFIG_OVERWRITE_LOG = "1";
+      await mutateConfigFile(
+        (config: Record<string, unknown>) => {
+          const models = config.models as { providers: Record<string, unknown> };
+          delete models.providers.acme;
+          return true;
+        },
+        { label: "lane13-attribution-probe" },
+      );
+    } finally {
+      console.warn = restore;
+      delete process.env.OPENCLAW_TEST_CONFIG_OVERWRITE_LOG;
+    }
+    const overwrite = lines.find((line) => line.includes("Config overwrite:"));
+    expect(overwrite, `no Config overwrite line in: ${lines.join(" | ")}`).toBeDefined();
+    expect(overwrite).toContain("writer=lane13-attribution-probe");
+  });
+
   it("CONTROL: the same comparison notices a write of one key", async () => {
     // Without this the test above could pass on a harness that cannot see a
     // change at all -- an mtime that never moves, a path nothing writes to, or
