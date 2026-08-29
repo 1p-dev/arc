@@ -1,5 +1,5 @@
 /**
- * Unit tests for the branding asset pipeline (plugin/src/branding/).
+ * Unit tests for the branding asset pipeline (easyclaw/src/branding/).
  *
  * sharp is provided by the gateway image at runtime and is not installed in the
  * tests workspace, so the transcode layer is mocked with a chainable stub. That
@@ -14,39 +14,55 @@ import { promises as fs } from "fs";
 
 const sharpControl = vi.hoisted(() => ({ fail: false }));
 
-// Mock sharp before importing anything that pulls in transcode.ts. The stub is
-// chainable (resize().png().toBuffer()) and tags its output so we can assert a
-// derivative was actually produced from the master.
-vi.mock("sharp", () => {
-  const make = () => {
-    const api: Record<string, unknown> = {};
-    api.resize = () => api;
-    api.composite = () => api;
-    api.png = () => api;
-    api.webp = () => api;
-    api.toBuffer = async () => {
-      if (sharpControl.fail) throw new Error("sharp test failure");
-      return Buffer.from("FAKEPNG");
-    };
-    return api;
-  };
-  return { default: () => make() };
-});
+// Stub the TRANSCODE module, not `sharp` itself.
+//
+// This suite used to mock "sharp", and that mock was silently inert: while
+// transcode.ts lived in the plugin it loaded sharp through
+// `import("sharp" as string)`, and a cast specifier is an expression rather
+// than a string literal, so Vitest could not rewrite it to the mock. The real
+// import then failed to resolve from the plugin directory, `sharpAvailable()`
+// came back false, and every case below passed through the un-resized fallback
+// path -- green, and testing the degraded branch rather than the intended one.
+// Moving the module into the gateway made `import("sharp")` an ordinary literal
+// that resolves for real, which is what surfaced it: real sharp rejected the
+// one-line stub PNG these fixtures carry.
+//
+// So the stub goes one level up, on the module that owns the sharp dependency,
+// reached by a relative path this project definitely transforms. These cases
+// are about `materialise` and `reconcile` -- which derivatives get written, and
+// what happens when transcoding fails -- so the transcoder is exactly the right
+// seam to hold still. `sharpControl.fail` keeps its meaning.
+vi.mock("../../easyclaw/src/branding/transcode.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/branding/transcode.js")>()),
+  sharpAvailable: async () => !sharpControl.fail,
+  compressMaster: async () => {
+    if (sharpControl.fail) throw new Error("sharp test failure");
+    return Buffer.from("FAKEPNG");
+  },
+  renderIcon: async () => {
+    if (sharpControl.fail) throw new Error("sharp test failure");
+    return Buffer.from("FAKEPNG");
+  },
+  buildIco: async () => {
+    if (sharpControl.fail) throw new Error("sharp test failure");
+    return Buffer.from("FAKEICO");
+  },
+}));
 
-import { buildWebManifest } from "../../plugin/src/branding/manifest.js";
-import { decodeDataUrl, brandSourceFromSettings } from "../../plugin/src/branding/source.js";
-import { brandingFile } from "../../plugin/src/branding/paths.js";
+import { buildWebManifest } from "../../easyclaw/src/branding/manifest.js";
+import { decodeDataUrl, brandSourceFromSettings } from "../../easyclaw/src/branding/source.js";
+import { brandingFile } from "../../easyclaw/src/branding/paths.js";
 import {
   materialiseBranding,
   readBrandingIndex,
   brandSourceHash,
-} from "../../plugin/src/branding/materialise.js";
+} from "../../easyclaw/src/branding/materialise.js";
 import {
   readSiteSettings,
   toClientSettings,
   writeSiteSettings,
 } from "../../plugin/src/site-settings.js";
-import { reconcileBranding } from "../../plugin/src/branding/reconcile.js";
+import { reconcileBranding } from "../../easyclaw/src/branding/reconcile.js";
 import {
   ICONS,
   MASTER_FILE,
@@ -54,8 +70,8 @@ import {
   INDEX_FILE,
   ICO_FILE,
   BRANDING_DIRNAME,
-} from "../../plugin/src/branding/spec.js";
-import { ogSvg } from "../../plugin/src/branding/defaults.js";
+} from "../../easyclaw/src/branding/spec.js";
+import { ogSvg } from "../../easyclaw/src/branding/defaults.js";
 
 const PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgo="; // tiny, contents irrelevant (sharp mocked)
 

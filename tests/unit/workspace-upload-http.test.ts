@@ -90,7 +90,7 @@ vi.mock("../../plugin/src/site-settings.js", () => ({
   readSiteSettings: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/branding/materialise.js", () => ({
+vi.mock("../../easyclaw/src/branding/materialise.js", () => ({
   readBrandingIndex: vi.fn(),
 }));
 

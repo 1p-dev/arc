@@ -1,4 +1,20 @@
 /**
+ * Tenant branding: the logo, favicon, web manifest and OG image a hosted
+ * instance serves under its own domain.
+ *
+ * Self-contained by design -- the whole cluster reads a brand SOURCE (a data
+ * URL or a file), transcodes it, materialises a set of sized assets under the
+ * state dir, and serves them. It takes the state dir from its caller rather
+ * than resolving one, which is why it moved without touching a path helper.
+ *
+ * `paths.ts` is the security-relevant part: every filesystem path is built
+ * there, and `brandingFile` basenames the request-derived filename so a URL
+ * like `../../openclaw.json` collapses inside the branding directory.
+ *
+ * Moved out of `plugin/src/branding/` by chunk 13; plugin code reaches it
+ * through `easy/plugin-sdk/easy-branding`.
+ */
+/**
  * Branding asset pipeline — public surface.
  *
  * Tenant display-logo and square-icon sources are materialised independently

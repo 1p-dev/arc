@@ -264,11 +264,11 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
 
     const outcomes: unknown[] = [];
     const spy = vi.spyOn(configModule, "mutateConfigFile");
-    spy.mockImplementation(async (mutator: never, opts: never) => {
+    spy.mockImplementation((async (mutator: Parameters<typeof mutateConfigFile>[0], opts: Parameters<typeof mutateConfigFile>[1]) => {
       const outcome = await actualMutateConfigFile(mutator, opts);
       outcomes.push(outcome);
       return outcome;
-    });
+    }) as typeof mutateConfigFile);
     try {
       await ensureCoreAgents(makeLogger());
     } finally {

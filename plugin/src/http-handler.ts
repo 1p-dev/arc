@@ -46,7 +46,7 @@ import {
 import { createOcVaultManageTool } from "./tools/oc-vault-manage.js";
 import { resolveDefaultAgentId, type VaultToolContext } from "./vault-access.js";
 import { readSiteSettings } from "./site-settings.js";
-import { readBrandingIndex } from "./branding/materialise.js";
+import { readBrandingIndex } from "easy/plugin-sdk/easy-branding";
 import {
   buildWorkspaceFileEtag,
   WORKSPACE_FILE_CACHE_CONTROL,

@@ -508,7 +508,7 @@ const teamOrchestration = {
       (globalThis as any).__brandingReconciled = true;
       void (async () => {
         try {
-          const { reconcileBranding, brandSourceFromSettings } = await import("./src/branding/index.js");
+          const { reconcileBranding, brandSourceFromSettings } = await import("easy/plugin-sdk/easy-branding");
           const { readSiteSettings } = await import("./src/site-settings.js");
           const result = await bootRun("branding:reconcile", async () => reconcileBranding(stateDir, brandSourceFromSettings(await readSiteSettings(stateDir))));
           if (result.regenerated) console.log("[branding] reconciled hosted assets on boot");

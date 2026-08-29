@@ -1,6 +1,6 @@
 import * as fs from "fs/promises";
 import * as path from "path";
-import { materialiseBranding, brandSourceFromSettings, readBrandingIndex, type BrandingIndex } from "./branding/index.js";
+import { materialiseBranding, brandSourceFromSettings, readBrandingIndex, type BrandingIndex } from "easy/plugin-sdk/easy-branding";
 
 const DEFAULT_SITE_SETTINGS: SiteSettings = {
   siteName: "Easy",

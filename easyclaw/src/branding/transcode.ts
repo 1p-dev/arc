@@ -1,21 +1,18 @@
 /**
- * Image transcoding. sharp is a GATEWAY (openclaw) dependency, not bundled with
- * the plugin, so it must be resolved at runtime — and resolved robustly.
+ * Image transcoding.
  *
- * On the docker/k8s image the gateway's node_modules is an ancestor of the
- * plugin dir, so a plain `import("sharp")` resolves. On bare-metal installs the
- * plugin runs from ~/.openclaw/extensions/team-orchestration/ while sharp lives
- * in openclaw's own node_modules — a different tree — so the plain import fails.
- * We then resolve sharp relative to the gateway entry script (process.argv[1],
- * which lives inside openclaw's install tree and always has sharp as a sibling
- * dependency). This makes compression run on every deployment target rather than
- * silently falling back to un-resized originals.
+ * `sharp` is a gateway dependency and this module is now gateway code, so it is
+ * imported by name like every other gateway consumer of it
+ * (`media/image-ops.ts` does the same). While this lived in the plugin it could
+ * not be: the plugin is not under the gateway's node_modules on a bare-metal
+ * install, so the old code tried a plain import and then re-resolved `sharp`
+ * through the `openclaw` package as a fallback. Both of those steps existed
+ * only because of where the file sat, and the move is what retires them.
  *
- * The import is lazy so plugin load never depends on sharp, and failures aren't
- * cached, so a later fix (or a transient hiccup) can recover without a restart.
+ * The import stays lazy so loading this module never costs a sharp
+ * initialisation, and a failure is not cached, so a transient one can recover
+ * without a restart.
  */
-import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
 
 // Minimal structural type for the bits of sharp we use — avoids a build/types
 // dependency on the sharp package (it's resolved from the gateway at runtime,
@@ -37,24 +34,7 @@ let sharpPromise: Promise<SharpFactory> | null = null;
 
 function loadSharp(): Promise<SharpFactory> {
   if (sharpPromise) return sharpPromise;
-  sharpPromise = (async () => {
-    try {
-      // Plugin dir is under the gateway's node_modules (docker/k8s image) — a
-      // plain resolution finds sharp. The `as string` keeps tsc from trying to
-      // resolve a module that is deliberately not a plugin dependency (it is
-      // provided by the gateway at runtime); the cast erases at build time, so
-      // the bundler still sees a plain `import("sharp")`.
-      return pickDefault(await import("sharp" as string));
-    } catch {
-      // Bare-metal: the plugin dir isn't under the gateway's node_modules, so
-      // "sharp" doesn't resolve directly. But the plugin can always resolve the
-      // openclaw package (it's a peer in the plugin's node_modules), and sharp
-      // is one of openclaw's dependencies — so resolve it relative to openclaw.
-      const here = createRequire(import.meta.url);
-      const sharpPath = createRequire(here.resolve("openclaw")).resolve("sharp");
-      return pickDefault(await import(pathToFileURL(sharpPath).href));
-    }
-  })().catch((err) => {
+  sharpPromise = (async () => pickDefault(await import("sharp")))().catch((err) => {
     // Don't cache the failure — allow a later retry without a restart.
     sharpPromise = null;
     throw err;

@@ -7,7 +7,7 @@ import { jobsHttpHandler } from "../http-handler.js";
 import { serveFileHttpHandler } from "../tools/serve-file.js";
 import { initHostSite, reconcileHostApps } from "../tools/host-site.js";
 import { readSiteSettings, toClientSettings } from "../site-settings.js";
-import { createBrandingHttpHandler, readBrandingIndex } from "../branding/index.js";
+import { createBrandingHttpHandler, readBrandingIndex } from "easy/plugin-sdk/easy-branding";
 import { handleWorkspaceOAuthCallback } from "easy/plugin-sdk/easy-workspaces";
 import { avatarAssetsDir, avatarPoolDir } from "../agent-provision.js";
 import { getConfigHome, workspaceDir as resolveWorkspaceDir } from "easy/plugin-sdk/easy-paths";
