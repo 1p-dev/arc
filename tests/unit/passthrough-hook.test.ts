@@ -2,11 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const notifySiteAssist = vi.hoisted(() => vi.fn());
 
-vi.mock("easy/plugin-sdk/easy-operator-channel", () => ({
+// The double follows the code: the installer is a gateway module now and
+// imports the registry directly, so a mock of the seam would be inert and the
+// real notification would be minted against a real database.
+vi.mock("../../easyclaw/src/channels/operator/registry.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   notifySiteAssist,
 }));
 
-import { installPassthroughHook } from "../../plugin/src/hooks/passthrough.js";
+import { installPassthroughHook } from "../../easyclaw/src/gateway/passthrough-hooks.js";
 
 type HookHandler = (event: Record<string, unknown>, ctx: Record<string, unknown>) => unknown;
 

@@ -5,13 +5,18 @@
  * (in-app always mirrored) and polls briefly for a reply. If no reply in the
  * poll window, returns { status: "pending" } and the caller can poll
  * operator.getRequest to await the answer.
+ *
+ * Moved from the plugin in plugin-migration chunk 16; the body is the
+ * plugin's. `plugin/src/register-agent-tools.ts` still registers it, through
+ * the `easy/plugin-sdk/easy-operator-channel` seam, until chunk 23 moves that
+ * registrar.
  */
 
 import {
   askOperator,
   getOperatorRequest,
   type Urgency,
-} from "easy/plugin-sdk/easy-operator-channel";
+} from "../../../channels/operator/registry.js";
 
 const OperatorAskInput = {
   type: "object",

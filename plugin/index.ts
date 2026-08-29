@@ -18,7 +18,7 @@ import { installAgentBootstrapHook } from "./src/hooks/agent-bootstrap.js";
 import { installSilentExitReminderHook } from "./src/silent-exit-reminder.js";
 import { installUnattendedPromiseGuard } from "./src/unattended-promise-guard.js";
 import { installLlmCaptureHooks } from "./src/hooks/llm-capture.js";
-import { installPassthroughHook } from "./src/hooks/passthrough.js";
+import { installPassthroughHook } from "easy/plugin-sdk/easy-operator-channel";
 import { installAssistantImagesHook } from "./src/hooks/assistant-images.js";
 import { installPromptBuilderHook } from "./src/hooks/prompt-builder.js";
 import { installWorkerLedgerHooks } from "./src/hooks/worker-ledger.js";
@@ -404,7 +404,8 @@ const teamOrchestration = {
     setupOperatorChannel(api);
 
 
-    // before_model_resolve passthrough + voice routing moved to src/hooks/passthrough.ts.
+    // before_model_resolve passthrough + voice routing moved to the gateway's
+    // src/gateway/passthrough-hooks.ts (plugin-migration chunk 16).
     installPassthroughHook(api);
 
     // Passthrough session cleanup is handled by the periodic reaper

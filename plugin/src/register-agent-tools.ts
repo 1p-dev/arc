@@ -34,10 +34,12 @@ import { createTeammateBroadcastTool } from "./tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "./tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "./tools/teammate-message.js";
 import { bindTeammateSend } from "./teammate-runtime-bindings.js";
-import { createOperatorAskTool } from "./tools/operator-ask.js";
-import { createOperatorNotifyTool } from "./tools/operator-notify.js";
-import { createOperatorOpenChatTool } from "./tools/operator-open-chat.js";
-import { createOperatorChannelConfigTool } from "./tools/operator-channel-config.js";
+import {
+  createOperatorAskTool,
+  createOperatorChannelConfigTool,
+  createOperatorNotifyTool,
+  createOperatorOpenChatTool,
+} from "easy/plugin-sdk/easy-operator-channel";
 import { createAgentCreateTool } from "./tools/agent-create.js";
 import { createAgentDeleteTool } from "./tools/agent-delete.js";
 import { createAgentProfileUpdateTool } from "./tools/agent-profile-update.js";

@@ -10,16 +10,23 @@
  *   - set: merge channel targets and/or routing into the operator section
  *   - clear: remove a channel
  *   - test: send a test notification on a single channel
+ *
+ * Moved from the plugin in plugin-migration chunk 16; the body is the
+ * plugin's. `plugin/src/register-agent-tools.ts` still registers it, through
+ * the `easy/plugin-sdk/easy-operator-channel` seam, until chunk 23 moves that
+ * registrar.
  */
 
 import {
   askOperator,
   cancelOperatorRequest,
   normaliseChannelTargets,
+  type OperatorChannelTarget,
+} from "../../../channels/operator/registry.js";
+import {
   readOperatorChannelConfig,
   writeOperatorChannelConfig,
-  type OperatorChannelTarget,
-} from "easy/plugin-sdk/easy-operator-channel";
+} from "../../../channels/operator/store.js";
 
 const OperatorChannelConfigInput = {
   type: "object",

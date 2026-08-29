@@ -43,10 +43,10 @@ import {
   setOperatorConfigReader,
   setOperatorOutboundSender,
 } from "../../easyclaw/src/channels/operator/registry.js";
-import { createOperatorAskTool } from "../../plugin/src/tools/operator-ask.js";
-import { createOperatorChannelConfigTool } from "../../plugin/src/tools/operator-channel-config.js";
-import { createOperatorNotifyTool } from "../../plugin/src/tools/operator-notify.js";
-import { createOperatorOpenChatTool } from "../../plugin/src/tools/operator-open-chat.js";
+import { createOperatorAskTool } from "../../easyclaw/src/agents/tools/operator/ask.js";
+import { createOperatorChannelConfigTool } from "../../easyclaw/src/agents/tools/operator/channel-config.js";
+import { createOperatorNotifyTool } from "../../easyclaw/src/agents/tools/operator/notify.js";
+import { createOperatorOpenChatTool } from "../../easyclaw/src/agents/tools/operator/open-chat.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 

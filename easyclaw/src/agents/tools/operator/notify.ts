@@ -4,9 +4,18 @@
  * One-way. Sends a message to the operator across every configured channel
  * (in-app always mirrored). Does not wait for or expect a reply. If a reply
  * is wanted, use operator_ask instead.
+ *
+ * Moved from the plugin in plugin-migration chunk 16; the body is the
+ * plugin's. `plugin/src/register-agent-tools.ts` still registers it, through
+ * the `easy/plugin-sdk/easy-operator-channel` seam, until chunk 23 moves that
+ * registrar.
  */
 
-import { askOperator, cancelOperatorRequest, type Urgency } from "easy/plugin-sdk/easy-operator-channel";
+import {
+  askOperator,
+  cancelOperatorRequest,
+  type Urgency,
+} from "../../../channels/operator/registry.js";
 
 const OperatorNotifyInput = {
   type: "object",

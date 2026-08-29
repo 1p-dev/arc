@@ -10,9 +10,14 @@
  * In-app only: there is no clickable chat surface on external channels, so this
  * never fans out to Telegram/email/etc. If you just want to send the operator
  * a message, use operator_notify; if you need a reply, use operator_ask.
+ *
+ * Moved from the plugin in plugin-migration chunk 16; the body is the
+ * plugin's. `plugin/src/register-agent-tools.ts` still registers it, through
+ * the `easy/plugin-sdk/easy-operator-channel` seam, until chunk 23 moves that
+ * registrar.
  */
 
-import { notifyOpenChat } from "easy/plugin-sdk/easy-operator-channel";
+import { notifyOpenChat } from "../../../channels/operator/registry.js";
 
 const OperatorOpenChatInput = {
   type: "object",
