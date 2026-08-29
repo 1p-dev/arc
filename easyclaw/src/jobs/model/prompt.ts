@@ -217,7 +217,7 @@ function formatMemberList(job: Job): string {
 /**
  * Build the coordinator's first-turn prompt.
  *
- * Loads the coordinator protocol from plugin/prompts/coordinator-system.md
+ * Loads the coordinator protocol from easyclaw/assets/jobs/coordinator-system.md
  * and interpolates dynamic job/run context.
  */
 export async function buildJobSystemPrompt(
@@ -337,7 +337,7 @@ export async function buildJobSystemPrompt(
 /**
  * Build the coordinator's resume prompt.
  *
- * Loads the protocol from plugin/prompts/coordinator-resume.md and
+ * Loads the protocol from easyclaw/assets/jobs/coordinator-resume.md and
  * interpolates dynamic job context.
  */
 export async function buildJobResumePrompt(

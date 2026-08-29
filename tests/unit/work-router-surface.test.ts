@@ -50,11 +50,16 @@ describe("work router surface", () => {
       join(root, "plugin/skills/job-coordinator/SKILL.md"),
       "utf8",
     );
+    // Both moved into the gateway with the job model (474a0ce50): the template
+    // ships from easyclaw/assets/jobs/, the module from easyclaw/src/jobs/model/.
     const coordinatorPrompt = readFileSync(
-      join(root, "plugin/prompts/coordinator-system.md"),
+      join(root, "easyclaw/assets/jobs/coordinator-system.md"),
       "utf8",
     );
-    const jobPromptSource = readFileSync(join(root, "plugin/src/job-prompt.ts"), "utf8");
+    const jobPromptSource = readFileSync(
+      join(root, "easyclaw/src/jobs/model/prompt.ts"),
+      "utf8",
+    );
     const promptBuilderSource = readFileSync(
       join(root, "plugin/src/hooks/prompt-builder.ts"),
       "utf8",
@@ -68,6 +73,12 @@ describe("work router surface", () => {
     expect(orchestration).toContain("any specialist workflow contract");
     expect(coordinator).toContain("The job brief defines the outcome and genuine constraints");
     expect(coordinator).toContain("then own the task breakdown");
+
+    // Controls for the four negatives below: `readFileSync` throws on a missing
+    // path, but an empty read would satisfy every `not.toContain` silently, and
+    // these two paths have moved once already.
+    expect(coordinatorPrompt).toContain("coordinator");
+    expect(jobPromptSource).toContain("export");
 
     expect(coordinatorPrompt).not.toContain("Setup & Plan");
     expect(coordinatorPrompt).not.toContain("setupTaskId");
