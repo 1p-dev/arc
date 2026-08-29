@@ -20,9 +20,7 @@ export type WebhookIngressExpectation = {
   requireAuth?: "path" | "hmac" | "bearer";
 };
 
-export type FlowdownIngressExpectation =
-  | ChannelIngressExpectation
-  | WebhookIngressExpectation;
+export type FlowdownIngressExpectation = ChannelIngressExpectation | WebhookIngressExpectation;
 
 export const FlowdownIngressInputSchema = {
   type: "array",
@@ -49,7 +47,7 @@ export const FlowdownIngressInputSchema = {
             maxItems: 100,
             items: { type: "string" },
             description:
-              "Expected inbound senders. Use [\"*\"] (the sole entry) to accept any sender the account's adapter admission policy admits; the adapter-owned allowlist still gates delivery.",
+              'Expected inbound senders. Use ["*"] (the sole entry) to accept any sender the account\'s adapter admission policy admits; the adapter-owned allowlist still gates delivery.',
           },
           conversationId: { type: "string" },
           messageType: { type: "string" },
@@ -74,7 +72,7 @@ export const FlowdownIngressInputSchema = {
             minItems: 1,
             items: { type: "string" },
             description:
-              "Trusted provider event types. Use [\"*\"] for a generic named webhook; narrower scopes require provider-runtime or adapter enforcement.",
+              'Trusted provider event types. Use ["*"] for a generic named webhook; narrower scopes require provider-runtime or adapter enforcement.',
           },
           requireAuth: {
             enum: ["path", "hmac", "bearer"],
@@ -153,19 +151,19 @@ export function parseFlowdownIngressContract(value: unknown): FlowdownIngressExp
   });
 }
 
-export function digestFlowdownIngressContract(
-  ingress: FlowdownIngressExpectation[],
-): string {
+export function digestFlowdownIngressContract(ingress: FlowdownIngressExpectation[]): string {
   const canonical = ingress
-    .map((entry) => entry.kind === "channel"
-      ? {
-          ...entry,
-          senderIds: [...entry.senderIds].sort(),
-        }
-      : {
-          ...entry,
-          expectedEventTypes: [...entry.expectedEventTypes].sort(),
-        })
+    .map((entry) =>
+      entry.kind === "channel"
+        ? {
+            ...entry,
+            senderIds: [...entry.senderIds].sort(),
+          }
+        : {
+            ...entry,
+            expectedEventTypes: [...entry.expectedEventTypes].sort(),
+          },
+    )
     .sort((left, right) => compareStableText(left.id, right.id));
   return createHash("sha256")
     .update(`flowdown-ingress-contract:v1\0${stableStringify(canonical)}`)

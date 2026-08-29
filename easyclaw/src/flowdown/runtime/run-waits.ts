@@ -12,16 +12,16 @@ type Row = Record<string, unknown>;
 
 function rowToWait(row: Row): FlowRunWait {
   return {
-    waitId:         String(row.waitId),
-    runId:          String(row.runId),
-    invocationId:   String(row.invocationId),
-    matcher:        JSON.parse(String(row.matcher)) as EventMatcher,
-    timeoutMs:      row.timeoutMs == null ? null : Number(row.timeoutMs),
-    awakeAt:        (row.awakeAt as string | null) ?? null,
-    status:         String(row.status) as FlowRunWaitStatus,
+    waitId: String(row.waitId),
+    runId: String(row.runId),
+    invocationId: String(row.invocationId),
+    matcher: JSON.parse(String(row.matcher)) as EventMatcher,
+    timeoutMs: row.timeoutMs == null ? null : Number(row.timeoutMs),
+    awakeAt: (row.awakeAt as string | null) ?? null,
+    status: String(row.status) as FlowRunWaitStatus,
     matchedEventId: (row.matchedEventId as string | null) ?? null,
-    createdAt:      String(row.createdAt),
-    resolvedAt:     (row.resolvedAt as string | null) ?? null,
+    createdAt: String(row.createdAt),
+    resolvedAt: (row.resolvedAt as string | null) ?? null,
   };
 }
 
@@ -73,9 +73,9 @@ export function createWait(params: CreateWaitParams): FlowRunWait {
 // ---------------------------------------------------------------------------
 
 export function getWait(waitId: string): FlowRunWait | null {
-  const row = getDb()
-    .prepare("SELECT * FROM flow_run_waits WHERE waitId = ?")
-    .get(waitId) as Row | undefined;
+  const row = getDb().prepare("SELECT * FROM flow_run_waits WHERE waitId = ?").get(waitId) as
+    | Row
+    | undefined;
   return row ? rowToWait(row) : null;
 }
 
