@@ -10,6 +10,7 @@ import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import { resolveEasyConfigHome, resolveEasyCustomSkillsDir } from "../../../canon/paths.js";
 import { resolveStateDir } from "../../../config/paths.js";
+import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { bumpSkillsInvalidationEpoch } from "../invalidation-epoch.js";
 import { bumpSkillsSnapshotVersion } from "../refresh.js";
 import { SkillCatalog, sourceKey } from "./service.js";
@@ -38,9 +39,25 @@ function workspacesRoot(): string {
 /** Shipped role dirs; matches the trees skills-sync maintains. */
 const ROLE_NAMES = ["main", "sandbox", "worker"] as const;
 
-let instance: SkillCatalog | null = null;
-let initPromise: Promise<SkillCatalog> | null = null;
-let sweepTimer: NodeJS.Timeout | null = null;
+/**
+ * ONE catalog per process, not one per module graph.
+ *
+ * The plugin reaches this module through `easy/plugin-sdk/easy-skills` ->
+ * `agents/skills/resolution.ts`, and the loader evaluates that graph
+ * separately from the gateway's. In module scope these three would be
+ * duplicated: the boot scan would run twice, two sweep timers would run for
+ * the life of the process, both halves would write the same snapshot file, and
+ * `resetSkillCatalogForTest` would clear only the one its caller holds.
+ * Measured, not assumed -- `wiring.plugin-graph-singleton.test.ts` counts the
+ * `[skill-catalog] ready` line and saw two before this slot existed.
+ */
+const CATALOG_STATE_KEY = Symbol.for("easy.agents.skills.catalog.wiring-state");
+
+const state = resolveGlobalSingleton<{
+  instance: SkillCatalog | null;
+  initPromise: Promise<SkillCatalog> | null;
+  sweepTimer: NodeJS.Timeout | null;
+}>(CATALOG_STATE_KEY, () => ({ instance: null, initPromise: null, sweepTimer: null }));
 
 function registerFixedSources(catalog: SkillCatalog): void {
   const roots: Array<{ ref: Parameters<typeof sourceKey>[0]; rootDir: string }> = [
@@ -103,8 +120,8 @@ async function registerProjectSources(catalog: SkillCatalog): Promise<void> {
 
 /** Initialize (idempotent). Warm-boots from snapshot, logs the parity line. */
 export function ensureSkillCatalog(): Promise<SkillCatalog> {
-  if (initPromise) return initPromise;
-  initPromise = (async () => {
+  if (state.initPromise) return state.initPromise;
+  state.initPromise = (async () => {
     const catalog = new SkillCatalog({
       // Dedicated state subdir: on bare metal the state dir IS the config
       // home, so "skills/" would land the snapshot inside the shipped
@@ -129,28 +146,28 @@ export function ensureSkillCatalog(): Promise<SkillCatalog> {
     console.log(
       `[skill-catalog] ready in ${Date.now() - startedAt}ms: entries=${entries.length} sources=${catalog.listSources().length} reused=${reused.length} rescanned=${rescanned.length}`,
     );
-    instance = catalog;
-    if (!sweepTimer && process.env.VITEST !== "true") {
-      sweepTimer = setInterval(() => {
+    state.instance = catalog;
+    if (!state.sweepTimer && process.env.VITEST !== "true") {
+      state.sweepTimer = setInterval(() => {
         void catalog.sweep().then((changed) => {
           if (changed.length > 0) {
             console.log(`[skill-catalog] sweep refreshed: ${changed.join(", ")}`);
           }
         });
       }, SWEEP_INTERVAL_MS);
-      sweepTimer.unref();
+      state.sweepTimer.unref();
     }
     return catalog;
   })();
-  return initPromise;
+  return state.initPromise;
 }
 
 /** Test/shutdown hook. */
 export function resetSkillCatalogForTest(): void {
-  if (sweepTimer) clearInterval(sweepTimer);
-  sweepTimer = null;
-  instance = null;
-  initPromise = null;
+  if (state.sweepTimer) clearInterval(state.sweepTimer);
+  state.sweepTimer = null;
+  state.instance = null;
+  state.initPromise = null;
 }
 
 /**
