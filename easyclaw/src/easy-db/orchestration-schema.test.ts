@@ -19,7 +19,6 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REQUIRED_SYSTEM_AGENT_IDS, SYSTEM_AGENT_TAG } from "../agents/policy/system-agents.js";
-import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
@@ -73,7 +72,6 @@ export const ORCHESTRATION_TABLES = [
   "pending_asks",
   "runs",
   "sandbox_workspace_shares",
-  "session_index",
   "session_nudge_state",
   "subscription_registrations",
   "sync_baselines",
@@ -81,7 +79,6 @@ export const ORCHESTRATION_TABLES = [
   "tag_order",
   "task_sessions",
   "tasks",
-  "trash_index",
   "webhook_endpoints",
   "webhook_registrations",
   "workspace_mount_points",
@@ -228,11 +225,6 @@ describe("orchestration schema: upgrading an older store", () => {
         id TEXT PRIMARY KEY, jobId TEXT NOT NULL, remoteId TEXT NOT NULL, direction TEXT NOT NULL,
         status TEXT NOT NULL, startedAt TEXT NOT NULL, completedAt TEXT, error TEXT
       );
-      CREATE TABLE session_index (
-        sessionKey TEXT PRIMARY KEY, sessionId TEXT NOT NULL DEFAULT '', agentId TEXT NOT NULL DEFAULT 'main',
-        title TEXT, isPinned INTEGER NOT NULL DEFAULT 0, unread INTEGER NOT NULL DEFAULT 0,
-        lastTextAt TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, deletedAt TEXT
-      );
       CREATE TABLE memory_systems (
         slug TEXT PRIMARY KEY, workspace_path TEXT NOT NULL, system_root TEXT NOT NULL,
         audience TEXT NOT NULL DEFAULT 'internal', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -249,9 +241,6 @@ describe("orchestration schema: upgrading an older store", () => {
     `);
     db.prepare(
       "INSERT INTO sync_operations (id, jobId, remoteId, direction, status, startedAt) VALUES ('op-1', 'job-1', 'r', 'bisync', 'done', '2026-08-01T00:00:00.000Z')",
-    ).run();
-    db.prepare(
-      "INSERT INTO session_index (sessionKey, unread, createdAt, updatedAt) VALUES ('s-unread', 1, '2026-08-01', '2026-08-01'), ('s-read', 0, '2026-08-01', '2026-08-01')",
     ).run();
     db.prepare(
       "INSERT INTO memory_systems (slug, workspace_path, system_root, created_at, updated_at) VALUES ('a', '/w', '/w/a', '2026-08-01', '2026-08-01'), ('b', '/w', '/w/b', '2026-08-01', '2026-08-01')",
@@ -280,27 +269,8 @@ describe("orchestration schema: upgrading an older store", () => {
     expect(columns(db, "runs")).toEqual(
       expect.arrayContaining(["dependsOn", "plan", "summary", "order", "coordinatorSessionKey"]),
     );
-    expect(columns(db, "session_index")).toEqual(
-      expect.arrayContaining(["unreadAgentCount", "projectId", "titleSource", "currentPreview"]),
-    );
-    expect(hasIndex(db, "idx_session_index_unread_count_lastTextAt")).toBe(true);
     expect(hasIndex(db, "idx_memory_systems_memory_id")).toBe(true);
     expect(tableNames(db)).toEqual(ORCHESTRATION_TABLES);
-  });
-
-  it("preserves unread state from the boolean-only release when the count column arrives", () => {
-    writeOlderStore();
-    const db = getOrchestrationDb();
-    expect(
-      db
-        .prepare(
-          "SELECT sessionKey, unreadAgentCount, projectId FROM session_index ORDER BY sessionKey",
-        )
-        .all(),
-    ).toEqual([
-      { sessionKey: "s-read", unreadAgentCount: 0, projectId: DEFAULT_PROJECT_ID },
-      { sessionKey: "s-unread", unreadAgentCount: 1, projectId: DEFAULT_PROJECT_ID },
-    ]);
   });
 
   it("gives every pre-identity memory system a unique UUID and a first binding version", () => {

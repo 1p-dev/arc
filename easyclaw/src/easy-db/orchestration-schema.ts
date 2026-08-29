@@ -18,7 +18,6 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { REQUIRED_SYSTEM_AGENT_IDS, SYSTEM_AGENT_TAG } from "../agents/policy/system-agents.js";
 import { getEasyBuildInfo } from "../platform/build-info.js";
-import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 
 export const MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES = 15;
 export const MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES = 48 * 60;
@@ -268,80 +267,6 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       appliedAt   TEXT NOT NULL,
       PRIMARY KEY (filename, type, agentId)
     );
-
-    CREATE TABLE IF NOT EXISTS session_index (
-      sessionKey    TEXT PRIMARY KEY,
-      sessionId     TEXT NOT NULL DEFAULT '',
-      agentId       TEXT NOT NULL DEFAULT 'main',
-      title         TEXT,
-      isPinned      INTEGER NOT NULL DEFAULT 0,
-      unread        INTEGER NOT NULL DEFAULT 0,
-      unreadAgentCount INTEGER NOT NULL DEFAULT 0,
-      pinLabel      TEXT,
-      kind          TEXT,
-      model         TEXT,
-      messageCount  INTEGER NOT NULL DEFAULT 0,
-      durationMs    INTEGER,
-      firstText     TEXT,
-      lastText      TEXT,
-      firstTextAt   TEXT,
-      lastTextAt    TEXT,
-      inputTokens   INTEGER NOT NULL DEFAULT 0,
-      outputTokens  INTEGER NOT NULL DEFAULT 0,
-      totalTokens   INTEGER NOT NULL DEFAULT 0,
-      -- Size of the MOST RECENT outgoing prompt, in tokens
-      -- (= last turn's usage.input + cacheRead + cacheWrite). Distinct from
-      -- inputTokens (cumulative across all turns). Used by the model picker's
-      -- fit check, because the cumulative figure can vastly exceed the actual
-      -- prompt size on long sessions, falsely blocking legitimate switches.
-      lastTurnPromptTokens INTEGER NOT NULL DEFAULT 0,
-      -- Explicit authority for a transcript-derived or post-compaction
-      -- projection. Provider/legacy rows stay NULL and retain corruption guards.
-      contextProjectionSource TEXT CHECK (
-        contextProjectionSource IS NULL OR contextProjectionSource IN ('transcript-path', 'compaction')
-      ),
-      -- Detailed provider usage is deliberately version-gated. Existing rows
-      -- stay at 0 and are unsupported; only authoritative versioned session
-      -- metadata promotes a new generation to the current version.
-      usageSchemaVersion INTEGER NOT NULL DEFAULT 0,
-      lastTurnInputTokens INTEGER NOT NULL DEFAULT 0,
-      lastTurnOutputTokens INTEGER NOT NULL DEFAULT 0,
-      lastTurnCacheReadTokens INTEGER NOT NULL DEFAULT 0,
-      lastTurnCacheWriteTokens INTEGER NOT NULL DEFAULT 0,
-      sinceCompactionInputTokens INTEGER NOT NULL DEFAULT 0,
-      sinceCompactionOutputTokens INTEGER NOT NULL DEFAULT 0,
-      sinceCompactionCacheReadTokens INTEGER NOT NULL DEFAULT 0,
-      sinceCompactionCacheWriteTokens INTEGER NOT NULL DEFAULT 0,
-      sinceCompactionTurnCount INTEGER NOT NULL DEFAULT 0,
-      createdAt     TEXT NOT NULL,
-      updatedAt     TEXT NOT NULL,
-      deletedAt     TEXT
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_session_index_agentId ON session_index(agentId);
-    CREATE INDEX IF NOT EXISTS idx_session_index_updatedAt ON session_index(updatedAt);
-    CREATE INDEX IF NOT EXISTS idx_session_index_isPinned ON session_index(isPinned);
-    CREATE INDEX IF NOT EXISTS idx_session_index_lastTextAt ON session_index(lastTextAt);
-
-    -- Small, durable authority for items moved out of their active surfaces.
-    -- The type discriminator makes Trash shared infrastructure: chats are the
-    -- first supported entity, while jobs, workspaces and files can add their
-    -- own lifecycle handlers without another table. Rich data stays in each
-    -- entity's normal index and this table only records list-level identity.
-    CREATE TABLE IF NOT EXISTS trash_index (
-      entityType TEXT NOT NULL,
-      entityKey  TEXT NOT NULL,
-      parentKey  TEXT,
-      parentRelation TEXT,
-      projectId  TEXT NOT NULL DEFAULT '${DEFAULT_PROJECT_ID}',
-      title      TEXT,
-      deletedAt  TEXT NOT NULL,
-      PRIMARY KEY (entityType, entityKey)
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_trash_index_type_deletedAt ON trash_index(entityType, deletedAt DESC);
-    CREATE INDEX IF NOT EXISTS idx_trash_index_type_project_deletedAt ON trash_index(entityType, projectId, deletedAt DESC);
-    CREATE INDEX IF NOT EXISTS idx_trash_index_type_parent ON trash_index(entityType, parentKey);
 
     -- Server-side nudge rate-limiter: tracks how many completion nudges
     -- the orchestrator has fired into each webchat session within the
@@ -1042,36 +967,6 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "workspaces", "foldSubdir", "TEXT");
   migrateAddColumn(db, "workspaces", "isPinned", "INTEGER NOT NULL DEFAULT 0");
   migrateAddColumn(db, "workspaces", "lastUsedAt", "TEXT");
-  migrateAddColumn(db, "session_index", "inputTokens", "INTEGER NOT NULL DEFAULT 0");
-  migrateAddColumn(db, "session_index", "outputTokens", "INTEGER NOT NULL DEFAULT 0");
-  migrateAddColumn(db, "session_index", "totalTokens", "INTEGER NOT NULL DEFAULT 0");
-  // UI-only read state. Existing rows deliberately default to read so enabling
-  // the feature never floods an established tenant with historical unread
-  // chats. The partial index contains only the normally-small unread set.
-  migrateAddColumn(db, "session_index", "unread", "INTEGER NOT NULL DEFAULT 0");
-  const hadUnreadAgentCount = hasColumn(db, "session_index", "unreadAgentCount");
-  migrateAddColumn(db, "session_index", "unreadAgentCount", "INTEGER NOT NULL DEFAULT 0");
-  // Preserve unread state created by the boolean-only release. This runs only
-  // when the count column is first added; older read threads remain at zero.
-  if (!hadUnreadAgentCount) {
-    db.exec("UPDATE session_index SET unreadAgentCount = 1 WHERE unread = 1");
-  }
-  db.exec("DROP INDEX IF EXISTS idx_session_index_unread_lastTextAt");
-  db.exec(
-    "CREATE INDEX IF NOT EXISTS idx_session_index_unread_count_lastTextAt ON session_index(lastTextAt DESC) WHERE unreadAgentCount > 0 AND deletedAt IS NULL",
-  );
-  migrateAddColumn(
-    db,
-    "session_index",
-    "projectId",
-    `TEXT NOT NULL DEFAULT '${DEFAULT_PROJECT_ID}'`,
-  );
-  db.exec("CREATE INDEX IF NOT EXISTS idx_session_index_project ON session_index(projectId)");
-  migrateAddColumn(db, "trash_index", "parentKey", "TEXT");
-  migrateAddColumn(db, "trash_index", "parentRelation", "TEXT");
-  db.exec(
-    "CREATE INDEX IF NOT EXISTS idx_trash_index_type_parent ON trash_index(entityType, parentKey)",
-  );
   // Last-turn outgoing prompt size (= input + cacheRead + cacheWrite from the
   // most recent llm_output event). NOT cumulative. Used by the model picker
   // to flag "Too small" candidates: cumulative inputTokens can be 10x the
