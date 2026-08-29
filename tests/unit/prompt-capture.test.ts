@@ -1,0 +1,361 @@
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  CAPTURES_DIRNAME,
+  CAPTURE_FILENAME,
+  captureCacheKey,
+  getLlmInputCache,
+  loadCaptureFromDisk,
+  saveCapturedToDisk,
+  setLlmInputCapture,
+  summariseTool,
+  summariseTools,
+  type CapturedLlmInput,
+} from "../../plugin/src/prompt-capture.js";
+
+/**
+ * CHUNK 13 PIN -- the prompt-capture store, which had NO unit coverage at all
+ * before this file. Three plugin consumers read it (the `llm_input` hook, the
+ * Observe RPCs and `prompt-config.system-prompt`), and everything it holds is
+ * operator-facing diagnostics: "what was actually sent to the model".
+ *
+ * Two things here are load-bearing beyond the obvious round-trip:
+ *
+ *  - the cache is BOUNDED at 64 entries with oldest-write-first eviction. It
+ *    was unbounded, and holding one ~200KB system prompt plus tool schemas per
+ *    (agent, session) pair ever seen made it one of the three retainers behind
+ *    the gateway heap-OOM restarts (planning/gateway-memory-retention). One-shot
+ *    session keys made it grow with uptime. Disk is the store; this is a cache,
+ *    and an evicted entry must still be readable.
+ *  - a capture is written to TWO paths, and the per-session one is what lets an
+ *    operator inspect a specific session's prompt after another session has
+ *    overwritten the agent-level "latest" file.
+ *
+ * The system-prompt INTERNING in `setLlmInputCapture` is deliberately not
+ * asserted by identity: JavaScript string comparison is by value, so pooling
+ * two equal strings into one is unobservable from a test. What IS asserted is
+ * that pooling never changes the value it pools -- the property a refactor of
+ * that code could actually break.
+ */
+
+let stateDir: string;
+let workspace: string;
+const AGENT = "ada";
+const savedEnv = new Map<string, string | undefined>();
+
+function capture(overrides: Partial<CapturedLlmInput> = {}): CapturedLlmInput {
+  return {
+    systemPrompt: "you are a helpful agent",
+    userPrompt: "hello",
+    historyCount: 3,
+    provider: "anthropic",
+    model: "claude-opus-4-8",
+    imagesCount: 0,
+    tools: [{ name: "read", description: "read a file", schema: { type: "object" } }],
+    capturedAt: 1_700_000_000_000,
+    sessionKey: null,
+    inputTokens: null,
+    outputTokens: null,
+    ...overrides,
+  };
+}
+
+function sessionFilePath(sessionKey: string): string {
+  const hashed = crypto.createHash("sha256").update(sessionKey).digest("hex").slice(0, 32);
+  return path.join(workspace, CAPTURES_DIRNAME, `${hashed}.json`);
+}
+
+/**
+ * Wait for `saveCapturedToDisk`, which is deliberately fire-and-forget: it
+ * resolves the workspace, mkdirs and writes, all real I/O, so draining the
+ * microtask queue is not enough. Poll for the caller's own condition instead of
+ * sleeping a guessed interval.
+ */
+async function settled(until: () => boolean = () => true): Promise<void> {
+  for (let i = 0; i < 200; i += 1) {
+    if (until()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+beforeEach(() => {
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "lane13-capture-"));
+  workspace = path.join(stateDir, "workspaces", AGENT);
+  fs.mkdirSync(workspace, { recursive: true });
+  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+    savedEnv.set(key, process.env[key]);
+  }
+  process.env.OPENCLAW_STATE_DIR = stateDir;
+  process.env.OPENCLAW_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  process.env.HOME = stateDir;
+  process.env.USERPROFILE = stateDir;
+  // A real registration, so the real workspace resolver answers -- the capture
+  // paths are resolved through the same authority the rest of the plugin uses,
+  // and a test that stubbed it would not notice if that stopped being true.
+  fs.writeFileSync(
+    process.env.OPENCLAW_CONFIG_PATH,
+    `${JSON.stringify({ agents: { list: [{ id: AGENT, name: "Ada", workspace }] } }, null, 2)}\n`,
+    "utf-8",
+  );
+  getLlmInputCache().clear();
+});
+
+afterEach(() => {
+  getLlmInputCache().clear();
+  for (const [key, value] of savedEnv) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  savedEnv.clear();
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+describe("summariseTool", () => {
+  it("keeps only name, description and schema", () => {
+    // Pi tools are class instances with closures and runtime state hanging off
+    // them; the capture file has to stay small and serialisable.
+    const runtime = { run: () => {}, session: { big: "x".repeat(1000) } };
+    expect(
+      summariseTool({ name: "read", description: "read a file", parameters: { a: 1 }, ...runtime }),
+    ).toEqual({ name: "read", description: "read a file", schema: { a: 1 } });
+  });
+
+  it("takes the schema from the first field that has one", () => {
+    const order = ["parameters", "inputSchema", "input_schema", "schema"];
+    for (let i = 0; i < order.length; i += 1) {
+      const raw: Record<string, unknown> = { name: "t" };
+      // Fill this field and every LATER one; the earlier field must win.
+      for (const field of order.slice(i)) raw[field] = field;
+      expect(summariseTool(raw)?.schema).toBe(order[i]);
+    }
+    expect(summariseTool({ name: "t" })?.schema).toBeNull();
+  });
+
+  it("returns null for anything without a usable name", () => {
+    for (const raw of [null, undefined, "read", 7, {}, { name: "" }, { name: 3 }]) {
+      expect(summariseTool(raw)).toBeNull();
+    }
+  });
+
+  it("defaults a missing or non-string description to the empty string", () => {
+    expect(summariseTool({ name: "t" })?.description).toBe("");
+    expect(summariseTool({ name: "t", description: 5 })?.description).toBe("");
+  });
+});
+
+describe("summariseTools", () => {
+  it("returns an empty list for anything that is not an array", () => {
+    for (const raw of [null, undefined, {}, "read", 7]) expect(summariseTools(raw)).toEqual([]);
+  });
+
+  it("drops the entries it cannot summarise and keeps the rest in order", () => {
+    expect(summariseTools([{ name: "a" }, null, { name: "" }, { name: "b" }])).toEqual([
+      { name: "a", description: "", schema: null },
+      { name: "b", description: "", schema: null },
+    ]);
+  });
+});
+
+describe("captureCacheKey", () => {
+  it("joins the agent and session, collapsing every empty session to one key", () => {
+    expect(captureCacheKey("ada", "sess-1")).toBe("ada::sess-1");
+    // The "" fallback covers pre-sessionKey captures and synthetic hook
+    // firings with no session, and they must all land on ONE key rather than
+    // one per undefined.
+    for (const empty of [undefined, null, ""]) {
+      expect(captureCacheKey("ada", empty)).toBe("ada::");
+    }
+  });
+});
+
+describe("the in-memory cache", () => {
+  it("is one Map, on the documented globalThis key", () => {
+    // The hook path (agent runner) and the RPC path (server context) are
+    // separate closures in OpenClaw's plugin double-evaluation, so this Map has
+    // to be reachable from both. The key is named in
+    // engram/concepts/problems/openclaw-plugin-double-evaluation.md.
+    expect(getLlmInputCache()).toBe(getLlmInputCache());
+    expect((globalThis as Record<string, unknown>).__llmInputCache).toBe(getLlmInputCache());
+  });
+
+  it("holds at most 64 entries, evicting the stalest write first", () => {
+    for (let i = 0; i < 70; i += 1) {
+      setLlmInputCapture(captureCacheKey("ada", `s${i}`), capture());
+    }
+    const cache = getLlmInputCache();
+    expect(cache.size).toBe(64);
+    expect(cache.has("ada::s5")).toBe(false);
+    expect(cache.has("ada::s6")).toBe(true);
+    expect(cache.has("ada::s69")).toBe(true);
+  });
+
+  it("re-writing a key makes it the freshest, not the stalest", () => {
+    // Insertion order IS recency order here, which only holds because the
+    // setter deletes before it sets. Without that, the busiest session would be
+    // the first one evicted.
+    for (let i = 0; i < 64; i += 1) setLlmInputCapture(captureCacheKey("ada", `s${i}`), capture());
+    setLlmInputCapture(captureCacheKey("ada", "s0"), capture({ userPrompt: "again" }));
+    setLlmInputCapture(captureCacheKey("ada", "new"), capture());
+
+    const cache = getLlmInputCache();
+    expect(cache.size).toBe(64);
+    expect(cache.has("ada::s0")).toBe(true);
+    expect(cache.get("ada::s0")?.userPrompt).toBe("again");
+    expect(cache.has("ada::s1")).toBe(false);
+  });
+
+  it("never changes the system prompt it stores, pooled or not", () => {
+    // The interning pool replaces an equal system prompt with the pooled copy
+    // so 64 entries share one ~200KB string. Equal strings are
+    // indistinguishable in JS, so what is asserted is the invariant a refactor
+    // could break: the value that goes in is the value that comes out, for the
+    // same agent and for a different one.
+    const prompt = `you are ${"x".repeat(500)}`;
+    setLlmInputCapture("ada::one", capture({ systemPrompt: prompt }));
+    setLlmInputCapture("ada::two", capture({ systemPrompt: `${"you are "}${"x".repeat(500)}` }));
+    setLlmInputCapture("ada::three", capture({ systemPrompt: "different prompt" }));
+    setLlmInputCapture("bob::one", capture({ systemPrompt: "bob's own prompt" }));
+
+    const cache = getLlmInputCache();
+    expect(cache.get("ada::one")?.systemPrompt).toBe(prompt);
+    expect(cache.get("ada::two")?.systemPrompt).toBe(prompt);
+    expect(cache.get("ada::three")?.systemPrompt).toBe("different prompt");
+    expect(cache.get("bob::one")?.systemPrompt).toBe("bob's own prompt");
+  });
+});
+
+describe("saveCapturedToDisk", () => {
+  it("writes the agent-level latest file", async () => {
+    const agentLevel = path.join(workspace, CAPTURE_FILENAME);
+    saveCapturedToDisk(AGENT, capture(), { warn: vi.fn() });
+    await settled(() => fs.existsSync(agentLevel));
+    const written = JSON.parse(fs.readFileSync(agentLevel, "utf-8"));
+    expect(written.systemPrompt).toBe("you are a helpful agent");
+    expect(written.capturedAt).toBe(1_700_000_000_000);
+  });
+
+  it("also writes the per-session file, at the hashed path", async () => {
+    const sessionPath = sessionFilePath("sess-1");
+    saveCapturedToDisk(AGENT, capture({ sessionKey: "sess-1" }), { warn: vi.fn() });
+    await settled(() => fs.existsSync(sessionPath) && fs.statSync(sessionPath).size > 0);
+    expect(fs.existsSync(sessionPath)).toBe(true);
+    expect(JSON.parse(fs.readFileSync(sessionPath, "utf-8")).sessionKey).toBe("sess-1");
+  });
+
+  it("writes only the agent-level file when there is no session", async () => {
+    const agentLevel = path.join(workspace, CAPTURE_FILENAME);
+    saveCapturedToDisk(AGENT, capture({ sessionKey: null }), { warn: vi.fn() });
+    await settled(() => fs.existsSync(agentLevel));
+    expect(fs.existsSync(agentLevel)).toBe(true);
+    expect(fs.existsSync(path.join(workspace, CAPTURES_DIRNAME))).toBe(false);
+  });
+
+  it("a later session does not take the earlier session's own file with it", async () => {
+    // The whole point of the per-session file: the agent-level one is
+    // "whichever session fired most recently", and reading it as "the agent's
+    // base prompt" is the mistake this split exists to prevent.
+    const nonEmpty = (file: string) => fs.existsSync(file) && fs.statSync(file).size > 0;
+    saveCapturedToDisk(AGENT, capture({ sessionKey: "first", userPrompt: "one" }), { warn: vi.fn() });
+    await settled(() => nonEmpty(sessionFilePath("first")));
+    saveCapturedToDisk(AGENT, capture({ sessionKey: "second", userPrompt: "two" }), { warn: vi.fn() });
+    await settled(() => nonEmpty(sessionFilePath("second")));
+
+    expect(JSON.parse(fs.readFileSync(sessionFilePath("first"), "utf-8")).userPrompt).toBe("one");
+    expect(JSON.parse(fs.readFileSync(sessionFilePath("second"), "utf-8")).userPrompt).toBe("two");
+    expect(
+      JSON.parse(fs.readFileSync(path.join(workspace, CAPTURE_FILENAME), "utf-8")).userPrompt,
+    ).toBe("two");
+  });
+
+  it("warns rather than throwing when the workspace cannot be written", async () => {
+    // Fire-and-forget: a capture failure must never take the LLM call with it.
+    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.writeFileSync(workspace, "not a directory", "utf-8");
+    const warn = vi.fn();
+    expect(() => saveCapturedToDisk(AGENT, capture({ sessionKey: "s" }), { warn })).not.toThrow();
+    await settled(() => warn.mock.calls.length > 0);
+    expect(warn).toHaveBeenCalled();
+    expect(warn.mock.calls.flat().join(" ")).toContain("prompt-capture");
+  });
+});
+
+describe("loadCaptureFromDisk", () => {
+  it("reads the agent-level file and fills the optional fields", async () => {
+    fs.writeFileSync(
+      path.join(workspace, CAPTURE_FILENAME),
+      JSON.stringify({ systemPrompt: "sp", capturedAt: 42 }),
+      "utf-8",
+    );
+    expect(await loadCaptureFromDisk(AGENT)).toEqual({
+      systemPrompt: "sp",
+      userPrompt: "",
+      historyCount: 0,
+      provider: "",
+      model: "",
+      imagesCount: 0,
+      tools: [],
+      capturedAt: 42,
+      sessionKey: null,
+      inputTokens: null,
+      outputTokens: null,
+    });
+  });
+
+  it("reads the per-session file when a session is named", async () => {
+    fs.mkdirSync(path.join(workspace, CAPTURES_DIRNAME), { recursive: true });
+    fs.writeFileSync(
+      sessionFilePath("sess-1"),
+      JSON.stringify(capture({ sessionKey: "sess-1", userPrompt: "session one" })),
+      "utf-8",
+    );
+    fs.writeFileSync(
+      path.join(workspace, CAPTURE_FILENAME),
+      JSON.stringify(capture({ userPrompt: "agent level" })),
+      "utf-8",
+    );
+    expect((await loadCaptureFromDisk(AGENT, "sess-1"))?.userPrompt).toBe("session one");
+    expect((await loadCaptureFromDisk(AGENT))?.userPrompt).toBe("agent level");
+  });
+
+  it("primes the cache, so an evicted entry comes back from disk", async () => {
+    // The eviction above is only safe because of this: disk is the store.
+    fs.writeFileSync(
+      path.join(workspace, CAPTURE_FILENAME),
+      JSON.stringify(capture({ sessionKey: "sess-1" })),
+      "utf-8",
+    );
+    getLlmInputCache().clear();
+    await loadCaptureFromDisk(AGENT);
+    expect(getLlmInputCache().get(captureCacheKey(AGENT, "sess-1"))?.systemPrompt).toBe(
+      "you are a helpful agent",
+    );
+  });
+
+  it("returns null for a missing, unparseable or incomplete capture", async () => {
+    expect(await loadCaptureFromDisk(AGENT)).toBeNull();
+
+    const file = path.join(workspace, CAPTURE_FILENAME);
+    fs.writeFileSync(file, "{not json", "utf-8");
+    expect(await loadCaptureFromDisk(AGENT)).toBeNull();
+
+    // `systemPrompt` and `capturedAt` are the two fields every consumer reads
+    // without checking, so a file missing either is treated as absent.
+    fs.writeFileSync(file, JSON.stringify({ capturedAt: 1 }), "utf-8");
+    expect(await loadCaptureFromDisk(AGENT)).toBeNull();
+    fs.writeFileSync(file, JSON.stringify({ systemPrompt: "sp" }), "utf-8");
+    expect(await loadCaptureFromDisk(AGENT)).toBeNull();
+  });
+
+  it("CONTROL: the same fixture IS readable, so the null cases mean something", async () => {
+    fs.writeFileSync(
+      path.join(workspace, CAPTURE_FILENAME),
+      JSON.stringify(capture()),
+      "utf-8",
+    );
+    expect((await loadCaptureFromDisk(AGENT))?.systemPrompt).toBe("you are a helpful agent");
+  });
+});
