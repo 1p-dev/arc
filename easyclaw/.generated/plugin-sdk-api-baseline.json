@@ -636,7 +636,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk",
+      "importSpecifier": "easy/plugin-sdk",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/index.ts"
@@ -890,7 +890,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/allow-from",
+      "importSpecifier": "easy/plugin-sdk/allow-from",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/allow-from.ts"
@@ -946,7 +946,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/channel-actions",
+      "importSpecifier": "easy/plugin-sdk/channel-actions",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/channel-actions.ts"
@@ -1029,7 +1029,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/channel-config-schema",
+      "importSpecifier": "easy/plugin-sdk/channel-config-schema",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/channel-config-schema.ts"
@@ -1166,7 +1166,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/channel-contract",
+      "importSpecifier": "easy/plugin-sdk/channel-contract",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/channel-contract.ts"
@@ -1231,7 +1231,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/channel-pairing",
+      "importSpecifier": "easy/plugin-sdk/channel-pairing",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/channel-pairing.ts"
@@ -1305,7 +1305,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/channel-reply-pipeline",
+      "importSpecifier": "easy/plugin-sdk/channel-reply-pipeline",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/channel-reply-pipeline.ts"
@@ -2243,7 +2243,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/channel-runtime",
+      "importSpecifier": "easy/plugin-sdk/channel-runtime",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/channel-runtime.ts"
@@ -2371,7 +2371,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/channel-setup",
+      "importSpecifier": "easy/plugin-sdk/channel-setup",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/channel-setup.ts"
@@ -2994,7 +2994,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/command-auth",
+      "importSpecifier": "easy/plugin-sdk/command-auth",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/command-auth.ts"
@@ -3878,7 +3878,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/core",
+      "importSpecifier": "easy/plugin-sdk/core",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/core.ts"
@@ -3961,7 +3961,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/engram",
+      "importSpecifier": "easy/plugin-sdk/engram",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/engram.ts"
@@ -4233,7 +4233,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/memory-spaces",
+      "importSpecifier": "easy/plugin-sdk/memory-spaces",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/memory-spaces.ts"
@@ -4622,7 +4622,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/plugin-entry",
+      "importSpecifier": "easy/plugin-sdk/plugin-entry",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/plugin-entry.ts"
@@ -4858,7 +4858,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/provider-onboard",
+      "importSpecifier": "easy/plugin-sdk/provider-onboard",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/provider-onboard.ts"
@@ -5094,7 +5094,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/reply-payload",
+      "importSpecifier": "easy/plugin-sdk/reply-payload",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/reply-payload.ts"
@@ -5123,7 +5123,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/runtime-store",
+      "importSpecifier": "easy/plugin-sdk/runtime-store",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/runtime-store.ts"
@@ -5197,7 +5197,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/secret-input",
+      "importSpecifier": "easy/plugin-sdk/secret-input",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/secret-input.ts"
@@ -5298,7 +5298,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/testing",
+      "importSpecifier": "easy/plugin-sdk/testing",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/testing.ts"
@@ -5651,7 +5651,7 @@
           }
         }
       ],
-      "importSpecifier": "openclaw/plugin-sdk/webhook-ingress",
+      "importSpecifier": "easy/plugin-sdk/webhook-ingress",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/webhook-ingress.ts"
