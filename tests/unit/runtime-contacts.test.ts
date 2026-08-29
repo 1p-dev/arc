@@ -50,7 +50,7 @@ import {
   updateChannel,
   updateContact,
   updateContactList,
-} from "../../plugin/src/runtime/contacts.js";
+} from "../../easyclaw/src/flowdown/runtime/contacts.js";
 
 let tmpDb: string;
 

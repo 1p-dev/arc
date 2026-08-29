@@ -56,7 +56,7 @@ vi.mock("../../easyclaw/src/flowdown/runtime/run-waits.js", () => ({
   listOpenWaits: mocks.listOpenWaits,
 }));
 
-vi.mock("../../plugin/src/runtime/pendingAsks.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks.js", () => ({
   listAsks: mocks.listAsks,
 }));
 

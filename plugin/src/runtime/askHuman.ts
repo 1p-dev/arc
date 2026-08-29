@@ -23,15 +23,17 @@
 
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { randomUUID } from "node:crypto";
-import { createAsk } from "./pendingAsks.js";
+import {
+  type AskHumanTarget,
+  createAsk,
+  DEFAULT_CONTACTS_WORKSPACE_ID,
+} from "easy/plugin-sdk/easy-flowdown";
 import { resolveAskTarget } from "./targetResolver.js";
 import { isEmailSenderAllowed, injectMessageIntoSession } from "../flowRuntimeGateway.js";
 import { sendRuntimeChannelMessage } from "easy/plugin-sdk/easy-operator-channel";
 import { claimConversationForRun } from "easy/plugin-sdk/easy-operator-channel";
 import { getRun, appendRuntimeEvent } from "../flowRegistry.js";
-import { DEFAULT_CONTACTS_WORKSPACE_ID } from "./contacts.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
-import { type AskHumanTarget } from "easy/plugin-sdk/easy-flowdown";
 import { parseSkillNames } from "./skills-injection.js";
 
 type GatewayHandler = (args: {

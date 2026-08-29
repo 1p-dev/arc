@@ -18,6 +18,7 @@ import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import {
   addChannel,
   ContactChannelAddressInUseError,
+  type ContactKind,
   createContact,
   createContactList,
   deleteChannel,
@@ -34,9 +35,8 @@ import {
   updateChannel,
   updateContact,
   updateContactList,
-} from "./contacts.js";
+} from "easy/plugin-sdk/easy-flowdown";
 import { listFlowProvidersByManagedBy } from "../flowProviderRegistry.js";
-import { type ContactKind } from "easy/plugin-sdk/easy-flowdown";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 
 // EasyClaw's gateway-method `respond` is (success: boolean, data: object).

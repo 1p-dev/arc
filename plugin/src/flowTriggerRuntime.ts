@@ -16,6 +16,7 @@ import {
 } from "./flowTriggerRegistry.js";
 import {
   digestFlowdownIngressContract,
+  findChannelByAddress,
   type FlowdownIngressExpectation,
   isWildcardSenderSet,
   parseFlowdownIngressContract,
@@ -25,7 +26,6 @@ import { verifyIssuedFlowActivationReadinessReport } from "./flowReadinessRegist
 import { webhookSubscriptionCoveredByIngressExpectation } from "./flowWebhookScope.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { releaseConversationLock } from "easy/plugin-sdk/easy-operator-channel";
-import { findChannelByAddress } from "./runtime/contacts.js";
 import { checkFlowExecutionProjectBinding } from "./flowExecutionProject.js";
 
 type GatewayHandler = (args: {

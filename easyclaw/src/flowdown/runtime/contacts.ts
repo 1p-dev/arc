@@ -23,16 +23,16 @@
 //     structural validation.
 
 import { randomUUID } from "node:crypto";
-import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
-import { deleteLinksForEntity } from "easy/plugin-sdk/projects";
-import { ensureProjectEntityLinked } from "easy/plugin-sdk/easy-projects-scope";
+import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { deleteLinksForEntity } from "../../projects/store.js";
+import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import {
   type Contact,
   type ContactChannel,
   type ContactKind,
   type ContactList,
   type ContactRef,
-} from "easy/plugin-sdk/easy-flowdown";
+} from "./types.js";
 
 /**
  * v1 single-tenant workspace identifier.

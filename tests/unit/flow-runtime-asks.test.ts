@@ -27,7 +27,7 @@ vi.mock("../../plugin/src/flowRuntimeGateway.js", () => ({
   validateJsonSchema: mocks.validateJsonSchema,
 }));
 
-vi.mock("../../plugin/src/runtime/pendingAsks.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks.js", () => ({
   createAsk: mocks.createAsk,
   listAsks: vi.fn(() => []),
   markCompleted: mocks.markCompleted,

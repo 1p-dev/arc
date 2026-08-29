@@ -24,6 +24,7 @@ import { randomUUID } from "node:crypto";
 import {
   addChannel,
   ContactChannelAddressInUseError,
+  type ContactKind,
   countContacts,
   createContact,
   createContactList,
@@ -41,8 +42,7 @@ import {
   updateChannel,
   updateContact,
   updateContactList,
-} from "./contacts.js";
-import { type ContactKind } from "easy/plugin-sdk/easy-flowdown";
+} from "easy/plugin-sdk/easy-flowdown";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 
 type ToolResult =

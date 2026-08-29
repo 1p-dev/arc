@@ -7,12 +7,8 @@
 
 import { randomUUID } from "node:crypto";
 import type { SQLInputValue } from "node:sqlite";
-import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
-import {
-  type AskKind,
-  type PendingAsk,
-  type PendingAskStatus,
-} from "easy/plugin-sdk/easy-flowdown";
+import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { type AskKind, type PendingAsk, type PendingAskStatus } from "./types.js";
 
 // ---------------------------------------------------------------------------
 // Row <-> object marshalling

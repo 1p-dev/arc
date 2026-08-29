@@ -59,7 +59,7 @@ import {
   readSettings,
   registerMemorySystem,
 } from "easy/plugin-sdk/easy-knowledge";
-import { getContactList } from "../runtime/contacts.js";
+import { getContactList } from "easy/plugin-sdk/easy-flowdown";
 import {
   getScheduledTaskAdapter,
   type PortableScheduledTask,

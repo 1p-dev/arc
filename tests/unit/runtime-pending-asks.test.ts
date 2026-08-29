@@ -26,7 +26,7 @@ import {
   markTimedOut,
   setStatus,
   touchIdleDeadline,
-} from "../../plugin/src/runtime/pendingAsks.js";
+} from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
 
 let tmpDb: string;
 

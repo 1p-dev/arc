@@ -27,6 +27,8 @@ import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { listEndpoints, revokeEndpoint, setEndpointEnabled } from "easy/plugin-sdk/infra-runtime";
 import { registerRuntimeMethod } from "../runtime/registerRuntimeMethod.js";
 import {
+  getPublicBaseUrl,
+  getRuntimeCapabilities,
   listActiveWebhooks,
   listSubscriptions,
   registerWebhook,
@@ -34,7 +36,6 @@ import {
   unregisterSubscription,
 } from "easy/plugin-sdk/easy-flowdown";
 import { getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
-import { getPublicBaseUrl, getRuntimeCapabilities } from "easy/plugin-sdk/easy-flowdown";
 
 export function registerWebhookVerbs(api: OpenClawPluginApi): void {
   registerRuntimeMethod(api, "webhook.register", async (params) => {

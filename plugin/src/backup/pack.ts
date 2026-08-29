@@ -28,7 +28,7 @@ import {
   getMemorySystem,
   listMemorySystems,
 } from "easy/plugin-sdk/easy-knowledge";
-import { listContactLists } from "../runtime/contacts.js";
+import { listContactLists } from "easy/plugin-sdk/easy-flowdown";
 import { getScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
   getProjectSkill,

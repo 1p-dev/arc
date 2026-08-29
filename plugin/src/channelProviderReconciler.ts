@@ -35,7 +35,7 @@ import {
   type FlowProvider,
 } from "./flowProviderRegistry.js";
 import { listOperatorChannelAdapters } from "easy/plugin-sdk/easy-operator-channel";
-import { findChannelByAddress } from "./runtime/contacts.js";
+import { findChannelByAddress } from "easy/plugin-sdk/easy-flowdown";
 
 const CHANNEL_PROVIDER_WORKSPACE_ID = "*";
 const RECONCILE_INTERVAL_MS = 60_000;

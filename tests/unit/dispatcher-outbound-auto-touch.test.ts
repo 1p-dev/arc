@@ -12,7 +12,7 @@ const asks = vi.hoisted(() => ({
   touchIdleDeadline: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/runtime/pendingAsks.js", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks.js", async (importOriginal) => ({
   // importOriginal plus two overrides: the observer must reach the real
   // module's neighbours untouched, and these two are what it acts through.
   ...(await importOriginal<Record<string, unknown>>()),

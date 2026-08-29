@@ -9,8 +9,8 @@
  * branch below exists because two asks can be outstanding to the same person
  * at once.
  *
- * The subject is `plugin/src/runtime/pendingAsks.ts`, pinned where it sits
- * before it moves to `easyclaw/src/flowdown/runtime/pending-asks.ts`.
+ * The subject is `easyclaw/src/flowdown/runtime/pending-asks.ts`; plugin
+ * modules reach it through the `easy/plugin-sdk/easy-flowdown` seam.
  */
 
 import * as nodeFs from "node:fs";
@@ -25,7 +25,7 @@ import {
   findOpenAskAwaitingInboundFrom,
   markCompleted,
   setStatus,
-} from "../../plugin/src/runtime/pendingAsks.js";
+} from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
 
 let tmpDb: string;
 

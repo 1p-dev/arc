@@ -34,7 +34,7 @@ import {
   createContactList,
   getContactList,
   listAllContacts,
-} from "../../plugin/src/runtime/contacts.js";
+} from "../../easyclaw/src/flowdown/runtime/contacts.js";
 import {
   DEFAULT_PROJECT_ID,
   bulkMembership,

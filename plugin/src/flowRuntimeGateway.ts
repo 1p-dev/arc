@@ -17,7 +17,7 @@ import {
   sendRuntimeChannelMessage,
 } from "easy/plugin-sdk/easy-operator-channel";
 import { completeAskWithReply } from "./runtime/dispatcher.js";
-import { listAsks } from "./runtime/pendingAsks.js";
+import { listAsks, listOpenWaits, publishEvent } from "easy/plugin-sdk/easy-flowdown";
 import {
   validateRecipientShapes,
   validateRecipientResolution,
@@ -93,7 +93,6 @@ import {
   saveRunResult,
 } from "./flowRegistry.js";
 import { openFlowRuntimeAgentSession } from "./flowRuntimeAgentSession.js";
-import { listOpenWaits, publishEvent } from "easy/plugin-sdk/easy-flowdown";
 import {
   DEFAULT_PROJECT_ID,
   flowProjectEntityId,

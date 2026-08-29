@@ -10,16 +10,16 @@
 
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import {
+  type ContactKind,
   countContacts,
   findChannelByAddress,
   getContact,
   getPrimaryContact,
   listAllContacts,
-  listContacts,
   listContactRefs,
-} from "./contacts.js";
+  listContacts,
+} from "easy/plugin-sdk/easy-flowdown";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
-import { type ContactKind } from "easy/plugin-sdk/easy-flowdown";
 
 export function registerContactsVerbs(api: OpenClawPluginApi): void {
   registerRuntimeMethod(api, "flow.runtime.contacts.find", async (params) => {

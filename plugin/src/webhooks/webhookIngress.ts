@@ -21,11 +21,11 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { getVaultService, type VaultRef } from "easy/plugin-sdk/vault";
 import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "easy/plugin-sdk/projects";
-import { publishEvent } from "easy/plugin-sdk/easy-flowdown";
 import {
   fireConsumer,
   listSubscriptions,
   lookupActiveWebhook,
+  publishEvent,
   recordSubscriptionFire,
   recordWebhookDelivery,
   revokeWebhook,

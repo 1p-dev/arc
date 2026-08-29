@@ -20,7 +20,7 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { createContact, addChannel } from "../../plugin/src/runtime/contacts.js";
+import { createContact, addChannel } from "../../easyclaw/src/flowdown/runtime/contacts.js";
 import {
   validateRecipientShapes,
   validateRecipientResolution,

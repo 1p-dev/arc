@@ -43,7 +43,7 @@ import {
   DEFAULT_CONTACTS_WORKSPACE_ID,
   addChannel,
   createContact,
-} from "../../plugin/src/runtime/contacts.js";
+} from "../../easyclaw/src/flowdown/runtime/contacts.js";
 import { resolveAskTarget } from "../../plugin/src/runtime/targetResolver.js";
 
 let tmpDb: string;

@@ -16,8 +16,7 @@
 // plugin/skills/flow-ask-mediator/SKILL.md for the example block the
 // mediator-side skill matches against.
 
-import { listOpenAsksForMediator } from "./pendingAsks.js";
-import { type PendingAsk } from "easy/plugin-sdk/easy-flowdown";
+import { listOpenAsksForMediator, type PendingAsk } from "easy/plugin-sdk/easy-flowdown";
 
 /**
  * Render a "PENDING_FLOW_ASKS" block for the given session, or return
