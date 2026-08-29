@@ -24,8 +24,8 @@
 
 import { randomUUID } from "node:crypto";
 import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
-import { deleteLinksForEntity } from "../../projects/store.js";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
+import { deleteLinksForEntity } from "../../projects/store.js";
 import {
   type Contact,
   type ContactChannel,
@@ -300,7 +300,9 @@ export function listContacts(filter: ListContactsFilter): Contact[] {
   const sql = hasTagFilter
     ? `SELECT * FROM contacts WHERE ${clauses.join(" AND ")} ORDER BY isPrimary DESC, displayName ASC`
     : `SELECT * FROM contacts WHERE ${clauses.join(" AND ")} ORDER BY isPrimary DESC, displayName ASC LIMIT ${limit} OFFSET ${offset}`;
-  const rows = getDb().prepare(sql).all(...sqlParams(...args)) as Row[];
+  const rows = getDb()
+    .prepare(sql)
+    .all(...sqlParams(...args)) as Row[];
   // Hydrate channels in one extra query each — N+1 is fine at "thousands"
   // scale and we always want them inline. If profiling shows this hurts
   // we'll switch to a single JOIN.
@@ -341,7 +343,10 @@ export function countContacts(filter: ListContactsFilter): number {
  * find() does. Capped at `max` (default 10k) as a runaway guard; if a
  * list is larger than that the caller should page explicitly.
  */
-export function listAllContacts(filter: Omit<ListContactsFilter, "limit" | "offset">, max = 10_000): Contact[] {
+export function listAllContacts(
+  filter: Omit<ListContactsFilter, "limit" | "offset">,
+  max = 10_000,
+): Contact[] {
   const pageSize = 500;
   const out: Contact[] = [];
   for (let offset = 0; offset < max; offset += pageSize) {
@@ -360,7 +365,10 @@ export function listAllContacts(filter: Omit<ListContactsFilter, "limit" | "offs
  *   back-compat with older callers. Contacts are list-scoped only
  *   since 2026-05-17.
  */
-export function getPrimaryContact(scope: { listId?: string; workspaceId?: string }, kind: ContactKind): Contact | null {
+export function getPrimaryContact(
+  scope: { listId?: string; workspaceId?: string },
+  kind: ContactKind,
+): Contact | null {
   const listId = scope.listId ?? MAIN_LIST_ID;
   const row = getDb()
     .prepare(
@@ -375,7 +383,12 @@ export function getPrimaryContact(scope: { listId?: string; workspaceId?: string
 
 /** Compact form for UI / agent tools where channels aren't needed. */
 export function listContactRefs(filter: ListContactsFilter): ContactRef[] {
-  return listContacts(filter).map((c) => ({ id: c.id, displayName: c.displayName, kind: c.kind, listId: c.listId }));
+  return listContacts(filter).map((c) => ({
+    id: c.id,
+    displayName: c.displayName,
+    kind: c.kind,
+    listId: c.listId,
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -405,7 +418,9 @@ export class ContactChannelAddressInUseError extends Error {
   readonly address: string;
   readonly existingContactId: string | null;
   constructor(listId: string, channel: string, address: string, existingContactId: string | null) {
-    super(`Address '${address}' on channel '${channel}' is already used by another contact in list '${listId}'.`);
+    super(
+      `Address '${address}' on channel '${channel}' is already used by another contact in list '${listId}'.`,
+    );
     this.name = "ContactChannelAddressInUseError";
     this.listId = listId;
     this.channel = channel;
@@ -460,7 +475,9 @@ export function addChannel(input: AddChannelInput): ContactChannel {
         .prepare(
           "SELECT contactId FROM contact_channels WHERE listId = ? AND channel = ? AND address = ? LIMIT 1",
         )
-        .get(...sqlParams(listId, input.channel, input.address)) as { contactId?: string } | undefined;
+        .get(...sqlParams(listId, input.channel, input.address)) as
+        | { contactId?: string }
+        | undefined;
       throw new ContactChannelAddressInUseError(
         listId,
         input.channel,
@@ -522,7 +539,9 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
         .prepare(
           "SELECT contactId FROM contact_channels WHERE listId = ? AND channel = ? AND address = ? AND id != ? LIMIT 1",
         )
-        .get(...sqlParams(current.listId, current.channel, next.address, id)) as { contactId?: string } | undefined;
+        .get(...sqlParams(current.listId, current.channel, next.address, id)) as
+        | { contactId?: string }
+        | undefined;
       throw new ContactChannelAddressInUseError(
         current.listId,
         current.channel,
@@ -541,13 +560,17 @@ export function deleteChannel(id: string): boolean {
 }
 
 export function getChannel(id: string): ContactChannel | null {
-  const row = getDb().prepare("SELECT * FROM contact_channels WHERE id = ?").get(id) as Row | undefined;
+  const row = getDb().prepare("SELECT * FROM contact_channels WHERE id = ?").get(id) as
+    | Row
+    | undefined;
   return row ? rowToChannel(row) : null;
 }
 
 function listChannelsForContact(contactId: string): ContactChannel[] {
   const rows = getDb()
-    .prepare("SELECT * FROM contact_channels WHERE contactId = ? ORDER BY priority DESC, createdAt ASC")
+    .prepare(
+      "SELECT * FROM contact_channels WHERE contactId = ? ORDER BY priority DESC, createdAt ASC",
+    )
     .all(contactId) as Row[];
   return rows.map(rowToChannel);
 }
@@ -676,17 +699,23 @@ export function deleteContactList(id: string): boolean {
 }
 
 export function getContactList(id: string): ContactList | null {
-  const row = getDb().prepare("SELECT * FROM contact_lists WHERE id = ?").get(id) as Row | undefined;
+  const row = getDb().prepare("SELECT * FROM contact_lists WHERE id = ?").get(id) as
+    | Row
+    | undefined;
   return row ? rowToList(row) : null;
 }
 
 export function getContactListByName(name: string): ContactList | null {
-  const row = getDb().prepare("SELECT * FROM contact_lists WHERE name = ?").get(name) as Row | undefined;
+  const row = getDb().prepare("SELECT * FROM contact_lists WHERE name = ?").get(name) as
+    | Row
+    | undefined;
   return row ? rowToList(row) : null;
 }
 
 export function listContactLists(): ContactList[] {
-  const rows = getDb().prepare("SELECT * FROM contact_lists ORDER BY (id = 'list_main') DESC, name ASC").all() as Row[];
+  const rows = getDb()
+    .prepare("SELECT * FROM contact_lists ORDER BY (id = 'list_main') DESC, name ASC")
+    .all() as Row[];
   return rows.map(rowToList);
 }
 

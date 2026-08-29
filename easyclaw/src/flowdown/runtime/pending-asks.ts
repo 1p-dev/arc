@@ -18,26 +18,26 @@ type Row = Record<string, unknown>;
 
 function rowToAsk(row: Row): PendingAsk {
   return {
-    correlationId:      String(row.correlationId),
-    kind:               String(row.kind) as AskKind,
-    ownerRunId:         String(row.ownerRunId),
-    ownerStep:          (row.ownerStep as string | null) ?? null,
+    correlationId: String(row.correlationId),
+    kind: String(row.kind) as AskKind,
+    ownerRunId: String(row.ownerRunId),
+    ownerStep: (row.ownerStep as string | null) ?? null,
     mediatorSessionKey: (row.mediatorSessionKey as string | null) ?? null,
-    target:             JSON.parse(String(row.target)),
-    goal:               (row.goal as string | null) ?? null,
-    schema:             JSON.parse(String(row.schema)),
-    status:             String(row.status) as PendingAskStatus,
-    idleTimeoutMs:      Number(row.idleTimeoutMs),
-    hardTimeoutMs:      Number(row.hardTimeoutMs),
-    idleDeadline:       String(row.idleDeadline),
-    hardDeadline:       String(row.hardDeadline),
-    extendedByMs:       Number(row.extendedByMs),
-    lastActivityAt:     String(row.lastActivityAt),
-    resultPayload:      row.resultPayload == null ? null : JSON.parse(String(row.resultPayload)),
-    failureReason:      (row.failureReason as string | null) ?? null,
-    metadata:           row.metadata == null ? null : JSON.parse(String(row.metadata)),
-    createdAt:          String(row.createdAt),
-    completedAt:        (row.completedAt as string | null) ?? null,
+    target: JSON.parse(String(row.target)),
+    goal: (row.goal as string | null) ?? null,
+    schema: JSON.parse(String(row.schema)),
+    status: String(row.status) as PendingAskStatus,
+    idleTimeoutMs: Number(row.idleTimeoutMs),
+    hardTimeoutMs: Number(row.hardTimeoutMs),
+    idleDeadline: String(row.idleDeadline),
+    hardDeadline: String(row.hardDeadline),
+    extendedByMs: Number(row.extendedByMs),
+    lastActivityAt: String(row.lastActivityAt),
+    resultPayload: row.resultPayload == null ? null : JSON.parse(String(row.resultPayload)),
+    failureReason: (row.failureReason as string | null) ?? null,
+    metadata: row.metadata == null ? null : JSON.parse(String(row.metadata)),
+    createdAt: String(row.createdAt),
+    completedAt: (row.completedAt as string | null) ?? null,
   };
 }
 
@@ -225,9 +225,11 @@ export function findOpenAskAwaitingInboundFrom(params: {
   const candidates: PendingAsk[] = [];
   for (const row of rows) {
     const ask = rowToAsk(row);
-    const resolved = (ask.target as {
-      resolved?: { channel?: string; accountId?: string; address?: string; contactId?: string };
-    })?.resolved;
+    const resolved = (
+      ask.target as {
+        resolved?: { channel?: string; accountId?: string; address?: string; contactId?: string };
+      }
+    )?.resolved;
     if (!resolved?.channel) continue;
     if (resolved.channel.toLowerCase() !== channel) continue;
     // accountId mismatch is OK if either side is null (some channels don't
@@ -243,7 +245,9 @@ export function findOpenAskAwaitingInboundFrom(params: {
   // code in its subject for flows that put it there instead.
   if (inboundCode && candidates.length > 1) {
     const byCode = candidates.find((a) => {
-      const askCode = subjectThreadCode(a.goal) ?? subjectThreadCode((a.metadata as { subject?: unknown } | undefined)?.subject);
+      const askCode =
+        subjectThreadCode(a.goal) ??
+        subjectThreadCode((a.metadata as { subject?: unknown } | undefined)?.subject);
       return !!askCode && askCode === inboundCode;
     });
     if (byCode) return byCode;
@@ -275,9 +279,7 @@ export function touchIdleDeadline(correlationId: string): PendingAsk | null {
   const cappedDeadline = idleDeadline < ask.hardDeadline ? idleDeadline : ask.hardDeadline;
   const now = nowIso();
   getDb()
-    .prepare(
-      "UPDATE pending_asks SET idleDeadline = ?, lastActivityAt = ? WHERE correlationId = ?",
-    )
+    .prepare("UPDATE pending_asks SET idleDeadline = ?, lastActivityAt = ? WHERE correlationId = ?")
     .run(...sqlParams(cappedDeadline, now, correlationId));
   return getAskByCorrelationId(correlationId);
 }
@@ -457,7 +459,12 @@ export function findDueTimeouts(): Array<{
 // ---------------------------------------------------------------------------
 
 function isTerminal(status: PendingAskStatus): boolean {
-  return status === "completed" || status === "timed_out" || status === "cancelled" || status === "failed";
+  return (
+    status === "completed" ||
+    status === "timed_out" ||
+    status === "cancelled" ||
+    status === "failed"
+  );
 }
 
 function nowIso(): string {
