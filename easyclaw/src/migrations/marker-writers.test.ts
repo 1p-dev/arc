@@ -60,8 +60,8 @@ const ALLOWLIST: Record<string, string> = {
     "the orchestration store's store_version stamp (#576): what the store as a whole IS and which build last had it, written on every open. A format gate, not a migration marker.",
   "easyclaw/src/easy-db/orchestration-schema.ts":
     "the orchestration store's one migrator: its flowdown_schema_version stamp, the agent_tags_seeded fresh-install seed (a durable seeded flag so a deleted tag stays deleted, not a migration) and the sync_baselines_authoritative forensic stamp. Its one-time marker migrations were retired on 2026-08-29 at fleet floor v0.3.171.",
-  "plugin/src/skills-sync.ts":
-    "a custom-skills cache and a skills-synced hash kept under the state directory's migrations folder. Neither is a migration marker: the two that were (migration-of-custom-skills.done, forge-skills-workspace-sweep.done) were deleted on 2026-08-29. The folder is a poor home for a cache and a hash, but moving them is a state-path change, not this runner's business.",
+  "easyclaw/src/agents/skills/sync.ts":
+    "a custom-skills cache and a skills-synced hash kept under the state directory's migrations folder. Neither is a migration marker: the two that were (migration-of-custom-skills.done, forge-skills-workspace-sweep.done) were deleted on 2026-08-29. The folder is a poor home for a cache and a hash, but moving them is a state-path change, not this runner's business. Keyed at plugin/src/skills-sync.ts until the sync engine moved into the gateway on 2026-08-29; the writer and the reasoning are unchanged.",
 };
 
 function walk(dir: string, out: string[] = []): string[] {

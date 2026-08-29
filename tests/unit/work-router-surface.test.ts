@@ -77,7 +77,12 @@ describe("work router surface", () => {
 
   it("retires searchable, hinted, and legacy preload copies", () => {
     const builder = readFileSync(join(root, "plugin/scripts/build-skills-index.mjs"), "utf8");
-    const runtime = readFileSync(join(root, "plugin/src/skills-sync.ts"), "utf8");
+    // The retired-name lists moved with the sync engine: the plugin file is
+    // now a thin wrapper that only resolves the bundle roots.
+    const runtime = readFileSync(
+      join(root, "easyclaw/src/agents/skills/sync.ts"),
+      "utf8",
+    );
     const registry = readFileSync(
       join(root, "easyclaw/src/agents/registry/builtin-profiles.ts"),
       "utf8",

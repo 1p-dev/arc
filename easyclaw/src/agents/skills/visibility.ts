@@ -22,6 +22,10 @@ import { easyConfigHomePath } from "../../canon/paths.js";
 import { readProjectSkillsConfig } from "../../projects/skills-store.js";
 import { getLoadedSkills } from "../../sessions/session-skill-state.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+// One definition of a searchable skill, owned by the module that builds the
+// index. Re-exported so the seam's consumers keep binding it from one place.
+import type { SearchableSkill } from "./sync.js";
+export type { SearchableSkill };
 import {
   catalogSkillMeta,
   resolveActiveProjectId,
@@ -32,26 +36,6 @@ import {
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
-
-/** A skill as the search index carries it. */
-export interface SearchableSkill {
-  name: string;
-  description: string;
-  emoji?: string;
-  tags: string[];
-  tier: "core" | "deferred";
-  /** Absolute path to SKILL.md. */
-  path: string;
-  /** True if this skill was discovered from the calling agent's workspace. */
-  isWorkspaceLocal?: boolean;
-  /** True when the skill belongs to the active project. */
-  isProjectLocal?: boolean;
-  projectId?: string;
-  projectLibrary?: "skills" | "skill-data";
-  projectVisibility?: "force" | "hint" | "search" | "routed";
-  /** Role audience. `undefined` = universal, visible to all agents. */
-  role?: string;
-}
 
 export interface ResolvedSkillVisibility {
   /** Skills with full SKILL.md content to inject into the prompt. */

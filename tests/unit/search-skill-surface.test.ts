@@ -18,7 +18,12 @@ describe("search skill surface", () => {
 
   it("retires the old universal copy so it cannot shadow the hidden child", () => {
     const builder = readFileSync(join(root, "plugin/scripts/build-skills-index.mjs"), "utf8");
-    const runtime = readFileSync(join(root, "plugin/src/skills-sync.ts"), "utf8");
+    // The retired-name lists moved with the sync engine: the plugin file is
+    // now a thin wrapper that only resolves the bundle roots.
+    const runtime = readFileSync(
+      join(root, "easyclaw/src/agents/skills/sync.ts"),
+      "utf8",
+    );
 
     expect(builder).toContain('"context-sources"');
     expect(runtime).toContain('"context-sources"');
