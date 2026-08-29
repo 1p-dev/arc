@@ -19,7 +19,7 @@ import * as path from "path";
 import { writeWorkspaceFileFromBuffer } from "easy/plugin-sdk/easy-workspaces";
 import { ensureDefaultWorkspace, getAgentWorkspaceIdSync } from "easy/plugin-sdk/easy-workspaces";
 import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
-import { listVoiceCredentials, resolveVoiceCredentials } from "../voice-credentials.js";
+import { listVoiceCredentials, resolveVoiceCredentials } from "easy/plugin-sdk/easy-voice";
 import { getAgentVoiceConfig } from "../voice-config.js";
 import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 import {

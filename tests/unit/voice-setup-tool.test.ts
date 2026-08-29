@@ -14,7 +14,7 @@ const {
   validateVoiceCredential: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/voice-credentials.js", () => ({
+vi.mock("easy/plugin-sdk/easy-voice", () => ({
   listProviderVoices,
   listVoiceCredentials,
   validateVoiceCredential,

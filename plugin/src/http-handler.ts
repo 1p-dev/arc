@@ -22,7 +22,7 @@ import {
   listVoiceCredentials,
   removeVoiceCredential,
   resolveVoiceCredentials,
-} from "./voice-credentials.js";
+} from "easy/plugin-sdk/easy-voice";
 import { linkVoiceCredentialRef } from "./tools/voice-credential-save.js";
 import {
   endVoiceSession,

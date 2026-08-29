@@ -49,6 +49,9 @@ vi.mock("../../plugin/src/voice-config.js", () => ({
   getVoiceBotPublicUrl,
   hasVoiceBotUrl,
 }));
+// One double, not two: chunk 12 moved the call registry AND the credential
+// store behind `easy/plugin-sdk/easy-voice`, so a second `vi.mock` on that
+// specifier would silently replace the first.
 vi.mock("easy/plugin-sdk/easy-voice", () => ({
   armVoiceSessionPreparationLease,
   configureVoicePrimeRuntime,
@@ -57,13 +60,10 @@ vi.mock("easy/plugin-sdk/easy-voice", () => ({
   recordVoiceCallEnded,
   primeVoiceCall,
   startVoiceSession,
-}));
-vi.mock("../../plugin/src/voice-credentials.js", () => ({
   listProviderVoices: vi.fn(),
   listVoiceCredentials,
   removeVoiceCredential: vi.fn(),
   resolveVoiceCredentials,
-  upsertVoiceCredential: vi.fn(),
   validateVoiceCredential,
 }));
 

@@ -9,7 +9,7 @@ import {
   recordVoiceCallEnded,
   primeVoiceCall,
 } from "easy/plugin-sdk/easy-voice";
-import { resolveVoiceCredentials } from "./voice-credentials.js";
+import { resolveVoiceCredentials } from "easy/plugin-sdk/easy-voice";
 import { setAgentVoiceConfig } from "./voice-config.js";
 
 type Logger = { info: (msg: string, ...args: any[]) => void; warn: (msg: string, ...args: any[]) => void; error: (msg: string, ...args: any[]) => void };

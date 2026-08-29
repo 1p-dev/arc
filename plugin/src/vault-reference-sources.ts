@@ -10,7 +10,7 @@ import { getAllFlowTriggerSubscriptions } from "./flowTriggerRuntime.js";
 import {
   listVoiceCredentialVaultBindings,
   type VoiceCredentialVaultBinding,
-} from "./voice-credentials.js";
+} from "easy/plugin-sdk/easy-voice";
 
 const DYNAMIC_TOOL_SLOT_ALIAS_PREFIX = "easy:dynamic-tool-secret:";
 

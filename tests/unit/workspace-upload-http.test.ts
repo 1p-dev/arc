@@ -38,22 +38,22 @@ vi.mock("easy/plugin-sdk/easy-paths", () => ({
   statePath: (...parts: string[]) => nodePath.join(state.managedRoot, ...parts),
 }));
 
-vi.mock("../../plugin/src/voice-credentials.js", () => ({
-  listVoiceCredentials: vi.fn(),
-  removeVoiceCredential: vi.fn(),
-  resolveVoiceCredentials: vi.fn(),
-}));
-
 vi.mock("../../plugin/src/tools/voice-credential-save.js", () => ({
   linkVoiceCredentialRef: vi.fn(),
 }));
 
+// One double, not two: chunk 12 moved the call registry AND the credential
+// store behind `easy/plugin-sdk/easy-voice`, so a second `vi.mock` on that
+// specifier would silently replace the first.
 vi.mock("easy/plugin-sdk/easy-voice", () => ({
   endVoiceSession: vi.fn(),
   getVoiceSession: vi.fn(),
   recordVoiceCallEnded: vi.fn(),
   primeVoiceCall: vi.fn(),
   startVoiceSession: vi.fn(),
+  listVoiceCredentials: vi.fn(),
+  removeVoiceCredential: vi.fn(),
+  resolveVoiceCredentials: vi.fn(),
 }));
 
 vi.mock("../../plugin/src/voice-config.js", () => ({

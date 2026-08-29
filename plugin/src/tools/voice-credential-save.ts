@@ -19,7 +19,7 @@ import {
   listVoiceCredentials,
   listProviderVoices,
   validateVoiceCredential,
-} from "../voice-credentials.js";
+} from "easy/plugin-sdk/easy-voice";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "../voice-config.js";
 import { getStateDir } from "easy/plugin-sdk/easy-paths";
 
