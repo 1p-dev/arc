@@ -1944,8 +1944,20 @@ export async function renameWorkspacePath(
   const { abs, root } = resolveWorkspacePath(ref, relativePath);
   const parentDir = path.dirname(abs);
   const destAbs = path.join(parentDir, newName);
-  // Safety: dest must remain inside the workspace root
-  if (!destAbs.startsWith(root)) throw new Error("invalid_name");
+  // Safety: the destination must stay PHYSICALLY inside the workspace root.
+  // A bare `destAbs.startsWith(root)` is a string test: it accepts a sibling
+  // root that shares the prefix, and it sees nothing through a symlink, so a
+  // rename under a symlinked parent would move the file out of the workspace
+  // while the string still read as contained. This is the same realpath guard
+  // every other mutation here applies; the refusal keeps the `invalid_name`
+  // that callers already handle, so only the reach of the check changes.
+  try {
+    await assertWorkspacePathPhysicallyContained(ref, path.relative(root, destAbs), {
+      allowMissing: true,
+    });
+  } catch {
+    throw new Error("invalid_name");
+  }
   try {
     await fs.stat(destAbs);
     throw new Error("name_exists");

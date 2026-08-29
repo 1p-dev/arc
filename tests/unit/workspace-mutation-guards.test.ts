@@ -238,9 +238,10 @@ describe("rename takes a name, move takes a destination", () => {
   });
 
   it("stops a parent-directory name at the workspace edge", async () => {
-    // Pinned as it stands: at the root the prefix check refuses outright, and one
-    // level down the destination is the root itself, which already exists. Neither
-    // path escapes; the shapes differ, and a move must not quietly unify them.
+    // At the root the destination leaves the workspace and the containment guard
+    // refuses it; one level down the destination is the root itself, which already
+    // exists. Neither path escapes; the shapes differ, and neither a move nor the
+    // guard tighten beside it may quietly unify them.
     const root = makeTree("rename-dotdot");
     fs.mkdirSync(path.join(root, "sub"));
     fs.writeFileSync(path.join(root, "top.txt"), "top\n");
