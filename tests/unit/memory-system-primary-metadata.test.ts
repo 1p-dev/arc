@@ -177,7 +177,7 @@ describe("primary-agent Memory Space metadata", () => {
     const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
     const { getMemorySystem, readSettings } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const { getGlobalMemoryConnection, listProjectsForEntity } = await import("easy/plugin-sdk/projects");
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
 
     const betaWorkspace = path.join(stateDir, "agent-beta");
     seedAgentWorkspace(getDb(), "beta", betaWorkspace);

@@ -110,7 +110,7 @@ const CREATE_BODY = {
 
 describe("memory_system_create re-create semantics", () => {
   it("fails without a title, and writes the title as the README's leading # heading", async () => {
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const { getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const tool = createMemorySystemCreateTool();
     const wsT = path.join(stateDir, "ws-title");
@@ -184,7 +184,7 @@ describe("memory_system_create re-create semantics", () => {
   });
 
   it("backfills the recall contract without overwriting existing curation", async () => {
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const { backfillMemoryRecallContracts } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const tool = createMemorySystemCreateTool();
     const workspace = path.join(stateDir, "ws-recall-backfill");
@@ -216,7 +216,7 @@ describe("memory_system_create re-create semantics", () => {
   });
 
   it("refreshes a healthy registered space without repairing or reshaping its files", async () => {
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const tool = createMemorySystemCreateTool();
     const workspace = path.join(stateDir, "ws-refresh-bytes");
     const root = path.join(workspace, "memories", "refresh-bytes");
@@ -245,7 +245,7 @@ describe("memory_system_create re-create semantics", () => {
   });
 
   it("keeps the complete SUMMARY.md text for agent-search consumers", async () => {
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const { getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const tool = createMemorySystemCreateTool();
     const workspace = path.join(stateDir, "ws-full-summary");
@@ -270,7 +270,7 @@ describe("memory_system_create re-create semantics", () => {
   });
 
   it("pins a registered partial space before repairing its missing contracts", async () => {
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const { getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const tool = createMemorySystemCreateTool();
     const originalWorkspace = path.join(stateDir, "ws-partial-original");
@@ -311,7 +311,7 @@ describe("memory_system_create re-create semantics", () => {
   });
 
   it("repairs a missing READ honestly and marks the next admitted pass for cleanup", async () => {
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const tool = createMemorySystemCreateTool();
     const workspace = path.join(stateDir, "ws-read-repair");
     const root = path.join(workspace, "memories", "read-repair");
@@ -347,7 +347,7 @@ describe("memory_system_create re-create semantics", () => {
   });
 
   it("repairs missing settings without demoting an existing agent primary", async () => {
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const {
       getMemorySystem,
       registerMemorySystem,
@@ -411,7 +411,7 @@ describe("memory_system_create re-create semantics", () => {
   });
 
   it("re-create preserves an existing Fold binding and never re-derives the home", async () => {
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const { getMemorySystem, registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const tool = createMemorySystemCreateTool();
 
@@ -458,7 +458,7 @@ describe("memory_system_create re-create semantics", () => {
   });
 
   it("preserves a grandfathered legacy layout flag during refresh", async () => {
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const { getMemorySystem, registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const tool = createMemorySystemCreateTool();
     const workspace = path.join(stateDir, "ws-legacy-refresh");
@@ -486,7 +486,7 @@ describe("memory_system_create re-create semantics", () => {
   });
 
   it("repairs a partial wrapped legacy Space without creating a modern memory tree", async () => {
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const { getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const tool = createMemorySystemCreateTool();
     const workspace = path.join(stateDir, "ws-legacy-partial");
@@ -527,7 +527,7 @@ describe("memory_system_create re-create semantics", () => {
   });
 
   it("restores a missing access contract from the registered ACL snapshot", async () => {
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const tool = createMemorySystemCreateTool();
     const workspace = path.join(stateDir, "ws-access-repair");
     const root = path.join(workspace, "memories", "access-repair");
@@ -571,7 +571,7 @@ describe("memory_system_create re-create semantics", () => {
   });
 
   it("re-create with Fold unreachable leaves an existing binding untouched", async () => {
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const { getMemorySystem, registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const tool = createMemorySystemCreateTool();
 
@@ -598,7 +598,7 @@ describe("memory_system_create re-create semantics", () => {
   });
 
   it("refuses a re-create that points at a different explicit home (a move)", async () => {
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const tool = createMemorySystemCreateTool();
 
     const wsA = path.join(stateDir, "ws-move-a");
@@ -630,7 +630,7 @@ describe("memory_system_create re-create semantics", () => {
 // it has been removed, and that is what these assertions now pin.
 describe("memory_system_create Project scope", () => {
   it("connects a project-scoped Space to the chat's own Project and says nothing about a mismatch", async () => {
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const here = createProject({ name: "Chat Here" }).id;
     const elsewhere = createProject({ name: "Elsewhere" }).id;
     const sessionKey = "agent:main:aa:create-note-repro";

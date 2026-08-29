@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { AgentCreateInput, AgentForgeInput, JobCreateInput } from "easy/plugin-sdk/easy-tool-registry";
 import { createContactListsManageTool } from "../../plugin/src/runtime/contactsAgentTools.js";
 import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";
-import { createMemorySystemCreateTool } from "../../plugin/src/tools/memory-system-create.js";
+import { createMemorySystemCreateTool } from "../../easyclaw/src/knowledge/memory-system-create.js";
 import { createWorkspaceCreateTool } from "../../plugin/src/tools/workspace-create.js";
 
 /**

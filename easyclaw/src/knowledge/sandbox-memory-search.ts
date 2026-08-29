@@ -22,7 +22,7 @@
  * - Memory systems: owner or NAMED `r: true` entry always grants; the `*`
  *   fallback row is honoured ONLY for `audience: "public"` systems. Internal
  *   systems default `*: { r: true, w: true }` for intra-instance convenience
- *   (see memory-system-create.ts) -- honouring that from a customer-facing
+ *   (see ./memory-system-create.ts) -- honouring that from a customer-facing
  *   jail would leak every internal engram to the public. An explicit named
  *   entry with `r: false` beats the fallback either way.
  * - Workspaces: a `sandbox_workspace_shares` row IS the grant (the share

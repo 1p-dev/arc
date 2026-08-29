@@ -52,7 +52,7 @@ function seedAgentWorkspace(db: DatabaseSync, agentId: string, localPath: string
 describe("memory_system_create seed_files", () => {
   it("writes seeds into memory/inbox at create time for another agent's primary", async () => {
     const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
 
     const workspace = path.join(stateDir, "agent-sandy");
     seedAgentWorkspace(getDb(), "sandy", workspace);
@@ -78,7 +78,7 @@ describe("memory_system_create seed_files", () => {
 
   it("rejects path-shaped and oversized seed names, and reports refresh skips", async () => {
     const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
     const tool = createMemorySystemCreateTool();
 
     seedAgentWorkspace(getDb(), "reject", path.join(stateDir, "agent-reject"));
@@ -117,7 +117,7 @@ describe("rebuilding under a deleted agent's leftovers", () => {
   // seeds nor the readme get a chance to matter.
   it("refuses to create the new primary while the old folder is still there", async () => {
     const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
 
     const workspace = path.join(stateDir, "agent-ghost");
     const root = path.join(workspace, "memory");
@@ -147,7 +147,7 @@ describe("rebuilding under a deleted agent's leftovers", () => {
 
   it("succeeds once the leftover folder is cleared", async () => {
     const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
-    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
 
     const workspace = path.join(stateDir, "agent-phoenix");
     const root = path.join(workspace, "memory");

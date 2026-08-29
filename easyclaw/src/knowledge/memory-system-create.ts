@@ -38,7 +38,7 @@ import {
   MEMORY_SYSTEM_SLUG_RE,
   type AccessJson,
   type MemorySystemSettings,
-} from "easy/plugin-sdk/easy-knowledge";
+} from "./memory-systems.js";
 import {
   NEW_ENGRAM_SPACE_WRITE_MARKER,
   ensureNewMemorySpaceDirectories,
@@ -50,17 +50,18 @@ import {
   repairedMemorySpaceReadContract,
   repairedMemorySpaceWriteContract,
   writeContractRequiresEngramCleanup,
-} from "easy/plugin-sdk/easy-knowledge";
-import { emitMemorySystemsUpdated } from "easy/plugin-sdk/easy-domain-events";
-import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "easy/plugin-sdk/easy-workspaces";
-import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "easy/plugin-sdk/projects";
+} from "./memory-system-scaffold.js";
+import { emitMemorySystemsUpdated } from "../infra/domain-events/publishers.js";
+import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "../workspaces/manager.js";
+import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js";
+import { deleteLinksForEntity } from "../projects/store.js";
 import {
   setGlobalMemoryAccess,
   setProjectMemoryAccess,
   type MemoryLinkPolicy,
-} from "easy/plugin-sdk/projects";
-import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
-import { getProject, getSessionProjectId } from "easy/plugin-sdk/projects";
+} from "../projects/memory-access.js";
+import { resolveCreationProjectIds } from "../projects/store.js";
+import { getProject, getSessionProjectId } from "../projects/store.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -704,10 +705,10 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         // creation and k8s tenants run fold's file watcher off, so without an
         // explicit reindex a re-created system with existing files sits at 0
         // memories forever.
-        let foldIndexing: import("easy/plugin-sdk/easy-fold").MemorySystemIndexOutcome | null = null;
+        let foldIndexing: import("./fold-manager.js").MemorySystemIndexOutcome | null = null;
         if (!foldProject) {
           try {
-            const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("easy/plugin-sdk/easy-fold");
+            const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("./fold-manager.js");
             const project = await attachFoldToMemorySystem(slug);
             if (project) {
               foldIndexing = await ensureMemorySystemIndexed(slug, { poll: true, timeoutMs: 15_000 });

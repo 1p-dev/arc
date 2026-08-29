@@ -83,7 +83,7 @@ import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
 import { createToolsListTool } from "./tools/tools-list.js";
 import { createToolsManageTool } from "./tools/tools-manage.js";
 import { createSaveMemoryTool } from "easy/plugin-sdk/easy-memory";
-import { createMemorySystemCreateTool } from "./tools/memory-system-create.js";
+import { createMemorySystemCreateTool } from "easy/plugin-sdk/easy-knowledge";
 import { createMemorySystemRebuildFoldTool } from "./tools/memory-system-rebuild-fold.js";
 import { createProjectListTool } from "./tools/project-list.js";
 import { createProjectMembershipTool } from "./tools/project-membership.js";
