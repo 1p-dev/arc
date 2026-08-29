@@ -55,7 +55,9 @@ export type JobPlanProgress = {
  */
 export function resolveJobPlanLocation(job: Job): JobPlanLocation | null {
   const ws = job.workspaces?.[0];
-  if (!ws || ws.provider !== "local" || !ws.uri) return null;
+  if (!ws || ws.provider !== "local" || !ws.uri) {
+    return null;
+  }
   const basePath = ws.path ?? "";
   return {
     absPath: basePath
@@ -84,14 +86,20 @@ export function parsePlanCheckboxes(markdown: string): { outstanding: string[]; 
       inFence = !inFence;
       continue;
     }
-    if (inFence) continue;
+    if (inFence) {
+      continue;
+    }
 
     const match = CHECKBOX.exec(line);
-    if (!match) continue;
+    if (!match) {
+      continue;
+    }
     total += 1;
     // Only a literal space is unchecked. `[x]`, `[-]` and `[~]` are all ways
     // plans mark an item resolved, dropped or struck.
-    if (match[1] !== " ") continue;
+    if (match[1] !== " ") {
+      continue;
+    }
 
     const text = match[2].replace(/\s+/g, " ").trim();
     outstanding.push(text || "(untitled plan item)");
@@ -107,7 +115,9 @@ export function parsePlanCheckboxes(markdown: string): { outstanding: string[]; 
  */
 export async function readJobPlanProgress(job: Job): Promise<JobPlanProgress> {
   const location = resolveJobPlanLocation(job);
-  if (!location) return { location: null, outstanding: [], total: 0 };
+  if (!location) {
+    return { location: null, outstanding: [], total: 0 };
+  }
 
   try {
     const stat = await fs.stat(location.absPath);
@@ -129,6 +139,8 @@ export function describeOutstandingPlanItems(outstanding: string[]): string {
     return `- ${text}`;
   });
   const remaining = outstanding.length - shown.length;
-  if (remaining > 0) shown.push(`- (+${remaining} more)`);
+  if (remaining > 0) {
+    shown.push(`- (+${remaining} more)`);
+  }
   return shown.join("\n");
 }

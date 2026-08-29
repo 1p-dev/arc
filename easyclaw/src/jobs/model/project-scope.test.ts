@@ -9,20 +9,17 @@
 // The error strings are pinned because both are handed to an agent verbatim:
 // the coordinator reads them and decides what to do next.
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { getEasyDb } from "../../easy-db/database.js";
 import {
   closeOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../easy-db/orchestration-store.js";
 import { createProject, linkEntity } from "../../projects/store.js";
-import { getEasyDb } from "../../easy-db/database.js";
-import {
-  resolveJobProjectScope,
-  validateJobAgentMembership,
-} from "./project-scope.js";
+import { resolveJobProjectScope, validateJobAgentMembership } from "./project-scope.js";
 
 let tmpDir: string;
 
@@ -58,9 +55,13 @@ describe("resolveJobProjectScope", () => {
     const scope = resolveJobProjectScope("job-1");
 
     expect(scope.ok).toBe(true);
-    if (!scope.ok) return;
+    if (!scope.ok) {
+      return;
+    }
     expect(scope.project.id).toBe(project.id);
-    expect([...scope.agentIds].sort()).toEqual([...SYSTEM_AGENTS, "worker-a", "worker-b"].sort());
+    expect([...scope.agentIds].toSorted()).toEqual(
+      [...SYSTEM_AGENTS, "worker-a", "worker-b"].toSorted(),
+    );
   });
 
   it("always carries the system agents, so the roster is never empty", () => {
@@ -73,8 +74,10 @@ describe("resolveJobProjectScope", () => {
     const scope = resolveJobProjectScope("job-1");
 
     expect(scope.ok).toBe(true);
-    if (!scope.ok) return;
-    expect([...scope.agentIds].sort()).toEqual([...SYSTEM_AGENTS].sort());
+    if (!scope.ok) {
+      return;
+    }
+    expect([...scope.agentIds].toSorted()).toEqual([...SYSTEM_AGENTS].toSorted());
   });
 
   it("refuses a job bound to NO Project rather than falling back to every agent", () => {
@@ -104,7 +107,9 @@ describe("resolveJobProjectScope", () => {
     linkEntity("job", "job-1", a.id);
 
     // A list of two is refused outright...
-    expect(() => linkEntity("job", "job-1", [a.id, b.id])).toThrow(/project_single_assignment_required/);
+    expect(() => linkEntity("job", "job-1", [a.id, b.id])).toThrow(
+      /project_single_assignment_required/,
+    );
     // ...and a single id MOVES the job rather than adding a second binding.
     linkEntity("job", "job-1", b.id);
     // ...and the row itself cannot be forced in underneath the API.
@@ -118,14 +123,18 @@ describe("resolveJobProjectScope", () => {
 
     const scope = resolveJobProjectScope("job-1");
     expect(scope.ok).toBe(true);
-    if (!scope.ok) return;
+    if (!scope.ok) {
+      return;
+    }
     expect(scope.project.id).toBe(b.id);
   });
 
   it("says how many it found, so an ambiguous binding would report itself", () => {
     const scope = resolveJobProjectScope("job-unbound");
     expect(scope.ok).toBe(false);
-    if (scope.ok) return;
+    if (scope.ok) {
+      return;
+    }
     expect(scope.message).toContain("Found 0.");
   });
 
@@ -138,8 +147,10 @@ describe("resolveJobProjectScope", () => {
     const scope = resolveJobProjectScope("job-1");
 
     expect(scope.ok).toBe(true);
-    if (!scope.ok) return;
-    expect([...scope.agentIds].sort()).toEqual([...SYSTEM_AGENTS, "worker-a"].sort());
+    if (!scope.ok) {
+      return;
+    }
+    expect([...scope.agentIds].toSorted()).toEqual([...SYSTEM_AGENTS, "worker-a"].toSorted());
     expect(scope.agentIds.has("job-2")).toBe(false);
   });
 });
@@ -153,7 +164,9 @@ describe("validateJobAgentMembership", () => {
     const result = validateJobAgentMembership("job-1", "worker-a");
 
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
     expect(result.project.id).toBe(project.id);
   });
 
@@ -188,7 +201,9 @@ describe("validateJobAgentMembership", () => {
     const result = validateJobAgentMembership("job-1", "ghost");
 
     expect(result.ok).toBe(false);
-    if (result.ok) return;
+    if (result.ok) {
+      return;
+    }
     expect(result.error).toBe("agent_not_in_job_project");
   });
 
@@ -198,7 +213,9 @@ describe("validateJobAgentMembership", () => {
     const result = validateJobAgentMembership("job-unbound", "worker-a");
 
     expect(result.ok).toBe(false);
-    if (result.ok) return;
+    if (result.ok) {
+      return;
+    }
     expect(result.error).toBe("job_project_binding_invalid");
   });
 });

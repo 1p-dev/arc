@@ -26,7 +26,9 @@ import { initLocalWorkspace } from "../../workspaces/files.js";
 import { saveJob } from "../store/jobs.js";
 
 export function workspaceErrorMessage(error: unknown): string {
-  if (!(error instanceof Error)) return "workspace_operation_failed";
+  if (!(error instanceof Error)) {
+    return "workspace_operation_failed";
+  }
   switch (error.message) {
     case "invalid_workspace_path":
       return "Invalid workspace path.";
@@ -58,7 +60,9 @@ export function workspaceErrorMessage(error: unknown): string {
   }
 }
 
-export async function ensureJobWorkspace(job: any): Promise<{ provider: string; uri: string; mountPath?: string }> {
+export async function ensureJobWorkspace(
+  job: Job,
+): Promise<{ provider: string; uri: string; mountPath?: string }> {
   return ensureJobWorkspaceSelection(job).then((result) => result.workspace);
 }
 
@@ -70,7 +74,11 @@ export function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export function makeCoordinationSessionKey(coordinatorId: string, jobId: string, runId: string): string {
+export function makeCoordinationSessionKey(
+  coordinatorId: string,
+  jobId: string,
+  runId: string,
+): string {
   return `agent:${coordinatorId}:subagent:job-${jobId}-${runId}`;
 }
 
@@ -86,18 +94,29 @@ export function makeCoordinationSessionKey(coordinatorId: string, jobId: string,
 export function resolveTranscriptPathForSession(sessionKey: string): string | null {
   // sessionKey shape: "agent:<agentId>:..." or bare "<agentId>"
   const m = sessionKey.match(/^agent:([^:]+)/);
-  const agentId = m ? m[1] : (sessionKey.includes(":") ? null : sessionKey);
-  if (!agentId) return null;
+  const agentId = m ? m[1] : sessionKey.includes(":") ? null : sessionKey;
+  if (!agentId) {
+    return null;
+  }
   const storePath = easyStatePath("agents", agentId, "sessions", "sessions.json");
   try {
     const entry = SessionStore.get(storePath, sessionKey) as
       | { sessionFile?: string; sessionId?: string }
       | undefined;
-    if (!entry) return null;
-    const sessionFile = entry.sessionFile
-      ?? (entry.sessionId ? easyStatePath("agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);
-    if (!sessionFile) return null;
-    return sessionFile.startsWith("/") ? sessionFile : path.join(resolveEasyStateDir(), sessionFile);
+    if (!entry) {
+      return null;
+    }
+    const sessionFile =
+      entry.sessionFile ??
+      (entry.sessionId
+        ? easyStatePath("agents", agentId, "sessions", `${entry.sessionId}.jsonl`)
+        : undefined);
+    if (!sessionFile) {
+      return null;
+    }
+    return sessionFile.startsWith("/")
+      ? sessionFile
+      : path.join(resolveEasyStateDir(), sessionFile);
   } catch {
     return null;
   }
@@ -114,7 +133,9 @@ export function resolveTranscriptPathForSession(sessionKey: string): string | nu
  */
 export function transcriptAgeMs(sessionKey: string): number | null {
   const transcriptPath = resolveTranscriptPathForSession(sessionKey);
-  if (!transcriptPath) return null;
+  if (!transcriptPath) {
+    return null;
+  }
   try {
     const stats = statSync(transcriptPath);
     return Date.now() - stats.mtimeMs;
@@ -135,7 +156,9 @@ export function resolveWorkspaceIdForLocalPathSync(localPath: string): string | 
     localPath?: string;
   }>;
   for (const row of rows) {
-    if (!row.id || !row.localPath) continue;
+    if (!row.id || !row.localPath) {
+      continue;
+    }
     if (normaliseLocalPath(row.localPath) === target) {
       return row.id;
     }
@@ -150,7 +173,9 @@ export async function backfillRunSessionKeys(_job: Job, _runs: Run[]): Promise<v
 
 /** Extract the Status block and the active phase from a plan for worker context injection. */
 function extractPlanContext(plan: string | undefined, taskTitle: string): string {
-  if (!plan?.trim()) return "";
+  if (!plan?.trim()) {
+    return "";
+  }
 
   const lines = plan.split("\n");
   const parts: string[] = [];
@@ -158,9 +183,18 @@ function extractPlanContext(plan: string | undefined, taskTitle: string): string
   // Extract Status block (## Status until next ##)
   let inStatus = false;
   for (const line of lines) {
-    if (/^## Status\b/i.test(line)) { inStatus = true; parts.push(line); continue; }
-    if (inStatus && /^## /.test(line)) { inStatus = false; break; }
-    if (inStatus) parts.push(line);
+    if (/^## Status\b/i.test(line)) {
+      inStatus = true;
+      parts.push(line);
+      continue;
+    }
+    if (inStatus && line.startsWith("## ")) {
+      inStatus = false;
+      break;
+    }
+    if (inStatus) {
+      parts.push(line);
+    }
   }
 
   // Find the phase containing this task (match by task title substring)
@@ -169,7 +203,9 @@ function extractPlanContext(plan: string | undefined, taskTitle: string): string
   let phaseEnd = lines.length;
   for (let i = 0; i < lines.length; i++) {
     if (/^### Phase \d/i.test(lines[i])) {
-      if (phaseStart >= 0 && phaseEnd === lines.length) phaseEnd = i;
+      if (phaseStart >= 0 && phaseEnd === lines.length) {
+        phaseEnd = i;
+      }
       // Check if this phase contains our task
       for (let j = i + 1; j < lines.length && !/^### Phase \d/i.test(lines[j]); j++) {
         if (lines[j].toLowerCase().includes(normTitle)) {
@@ -183,12 +219,17 @@ function extractPlanContext(plan: string | undefined, taskTitle: string): string
   // Find end of matched phase
   if (phaseStart >= 0) {
     for (let i = phaseStart + 1; i < lines.length; i++) {
-      if (/^### Phase \d/i.test(lines[i]) || /^## /.test(lines[i])) { phaseEnd = i; break; }
+      if (/^### Phase \d/i.test(lines[i]) || lines[i].startsWith("## ")) {
+        phaseEnd = i;
+        break;
+      }
     }
     parts.push("", ...lines.slice(phaseStart, phaseEnd));
   }
 
-  if (parts.length === 0) return "";
+  if (parts.length === 0) {
+    return "";
+  }
   const excerpt = parts.join("\n").trim();
   // Cap at 800 chars to keep worker context lean -- and say so. A bare ellipsis
   // reads as the end of a short plan, so a worker that believes it has the whole
@@ -215,7 +256,9 @@ function extractPlanContext(plan: string | undefined, taskTitle: string): string
  *   - plan.md doesn't exist at the scoped location.
  */
 export async function readPlanFile(workspace: WorkspaceRef): Promise<string | null> {
-  if (!workspace.path) return null;
+  if (!workspace.path) {
+    return null;
+  }
   try {
     return await fs.readFile(path.join(workspace.uri, workspace.path, "plan.md"), "utf-8");
   } catch {
@@ -225,7 +268,9 @@ export async function readPlanFile(workspace: WorkspaceRef): Promise<string | nu
 
 /** Same scoping rule as readPlanFile: refuse to read workspace-root context.md. */
 async function readContextFile(workspace: WorkspaceRef): Promise<string | null> {
-  if (!workspace.path) return null;
+  if (!workspace.path) {
+    return null;
+  }
   try {
     return await fs.readFile(path.join(workspace.uri, workspace.path, "context.md"), "utf-8");
   } catch {
@@ -233,7 +278,11 @@ async function readContextFile(workspace: WorkspaceRef): Promise<string | null> 
   }
 }
 
-export async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRef[]): Promise<string> {
+export async function buildTaskWorkerContext(
+  job: Job,
+  task: Task,
+  workspaceRefs: WorkspaceRef[],
+): Promise<string> {
   const indexes = task.workspaceIndexes?.length ? task.workspaceIndexes : [0];
   const workspaceLines = indexes
     .map((index) => workspaceRefs[index])
@@ -255,16 +304,15 @@ export async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs
   ]);
   const planContext = extractPlanContext(planText ?? undefined, task.title);
   const isFlowdownCompile = job.team.config.workflow?.kind === "flowdown-compile";
-  const isFlowdownRevision = isFlowdownCompile
-    && job.team.config.workflow?.operation === "revise";
+  const isFlowdownRevision = isFlowdownCompile && job.team.config.workflow?.operation === "revise";
   const completionResultInstruction = isFlowdownCompile
     ? "FLOWDOWN COMPLETION RESULT: Return only the compact typed evidence required by `flowdown-compiler-node`. Do not repeat the plan, individual acceptance-case prose, coverage rows, revision history or diagnostic narrative; those remain in their canonical files and typed build result."
     : "COMPLETION RESULT SHAPE: The `result` string in `task_complete` MUST enumerate every output file with BOTH (a) the full workspace location -- workspace name + relative path, e.g. `main / haikus.md` -- and (b) the `workspace://workspaceId/path` link from `workspace_write_file.workspaceLink`. The coordinator relays this verbatim to the operator; if you omit the location or the link the operator cannot find the file. If you deliberately deleted one of the files you name -- a cleanup step -- pass its path in `deletedOutputs` so the completion check reads the absence as intended.";
   const planInstruction = isFlowdownRevision
     ? "FLOWDOWN REVISION BOUNDARY: This is a focused correction to the latest accepted build. Do not create, copy, read or update plan.md. Load flowdown-revise, change only the sealed amendment, test it and re-accept with flow_build."
     : isFlowdownCompile
-    ? "FLOWDOWN PLAN BOUNDARY: `plan.md` is compile context, not a living progress log. A complex-flow coordinator may amend it before compiler dispatch; a simple-flow worker may amend it before the first valid `flow_build` call. Once bound, leave it unchanged. Do not append completion, test, acceptance, coverage or revision results; return those through typed task evidence."
-    : "PLAN UPDATE OBLIGATION: After completing or failing, update the living plan. Read the `plan-update` skill, then use `workspace_read_file` and `workspace_write_file` to update `plan.md` in the job workspace.";
+      ? "FLOWDOWN PLAN BOUNDARY: `plan.md` is compile context, not a living progress log. A complex-flow coordinator may amend it before compiler dispatch; a simple-flow worker may amend it before the first valid `flow_build` call. Once bound, leave it unchanged. Do not append completion, test, acceptance, coverage or revision results; return those through typed task evidence."
+      : "PLAN UPDATE OBLIGATION: After completing or failing, update the living plan. Read the `plan-update` skill, then use `workspace_read_file` and `workspace_write_file` to update `plan.md` in the job workspace.";
 
   return [
     "## Task Assignment",
@@ -292,7 +340,9 @@ export async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs
 export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string): string {
   const myTasks = tasks.filter((task) => task.assignedTo === agentId);
   const pendingCount = tasks.filter((task) => task.status === "pending").length;
-  const inProgressCount = tasks.filter((task) => ["planning", "approved", "claimed"].includes(task.status)).length;
+  const inProgressCount = tasks.filter((task) =>
+    ["planning", "approved", "claimed"].includes(task.status),
+  ).length;
   const doneCount = tasks.filter((task) => task.status === "done").length;
   const role = job.team.members.find((member) => member.agentId === agentId)?.role ?? "member";
 
@@ -324,14 +374,20 @@ export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string
   if (job.team.config.workflow?.kind === "flowdown-compile") {
     lines.push("");
     if (job.team.config.workflow.operation === "revise") {
-      lines.push("FLOWDOWN REVISION: Resume this run with one new coding correction task for flowdown-compiler. Do not create a planner, a new run or a new plan.md, and do not repeat the structural compile. The worker loads flowdown-revise, applies the sealed amendment, tests and calls flow_build.");
+      lines.push(
+        "FLOWDOWN REVISION: Resume this run with one new coding correction task for flowdown-compiler. Do not create a planner, a new run or a new plan.md, and do not repeat the structural compile. The worker loads flowdown-revise, applies the sealed amendment, tests and calls flow_build.",
+      );
     } else {
-      lines.push("FLOWDOWN PLAN BOUNDARY: You may correct the canonical compile plan while preparing it. For a complex flow it becomes immutable when the compiler is dispatched; for a simple flow it becomes immutable on the first valid flow_build call. After binding, record outcomes in typed task and build evidence. A decision change requires a fresh compile stage.");
+      lines.push(
+        "FLOWDOWN PLAN BOUNDARY: You may correct the canonical compile plan while preparing it. For a complex flow it becomes immutable when the compiler is dispatched; for a simple flow it becomes immutable on the first valid flow_build call. After binding, record outcomes in typed task and build evidence. A decision change requires a fresh compile stage.",
+      );
     }
   }
 
   lines.push("");
-  lines.push("Available job tools: job_create, job_list, job_status, job_run, run_create, run_start, run_complete, task_add, task_spawn_worker, task_complete, task_fail, task_drop, task_retry, task_log, task_attach, task_link_session, operator_ask, operator_notify, teammate, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
+  lines.push(
+    "Available job tools: job_create, job_list, job_status, job_run, run_create, run_start, run_complete, task_add, task_spawn_worker, task_complete, task_fail, task_drop, task_retry, task_log, task_attach, task_link_session, operator_ask, operator_notify, teammate, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan",
+  );
 
   return lines.join("\n");
 }
@@ -349,7 +405,9 @@ export async function ensureJobWorkspaceSelection(
   }
 
   const ensured: WorkspaceRef[] = [];
-  const primaryLocal = workspaces.find((workspace) => workspace.provider === "local" && workspace.uri.trim().length > 0);
+  const primaryLocal = workspaces.find(
+    (workspace) => workspace.provider === "local" && workspace.uri.trim().length > 0,
+  );
 
   for (let index = 0; index < workspaces.length; index += 1) {
     const workspace = workspaces[index];
@@ -359,16 +417,22 @@ export async function ensureJobWorkspaceSelection(
 
     if (workspace.provider === "local") {
       const hasUri = workspace.uri.trim().length > 0;
-      const defaultUri = primaryLocal?.uri ? path.join(primaryLocal.uri, `workspace-${index + 1}`) : undefined;
+      const defaultUri = primaryLocal?.uri
+        ? path.join(primaryLocal.uri, `workspace-${index + 1}`)
+        : undefined;
       const localWorkspace = await initLocalWorkspace(
         hasUri ? job.id : `${job.id}-${index + 1}`,
         hasUri ? workspace.uri : index === 0 ? undefined : defaultUri,
       );
       ensured.push({ ...localWorkspace, mountPath: workspace.mountPath, label: workspace.label });
       ensured[ensured.length - 1].workspaceId = workspace.workspaceId;
-      if (!hasUri) changed = true;
+      if (!hasUri) {
+        changed = true;
+      }
     } else {
-      if (workspace.uri.trim().length === 0) throw new Error("invalid_workspace_config");
+      if (workspace.uri.trim().length === 0) {
+        throw new Error("invalid_workspace_config");
+      }
       ensured.push(workspace);
     }
   }
@@ -378,7 +442,9 @@ export async function ensureJobWorkspaceSelection(
     const byLabel = ensured.findIndex(
       (workspace) => workspace.label?.toLowerCase() === selector.workspaceLabel?.toLowerCase(),
     );
-    if (byLabel < 0) throw new Error("invalid_workspace_selector");
+    if (byLabel < 0) {
+      throw new Error("invalid_workspace_selector");
+    }
     resolvedIndex = byLabel;
   }
 

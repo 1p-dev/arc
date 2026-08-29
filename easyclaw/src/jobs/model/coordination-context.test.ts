@@ -12,10 +12,10 @@
 // clauses rather than byte-for-byte: they are long, and a snapshot of them
 // would fail on every wording change without saying which part mattered.
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -124,9 +124,14 @@ describe("workspaceErrorMessage", () => {
     // Files written by an rclone daemon running as the wrong user are
     // unwritable for the gateway; the operator needs to be told that, not
     // shown an errno.
-    for (const raw of ["EACCES: permission denied, open '/w/f'", "EPERM: operation not permitted"]) {
+    for (const raw of [
+      "EACCES: permission denied, open '/w/f'",
+      "EPERM: operation not permitted",
+    ]) {
       expect(workspaceErrorMessage(new Error(raw))).toMatch(/owned by another system user/);
-      expect(workspaceErrorMessage(new Error(raw))).toMatch(/rclone daemon is running as the wrong user/);
+      expect(workspaceErrorMessage(new Error(raw))).toMatch(
+        /rclone daemon is running as the wrong user/,
+      );
     }
   });
 
@@ -135,7 +140,9 @@ describe("workspaceErrorMessage", () => {
   });
 
   it("passes an unrecognised message through, and names the generic failure otherwise", () => {
-    expect(workspaceErrorMessage(new Error("something else went wrong"))).toBe("something else went wrong");
+    expect(workspaceErrorMessage(new Error("something else went wrong"))).toBe(
+      "something else went wrong",
+    );
     expect(workspaceErrorMessage(new Error(""))).toBe("workspace_operation_failed");
     expect(workspaceErrorMessage("a bare string")).toBe("workspace_operation_failed");
     expect(workspaceErrorMessage(undefined)).toBe("workspace_operation_failed");
@@ -249,7 +256,9 @@ describe("buildTaskWorkerContext", () => {
   });
 
   it("defaults to workspace 0 when the task names none, and says so on an empty list", async () => {
-    expect(await buildTaskWorkerContext(job(), task(), workspaces)).toContain("- [0] local:/w (Main)");
+    expect(await buildTaskWorkerContext(job(), task(), workspaces)).toContain(
+      "- [0] local:/w (Main)",
+    );
     expect(await buildTaskWorkerContext(job(), task(), [])).toContain("- [0] primary workspace");
   });
 
@@ -340,7 +349,9 @@ describe("buildTaskWorkerContext", () => {
     expect(scoped).toContain("## Memory Context");
     expect(scoped).toContain("remember this");
 
-    const unscoped = await buildTaskWorkerContext(job(), task(), [{ provider: "local", uri: tmpDir }]);
+    const unscoped = await buildTaskWorkerContext(job(), task(), [
+      { provider: "local", uri: tmpDir },
+    ]);
     expect(unscoped).not.toContain("## Memory Context");
     expect(unscoped).not.toContain("another job's memory");
   });
@@ -410,7 +421,9 @@ describe("buildCoordinatorContext", () => {
     expect(text).toContain("- [claimed] Mine (ID: mine, Run: run-1)");
     expect(text).not.toContain("Theirs");
 
-    expect(buildCoordinatorContext(job(), tasks, "nobody")).not.toContain("Current assigned tasks:");
+    expect(buildCoordinatorContext(job(), tasks, "nobody")).not.toContain(
+      "Current assigned tasks:",
+    );
   });
 
   it("carries the delegation rules the coordinator must not break", () => {

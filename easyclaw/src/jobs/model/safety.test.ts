@@ -141,15 +141,27 @@ describe("deriveRunStatus", () => {
   );
 
   it("is failed when a task failed and nothing is still moving", () => {
-    expect(deriveRunStatus(run(), [task({ id: "a", status: "done" }), task({ id: "b", status: "failed" })]))
-      .toBe("failed");
+    expect(
+      deriveRunStatus(run(), [
+        task({ id: "a", status: "done" }),
+        task({ id: "b", status: "failed" }),
+      ]),
+    ).toBe("failed");
   });
 
   it("is cancelled only when EVERY task is cancelled", () => {
-    expect(deriveRunStatus(run(), [task({ id: "a", status: "cancelled" }), task({ id: "b", status: "cancelled" })]))
-      .toBe("cancelled");
-    expect(deriveRunStatus(run(), [task({ id: "a", status: "cancelled" }), task({ id: "b", status: "done" })]))
-      .toBe("pending");
+    expect(
+      deriveRunStatus(run(), [
+        task({ id: "a", status: "cancelled" }),
+        task({ id: "b", status: "cancelled" }),
+      ]),
+    ).toBe("cancelled");
+    expect(
+      deriveRunStatus(run(), [
+        task({ id: "a", status: "cancelled" }),
+        task({ id: "b", status: "done" }),
+      ]),
+    ).toBe("pending");
   });
 
   it("is pending for a board of dropped work", () => {
@@ -178,7 +190,11 @@ describe("deriveRunStatus", () => {
 
 describe("hasPendingOperatorWork", () => {
   it("is true while a review is pending or a resume is owed", () => {
-    expect(hasPendingOperatorWork(job({ pendingReview: { summary: "s", questions: [], requestedAt: T } }))).toBe(true);
+    expect(
+      hasPendingOperatorWork(
+        job({ pendingReview: { summary: "s", questions: [], requestedAt: T } }),
+      ),
+    ).toBe(true);
     expect(hasPendingOperatorWork(job({ needsResume: true }))).toBe(true);
   });
 

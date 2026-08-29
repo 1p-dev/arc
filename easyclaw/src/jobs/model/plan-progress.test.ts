@@ -9,10 +9,10 @@
 // false "still outstanding" blocks a finished job -- worse than the bug it
 // fixes. Every read failure below is pinned as reporting nothing outstanding.
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Job } from "../../orchestration/types.js";
 import {
   MAX_LISTED_PLAN_ITEMS,
@@ -58,7 +58,11 @@ function job(over: Partial<Job> = {}): Job {
 describe("resolveJobPlanLocation", () => {
   it("scopes the plan to the job's basePath inside the workspace", () => {
     const location = resolveJobPlanLocation(
-      job({ workspaces: [{ provider: "local", uri: "/w", path: "jobs/2026/Aug/slug", workspaceId: "ws-1" }] }),
+      job({
+        workspaces: [
+          { provider: "local", uri: "/w", path: "jobs/2026/Aug/slug", workspaceId: "ws-1" },
+        ],
+      }),
     );
 
     expect(location).toEqual({
@@ -70,7 +74,9 @@ describe("resolveJobPlanLocation", () => {
   });
 
   it("falls back to the workspace root when the job has no basePath", () => {
-    const location = resolveJobPlanLocation(job({ workspaces: [{ provider: "local", uri: "/w" }] }));
+    const location = resolveJobPlanLocation(
+      job({ workspaces: [{ provider: "local", uri: "/w" }] }),
+    );
 
     expect(location).toMatchObject({
       absPath: nodePath.join("/w", "plan.md"),
@@ -82,7 +88,10 @@ describe("resolveJobPlanLocation", () => {
 
   it.each([
     ["no workspaces at all", [] as Job["workspaces"]],
-    ["a non-local provider", [{ provider: "gdrive", uri: "gdrive://x", path: "p" }] as Job["workspaces"]],
+    [
+      "a non-local provider",
+      [{ provider: "gdrive", uri: "gdrive://x", path: "p" }] as Job["workspaces"],
+    ],
     ["a local workspace with no uri", [{ provider: "local", uri: "" }] as Job["workspaces"]],
   ])("has no location for %s", (_label, workspaces) => {
     expect(resolveJobPlanLocation(job({ workspaces }))).toBeNull();
@@ -136,7 +145,9 @@ describe("parsePlanCheckboxes", () => {
   });
 
   it("collapses inner whitespace and names an empty item rather than dropping it", () => {
-    const { outstanding } = parsePlanCheckboxes(["- [ ]   lots    of   space  ", "- [ ]"].join("\n"));
+    const { outstanding } = parsePlanCheckboxes(
+      ["- [ ]   lots    of   space  ", "- [ ]"].join("\n"),
+    );
     expect(outstanding).toEqual(["lots of space", "(untitled plan item)"]);
   });
 
@@ -189,7 +200,11 @@ describe("readJobPlanProgress", () => {
 
   it("reports nothing outstanding when there is no plan file", async () => {
     nodeFs.mkdirSync(nodePath.join(tmpDir, "jobs", "x"), { recursive: true });
-    expect(await readJobPlanProgress(localJob())).toEqual({ location: null, outstanding: [], total: 0 });
+    expect(await readJobPlanProgress(localJob())).toEqual({
+      location: null,
+      outstanding: [],
+      total: 0,
+    });
   });
 
   it("reports nothing outstanding when the job has no local workspace", async () => {
@@ -198,7 +213,11 @@ describe("readJobPlanProgress", () => {
 
   it("reports nothing outstanding when plan.md is a directory, not a file", async () => {
     nodeFs.mkdirSync(nodePath.join(tmpDir, "jobs", "x", "plan.md"), { recursive: true });
-    expect(await readJobPlanProgress(localJob())).toEqual({ location: null, outstanding: [], total: 0 });
+    expect(await readJobPlanProgress(localJob())).toEqual({
+      location: null,
+      outstanding: [],
+      total: 0,
+    });
   });
 
   it("refuses to read a pathological plan into memory, and still closes the gate open", async () => {

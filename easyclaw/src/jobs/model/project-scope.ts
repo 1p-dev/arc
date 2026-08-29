@@ -51,14 +51,20 @@ export function resolveJobProjectScope(jobId: string): JobProjectScope {
 export function validateJobAgentMembership(
   jobId: string,
   agentId: string,
-): JobProjectScope | {
-  ok: false;
-  error: "agent_not_in_job_project";
-  message: string;
-} {
+):
+  | JobProjectScope
+  | {
+      ok: false;
+      error: "agent_not_in_job_project";
+      message: string;
+    } {
   const scope = resolveJobProjectScope(jobId);
-  if (!scope.ok) return scope;
-  if (scope.agentIds.has(agentId)) return scope;
+  if (!scope.ok) {
+    return scope;
+  }
+  if (scope.agentIds.has(agentId)) {
+    return scope;
+  }
 
   return {
     ok: false,

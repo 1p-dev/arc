@@ -16,7 +16,9 @@ import type { Job, Run, Task } from "../../orchestration/types.js";
  */
 export function resolveMaxResumeAttempts(job: Job, fallback: number): number {
   const v = job.team?.config?.maxResumeAttempts;
-  if (typeof v === "number" && Number.isFinite(v) && v >= 0) return Math.floor(v);
+  if (typeof v === "number" && Number.isFinite(v) && v >= 0) {
+    return Math.floor(v);
+  }
   return fallback;
 }
 
@@ -44,9 +46,11 @@ export function resumeBudgetExhausted(job: Job, fallback: number): boolean {
  * hand-copied duplicate of the tool). Pass `job.orchestrator` and assign the
  * result straight back.
  */
-export function clearOperatorAttention(orchestrator: Job["orchestrator"]): NonNullable<Job["orchestrator"]> {
+export function clearOperatorAttention(
+  orchestrator: Job["orchestrator"],
+): NonNullable<Job["orchestrator"]> {
   return {
-    ...(orchestrator ?? {}),
+    ...orchestrator,
     needsResume: false,
     needsResumeReason: undefined,
     needsResumeSince: undefined,
@@ -82,7 +86,7 @@ export function clearTerminalNotifications(
   orchestrator: Job["orchestrator"],
 ): NonNullable<Job["orchestrator"]> {
   return {
-    ...(orchestrator ?? {}),
+    ...orchestrator,
     completionNotifiedAt: undefined,
     cancellationNotifiedAt: undefined,
     completionNotifyAbandonedAt: undefined,
@@ -115,20 +119,38 @@ const TASK_TERMINAL = new Set(["done", "failed", "dropped", "cancelled"]);
  * needs `run_complete`.
  */
 export function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
-  if (run.status === "planned") return "planned";
+  if (run.status === "planned") {
+    return "planned";
+  }
 
   const runTasks = tasks.filter((task) => task.runId === run.id);
   if (runTasks.length === 0) {
-    if (run.status === "active") return "active";
-    if (run.status === "done") return "done";
-    if (run.status === "failed") return "failed";
-    if (run.status === "cancelled") return "cancelled";
+    if (run.status === "active") {
+      return "active";
+    }
+    if (run.status === "done") {
+      return "done";
+    }
+    if (run.status === "failed") {
+      return "failed";
+    }
+    if (run.status === "cancelled") {
+      return "cancelled";
+    }
     return "pending";
   }
-  if (runTasks.every((task) => task.status === "done")) return "done";
-  if (runTasks.some((task) => ["planning", "approved", "claimed"].includes(task.status))) return "active";
-  if (runTasks.some((task) => task.status === "failed")) return "failed";
-  if (runTasks.every((task) => task.status === "cancelled")) return "cancelled";
+  if (runTasks.every((task) => task.status === "done")) {
+    return "done";
+  }
+  if (runTasks.some((task) => ["planning", "approved", "claimed"].includes(task.status))) {
+    return "active";
+  }
+  if (runTasks.some((task) => task.status === "failed")) {
+    return "failed";
+  }
+  if (runTasks.every((task) => task.status === "cancelled")) {
+    return "cancelled";
+  }
   return "pending";
 }
 
@@ -157,7 +179,9 @@ export function classifyTerminal(runs: Run[], tasks?: Task[]): TerminalClassific
     return { allTerminal: runsTerminal, allClean: runsClean, hasFailures: runsFailed };
   }
 
-  const tasksTerminal = tasks.length === 0 || tasks.every((t) => TASK_TERMINAL.has(t.status));
+  // `every` is already true for an empty board, which is what the dropped
+  // `tasks.length === 0 ||` said; `allClean` below has always relied on that.
+  const tasksTerminal = tasks.every((t) => TASK_TERMINAL.has(t.status));
   const tasksClean = tasks.every((t) => t.status === "done" || t.status === "dropped");
   const tasksFailed = tasks.some((t) => t.status === "failed" || t.status === "cancelled");
 

@@ -1,20 +1,17 @@
 import { describe, expect, it } from "vitest";
-
-import {
-  resolveMaxResumeAttempts,
-  resumeBudgetExhausted,
-  classifyTerminal,
-} from "./safety.js";
+import type { Job, Run, Task } from "../../orchestration/types.js";
+import { classifyTerminal, resolveMaxResumeAttempts, resumeBudgetExhausted } from "./safety.js";
 
 // #29: platform-level resume cap (incl 0) and dirty-completion classification.
 
-const job = (cfg?: { maxResumeAttempts?: number }, resumeAttempts?: number): any => ({
-  team: { config: { planApproval: false, ...(cfg ?? {}) } },
-  orchestrator: resumeAttempts === undefined ? undefined : { resumeAttempts },
-});
+const job = (cfg?: { maxResumeAttempts?: number }, resumeAttempts?: number): Job =>
+  ({
+    team: { config: { planApproval: false, ...cfg } },
+    orchestrator: resumeAttempts === undefined ? undefined : { resumeAttempts },
+  }) as Job;
 
-const run = (status: string): any => ({ status });
-const task = (status: string): any => ({ status });
+const run = (status: string): Run => ({ status }) as Run;
+const task = (status: string): Task => ({ status }) as Task;
 
 describe("resolveMaxResumeAttempts", () => {
   it("honours a per-job cap, including 0", () => {
