@@ -26,9 +26,13 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { configHomePath } from "easy/plugin-sdk/easy-paths";
+import { easyConfigHomePath as configHomePath } from "../canon/paths.js";
+import { resolveEasyBundledTemplatesDir } from "../canon/bundled-templates.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { parse as parseYaml } from "yaml";
-import { truncateForModel } from "easy/plugin-sdk/easy-infra";
+import {
+  truncateForModel,
+} from "../infra/truncate-for-model.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -264,14 +268,17 @@ function toStringArray(val: unknown): string[] {
 // ---------------------------------------------------------------------------
 
 export function bundledTemplatesDir(): string {
-  // Build-time override: the index pre-builder (build-gallery-index.mjs)
-  // sets this because it loads this module as CJS, where import.meta.url
-  // is undefined. Plain runtime uses the import.meta path.
+  // Build-time override: the index pre-builder (build-gallery-index.mjs) sets
+  // this because it loads this module as CJS and points it at the plugin it is
+  // building the index for.
   const override = process.env.AGENCY_BUNDLED_TEMPLATES_DIR;
   if (override) return override;
-  const thisFile = new URL(import.meta.url).pathname;
-  const normalised = process.platform === "win32" ? thisFile.slice(1) : thisFile;
-  return path.resolve(path.dirname(normalised), "..", "templates");
+  // Otherwise the canon answers, for all three install layouts. This module
+  // used to find the gallery by adjacency to itself, which was true only while
+  // it lived inside the plugin bundle; from the gateway that resolves a
+  // directory no install has, and an absent gallery is indistinguishable from
+  // an empty one.
+  return resolveEasyBundledTemplatesDir();
 }
 
 function userTemplatesDir(): string {
@@ -722,8 +729,27 @@ async function loadPacksFromDir(
 // Public API
 // ---------------------------------------------------------------------------
 
-let cachedTemplates: AgentTemplate[] | null = null;
-let cachedSummaries: AgentTemplateSummary[] | null = null;
+/**
+ * The loaded gallery, held on the process rather than in module scope.
+ *
+ * Plugin code reaches this module through `easy/plugin-sdk/easy-templates`,
+ * which the plugin loader evaluates in its own graph. Two module scopes would
+ * hold two copies of the whole gallery resident -- ~80 packs with inlined
+ * avatar data URLs and knowledge-file contents, the largest thing this module
+ * keeps -- and a `forceReload` in one graph would leave the other serving the
+ * old list: the Forge writes a user template, and the other graph goes on
+ * showing a gallery without it.
+ */
+type TemplateCacheState = {
+  templates: AgentTemplate[] | null;
+  summaries: AgentTemplateSummary[] | null;
+  lite: { path: string; mtimeMs: number; entries: ForgeTemplateLite[] } | null;
+};
+
+const cache = resolveGlobalSingleton<TemplateCacheState>(
+  Symbol.for("easy.agents.template-registry.cache"),
+  () => ({ templates: null, summaries: null, lite: null }),
+);
 
 /** Path to the pre-built bundled-gallery index. Produced at build time by
  *  `plugin/scripts/build-gallery-index.mjs`. Lives next to the bundled
@@ -743,7 +769,7 @@ function galleryIndexPath(): string {
  * nothing breaks -- just logs a warning.
  */
 export async function listSummaries(forceReload = false): Promise<AgentTemplateSummary[]> {
-  if (cachedSummaries && !forceReload) return cachedSummaries;
+  if (cache.summaries && !forceReload) return cache.summaries;
 
   let bundled: AgentTemplateSummary[];
   try {
@@ -754,8 +780,8 @@ export async function listSummaries(forceReload = false): Promise<AgentTemplateS
     // before the first `build:index` run.
     console.warn("[template-registry] gallery-index.json missing, falling back to runtime scan");
     const all = await loadTemplates(forceReload);
-    cachedSummaries = all.map(templateToSummary);
-    return cachedSummaries;
+    cache.summaries = all.map(templateToSummary);
+    return cache.summaries;
   }
 
   // User templates are rare and small; scan live so operator edits show up
@@ -772,16 +798,16 @@ export async function listSummaries(forceReload = false): Promise<AgentTemplateS
   for (const s of bundled) byId.set(s.id, s);
   for (const s of userSummaries) byId.set(s.id, s);
 
-  cachedSummaries = [...byId.values()].sort((a, b) => {
+  cache.summaries = [...byId.values()].sort((a, b) => {
     const catCmp = a.category.localeCompare(b.category);
     if (catCmp !== 0) return catCmp;
     return a.name.localeCompare(b.name);
   });
-  return cachedSummaries;
+  return cache.summaries;
 }
 
 export async function loadTemplates(forceReload = false): Promise<AgentTemplate[]> {
-  if (cachedTemplates && !forceReload) return cachedTemplates;
+  if (cache.templates && !forceReload) return cache.templates;
 
   // Scan all four sources in parallel. Precedence (later wins on id clash):
   //   1. bundled simple   (lowest)
@@ -801,13 +827,13 @@ export async function loadTemplates(forceReload = false): Promise<AgentTemplate[
   for (const t of userSimple) byId.set(t.id, t);
   for (const t of userPacks) byId.set(t.id, t);
 
-  cachedTemplates = [...byId.values()].sort((a, b) => {
+  cache.templates = [...byId.values()].sort((a, b) => {
     const catCmp = a.category.localeCompare(b.category);
     if (catCmp !== 0) return catCmp;
     return a.name.localeCompare(b.name);
   });
 
-  return cachedTemplates;
+  return cache.templates;
 }
 
 export async function getTemplate(id: string): Promise<AgentTemplate | null> {
@@ -953,10 +979,8 @@ function templateToLite(t: AgentTemplate): ForgeTemplateLite {
   };
 }
 
-/** Bundled lite entries keyed on the gallery index file's path + mtime.
- *  ~150KB of text for ~80 templates -- the only thing the lite path keeps
- *  resident. */
-let cachedLite: { path: string; mtimeMs: number; entries: ForgeTemplateLite[] } | null = null;
+/* The lite projection lives in the same process-wide record: keyed on the
+ * gallery index file's path + mtime, ~150KB of text for ~80 templates. */
 
 /**
  * List all templates in the lite (avatar-free) shape.
@@ -969,8 +993,8 @@ let cachedLite: { path: string; mtimeMs: number; entries: ForgeTemplateLite[] } 
  * `lite` loader path, which skips avatar base64 and KNOWLEDGE-content reads
  * (only paths survive into the lite shape). User templates win on id
  * collision. Deliberately does NOT ride `loadTemplates()` / `listSummaries()`,
- * so template search never pins the avatar-heavy `cachedTemplates` /
- * `cachedSummaries` arrays resident.
+ * so template search never pins the avatar-heavy `cache.templates` /
+ * `cache.summaries` arrays resident.
  *
  * Fallbacks:
  *  - Index genuinely absent (dev setup before the first `npm run build:index`):
@@ -991,19 +1015,19 @@ export async function listTemplatesLite(): Promise<ForgeTemplateLite[]> {
     stat = null;
   }
   if (stat) {
-    if (cachedLite && cachedLite.path === indexPath && cachedLite.mtimeMs === stat.mtimeMs) {
-      bundled = cachedLite.entries;
+    if (cache.lite && cache.lite.path === indexPath && cache.lite.mtimeMs === stat.mtimeMs) {
+      bundled = cache.lite.entries;
     } else {
       try {
         const raw = await fs.readFile(indexPath, "utf8");
         const parsed = JSON.parse(raw) as AgentTemplateSummary[];
         bundled = parsed.map(summaryToLite);
-        cachedLite = { path: indexPath, mtimeMs: stat.mtimeMs, entries: bundled };
+        cache.lite = { path: indexPath, mtimeMs: stat.mtimeMs, entries: bundled };
       } catch (err) {
         // Index exists but is unreadable/corrupt this call (likely a torn read
         // mid-rewrite). Serve last-good if any; never warm the heavy cache.
         console.warn(`[template-registry] gallery-index.json unreadable this call: ${err instanceof Error ? err.message : String(err)}`);
-        bundled = cachedLite?.entries ?? [];
+        bundled = cache.lite?.entries ?? [];
       }
     }
   } else {
@@ -1084,6 +1108,6 @@ export async function saveUserTemplate(
   // Invalidate caches (summaries too -- gallery tiles would go stale after
   // an in-process template save otherwise; lite entries rescan the user dir
   // every call so only the full/summary caches need nulling).
-  cachedTemplates = null;
-  cachedSummaries = null;
+  cache.templates = null;
+  cache.summaries = null;
 }

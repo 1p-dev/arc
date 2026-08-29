@@ -111,6 +111,10 @@ describe("the gallery index build", () => {
     );
 
     expect(script).toMatch(/namespace: "easy-paths-build-stub"/);
-    expect(script).toMatch(/configHomePath/);
+    expect(script).toMatch(/easyConfigHomePath/);
+    // The registry imports the canon directly since chunk 08 moved it, so the
+    // stub matches that module by PATH. Matching only the old plugin-sdk
+    // subpath would leave the stub in the file and silently unused.
+    expect(script).toMatch(/canon\[\\\\\/\]paths/);
   });
 });

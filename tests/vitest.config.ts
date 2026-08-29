@@ -383,6 +383,8 @@ export default defineConfig({
         // seams: the suites drive the module the gateway actually ships.
         find: /^(?:easy|openclaw)\/plugin-sdk\/easy-voice$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-voice.ts"),
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-templates$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-templates.ts"),
       },
       {
         // Migration seam. Source rather than dist, like the rest of the easy-*

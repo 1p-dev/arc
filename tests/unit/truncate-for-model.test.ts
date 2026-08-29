@@ -112,7 +112,7 @@ describe("every #639 site still routes through the helper", () => {
   const sites: Array<{ file: string; caps: number[] }> = [
     { file: "plugin/src/flowProviderRegistry.ts", caps: [300] },
     { file: "easyclaw/src/knowledge/memory-systems.ts", caps: [280, 120] },
-    { file: "plugin/src/template-registry.ts", caps: [400] },
+    { file: "easyclaw/src/agents/template-registry.ts", caps: [400] },
     { file: "plugin/src/tools/sandbox-memory-search.ts", caps: [60] },
     { file: "plugin/src/runtime/asks.ts", caps: [500] },
     { file: "plugin/src/turn-failures.ts", caps: [240] },

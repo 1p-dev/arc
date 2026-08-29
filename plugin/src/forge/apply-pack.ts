@@ -229,7 +229,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     let categoryTag: string | null = null;
     if (draft.sourceTemplateId) {
       try {
-        const { getTemplate } = await import("../template-registry.js");
+        const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
         const tmpl = await getTemplate(draft.sourceTemplateId);
         const cat = tmpl?.category?.trim();
         if (cat) categoryTag = cat;

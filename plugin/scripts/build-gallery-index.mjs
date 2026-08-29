@@ -31,7 +31,11 @@ import { createRequire } from "module";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pluginRoot = path.resolve(__dirname, "..");
-const registrySrc = path.join(pluginRoot, "src", "template-registry.ts");
+// The registry is the gateway's since chunk 08. This script still builds the
+// index that ships inside the plugin, so it reaches across for the source.
+const registrySrc = path.join(
+  pluginRoot, "..", "easyclaw", "src", "agents", "template-registry.ts",
+);
 // Output override, for the test that proves the build cannot pick up a
 // developer's own templates. Nothing in the product sets it.
 const outputPath =
@@ -45,29 +49,42 @@ const outputPath =
 
 const tmpFile = path.join(tmpdir(), `agency-gallery-index-${process.pid}-${Date.now()}.cjs`);
 
-// The registry resolves the user-templates dir through the gateway's path
-// canon (`easy/plugin-sdk/easy-paths`). This script runs at BUILD time,
-// outside any gateway -- there is no `easy` package to resolve here, and
-// the index only keeps bundled templates anyway -- so the seam is replaced
-// by a stub whose config home is a directory that does not exist. The loader
-// treats a missing user-templates dir as "no user templates", which is the
-// truth at build time. Any other plugin-sdk import that reaches this bundle
-// fails the build here, before the image does.
+// The registry resolves the USER templates dir through the gateway's path
+// canon. This script runs at BUILD time, so the canon is replaced by a stub
+// whose config home is a directory that does not exist: the loader treats a
+// missing user-templates dir as "no user templates", which is the truth at
+// build time.
+//
+// Do NOT drop this stub because the module imports the canon directly now and
+// would resolve for real. A user template BEATS a bundled one of the same id,
+// so a builder's local override would win the merge, arrive tagged `user`, be
+// dropped by the `source === "bundled"` filter below, and take the bundled
+// template it shadowed out of the shipped gallery with it. Nothing would fail.
+// `tests/unit/gallery-index-build.test.ts` builds the index in a temporary home
+// holding exactly that override and fails when this stub is not wired in.
+//
+// The filter matches the canon module by PATH, not the plugin-sdk subpath it
+// used to be imported through. Any other plugin-sdk import that reaches this
+// bundle still fails the build here, before the image does.
 const buildTimeConfigHome = path.join(tmpdir(), `agency-gallery-index-${process.pid}-no-config-home`);
 const stubEasyPathsPlugin = {
   name: "stub-easy-paths-at-build-time",
   setup(build) {
-    build.onResolve({ filter: /^(?:easy|openclaw)\/plugin-sdk\/easy-paths$/ }, (args) => ({
-      path: args.path,
-      namespace: "easy-paths-build-stub",
-    }));
+    build.onResolve(
+      { filter: /(?:^(?:easy|openclaw)\/plugin-sdk\/easy-paths$|[\\/]canon[\\/]paths\.js$)/ },
+      (args) => ({ path: args.path, namespace: "easy-paths-build-stub" }),
+    );
     build.onLoad({ filter: /.*/, namespace: "easy-paths-build-stub" }, () => ({
       contents: `
         const path = require("node:path");
         const home = ${JSON.stringify(buildTimeConfigHome)};
+        const configHomePath = (...segments) => path.join(home, ...segments);
         module.exports = {
           getConfigHome: () => home,
-          configHomePath: (...segments) => path.join(home, ...segments),
+          configHomePath,
+          // The canon's own spellings, which the registry imports directly now.
+          resolveEasyConfigHome: () => home,
+          easyConfigHomePath: configHomePath,
         };
       `,
       loader: "js",
@@ -123,6 +140,10 @@ const registry = require(tmpFile);
 // CJS -- so we inject it explicitly here.
 // `??=`, not `=`: the test that proves this build cannot pick up a
 // developer's own templates points it at a fixture instead.
+// `??=`, not `=`: the test that proves this build cannot pick up a developer's
+// own templates points it at a fixture instead. This is also what keeps the
+// registry off the canon resolver here -- the index being built is THIS
+// plugin's, not whichever one this machine has installed.
 process.env.AGENCY_BUNDLED_TEMPLATES_DIR ??= path.join(pluginRoot, "templates");
 
 const templates = await registry.loadTemplates();

@@ -83,7 +83,7 @@ export function createAgentForgeTool(sessionKey?: string) {
       // operator can override any field. This is the conversational equivalent
       // of the Forge UI building a draft client-side then committing it.
       if (spec.sourceTemplateId) {
-        const { getTemplate } = await import("../template-registry.js");
+        const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
         const tmpl = await getTemplate(spec.sourceTemplateId);
         if (!tmpl) {
           return toolText({ created: false, error: "pack_not_found", message: `No PEK pack '${spec.sourceTemplateId}'.` });
@@ -107,7 +107,7 @@ export function createAgentForgeTool(sessionKey?: string) {
       // installed. Explicit params still win. Mutually exclusive with `pack`.
       if (!spec.sourceTemplateId && p.synthesisedDir?.trim()) {
         const dir = p.synthesisedDir.trim();
-        const { loadPackFromDir } = await import("../template-registry.js");
+        const { loadPackFromDir } = await import("easy/plugin-sdk/easy-templates");
         const tmpl = await loadPackFromDir(dir);
         if (!tmpl) {
           return toolText({ created: false, error: "synthesised_pack_invalid", message: `No valid pack (template.yaml + skills/) at '${dir}'.` });

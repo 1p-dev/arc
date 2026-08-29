@@ -143,7 +143,7 @@ export async function materialisePack(
       // + dist-aware import.meta path). A naive `import.meta.url + "../.."`
       // resolves OUTSIDE the flattened dist bundle, so the install silently
       // finds no bodies -- bundledTemplatesDir() is the calibrated path.
-      const { bundledTemplatesDir } = await import("../template-registry.js");
+      const { bundledTemplatesDir } = await import("easy/plugin-sdk/easy-templates");
       return nodePath.join(bundledTemplatesDir(), "packs", handle.id, "skills");
     }
     case "synthesised": {

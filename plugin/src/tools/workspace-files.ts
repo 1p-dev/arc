@@ -1350,7 +1350,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
         // ids (e.g. "website-builder" when no such pack exists) get caught
         // with a useful error instead of silently opening a blank preview.
         try {
-          const { getTemplate } = await import("../template-registry.js");
+          const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
           const tmpl = await getTemplate(templateId);
           if (!tmpl) {
             return err(
@@ -1389,7 +1389,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
         // so the gallery still filters on the valid ones.
         if (hasTemplateIds) {
           try {
-            const { getTemplate } = await import("../template-registry.js");
+            const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
             const ids = params.templateIds as string[];
             const invalid: string[] = [];
             for (const id of ids) {

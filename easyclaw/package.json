@@ -777,6 +777,10 @@
       "types": "./dist/plugin-sdk/easy-gateway-warmup.d.ts",
       "default": "./dist/plugin-sdk/easy-gateway-warmup.js"
     },
+    "./plugin-sdk/easy-templates": {
+      "types": "./dist/plugin-sdk/easy-templates.d.ts",
+      "default": "./dist/plugin-sdk/easy-templates.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

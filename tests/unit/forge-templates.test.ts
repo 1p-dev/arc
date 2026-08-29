@@ -11,7 +11,7 @@ import {
   scoreTemplate,
   matchesToken,
 } from "../../plugin/src/forge-templates.js";
-import type { AgentTemplate } from "../../plugin/src/template-registry.js";
+import type { AgentTemplate } from "../../easyclaw/src/agents/template-registry.js";
 
 function makeTemplate(overrides: Partial<AgentTemplate>): AgentTemplate {
   return {

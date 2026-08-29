@@ -84,7 +84,7 @@ export function createAgentProfileUpdateTool() {
       }
       let sourceTemplateId: string | undefined;
       if (fromTemplate) {
-        const { listTemplatesLite } = await import("../template-registry.js");
+        const { listTemplatesLite } = await import("easy/plugin-sdk/easy-templates");
         const templates = await listTemplatesLite();
         const t = templates.find((x) => x.id === fromTemplate);
         if (!t) return err("template_not_found", `no gallery pack with id '${fromTemplate}'`);

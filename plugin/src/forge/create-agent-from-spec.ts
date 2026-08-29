@@ -85,13 +85,13 @@ async function resolvePackSandboxTag(spec: AgentSpec): Promise<boolean | undefin
   try {
     const src = spec.source;
     if (src?.kind === "synthesised") {
-      const { loadPackFromDir } = await import("../template-registry.js");
+      const { loadPackFromDir } = await import("easy/plugin-sdk/easy-templates");
       const t = await loadPackFromDir(src.dir);
       return t ? !!t.sandbox : undefined;
     }
     const id = spec.sourceTemplateId || (src?.kind === "bundled" ? src.id : "");
     if (id) {
-      const { getTemplate } = await import("../template-registry.js");
+      const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
       const t = await getTemplate(id);
       return t ? !!t.sandbox : undefined;
     }
@@ -116,13 +116,13 @@ async function resolveSearchKeywords(spec: AgentSpec): Promise<string[] | undefi
   try {
     const src = spec.source;
     if (src?.kind === "synthesised") {
-      const { loadPackFromDir } = await import("../template-registry.js");
+      const { loadPackFromDir } = await import("easy/plugin-sdk/easy-templates");
       const t = await loadPackFromDir(src.dir);
       return t?.searchKeywords;
     }
     const id = spec.sourceTemplateId || (src?.kind === "bundled" ? src.id : "");
     if (id) {
-      const { getTemplate } = await import("../template-registry.js");
+      const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
       const t = await getTemplate(id);
       return t?.searchKeywords;
     }

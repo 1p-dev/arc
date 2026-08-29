@@ -22,7 +22,7 @@ import * as os from "os";
 import {
   listTemplatesLite,
   type ForgeTemplateLite,
-} from "../../plugin/src/template-registry.js";
+} from "../../easyclaw/src/agents/template-registry.js";
 import {
   searchForgeTemplates,
   renderTemplateSection,

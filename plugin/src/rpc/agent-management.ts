@@ -259,7 +259,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     // Uses the pre-built gallery index for bundled templates (single JSON
     // read) + a live scan for user templates. Avoids walking 74 pack dirs
     // and reading hundreds of SKILL.md files on every panel open.
-    const { listSummaries } = await import("../template-registry.js");
+    const { listSummaries } = await import("easy/plugin-sdk/easy-templates");
     const summaries = await listSummaries();
     respond(true, { templates: summaries });
   });
@@ -267,7 +267,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("agent.templates.get", async ({ params, respond }: any) => {
     const { id } = (params ?? {}) as { id?: string };
     if (!id) { respond(false, { error: "missing id" }); return; }
-    const { getTemplate } = await import("../template-registry.js");
+    const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
     const template = await getTemplate(id);
     if (!template) { respond(false, { error: "not_found" }); return; }
     respond(true, template);
@@ -302,7 +302,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       sourceTemplateId: templateId || undefined,
     };
     if (templateId) {
-      const { getTemplate } = await import("../template-registry.js");
+      const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
       const template = await getTemplate(templateId);
       if (!template) { respond(false, { error: "template_not_found" }); return; }
       if (!domainOverride) spec.domain = template.domain;

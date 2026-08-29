@@ -22,7 +22,7 @@
 import {
   listTemplatesLite,
   type ForgeTemplateLite,
-} from "./template-registry.js";
+} from "easy/plugin-sdk/easy-templates";
 
 // ---------------------------------------------------------------------------
 // Types

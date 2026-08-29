@@ -467,6 +467,15 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // extension. Two consumers: `plugin/src/boot/init.ts` (chunk 23) and
     // `plugin/src/rpc/status.ts` (chunk 14).
     { subpath: "easy-gateway-warmup", modules: 5 },
+    // Chunk 08's agent template gallery: the bundled and user loaders, the
+    // summary and lite projections, the pack reader. 82 = the registry, the
+    // `yaml` parser it reads `template.yaml` with, the truncation helper it
+    // builds search text with, the canon's config-home and bundled-gallery
+    // resolvers, and their leaves. No store and no client: the gallery is files
+    // on disk, which is why this is two orders of magnitude below its
+    // neighbours. Measured by scripts/add-seam.mjs with the metafile method
+    // above; reaches no channel extension.
+    { subpath: "easy-templates", modules: 82 },
   ];
 
 describe("migration seam import graph budget", () => {

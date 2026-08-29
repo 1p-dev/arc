@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from "vitest";
 import { tokenise, scoreTemplate } from "../../plugin/src/forge-templates.js";
-import type { AgentTemplateSummary } from "../../plugin/src/template-registry.js";
+import type { AgentTemplateSummary } from "../../easyclaw/src/agents/template-registry.js";
 
 const templates: AgentTemplateSummary[] = [
   { id: "website-concierge", name: "Nia", title: "Website Concierge", domain: "public-facing", description: "First-touch greeter on the company website.", emoji: "", category: "Public-facing", source: "bundled", format: "pack" },
