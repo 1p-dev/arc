@@ -59,6 +59,7 @@ import {
   workspaceUpdate,
 } from "./manager.js";
 import { mountShadowConflict } from "./mount-shadow.js";
+import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 // ---------------------------------------------------------------------------
@@ -139,56 +140,42 @@ async function resolveAccessibleRef(
   };
 }
 
-// Per-file mutex: serialises concurrent read-modify-write cycles on the same
-// workspace file so two agents writing the same path don't stomp each other.
-// Source of truth for this primitive is `createAsyncLock` in
-// easyclaw/src/infra/json-files.ts; it is inlined here because the plugin
-// deploys as a separate bundle and cannot import from the gateway package.
-// The lock is keyed on the resolved absolute file path (see lockKeyFor) so
-// that the same physical file is serialised regardless of how the
-// workspaceId/basePath/path split addresses it.
-function createKeyedAsyncLock() {
-  const locks = new Map<string, Promise<void>>();
-  return async function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    const prev = locks.get(key) ?? Promise.resolve();
-    let release!: () => void;
-    const next = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    locks.set(key, next);
-    await prev;
-    try {
-      return await fn();
-    } finally {
-      release();
-      if (locks.get(key) === next) {
-        locks.delete(key);
-      }
-    }
-  };
-}
-
 /**
- * Shared by workspace_edit_file and workspace_write_file: a write and an edit
- * racing on the same file must wait for each other, not just two edits.
+ * Per-file mutex: serialises concurrent read-modify-write cycles on the same
+ * workspace file so two agents writing the same path do not stomp each other.
+ * Shared by workspace_edit_file and workspace_write_file, because a write and
+ * an edit racing on one file must wait for each other, not just two edits.
+ *
+ * This used to be a hand-rolled copy of the primitive, carrying a comment that
+ * it was inlined "because the plugin deploys as a separate bundle and cannot
+ * import from the gateway package". That stopped being true when the tools
+ * became gateway code, so it now uses the one implementation everything else
+ * uses. The behaviour it has to keep is pinned either side of the collapse by
+ * tests/unit/workspace-file-lock-key.test.ts.
  *
  * Held on the process rather than in module scope. The plugin reaches these
  * tools through `easy/plugin-sdk/easy-workspaces`, which the plugin loader
- * evaluates in its own module graph, so a module-scoped map would be two maps:
- * two callers would each take "the" lock, both read the same bytes, and the
- * second write would discard the first. Nothing throws when that happens -- the
- * file is simply missing an edit -- which is why it is a symbol on the shared
- * singleton rather than a comment asking people to be careful.
+ * evaluates in its own module graph, so a module-scoped queue would be two
+ * queues: two callers would each take "the" lock, both read the same bytes,
+ * and the second write would discard the first. Nothing throws when that
+ * happens -- the file is simply missing an edit -- which is why it is a symbol
+ * on the shared singleton rather than a comment asking people to be careful.
  */
 const workspaceFileLock = resolveGlobalSingleton(
   Symbol.for("easy.workspaces.file-lock"),
-  () => createKeyedAsyncLock(),
+  () => new KeyedAsyncQueue(),
 );
 
 /**
  * Exported for the lock's own tests. NOT on the plugin-sdk seam: the lock is
  * in-process, so a second holder in another module graph would be a second
  * lock, and the parity test asserts this name never crosses.
+ *
+ * The keys are sorted and de-duplicated before they are taken. Sorting is what
+ * stops two opposite `workspace_move_file` calls deadlocking on each other,
+ * and the dedupe is what stops a move whose source and destination resolve to
+ * one path waiting for itself. Neither shows up as a failure if it regresses:
+ * the call hangs.
  */
 export async function withWorkspaceFileLocks<T>(
   keys: string[],
@@ -198,7 +185,7 @@ export async function withWorkspaceFileLocks<T>(
   const lockAt = (index: number): Promise<T> =>
     index >= unique.length
       ? fn()
-      : workspaceFileLock(unique[index]!, () => lockAt(index + 1));
+      : workspaceFileLock.enqueue(unique[index]!, () => lockAt(index + 1));
   return lockAt(0);
 }
 
@@ -688,7 +675,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           // off-heap; a 500 MB asset cost the gateway a gigabyte. copyFile is
           // kernel-side, so the cost is now independent of file size. This is
           // the path an agent uses to save a large generated asset.
-          result = await workspaceFileLock(lockKey, () =>
+          result = await workspaceFileLock.enqueue(lockKey, () =>
             writeWorkspaceFileFromPath(
               ref,
               relPath,
@@ -701,7 +688,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           // Write the string straight through as UTF-8. The old path went
           // string -> Buffer -> base64 string -> Buffer, roughly 3.3x the
           // payload in transient off-heap allocation for an identical result.
-          result = await workspaceFileLock(lockKey, () =>
+          result = await workspaceFileLock.enqueue(lockKey, () =>
             writeWorkspaceFileFromText(
               ref,
               relPath,
@@ -846,7 +833,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
         return err("workspace_edit_file_failed", (error as Error).message);
       }
 
-      return workspaceFileLock(lockKeyFor(ref, relPath), async () => {
+      return workspaceFileLock.enqueue(lockKeyFor(ref, relPath), async () => {
         try {
           // Read current content as UTF-8. (Binary files are out of scope for
           // this tool; an edit on a binary file would corrupt it on round-trip.
@@ -1040,7 +1027,7 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
           [{ ref: resolved.ref, relPath }],
         );
         if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
-        const result = await workspaceFileLock(lockKeyFor(resolved.ref, relPath), () =>
+        const result = await workspaceFileLock.enqueue(lockKeyFor(resolved.ref, relPath), () =>
           deleteWorkspaceFile(resolved.ref, relPath, revalidateWorkspaceCommit),
         );
         const deletedPath = resolved.basePath

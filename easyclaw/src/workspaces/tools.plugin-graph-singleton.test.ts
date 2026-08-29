@@ -22,7 +22,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  */
 type PluginSdkWorkspaces = typeof import("../plugin-sdk/easy-workspaces.js");
 type CoreTools = typeof import("./tools.js");
-type KeyedLock = <T>(key: string, fn: () => Promise<T>) => Promise<T>;
+type KeyedQueue = import("../plugin-sdk/keyed-async-queue.js").KeyedAsyncQueue;
 
 const LOCK_SLOT = Symbol.for("easy.workspaces.file-lock");
 let pluginGraph: PluginSdkWorkspaces;
@@ -53,14 +53,14 @@ describe("the workspace file lock is one across the plugin loader's second graph
   it("both evaluations resolve the same lock, not one each", () => {
     // If the lock were module-scoped, NEITHER graph would have populated the
     // slot and this factory would run. Reaching for it is the assertion.
-    const lock = resolveGlobalSingleton<KeyedLock>(LOCK_SLOT, () => {
+    const queue = resolveGlobalSingleton<KeyedQueue>(LOCK_SLOT, () => {
       throw new Error("the file lock is not on the shared singleton: each graph has its own");
     });
-    expect(typeof lock).toBe("function");
+    expect(typeof queue.enqueue).toBe("function");
   });
 
   it("a key held through the gateway's own wrapper blocks the shared lock", async () => {
-    const lock = resolveGlobalSingleton<KeyedLock>(LOCK_SLOT, () => {
+    const queue = resolveGlobalSingleton<KeyedQueue>(LOCK_SLOT, () => {
       throw new Error("slot empty");
     });
     const key = "/srv/ws/two-graph-probe.md";
@@ -72,11 +72,15 @@ describe("the workspace file lock is one across the plugin loader's second graph
       order.push("gateway-in");
       await held;
     });
-    const second = lock(key, async () => {
+    const second = queue.enqueue(key, async () => {
       order.push("shared-lock-in");
     });
 
-    await Promise.resolve();
+    // A macrotask turn, not a counted number of microtask hops: everything
+    // that COULD run has run by the time this resolves, so the second body
+    // staying quiet is the queue holding it rather than the scheduler not
+    // having got there yet.
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
     // The slot's lock is the same object the gateway's wrapper uses -- so the
     // second body waits. Two locks would let it run immediately, which is
     // exactly the lost update this guards.

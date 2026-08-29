@@ -66,7 +66,12 @@ describe("the lock serialises by key", () => {
       order.push("second-in");
     });
 
-    await Promise.resolve();
+    // A macrotask turn rather than a counted number of microtask hops. The
+    // queue's own chain length is an implementation detail -- it changed when
+    // the hand-rolled lock was collapsed onto the shared primitive -- and a
+    // test that counts hops breaks on a refactor that keeps the contract. By
+    // the time a timeout fires, anything not being held has run.
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
     // The second body has not run: this is the whole contract, and it is what
     // a write racing an edit on one file depends on.
     expect(order).toEqual(["first-in"]);
