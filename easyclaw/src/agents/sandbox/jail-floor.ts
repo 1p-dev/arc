@@ -2,10 +2,10 @@
  * The jail floor, as the invoke gate needs to see it.
  *
  * The AUTHORITATIVE list is `SANDBOX_BUILTINS` in
- * `plugin/src/agent-groups-access.ts`. This is a mirror, not a second
- * authority: the plugin depends on easyclaw's SDK, so easyclaw cannot import
- * upward, and `tests/unit/sandbox-jail-floor-mirror.test.ts` imports both and
- * fails if they ever differ. Edit the plugin's list; this one follows.
+ * `easyclaw/src/agents/tools/policy/agent-groups-access.ts`. This is a mirror,
+ * not a second authority: `tests/unit/sandbox-jail-floor-mirror.test.ts`
+ * imports both and fails if they ever differ. Edit the policy list; this one
+ * follows.
  *
  * Why a ceiling exists at all. `isToolReachableBySandboxAgent` reads the
  * allowlist persisted in the agent's own config. Provisioning regenerates that

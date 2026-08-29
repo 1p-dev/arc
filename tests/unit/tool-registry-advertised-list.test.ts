@@ -59,7 +59,9 @@ function registerFixtureTools(): string[] {
   }
   for (const role of ROLES) {
     const config = getDefaultConfig(role);
-    for (const name of [...config.tools.forceLoaded, ...config.tools.hinted]) names.add(name);
+    for (const name of [...(config.tools?.forceLoaded ?? []), ...(config.tools?.hinted ?? [])]) {
+      names.add(name);
+    }
   }
   const added: string[] = [];
   for (const name of [...names].sort()) {
