@@ -129,7 +129,7 @@ Three ways a registration goes away:
 
 - **One-shot fired** — handler revokes immediately on first delivery.
 - **Expired** — dispatcher sweep (every 10s) marks rows whose `expiresAt` has passed.
-- **Run terminated** — when a flow run reaches a terminal state, `revokeWebhooksForRun(runId)` revokes any still-active rows so a late callback doesn't try to wake a finished run.
+- **Run terminated** — `revokeWebhooksForRun(runId)` revokes a run's still-active rows so a late callback can't try to wake a finished run. Nothing calls it today, so a terminated run's hooks stay open until they expire; the sweep is what closes them.
 
 Plus the explicit `rt.webhook.revoke({name})` if the artifact wants to cancel a registration before it fires (rare).
 
@@ -147,8 +147,10 @@ Other plugins register an in-process function by id, then create a subscription 
 
 ```ts
 // In plugin boot:
-import { registerSubscriptionCallback } from "./webhooks/subscriptionConsumers.js";
-import { registerSubscription } from "./webhooks/subscriptions.js";
+import {
+  registerSubscription,
+  registerSubscriptionCallback,
+} from "easy/plugin-sdk/easy-flowdown";
 
 const off = registerSubscriptionCallback("oauth-callback-handler", async ({ payload }) => {
   const { webhook } = payload;
@@ -173,8 +175,7 @@ On plugin teardown / hot reload: `unregisterSubscriptionsByOwnerTag("oauth-plugi
 Publishes a typed event onto the v4 internal bus. Many subscribers can listen via `getInternalBus().on("runtime_v4.event", ...)` and filter by event type. Useful for fan-out scenarios (one webhook → multiple independent handlers).
 
 ```ts
-import { registerSubscription } from "./webhooks/subscriptions.js";
-import { getInternalBus } from "./runtime/eventBus.js";
+import { getInternalBus, registerSubscription } from "easy/plugin-sdk/easy-flowdown";
 
 registerSubscription({
   eventType: "webhook.fired",
