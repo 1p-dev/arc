@@ -36,7 +36,7 @@ import {
   listGlobalMemoryAccesses,
   setGlobalMemoryAccess,
 } from "../memory-connections.js";
-import { validateLegacyMemoryAccessUpdate } from "../memory-system-access.js";
+import { validateLegacyMemoryAccessUpdate } from "easy/plugin-sdk/easy-knowledge";
 
 /**
  * Register every `memory_systems.*` gateway method. Backs the Memories UI

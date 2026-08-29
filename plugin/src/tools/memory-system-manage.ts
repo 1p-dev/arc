@@ -38,7 +38,7 @@ import {
   writeCoordinatedMemorySettings,
 } from "../engram-coordinator-bridge.js";
 import { emitMemorySystemsUpdated } from "easy/plugin-sdk/easy-domain-events";
-import { validateLegacyMemoryAccessUpdate } from "../memory-system-access.js";
+import { validateLegacyMemoryAccessUpdate } from "easy/plugin-sdk/easy-knowledge";
 import {
   getGlobalMemoryAccess,
   listGlobalMemoryAccesses,

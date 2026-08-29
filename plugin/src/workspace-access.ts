@@ -17,11 +17,11 @@ import {
 import { workspaceGet, workspaceList } from "./tools/workspace-manager.js";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { listMemorySystems } from "easy/plugin-sdk/easy-knowledge";
-import { resolveMemorySystemAccess } from "./memory-system-access.js";
+import { resolveMemorySystemAccess } from "easy/plugin-sdk/easy-knowledge";
 import {
   memorySystemScopePolicy,
   resolveMemorySystemScopePolicies,
-} from "./memory-system-access-store.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import {
   isStandaloneProjectWorkspaceId,
   projectWorkspaceOwnershipById,

@@ -65,11 +65,11 @@ import {
   type MemorySystemRow,
 } from "easy/plugin-sdk/easy-knowledge";
 import { writeContractRequiresEngramCleanup } from "easy/plugin-sdk/easy-knowledge";
-import { resolveMemorySystemAccess } from "../memory-system-access.js";
+import { resolveMemorySystemAccess } from "easy/plugin-sdk/easy-knowledge";
 import {
   memorySystemScopePolicy,
   resolveMemorySystemScopePolicies,
-} from "../memory-system-access-store.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import type { WorkspaceCallerContext } from "../workspace-access.js";
 import { workspaceFindByLocalPath } from "./workspace-manager.js";
 

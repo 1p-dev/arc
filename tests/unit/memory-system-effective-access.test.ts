@@ -6,11 +6,11 @@ import {
   resolveMemorySystemAccess,
   validateLegacyMemoryAccessUpdate,
   type MemorySystemScopePolicy,
-} from "../../plugin/src/memory-system-access.js";
+} from "../../easyclaw/src/knowledge/memory-system-access.js";
 import {
   globalMemorySystemScopePolicies,
   memorySystemScopePoliciesFromConnections,
-} from "../../plugin/src/memory-system-access-store.js";
+} from "../../easyclaw/src/knowledge/memory-system-access-store.js";
 import type { AccessJson } from "../../easyclaw/src/knowledge/memory-systems.js";
 import type { MemorySystemRow } from "../../easyclaw/src/knowledge/memory-systems.js";
 import { accessCheck } from "../../plugin/src/tools/save-memory.js";

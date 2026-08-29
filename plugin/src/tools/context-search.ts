@@ -73,7 +73,7 @@ import {
 import {
   memorySystemScopePoliciesFromConnections,
   resolveMemorySystemScopePolicies,
-} from "../memory-system-access-store.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import { sessionIndexProjectMembershipSet } from "easy/plugin-sdk/easy-session-index";
 import {
   filterSearchHitsForProject,

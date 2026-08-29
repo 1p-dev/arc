@@ -389,9 +389,19 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // `easy/plugin-sdk/easy-orchestration-db`, `projects`,
     // `easy-projects-scope` and `context-sources` before it moved, so every one
     // of these modules was already in the graph of every plugin file that
-    // touched a Memory Space. Measured by scripts/add-seam.mjs with the
-    // metafile method above; reaches no channel extension.
-    { subpath: "easy-knowledge", modules: 135 },
+    // touched a Memory Space.
+    // 135 -> 3,590 is 08j's access resolver, and all of it is ONE import:
+    // `isAgentSandboxed`, which reaches the sandboxed-agent cache and through it
+    // the config graph -- the same ~3,480 floor easy-config (3,487) and
+    // easy-agents (3,493) pay. Also not new weight: the resolver imported
+    // `easy/plugin-sdk/easy-agents` for that exact function before it moved.
+    // The resolver looks the jail state up ITSELF when the caller omits it,
+    // which is deliberate and is why the import cannot simply be dropped: no
+    // call site can forget to pass it, and forgetting is how the 2026-07
+    // tool-advertisement bug happened.
+    // Measured by scripts/add-seam.mjs with the metafile method above; reaches
+    // no channel extension.
+    { subpath: "easy-knowledge", modules: 3590 },
   ];
 
 describe("migration seam import graph budget", () => {

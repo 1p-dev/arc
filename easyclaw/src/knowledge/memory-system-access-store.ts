@@ -1,11 +1,9 @@
 import {
   listGlobalMemoryConnections,
   resolveMemoryConnections,
-} from "easy/plugin-sdk/projects";
-import type {
-  GlobalMemoryConnection,
-  ResolvedMemoryConnection,
-} from "easy/plugin-sdk/projects";
+  type GlobalMemoryConnection,
+  type ResolvedMemoryConnection,
+} from "../projects/memory-connections.js";
 import {
   NO_MEMORY_SYSTEM_SCOPE,
   type MemorySystemScopePolicy,

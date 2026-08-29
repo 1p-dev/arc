@@ -45,11 +45,11 @@ import { listSharesForAgent } from "./sandbox-workspaces.js";
 import {
   resolveMemorySystemAccess,
   type MemorySystemScopePolicy,
-} from "./memory-system-access.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import {
   memorySystemScopePolicy,
   resolveMemorySystemScopePolicies,
-} from "./memory-system-access-store.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import {
   resolveProjectResourceAccess,
   type EffectiveProjectResourceConnection,
