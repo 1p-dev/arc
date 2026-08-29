@@ -195,6 +195,65 @@ function staticStrings(
   return [];
 }
 
+/**
+ * The imported factory a thin wrapper DELEGATES to.
+ *
+ * The re-export hop above covers a seam, which declares nothing and forwards a
+ * name. A wrapper is the other shape: it declares the factory, so the hop above
+ * does not fire, but the body is `return someImportedFactory(...)` with a
+ * policy argument threaded in and no tool name of its own. `skills-search.ts`
+ * is exactly that -- the tool moved to the gateway and what stayed behind is
+ * the hint policy the gateway may not import.
+ *
+ * Following the delegation keeps the tool NAME declared in one place. The
+ * alternative -- restating `name: "skills_search"` in the wrapper so this
+ * inventory can read it -- would put the name in two files, which is the drift
+ * this guard exists to catch.
+ *
+ * The returned call is preferred over any other call in the body, so a wrapper
+ * that logs or validates before delegating still resolves to the right factory.
+ * An `import { x as y }` is followed by its ORIGINAL name, since that is what
+ * the target module declares.
+ */
+function delegatedFactory(
+  sourceFile: ts.SourceFile,
+  factory: ts.Node,
+): { modulePath: string; name: string } | undefined {
+  const returned: string[] = [];
+  const called: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      called.push(node.expression.text);
+      if (ts.isReturnStatement(node.parent) || ts.isArrowFunction(node.parent)) {
+        returned.push(node.expression.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(factory);
+  const candidates = [...returned, ...called];
+  if (candidates.length === 0) return undefined;
+
+  for (const local of candidates) {
+    for (const statement of sourceFile.statements) {
+      if (!ts.isImportDeclaration(statement)) continue;
+      if (!ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+      const bindings = statement.importClause?.namedBindings;
+      if (!bindings || !ts.isNamedImports(bindings)) continue;
+      for (const element of bindings.elements) {
+        if (element.name.text !== local) continue;
+        const imported = element.propertyName?.text ?? element.name.text;
+        const modulePath = resolveSourceModule(
+          sourceFile.fileName,
+          statement.moduleSpecifier.text,
+        );
+        if (modulePath) return { modulePath, name: imported };
+      }
+    }
+  }
+  return undefined;
+}
+
 function findFactoryNode(sourceFile: ts.SourceFile, factoryName: string): ts.Node | undefined {
   for (const statement of sourceFile.statements) {
     if (ts.isFunctionDeclaration(statement) && statement.name?.text === factoryName) {
@@ -244,6 +303,16 @@ function staticToolNamesFromFactory(
   visit(factory);
 
   if (names.size === 0) {
+    // Declared here but nameless: a wrapper delegating to the real factory.
+    // Same "one more hop" as the re-export above, and bounded the same way.
+    const delegate = seen.has(modulePath) ? undefined : delegatedFactory(sourceFile, factory);
+    if (delegate) {
+      return staticToolNamesFromFactory(
+        delegate.modulePath,
+        delegate.name,
+        new Set([...seen, modulePath]),
+      );
+    }
     throw new Error(
       `Static tool factory ${factoryName} in ${path.relative(repoRoot, modulePath)} has no resolvable name`,
     );
