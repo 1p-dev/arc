@@ -2,16 +2,28 @@ import * as nodePath from "node:path";
 
 export type PackageResolver = (specifier: string) => string;
 
-/** Resolve the running OpenClaw dist directory across Docker and native installs. */
+/**
+ * The package name, and the one it answered to before the rename. `easy` is
+ * canonical since R1 step 4; `openclaw` resolves to the same package for one
+ * release, and an image built before the rename only has the old name. Asking
+ * for the new name first is what makes the old one a fallback rather than the
+ * authority.
+ */
+const PACKAGE_NAMES = ["easy", "openclaw"] as const;
+
+/** Resolve the running dist directory across Docker and native installs. */
 export function resolveOpenClawDistDir(
   resolvePackage: PackageResolver,
   mainFilename?: string,
 ): string {
   let packageEntry: string | undefined;
-  try {
-    packageEntry = resolvePackage("openclaw");
-  } catch {
-    // Fall back to the process entry point for older install layouts.
+  for (const name of PACKAGE_NAMES) {
+    try {
+      packageEntry = resolvePackage(name);
+      break;
+    } catch {
+      // Try the next name, then the process entry point for older layouts.
+    }
   }
 
   const entry = packageEntry ?? mainFilename ?? "/app/openclaw.mjs";
