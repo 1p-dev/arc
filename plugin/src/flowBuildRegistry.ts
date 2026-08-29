@@ -3,10 +3,9 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { newId } from "./flowRegistry.js";
+import { type AcceptanceSmokeResult, newId } from "easy/plugin-sdk/easy-flowdown";
 import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../../flowdown/lib/types.js";
 import type { FlowArtifactSpec } from "./flowArtifactRunner.js";
-import { type AcceptanceSmokeResult } from "easy/plugin-sdk/easy-flowdown";
 import { removeFlowBuildArtifactDirectory } from "./flowBuildArtifacts.js";
 
 export type FlowBuildStatus = "built" | "failed";

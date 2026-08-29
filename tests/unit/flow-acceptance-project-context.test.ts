@@ -29,7 +29,7 @@ vi.mock("../../plugin/src/flowArtifactRunner.js", () => ({
   },
 }));
 
-vi.mock("../../plugin/src/flowRegistry.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/store/runs.js", () => ({
   appendRuntimeEvent: vi.fn(),
   clearRuns: vi.fn(),
   countRuns: vi.fn(),

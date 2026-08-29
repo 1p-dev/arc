@@ -41,8 +41,7 @@ import { resolveFlow } from "../../../flowdown/lib/resolver.js";
 import { buildBranchMap } from "../../../flowdown/lib/stateMachine.js";
 import { resolveNextIndex, escalationFor } from "../../../flowdown/lib/stepper.js";
 import { workspaceFindByLocalPath, workspaceGet } from "easy/plugin-sdk/easy-workspaces";
-import { getRun } from "../flowRegistry.js";
-import { listAsks, markCompleted, publishEvent } from "easy/plugin-sdk/easy-flowdown";
+import { getRun, listAsks, markCompleted, publishEvent } from "easy/plugin-sdk/easy-flowdown";
 import {
   requireWorkspaceAccess,
   type WorkspaceCallerContext,

@@ -9,9 +9,7 @@
  */
 
 import { randomUUID, randomBytes } from "crypto";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import type { SQLInputValue } from "node:sqlite";
-import { emitFlowRunUpdated, emitFlowRunCancelled } from "easy/plugin-sdk/easy-domain-events";
 import {
   DEFAULT_FLOW_SHAPE,
   type FlowRun,
@@ -22,7 +20,10 @@ import {
   type FlowRunTrigger,
   type FlowEvent,
   type FlowEventKind,
-} from "../../flowdown/lib/types.js";
+} from "../../../../flowdown/lib/types.js";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { emitFlowRunCancelled, emitFlowRunUpdated } from "../../infra/domain-events/publishers.js";
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -153,17 +154,17 @@ function rowToEvent(row: Record<string, unknown>): FlowEvent {
 
 export function getRun(runId: string): FlowRun | null {
   const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM flow_runs WHERE id = ?")
-    .get(runId) as Record<string, unknown> | undefined;
+  const row = db.prepare("SELECT * FROM flow_runs WHERE id = ?").get(runId) as
+    | Record<string, unknown>
+    | undefined;
   return row ? rowToRun(row) : null;
 }
 
 export function getRunBySession(sessionId: string): FlowRun | null {
   const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM flow_runs WHERE sessionId = ?")
-    .get(sessionId) as Record<string, unknown> | undefined;
+  const row = db.prepare("SELECT * FROM flow_runs WHERE sessionId = ?").get(sessionId) as
+    | Record<string, unknown>
+    | undefined;
   return row ? rowToRun(row) : null;
 }
 
@@ -176,9 +177,9 @@ export function getRunBySession(sessionId: string): FlowRun | null {
  */
 export function getRunKey(runId: string): string | null {
   const db = getDb();
-  const row = db
-    .prepare("SELECT runKey FROM flow_runs WHERE id = ?")
-    .get(runId) as { runKey?: string | null } | undefined;
+  const row = db.prepare("SELECT runKey FROM flow_runs WHERE id = ?").get(runId) as
+    | { runKey?: string | null }
+    | undefined;
   return row?.runKey ?? null;
 }
 
@@ -212,8 +213,14 @@ export interface ListRunsParams {
 function buildListRunsWhere(params: ListRunsParams): { where: string; args: SQLInputValue[] } {
   const clauses: string[] = [];
   const args: SQLInputValue[] = [];
-  if (params.workspaceId) { clauses.push("workspaceId = ?"); args.push(params.workspaceId); }
-  if (params.flowName)    { clauses.push("flowName = ?");    args.push(params.flowName); }
+  if (params.workspaceId) {
+    clauses.push("workspaceId = ?");
+    args.push(params.workspaceId);
+  }
+  if (params.flowName) {
+    clauses.push("flowName = ?");
+    args.push(params.flowName);
+  }
   if (params.status) {
     const statuses = Array.isArray(params.status) ? params.status : [params.status];
     if (statuses.length === 1) {
@@ -259,9 +266,9 @@ export function listRuns(params: ListRunsParams = {}): FlowRun[] {
 export function countRuns(params: ListRunsParams = {}): number {
   const db = getDb();
   const { where, args } = buildListRunsWhere(params);
-  const row = db
-    .prepare(`SELECT COUNT(*) AS n FROM flow_runs ${where}`)
-    .get(...args) as { n: number | bigint } | undefined;
+  const row = db.prepare(`SELECT COUNT(*) AS n FROM flow_runs ${where}`).get(...args) as
+    | { n: number | bigint }
+    | undefined;
   return row ? Number(row.n) : 0;
 }
 
@@ -332,8 +339,14 @@ export function clearRuns(params: ClearRunsParams = {}): ClearRunsResult {
   // the status guard below is always appended, so we can't wipe live runs.)
   const filter: string[] = [];
   const fargs: SQLInputValue[] = [];
-  if (params.workspaceId) { filter.push("workspaceId = ?"); fargs.push(params.workspaceId); }
-  if (params.flowName) { filter.push("flowName = ?"); fargs.push(params.flowName); }
+  if (params.workspaceId) {
+    filter.push("workspaceId = ?");
+    fargs.push(params.workspaceId);
+  }
+  if (params.flowName) {
+    filter.push("flowName = ?");
+    fargs.push(params.flowName);
+  }
   if (typeof params.olderThanMs === "number" && Number.isFinite(params.olderThanMs)) {
     const cutoff = new Date(Date.now() - Math.max(0, params.olderThanMs)).toISOString();
     filter.push("COALESCE(completedAt, startedAt) < ?");
@@ -343,15 +356,17 @@ export function clearRuns(params: ClearRunsParams = {}): ClearRunsResult {
   // Optional caller-requested status restriction -- terminal subset only.
   let requestedTerminal: string[] | null = null;
   if (params.status) {
-    const arr = (Array.isArray(params.status) ? params.status : [params.status]).filter(Boolean) as string[];
+    const arr = (Array.isArray(params.status) ? params.status : [params.status]).filter(
+      Boolean,
+    ) as string[];
     requestedTerminal = arr.filter((s) => !nt.includes(s));
   }
 
   // `skipped`: non-terminal runs that matched the filter (protected).
   const skipWhere = [...filter, `status IN (${ntPlaceholders})`].join(" AND ");
-  const skipRow = db.prepare(`SELECT COUNT(*) AS n FROM flow_runs WHERE ${skipWhere}`).get(...fargs, ...nt) as
-    | { n: number | bigint }
-    | undefined;
+  const skipRow = db
+    .prepare(`SELECT COUNT(*) AS n FROM flow_runs WHERE ${skipWhere}`)
+    .get(...fargs, ...nt) as { n: number | bigint } | undefined;
   const skipped = skipRow ? Number(skipRow.n) : 0;
 
   // Terminal selection to delete.
@@ -370,7 +385,9 @@ export function clearRuns(params: ClearRunsParams = {}): ClearRunsResult {
   db.exec("BEGIN IMMEDIATE");
   try {
     const ev = db.prepare(`DELETE FROM flow_events WHERE runId IN (${subSelect})`).run(...termArgs);
-    const wt = db.prepare(`DELETE FROM flow_run_waits WHERE runId IN (${subSelect})`).run(...termArgs);
+    const wt = db
+      .prepare(`DELETE FROM flow_run_waits WHERE runId IN (${subSelect})`)
+      .run(...termArgs);
     const rn = db.prepare(`DELETE FROM flow_runs ${termWhere}`).run(...termArgs);
     db.exec("COMMIT");
     return {
@@ -419,7 +436,10 @@ export function listEvents(params: ListEventsParams): FlowEvent[] {
   const db = getDb();
   const clauses: string[] = ["runId = ?"];
   const args: SQLInputValue[] = [params.runId];
-  if (params.since != null) { clauses.push("ts >= ?"); args.push(params.since); }
+  if (params.since != null) {
+    clauses.push("ts >= ?");
+    args.push(params.since);
+  }
   if (params.kinds && params.kinds.length > 0) {
     const placeholders = params.kinds.map(() => "?").join(",");
     clauses.push(`kind IN (${placeholders})`);
@@ -427,7 +447,9 @@ export function listEvents(params: ListEventsParams): FlowEvent[] {
   }
   const limit = Math.min(Math.max(params.limit ?? 1000, 1), 10_000);
   const rows = db
-    .prepare(`SELECT * FROM flow_events WHERE ${clauses.join(" AND ")} ORDER BY ts ASC LIMIT ${limit}`)
+    .prepare(
+      `SELECT * FROM flow_events WHERE ${clauses.join(" AND ")} ORDER BY ts ASC LIMIT ${limit}`,
+    )
     .all(...args) as Record<string, unknown>[];
   return rows.map(rowToEvent);
 }
@@ -445,9 +467,10 @@ export function getRunTree(rootRunId: string): { runs: FlowRun[]; events: FlowEv
     const run = getRun(id);
     if (!run) continue;
     collected.push(run);
-    const children = db
-      .prepare("SELECT id FROM flow_runs WHERE parentRunId = ?")
-      .all(id) as Record<string, unknown>[];
+    const children = db.prepare("SELECT id FROM flow_runs WHERE parentRunId = ?").all(id) as Record<
+      string,
+      unknown
+    >[];
     for (const child of children) queue.push(child.id as string);
   }
   // Merge events from all runs in the tree, ordered by ts
@@ -548,16 +571,39 @@ export function createRun(params: CreateRunParams): FlowRun {
       ?, ?, ?
     )`,
   ).run(
-    sql(run.id), sql(run.flowName), sql(run.flowPath), sql(run.status),
-    sql(run.parentRunId), sql(run.callerStep), sql(run.depth),
-    sql(run.currentStep), sql(run.activeDispatchId), sql(run.currentAttempt),
-    JSON.stringify(run.inputs), JSON.stringify(run.steps), sql(null),
-    JSON.stringify(run.triggeredBy), sql(run.agentId), sql(run.sessionId), sql(run.workspaceId), sql(run.projectId), sql(run.mode),
-    sql(run.shape), sql(run.runKey ?? null), sql(run.runCode ?? null),
-    sql(run.buildId ?? null), sql(run.sourceHash ?? null), run.artifactSnapshot === undefined ? null : JSON.stringify(run.artifactSnapshot),
-    sql(run.startedAt), sql(run.updatedAt), sql(run.completedAt),
-    sql(null), sql(null),
-    sql(run.eventCount), sql(run.errorCount), sql(run.retryCount),
+    sql(run.id),
+    sql(run.flowName),
+    sql(run.flowPath),
+    sql(run.status),
+    sql(run.parentRunId),
+    sql(run.callerStep),
+    sql(run.depth),
+    sql(run.currentStep),
+    sql(run.activeDispatchId),
+    sql(run.currentAttempt),
+    JSON.stringify(run.inputs),
+    JSON.stringify(run.steps),
+    sql(null),
+    JSON.stringify(run.triggeredBy),
+    sql(run.agentId),
+    sql(run.sessionId),
+    sql(run.workspaceId),
+    sql(run.projectId),
+    sql(run.mode),
+    sql(run.shape),
+    sql(run.runKey ?? null),
+    sql(run.runCode ?? null),
+    sql(run.buildId ?? null),
+    sql(run.sourceHash ?? null),
+    run.artifactSnapshot === undefined ? null : JSON.stringify(run.artifactSnapshot),
+    sql(run.startedAt),
+    sql(run.updatedAt),
+    sql(run.completedAt),
+    sql(null),
+    sql(null),
+    sql(run.eventCount),
+    sql(run.errorCount),
+    sql(run.retryCount),
   );
   return run;
 }
@@ -593,13 +639,39 @@ export interface PlannedTransition {
 // Per-run mutex
 // ---------------------------------------------------------------------------
 
-const runLocks = new Map<string, Promise<unknown>>();
+/**
+ * The per-run mutex, held on a global slot rather than at module scope.
+ *
+ * `applyTransition` is documented as the ONLY way to mutate a run, and this map
+ * is what makes that true under concurrency: two transitions on one run
+ * serialise through it. The module is evaluated TWICE -- once in the gateway's
+ * graph, once in the plugin loader's, which reaches it through
+ * `easy/plugin-sdk/easy-flowdown` -- and the two sides genuinely both apply
+ * transitions today: the artifact runner and the healing sweep are plugin code
+ * while the gateway's own callers arrive as the rest of chunk 17 lands.
+ *
+ * Two maps means two mutexes over one SQLite row. Nothing throws: the second
+ * writer simply does not wait, both read the same `current`, and the later
+ * snapshot silently overwrites the earlier one -- a lost step transition, which
+ * looks like a run that skipped a step rather than like a bug in a lock.
+ */
+const RUN_LOCKS_KEY = Symbol.for("easy.flowdown.store.run-locks");
+
+function runLockMap(): Map<string, Promise<unknown>> {
+  return resolveGlobalSingleton(RUN_LOCKS_KEY, () => new Map<string, Promise<unknown>>());
+}
 
 async function withRunLock<T>(runId: string, fn: () => Promise<T>): Promise<T> {
+  const runLocks = runLockMap();
   const previous = runLocks.get(runId) ?? Promise.resolve();
   let release!: () => void;
-  const next = new Promise<void>((resolve) => { release = resolve; });
-  runLocks.set(runId, previous.then(() => next));
+  const next = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  runLocks.set(
+    runId,
+    previous.then(() => next),
+  );
   try {
     await previous;
     return await fn();
@@ -634,9 +706,9 @@ export async function applyTransition(
     // Reload latest snapshot under the lock, inside the transaction
     db.exec("BEGIN IMMEDIATE");
     try {
-      const row = db
-        .prepare("SELECT * FROM flow_runs WHERE id = ?")
-        .get(runId) as Record<string, unknown> | undefined;
+      const row = db.prepare("SELECT * FROM flow_runs WHERE id = ?").get(runId) as
+        | Record<string, unknown>
+        | undefined;
       if (!row) {
         db.exec("ROLLBACK");
         throw new Error(`flow run not found: ${runId}`);
@@ -724,7 +796,11 @@ export async function applyTransition(
 
       return after;
     } catch (err) {
-      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        /* ignore */
+      }
       throw err;
     }
   });
@@ -823,10 +899,12 @@ export async function saveRunResult(
       ...current,
       output: result,
     },
-    events: [{
-      kind: "result_saved",
-      payload: { result },
-      triggeredBy,
-    }],
+    events: [
+      {
+        kind: "result_saved",
+        payload: { result },
+        triggeredBy,
+      },
+    ],
   }));
 }

@@ -47,7 +47,7 @@ vi.mock("../../plugin/src/runtime/skills-injection.js", () => ({
   parseSkillNames: vi.fn(() => []),
 }));
 
-vi.mock("../../plugin/src/flowRegistry.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/store/runs.js", () => ({
   getRun: mocks.getRun,
 }));
 

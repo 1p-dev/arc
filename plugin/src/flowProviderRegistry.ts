@@ -3,7 +3,7 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { newId } from "./flowRegistry.js";
+import { newId } from "easy/plugin-sdk/easy-flowdown";
 import { workspaceList } from "easy/plugin-sdk/easy-workspaces";
 import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 

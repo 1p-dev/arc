@@ -21,6 +21,7 @@ import {
   type FlowdownIngressExpectation as IngressExpectation,
   FlowdownIngressInputSchema,
   type FlowReadinessPhase,
+  listRuns as listFlowRuns,
   parseFlowdownIngressContract,
   type ReadinessAccountSnapshot,
   type ReadinessAdmissionSnapshot,
@@ -43,7 +44,6 @@ import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
 import { resolveAgentFlowPath } from "./flowdown-lint.js";
 import { checkFlowExecutionProjectBinding } from "../flowExecutionProject.js";
-import { listRuns as listFlowRuns } from "../flowRegistry.js";
 
 export type {
   ChannelIngressExpectation,

@@ -5,7 +5,7 @@ import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb, getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
-import { createRun, getRun, listEvents, listRuns } from "../../plugin/src/flowRegistry.js";
+import { createRun, getRun, listEvents, listRuns } from "../../easyclaw/src/flowdown/store/runs.js";
 import {
   collectFlowArtifactSecurityFindings,
   registerFlowRuntimeGateway,

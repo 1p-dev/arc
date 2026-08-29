@@ -39,7 +39,7 @@ import {
   listEvents,
   newRunCode,
   newRunKey,
-} from "../../plugin/src/flowRegistry.js";
+} from "../../easyclaw/src/flowdown/store/runs.js";
 
 let tmpDir: string;
 let seq = 0;

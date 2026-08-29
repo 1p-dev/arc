@@ -11,7 +11,7 @@ import {
   getLatestSuccessfulFlowBuild,
   markFlowBuildArtifactCleaned,
 } from "../../plugin/src/flowBuildRegistry.js";
-import { createRun } from "../../plugin/src/flowRegistry.js";
+import { createRun } from "../../easyclaw/src/flowdown/store/runs.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {
   getFlowTriggerState,

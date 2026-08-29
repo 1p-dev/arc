@@ -4,7 +4,7 @@ import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { createRun, listEvents } from "../../plugin/src/flowRegistry.js";
+import { createRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
 
 // #599. A caller-input refusal is not something healing can repair: the target
 // chat does not exist, and no rewrite of the artifact brings it back. So the

@@ -4,7 +4,7 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
-import { getRun, listEvents } from "../../plugin/src/flowRegistry.js";
+import { getRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
 import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.js";
 import { setFlowArtifactRuntimeDependenciesForTests } from "../../plugin/src/flowArtifactRunner.js";
 import { resolveStartInvocation, sourceDeclaresEntryPoint } from "../../plugin/src/runtime/flowRunsTool.js";

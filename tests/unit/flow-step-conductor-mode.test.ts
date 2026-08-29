@@ -14,7 +14,7 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
-import { createRun } from "../../plugin/src/flowRegistry.js";
+import { createRun } from "../../easyclaw/src/flowdown/store/runs.js";
 import { createAsk, listAsks } from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
 import { createFlowStepTool } from "../../plugin/src/tools/flow-step.js";
 

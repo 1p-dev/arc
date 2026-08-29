@@ -31,7 +31,7 @@ import {
   saveIssuedFlowReadinessReport,
 } from "../../plugin/src/flowReadinessRegistry.js";
 import { listFlows } from "../../plugin/src/flowList.js";
-import { getRun, listEvents, listRuns } from "../../plugin/src/flowRegistry.js";
+import { getRun, listEvents, listRuns } from "../../easyclaw/src/flowdown/store/runs.js";
 import {
   createFlowdownCompilerBuildAdmission,
   registerFlowRuntimeGateway,

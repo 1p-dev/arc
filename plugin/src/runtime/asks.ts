@@ -441,7 +441,7 @@ async function pollChildToCompletion(
   childRunId: string,
   metadata: Record<string, unknown> | null,
 ): Promise<void> {
-  const { getRun } = await import("../flowRegistry.js");
+  const { getRun } = await import("easy/plugin-sdk/easy-flowdown");
   while (true) {
     const child = getRun(childRunId);
     if (!child) {
@@ -488,7 +488,7 @@ interface RunBrief {
 }
 
 async function getRunBrief(_api: OpenClawPluginApi, runId: string): Promise<RunBrief | null> {
-  const { getRun } = await import("../flowRegistry.js");
+  const { getRun } = await import("easy/plugin-sdk/easy-flowdown");
   const run = getRun(runId);
   if (!run) return null;
   return {
@@ -639,10 +639,9 @@ async function deliverAcceptanceAskFlowFixture(params: {
   payload: Record<string, unknown>;
   metadata: Record<string, unknown> | null;
 }): Promise<void> {
-  const [{ getRun }, { listOpenWaits }] = await Promise.all([
-    import("../flowRegistry.js"),
-    import("easy/plugin-sdk/easy-flowdown"),
-  ]);
+  // Both names now come from one module: the run store and the run-wait store
+  // are both behind the seam, so the Promise.all that fetched two is one await.
+  const { getRun, listOpenWaits } = await import("easy/plugin-sdk/easy-flowdown");
   const started = Date.now();
   while (Date.now() - started < ACCEPTANCE_FIXTURE_DELIVERY_TIMEOUT_MS) {
     const run = getRun(params.ownerRunId);

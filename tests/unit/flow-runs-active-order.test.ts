@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
-import { createRun, listRuns } from "../../plugin/src/flowRegistry.js";
+import { createRun, listRuns } from "../../easyclaw/src/flowdown/store/runs.js";
 // The run status is flowdown's own type; the orchestration seam does not
 // re-export it, and the registry this suite drives reads it from there.
 import type { FlowRunStatus } from "../../flowdown/lib/types.js";

@@ -39,11 +39,19 @@ function easyclawBuildStage(): string {
  * sibling import carries no directory name and text matching walks past it.
  */
 function outOfPackageImports(): { file: string; specifier: string; target: string }[] {
-  const files = execFileSync("git", ["ls-files", "-z", "easyclaw/src"], {
-    cwd: REPO,
-    encoding: "utf-8",
-    maxBuffer: 64 * 1024 * 1024,
-  })
+  // --cached AND --others: tracked files plus untracked-but-not-ignored ones.
+  // Tracked-only is blind exactly when it matters -- a series that ADDS the
+  // first out-of-package import has not committed it yet, so the census would
+  // pass vacuously on the run that most needs it (caught in series 17e).
+  const files = execFileSync(
+    "git",
+    ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "easyclaw/src"],
+    {
+      cwd: REPO,
+      encoding: "utf-8",
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  )
     .split("\0")
     .filter((name) => /\.(ts|tsx|mts|mjs|cjs)$/.test(name));
   expect(files.length, "git ls-files found no easyclaw sources").toBeGreaterThan(500);

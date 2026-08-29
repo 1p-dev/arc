@@ -23,8 +23,8 @@ import {
   getActiveRuns,
   getChildRunIds,
   getRunTree,
-} from "../../plugin/src/flowRegistry.js";
-import type { PlannedTransition } from "../../plugin/src/flowRegistry.js";
+} from "../../easyclaw/src/flowdown/store/runs.js";
+import type { PlannedTransition } from "../../easyclaw/src/flowdown/store/runs.js";
 import type { FlowRun } from "../../flowdown/lib/types.js";
 
 let tmpDb: string;

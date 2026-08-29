@@ -35,8 +35,12 @@
 // conventions). The CLI maps shorter command names to these.
 
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import { appendRuntimeEvent, newId } from "../flowRegistry.js";
-import { createWait, type EventMatcher } from "easy/plugin-sdk/easy-flowdown";
+import {
+  appendRuntimeEvent,
+  createWait,
+  type EventMatcher,
+  newId,
+} from "easy/plugin-sdk/easy-flowdown";
 import { getState, setState, deleteState } from "./runState.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 

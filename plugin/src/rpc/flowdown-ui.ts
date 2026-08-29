@@ -2,12 +2,12 @@ import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import { listFlows as flowListFlows } from "../flowList.js";
 import {
+  countRuns as flowCountRuns,
   getRun as flowGetRun,
   getRunTree as flowGetRunTree,
   listEvents as flowListEvents,
   listRuns as flowListRuns,
-  countRuns as flowCountRuns,
-} from "../flowRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown";
 import { stopArtifactRun } from "../flowArtifactRunner.js";
 import {
   resolveFlow as flowResolverResolve,

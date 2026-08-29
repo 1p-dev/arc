@@ -1,11 +1,6 @@
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import type { FlowEvent, FlowRun } from "../../flowdown/lib/types.js";
-import {
-  appendRuntimeEvent,
-  getRun,
-  listEvents,
-  newId,
-} from "./flowRegistry.js";
+import { appendRuntimeEvent, getRun, listEvents, newId } from "easy/plugin-sdk/easy-flowdown";
 import { getFlowBuild, type FlowBuild } from "./flowBuildRegistry.js";
 import { extractLastAssistantText } from "./subagent-messages.js";
 import { takeCallerInputRefusal } from "./flowRuntimeLocalBridge.js";

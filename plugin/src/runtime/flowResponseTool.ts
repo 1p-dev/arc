@@ -16,8 +16,13 @@
 // triggered by an authenticated tool call instead of a channel message.
 
 import { timingSafeEqual } from "node:crypto";
-import { getRunByCode, getRunKey } from "../flowRegistry.js";
-import { listAsks, markCompleted, publishEvent } from "easy/plugin-sdk/easy-flowdown";
+import {
+  getRunByCode,
+  getRunKey,
+  listAsks,
+  markCompleted,
+  publishEvent,
+} from "easy/plugin-sdk/easy-flowdown";
 
 type ToolResult =
   | { status: "ok"; [k: string]: unknown }
