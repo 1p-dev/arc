@@ -182,34 +182,50 @@ function addEntrypoint(name, changed) {
 }
 
 function addPackageExport(name, changed) {
-  // Mirrors scripts/sync-plugin-sdk-exports.mjs: same shape, same position,
-  // rebuilt from the entrypoint list so the two cannot drift.
+  // Adds ONE key and moves nothing. This used to rebuild the whole
+  // `./plugin-sdk*` block from the entrypoint list, which silently re-sorted
+  // every entry whose position in package.json differed from its position in
+  // the entrypoints file -- so a lane adding one seam committed four other
+  // lanes' entries moving, and had to spot that in its own diff (lane-10,
+  // 2026-08-29). The two files are allowed to disagree on order; only
+  // membership matters, and `--check` is what verifies membership.
   const pkg = readJson(paths.packageJson);
-  const entries = readJson(paths.entrypoints);
-  const built = Object.fromEntries(
-    entries.map((entry) => [
-      entry === "index" ? "./plugin-sdk" : `./plugin-sdk/${entry}`,
-      { types: `./dist/plugin-sdk/${entry}.d.ts`, default: `./dist/plugin-sdk/${entry}.js` },
-    ]),
-  );
+  const key = name === "index" ? "./plugin-sdk" : `./plugin-sdk/${name}`;
+  const value = {
+    types: `./dist/plugin-sdk/${name}.d.ts`,
+    default: `./dist/plugin-sdk/${name}.js`,
+  };
+  const existing = pkg.exports ?? {};
+  if (JSON.stringify(existing[key]) === JSON.stringify(value)) return;
+
+  // Where a NEW key goes: straight after the last `./plugin-sdk` entry, so the
+  // block stays together; failing that, after "."; failing that, at the end.
+  // An existing key is corrected where it already sits.
+  const keys = Object.keys(existing);
+  const hasKey = Object.prototype.hasOwnProperty.call(existing, key);
+  let anchor = -1;
+  for (let i = 0; i < keys.length; i += 1) {
+    if (keys[i].startsWith("./plugin-sdk")) anchor = i;
+  }
+  if (anchor === -1) anchor = keys.indexOf(".");
+
   const next = {};
-  let inserted = false;
-  for (const [key, value] of Object.entries(pkg.exports ?? {})) {
-    if (key.startsWith("./plugin-sdk")) {
-      if (!inserted) {
-        Object.assign(next, built);
-        inserted = true;
-      }
+  let placed = false;
+  for (let i = 0; i < keys.length; i += 1) {
+    const k = keys[i];
+    if (k === key) {
+      next[k] = value;
+      placed = true;
       continue;
     }
-    next[key] = value;
-    if (key === "." && !inserted) {
-      Object.assign(next, built);
-      inserted = true;
+    next[k] = existing[k];
+    if (!hasKey && !placed && i === anchor) {
+      next[key] = value;
+      placed = true;
     }
   }
-  if (!inserted) Object.assign(next, built);
-  if (JSON.stringify(next) === JSON.stringify(pkg.exports ?? {})) return;
+  if (!placed) next[key] = value;
+
   pkg.exports = next;
   write(paths.packageJson, `${JSON.stringify(pkg, null, 2)}\n`);
   changed.push(`package.json: exports "./plugin-sdk/${name}"`);

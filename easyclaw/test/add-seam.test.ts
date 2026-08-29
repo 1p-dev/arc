@@ -184,6 +184,54 @@ describe("add-seam.mjs", () => {
     expect(after.status).toBe(0);
   });
 
+  it("adds its own package export and moves nobody else's", () => {
+    // The regression this pins: the exports block used to be REBUILT from the
+    // entrypoint list, so every key whose position in package.json differed
+    // from its position in that list was silently re-sorted. A lane adding one
+    // seam then had four other lanes' entries in its own diff, and had to
+    // notice. The two files are allowed to disagree on order.
+    const root = fixture();
+    const pkgPath = path.join(root, "easyclaw/package.json");
+    const pkg = JSON.parse(readText(root, "easyclaw/package.json"));
+    // Deliberately DISAGREE with the entrypoint order: entrypoints say
+    // ["index", "easy-old"], package.json now says easy-old before ./plugin-sdk.
+    pkg.exports = {
+      ".": pkg.exports["."],
+      "./plugin-sdk/easy-old": pkg.exports["./plugin-sdk/easy-old"],
+      "./plugin-sdk": pkg.exports["./plugin-sdk"],
+      "./package.json": pkg.exports["./package.json"],
+    };
+    fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
+    const before = readText(root, "easyclaw/package.json");
+
+    const added = run(root, ["easy-fixture", "--exports", path.join(root, "exports-body.d.ts")]);
+    expect(added.stderr).toBe("");
+    expect(added.status).toBe(0);
+
+    const after = readJson(root, "easyclaw/package.json").exports;
+    // The disagreeing order survives untouched, and the new key lands after the
+    // last ./plugin-sdk entry rather than reshuffling the block.
+    expect(Object.keys(after)).toEqual([
+      ".",
+      "./plugin-sdk/easy-old",
+      "./plugin-sdk",
+      "./plugin-sdk/easy-fixture",
+      "./package.json",
+    ]);
+    expect(after["./plugin-sdk/easy-fixture"]).toEqual({
+      types: "./dist/plugin-sdk/easy-fixture.d.ts",
+      default: "./dist/plugin-sdk/easy-fixture.js",
+    });
+    // Every pre-existing entry is byte-identical to what it was.
+    const beforeExports = JSON.parse(before).exports;
+    for (const key of Object.keys(beforeExports)) {
+      expect(after[key]).toEqual(beforeExports[key]);
+    }
+    // Control: the assertion above would pass on an empty diff too, so prove
+    // the run actually did something.
+    expect(Object.keys(after)).toHaveLength(Object.keys(beforeExports).length + 1);
+  });
+
   it("is idempotent: a second run changes nothing", () => {
     const root = fixture();
     run(root, ["easy-fixture", "--exports", path.join(root, "exports-body.d.ts")]);
