@@ -170,7 +170,7 @@ export function CompactConversationDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Compact this thread now?</DialogTitle>
+          <DialogTitle className="pb-2">Compact this thread now?</DialogTitle>
           <DialogDescription className="space-y-2">
             <span className="block">
               Compacting is useful: it summarises the older parts of this conversation and frees up
@@ -182,33 +182,33 @@ export function CompactConversationDialog({
               this point, so fine detail in older messages may be paraphrased or dropped.
             </span>
             <span className="block">
-              Automatic compaction is active on this thread -- it will trigger on its own as the
+              Automatic compaction is active on this thread, so it will trigger on its own as the
               context fills up. Manually compacting now is only worthwhile if you want a clean break
               or you're about to switch to a smaller model.
             </span>
             {/* Reads as one more paragraph, just labelled: the three above
                 explain what compaction costs, this is the thing to do about
                 it. */}
-            <span className="block">
+            <span className="block pt-3">
               <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-foreground">
                 <Lightbulb className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
                 Try this
               </span>
-              <span className="mt-1 block">
+              <span className="mt-2 block">
                 If this thread has taught you something worth keeping, ask the assistant to write
                 it up as a skill first, then start a new chat. The lesson outlives the
                 conversation, and the new chat begins with room to work.
               </span>
             </span>
             {usage ? (
-              <span className="block pt-1">
-                <span className="flex items-center justify-between text-xs tabular-nums text-muted-foreground mb-1">
+              <span className="block pt-4">
+                <span className="flex items-center justify-between text-xs tabular-nums text-muted-foreground mb-2">
                   <span>
                     {formatTokens(usage.effective)} / {formatTokens(usage.contextWindow)}
                   </span>
                   <span>{usage.pctRounded}%</span>
                 </span>
-                <span className="block h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                <span className="block h-3 w-full rounded-full bg-muted overflow-hidden">
                   <span
                     className={`block h-full rounded-full transition-all ${usage.barClass}`}
                     style={{ width: `${usage.pct}%` }}
@@ -229,7 +229,7 @@ export function CompactConversationDialog({
             ) : null}
           </DialogDescription>
         </DialogHeader>
-        <DialogFooter className="sm:flex-row sm:justify-between">
+        <DialogFooter className="mt-2 border-t border-border pt-4 sm:flex-row sm:justify-between">
           {/* The two ways to get the clean break the text above describes, side
               by side. A new chat keeps this conversation exactly as it is and
               starts somewhere empty; compacting rewrites this one's memory in
