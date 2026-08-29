@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createConnectionsTool } from "../../easyclaw/src/agents/tools/connections-tool.js";
 import { VaultAccessDeniedError } from "../../easyclaw/src/vault/service.js";
 import { MAIN_EXTRA_TOOLS } from "easy/plugin-sdk/tool-policy";
+import { isOwnerOnlyToolName } from "../../easyclaw/src/agents/tools/policy/owner-only.js";
 import { searchTools } from "easy/plugin-sdk/easy-tool-registry";
 
 // `AgentToolResult` blocks are `TextContent | ImageContent`, so the leading
@@ -29,12 +30,23 @@ function runtime() {
 
 describe("connections tool", () => {
   it("is provisioned to the owner-facing main agent", () => {
+    // Two separate facts, asserted at their two separate owners.
+    //
+    // Provisioning: main gets the tool at all.
     expect(MAIN_EXTRA_TOOLS).toContain("connections");
+    // Discoverability: it is findable through tools_search, and it is a
+    // gateway tool rather than a plugin one.
     expect(searchTools("connections")).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ name: "connections", source: "openclaw", ownerOnly: true }),
+        expect.objectContaining({ name: "connections", source: "openclaw" }),
       ]),
     );
+    // Owner-only: asserted at the SINGLE SOURCE, not as a flag on the
+    // catalogue row. Chunk 07 stage two retired that flag precisely because it
+    // was a mirror of this set and had already drifted once (`whatsapp_login`
+    // was never in it), and `registry/catalog.ts` now says so in a comment.
+    // Reading it here instead of restating it is what keeps that true.
+    expect(isOwnerOnlyToolName("connections")).toBe(true);
   });
 
   it("passes the trusted registration chat context to the gateway runtime", async () => {
