@@ -47,7 +47,7 @@ import {
 } from "../../easyclaw/src/context-sources/service.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
-import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
+import { setProjectMemoryAccess } from "../../easyclaw/src/projects/memory-access.js";
 import {
   buildProjectContextSearchScope,
   createContextSearchTool,

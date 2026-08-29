@@ -35,7 +35,7 @@ import {
   getGlobalMemoryAccess,
   listGlobalMemoryAccesses,
   setGlobalMemoryAccess,
-} from "../memory-connections.js";
+} from "easy/plugin-sdk/projects";
 import { validateLegacyMemoryAccessUpdate } from "easy/plugin-sdk/easy-knowledge";
 
 /**

@@ -42,7 +42,7 @@ import { validateLegacyMemoryAccessUpdate } from "easy/plugin-sdk/easy-knowledge
 import {
   getGlobalMemoryAccess,
   listGlobalMemoryAccesses,
-} from "../memory-connections.js";
+} from "easy/plugin-sdk/projects";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

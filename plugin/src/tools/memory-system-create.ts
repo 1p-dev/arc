@@ -58,7 +58,7 @@ import {
   setGlobalMemoryAccess,
   setProjectMemoryAccess,
   type MemoryLinkPolicy,
-} from "../memory-connections.js";
+} from "easy/plugin-sdk/projects";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 import { getProject, getSessionProjectId } from "easy/plugin-sdk/projects";
 

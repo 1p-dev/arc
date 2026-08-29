@@ -183,3 +183,21 @@ export {
   type InstructionScope,
   type WriteInstructionFileInput,
 } from "../instructions/store.js";
+
+/**
+ * The Memory link POLICY over the connection store above (chunk 08, series
+ * 08t). Plugin code speaks `use`/`manage` and must keep going through these,
+ * not through the store: an agent's primary Memory Space cannot be scoped
+ * separately, and a global `manage` link needs explicit confirmation. A caller
+ * that reached the store rows directly would be a caller neither rule applies
+ * to. Leaves with `context-connections/default-service.ts` (chunk 20) and
+ * `rpc/memory-systems.ts`.
+ */
+export {
+  getGlobalMemoryAccess,
+  listGlobalMemoryAccesses,
+  removeProjectMemoryAccess,
+  setGlobalMemoryAccess,
+  setProjectMemoryAccess,
+  type MemoryLinkPolicy,
+} from "../projects/memory-access.js";

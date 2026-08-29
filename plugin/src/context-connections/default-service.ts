@@ -150,7 +150,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
 
     async setProjectResourceLink(entityType, entityId, projectId, linkPolicy) {
       if (entityType === "memory") {
-        const { setProjectMemoryAccess } = await import("../memory-connections.js");
+        const { setProjectMemoryAccess } = await import("easy/plugin-sdk/projects");
         setProjectMemoryAccess({ projectId, memoryId: entityId, linkPolicy });
         return;
       }
@@ -160,7 +160,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
 
     async deleteProjectResourceLink(entityType, entityId, projectId) {
       if (entityType === "memory") {
-        const { removeProjectMemoryAccess } = await import("../memory-connections.js");
+        const { removeProjectMemoryAccess } = await import("easy/plugin-sdk/projects");
         return removeProjectMemoryAccess(projectId, entityId);
       }
       const { deleteProjectLink } = await import("easy/plugin-sdk/projects");
@@ -169,7 +169,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
 
     async getGlobalResourceLink(entityType, entityId) {
       if (entityType === "memory") {
-        const { getGlobalMemoryAccess } = await import("../memory-connections.js");
+        const { getGlobalMemoryAccess } = await import("easy/plugin-sdk/projects");
         return getGlobalMemoryAccess(entityId);
       }
       const { getGlobalLink } = await import("easy/plugin-sdk/projects");
@@ -179,7 +179,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
 
     async setGlobalResourceLink(entityType, entityId, enabled, linkPolicy, confirmGlobalWrite) {
       if (entityType === "memory") {
-        const { setGlobalMemoryAccess } = await import("../memory-connections.js");
+        const { setGlobalMemoryAccess } = await import("easy/plugin-sdk/projects");
         setGlobalMemoryAccess({
           memoryId: entityId,
           enabled,
