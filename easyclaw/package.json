@@ -773,6 +773,10 @@
       "types": "./dist/plugin-sdk/easy-prompt-capture.d.ts",
       "default": "./dist/plugin-sdk/easy-prompt-capture.js"
     },
+    "./plugin-sdk/easy-gateway-warmup": {
+      "types": "./dist/plugin-sdk/easy-gateway-warmup.d.ts",
+      "default": "./dist/plugin-sdk/easy-gateway-warmup.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

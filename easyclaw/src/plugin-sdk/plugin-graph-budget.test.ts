@@ -459,6 +459,14 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // the profile registry the role resolvers join against and the prompt-config
     // module they infer with. Reaches no channel extension.
     { subpath: "easy-prompt-capture", modules: 3495 },
+    // The readiness marker and the model-catalog warm-up
+    // (`platform/gateway-warmup.ts`), its dist-directory probe, and the boot
+    // profiler it records a span with. Five modules and no store: the catalogue
+    // itself is loaded by a CommonJS require of a built chunk at runtime, so the
+    // thing being warmed is deliberately NOT in this graph. No channel
+    // extension. Two consumers: `plugin/src/boot/init.ts` (chunk 23) and
+    // `plugin/src/rpc/status.ts` (chunk 14).
+    { subpath: "easy-gateway-warmup", modules: 5 },
   ];
 
 describe("migration seam import graph budget", () => {

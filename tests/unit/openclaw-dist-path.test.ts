@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveOpenClawDistDir } from "../../plugin/src/openclaw-dist-path.js";
+import { resolveOpenClawDistDir } from "../../easyclaw/src/platform/dist-path.js";
 
 describe("resolveOpenClawDistDir package name", () => {
   /** Records which specifiers were asked for, in order. */

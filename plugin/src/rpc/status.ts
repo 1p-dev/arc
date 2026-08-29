@@ -5,7 +5,7 @@ import { workspaceStatePath } from "easy/plugin-sdk/easy-paths";
 import { resolveDefaultAgentWorkspaceDirSync } from "easy/plugin-sdk/easy-agent-workspace";
 
 import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
-import { ensureGatewayWarmup, getGatewayWarmupState } from "../gateway-warmup.js";
+import { ensureGatewayWarmup, getGatewayWarmupState } from "easy/plugin-sdk/easy-gateway-warmup";
 import { clearUpdateGate, compareSemver, readUpdateStatus, skipUpdateGate, updateDbPath } from "easy/plugin-sdk/update-gate";
 import { resolveShippedUpdatesDir } from "../updates.js";
 import { ensureOnboardingKickoff } from "./onboarding-kickoff.js";

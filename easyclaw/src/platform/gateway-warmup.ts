@@ -1,19 +1,42 @@
 /**
  * Gateway readiness marker + model-catalog warm-up.
  *
- * On boot the plugin lazily pre-compiles the model catalog so the first
- * chat message doesn't pay the compile cost. State is tracked on
- * globalThis so repeated hook evaluations share the same promise, and
- * mirrored to /tmp/gateway-ready* so external health checks can observe
- * it without touching the plugin.
+ * On boot the model catalog is pre-compiled lazily so the first chat message
+ * does not pay the compile cost. State is tracked on globalThis so repeated
+ * evaluations share the same promise, and mirrored to /tmp/gateway-ready* so
+ * external health checks can observe it without loading any of this
+ * (`easy-auth-http.ts` reads the JSON, and the Dockerfile's health probe reads
+ * the marker: both paths are a contract, deliberately not state-dir paths).
+ *
+ * Moved out of the plugin in plugin-migration chunk 14. The bodies are the
+ * plugin's; the one thing that could not come across unchanged is `require`.
+ * The plugin bundles to CommonJS, so it read `require.resolve` and `require()`
+ * off the module scope; this is an ES module and has neither, so it builds one
+ * with `createRequire(import.meta.url)`. That is the same resolver -- the load
+ * of the dist chunk stays a synchronous CJS require of a built file, which is
+ * what the warm-up is measuring.
+ *
+ * The catalogue is loaded by probing the shipped dist directory rather than by
+ * importing the gateway's own `loadModelCatalog`. Collapsing that is chunk 11's
+ * tighten (recorded in its PLAN), not this move: it changes what is being
+ * warmed on a boot hot path.
  */
 
+import { createRequire } from "node:module";
 import fsSync from "node:fs";
 import os from "node:os";
 import * as nodePath from "node:path";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import { bootRecord, bootEmitNow } from "easy/plugin-sdk/easy-infra";
-import { resolveOpenClawDistDir } from "./openclaw-dist-path.js";
+import { bootEmitNow, bootRecord } from "../infra/boot-profiler.js";
+import type { OpenClawPluginApi } from "../plugins/types.js";
+import { resolveOpenClawDistDir } from "./dist-path.js";
+
+/**
+ * A CommonJS resolver for this ES module. `require.main` does not exist on it,
+ * so the process entry point -- the fallback the resolver takes when no package
+ * name resolves -- comes from `process.argv[1]`, which is what `require.main
+ * ?.filename` answered in the plugin's CJS bundle.
+ */
+const cjsRequire = createRequire(import.meta.url);
 
 export type GatewayWarmupStatus = "idle" | "starting" | "ready" | "failed";
 
@@ -174,7 +197,7 @@ export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
     const cpu0 = process.cpuUsage();
     const rss0 = process.memoryUsage().rss;
     try {
-      const distDir = resolveOpenClawDistDir(require.resolve, require.main?.filename);
+      const distDir = resolveOpenClawDistDir(cjsRequire.resolve, process.argv[1]);
       const cacheBefore = snapshotJitiCache(distDir);
       api.logger.info(
         `[warm-up] loading model catalog (jiti cache: ${cacheBefore.files.size} files in ${cacheBefore.dirs.join(", ") || "no cache dir yet"})...`,
@@ -186,7 +209,7 @@ export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
         throw new Error("model-catalog.runtime chunk not found in dist/");
       }
 
-      const { loadModelCatalog } = require(nodePath.join(distDir, chunk));
+      const { loadModelCatalog } = cjsRequire(nodePath.join(distDir, chunk));
       await loadModelCatalog();
 
       const elapsed = Date.now() - t0;
