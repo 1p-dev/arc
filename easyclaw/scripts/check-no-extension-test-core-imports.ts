@@ -2,17 +2,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { collectFilesSync, relativeToCwd } from "./check-file-utils.js";
 
+// The plugin-sdk patterns accept both package names: `easy`, and `openclaw`
+// for one release after the rename (R1 step 4).
 const FORBIDDEN_PATTERNS: Array<{ pattern: RegExp; hint: string }> = [
   {
-    pattern: /["']openclaw\/plugin-sdk["']/,
+    pattern: /["'](?:easy|openclaw)\/plugin-sdk["']/,
     hint: "Use openclaw/plugin-sdk/<subpath> instead of the monolithic root entry.",
   },
   {
-    pattern: /["']openclaw\/plugin-sdk\/test-utils["']/,
+    pattern: /["'](?:easy|openclaw)\/plugin-sdk\/test-utils["']/,
     hint: "Use openclaw/plugin-sdk/testing for the public extension test surface.",
   },
   {
-    pattern: /["']openclaw\/plugin-sdk\/compat["']/,
+    pattern: /["'](?:easy|openclaw)\/plugin-sdk\/compat["']/,
     hint: "Use a focused public plugin-sdk subpath instead of compat.",
   },
   {

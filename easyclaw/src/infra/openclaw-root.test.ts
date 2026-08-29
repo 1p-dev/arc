@@ -111,6 +111,16 @@ describe("resolveOpenClawPackageRoot", () => {
     expect(resolveOpenClawPackageRootSync({ argv1 })).toBe(pkgRoot);
   });
 
+  it("resolves a package root named easy, the package's own name (R1 step 4)", async () => {
+    const project = fx("easy-scenario");
+    const argv1 = path.join(project, "node_modules", ".bin", "easy");
+    const pkgRoot = path.join(project, "node_modules", "easy");
+    setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "easy" }));
+
+    expect(resolveOpenClawPackageRootSync({ argv1 })).toBe(pkgRoot);
+    await expect(resolveOpenClawPackageRoot({ argv1 })).resolves.toBe(pkgRoot);
+  });
+
   it("resolves package root via symlinked argv1", async () => {
     const project = fx("symlink-scenario");
     const bin = path.join(project, "bin", "openclaw");

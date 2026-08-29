@@ -60,6 +60,15 @@ describe("version resolution", () => {
     });
   });
 
+  it("resolves the version from a package named easy, the package's own name (R1 step 4)", async () => {
+    await withTempDir(async (root) => {
+      await writeJsonFixture(root, "package.json", { name: "easy", version: "3.4.5" });
+      const moduleUrl = await ensureModuleFixture(root);
+      expect(readVersionFromPackageJsonForModuleUrl(moduleUrl)).toBe("3.4.5");
+      expect(resolveVersionFromModuleUrl(moduleUrl)).toBe("3.4.5");
+    });
+  });
+
   it("ignores unrelated nearby package.json files", async () => {
     await withTempDir(async (root) => {
       await writeJsonFixture(root, "package.json", { name: "openclaw", version: "2.3.4" });

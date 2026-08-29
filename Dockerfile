@@ -465,14 +465,19 @@ RUN cd /app/team-orchestration \
     && echo 'const plugin = require("./dist/index.cjs"); module.exports = plugin;' > /app/easy-models/index.cjs \
     && npm prune --omit=dev \
     && mkdir -p node_modules \
+    && ln -sfn /app node_modules/easy \
     && ln -sfn /app node_modules/openclaw
 # The shim is .cjs (not .js): plugin/package.json says "type":"module", so an
 # index.js shim parses as ESM and jiti's native path fails, dropping every
-# transitive require of openclaw's ESM dist chunks into the babel transform
+# transitive require of the gateway's ESM dist chunks into the babel transform
 # (~30s + ~700MB on a cold k8s boot). A .cjs entry takes the loader's native
-# require fast-path end to end. The node_modules/openclaw symlink makes bare
-# "openclaw/plugin-sdk/*" specifiers resolve natively (parity with the
-# bare-metal deploy scripts); easy-models' symlink below chains through it.
+# require fast-path end to end. The node_modules/easy symlink makes bare
+# "easy/plugin-sdk/*" specifiers resolve natively (parity with the bare-metal
+# deploy scripts); node_modules/openclaw is the same directory under the
+# package's pre-rename name, kept for one release (R1 step 4) so an unconverted
+# plugin still loads -- and because both links realpath to /app, the two
+# spellings are ONE module instance, not two. easy-models' symlinks below chain
+# through these.
 
 # easy-models sibling plugin (owns curated catalogues for
 # anthropic/openai/openai-codex; team-orchestration's boot adds it to
@@ -481,9 +486,10 @@ RUN cd /app/team-orchestration \
 # plus .cjs shim, no TS source), so the loader native-requires it and nothing
 # compiles through jiti at boot -- as source it recompiled ~9 modules on every
 # fresh pod. The symlink makes the bundle's externalised
-# "openclaw/plugin-sdk/*" requires resolve, chaining through
-# team-orchestration's node_modules/openclaw -> /app.
+# "easy/plugin-sdk/*" requires resolve (and the pre-rename "openclaw/..."),
+# chaining through team-orchestration's node_modules/{easy,openclaw} -> /app.
 RUN mkdir -p /app/easy-models/node_modules \
+    && ln -s /app/team-orchestration/node_modules/easy /app/easy-models/node_modules/easy \
     && ln -s /app/team-orchestration/node_modules/openclaw /app/easy-models/node_modules/openclaw
 
 # The email channel is a bundled gateway extension (easyclaw/extensions/email):

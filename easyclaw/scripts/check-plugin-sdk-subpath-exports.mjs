@@ -33,11 +33,17 @@ function normalizePath(filePath) {
   return path.relative(repoRoot, filePath).split(path.sep).join("/");
 }
 
+// Both package names the SDK answers to: `easy`, and `openclaw` for one
+// release after the rename (R1 step 4). A subpath referenced under either
+// spelling must be exported; the export map itself is name-agnostic.
+const PLUGIN_SDK_SPECIFIER_PREFIXES = ["easy/plugin-sdk/", "openclaw/plugin-sdk/"];
+
 function parsePluginSdkSubpath(specifier) {
-  if (!specifier.startsWith("openclaw/plugin-sdk/")) {
+  const prefix = PLUGIN_SDK_SPECIFIER_PREFIXES.find((candidate) => specifier.startsWith(candidate));
+  if (!prefix) {
     return null;
   }
-  const subpath = specifier.slice("openclaw/plugin-sdk/".length);
+  const subpath = specifier.slice(prefix.length);
   return subpath || null;
 }
 
@@ -125,12 +131,14 @@ async function collectViolations() {
 async function main() {
   const violations = await collectViolations();
   if (violations.length === 0) {
-    console.log("OK: all referenced openclaw/plugin-sdk/<subpath> imports are exported.");
+    console.log(
+      "OK: all referenced easy/plugin-sdk/<subpath> (and openclaw/plugin-sdk/<subpath>) imports are exported.",
+    );
     return;
   }
 
   console.error(
-    "Rule: every referenced openclaw/plugin-sdk/<subpath> must exist in the public package exports.",
+    "Rule: every referenced easy/plugin-sdk/<subpath> (or openclaw/plugin-sdk/<subpath>) must exist in the public package exports.",
   );
   for (const violation of violations) {
     console.error(

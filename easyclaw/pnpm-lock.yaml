@@ -342,7 +342,7 @@ importers:
         specifier: ^0.1.1
         version: 0.1.1
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
@@ -374,7 +374,7 @@ importers:
       '@types/nodemailer':
         specifier: ^6.4.17
         version: 6.4.24
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
@@ -397,7 +397,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
@@ -413,7 +413,7 @@ importers:
         specifier: ^10.7.0
         version: 10.7.0
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
@@ -433,7 +433,7 @@ importers:
 
   extensions/line:
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
@@ -473,7 +473,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
@@ -489,13 +489,13 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
   extensions/memory-core:
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
@@ -537,7 +537,7 @@ importers:
         specifier: ^13.0.2
         version: 13.0.2
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
@@ -547,7 +547,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
@@ -560,7 +560,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
@@ -637,7 +637,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
@@ -679,7 +679,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
@@ -694,7 +694,7 @@ importers:
         specifier: ^1.6.1
         version: 1.6.1
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
@@ -713,7 +713,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 
@@ -729,7 +729,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      openclaw:
+      easy:
         specifier: workspace:*
         version: link:../..
 

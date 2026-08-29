@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js";
 import { withEnv } from "../test-utils/env.js";
 import {
   buildPluginLoaderAliasMap,
@@ -459,6 +460,80 @@ describe("plugin sdk alias helpers", () => {
     expect(fs.realpathSync(distAliases["openclaw/plugin-sdk/channel-runtime"] ?? "")).toBe(
       fs.realpathSync(path.join(fixture.root, "dist", "plugin-sdk", "channel-runtime.js")),
     );
+  });
+
+  it("emits every alias under both package names, pointing at one file (R1 step 4)", () => {
+    // `easy` is the package; `openclaw` is its name before the rename, kept
+    // for one release. A jiti-loaded plugin reaches the SDK through this map,
+    // so the two spellings must land on the SAME file: two files would be two
+    // evaluations of every SDK singleton. Canonical name first.
+    const fixture = createPluginSdkAliasFixture({
+      srcFile: "channel-runtime.ts",
+      distFile: "channel-runtime.js",
+      packageExports: {
+        "./plugin-sdk/channel-runtime": { default: "./dist/plugin-sdk/channel-runtime.js" },
+      },
+    });
+    fs.writeFileSync(
+      path.join(fixture.root, "src", "plugin-sdk", "root-alias.cjs"),
+      "module.exports = {};\n",
+      "utf-8",
+    );
+    fs.writeFileSync(path.join(fixture.root, "src", "extensionAPI.ts"), "export {};\n", "utf-8");
+    const pluginEntry = path.join(fixture.root, "extensions", "demo", "src", "index.ts");
+    fs.mkdirSync(path.dirname(pluginEntry), { recursive: true });
+    fs.writeFileSync(pluginEntry, 'export const plugin = "demo";\n', "utf-8");
+
+    const aliases = withEnv({ NODE_ENV: undefined }, () => buildPluginLoaderAliasMap(pluginEntry));
+    const keys = Object.keys(aliases);
+    expect(GATEWAY_PACKAGE_NAMES).toEqual(["easy", "openclaw"]);
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        "easy/extension-api",
+        "openclaw/extension-api",
+        "easy/plugin-sdk",
+        "openclaw/plugin-sdk",
+        "easy/plugin-sdk/channel-runtime",
+        "openclaw/plugin-sdk/channel-runtime",
+      ]),
+    );
+    for (const key of keys) {
+      const [, ...suffix] = key.split("/");
+      for (const name of GATEWAY_PACKAGE_NAMES) {
+        const twin = [name, ...suffix].join("/");
+        expect(aliases[twin], `${key} vs ${twin}`).toBe(aliases[key]);
+      }
+    }
+    expect(keys.indexOf("easy/plugin-sdk")).toBeLessThan(keys.indexOf("openclaw/plugin-sdk"));
+    expect(keys.indexOf("easy/plugin-sdk/channel-runtime")).toBeLessThan(
+      keys.indexOf("openclaw/plugin-sdk/channel-runtime"),
+    );
+  });
+
+  it("trusts a package root whose bin carries only the easy name", () => {
+    // Stage 3 drops the openclaw bin; the trust check must already accept the
+    // package's own name on its own, without the openclaw.mjs marker. (The
+    // no-indicator case is pinned above; asserting it here first would cache
+    // the untrusted answer for this root, which the helper keys by path.)
+    const fixture = createPluginSdkAliasFixture({
+      trustedRootIndicatorMode: "none",
+      packageExports: {
+        "./plugin-sdk/channel-runtime": { default: "./dist/plugin-sdk/channel-runtime.js" },
+      },
+    });
+    const packageJsonPath = path.join(fixture.root, "package.json");
+    const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8")) as Record<
+      string,
+      unknown
+    >;
+    fs.writeFileSync(
+      packageJsonPath,
+      JSON.stringify({ ...packageJson, bin: { easy: "easy.mjs" } }, null, 2),
+      "utf-8",
+    );
+    expect(listPluginSdkExportedSubpaths({ modulePath: fixture.srcFile })).toEqual([
+      "channel-runtime",
+    ]);
   });
 
   it("does not resolve plugin-sdk alias files from cwd fallback when package root is not an OpenClaw root", () => {

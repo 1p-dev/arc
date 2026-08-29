@@ -164,6 +164,27 @@ describe("plugin-sdk root alias", () => {
     expect(Object.getOwnPropertyDescriptor(lazyRootSdk, "slowHelper")).toBeDefined();
   });
 
+  it("aliases the root and every exported subpath under both package names, onto one file (R1 step 4)", () => {
+    const lazyModule = loadRootAliasWithStubs({
+      distExists: true,
+      monolithicExports: {
+        slowHelper: () => "loaded",
+      },
+    });
+
+    expect((lazyModule.moduleExports.slowHelper as () => string)()).toBe("loaded");
+    const alias = lazyModule.createJitiOptions.at(-1)?.alias as Record<string, string>;
+    expect(alias["easy/plugin-sdk"]).toBe(rootAliasPath);
+    expect(alias["openclaw/plugin-sdk"]).toBe(rootAliasPath);
+    expect(alias["easy/plugin-sdk/group-access"]).toBeDefined();
+    expect(alias["openclaw/plugin-sdk/group-access"]).toBe(alias["easy/plugin-sdk/group-access"]);
+    const keys = Object.keys(alias);
+    expect(keys.indexOf("easy/plugin-sdk")).toBeLessThan(keys.indexOf("openclaw/plugin-sdk"));
+    expect(keys.filter((key) => key.startsWith("easy/")).length).toBe(
+      keys.filter((key) => key.startsWith("openclaw/")).length,
+    );
+  });
+
   it("prefers native loading when compat resolves to dist", () => {
     const lazyModule = loadRootAliasWithStubs({
       distExists: true,

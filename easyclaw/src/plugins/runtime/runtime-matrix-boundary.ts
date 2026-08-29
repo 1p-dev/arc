@@ -4,6 +4,7 @@ import { createJiti } from "jiti";
 import { loadConfig } from "../../config/config.js";
 import { loadPluginManifestRegistry } from "../manifest-registry.js";
 import {
+  aliasEntriesForGatewayPackage,
   buildPluginLoaderJitiOptions,
   resolvePluginSdkAliasFile,
   resolvePluginSdkScopedAliasMap,
@@ -75,7 +76,7 @@ function getJiti(modulePath: string) {
     modulePath,
   });
   const aliasMap = {
-    ...(pluginSdkAlias ? { "openclaw/plugin-sdk": pluginSdkAlias } : {}),
+    ...(pluginSdkAlias ? aliasEntriesForGatewayPackage("plugin-sdk", pluginSdkAlias) : {}),
     ...resolvePluginSdkScopedAliasMap({ modulePath }),
   };
   const loader = createJiti(import.meta.url, {

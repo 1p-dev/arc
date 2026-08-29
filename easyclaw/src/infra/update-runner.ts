@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js";
 import { type CommandOptions, runCommandWithTimeout } from "../process/exec.js";
 import {
   resolveControlUiDistIndexHealth,
@@ -88,8 +89,11 @@ const DEFAULT_TIMEOUT_MS = 20 * 60_000;
 const MAX_LOG_CHARS = 8000;
 const PREFLIGHT_MAX_COMMITS = 10;
 const START_DIRS = ["cwd", "argv1", "process"];
+// The npm spec the self-updater installs from the public registry: an upstream
+// path, untouched by the package rename (R1 step 4), which only widened the
+// checkout detection below to the gateway's own name.
 const DEFAULT_PACKAGE_NAME = "openclaw";
-const CORE_PACKAGE_NAMES = new Set([DEFAULT_PACKAGE_NAME]);
+const CORE_PACKAGE_NAMES = new Set(GATEWAY_PACKAGE_NAMES);
 
 function normalizeDir(value?: string | null) {
   if (!value) {

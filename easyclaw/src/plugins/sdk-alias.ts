@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js";
 import { resolveOpenClawPackageRootSync } from "../infra/openclaw-root.js";
 
 type PluginSdkAliasCandidateKind = "dist" | "src";
@@ -51,12 +52,12 @@ function hasTrustedOpenClawRootIndicator(params: {
     return false;
   }
   const hasCliEntryExport = Object.prototype.hasOwnProperty.call(packageExports, "./cli-entry");
+  const bin = params.packageJson.bin;
   const hasOpenClawBin =
-    (typeof params.packageJson.bin === "string" &&
-      params.packageJson.bin.toLowerCase().includes("openclaw")) ||
-    (typeof params.packageJson.bin === "object" &&
-      params.packageJson.bin !== null &&
-      typeof params.packageJson.bin.openclaw === "string");
+    (typeof bin === "string" && bin.toLowerCase().includes("openclaw")) ||
+    (typeof bin === "object" &&
+      bin !== null &&
+      GATEWAY_PACKAGE_NAMES.some((name) => typeof bin[name] === "string"));
   const hasOpenClawEntrypoint = fs.existsSync(path.join(params.packageRoot, "openclaw.mjs"));
   return hasCliEntryExport || hasOpenClawBin || hasOpenClawEntrypoint;
 }
@@ -204,6 +205,20 @@ export function resolvePluginSdkAliasFile(params: {
   return null;
 }
 
+/**
+ * `<name>/<suffix>` under every package name the gateway answers to, all
+ * pointing at ONE target. The alias map is how a jiti-loaded plugin reaches the
+ * SDK, and two keys onto one file is what keeps `easy/...` and `openclaw/...`
+ * the same module rather than two evaluations of it (R1 step 4; the old name
+ * leaves in stage 3, from the canon pair, not from here).
+ */
+export function aliasEntriesForGatewayPackage(
+  suffix: string,
+  target: string,
+): Record<string, string> {
+  return Object.fromEntries(GATEWAY_PACKAGE_NAMES.map((name) => [`${name}/${suffix}`, target]));
+}
+
 const cachedPluginSdkExportedSubpaths = new Map<string, string[]>();
 const cachedPluginSdkScopedAliasMaps = new Map<string, Record<string, string>>();
 
@@ -248,7 +263,7 @@ export function resolvePluginSdkScopedAliasMap(
     for (const kind of orderedKinds) {
       const candidate = candidateMap[kind];
       if (fs.existsSync(candidate)) {
-        aliasMap[`openclaw/plugin-sdk/${subpath}`] = candidate;
+        Object.assign(aliasMap, aliasEntriesForGatewayPackage(`plugin-sdk/${subpath}`, candidate));
         break;
       }
     }
@@ -293,8 +308,8 @@ export function buildPluginLoaderAliasMap(modulePath: string): Record<string, st
   });
   const extensionApiAlias = resolveExtensionApiAlias({ modulePath });
   return {
-    ...(extensionApiAlias ? { "openclaw/extension-api": extensionApiAlias } : {}),
-    ...(pluginSdkAlias ? { "openclaw/plugin-sdk": pluginSdkAlias } : {}),
+    ...(extensionApiAlias ? aliasEntriesForGatewayPackage("extension-api", extensionApiAlias) : {}),
+    ...(pluginSdkAlias ? aliasEntriesForGatewayPackage("plugin-sdk", pluginSdkAlias) : {}),
     ...resolvePluginSdkScopedAliasMap({ modulePath }),
   };
 }

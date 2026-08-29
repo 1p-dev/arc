@@ -38,15 +38,18 @@ export default defineConfig({
     // ordering the shared SQLite gateway needs, while letting the pool recycle
     // the worker so memory is released between files.
     fileParallelism: false,
-    // Alias the openclaw plugin SDK and its selected sub-packages so unit
+    // Alias the gateway's plugin SDK and its selected sub-packages so unit
     // tests can import plugin code without a published npm dependency. The
-    // actual JS lives in ../easyclaw/dist/plugin-sdk/
-    // (the package is still named `openclaw`; the directory is easyclaw).
-    // Tests that want to stub these out further (e.g. the v4
-    // targetResolver tests) overlay this with vi.mock("openclaw/...").
+    // actual JS lives in ../easyclaw/dist/plugin-sdk/ (the package is named
+    // `easy`; the directory is easyclaw). Every pattern accepts both package
+    // names -- `easy`, and `openclaw` for one release after the rename (R1
+    // step 4) -- and maps them to ONE file, so the two spellings are one
+    // module here as they are in the image. Tests that want to stub these out
+    // further (e.g. the v4 targetResolver tests) overlay this with
+    // vi.mock("easy/...").
     alias: [
       {
-        find: /^openclaw\/plugin-sdk\/skill-catalog$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/skill-catalog$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/skill-catalog.ts"),
       },
       {
@@ -55,13 +58,13 @@ export default defineConfig({
         // "Cannot find package 'openclaw/plugin-sdk/projects'". Source rather
         // than dist: this is a constants surface, and pointing at src keeps it
         // honest when the SDK moves.
-        find: /^openclaw\/plugin-sdk\/projects$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/projects$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/projects.ts"),
       },
       {
         // A constants surface (the canon fault-injection flag key imported by
         // the dev-fake catalog); src keeps it honest when the SDK moves.
-        find: /^openclaw\/plugin-sdk\/test-model$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/test-model$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/test-model.ts"),
       },
       {
@@ -69,7 +72,7 @@ export default defineConfig({
         // directive, update.* RPCs and site_admin actions reach it through this
         // seam. Source rather than dist so the gate's tests run against the
         // implementation the gateway actually ships.
-        find: /^openclaw\/plugin-sdk\/update-gate$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/update-gate$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/update-gate.ts"),
       },
       {
@@ -78,7 +81,7 @@ export default defineConfig({
         // stage one; the plugin's tools-visibility.ts and the group-file shims
         // defer to it. Source rather than dist so the order and floor pins run
         // against the implementation the gateway actually ships.
-        find: /^openclaw\/plugin-sdk\/tool-policy$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/tool-policy$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/tool-policy.ts"),
       },
       {
@@ -86,13 +89,13 @@ export default defineConfig({
         // to own (the request gate first). Source rather than dist so any
         // plugin-side suite that still reaches it runs against the code the
         // gateway actually ships.
-        find: /^openclaw\/plugin-sdk\/easy-infra$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-infra$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-infra.ts"),
       },
       {
         // Migration seam for the agent-domain primitives the plugin used to own
         // (the system-agent policy first). Source rather than dist, same reason.
-        find: /^openclaw\/plugin-sdk\/easy-agents$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-agents$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-agents.ts"),
       },
       {
@@ -100,65 +103,65 @@ export default defineConfig({
         // catalogue, toolsets, tool input schemas, the per-agent tool-config
         // store, the result builders). Source rather than dist so the chunk-05
         // pins run against the implementation the gateway actually ships.
-        find: /^openclaw\/plugin-sdk\/easy-tool-registry$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-tool-registry$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-tool-registry.ts"),
       },
       {
         // Migration seam for the session-key classifiers the plugin used to
         // own. Source rather than dist, same reason.
-        find: /^openclaw\/plugin-sdk\/easy-routing$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-routing$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-routing.ts"),
       },
       {
         // Migration seam for the session-scoped state the plugin used to own
         // (surface presence first). Source rather than dist, same reason.
-        find: /^openclaw\/plugin-sdk\/easy-sessions$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-sessions$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-sessions.ts"),
       },
       {
         // Migration seam for the loopback gateway client the plugin used to
         // own. Source rather than dist, same reason.
-        find: /^openclaw\/plugin-sdk\/easy-gateway$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-gateway$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-gateway.ts"),
       },
       {
         // Migration seam for the orchestration type vocabulary the plugin used
         // to own. Source rather than dist, same reason.
-        find: /^openclaw\/plugin-sdk\/easy-orchestration$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-orchestration$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-orchestration.ts"),
       },
       {
         // Migration seam for the job sandbox builders (the exec wrapper's uid
         // decision and the worker's sandbox prompt block). Source rather than
         // dist so the byte-for-byte prompt pin runs against the real text.
-        find: /^openclaw\/plugin-sdk\/easy-job-sandbox$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-job-sandbox$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-job-sandbox.ts"),
       },
       {
         // Migration seam for the platform layout fact (canon/paths.ts): every
         // state, config, workspace, skills and Fold path the plugin resolves.
         // Source rather than dist, same reason.
-        find: /^openclaw\/plugin-sdk\/easy-paths$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-paths$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-paths.ts"),
       },
       {
         // Migration seam for the live-config mutation helpers (mutateConfigFile
         // over the gateway's one write transaction). Source rather than dist,
         // same reason.
-        find: /^openclaw\/plugin-sdk\/easy-config$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-config$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-config.ts"),
       },
       {
         // Migration seam for the platform facts (the build identity first).
         // Source rather than dist, same reason.
-        find: /^openclaw\/plugin-sdk\/easy-platform$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-platform$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-platform.ts"),
       },
       {
         // Migration seam for the on-disk session locators and transcript
         // readers. Its own subpath so the suites that double it with bare
         // factories keep their blast radius. Source rather than dist.
-        find: /^openclaw\/plugin-sdk\/easy-session-files$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-session-files$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-session-files.ts"),
       },
       {
@@ -166,7 +169,7 @@ export default defineConfig({
         // connection to jobs/orchestration.db, its version gate and its
         // migrator. Source rather than dist so every plugin-lane suite that
         // opens the store runs against the code the gateway actually ships.
-        find: /^openclaw\/plugin-sdk\/easy-orchestration-db$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-orchestration-db$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-orchestration-db.ts"),
       },
       {
@@ -175,7 +178,7 @@ export default defineConfig({
         // the suites that double it need the real module behind
         // `importOriginal`, and a bus is a singleton, so a suite must reach
         // the same one the code under test publishes to.
-        find: /^openclaw\/plugin-sdk\/easy-domain-events$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-domain-events$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-domain-events.ts"),
       },
       {
@@ -183,7 +186,7 @@ export default defineConfig({
         // schema, storage, the in-memory catalogue and the vault-backed secret
         // slots. Source rather than dist: the catalogue is a singleton, so a
         // suite must reach the same one the code under test fills.
-        find: /^openclaw\/plugin-sdk\/easy-dynamic-tools$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-dynamic-tools$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-dynamic-tools.ts"),
       },
       {
@@ -191,117 +194,117 @@ export default defineConfig({
         // entity-link path, the Workspace / Memory-Space classification it
         // rests on, and the agent tags. Source rather than dist, like the rest
         // of the easy-* seams: the suites drive it against a temp store.
-        find: /^openclaw\/plugin-sdk\/easy-projects-scope$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-projects-scope$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-projects-scope.ts"),
       },
       {
         // The provider arm of operator intent (#488): pure canon derivation +
         // the alias-aware normaliser, consumed by onboard-auth's projection.
-        find: /^openclaw\/plugin-sdk\/provider-availability$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/provider-availability$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/provider-availability.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/conversation-runtime$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/conversation-runtime$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/conversation-runtime.js"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/agent-runtime$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/agent-runtime$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/agent-runtime.js"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/curated-models$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/curated-models$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/curated-models.js"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/config-runtime$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/config-runtime$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/config-runtime.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/resource-monitor$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/resource-monitor$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/resource-monitor.js"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/provider-auth$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/provider-auth$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/provider-auth.js"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/provider-oauth-refresh$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/provider-oauth-refresh$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/provider-oauth-refresh.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/provider-models$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/provider-models$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/provider-models.js"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/gateway-runtime$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/gateway-runtime$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/gateway-runtime.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/infra-runtime$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/infra-runtime$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/infra-runtime.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/vault$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/vault$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/vault.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/plugin-entry$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/plugin-entry$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/plugin-entry.js"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/context-sources$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/context-sources$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/context-sources.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/projects$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/projects$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/projects.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/chat-catalog$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/chat-catalog$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/chat-catalog.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/routing$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/routing$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/routing.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/session-transcript$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/session-transcript$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/session-transcript.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/engram$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/engram$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/engram.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/memory-spaces$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/memory-spaces$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/memory-spaces.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/temp-path$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/temp-path$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/temp-path.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/state-paths$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/state-paths$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/state-paths.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/tool-payload-bounds$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/tool-payload-bounds$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/tool-payload-bounds.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/tool-file-content$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/tool-file-content$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/tool-file-content.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/gateway-restart$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/gateway-restart$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/gateway-restart.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk\/acp-runtime$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/acp-runtime$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/acp-runtime.ts"),
       },
       {
-        find: /^openclaw\/plugin-sdk$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/index.js"),
       },
       {
@@ -314,7 +317,7 @@ export default defineConfig({
         // extensions/signal/src/accounts.ts). Resolution only: it does NOT make the
         // core-to-extension edge legal, and the graph guard's "present" rows carry that
         // truth.
-        find: /^openclaw\/plugin-sdk\/(.+)$/,
+        find: /^(?:easy|openclaw)\/plugin-sdk\/(.+)$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/$1.ts"),
       },
       // `ws` is a transitive dep of plugin/src (subagentRuntimeFallback) that

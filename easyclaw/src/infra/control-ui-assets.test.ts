@@ -158,6 +158,16 @@ describe("control UI assets helpers (fs-mocked)", () => {
     );
   });
 
+  it("falls back to package.json name matching under the package's own name, easy (R1 step 4)", async () => {
+    const root = abs("fixtures/fallback-easy");
+    setFile(path.join(root, "package.json"), JSON.stringify({ name: "easy" }));
+    setFile(path.join(root, "dist", "control-ui", "index.html"), "<html></html>\n");
+
+    await expect(resolveControlUiDistIndexPath(path.join(root, "openclaw.mjs"))).resolves.toBe(
+      path.join(root, "dist", "control-ui", "index.html"),
+    );
+  });
+
   it("returns null when fallback package name does not match", async () => {
     const root = abs("fixtures/not-openclaw");
     setFile(path.join(root, "package.json"), JSON.stringify({ name: "malicious-pkg" }));

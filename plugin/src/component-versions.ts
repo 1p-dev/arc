@@ -110,7 +110,8 @@ function readOpenclawPackageVersion(): string | undefined {
           const candidate = nodePath.join(dir, "package.json");
           if (fs.existsSync(candidate)) {
             const raw = fs.readFileSync(candidate, "utf-8");
-            if (JSON.parse(raw)?.name === "openclaw") {
+            // The gateway under either of its names (easyclaw/src/canon/env-names.ts).
+            if (["easy", "openclaw"].includes(JSON.parse(raw)?.name)) {
               pkgPath = candidate;
               break;
             }

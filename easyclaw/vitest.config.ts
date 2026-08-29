@@ -8,6 +8,7 @@ import {
   unitMemoryHotspotManifestPath,
   unitTimingManifestPath,
 } from "./scripts/test-runner-manifest.mjs";
+import { GATEWAY_PACKAGE_NAMES } from "./src/canon/env-names.ts";
 import { loadVitestExperimentalConfig } from "./vitest.performance-config.ts";
 
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
@@ -17,21 +18,24 @@ const localWorkers = Math.max(4, Math.min(16, os.cpus().length));
 const ciWorkers = isWindows ? 2 : 3;
 export default defineConfig({
   resolve: {
-    // Keep this ordered: the base `openclaw/plugin-sdk` alias is a prefix match.
-    alias: [
+    // One entry set per package name the SDK answers to (`easy`, and `openclaw`
+    // for one release: R1 step 4), each pointing at the same source file, so
+    // both specifiers are one module. Keep each set ordered: the base
+    // `<name>/plugin-sdk` alias is a prefix match.
+    alias: GATEWAY_PACKAGE_NAMES.flatMap((name) => [
       {
-        find: "openclaw/extension-api",
+        find: `${name}/extension-api`,
         replacement: path.join(repoRoot, "src", "extensionAPI.ts"),
       },
       ...pluginSdkSubpaths.map((subpath) => ({
-        find: `openclaw/plugin-sdk/${subpath}`,
+        find: `${name}/plugin-sdk/${subpath}`,
         replacement: path.join(repoRoot, "src", "plugin-sdk", `${subpath}.ts`),
       })),
       {
-        find: "openclaw/plugin-sdk",
+        find: `${name}/plugin-sdk`,
         replacement: path.join(repoRoot, "src", "plugin-sdk", "index.ts"),
       },
-    ],
+    ]),
   },
   test: {
     testTimeout: 120_000,

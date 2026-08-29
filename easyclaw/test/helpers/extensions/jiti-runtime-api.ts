@@ -16,7 +16,19 @@ const JITI_EXTENSIONS = [
   ".json",
 ] as const;
 
-const PLUGIN_SDK_SPECIFIER_PREFIX = "openclaw/plugin-sdk/";
+// Both package names the SDK answers to (R1 step 4): the canonical `easy` and,
+// for one release, `openclaw`. A source file may import either spelling, and
+// the alias table this helper builds carries every exported subpath under both.
+const PLUGIN_SDK_SPECIFIER_PREFIXES = ["easy/plugin-sdk/", "openclaw/plugin-sdk/"] as const;
+
+function pluginSdkSubpathOf(specifier: string): string | null {
+  for (const prefix of PLUGIN_SDK_SPECIFIER_PREFIXES) {
+    if (specifier.startsWith(prefix)) {
+      return specifier.slice(prefix.length);
+    }
+  }
+  return null;
+}
 const SOURCE_MODULE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"] as const;
 
 type SourceModuleRef = {
@@ -140,11 +152,11 @@ function collectPluginSdkAliases(params: {
     visitedFiles.add(filePath);
 
     for (const ref of collectSourceModuleRefs(filePath)) {
-      if (ref.specifier.startsWith(PLUGIN_SDK_SPECIFIER_PREFIX)) {
+      const refSubpath = pluginSdkSubpathOf(ref.specifier);
+      if (refSubpath !== null) {
         if (rootModule && !ref.typeOnly) {
           realSpecifiers.add(ref.specifier);
-          const subpath = ref.specifier.slice(PLUGIN_SDK_SPECIFIER_PREFIX.length);
-          const target = resolvePluginSdkAliasTarget(params.root, subpath);
+          const target = resolvePluginSdkAliasTarget(params.root, refSubpath);
           if (target?.endsWith(".ts")) {
             visitModule(target, false);
           }
@@ -168,11 +180,11 @@ function collectPluginSdkAliases(params: {
   visitModule(params.modulePath, true);
 
   const aliasEntries = new Map<string, string>();
-  for (const specifier of listPluginSdkExportedSubpaths(params.root).map(
-    (subpath) => `${PLUGIN_SDK_SPECIFIER_PREFIX}${subpath}`,
+  for (const specifier of listPluginSdkExportedSubpaths(params.root).flatMap((subpath) =>
+    PLUGIN_SDK_SPECIFIER_PREFIXES.map((prefix) => `${prefix}${subpath}`),
   )) {
     if (realSpecifiers.has(specifier)) {
-      const subpath = specifier.slice(PLUGIN_SDK_SPECIFIER_PREFIX.length);
+      const subpath = pluginSdkSubpathOf(specifier) ?? "";
       aliasEntries.set(specifier, resolvePluginSdkAliasTarget(params.root, subpath) ?? stubPath);
       continue;
     }

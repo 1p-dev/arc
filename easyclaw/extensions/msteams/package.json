@@ -9,13 +9,13 @@
     "uuid": "^13.0.2"
   },
   "devDependencies": {
-    "openclaw": "workspace:*"
+    "easy": "workspace:*"
   },
   "peerDependencies": {
-    "openclaw": ">=2026.3.22"
+    "easy": ">=2026.3.22"
   },
   "peerDependenciesMeta": {
-    "openclaw": {
+    "easy": {
       "optional": true
     }
   },
