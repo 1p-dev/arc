@@ -35,7 +35,6 @@ import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerContextConnectionsRpcs } from "./src/rpc/context-connections.js";
 import { registerFoldSourcesRpcs } from "./src/rpc/fold-sources.js";
 import { registerPromptConfigRpcs } from "./src/rpc/prompt-config.js";
-import { registerDebugRpcs } from "./src/rpc/debug.js";
 import { registerFoldRpcs } from "./src/rpc/fold.js";
 import { registerFlowdownUiRpcs } from "./src/rpc/flowdown-ui.js";
 import { registerSkillsRpcs } from "./src/rpc/skills.js";
@@ -588,10 +587,6 @@ const teamOrchestration = {
 
     // onboarding.status + update.status/clear + health.ready moved to src/rpc/status.ts.
     registerStatusRpcs(api);
-
-    // debug.* gateway methods (eventloop / forge_search / profile.start|stop /
-    // session.list|read) moved to src/rpc/debug.ts.
-    registerDebugRpcs(api);
 
     // memory_systems.* gateway methods (Memories UI + v0.2.2 upgrade hook).
     registerMemorySystemsRpcs(api);

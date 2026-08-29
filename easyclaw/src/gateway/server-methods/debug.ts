@@ -1,8 +1,24 @@
 import * as fs from "fs/promises";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
-import { analyseTranscriptTokens, estimateTokens, findDeletedTranscriptById, listSessionKeys, loadSessionMeta, mapTranscriptEntryForDebug, parseAgentIdFromKey, readSystemPrompt, readTranscript, resolveSessionFile } from "easy/plugin-sdk/easy-session-files";
-import { sessionIndexUsageWindows, type ProviderUsageWindow } from "easy/plugin-sdk/easy-session-index";
+import {
+  sessionIndexUsageWindows,
+  type ProviderUsageWindow,
+} from "../../chat-catalog/session-index.js";
+import {
+  findDeletedTranscriptById,
+  listSessionKeys,
+  loadSessionMeta,
+  parseAgentIdFromKey,
+  resolveSessionFile,
+} from "../../sessions/session-files.js";
+import {
+  analyseTranscriptTokens,
+  estimateTokens,
+  mapTranscriptEntryForDebug,
+  readSystemPrompt,
+  readTranscript,
+} from "../../sessions/transcript-read.js";
+import type { GatewayRequestHandlers } from "./types.js";
 
 // Tiny TTL cache for the topbar usage-chip aggregate. The SQL query behind it
 // is sub-millisecond, but the UI polls per provider (ollama + xai) on every
@@ -30,15 +46,21 @@ _gv.__g1_tokenUsageCache = tokenUsageCache;
  *     direct path; supports offset/limit, role filter, optional full
  *     system prompt + token breakdown
  *
+ * Moved from the plugin in plugin-migration chunk 14 (`src/rpc/debug.ts`); the
+ * bodies are the plugin's and every method keeps the scope it already had --
+ * the six reads at `operator.read`, and heapsnapshot and the profiler pair at
+ * `operator.write`, a split that is deliberate (#269). `api.logger.info` became
+ * `context.logGateway.info`, which is the same sink.
+ *
  * The profiler stores its inspector Session on `globalThis.__cpuProfileSession`
  * so a start/stop pair survives the EasyClaw double-eval of the plugin
  * module (same pattern as the other guards documented in the
  * modularisation engram note).
  */
-export function registerDebugRpcs(api: OpenClawPluginApi): void {
+export const debugHandlers: GatewayRequestHandlers = {
   // --- Event loop health probe ---
 
-  api.registerGatewayMethod("debug.eventloop", async ({ respond }: any) => {
+  "debug.eventloop": async ({ respond }) => {
     const start = Date.now();
     // Measure actual event loop delay: schedule a 0ms timer and see how long it takes
     const lag = await new Promise<number>((resolve) => {
@@ -51,15 +73,15 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
       uptime: process.uptime(),
       memoryMB: Math.round(process.memoryUsage.rss() / 1024 / 1024),
     });
-  });
+  },
 
   // --- Forge template search debug (trigger from ws-rpc) ---
 
-  api.registerGatewayMethod("debug.forge_search", async ({ params, respond }: any) => {
+  "debug.forge_search": async ({ params, respond }) => {
     try {
       const query = typeof params?.query === "string" ? params.query : "website builder";
       const limit = typeof params?.limit === "number" ? params.limit : 8;
-      const { searchForgeTemplates } = await import("easy/plugin-sdk/easy-forge-templates");
+      const { searchForgeTemplates } = await import("../../agents/forge/template-search.js");
       const results = await searchForgeTemplates(query, limit);
       respond(true, {
         query,
@@ -74,11 +96,11 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? String(err), stack: err?.stack });
     }
-  });
+  },
 
   // --- CPU profiler (on-demand via inspector protocol) ---
 
-  api.registerGatewayMethod("debug.profile.start", async ({ respond }: any) => {
+  "debug.profile.start": async ({ respond }) => {
     try {
       const inspector = await import("node:inspector/promises");
       const session = new inspector.Session();
@@ -91,9 +113,9 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to start profiler" });
     }
-  });
+  },
 
-  api.registerGatewayMethod("debug.profile.stop", async ({ respond }: any) => {
+  "debug.profile.stop": async ({ respond, context }) => {
     try {
       const session = (globalThis as any).__cpuProfileSession;
       if (!session) {
@@ -111,19 +133,19 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
       const outPath = `/tmp/cpu-profile-${Date.now()}.cpuprofile`;
       const fsSync = await import("node:fs");
       fsSync.writeFileSync(outPath, JSON.stringify(profile));
-      api.logger.info(`[debug] CPU profile saved: ${outPath} (${elapsed}ms)`);
+      context.logGateway.info(`[debug] CPU profile saved: ${outPath} (${elapsed}ms)`);
       respond(true, { path: outPath, elapsed });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to stop profiler" });
     }
-  });
+  },
 
   // --- Memory breakdown (cheap; tells us where RSS lives) ---
   // rss = total resident; heapUsed = live JS objects (what a heap snapshot
   // attributes); external + arrayBuffers = off-heap native/buffers (a JS heap
   // snapshot will NOT show these). If rss >> heapUsed, the memory is native/
   // buffers/code, not JS objects.
-  api.registerGatewayMethod("debug.meminfo", async ({ respond }: any) => {
+  "debug.meminfo": async ({ respond }) => {
     try {
       const v8 = await import("node:v8");
       const mu = process.memoryUsage();
@@ -142,13 +164,13 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? String(err) });
     }
-  });
+  },
 
   // --- Heap snapshot (writes a .heapsnapshot to /tmp for attribution) ---
   // Synchronous serialize -- briefly blocks the loop while it writes (seconds
   // for a multi-GB heap). Copy out with kubectl cp / scp and open in Chrome
   // DevTools (Memory tab), or summarise top retainers by constructor offline.
-  api.registerGatewayMethod("debug.heapsnapshot", async ({ respond }: any) => {
+  "debug.heapsnapshot": async ({ respond, context }) => {
     try {
       const v8 = await import("node:v8");
       const fsSync = await import("node:fs");
@@ -156,16 +178,16 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
       const t0 = Date.now();
       v8.writeHeapSnapshot(outPath);
       const sizeMB = Math.round(fsSync.statSync(outPath).size / 1048576);
-      api.logger.info(`[debug] heap snapshot saved: ${outPath} (${sizeMB}MB, ${Date.now() - t0}ms)`);
+      context.logGateway.info(`[debug] heap snapshot saved: ${outPath} (${sizeMB}MB, ${Date.now() - t0}ms)`);
       respond(true, { path: outPath, sizeMB, elapsedMs: Date.now() - t0 });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to write heap snapshot" });
     }
-  });
+  },
 
   // --- Debug session inspection (UI) ---
 
-  api.registerGatewayMethod("debug.session.list", async ({ params, respond }: any) => {
+  "debug.session.list": async ({ params, respond }) => {
     try {
       const { agentId, label, hoursAgo, limit, offset } = (params ?? {}) as {
         agentId?: string; label?: string; hoursAgo?: number; limit?: number; offset?: number;
@@ -199,7 +221,7 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to list sessions" });
     }
-  });
+  },
 
   // Server-side token aggregate for the topbar usage chips (Ollama / Grok).
   // Served from the SQLite session-index: one indexed SQL SUM per window,
@@ -207,7 +229,7 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
   // agent's sessions.json on every poll, then iterated all sessions in JS --
   // seconds of event-loop-blocking work on a busy tenant, fired every 30s per
   // visible tab per provider. A short TTL cache collapses concurrent polls.
-  api.registerGatewayMethod("debug.session.tokenUsage", async ({ params, respond }: any) => {
+  "debug.session.tokenUsage": async ({ params, respond }) => {
     try {
       const { providerContains, windowsHours } = (params ?? {}) as {
         providerContains?: string;
@@ -232,9 +254,9 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to aggregate session token usage" });
     }
-  });
+  },
 
-  api.registerGatewayMethod("debug.session.read", async ({ params, respond }: any) => {
+  "debug.session.read": async ({ params, respond }) => {
     try {
       const {
         sessionKey, sessionId: paramSessionId, transcriptFile: paramTranscriptFile,
@@ -334,5 +356,5 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to read session" });
     }
-  });
-}
+  },
+};

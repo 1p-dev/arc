@@ -7,10 +7,9 @@
  * so the shapes and the guards are worth writing down before the module moves.
  *
  * The doubles deliberately name the REAL modules rather than the plugin-sdk
- * seams the plugin file currently imports through. The seams re-export those
- * modules with live bindings, so the doubles take effect on both sides of the
- * move -- which is how this file avoids the inert-double trap by construction
- * instead of needing a repoint afterwards.
+ * seams the file imported through before the move. That is why nothing here
+ * needed repointing when it became a core handler map: the seams re-export
+ * with live bindings, so the same doubles bite on both sides.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -48,7 +47,7 @@ vi.mock("../../easyclaw/src/agents/forge/template-search.js", async (importOrigi
   ...forge,
 }));
 
-import { registerDebugRpcs } from "../../plugin/src/rpc/debug.js";
+import { debugHandlers } from "../../easyclaw/src/gateway/server-methods/debug.js";
 
 type Handler = (req: unknown) => Promise<void>;
 let methods: Map<string, Handler>;
@@ -57,10 +56,11 @@ let logged: string[];
 function install() {
   methods = new Map();
   logged = [];
-  registerDebugRpcs({
-    registerGatewayMethod: (name: string, handler: Handler) => methods.set(name, handler),
-    logger: { info: (m: string) => logged.push(m), warn: () => {}, error: () => {}, debug: () => {} },
-  } as never);
+  // The plugin registered these through api.registerGatewayMethod; they are a
+  // core handler map now, so the install keeps the registration shape.
+  for (const [name, handler] of Object.entries(debugHandlers)) {
+    methods.set(name, handler as Handler);
+  }
 }
 
 async function call(method: string, params?: Record<string, unknown>) {
@@ -70,6 +70,9 @@ async function call(method: string, params?: Record<string, unknown>) {
     respond: (ok: boolean, payload: unknown) => {
       out = { ok, payload };
     },
+    // `api.logger` on the plugin side; the gateway hands the plugin registry
+    // this exact logger, so the sink is unchanged.
+    context: { logGateway: { info: (m: string) => logged.push(m) } },
   } as never);
   if (!out) throw new Error(`${method} did not respond`);
   return out;

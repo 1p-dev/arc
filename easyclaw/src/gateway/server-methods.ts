@@ -31,6 +31,7 @@ import { configHandlers } from "./server-methods/config.js";
 import { connectHandlers } from "./server-methods/connect.js";
 import { cooldownsHandlers } from "./server-methods/cooldowns.js";
 import { cronHandlers } from "./server-methods/cron.js";
+import { debugHandlers } from "./server-methods/debug.js";
 import { deviceHandlers } from "./server-methods/devices.js";
 import { doctorHandlers } from "./server-methods/doctor.js";
 import { engramHandlers } from "./server-methods/engram.js";
@@ -141,6 +142,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...trashHandlers,
   ...cronHandlers,
   ...webhookHandlers,
+  ...debugHandlers,
   ...deviceHandlers,
   ...doctorHandlers,
   ...engramHandlers,

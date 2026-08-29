@@ -165,6 +165,15 @@ describe("chunk 14 methods in the gateway hello advertisement", () => {
     "observe.session.get",
     "site.settings.get",
     "site.settings.set",
+    "debug.eventloop",
+    "debug.forge_search",
+    "debug.heapsnapshot",
+    "debug.meminfo",
+    "debug.profile.start",
+    "debug.profile.stop",
+    "debug.session.list",
+    "debug.session.read",
+    "debug.session.tokenUsage",
   ] as const;
 
   it("advertises every method the chunk has moved to a core handler", () => {
