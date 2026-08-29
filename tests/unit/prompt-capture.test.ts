@@ -82,6 +82,21 @@ async function settled(until: () => boolean = () => true): Promise<void> {
   }
 }
 
+/**
+ * A capture file that PARSES, which is the only condition worth waiting for.
+ * `existsSync` goes true the instant the file is created and before the write
+ * lands, so polling on it reads an empty file and fails with "Unexpected end of
+ * JSON input" -- rarely on an idle box and reliably on a busy one.
+ */
+function parses(file: string): boolean {
+  try {
+    JSON.parse(fs.readFileSync(file, "utf-8"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "lane13-capture-"));
   workspace = path.join(stateDir, "workspaces", AGENT);
@@ -232,7 +247,7 @@ describe("saveCapturedToDisk", () => {
   it("writes the agent-level latest file", async () => {
     const agentLevel = path.join(workspace, CAPTURE_FILENAME);
     saveCapturedToDisk(AGENT, capture(), { warn: vi.fn() });
-    await settled(() => fs.existsSync(agentLevel));
+    await settled(() => parses(agentLevel));
     const written = JSON.parse(fs.readFileSync(agentLevel, "utf-8"));
     expect(written.systemPrompt).toBe("you are a helpful agent");
     expect(written.capturedAt).toBe(1_700_000_000_000);
@@ -241,7 +256,7 @@ describe("saveCapturedToDisk", () => {
   it("also writes the per-session file, at the hashed path", async () => {
     const sessionPath = sessionFilePath("sess-1");
     saveCapturedToDisk(AGENT, capture({ sessionKey: "sess-1" }), { warn: vi.fn() });
-    await settled(() => fs.existsSync(sessionPath) && fs.statSync(sessionPath).size > 0);
+    await settled(() => parses(sessionPath));
     expect(fs.existsSync(sessionPath)).toBe(true);
     expect(JSON.parse(fs.readFileSync(sessionPath, "utf-8")).sessionKey).toBe("sess-1");
   });
@@ -249,7 +264,7 @@ describe("saveCapturedToDisk", () => {
   it("writes only the agent-level file when there is no session", async () => {
     const agentLevel = path.join(workspace, CAPTURE_FILENAME);
     saveCapturedToDisk(AGENT, capture({ sessionKey: null }), { warn: vi.fn() });
-    await settled(() => fs.existsSync(agentLevel));
+    await settled(() => parses(agentLevel));
     expect(fs.existsSync(agentLevel)).toBe(true);
     expect(fs.existsSync(path.join(workspace, CAPTURES_DIRNAME))).toBe(false);
   });
@@ -258,11 +273,10 @@ describe("saveCapturedToDisk", () => {
     // The whole point of the per-session file: the agent-level one is
     // "whichever session fired most recently", and reading it as "the agent's
     // base prompt" is the mistake this split exists to prevent.
-    const nonEmpty = (file: string) => fs.existsSync(file) && fs.statSync(file).size > 0;
     saveCapturedToDisk(AGENT, capture({ sessionKey: "first", userPrompt: "one" }), { warn: vi.fn() });
-    await settled(() => nonEmpty(sessionFilePath("first")));
+    await settled(() => parses(sessionFilePath("first")));
     saveCapturedToDisk(AGENT, capture({ sessionKey: "second", userPrompt: "two" }), { warn: vi.fn() });
-    await settled(() => nonEmpty(sessionFilePath("second")));
+    await settled(() => parses(sessionFilePath("second")) && parses(path.join(workspace, CAPTURE_FILENAME)));
 
     expect(JSON.parse(fs.readFileSync(sessionFilePath("first"), "utf-8")).userPrompt).toBe("one");
     expect(JSON.parse(fs.readFileSync(sessionFilePath("second"), "utf-8")).userPrompt).toBe("two");
