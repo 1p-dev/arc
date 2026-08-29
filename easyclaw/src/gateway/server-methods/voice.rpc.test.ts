@@ -1,0 +1,244 @@
+/**
+ * The `voice.*` handler contract, moved here with the handlers.
+ *
+ * This was `tests/unit/voice-rpc.test.ts`, driving the plugin's registrar. The
+ * handlers are core now, so the doubles name the modules `server-methods/voice.ts`
+ * actually imports rather than the seam it used to reach them through -- a
+ * double aimed at `easy/plugin-sdk/easy-voice` would resolve nothing the code
+ * under test binds, which is how four cases in the setup-tool suite came to
+ * fail as `no_credential` earlier in this chunk.
+ *
+ * The two cases about the invisible prime RUNNER stayed in the tests lane: the
+ * runner needs `api.runtime.subagent` and is still registered by the plugin.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const {
+  armVoiceSessionPreparationLease,
+  getAgentVoiceConfig,
+  getVoiceBotPublicUrl,
+  getVoiceBotUrl,
+  getVoiceSession,
+  hasVoiceBotUrl,
+  listVoiceCredentials,
+  recordVoiceCallEnded,
+  primeVoiceCall,
+  resolveVoiceCredentials,
+  startVoiceSession,
+  validateVoiceCredential,
+} = vi.hoisted(() => ({
+  armVoiceSessionPreparationLease: vi.fn(),
+  getAgentVoiceConfig: vi.fn(),
+  getVoiceBotPublicUrl: vi.fn(),
+  getVoiceBotUrl: vi.fn(),
+  getVoiceSession: vi.fn(),
+  hasVoiceBotUrl: vi.fn(),
+  listVoiceCredentials: vi.fn(),
+  recordVoiceCallEnded: vi.fn(),
+  primeVoiceCall: vi.fn(),
+  resolveVoiceCredentials: vi.fn(),
+  startVoiceSession: vi.fn(),
+  validateVoiceCredential: vi.fn(),
+}));
+
+vi.mock("../system-entry.js", () => ({ appendSystemEntry: vi.fn() }));
+vi.mock("../../voice/sessions.js", () => ({
+  armVoiceSessionPreparationLease,
+  endVoiceSession: vi.fn(),
+  getVoiceSession,
+  primeVoiceCall,
+  recordVoiceCallEnded,
+  startVoiceSession,
+}));
+vi.mock("../../voice/credentials.js", () => ({
+  listProviderVoices: vi.fn(),
+  listVoiceCredentials,
+  removeVoiceCredential: vi.fn(),
+  resolveVoiceCredentials,
+  validateVoiceCredential,
+}));
+vi.mock("../../voice/config.js", () => ({
+  getAgentVoiceConfig,
+  setAgentVoiceConfig: vi.fn(),
+  getVoiceBotUrl,
+  getVoiceBotPublicUrl,
+  hasVoiceBotUrl,
+}));
+vi.mock("../../voice/setup-tool.js", () => ({ linkVoiceCredentialRef: vi.fn() }));
+vi.mock("../../voice/conversation-modes.js", () => ({
+  getSpeakBackMode: vi.fn(),
+  setSpeakBackMode: vi.fn(),
+  SPEAK_BACK_MODE: "speak-back",
+}));
+vi.mock("../../voice/tunnel-runtime.js", () => ({
+  getVoiceTunnelClient: () => ({
+    getGatewayId: () => "gateway-test",
+    supportsCapability: (capability: string) => capability === "preparation-ack-v1",
+    isConnected: () => true,
+    status: () => ({ configured: true, connected: true }),
+    ping: async () => 3,
+  }),
+}));
+
+const { voiceHandlers } = await import("./voice.js");
+
+const session = {
+  agentId: "main",
+  callId: "call-1",
+  instanceId: "instance-1",
+  sessionKey: "agent:main:aa:voice-test",
+  transport: "pipecat",
+  startedAt: "2026-07-15T00:00:00.000Z",
+  updatedAt: "2026-07-15T00:00:00.000Z",
+  sttProvider: "elevenlabs",
+  ttsProvider: "elevenlabs",
+};
+
+type Responded = { ok: boolean; payload?: any; error?: any } | undefined;
+
+async function invoke(method: string, params: Record<string, unknown>): Promise<Responded> {
+  let response: Responded;
+  await voiceHandlers[method]!({
+    params,
+    respond(ok: boolean, payload?: unknown, error?: unknown) {
+      response = { ok, payload, error };
+    },
+  } as never);
+  return response;
+}
+
+function makeApi() {
+  return {
+    async callStart(overrides: Record<string, unknown> = {}) {
+      return invoke("voice.session.start", {
+        agentId: session.agentId,
+        callId: session.callId,
+        sessionKey: session.sessionKey,
+        sttProvider: session.sttProvider,
+        ttsProvider: session.ttsProvider,
+        ...overrides,
+      });
+    },
+    async callPrime(overrides: Record<string, unknown> = {}) {
+      return invoke("voice.session.prime", {
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+        instanceId: session.instanceId,
+        ...overrides,
+      });
+    },
+  };
+}
+
+describe("voice.* as core handlers", () => {
+  beforeEach(() => {
+    getAgentVoiceConfig.mockReset().mockReturnValue(undefined);
+    getVoiceBotPublicUrl.mockReset().mockReturnValue("https://voice.example");
+    getVoiceBotUrl.mockReset().mockReturnValue("ws://voice.test/tunnel");
+    getVoiceSession.mockReset();
+    hasVoiceBotUrl.mockReset().mockReturnValue(true);
+    listVoiceCredentials.mockReset().mockReturnValue([]);
+    recordVoiceCallEnded.mockReset();
+    primeVoiceCall.mockReset().mockResolvedValue({ runId: "voice-prime-run" });
+    armVoiceSessionPreparationLease.mockReset();
+    resolveVoiceCredentials.mockReset().mockReturnValue({});
+    startVoiceSession.mockReset().mockReturnValue(session);
+    validateVoiceCredential.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("primes a fresh call from its typed start entry", async () => {
+    getVoiceSession.mockReturnValueOnce(undefined);
+    const api = makeApi();
+
+    await expect(api.callStart()).resolves.toMatchObject({
+      ok: true,
+      payload: { sessionKey: session.sessionKey, callId: session.callId },
+    });
+
+    expect(primeVoiceCall).toHaveBeenCalledOnce();
+    expect(primeVoiceCall).toHaveBeenCalledWith(session);
+    expect(armVoiceSessionPreparationLease).toHaveBeenCalledWith(session);
+    expect(startVoiceSession).toHaveBeenCalledWith(expect.objectContaining({
+      instanceIdRequired: true,
+    }));
+  });
+
+  it("never returns resolved provider keys to the browser RPC", async () => {
+    getVoiceSession.mockReturnValueOnce(undefined);
+    resolveVoiceCredentials.mockReturnValueOnce({
+      sttCredentialId: "voice:openai:default",
+      sttApiKey: "stt-provider-secret", // secret-scan-ok
+      ttsCredentialId: "voice:openai:default",
+      ttsApiKey: "tts-provider-secret", // secret-scan-ok
+    });
+    const api = makeApi();
+
+    const response = await api.callStart();
+    expect(response).toMatchObject({ ok: true });
+    const serialized = JSON.stringify(response);
+    expect(serialized).not.toContain("stt-provider-secret");
+    expect(serialized).not.toContain("tts-provider-secret");
+    expect(response?.payload).not.toHaveProperty("runtime");
+  });
+
+
+
+  it("defers a new-chat prime until the UI has applied its session model", async () => {
+    getVoiceSession.mockReturnValueOnce(undefined).mockReturnValueOnce(session);
+    const api = makeApi();
+
+    await expect(api.callStart({ deferPrime: true })).resolves.toMatchObject({ ok: true });
+    expect(primeVoiceCall).not.toHaveBeenCalled();
+
+    await expect(api.callPrime()).resolves.toMatchObject({
+      ok: true,
+      payload: { runId: "voice-prime-run" },
+    });
+    expect(primeVoiceCall).toHaveBeenCalledOnce();
+    expect(primeVoiceCall).toHaveBeenCalledWith(session);
+  });
+
+  it("does not duplicate the call marker when the live call reconnects", async () => {
+    getVoiceSession.mockReturnValue(session);
+    const api = makeApi();
+
+    await expect(api.callStart()).resolves.toMatchObject({ ok: true });
+
+    expect(primeVoiceCall).not.toHaveBeenCalled();
+    expect(armVoiceSessionPreparationLease).not.toHaveBeenCalled();
+  });
+
+  it("ignores legacy per-call model overrides", async () => {
+    getVoiceSession.mockReturnValueOnce(undefined);
+    const api = makeApi();
+
+    await expect(api.callStart({
+      voiceModelProvider: "anthropic",
+      voiceModel: "claude-haiku-4-5-20251001",
+      llmProvider: "openai",
+      llmModel: "gpt-5.5",
+    })).resolves.toMatchObject({ ok: true });
+
+    const input = startVoiceSession.mock.calls[0]?.[0];
+    expect(input).not.toHaveProperty("llmProvider");
+    expect(input).not.toHaveProperty("llmModel");
+  });
+
+  it("rejects a missing matching provider key before registering a call", async () => {
+    getVoiceSession.mockReturnValue(undefined);
+    resolveVoiceCredentials.mockImplementation(() => {
+      throw new Error("No elevenlabs voice API key is connected for speech recognition.");
+    });
+    const api = makeApi();
+
+    await expect(api.callStart()).resolves.toMatchObject({
+      ok: false,
+      error: {
+        code: "voice_session_start_error",
+        message: expect.stringContaining("No elevenlabs voice API key"),
+      },
+    });
+    expect(startVoiceSession).not.toHaveBeenCalled();
+    expect(primeVoiceCall).not.toHaveBeenCalled();
+  });
+});

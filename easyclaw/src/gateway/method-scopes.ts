@@ -278,6 +278,28 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // plugin method resolved to before it became a core handler, and loosening
     // a read is a separate decision. Same reasoning as the session index above.
     "chat.mode",
+    // The voice surface (plugin-migration chunk 12), WRITE for all thirteen --
+    // the four reads (`session.get`, `credential.list`, `provider.listVoices`,
+    // `config.get`, `tunnel.status`) included, for the same reason as
+    // `chat.mode` and the session index: WRITE is what an unclassified plugin
+    // method already resolved to, so classifying at it changes nothing, and
+    // loosening a read to `operator.read` is a separate decision with its own
+    // evidence. `session.start` mints a short-lived HMAC voice token and
+    // `credential.upsert` links a Vault item, so the family is not a read
+    // family in any case.
+    "voice.session.start",
+    "voice.session.prime",
+    "voice.session.get",
+    "voice.session.end",
+    "voice.event",
+    "voice.credential.upsert",
+    "voice.credential.list",
+    "voice.credential.remove",
+    "voice.provider.listVoices",
+    "voice.config.get",
+    "voice.config.set",
+    "voice.tunnel.status",
+    "voice.tunnel.ping",
     "session_index.reconcile",
     "trash.move",
     "trash.cleanupAbsent",

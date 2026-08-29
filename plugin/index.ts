@@ -484,7 +484,7 @@ const teamOrchestration = {
     })();
 
     // Voice tunnel setup + every voice.* gateway method moved to src/rpc/voice.ts.
-    installVoiceTunnelAndRpcs(api, stateDir);
+    installVoiceTunnelAndRpcs(api);
 
 
     // Cross-device agent usage tracking (ranks the agent selector + quick-switch

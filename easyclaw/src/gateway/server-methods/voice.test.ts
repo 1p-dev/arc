@@ -65,6 +65,38 @@ describe("chat.mode as a core gateway method", () => {
     expect(isWriteMethod("chat.mode")).toBe(true);
   });
 
+  it("registers, classifies and advertises all thirteen voice.* methods", () => {
+    // The list is the contract the Voice settings page and the orb call; it was
+    // thirteen plugin registrations and is thirteen core handlers now.
+    const VOICE_METHODS = [
+      "voice.session.start",
+      "voice.session.prime",
+      "voice.session.get",
+      "voice.session.end",
+      "voice.event",
+      "voice.credential.upsert",
+      "voice.credential.list",
+      "voice.credential.remove",
+      "voice.provider.listVoices",
+      "voice.config.get",
+      "voice.config.set",
+      "voice.tunnel.status",
+      "voice.tunnel.ping",
+    ] as const;
+    expect(Object.keys(voiceHandlers).toSorted()).toEqual(
+      ["chat.mode", ...VOICE_METHODS].toSorted(),
+    );
+    const announced = listGatewayMethods();
+    for (const method of VOICE_METHODS) {
+      expect(coreGatewayHandlers[method], method).toBe(voiceHandlers[method]);
+      // WRITE for all thirteen, the reads included: the scope an unclassified
+      // plugin method already resolved to. Loosening a read is a separate
+      // decision, not a move.
+      expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(WRITE_SCOPE);
+      expect(announced, method).toContain(method);
+    }
+  });
+
   it("rejects a request missing a locator or naming another mode", async () => {
     const expected = {
       code: "chat_mode_invalid",

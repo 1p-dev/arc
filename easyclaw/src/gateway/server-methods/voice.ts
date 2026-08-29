@@ -2,22 +2,167 @@
  * The voice chunk's gateway methods.
  *
  * `chat.mode` is the web UI's control for session-scoped conversation modes;
- * today the only mode is speak-back. It moved here from the plugin's
- * `rpc/conversation-mode.ts` with plugin-migration chunk 12, and every response
- * and error shape is carried over verbatim: `ui/src/hooks/useSpeakBackMode.ts`
- * reads `mode`, `enabled`, `changed` and `activationId` off the payload and
- * distinguishes the two error codes.
+ * today the only mode is speak-back. The thirteen `voice.*` methods are the
+ * call lifecycle, the credential surface, the provider voice list, the
+ * per-agent config and the tunnel introspection. All fourteen moved here from
+ * the plugin with plugin-migration chunk 12, and every response and error shape
+ * is carried over verbatim: the Voice settings page, the orb and
+ * `ui/src/hooks/useSpeakBackMode.ts` read these payloads and distinguish these
+ * error codes.
  *
- * Engram sessions are read-only through this method for `action: "set"`; that
+ * Two things the handlers no longer close over, and where they come from now:
+ * the tunnel client is `getVoiceTunnelClient()`, one per process, created at
+ * boot from the plugin's registrar; and `stateDir` is `resolveEasyStateDir()`,
+ * which is the very function the plugin passed in
+ * (`api.runtime.state.resolveStateDir`, re-exported through `config/paths.ts`).
+ *
+ * The invisible prime that starts a call is NOT here. It needs
+ * `api.runtime.subagent`, which only a plugin holds, so the plugin registers a
+ * runner through `configureVoicePrimeRuntime` and the call registry keeps every
+ * candidate until one works.
+ *
+ * Engram sessions are read-only through `chat.mode` for `action: "set"`; that
  * guard runs ahead of dispatch in `handleGatewayRequest` for core and plugin
  * methods alike, so it did not move with the handler.
  */
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolveEasyStateDir } from "../../canon/paths.js";
+import { appendSystemEntry } from "../system-entry.js";
+import {
+  getAgentVoiceConfig,
+  getVoiceBotPublicUrl,
+  hasVoiceBotUrl,
+  setAgentVoiceConfig,
+  type AgentVoiceConfig,
+} from "../../voice/config.js";
+import {
+  listProviderVoices,
+  listVoiceCredentials,
+  removeVoiceCredential,
+  resolveVoiceCredentials,
+  type VoiceCredentialRecord,
+} from "../../voice/credentials.js";
 import {
   getSpeakBackMode,
   setSpeakBackMode,
   SPEAK_BACK_MODE,
 } from "../../voice/conversation-modes.js";
+import {
+  armVoiceSessionPreparationLease,
+  endVoiceSession,
+  getVoiceSession,
+  primeVoiceCall,
+  recordVoiceCallEnded,
+  startVoiceSession,
+} from "../../voice/sessions.js";
+import { linkVoiceCredentialRef } from "../../voice/setup-tool.js";
+import { VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK } from "../../voice/tunnel.js";
+import { getVoiceTunnelClient } from "../../voice/tunnel-runtime.js";
 import type { GatewayRequestHandlers } from "./types.js";
+
+const logVoice = createSubsystemLogger("voice");
+
+const OPENAI_VOICE_IDS = new Set([
+  "alloy",
+  "ash",
+  "ballad",
+  "coral",
+  "echo",
+  "fable",
+  "nova",
+  "onyx",
+  "sage",
+  "shimmer",
+  "verse",
+  "marin",
+  "cedar",
+]);
+
+const VOICE_PRIME_TIMEOUT_MS = 90_000;
+
+function inferConfiguredVoiceProvider(
+  config: AgentVoiceConfig | null,
+  credentials: VoiceCredentialRecord[], // secret-scan-ok: credential metadata type, not a secret
+): string | undefined {
+  const configured = config?.ttsProvider?.trim().toLowerCase();
+  if (configured) return configured;
+
+  const model = config?.ttsModel?.trim().toLowerCase() ?? "";
+  const voiceId = config?.ttsVoiceId?.trim().toLowerCase() ?? "";
+  if (model.startsWith("gpt-") || OPENAI_VOICE_IDS.has(voiceId)) return "openai";
+  if (model.startsWith("eleven_") || (voiceId && !OPENAI_VOICE_IDS.has(voiceId))) {
+    return "elevenlabs";
+  }
+
+  const providers = [...new Set(credentials.map((credential) => credential.provider))];
+  return providers.length === 1 ? providers[0] : undefined;
+}
+
+function defaultVoiceModel(provider: string, kind: "stt" | "tts"): string | undefined {
+  if (provider === "openai") {
+    return kind === "stt" ? "gpt-4o-mini-transcribe" : "gpt-4o-mini-tts";
+  }
+  if (provider === "elevenlabs") {
+    return kind === "stt" ? "scribe_v2_realtime" : "eleven_flash_v2_5";
+  }
+  return undefined;
+}
+
+/**
+ * Connect to the shared voice-bot if VOICE_BOT_URL + a gateway token are
+ * configured, and register every `voice.*` gateway method:
+ *   - session lifecycle: voice.session.start / .get / .end
+ *   - credentials: voice.credential.upsert / .list / .remove
+ *   - provider: voice.provider.listVoices
+ *   - per-agent config: voice.config.get / .set
+ *   - tunnel introspection: voice.tunnel.status / .ping
+ *
+ * The tunnel client is cached on `globalThis.__voiceTunnelClient` because
+ * EasyClaw evaluates the plugin module multiple times (hook context vs
+ * gateway context); without the guard we'd open one tunnel per evaluation.
+ *
+ * All handlers depend on `stateDir` (where credentials and per-agent voice
+ * config are persisted), so it's passed in rather than re-resolved.
+ */
+
+// Voice call events as in-line system transcript entries. The orb (and in
+// future the voice-bot via the tunnel) reports errors, drops, and
+// interruptions here instead of injecting fake user messages that trigger
+// diagnosis runs mid-call. Entries are durable, render as SystemNoticeCards
+// when the UI chooses to show them, and remain available to the agent.
+const VOICE_EVENT_SHAPES: Record<
+  string,
+  { severity: "info" | "warn" | "error"; defaultText: string }
+> = {
+  // Call-level failure (transport, TTS/STT, voice-bot).
+  error: { severity: "error", defaultText: "Voice call error." },
+  // The voice LLM produced no speakable output.
+  "no-response": {
+    severity: "error",
+    defaultText: "Voice call: the model produced no spoken response.",
+  },
+  // The voice connection dropped and recovered mid-call.
+  reconnected: {
+    severity: "warn",
+    defaultText: "Voice call connection dropped and reconnected.",
+  },
+  // Caller interrupted the assistant. The voice runtime can also provide
+  // immediate interruption context; this entry preserves it for later turns.
+  interrupted: {
+    severity: "info",
+    defaultText: "Caller interrupted the assistant.",
+  },
+};
+
+const readVoiceParam = (params: any, ...keys: string[]): unknown => {
+  for (const key of keys) {
+    const value = params?.[key];
+    if (value !== undefined && value !== null && value !== "") {
+      return value;
+    }
+  }
+  return undefined;
+};
 
 function trimmed(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -67,6 +212,472 @@ export const voiceHandlers: GatewayRequestHandlers = {
     } catch (error) {
       respond(false, undefined, {
         code: "chat_mode_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+
+  "voice.session.start": async ({ params, respond }) => {
+    // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
+    // call, re-exported through `config/paths.ts`, so the value is unchanged.
+    const stateDir = resolveEasyStateDir();
+    try {
+      // Load per-agent voice defaults (from voice_setup tool's set_voice action).
+      const requestAgentId = (readVoiceParam(params, "agentId", "agent_id") as string | undefined) || "main";
+      // A start against a sessionKey the registry already holds is a
+      // reconnect of the live call, not a new one -- no call-started entry.
+      const requestedSessionKey = readVoiceParam(params, "sessionKey", "session_key") as
+        | string
+        | undefined;
+      const preexistingCall = requestedSessionKey
+        ? getVoiceSession({ sessionKey: requestedSessionKey })
+        : undefined;
+      const agentVoice = getAgentVoiceConfig(requestAgentId, stateDir);
+      const availableCredentials = listVoiceCredentials(stateDir); // secret-scan-ok: metadata only
+      // Helper: use request value, fall back to agent config, then undefined.
+      const withDefault = (requestVal: string | undefined, configVal: string | undefined) =>
+        requestVal || configVal || undefined;
+
+      // Resolve providers up-front so we can drop incompatible per-agent
+      // stored values (e.g. an ElevenLabs voice ID when the active session
+      // is using OpenAI TTS).
+      const requestSttProvider = readVoiceParam(params, "sttProvider", "stt_provider") as string | undefined;
+      const requestTtsProvider = readVoiceParam(params, "ttsProvider", "tts_provider") as string | undefined;
+      const inferredProvider = inferConfiguredVoiceProvider(agentVoice, availableCredentials);
+      const resolvedTtsProvider = (
+        requestTtsProvider ||
+        agentVoice?.ttsProvider ||
+        inferredProvider ||
+        ""
+      ).toLowerCase();
+      const resolvedSttProvider = (
+        requestSttProvider ||
+        agentVoice?.sttProvider ||
+        resolvedTtsProvider ||
+        inferredProvider ||
+        ""
+      ).toLowerCase();
+      const storedSttProvider = (agentVoice?.sttProvider || "").toLowerCase();
+      const storedTtsProvider = (agentVoice?.ttsProvider || "").toLowerCase();
+      const sttProviderMatchesStored = !storedSttProvider || storedSttProvider === resolvedSttProvider;
+      const ttsProviderMatchesStored = !storedTtsProvider || storedTtsProvider === resolvedTtsProvider;
+
+      if (!resolvedSttProvider || !resolvedTtsProvider) {
+        throw new Error(
+          "Voice provider setup is incomplete. Choose OpenAI or ElevenLabs for this agent, then try again.",
+        );
+      }
+
+      const requestedSttCredentialId = readVoiceParam(
+        params,
+        "sttCredentialId",
+        "stt_credential_id",
+      ) as string | undefined;
+      const requestedTtsCredentialId = readVoiceParam(
+        params,
+        "ttsCredentialId",
+        "tts_credential_id",
+      ) as string | undefined;
+      // Resolve before registering the live call. A missing or stale provider
+      // key must fail as an ordinary start error, not leave voice mode active
+      // and crash later after the browser WebSocket has opened.
+      const runtime = await resolveVoiceCredentials({
+        stateDir,
+        sttProvider: resolvedSttProvider,
+        ttsProvider: resolvedTtsProvider,
+        sttCredentialId: requestedSttCredentialId,
+        ttsCredentialId: requestedTtsCredentialId,
+      });
+
+      const supportsPreparationAck = Boolean(
+        getVoiceTunnelClient()?.supportsCapability?.(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK),
+      );
+      const session = startVoiceSession({
+        agentId: requestAgentId,
+        callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
+        instanceId: readVoiceParam(params, "instanceId", "instance_id") as string | undefined,
+        instanceIdRequired: supportsPreparationAck,
+        sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
+        transport: readVoiceParam(params, "transport") as string | undefined,
+        sttProvider: resolvedSttProvider,
+        sttModel: withDefault(
+          readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
+          (sttProviderMatchesStored ? agentVoice?.sttModel : undefined) ??
+            defaultVoiceModel(resolvedSttProvider, "stt"),
+        ),
+        sttLanguage: withDefault(
+          readVoiceParam(params, "sttLanguage", "stt_language") as string | undefined,
+          agentVoice?.sttLanguage,
+        ),
+        sttCredentialId: runtime.sttCredentialId,
+        ttsProvider: resolvedTtsProvider,
+        ttsModel: withDefault(
+          readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
+          (ttsProviderMatchesStored ? agentVoice?.ttsModel : undefined) ??
+            defaultVoiceModel(resolvedTtsProvider, "tts"),
+        ),
+        ttsVoiceId: withDefault(
+          readVoiceParam(params, "ttsVoiceId", "tts_voice_id", "voiceId", "voice_id") as string | undefined,
+          ttsProviderMatchesStored ? agentVoice?.ttsVoiceId : undefined,
+        ),
+        ttsInstructions: withDefault(
+          readVoiceParam(params, "ttsInstructions", "tts_instructions") as string | undefined,
+          ttsProviderMatchesStored ? agentVoice?.ttsInstructions : undefined,
+        ),
+        ttsSpeed: (() => {
+          const v = readVoiceParam(params, "ttsSpeed", "tts_speed");
+          if (v != null) return Number(v);
+          return ttsProviderMatchesStored ? agentVoice?.ttsSpeed ?? undefined : undefined;
+        })(),
+        ttsCredentialId: runtime.ttsCredentialId,
+        metadata:
+          params?.metadata && typeof params.metadata === "object" && !Array.isArray(params.metadata)
+            ? (params.metadata as Record<string, unknown>)
+            : undefined,
+      });
+      logVoice.info(`voice.session.start ${session.sessionKey} agent=${session.agentId}`);
+
+      // New UI clients defer the prime until their pending chat-model settings
+      // have been applied to this newly-created session. Compatibility callers
+      // prime here. Either path uses the typed call-start entry itself as the
+      // invisible provider turn; reconnects keep the same idempotency key.
+      if (!preexistingCall) {
+        const deferPrime = readVoiceParam(params, "deferPrime", "defer_prime") === true;
+        if (!deferPrime) {
+          try {
+            await primeVoiceCall(session);
+          } catch (error) {
+            endVoiceSession({
+              sessionKey: session.sessionKey,
+              callId: session.callId,
+              instanceId: session.instanceId,
+            });
+            throw error;
+          }
+        }
+        if (supportsPreparationAck) {
+          armVoiceSessionPreparationLease(session);
+        }
+      }
+
+      // Mint a short-lived HMAC voice token for voice-bot auth.
+      const voiceAuthSecret = process.env.VOICE_AUTH_SECRET?.trim();
+      let voiceToken: string | undefined;
+      let voiceExpires: number | undefined;
+      if (voiceAuthSecret && session.sessionKey) {
+        const { createHmac: _createHmac } = await import("crypto");
+        voiceExpires = Math.floor(Date.now() / 1000) + 300; // 5 minutes
+        voiceToken = _createHmac("sha256", voiceAuthSecret)
+          .update(`${session.sessionKey}:${voiceExpires}`)
+          .digest("hex");
+      }
+
+      respond(true, {
+        session,
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+        instanceId: session.instanceId,
+        gatewayId: getVoiceTunnelClient()?.getGatewayId(),
+        voiceBotUrl: getVoiceBotPublicUrl(),
+        voiceToken,
+        voiceExpires,
+      });
+    } catch (error) {
+      respond(false, undefined, {
+        code: "voice_session_start_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+
+  "voice.session.prime": async ({ params, respond }) => {
+    try {
+      const lookup = {
+        sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
+        callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
+        instanceId: readVoiceParam(params, "instanceId", "instance_id") as string | undefined,
+      };
+      if (!lookup.sessionKey && !lookup.callId) {
+        return respond(false, undefined, {
+          code: "voice_session_missing_locator",
+          message: "Provide sessionKey or callId.",
+        });
+      }
+      const session = getVoiceSession(lookup);
+      if (!session) {
+        return respond(false, undefined, {
+          code: "voice_session_not_found",
+          message: "Voice session not found or replaced by a newer call.",
+        });
+      }
+      const result = await primeVoiceCall(session);
+      respond(true, {
+        runId: result.runId,
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+        instanceId: session.instanceId,
+      });
+    } catch (error) {
+      respond(false, undefined, {
+        code: "voice_session_prime_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+
+  "voice.session.get": async ({ params, respond }) => {
+    const lookup = {
+      sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
+      callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
+      instanceId: readVoiceParam(params, "instanceId", "instance_id") as string | undefined,
+    };
+    if (!lookup.sessionKey && !lookup.callId) {
+      return respond(false, undefined, {
+        code: "voice_session_missing_locator",
+        message: "Provide sessionKey or callId.",
+      });
+    }
+
+    const session = getVoiceSession(lookup);
+    if (!session) {
+      return respond(false, undefined, {
+        code: "voice_session_not_found",
+        message: "Voice session not found.",
+      });
+    }
+
+    respond(true, {
+      session,
+      sessionKey: session.sessionKey,
+      callId: session.callId,
+      instanceId: session.instanceId,
+    });
+  },
+
+  "voice.session.end": async ({ params, respond }) => {
+    const lookup = {
+      sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
+      callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
+      instanceId: readVoiceParam(params, "instanceId", "instance_id") as string | undefined,
+    };
+    if (!lookup.sessionKey && !lookup.callId) {
+      return respond(false, undefined, {
+        code: "voice_session_missing_locator",
+        message: "Provide sessionKey or callId.",
+      });
+    }
+
+    const session = endVoiceSession(lookup);
+    if (!session) {
+      return respond(false, undefined, {
+        code: "voice_session_not_found",
+        message: "Voice session not found.",
+      });
+    }
+
+    logVoice.info(`voice.session.end ${session.sessionKey} agent=${session.agentId}`);
+
+    // Close the call in-stream so the model drops the speech rules for any
+    // text continuation in the same session.
+    recordVoiceCallEnded(session);
+
+    respond(true, {
+      session,
+      sessionKey: session.sessionKey,
+      callId: session.callId,
+      instanceId: session.instanceId,
+    });
+  },
+
+  "voice.event": async ({ params, respond }) => {
+    try {
+      const sessionKey = readVoiceParam(params, "sessionKey", "session_key") as string | undefined;
+      const event = readVoiceParam(params, "event") as string | undefined;
+      const shape = event ? VOICE_EVENT_SHAPES[event] : undefined;
+      if (!sessionKey || !shape) {
+        return respond(false, undefined, {
+          code: "voice_event_invalid",
+          message: `Provide sessionKey and event (${Object.keys(VOICE_EVENT_SHAPES).join(", ")}).`,
+        });
+      }
+      const rawText = readVoiceParam(params, "text") as string | undefined;
+      const text = (rawText ?? "").trim().slice(0, 2000) || shape.defaultText;
+      const extraData =
+        params?.data && typeof params.data === "object" && !Array.isArray(params.data)
+          ? (params.data as Record<string, unknown>)
+          : {};
+      const result = appendSystemEntry({
+        sessionKey,
+        type: "system-notice",
+        severity: shape.severity,
+        text,
+        rollupKey: `voice:${event}`,
+        data: { source: "voice", event, ...extraData },
+        idempotencyKey: (readVoiceParam(params, "idempotencyKey", "idempotency_key") as string | undefined) ?? undefined,
+      });
+      if (!result.ok) {
+        return respond(false, undefined, {
+          code: "voice_event_append_failed",
+          message: result.error ?? "failed to append system entry",
+        });
+      }
+      logVoice.info(`voice.event ${event} ${sessionKey}`);
+      respond(true, { ok: true, messageId: result.messageId });
+    } catch (error) {
+      respond(false, undefined, {
+        code: "voice_event_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+
+  "voice.credential.upsert": async ({ params, respond }) => {
+    // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
+    // call, re-exported through `config/paths.ts`, so the value is unchanged.
+    const stateDir = resolveEasyStateDir();
+    try {
+      if (
+        params?.apiKey !== undefined ||
+        params?.api_key !== undefined ||
+        params?.token !== undefined ||
+        params?.key !== undefined ||
+        params?.secret !== undefined
+      ) {
+        respond(false, undefined, {
+          code: "raw_credential_rejected",
+          message: "Raw voice credentials are forbidden. Use credentialRef from secure browser capture.",
+        });
+        return;
+      }
+      const result = await linkVoiceCredentialRef({
+        provider: params?.provider,
+        credentialRef: params?.credentialRef ?? params?.credential_ref,
+        projectId: (params?.projectId ?? params?.project_id) as string | undefined,
+      }, {
+        stateDir,
+      });
+      respond(true, { ...result, kind: "shared", source: "profile" });
+    } catch (error) {
+      respond(false, undefined, {
+        code: "voice_credential_upsert_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+
+  "voice.credential.list": async ({ respond }) => {
+    // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
+    // call, re-exported through `config/paths.ts`, so the value is unchanged.
+    const stateDir = resolveEasyStateDir();
+    try {
+      respond(true, {
+        credentials: listVoiceCredentials(stateDir),
+      });
+    } catch (error) {
+      respond(false, undefined, {
+        code: "voice_credential_list_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+
+  "voice.credential.remove": async ({ params, respond }) => {
+    // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
+    // call, re-exported through `config/paths.ts`, so the value is unchanged.
+    const stateDir = resolveEasyStateDir();
+    try {
+      const removed = await removeVoiceCredential(
+        stateDir,
+        params?.credentialId ?? params?.credential_id,
+        logVoice,
+        (params?.projectId ?? params?.project_id) as string | undefined,
+      );
+      if (!removed) {
+        respond(false, undefined, {
+          code: "voice_credential_not_found",
+          message: "Voice credential not found.",
+        });
+        return;
+      }
+      respond(true, { removed: true });
+    } catch (error) {
+      respond(false, undefined, {
+        code: "voice_credential_remove_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+
+  "voice.provider.listVoices": async ({ params, respond }) => {
+    // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
+    // call, re-exported through `config/paths.ts`, so the value is unchanged.
+    const stateDir = resolveEasyStateDir();
+    try {
+      const voices = await listProviderVoices({
+        stateDir,
+        provider: params?.provider,
+        credentialId: params?.credentialId ?? params?.credential_id,
+      });
+      respond(true, { voices });
+    } catch (error) {
+      respond(false, undefined, {
+        code: "voice_provider_list_voices_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+
+  "voice.config.get": async ({ params, respond }) => {
+    // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
+    // call, re-exported through `config/paths.ts`, so the value is unchanged.
+    const stateDir = resolveEasyStateDir();
+    const agentId = (params?.agentId ?? params?.agent_id ?? "main") as string;
+    respond(true, {
+      agentId,
+      config: getAgentVoiceConfig(agentId, stateDir) || {},
+      voiceEnabled: hasVoiceBotUrl(),
+    });
+  },
+
+  "voice.tunnel.status": async ({ params: _params, respond }) => {
+    const voiceTunnelClient = getVoiceTunnelClient();
+    if (!voiceTunnelClient) {
+      respond(true, { configured: false, connected: false, reason: "VOICE_BOT_URL not set" });
+      return;
+    }
+    respond(true, voiceTunnelClient.status());
+  },
+
+  "voice.tunnel.ping": async ({ params: _params, respond }) => {
+    const voiceTunnelClient = getVoiceTunnelClient();
+    if (!voiceTunnelClient) {
+      respond(false, undefined, { code: "tunnel_not_configured", message: "VOICE_BOT_URL not set" });
+      return;
+    }
+    if (!voiceTunnelClient.isConnected()) {
+      respond(false, undefined, { code: "tunnel_disconnected", message: "Tunnel is not connected to voice-bot" });
+      return;
+    }
+    try {
+      const ms = await voiceTunnelClient.ping();
+      respond(true, { ok: true, latencyMs: ms });
+    } catch (err) {
+      respond(false, undefined, { code: "tunnel_ping_failed", message: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  "voice.config.set": async ({ params, respond }) => {
+    // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
+    // call, re-exported through `config/paths.ts`, so the value is unchanged.
+    const stateDir = resolveEasyStateDir();
+    try {
+      const agentId = (params?.agentId ?? params?.agent_id ?? "main") as string;
+      const patch = params?.config ?? params?.patch ?? {};
+      const updated = setAgentVoiceConfig(agentId, patch, stateDir);
+      respond(true, { agentId, config: updated });
+    } catch (error) {
+      respond(false, undefined, {
+        code: "VOICE_CONFIG_SET_FAILED",
         message: error instanceof Error ? error.message : String(error),
       });
     }
