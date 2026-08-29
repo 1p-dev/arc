@@ -28,10 +28,17 @@
 import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
+import { createRequire } from "node:module";
 import { easyStatePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
 import { resolveCredentialLayout } from "../../config/credential-paths.js";
 import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
+import { resolveOpenClawDistDir } from "../../platform/dist-path.js";
 import { removeServedFile, serveFilePath } from "./serve-file.js";
+
+// A real Node.js require() for this ES module. esbuild's __require shim throws
+// in ESM contexts; createRequire bypasses that. Used for the package lookup
+// that finds the shipped dist, and to load the extension itself.
+const _nodeRequire = createRequire(import.meta.url);
 
 const getConfigPath = (): string => resolveEasyConfigPath();
 const getStateDir = (): string => resolveEasyStateDir();
@@ -40,22 +47,45 @@ const statePath = easyStatePath;
 
 // ── Dynamic import of whatsapp extension ─────────────────────────────────
 
-// The whatsapp extension may or may not be installed. We import dynamically
-// to avoid hard dependency. Possible locations (in order of preference):
-// Possible locations for the WhatsApp login API module, checked in order.
-// IMPORTANT: Only .js files work. Our createRequire() is plain Node.js
-// (not jiti-enhanced), so it cannot load .ts source files. The gateway
-// loads .ts via jiti, but our bundled plugin bypasses that.
-//
-// Docker image:    /app/dist/extensions/whatsapp/login-qr-api.js (ESM dist, always present)
-// Docker install:  /data/state/extensions/whatsapp/login-qr-api.js (symlink to dist, created by auto-install)
-// Bare metal:      ~/.openclaw/extensions/whatsapp/login-qr-api.js (symlink to dist, created by openclaw plugins install)
-function whatsappModulePaths(): string[] {
+/**
+ * Where the compiled WhatsApp login API can be, in order of preference.
+ *
+ * Both real locations are RESOLVED rather than spelled out, because instances
+ * lay out their filesystems differently and a path that works on one host
+ * proves nothing about another:
+ *
+ *  1. the extensions the gateway build ships, under the running dist
+ *     directory. `resolveOpenClawDistDir` is the same probe the boot warm-up
+ *     uses -- ask the module system for the package (`easy`, then `openclaw`
+ *     for an image built before the rename), fall back to the process entry
+ *     point, and only then to the image's own layout. It answers `/app/dist`
+ *     on a container and the install directory on bare metal, without either
+ *     being written here.
+ *  2. anything installed into the RESOLVED state directory: the symlink the
+ *     Docker auto-install creates, and the one `openclaw plugins install`
+ *     creates on bare metal. `easyStatePath` is the canon resolver, so a split
+ *     layout -- state directory somewhere other than the config home -- lands
+ *     under the state directory rather than under `$HOME`.
+ *
+ * IMPORTANT: only `.js` files work. `createRequire` here is plain Node.js, not
+ * jiti-enhanced, so it cannot load `.ts` sources. The gateway loads `.ts` via
+ * jiti; this tool does not.
+ *
+ * Exported for the test that pins the two resolutions; it is deliberately NOT
+ * on the `easy-whatsapp-connect` seam.
+ */
+export function whatsappModulePaths(): string[] {
+  const distDir = resolveOpenClawDistDir(_nodeRequire.resolve, process.argv[1]);
   return [
-    "/app/dist/extensions/whatsapp/login-qr-api.js",
+    path.join(distDir, "extensions", "whatsapp", "login-qr-api.js"),
     statePath("extensions", "whatsapp", "login-qr-api.js"),
-    // Read-only fallback for images installed before the state-dir resolver was
-    // wired through this tool. New installs always use the resolved path above.
+    // LAST, and behind both resolvers on purpose. A documented read-only
+    // fallback for tenant images installed before the state-dir resolver was
+    // wired through this tool, where the symlink sits at the k8s layout while
+    // the resolved state directory points elsewhere. On any instance whose
+    // state directory IS this path, candidate 2 already produced it and the
+    // dedupe below drops this one. Never reached on bare metal, where nothing
+    // is at /data/state.
     "/data/state/extensions/whatsapp/login-qr-api.js",
   ].filter((candidate, index, all) => all.indexOf(candidate) === index);
 }
@@ -82,11 +112,6 @@ interface WhatsAppLoginApi {
 
 let _waApi: WhatsAppLoginApi | null = null;
 let _waApiChecked = false;
-
-// Use createRequire for a real Node.js require() that works in ESM bundles.
-// esbuild's __require shim throws in ESM contexts; createRequire bypasses that.
-import { createRequire } from "node:module";
-const _nodeRequire = createRequire(import.meta.url);
 
 async function getWhatsAppApi(): Promise<WhatsAppLoginApi | null> {
   if (_waApiChecked) return _waApi;

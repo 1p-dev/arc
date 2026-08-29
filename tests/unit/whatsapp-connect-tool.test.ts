@@ -82,6 +82,19 @@ vi.mock("../../easyclaw/src/agents/tools/serve-file.js", async (importOriginal) 
   removeServedFile: mocks.removeServedFile,
 }));
 
+// The tool asks the shared dist probe where the SHIPPED extensions are, and
+// left real that probe resolves the `easy` package from this checkout -- whose
+// `easyclaw/dist/extensions/whatsapp/login-qr-api.js` is a REAL compiled
+// module. The tool would then load that instead of the stub below, and every
+// case here would exercise the live WhatsApp extension. Pointed at an empty
+// directory so the state-dir candidate is the one that answers, which is the
+// arrangement these cases are about. `whatsapp-connect.module-paths.test.ts`
+// is where the resolution itself is pinned.
+vi.mock("../../easyclaw/src/platform/dist-path.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveOpenClawDistDir: () => nodePath.join(fixture.root, "no-such-dist"),
+}));
+
 import { createWhatsAppConnectTool } from "../../easyclaw/src/agents/tools/whatsapp-connect.js";
 
 type Control = {

@@ -2,8 +2,10 @@
  * Tool: operator_channel_config
  *
  * Lets an agent configure how the operator wants to be reached: which channels
- * (Telegram, Slack, etc.) and per-urgency routing. Reads/writes the
- * `"operator"` section of openclaw.json.
+ * (Telegram, Slack, etc.) and per-urgency routing. Reads and writes
+ * `operator.json` in the resolved state directory, through the store beside
+ * the registry -- NOT a section of `openclaw.json`, whose root schema is
+ * strict and crash-loops the gateway on an unknown key.
  *
  * Operations:
  *   - get: return current operator config
