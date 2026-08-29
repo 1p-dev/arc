@@ -27,7 +27,7 @@ describe("ensureSandboxWorkspace", () => {
     await fs.mkdir(seed, { recursive: true });
     await fs.writeFile(path.join(seed, DEFAULT_AGENTS_FILENAME), "seeded-agents", "utf-8");
 
-    await ensureSandboxWorkspace(sandbox, seed, true);
+    await ensureSandboxWorkspace(sandbox, seed, true, "sandboxed-agent");
 
     await expect(fs.readFile(path.join(sandbox, DEFAULT_AGENTS_FILENAME), "utf-8")).resolves.toBe(
       "seeded-agents",
@@ -43,7 +43,7 @@ describe("ensureSandboxWorkspace", () => {
     await fs.writeFile(outside, "secret", "utf-8");
     await fs.symlink(outside, path.join(seed, DEFAULT_AGENTS_FILENAME));
 
-    await ensureSandboxWorkspace(sandbox, seed, true);
+    await ensureSandboxWorkspace(sandbox, seed, true, "sandboxed-agent");
 
     await expect(
       fs.readFile(path.join(sandbox, DEFAULT_AGENTS_FILENAME), "utf-8"),
@@ -67,7 +67,7 @@ describe("ensureSandboxWorkspace", () => {
       throw error;
     }
 
-    await ensureSandboxWorkspace(sandbox, seed, true);
+    await ensureSandboxWorkspace(sandbox, seed, true, "sandboxed-agent");
 
     await expect(
       fs.readFile(path.join(sandbox, DEFAULT_AGENTS_FILENAME), "utf-8"),

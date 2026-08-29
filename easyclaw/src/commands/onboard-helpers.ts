@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { inspect } from "node:util";
 import { cancel, isCancel } from "@clack/prompts";
+import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../agents/workspace.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { CONFIG_PATH } from "../config/config.js";
@@ -292,6 +293,10 @@ export async function ensureWorkspaceAndSessions(
   const ws = await ensureAgentWorkspace({
     dir: workspaceDir,
     ensureBootstrapFiles: !options?.skipBootstrap,
+    // This function already ACCEPTED an agentId and never forwarded it, which
+    // is the whole bug in miniature. The onboarding callers that do not name an
+    // agent are setting up the default one.
+    agentId: options?.agentId ?? DEFAULT_AGENT_ID,
   });
   runtime.log(`Workspace OK: ${shortenHomePath(ws.dir)}`);
   const sessionsDir = resolveSessionTranscriptsDirForAgent(options?.agentId);

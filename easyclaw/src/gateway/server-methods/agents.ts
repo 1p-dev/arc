@@ -659,7 +659,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
     const agentHomeExisted = await pathExists(agentHomeDir);
     const workspaceExisted = await pathExists(workspaceDir);
 
-    await ensureAgentWorkspace({ dir: workspaceDir, ensureBootstrapFiles: !skipBootstrap });
+    await ensureAgentWorkspace({ dir: workspaceDir, ensureBootstrapFiles: !skipBootstrap, agentId });
     await fs.mkdir(transcriptsDir, { recursive: true });
 
     const undoDirectories = async () => {
@@ -767,7 +767,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
 
     if (workspaceDir) {
       const skipBootstrap = Boolean(nextConfig.agents?.defaults?.skipBootstrap);
-      await ensureAgentWorkspace({ dir: workspaceDir, ensureBootstrapFiles: !skipBootstrap });
+      await ensureAgentWorkspace({ dir: workspaceDir, ensureBootstrapFiles: !skipBootstrap, agentId });
     }
 
     respond(true, { ok: true, agentId }, undefined);

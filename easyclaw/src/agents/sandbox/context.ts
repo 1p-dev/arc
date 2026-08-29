@@ -23,6 +23,7 @@ async function ensureSandboxWorkspaceLayout(params: {
   rawSessionKey: string;
   config?: OpenClawConfig;
   workspaceDir?: string;
+  agentId: string;
 }): Promise<{
   agentWorkspaceDir: string;
   scopeKey: string;
@@ -45,6 +46,7 @@ async function ensureSandboxWorkspaceLayout(params: {
       sandboxWorkspaceDir,
       agentWorkspaceDir,
       params.config?.agents?.defaults?.skipBootstrap,
+      params.agentId,
     );
     if (cfg.workspaceAccess !== "rw") {
       try {
@@ -124,6 +126,7 @@ export async function resolveSandboxContext(params: {
     rawSessionKey,
     config: params.config,
     workspaceDir: params.workspaceDir,
+    agentId: resolved.runtime.agentId,
   });
 
   const docker = await resolveSandboxDockerUser({
@@ -228,6 +231,7 @@ export async function ensureSandboxWorkspaceForSession(params: {
     rawSessionKey,
     config: params.config,
     workspaceDir: params.workspaceDir,
+    agentId: resolved.runtime.agentId,
   });
 
   return {

@@ -13,8 +13,12 @@ import {
 
 export async function ensureSandboxWorkspace(
   workspaceDir: string,
-  seedFrom?: string,
-  skipBootstrap?: boolean,
+  seedFrom: string | undefined,
+  skipBootstrap: boolean | undefined,
+  /** The sandboxed agent this workspace belongs to; `ensureAgentWorkspace`
+   *  needs it for the passthrough guard. Never the passthrough agent, which is
+   *  not sandboxable, but the guard reads a real id rather than trusting that. */
+  agentId: string,
 ) {
   await fs.mkdir(workspaceDir, { recursive: true });
   if (seedFrom) {
@@ -55,5 +59,6 @@ export async function ensureSandboxWorkspace(
   await ensureAgentWorkspace({
     dir: workspaceDir,
     ensureBootstrapFiles: !skipBootstrap,
+    agentId,
   });
 }

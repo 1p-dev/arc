@@ -936,6 +936,7 @@ async function prepareAgentCommandExecution(
   const workspace = await ensureAgentWorkspace({
     dir: workspaceDirRaw,
     ensureBootstrapFiles: !agentCfg?.skipBootstrap,
+    agentId: sessionAgentId,
   });
   const workspaceDir = workspace.dir;
   const runId = opts.runId?.trim() || sessionId;

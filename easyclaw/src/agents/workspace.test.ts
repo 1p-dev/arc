@@ -90,12 +90,19 @@ describe("ensureAgentWorkspace", () => {
   it("creates BOOTSTRAP.md and records a seeded marker for brand new workspaces", async () => {
     const tempDir = await makeTempWorkspace("openclaw-workspace-");
 
-    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true });
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
 
     await expectBootstrapSeeded(tempDir);
     expect((await readWorkspaceState(tempDir)).setupCompletedAt).toBeUndefined();
   });
 
+  // This case has passed since it was written, and the guard it covers was dead
+  // in production the whole time: `agentId` was OPTIONAL, and not one of the
+  // nine call sites passed it, so `params.agentId === FALLBACK_AGENT_ID` was
+  // never true outside this file. The test supplied the input the product never
+  // did. It is required at the type level now, so the compiler holds the call
+  // sites to it and this case tests the guard rather than the test's own
+  // argument.
   it("never seeds bootstrap files for the passthrough agent, even with ensureBootstrapFiles", async () => {
     const tempDir = await makeTempWorkspace("openclaw-workspace-");
 
@@ -111,23 +118,39 @@ describe("ensureAgentWorkspace", () => {
     expect(result.agentsPath).toBeUndefined();
   });
 
+  it("CONTROL: an ordinary agent with the same inputs IS seeded", async () => {
+    // Without this the case above passes just as well against a function that
+    // seeds nothing at all, and "the passthrough workspace stayed bare" would
+    // be true for the wrong reason.
+    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+
+    const result = await ensureAgentWorkspace({
+      dir: tempDir,
+      ensureBootstrapFiles: true,
+      agentId: "ada",
+    });
+
+    await expectBootstrapSeeded(tempDir);
+    expect(result.agentsPath).toBeDefined();
+  });
+
   it("recovers partial initialization by creating BOOTSTRAP.md when marker is missing", async () => {
     const tempDir = await makeTempWorkspace("openclaw-workspace-");
     await writeWorkspaceFile({ dir: tempDir, name: DEFAULT_AGENTS_FILENAME, content: "existing" });
 
-    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true });
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
 
     await expectBootstrapSeeded(tempDir);
   });
 
   it("does not recreate BOOTSTRAP.md after completion, even when a core file is recreated", async () => {
     const tempDir = await makeTempWorkspace("openclaw-workspace-");
-    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true });
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
     await writeWorkspaceFile({ dir: tempDir, name: DEFAULT_USER_FILENAME, content: "custom" });
     await fs.unlink(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME));
     await fs.unlink(path.join(tempDir, DEFAULT_AGENTS_FILENAME));
 
-    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true });
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
 
     await expect(fs.access(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME))).rejects.toMatchObject({
       code: "ENOENT",
@@ -141,7 +164,7 @@ describe("ensureAgentWorkspace", () => {
     const tempDir = await makeTempWorkspace("openclaw-workspace-");
     await writeWorkspaceFile({ dir: tempDir, name: DEFAULT_USER_FILENAME, content: "custom" });
 
-    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true });
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
 
     await expect(fs.access(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME))).rejects.toMatchObject({
       code: "ENOENT",
@@ -157,7 +180,7 @@ describe("ensureAgentWorkspace", () => {
     await fs.writeFile(path.join(tempDir, "memory", "2026-02-25.md"), "# Daily log\nSome notes");
     await fs.writeFile(path.join(tempDir, "MEMORY.md"), "# Long-term memory\nImportant stuff");
 
-    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true });
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
 
     await expect(fs.access(path.join(tempDir, DEFAULT_USER_FILENAME))).resolves.toBeUndefined();
     await expect(fs.access(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME))).rejects.toMatchObject({
@@ -174,7 +197,7 @@ describe("ensureAgentWorkspace", () => {
     await fs.mkdir(path.join(tempDir, ".git"), { recursive: true });
     await fs.writeFile(path.join(tempDir, ".git", "HEAD"), "ref: refs/heads/main\n");
 
-    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true });
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
 
     await expectCompletedWithoutBootstrap(tempDir);
   });
@@ -190,7 +213,7 @@ describe("ensureAgentWorkspace", () => {
       }),
     );
 
-    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true });
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
 
     const state = await readWorkspaceState(tempDir);
     expect(state.setupCompletedAt).toBe("2026-03-15T02:30:00.000Z");

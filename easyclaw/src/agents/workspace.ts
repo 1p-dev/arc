@@ -346,10 +346,21 @@ async function ensureGitRepo(dir: string, isBrandNewWorkspace: boolean) {
 // the bootstrap->seeded->completed state machine keeps advancing each turn.
 const workspaceBootstrapEnsured = new Set<string>();
 
-export async function ensureAgentWorkspace(params?: {
+export async function ensureAgentWorkspace(params: {
   dir?: string;
   ensureBootstrapFiles?: boolean;
-  agentId?: string;
+  /**
+   * Which agent this workspace belongs to. REQUIRED, and required for one
+   * reason: the passthrough guard below reads it.
+   *
+   * It was optional, and not one of the eight call sites passed it, so the
+   * guard never fired once -- every passthrough turn re-seeded AGENTS.md,
+   * USER.md and SENTRY.md, and the plugin's boot sweep was the only thing
+   * undoing it. An optional input that a guard depends on is a guard that is
+   * off by default; making it required is what turns the eight sites into
+   * compiler errors instead of a silent no-op.
+   */
+  agentId: string;
 }): Promise<{
   dir: string;
   agentsPath?: string;
@@ -357,7 +368,7 @@ export async function ensureAgentWorkspace(params?: {
   heartbeatPath?: string;
   bootstrapPath?: string;
 }> {
-  const rawDir = params?.dir?.trim() ? params.dir.trim() : DEFAULT_AGENT_WORKSPACE_DIR;
+  const rawDir = params.dir?.trim() ? params.dir.trim() : DEFAULT_AGENT_WORKSPACE_DIR;
   const dir = resolveUserPath(rawDir);
   await fs.mkdir(dir, { recursive: true });
 
@@ -368,7 +379,7 @@ export async function ensureAgentWorkspace(params?: {
   // path a large seeded AGENTS.md trips Anthropic's "third-party usage"
   // classifier, which bounces the request with a misleading "extra usage / plan
   // limits" 400. Never seed it, whatever the caller passes.
-  if (!params?.ensureBootstrapFiles || params?.agentId === FALLBACK_AGENT_ID) {
+  if (!params.ensureBootstrapFiles || params.agentId === FALLBACK_AGENT_ID) {
     return { dir };
   }
 

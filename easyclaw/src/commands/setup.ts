@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import JSON5 from "json5";
+import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../agents/workspace.js";
 import { type OpenClawConfig, createConfigIO, writeConfigFile } from "../config/config.js";
 import { formatConfigPath, logConfigUpdated } from "../config/logging.js";
@@ -89,6 +90,9 @@ export async function setupCommand(
   const ws = await ensureAgentWorkspace({
     dir: workspace,
     ensureBootstrapFiles: !next.agents?.defaults?.skipBootstrap,
+    // This command configures `agents.defaults.workspace`, so the workspace it
+    // seeds is the default agent's.
+    agentId: resolveDefaultAgentId(next),
   });
   runtime.log(`Workspace OK: ${shortenHomePath(ws.dir)}`);
 

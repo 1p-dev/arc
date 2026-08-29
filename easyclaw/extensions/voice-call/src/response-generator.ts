@@ -194,7 +194,7 @@ export async function generateVoiceResponse(
   const workspaceDir = agentRuntime.resolveAgentWorkspaceDir(cfg, agentId);
 
   // Ensure workspace exists
-  await agentRuntime.ensureAgentWorkspace({ dir: workspaceDir });
+  await agentRuntime.ensureAgentWorkspace({ dir: workspaceDir, agentId });
 
   // Load or create the session entry as point ops -- no whole-map load/save.
   const now = Date.now();
