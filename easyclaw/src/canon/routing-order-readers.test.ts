@@ -12,6 +12,12 @@ import { describe, expect, it } from "vitest";
 // makes the population explicit: a NEW reader of the legacy field fails
 // here and must either use the router or consciously join the list; a
 // collapsed reader updates the list downward so the inventory stays honest.
+//
+// Note for whoever fails this next: the field is `agents.defaults.model`, and
+// the `\b` matters. `agents.defaults.modelS` is the model ALLOWLIST -- a
+// different fact -- so `commands/models/aliases.ts` and
+// `gateway/server-startup.ts` read that and are correctly absent here. A
+// looser grep names them and they are not members.
 const ALLOWED_READERS = [
   "src/agents/agent-scope.ts",
   "src/agents/defaults.ts",
@@ -20,6 +26,21 @@ const ALLOWED_READERS = [
   "src/agents/routing/migrate.ts",
   "src/agents/test-helpers/model-fallback-config-fixture.ts",
   "src/auto-reply/reply.directive.directive-behavior.e2e-harness.ts",
+  // --- Joined 2026-08-29 when plugin-migration chunk 11 moved these into the
+  // gateway. Each is a deliberate reader of the LEGACY field, not a new one:
+  //
+  //   cleanup-legacy-model-keys -- the boot writer whose whole job is to DELETE
+  //     `agents.defaults.model` once routing.db owns the order. It is the one
+  //     member of this list that exists to shrink it.
+  //   model-routing-check -- the boot scan that repairs stale and withdrawn
+  //     model pins, and the legacy field is one of the slots it repairs while
+  //     it still exists.
+  //   provider-config-notices -- names the field in the reasoning for what gets
+  //     NO operator notice (schema-accepted, unread, and removed by the cleanup
+  //     above). A mention rather than a read, but the guard scans source text,
+  //     and silencing it with a rephrase would hide a real mention.
+  "src/catalog/cleanup-legacy-model-keys.ts",
+  "src/catalog/model-routing-check.ts",
   "src/cli/models-cli.ts",
   "src/commands/auth-choice.model-check.ts",
   "src/config/legacy.rules.ts",
@@ -28,6 +49,7 @@ const ALLOWED_READERS = [
   "src/config/schema.labels.ts",
   "src/config/types.model-routing.ts",
   "src/gateway/config-reload-plan.ts",
+  "src/gateway/provider-config-notices.ts",
   "src/plugins/provider-model-defaults.ts",
   "src/plugins/provider-model-primary.ts",
   "src/security/audit-extra.sync.ts",
