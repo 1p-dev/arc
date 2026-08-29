@@ -31,7 +31,10 @@
  * (chunk 17).
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { createConversationBindingRecord, unbindConversationBindingRecord } from "../bindings/records.js";
+import { resolvePluginSourceRoots } from "../plugins/roots.js";
 // `getDb` is the name the plugin's `easy-orchestration-db` seam gave
 // `getOrchestrationDb`; kept as an alias so the bodies below are untouched.
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
@@ -46,6 +49,48 @@ export interface ConversationLock {
   expiresAt: number;
   reason: string | null;
   bindingId: string | null;
+}
+
+const ORCHESTRATION_PLUGIN_ID = "team-orchestration";
+
+/**
+ * The orchestration plugin's root directory, for the DESCRIPTIVE `pluginRoot`
+ * field on a binding's metadata.
+ *
+ * Resolved, never assembled. This used to be
+ * `$HOME/.openclaw/extensions/team-orchestration`, which is right only on a
+ * host whose config home is under `$HOME` -- not on a tenant whose state
+ * directory is split from it, and not on an image where the plugin ships
+ * bundled. `resolvePluginSourceRoots` is the loader's own answer for where
+ * plugins live: `global` is `<config dir>/extensions` through the canon
+ * (`resolveConfigDir` honours `EASY_STATE_DIR` and otherwise defers to
+ * `resolveEasyConfigHome`), and `stock` is the bundled extensions directory the
+ * build ships.
+ *
+ * `OPENCLAW_PLUGIN_ROOT` stays first: it is the explicit override, and a
+ * process told where the plugin is should not be second-guessed.
+ *
+ * Global before stock, and the first that EXISTS wins, because the value this
+ * replaces named the installed copy -- the one an operator reading a binding
+ * row would recognise. When neither exists the global join is still the answer,
+ * so the field is always resolver-derived and never hand-built from `$HOME`.
+ */
+function resolveOrchestrationPluginRoot(): string {
+  const override = process.env.OPENCLAW_PLUGIN_ROOT?.trim();
+  if (override) return override;
+
+  const roots = resolvePluginSourceRoots({});
+  const globalRoot = path.join(roots.global, ORCHESTRATION_PLUGIN_ID);
+  const candidates = [globalRoot, roots.stock ? path.join(roots.stock, ORCHESTRATION_PLUGIN_ID) : undefined];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      if (fs.existsSync(candidate)) return candidate;
+    } catch {
+      // An unreadable root is not worth failing a best-effort bind over.
+    }
+  }
+  return globalRoot;
 }
 
 const DEFAULT_TTL_MS = 4 * 60 * 60 * 1000; // 4h, matches typical WAIT windows
@@ -207,10 +252,9 @@ export async function claimConversationForRun(params: {
       placement: "current",
       metadata: {
         pluginBindingOwner: "plugin",
-        pluginId: "team-orchestration",
+        pluginId: ORCHESTRATION_PLUGIN_ID,
         pluginName: "Job Orchestration",
-        pluginRoot: process.env.OPENCLAW_PLUGIN_ROOT
-          ?? `${process.env.HOME ?? ""}/.openclaw/extensions/team-orchestration`,
+        pluginRoot: resolveOrchestrationPluginRoot(),
         summary: `flow-conversation-lock for ${params.flowName}`,
         source: "flow-conversation-lock",
         flowName: params.flowName,

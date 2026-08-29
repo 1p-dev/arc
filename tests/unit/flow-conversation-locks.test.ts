@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   createConversationBindingRecord: vi.fn(),
   unbindConversationBindingRecord: vi.fn(),
+  resolvePluginSourceRoots: vi.fn(),
 }));
 
 // The double follows the code: the module under test now imports the binding
@@ -29,6 +30,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../easyclaw/src/bindings/records.js", () => ({
   createConversationBindingRecord: mocks.createConversationBindingRecord,
   unbindConversationBindingRecord: mocks.unbindConversationBindingRecord,
+}));
+
+// The loader's own answer for where plugins live. Doubled so the cases below
+// can put the resolved root somewhere that is NOT under HOME, which is the
+// shape the old hand-built `$HOME/.openclaw/...` value got wrong.
+vi.mock("../../easyclaw/src/plugins/roots.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolvePluginSourceRoots: mocks.resolvePluginSourceRoots,
 }));
 
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
@@ -54,9 +63,13 @@ beforeEach(() => {
   createConversationBindingRecord.mockReset();
   unbindConversationBindingRecord.mockReset();
   unbindConversationBindingRecord.mockResolvedValue(undefined);
+  mocks.resolvePluginSourceRoots.mockReset();
+  mocks.resolvePluginSourceRoots.mockReturnValue({ global: "/var/lib/easy/state/extensions" });
+  delete process.env.OPENCLAW_PLUGIN_ROOT;
 });
 
 afterEach(() => {
+  delete process.env.OPENCLAW_PLUGIN_ROOT;
   closeDb();
   setDbPathForTests(null);
   try {
@@ -432,6 +445,111 @@ describe("flow conversation locks: claimConversationForRun (G8)", () => {
       reason: "flow_claim",
       bindingId: "bind-9",
     });
+  });
+
+  it("records the RESOLVED plugin root, not one assembled from HOME (split layout)", async () => {
+    // The shape the old literal got wrong: a tenant whose config directory is
+    // nowhere near $HOME. The binding metadata must describe where the plugin
+    // actually is, which is what the loader's own root resolver answers.
+    const previousHome = process.env.HOME;
+    process.env.HOME = "/home/somebody-else";
+    mocks.resolvePluginSourceRoots.mockReturnValue({ global: "/mnt/tenant-7/state/extensions" });
+    createConversationBindingRecord.mockResolvedValue({ bindingId: "b", status: "active" });
+
+    try {
+      await claimConversationForRun({
+        channel: "telegram",
+        conversationId: "1",
+        flowName: "greeter",
+        runId: "run-1",
+        workspaceId: "ws-1",
+      });
+
+      const [args] = createConversationBindingRecord.mock.calls[0] as [Record<string, any>];
+      expect(args.metadata.pluginRoot).toBe(
+        "/mnt/tenant-7/state/extensions/team-orchestration",
+      );
+      expect(args.metadata.pluginRoot.startsWith("/home/somebody-else")).toBe(false);
+      expect(args.metadata.pluginRoot).not.toContain(".openclaw");
+      expect(args.metadata.pluginId).toBe("team-orchestration");
+    } finally {
+      if (previousHome === undefined) delete process.env.HOME;
+      else process.env.HOME = previousHome;
+    }
+  });
+
+  it("lets OPENCLAW_PLUGIN_ROOT override the resolver, and asks it first", async () => {
+    process.env.OPENCLAW_PLUGIN_ROOT = "/opt/plugins/team-orchestration";
+    createConversationBindingRecord.mockResolvedValue({ bindingId: "b", status: "active" });
+
+    await claimConversationForRun({
+      channel: "telegram",
+      conversationId: "1",
+      flowName: "greeter",
+      runId: "run-1",
+      workspaceId: "ws-1",
+    });
+
+    const [args] = createConversationBindingRecord.mock.calls[0] as [Record<string, any>];
+    expect(args.metadata.pluginRoot).toBe("/opt/plugins/team-orchestration");
+    // An explicit override is not second-guessed: the resolver is not consulted.
+    expect(mocks.resolvePluginSourceRoots).not.toHaveBeenCalled();
+
+    // Control: without the override the SAME fixture does consult it, so the
+    // zero above measures the override and not a resolver that never runs.
+    delete process.env.OPENCLAW_PLUGIN_ROOT;
+    createConversationBindingRecord.mockClear();
+    await claimConversationForRun({
+      channel: "telegram",
+      conversationId: "2",
+      flowName: "greeter",
+      runId: "run-1",
+      workspaceId: "ws-1",
+    });
+    expect(mocks.resolvePluginSourceRoots).toHaveBeenCalledTimes(1);
+  });
+
+  it("prefers an installed root that EXISTS over the bundled one", async () => {
+    // Both roots offered; the installed copy is the one an operator reading a
+    // binding row would recognise, and it is the one the old value named.
+    const installed = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-lock-ext-"));
+    nodeFs.mkdirSync(nodePath.join(installed, "team-orchestration"), { recursive: true });
+    mocks.resolvePluginSourceRoots.mockReturnValue({
+      global: installed,
+      stock: "/app/dist/extensions",
+    });
+    createConversationBindingRecord.mockResolvedValue({ bindingId: "b", status: "active" });
+
+    try {
+      await claimConversationForRun({
+        channel: "telegram",
+        conversationId: "1",
+        flowName: "greeter",
+        runId: "run-1",
+        workspaceId: "ws-1",
+      });
+      const [args] = createConversationBindingRecord.mock.calls[0] as [Record<string, any>];
+      expect(args.metadata.pluginRoot).toBe(nodePath.join(installed, "team-orchestration"));
+
+      // Control: with neither directory present it still answers the global
+      // join -- resolver-derived, never hand-built.
+      mocks.resolvePluginSourceRoots.mockReturnValue({
+        global: "/nowhere/extensions",
+        stock: "/also-nowhere/extensions",
+      });
+      createConversationBindingRecord.mockClear();
+      await claimConversationForRun({
+        channel: "telegram",
+        conversationId: "2",
+        flowName: "greeter",
+        runId: "run-1",
+        workspaceId: "ws-1",
+      });
+      const [second] = createConversationBindingRecord.mock.calls[0] as [Record<string, any>];
+      expect(second.metadata.pluginRoot).toBe("/nowhere/extensions/team-orchestration");
+    } finally {
+      nodeFs.rmSync(installed, { recursive: true, force: true });
+    }
   });
 
   it("uses the supplied account id for the binding and the lock key", async () => {
