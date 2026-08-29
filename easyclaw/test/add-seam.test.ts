@@ -95,8 +95,8 @@ function fixture(): string {
   );
   put(
     root,
-    "easyclaw/src/plugin-sdk/plugin-graph-budget.test.ts",
-    `const SEAM_BUDGETS: Array<{ subpath: string; modules: number }> =\n  [\n    { subpath: "easy-old", modules: 1 },\n  ];\nexport { SEAM_BUDGETS };\n`,
+    "easyclaw/src/plugin-sdk/budgets/easy-old.json",
+    `${JSON.stringify({ subpath: "easy-old", modules: 1 }, null, 2)}\n`,
   );
   put(
     root,
@@ -147,7 +147,7 @@ describe("add-seam.mjs", () => {
     expect(before.status).toBe(1);
     expect(before.stdout).toContain("no entrypoint file");
     expect(before.stdout).toContain("no ambient declare block");
-    expect(before.stdout).toContain("no SEAM_BUDGETS row");
+    expect(before.stdout).toContain("no budget file");
 
     const added = run(root, ["easy-fixture", "--exports", path.join(root, "exports-body.d.ts")]);
     expect(added.stderr).toBe("");
@@ -181,10 +181,10 @@ describe("add-seam.mjs", () => {
     // 5. the harness mock the real generator wrote from plugin/src's own imports
     const mock = readText(root, "plugin/test/sdk-mocks/easy-fixture.ts");
     expect(mock).toContain("export const fixtureFn = vi.fn();");
-    // 6. a MEASURED budget row: the seam module plus its one leaf
-    expect(readText(root, "easyclaw/src/plugin-sdk/plugin-graph-budget.test.ts")).toContain(
-      `{ subpath: "easy-fixture", modules: 2 }`,
-    );
+    // 6. a MEASURED budget file: the seam module plus its one leaf
+    const budget = readJson(root, "easyclaw/src/plugin-sdk/budgets/easy-fixture.json");
+    expect(budget.subpath).toBe("easy-fixture");
+    expect(budget.modules).toBe(2);
 
     // And the check the coordinator runs agrees.
     const after = run(root, ["--check", "easy-fixture"]);
@@ -248,7 +248,7 @@ describe("add-seam.mjs", () => {
       "easyclaw/package.json",
       "plugin/src/types/openclaw-plugin-sdk-easy-fixture.d.ts",
       "tests/vitest.config.ts",
-      "easyclaw/src/plugin-sdk/plugin-graph-budget.test.ts",
+      "easyclaw/src/plugin-sdk/budgets/easy-fixture.json",
     ];
     const snapshot = files.map((file) => readText(root, file));
 
@@ -284,7 +284,9 @@ describe("add-seam.mjs", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("reaches a channel extension");
     expect(result.stderr).toContain("extensions/discord/index.ts");
-    expect(readText(root, "easyclaw/src/plugin-sdk/plugin-graph-budget.test.ts")).not.toContain("easy-leaky");
+    expect(
+      fs.existsSync(path.join(root, "easyclaw/src/plugin-sdk/budgets/easy-leaky.json")),
+    ).toBe(false);
   });
 
   it("refuses to register a seam whose module does not exist", () => {

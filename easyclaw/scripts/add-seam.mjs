@@ -82,7 +82,8 @@ const paths = {
   packageJson: path.join(ROOT, "easyclaw/package.json"),
   typesDir: path.join(ROOT, "plugin/src/types"),
   testsVitest: path.join(ROOT, "tests/vitest.config.ts"),
-  budgetTest: path.join(ROOT, "easyclaw/src/plugin-sdk/plugin-graph-budget.test.ts"),
+  budgetDir: path.join(ROOT, "easyclaw/src/plugin-sdk/budgets"),
+  budgetFile: (name) => path.join(ROOT, "easyclaw/src/plugin-sdk/budgets", `${name}.json`),
   pluginSrc: path.join(ROOT, "plugin/src"),
   sdkMocks: path.join(ROOT, "plugin/test/sdk-mocks"),
   realSeams: path.join(ROOT, "plugin/test/real-seams.json"),
@@ -166,11 +167,9 @@ function aliasPresent(name) {
 }
 
 function budgetRow(name) {
-  if (!fs.existsSync(paths.budgetTest)) return null;
-  const match = read(paths.budgetTest).match(
-    new RegExp(`\\{ subpath: "${name}", modules: (\\d+)[^}]*\\}`),
-  );
-  return match ? { modules: Number(match[1]), line: match[0] } : null;
+  const file = paths.budgetFile(name);
+  if (!fs.existsSync(file)) return null;
+  return readJson(file);
 }
 
 // ------------------------------------------------------------ the writes ---
@@ -379,26 +378,44 @@ async function measure(name) {
   return { modules: reachable.length, channelExtension: hit ?? null, chain };
 }
 
+// ONE FILE PER SEAM, named for the seam, carrying the ceiling and the note that
+// says what the modules ARE. This used to append a row to the SEAM_BUDGETS array
+// literal, which put every lane's row on the same line and is one of the four
+// registration points that conflicted three times on 2026-08-29.
+//
+// An existing note is PRESERVED across a re-measure: the number is the tool's,
+// the justification is the lane's, and silently dropping it would lose the only
+// record of what a 3,500-module graph is made of.
 function writeBudgetRow(name, modules, changed) {
-  const text = read(paths.budgetTest);
+  const file = paths.budgetFile(name);
   const existing = budgetRow(name);
   if (existing) {
     if (existing.modules === modules) return;
-    write(paths.budgetTest, text.replace(existing.line, `{ subpath: "${name}", modules: ${modules} }`));
+    const next = { ...existing, modules };
+    write(file, `${JSON.stringify(next, null, 2)}\n`);
     changed.push(
-      `SEAM_BUDGETS: ${name} ${existing.modules} -> ${modules}` +
-        (modules > existing.modules ? "  <-- RAISED, justify it in the comment" : ""),
+      `budget: ${name} ${existing.modules} -> ${modules}` +
+        (modules > existing.modules ? "  <-- RAISED, justify it in the note" : ""),
     );
     return;
   }
-  // Append as the last row of the array literal.
-  const anchor = text.indexOf("const SEAM_BUDGETS");
-  if (anchor === -1) throw new Error("plugin-graph-budget.test.ts: SEAM_BUDGETS not found");
-  const close = text.indexOf("\n  ];", anchor);
-  if (close === -1) throw new Error("plugin-graph-budget.test.ts: cannot find the end of SEAM_BUDGETS");
-  const row = `\n    // Measured by scripts/add-seam.mjs with the metafile method above; reaches\n    // no channel extension. Replace this note with what the modules ARE.\n    { subpath: "${name}", modules: ${modules} },`;
-  write(paths.budgetTest, text.slice(0, close) + row + text.slice(close));
-  changed.push(`SEAM_BUDGETS: new row ${name} at ${modules} modules`);
+  fs.mkdirSync(paths.budgetDir, { recursive: true });
+  write(
+    file,
+    `${JSON.stringify(
+      {
+        subpath: name,
+        modules,
+        note: [
+          "Measured by scripts/add-seam.mjs with the guard's metafile method; reaches",
+          "no channel extension. Replace this note with what the modules ARE.",
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  changed.push(`budget: new file src/plugin-sdk/budgets/${name}.json at ${modules} modules`);
 }
 
 // ------------------------------------------------------------- the check ---
@@ -428,7 +445,7 @@ function checkSeam(name, context) {
 
   if (isMigrationSeam(name)) {
     if (!aliasPresent(name)) gaps.push("no explicit alias in tests/vitest.config.ts");
-    if (!budgetRow(name)) gaps.push("no SEAM_BUDGETS row in plugin-graph-budget.test.ts");
+    if (!budgetRow(name)) gaps.push(`no budget file src/plugin-sdk/budgets/${name}.json`);
   }
   return { name, gaps, notes, imported };
 }
@@ -521,7 +538,7 @@ function report(name, changed) {
   console.log("\nstill yours:");
   console.log("  - a seam-parity test beside the seam, and a deletion condition naming consumers by chunk");
   console.log("  - node plugin/scripts/build.mjs (the bundler is the only thing that proves resolution)");
-  console.log("  - pnpm plugin-sdk:api:check, and the budget row's comment saying what the modules ARE");
+  console.log("  - pnpm plugin-sdk:api:check, and the budget file's note saying what the modules ARE");
 }
 
 main().catch((error) => {
