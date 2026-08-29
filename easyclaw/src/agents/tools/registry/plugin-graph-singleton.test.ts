@@ -92,9 +92,9 @@ describe("the tool catalog is one Map across the plugin loader's second graph", 
   });
 
   it("lists in the plugin graph what core recorded", () => {
-    recordPluginTool({ name: "zz_graph_core", description: "recorded in core", ownerOnly: true });
-    expect(pluginGraph.getTool("zz_graph_core")?.ownerOnly).toBe(true);
-    expect(pluginGraph.isOwnerOnlyTool("zz_graph_core")).toBe(true);
+    recordPluginTool({ name: "zz_graph_core", description: "recorded in core" });
+    expect(pluginGraph.getTool("zz_graph_core")?.description).toBe("recorded in core");
+    expect(pluginGraph.listTools().map((t) => t.name)).toContain("zz_graph_core");
   });
 });
 

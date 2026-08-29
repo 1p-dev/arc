@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { listCoreToolSections } from "../../tool-catalog.js";
 import { normalizeToolName } from "../../tool-policy-shared.js";
+import { isOwnerOnlyToolName } from "../policy/owner-only.js";
 import { listTools } from "./catalog.js";
 
 /**
@@ -79,16 +80,18 @@ describe("the built-in mirror and CORE_TOOL_DEFINITIONS are two tables today", (
     });
   });
 
-  it("agrees on the owner-only names the two tables both know", () => {
-    // The mirror flags cron, gateway and nodes (the gateway's name set) plus
-    // the three flag-only tools the core table does not carry at all; what
-    // both tables know, they flag the same way.
-    const mirror = new Map(listTools().map((entry) => [normalizeToolName(entry.name), entry]));
-    for (const name of ["cron", "gateway", "nodes"]) {
-      expect(mirror.get(name)?.ownerOnly, name).toBe(true);
+  it("carries no owner-only flag in either table; the one name source answers", () => {
+    // Neither table is an owner-only authority: the mirror stores no flag and
+    // the core definitions carry none; agents/tools/policy/owner-only.ts is
+    // the one source, and it agrees with the six constructors.
+    for (const entry of listTools()) {
+      expect(entry, entry.name).not.toHaveProperty("ownerOnly");
+    }
+    for (const name of ["cron", "gateway", "nodes", "connections", "channel_pairing", "webhook"]) {
+      expect(isOwnerOnlyToolName(name), name).toBe(true);
     }
     for (const name of ["browser", "message", "image", "tts", "timer", "read"]) {
-      expect(mirror.get(name)?.ownerOnly ?? false, name).toBe(false);
+      expect(isOwnerOnlyToolName(name), name).toBe(false);
     }
   });
 });

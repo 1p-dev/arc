@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { getTool, isOwnerOnlyTool, searchTools } from "easy/plugin-sdk/easy-tool-registry";
+import { getTool, searchTools } from "easy/plugin-sdk/easy-tool-registry";
+import { isOwnerOnlyToolName } from "easy/plugin-sdk/tool-policy";
 
 describe("tool registry", () => {
   it("advertises bounded session-history navigation in discovery results", () => {
@@ -22,9 +23,8 @@ describe("tool registry", () => {
     expect(entry).toMatchObject({
       name: "webhook",
       source: "openclaw",
-      ownerOnly: true,
     });
     expect(searchTools("persistent inbound webhook endpoints")).toContainEqual(entry);
-    expect(isOwnerOnlyTool("webhook")).toBe(true);
+    expect(isOwnerOnlyToolName("webhook")).toBe(true);
   });
 });

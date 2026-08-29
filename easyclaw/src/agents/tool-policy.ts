@@ -29,14 +29,21 @@ function wrapOwnerOnlyToolExecution(tool: AnyAgentTool, senderIsOwner: boolean):
   };
 }
 
-// The name-level owner-only set moved to tools/policy/owner-only.ts (one
-// owner, shared with the plugin's tools_load through the tool-policy seam);
-// re-exported here for the existing importers.
-import { isOwnerOnlyToolName } from "./tools/policy/owner-only.js";
+// The name-level owner-only set is tools/policy/owner-only.ts (one owner,
+// shared with the plugin's tools_load and the not-found classifier through
+// the tool-policy seam); re-exported here for the existing importers. A
+// tool's own `ownerOnly: true` is its declaration, and this site, which
+// already reads it, teaches the name set so every name-level reader answers
+// the same for a tool flagged only at construction.
+import { isOwnerOnlyToolName, teachOwnerOnlyToolName } from "./tools/policy/owner-only.js";
 export { isOwnerOnlyToolName };
 
 function isOwnerOnlyTool(tool: AnyAgentTool) {
-  return tool.ownerOnly === true || isOwnerOnlyToolName(tool.name);
+  if (tool.ownerOnly === true) {
+    teachOwnerOnlyToolName(tool.name);
+    return true;
+  }
+  return isOwnerOnlyToolName(tool.name);
 }
 
 export function applyOwnerOnlyToolPolicy(tools: AnyAgentTool[], senderIsOwner: boolean) {

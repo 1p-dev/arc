@@ -1,13 +1,32 @@
 /**
- * Owner-only tool names: the name-level half of the owner-only decision.
+ * Owner-only tool names: THE owner of "is this NAME dispatchable only in an
+ * owner session".
  *
- * One owner for the fact "this NAME is dispatchable only in an owner
- * session". `applyOwnerOnlyToolPolicy` (../../tool-policy.ts) combines this
- * with the per-tool `ownerOnly: true` construction metadata to strip tools
- * for non-owner senders; the plugin's `tools_load` consults the same set
- * through `easy/plugin-sdk/tool-policy` so a load can refuse up-front
- * what dispatch would drop, instead of persisting a name that returns
- * "Tool not found" forever (the 2026-06-30 oc_cron loop).
+ * Two inputs, one answer:
+ *
+ *  - the static seed below: the names the gateway itself declares owner-only
+ *    at construction (`ownerOnly: true` on its constructors) plus the
+ *    WhatsApp extension's login tool. Seeded so the answer is right before
+ *    any run has constructed them (a non-default agent never constructs
+ *    `channel_pairing`, for instance);
+ *  - the learned set: every name any constructed or registered tool declares
+ *    with `ownerOnly: true`. Taught where the flag is already read --
+ *    `applyOwnerOnlyToolPolicy` at dispatch (../../tool-policy.ts) and the
+ *    boot probe that records plugin tools (../registry/catalog.ts
+ *    `recordPluginTool`). The flag stays the declaration channel for a tool;
+ *    this set is where the NAME-level question is answered.
+ *
+ * Consumers: dispatch (strip for a non-owner sender, wrap for the owner), the
+ * plugin's `tools_load` (refuse up-front what dispatch would drop, instead of
+ * persisting a name that returns "Tool not found" forever -- the 2026-06-30
+ * oc_cron loop), the not-found classifier (`owner_only`, terminal) and the
+ * alias-target check (never an alias target), all through
+ * `easy/plugin-sdk/tool-policy` where they are plugin code.
+ *
+ * The learned set lives on `resolveGlobalSingleton`: the plugin loader
+ * evaluates every module behind a seam a second time, and a module-scoped Set
+ * taught by the boot probe (plugin graph) would be invisible to dispatch (core
+ * graph). owner-only.plugin-graph-singleton.test.ts proves the two share it.
  *
  * Registered name or canonical name both match: normalization strips the
  * historical `oc_` prefix and applies the alias table, which is what let the
@@ -15,6 +34,7 @@
  * names against this set.
  */
 
+import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { normalizeToolName } from "../../tool-policy-shared.js";
 
 export const OWNER_ONLY_TOOL_NAME_FALLBACKS: ReadonlySet<string> = new Set<string>([
@@ -22,8 +42,26 @@ export const OWNER_ONLY_TOOL_NAME_FALLBACKS: ReadonlySet<string> = new Set<strin
   "cron",
   "gateway",
   "nodes",
+  "connections",
+  "channel_pairing",
+  "webhook",
 ]);
 
+const learnedOwnerOnlyToolNames = resolveGlobalSingleton(
+  Symbol.for("easy.tool-policy.owner-only-names"),
+  () => new Set<string>(),
+);
+
+/**
+ * Record that a tool declared itself owner-only (`ownerOnly: true`). Called
+ * from the two sites that read the flag; idempotent.
+ */
+export function teachOwnerOnlyToolName(name: string): void {
+  const normalized = normalizeToolName(name);
+  if (normalized) learnedOwnerOnlyToolNames.add(normalized);
+}
+
 export function isOwnerOnlyToolName(name: string): boolean {
-  return OWNER_ONLY_TOOL_NAME_FALLBACKS.has(normalizeToolName(name));
+  const normalized = normalizeToolName(name);
+  return OWNER_ONLY_TOOL_NAME_FALLBACKS.has(normalized) || learnedOwnerOnlyToolNames.has(normalized);
 }

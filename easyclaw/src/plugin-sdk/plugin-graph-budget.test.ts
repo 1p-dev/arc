@@ -181,8 +181,11 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // the canon (config-path, paths, env-names) plus infra/home-dir, the orchestration type
     // vocabulary, the system-agent ids, the plugin-state basename and the
     // global-singleton helper. Measured 2026-08-29 with the metafile method
-    // above; reaches no channel extension.
-    { subpath: "easy-tool-registry", modules: 18 },
+    // above; reaches no channel extension. 21 since chunk 07 stage two: the
+    // catalogue's boot probe teaches the one owner-only name source
+    // (`agents/tools/policy/owner-only.ts`), which reads the name normaliser
+    // (`tool-policy-shared.ts` and the core `tool-catalog.ts` it imports).
+    { subpath: "easy-tool-registry", modules: 21 },
     // Chunk 06's dynamic tools, whole: the schema, storage, the catalogue, the
     // vault-backed secret slots, the executor, the registrar, reprovisioning
     // and the ten authoring tools. 3,512, and the weight was there before the

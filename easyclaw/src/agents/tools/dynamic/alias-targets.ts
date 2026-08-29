@@ -33,7 +33,7 @@ import {
   TOOLS_PROVISIONING,
   TOOLS_SANDBOX_ADMIN,
 } from "../policy/agent-tool-groups.js";
-import { isOwnerOnlyTool } from "../registry/catalog.js";
+import { isOwnerOnlyToolName } from "../policy/owner-only.js";
 
 /**
  * Tools that may be wrapped by an alias, v1. Admission criteria -- ALL must
@@ -109,7 +109,7 @@ export function isAliasableTarget(target: string): boolean {
   if (!target) return false;
   if (target.startsWith("sandbox_")) return false;
   if (NEVER_ALIASABLE.has(target)) return false;
-  if (isOwnerOnlyTool(target)) return false;
+  if (isOwnerOnlyToolName(target)) return false;
   return ALIAS_TARGET_ALLOWLIST.has(target);
 }
 
@@ -118,7 +118,7 @@ export function aliasTargetRejectionReason(target: string): string | null {
   if (!target) return "target is empty";
   if (target.startsWith("sandbox_")) return "dynamic tools cannot alias other dynamic tools (no alias-of-alias)";
   if (NEVER_ALIASABLE.has(target)) return `'${target}' is never aliasable (exec/vault/admin-class tool)`;
-  if (isOwnerOnlyTool(target)) return `'${target}' is owner-only and never aliasable`;
+  if (isOwnerOnlyToolName(target)) return `'${target}' is owner-only and never aliasable`;
   if (!ALIAS_TARGET_ALLOWLIST.has(target)) {
     // Agent-visible text: no code path. It named one before, and the move
     // rewrote it as a source path, which is a boundary change nobody asked

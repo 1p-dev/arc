@@ -23,7 +23,8 @@
 import { promises as fsp, readFileSync, statSync } from "node:fs";
 import { ENGRAM_AGENT_ID, isActiveSandboxMode } from "easy/plugin-sdk/easy-agents";
 import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
-import { getTool, isOwnerOnlyTool } from "easy/plugin-sdk/easy-tool-registry";
+import { getTool } from "easy/plugin-sdk/easy-tool-registry";
+import { isOwnerOnlyToolName } from "easy/plugin-sdk/tool-policy";
 import { getConfigPath } from "easy/plugin-sdk/easy-paths";
 const PASSTHROUGH_AGENT_ID = "passthrough";
 const TOOLS_LOAD_NAME = "tools_load";
@@ -249,7 +250,7 @@ export type NotFoundClassification = {
  * policy authority is unavailable.
  *
  * - allowlist excludes the tool       -> policy_denied (registered, role-gated)
- * - in role + registry, owner-only    -> owner_only (stripped for non-owner sender)
+ * - in role, owner-only NAME          -> owner_only (stripped for non-owner sender)
  * - allowlist null/includes it, registry has it -> not_loaded (loadable)
  * - registry lacks it                 -> unknown (wrong name / hallucination)
  *
@@ -270,17 +271,20 @@ export function classifyNotFoundFromAllowlist(params: {
   allowlist: Set<string> | null;
   toolName: string;
   registryHasTool: boolean;
-  /** The tool is registry owner-only (dispatchable only in an owner session). */
+  /** The NAME is owner-only (dispatchable only in an owner session), per the
+   *  gateway's one owner-only source. */
   ownerOnly?: boolean;
 }): NotFoundClassification {
   const { allowlist, toolName, registryHasTool, ownerOnly } = params;
   if (allowlist && !allowlist.has(toolName)) {
     return { notFoundCase: "policy_denied" };
   }
-  // Owner-only: in the role + the registry, but EasyClaw strips it for a
-  // non-owner sender, so it returns "not found" at dispatch. tools_load cannot
-  // attach it for a non-owner -> terminal, do NOT loop on tools_load.
-  if (registryHasTool && ownerOnly) {
+  // Owner-only: in the role, but EasyClaw strips it for a non-owner sender,
+  // so it returns "not found" at dispatch. tools_load cannot attach it for a
+  // non-owner -> terminal, do NOT loop on tools_load. Decided by the name
+  // alone: an owner-only tool the catalogue does not list (whatsapp_login, an
+  // extension's tool) is still owner-only, not "unknown".
+  if (ownerOnly) {
     return { notFoundCase: "owner_only" };
   }
   return { notFoundCase: registryHasTool ? "not_loaded" : "unknown" };
@@ -294,7 +298,7 @@ export function classifyNotFound(params: {
     allowlist: readAgentToolAllowlistSync(params.agentId),
     toolName: params.toolName,
     registryHasTool: !!getTool(params.toolName),
-    ownerOnly: isOwnerOnlyTool(params.toolName),
+    ownerOnly: isOwnerOnlyToolName(params.toolName),
   });
 }
 

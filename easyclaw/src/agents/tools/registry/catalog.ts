@@ -29,26 +29,18 @@
  */
 
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
+import { teachOwnerOnlyToolName } from "../policy/owner-only.js";
 
+// Owner-only is NOT catalogue metadata: "is this NAME owner-only" has one
+// owner, ../policy/owner-only.ts, which this catalogue teaches when a plugin
+// tool registers with `ownerOnly: true` (below). A hand-kept flag here was a
+// mirror of the gateway's set and drifted (whatsapp_login was never in it).
 interface ToolEntry {
   name: string;
   label?: string;
   description: string;
   parameters?: unknown;
   source: "plugin" | "openclaw";
-  /**
-   * Owner-only: dispatchable ONLY in an owner (admin-scoped) session. EasyClaw's
-   * `applyOwnerOnlyToolPolicy` strips these from the tool list for any non-owner
-   * sender (e.g. a spawned subagent), so they return "Tool X not found" at call
-   * time even though they are in the registry and the agent's allowlist. This
-   * mirrors EasyClaw's owner-only set (agents/tools/common.ts
-   * OWNER_ONLY_TOOL_NAME_FALLBACKS + per-tool `ownerOnly:true`); kept in sync by
-   * hand until the load mechanism moves into EasyClaw (see
-   * planning/tools/tool-loading-move-to-easyclaw.md). It lets `tools_load` refuse such
-   * a load up-front (instead of lying with status:ok) and the not-found
-   * classifier mark the failure terminal (instead of looping on tools_load).
-   */
-  ownerOnly?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -69,7 +61,6 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   {
     name: "gateway",
     description: "Restart, apply config, or run updates on the running gateway process",
-    ownerOnly: true,
   },
   {
     name: "image_generate",
@@ -79,18 +70,15 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
     name: "connections",
     description:
       "Set up and manage tenant-owned external connections through EasyClaw, including Google Workspace OAuth",
-    ownerOnly: true,
   },
   {
     name: "channel_pairing",
     description:
       "List and approve pending inbound DM pairing requests for configured messaging channels",
-    ownerOnly: true,
   },
   {
     name: "webhook",
     description: "Create, list, and revoke persistent inbound webhook endpoints",
-    ownerOnly: true,
   },
   {
     name: "oc_browser",
@@ -99,7 +87,6 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   {
     name: "oc_cron",
     description: "Manage gateway cron jobs (status/list/add/update/remove/run/wake)",
-    ownerOnly: true,
   },
   {
     name: "oc_image",
@@ -110,7 +97,6 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
     name: "oc_nodes",
     description:
       "Discover and control paired nodes (status/describe/pairing/notify/camera/photos/screen/location/notifications/run/invoke)",
-    ownerOnly: true,
   },
   { name: "oc_pdf", description: "Analyze PDF documents with a model (single or batch up to 10)" },
   {
@@ -193,13 +179,17 @@ export function recordPluginTool(def: {
   if (!def?.name || typeof def.name !== "string") return;
   if (!def.description || typeof def.description !== "string") return;
   if (def.name === "teammate_message" || def.name === "teammate_broadcast") return;
+  // A plugin tool's `ownerOnly: true` is its declaration; the boot probe is
+  // the first place the gateway sees it, so the name set learns it here
+  // (before any run constructs the tool) rather than the catalogue carrying
+  // a flag of its own.
+  if (def.ownerOnly === true) teachOwnerOnlyToolName(def.name);
   registry.set(def.name, {
     name: def.name,
     label: typeof def.label === "string" ? def.label : undefined,
     description: def.description,
     parameters: def.parameters,
     source: "plugin",
-    ownerOnly: def.ownerOnly === true,
   });
 }
 
@@ -213,16 +203,6 @@ export function listTools(): ToolEntry[] {
 
 export function getTool(name: string): ToolEntry | undefined {
   return registry.get(name);
-}
-
-/**
- * True if `name` is a registered owner-only tool (see ToolEntry.ownerOnly).
- * Used by `tools_load` (refuse the load up-front for a non-owner sender) and the
- * not-found classifier (mark the dispatch failure terminal). Unknown names are
- * not owner-only.
- */
-export function isOwnerOnlyTool(name: string): boolean {
-  return registry.get(name)?.ownerOnly === true;
 }
 
 /**

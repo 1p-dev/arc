@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   getTool,
-  isOwnerOnlyTool,
   listTools,
   recordPluginTool,
   searchTools,
 } from "easy/plugin-sdk/easy-tool-registry";
+import { isOwnerOnlyToolName } from "easy/plugin-sdk/tool-policy";
 
 /**
  * Chunk 05 characterisation: the tool catalogue's contract, pinned before the
@@ -15,9 +15,10 @@ import {
  * The catalogue is what `tools_search`, `context_search`'s tool source, the
  * `agent.tools.catalogue` RPC and the not-found classifier read, and its
  * listing order feeds the visibility resolver ("registry order", sorted by
- * name). Three things are pinned here: the built-in mirror as DATA (names,
- * descriptions, owner-only flags -- the agent sees these strings in
- * `tools_search` results), the capture contract `recordPluginTool` honours
+ * name). Three things are pinned here: the built-in mirror as DATA (names
+ * and descriptions -- the agent sees these strings in `tools_search`
+ * results; owner-only is NOT catalogue data, see the one-source block), the
+ * capture contract `recordPluginTool` honours
  * for the boot wrapper, and the search scoring the discovery loop relies on.
  *
  * Fixture names carry the `zz_pin_` prefix so they sort after every real
@@ -25,24 +26,26 @@ import {
  */
 
 describe("tool catalogue: the built-in mirror as data", () => {
-  it("advertises exactly the pinned built-in entries, descriptions and owner-only flags", () => {
+  it("advertises exactly the pinned built-in entries and descriptions", () => {
     const mirror = listTools()
       .filter((entry) => entry.source === "openclaw")
-      .map(({ name, description, ownerOnly, label, parameters }) => ({
+      .map(({ name, description, label, parameters }) => ({
         name,
         description,
-        ownerOnly: ownerOnly === true,
         label: label ?? null,
         parameters: parameters ?? null,
       }));
     expect(mirror).toMatchSnapshot();
   });
 
-  it("flags the six owner-only built-ins and nothing else in the mirror", () => {
-    const flagged = listTools()
-      .filter((entry) => entry.source === "openclaw" && entry.ownerOnly === true)
+  it("carries no owner-only flag; the six owner-only built-ins answer through the one source", () => {
+    for (const entry of listTools()) {
+      expect(entry, entry.name).not.toHaveProperty("ownerOnly");
+    }
+    const ownerOnly = listTools()
+      .filter((entry) => entry.source === "openclaw" && isOwnerOnlyToolName(entry.name))
       .map((entry) => entry.name);
-    expect(flagged).toEqual([
+    expect(ownerOnly).toEqual([
       "channel_pairing",
       "connections",
       "gateway",
@@ -70,7 +73,7 @@ describe("tool catalogue: recordPluginTool capture contract", () => {
     expect(getTool("teammate_broadcast")).toBeUndefined();
   });
 
-  it("captures name, description, parameters, a string label and a strict owner-only flag", () => {
+  it("captures name, description, parameters and a string label; a strict owner-only flag teaches the one source", () => {
     const parameters = { type: "object", properties: { x: { type: "string" } } };
     recordPluginTool({
       name: "zz_pin_full",
@@ -85,8 +88,8 @@ describe("tool catalogue: recordPluginTool capture contract", () => {
       description: "A captured plugin tool",
       parameters,
       source: "plugin",
-      ownerOnly: true,
     });
+    expect(isOwnerOnlyToolName("zz_pin_full")).toBe(true);
 
     recordPluginTool({
       name: "zz_pin_loose",
@@ -100,18 +103,18 @@ describe("tool catalogue: recordPluginTool capture contract", () => {
       description: "Loose flags",
       parameters: undefined,
       source: "plugin",
-      ownerOnly: false,
     });
+    expect(isOwnerOnlyToolName("zz_pin_loose")).toBe(false);
   });
 
   it("lets a later registration of the same name replace the earlier one", () => {
-    recordPluginTool({ name: "zz_pin_dup", description: "first", ownerOnly: true });
+    recordPluginTool({ name: "zz_pin_dup", description: "first" });
     recordPluginTool({ name: "zz_pin_dup", description: "second" });
-    expect(getTool("zz_pin_dup")).toMatchObject({ description: "second", ownerOnly: false });
+    expect(getTool("zz_pin_dup")).toMatchObject({ description: "second" });
   });
 });
 
-describe("tool catalogue: listing, lookup and owner-only", () => {
+describe("tool catalogue: listing and lookup", () => {
   it("lists every entry sorted by name with localeCompare", () => {
     recordPluginTool({ name: "zz_pin_b", description: "b" });
     recordPluginTool({ name: "zz_pin_a", description: "a" });
@@ -127,12 +130,12 @@ describe("tool catalogue: listing, lookup and owner-only", () => {
     expect(getTool("")).toBeUndefined();
   });
 
-  it("answers owner-only from the entry flag, and false for an unknown name", () => {
-    expect(isOwnerOnlyTool("gateway")).toBe(true);
-    expect(isOwnerOnlyTool("oc_cron")).toBe(true);
-    expect(isOwnerOnlyTool("timer")).toBe(false);
-    expect(isOwnerOnlyTool("zz_pin_full")).toBe(true);
-    expect(isOwnerOnlyTool("zz_pin_never_registered")).toBe(false);
+  it("has no owner-only lookup of its own: the one source answers for registered and unregistered names alike", () => {
+    expect(isOwnerOnlyToolName("gateway")).toBe(true);
+    expect(isOwnerOnlyToolName("oc_cron")).toBe(true);
+    expect(isOwnerOnlyToolName("timer")).toBe(false);
+    expect(isOwnerOnlyToolName("zz_pin_full")).toBe(true);
+    expect(isOwnerOnlyToolName("zz_pin_never_registered")).toBe(false);
   });
 });
 

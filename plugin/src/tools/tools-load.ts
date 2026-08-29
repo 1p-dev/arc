@@ -20,9 +20,9 @@
  * tool is a no-op -- detected and skipped.
  */
 
-import { isOwnerOnlyToolName as isGatewayOwnerOnlyToolName } from "easy/plugin-sdk/tool-policy";
+import { isOwnerOnlyToolName } from "easy/plugin-sdk/tool-policy";
 import { loadTools } from "../tools-visibility.js";
-import { getTool, isOwnerOnlyTool } from "easy/plugin-sdk/easy-tool-registry";
+import { getTool } from "easy/plugin-sdk/easy-tool-registry";
 import { getToolset, listToolsets } from "easy/plugin-sdk/easy-tool-registry";
 import { readAgentToolAllowlist, policyDeniedRemedy } from "../agent-tool-allowlist.js";
 import { toolHardExclusion } from "easy/plugin-sdk/tool-policy";
@@ -312,14 +312,12 @@ export function createToolsLoadTool(
         // a name that returns "Tool X not found" at call time forever, and a
         // recovery tools_load then no-ops on alreadyPresent -> permanent deadlock
         // (the live bug). Refuse the load up-front instead of lying with
-        // status:ok. The verdict is the UNION of the plugin registry's
-        // ownerOnly flag (dynamics and recorded builtins) and the gateway's
-        // own name-level set through the tool-policy seam, so this refusal
-        // and the dispatch gate read one owner and cannot drift the way the
-        // hand-kept mirror could (senderIsOwner !== true => stripped).
-        // See planning/tools/tool-loading-move-to-easyclaw.md.
-        const isOwnerOnlyForLoad = (name: string) =>
-          isOwnerOnlyTool(name) || isGatewayOwnerOnlyToolName(name);
+        // status:ok. The verdict is the gateway's one owner-only name source
+        // (agents/tools/policy/owner-only.ts, through the tool-policy seam):
+        // the same set dispatch strips by, taught by every tool that declares
+        // itself owner-only, so this refusal and the dispatch gate cannot
+        // drift (senderIsOwner !== true => stripped).
+        const isOwnerOnlyForLoad = isOwnerOnlyToolName;
         const isOwner = registrationSenderIsOwner === true;
         let ownerOnlyBlocked: string[] = [];
         if (!isOwner) {
