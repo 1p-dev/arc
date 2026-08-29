@@ -73,6 +73,20 @@ function parseAliasEntries(): AliasEntry[] {
   return entries;
 }
 
+/**
+ * Every `find:` in the alias array, whatever shape the entry is written in --
+ * the multi-line blocks and the single-line ones (`ws`) alike. Deliberately
+ * looser than `parseAliasEntries`, which only wants the entries it can also
+ * resolve: a duplicate is worth catching even in an entry this file does not
+ * otherwise reason about.
+ */
+function parseAllAliasFinds(): string[] {
+  const text = fs.readFileSync(TESTS_VITEST_CONFIG, "utf8");
+  return [...text.matchAll(/find:\s*(\/(?:\\.|\[[^\]]*\]|[^/\\])+\/[a-z]*)\s*,/g)].map(
+    (match) => match[1],
+  );
+}
+
 function resolveWith(entries: AliasEntry[], id: string): string | null {
   for (const entry of entries) {
     if (entry.find.test(id)) return id.replace(entry.find, entry.replacement);
@@ -132,6 +146,17 @@ describe("tests/vitest.config.ts plugin-sdk aliases", () => {
       );
     });
     expect(redundant.map((entry) => entry.source)).toEqual([]);
+  });
+
+  it("carries no duplicate find pattern", () => {
+    // origin/migration carried the `projects` alias twice. First match wins, so
+    // the second was dead but harmless -- and invisible, which is how it
+    // survived. Both copies went with the fifty redundant entries; this keeps a
+    // third from arriving. Reported by the coordinator, 2026-08-29.
+    const finds = parseAllAliasFinds();
+    const seen = new Set<string>();
+    const duplicated = finds.filter((find) => !seen.add(find));
+    expect(duplicated).toEqual([]);
   });
 
   it("resolves every migration seam to the gateway source the suites drive", () => {
