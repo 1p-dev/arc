@@ -23,7 +23,7 @@ import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestr
 import {
   formatSearchableSkillLocation,
   publicSkillLocationFields,
-} from "../../plugin/src/skill-output.js";
+} from "../../easyclaw/src/agents/skills/output.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
 import { sessionIndexSetProjectId } from "../../easyclaw/src/chat-catalog/session-index.js";
 import {
