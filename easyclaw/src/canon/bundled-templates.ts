@@ -37,10 +37,19 @@ type Env = NodeJS.ProcessEnv;
 export const BUNDLED_TEMPLATES_PLUGIN_ID = "team-orchestration";
 export const BUNDLED_TEMPLATES_DIRNAME = "templates";
 
-/** A checked-out repository rather than an installed package. */
+/**
+ * A checked-out repository rather than an installed package.
+ *
+ * The gateway package root is `<repo>/easyclaw`, so the repository marker is
+ * usually one level UP -- and in a git worktree `.git` is a FILE, not a
+ * directory, which `existsSync` answers for either way. An installed package
+ * has neither the marker nor an unbuilt `src` tree beside it.
+ */
 function isSourceCheckout(packageRoot: string): boolean {
+  if (!fs.existsSync(path.join(packageRoot, "src"))) return false;
   return (
-    fs.existsSync(path.join(packageRoot, ".git")) && fs.existsSync(path.join(packageRoot, "src"))
+    fs.existsSync(path.join(packageRoot, ".git")) ||
+    fs.existsSync(path.join(packageRoot, "..", ".git"))
   );
 }
 

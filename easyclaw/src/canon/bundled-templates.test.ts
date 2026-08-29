@@ -55,6 +55,17 @@ describe("where the bundled template gallery is", () => {
     );
   });
 
+  it("recognises a checkout whose git marker is a FILE one level up, as a worktree leaves it", () => {
+    // The gateway package root is `<repo>/easyclaw`, so the marker is usually
+    // the repository's, not the package's -- and in a worktree it is a file.
+    const packageRoot = make("wt", "easyclaw");
+    make("wt", "easyclaw", "src");
+    fs.writeFileSync(path.join(root, "wt", ".git"), "gitdir: /elsewhere\n");
+    const repoTemplates = make("wt", "plugin", "templates");
+
+    expect(easyBundledTemplatesDirCandidates(packageRoot)[0]).toBe(path.resolve(repoTemplates));
+  });
+
   it("uses the plugin copied beside the gateway in the image", () => {
     // No `.git`: an installed package, not a checkout.
     const packageRoot = make("app");
@@ -80,20 +91,33 @@ describe("where the bundled template gallery is", () => {
     // No package root at all: nothing to resolve beside, so the config home is
     // the only candidate and the only answer.
     expect(easyBundledTemplatesDirCandidates(null)).toEqual([path.resolve(bareMetal)]);
-    expect(resolveEasyBundledTemplatesDir()).toBe(path.resolve(bareMetal));
   });
 
-  it("names the config-home path when nothing exists, rather than throwing", () => {
+  it("names the config-home path when no candidate exists, rather than throwing", () => {
     const home = make("home-empty");
     process.env.EASY_HOME = home;
     process.env.OPENCLAW_HOME = home;
 
-    const resolved = resolveEasyBundledTemplatesDir();
+    // Driven through the pure builder: the no-parameter resolver reads THIS
+    // machine's package root, and inside a checkout that is a real directory.
+    const candidates = easyBundledTemplatesDirCandidates(path.join(root, "nowhere"));
+    for (const candidate of candidates) expect(fs.existsSync(candidate)).toBe(false);
 
     // "No such directory" is the caller's existing shape for "no templates";
     // this layer must not turn it into an exception.
-    expect(resolved).toContain(path.join("extensions", "team-orchestration", "templates"));
-    expect(fs.existsSync(resolved)).toBe(false);
+    expect(candidates.at(-1)).toContain(
+      path.join("extensions", "team-orchestration", "templates"),
+    );
+  });
+
+  it("answers the repo's own gallery when this suite runs from a checkout", () => {
+    // The no-parameter entry point, exercised for real rather than steered:
+    // running the tests IS the source-checkout layout, and a developer must get
+    // the repo's templates rather than an unrelated local install's.
+    const resolved = resolveEasyBundledTemplatesDir();
+
+    expect(resolved.endsWith(path.join("plugin", "templates"))).toBe(true);
+    expect(fs.existsSync(path.join(resolved, "packs"))).toBe(true);
   });
 
   it("never returns a relative path, whatever the candidates were built from", () => {
