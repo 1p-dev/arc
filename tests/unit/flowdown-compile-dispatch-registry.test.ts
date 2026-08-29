@@ -14,7 +14,7 @@ import {
   refreshFlowdownCompileDispatches,
   releaseFlowdownCompileDispatch,
   reserveFlowdownCompileDispatch,
-} from "../../plugin/src/flowdownCompileDispatchRegistry.js";
+} from "../../easyclaw/src/flowdown/compile-dispatch-registry.js";
 
 /**
  * The compile-dispatch table is the lane claim for a Flowdown build: one row per

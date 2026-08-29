@@ -39,7 +39,7 @@ import {
   bindFlowdownCompilePlan,
   getFlowdownCompileDispatch,
   verifyFlowdownCompileContext,
-} from "../flowdownCompileDispatchRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown";
 import {
   assertFlowdownModernBuildAcceptance,
   createFlowdownCompilerBuildAdmission,

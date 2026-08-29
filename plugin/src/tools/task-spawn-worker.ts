@@ -70,7 +70,7 @@ import {
   reserveFlowdownCompileDispatch,
   type FlowdownCompileDispatchStage,
   verifyFlowdownCompileContext,
-} from "../flowdownCompileDispatchRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown";
 import { verifyFlowdownRevisionBase } from "../flowdownRevision.js";
 
 const log = getTaggedLogger("task-spawn-worker");

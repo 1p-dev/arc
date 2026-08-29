@@ -18,7 +18,7 @@ import {
   getFlowdownCompileDispatch,
   reserveFlowdownCompileDispatch,
   verifyFlowdownCompileContext,
-} from "../../plugin/src/flowdownCompileDispatchRegistry.js";
+} from "../../easyclaw/src/flowdown/compile-dispatch-registry.js";
 import {
   classifyFlowdownIngress,
   flowdownIngressContractCoversProfile,

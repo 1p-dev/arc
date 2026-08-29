@@ -35,7 +35,7 @@ import {
   recordWorkerSpawn,
 } from "easy/plugin-sdk/easy-jobs";
 import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
-import type { FlowdownCompileDispatch } from "../../plugin/src/flowdownCompileDispatchRegistry.js";
+import type { FlowdownCompileDispatch } from "../../easyclaw/src/flowdown/compile-dispatch-registry.js";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const WORKER = "flowdown-compiler";

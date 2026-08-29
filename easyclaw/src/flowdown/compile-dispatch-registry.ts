@@ -1,9 +1,25 @@
+/**
+ * The Flowdown compile lane claim: one row per (jobId, stage) in
+ * `flow_compile_dispatches`, holding the task that owns the lane and the plan
+ * hash that seals it.
+ *
+ * There is no module state here on purpose -- every mutator goes straight to
+ * the orchestration database. That is what lets the plugin's build tools and
+ * the gateway agree about who holds a lane without a singleton between them,
+ * and it is why this module needed no two-graph proof when it moved.
+ *
+ * Placed in `flowdown/` ahead of chunk 17, which owns the rest of the domain
+ * and may relocate this into the `store/` layer its plan describes. It moved
+ * early only because the workspace file tools read it to decide whether
+ * plan.md is locked.
+ */
+
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
-import type { Job } from "easy/plugin-sdk/easy-orchestration";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import type { Job } from "../orchestration/types.js";
 
 export type FlowdownCompileDispatchStage = "planner" | "compiler";
 

@@ -1,5 +1,5 @@
-import type { FlowdownCompileDispatch } from "./flowdownCompileDispatchRegistry.js";
-import { clearFlowdownCompileDispatches, refreshFlowdownCompileDispatches } from "./flowdownCompileDispatchRegistry.js";
+import type { FlowdownCompileDispatch } from "easy/plugin-sdk/easy-flowdown";
+import { clearFlowdownCompileDispatches, refreshFlowdownCompileDispatches } from "easy/plugin-sdk/easy-flowdown";
 import { consumeIssuedFlowdownJobDispatchPermit } from "./flowdownDispatchPermitRegistry.js";
 import { persistJobRecord, publishJobSaved } from "easy/plugin-sdk/easy-jobs";
 import { rollbackClaim } from "./tools/task-claim.js";

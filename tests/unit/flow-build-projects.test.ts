@@ -38,7 +38,7 @@ vi.mock("../../plugin/src/flowdownOperatorPreflight.js", () => ({
   verifyFlowdownOperatorPreflightPermit: mocks.verifyFlowdownOperatorPreflightPermit,
 }));
 
-vi.mock("../../plugin/src/flowdownCompileDispatchRegistry.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/compile-dispatch-registry.js", () => ({
   getFlowdownCompileDispatch: mocks.getFlowdownCompileDispatch,
   verifyFlowdownCompileContext: mocks.verifyFlowdownCompileContext,
 }));
