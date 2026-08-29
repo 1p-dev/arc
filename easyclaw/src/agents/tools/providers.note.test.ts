@@ -19,7 +19,12 @@ import { describe, expect, it } from "vitest";
  * Asserted against the source text rather than a rendered call because the
  * note is a constant: what ships is exactly what is written here.
  */
-const NOTE = readFileSync(path.resolve(__dirname, "providers.ts"), "utf8");
+// A DISK read of the module's own source, not an import: the note is a
+// constant and what ships is exactly what is written there. `import.meta.dirname`
+// rather than `__dirname` -- this is an ES module in the gateway lane, where
+// `__dirname` does not exist. The read is why this suite had to travel with the
+// file: an import census would never have found it.
+const NOTE = readFileSync(path.resolve(import.meta.dirname, "providers.ts"), "utf8");
 
 function listNote(): string {
   const marker = "`providers` = connected provider rows";

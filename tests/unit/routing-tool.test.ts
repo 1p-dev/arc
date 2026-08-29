@@ -10,15 +10,18 @@ let unavailable: Array<{ modelKey: string; reason: string }>;
 let diagnostics: Array<Record<string, unknown>>;
 let setError: Error | null;
 
-vi.mock("easy/plugin-sdk/easy-gateway", () => ({
-  // Full surface: this seam carries both the loopback client and the subagent
-  // backends, so a factory naming only what this file stubs would blank the
-  // rest for every other importer in the graph. Entries below override these.
+/**
+ * The tool moved to the gateway in chunk 11 and imports the loopback client
+ * DIRECTLY, so a mock of `easy/plugin-sdk/easy-gateway` would be INERT here --
+ * the suite would pass while every call opened a real connection. The mock
+ * follows the import.
+ *
+ * Enumerated rather than spread over `importOriginal`: the real client's graph
+ * reaches the session tools and fails at import inside a unit suite.
+ */
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
-  createPluginSubagentBackend: vi.fn(),
-  shouldFallbackToLoopbackSubagent: vi.fn(() => false),
-  createLoopbackGatewaySubagentBackend: vi.fn(),
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
     fn({
       request: async (method: string, params: Record<string, unknown>) => {
@@ -49,12 +52,13 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
     }),
 }));
 
-vi.mock("easy/plugin-sdk/easy-model-tool-support", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+// Same reason as the client mock above: the tool is a gateway module now and
+// imports the billing helper directly, so mocking the seam would be inert.
+vi.mock("../../easyclaw/src/agents/tools/model-billing.js", () => ({
   isSubscriptionServed: () => true,
 }));
 
-import { createRoutingTool } from "../../plugin/src/tools/routing.js";
+import { createRoutingTool } from "../../easyclaw/src/agents/tools/routing.js";
 
 const run = (params: Record<string, unknown>) =>
   createRoutingTool().execute("routing-test", params) as Promise<Record<string, unknown>>;

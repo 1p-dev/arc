@@ -5,12 +5,12 @@
  * browser capture, and the gateway resolves it inside the provider boundary.
  */
 
-import type { VaultRef } from "easy/plugin-sdk/vault";
-import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
+import type { VaultRef } from "../../vault/types.js";
+import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import {
   modelRoutingKey,
   type RoutingUnavailableModel,
-} from "easy/plugin-sdk/easy-model-tool-support";
+} from "./model-routing-status.js";
 
 const NativeVaultRefSchema = {
   type: "object",

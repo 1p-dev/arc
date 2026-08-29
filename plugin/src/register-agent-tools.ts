@@ -45,8 +45,7 @@ import { createAgentForgeTool } from "./tools/agent-forge.js";
 import { createForgePackOpenTool } from "./tools/forge-pack-open.js";
 import { createWhoamiTool, createProvidersInfoTool } from "./tools/whoami.js";
 import { createModelsTool } from "./tools/models.js";
-import { createRoutingTool } from "./tools/routing.js";
-import { createProvidersTool } from "./tools/providers.js";
+import { createProvidersTool, createRoutingTool } from "easy/plugin-sdk/easy-agent-model-tools";
 import {
   createSandboxWorkspaceShareTool,
   createSandboxWorkspaceUnshareTool,

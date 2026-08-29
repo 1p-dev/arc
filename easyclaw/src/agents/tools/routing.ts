@@ -19,8 +19,8 @@
  * the gateway's routing.set write boundary.
  */
 
-import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
-import { isSubscriptionServed } from "easy/plugin-sdk/easy-model-tool-support";
+import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { isSubscriptionServed } from "./model-billing.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
