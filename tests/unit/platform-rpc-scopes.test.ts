@@ -1,0 +1,172 @@
+/**
+ * Chunk 14 (site admin / platform) pin: the operator scope every gateway RPC
+ * this chunk owns resolves to, and the `hello` advertisement that carries the
+ * names to clients.
+ *
+ * Why a scope pin exists at all. A plugin-registered method is NOT in
+ * `METHOD_SCOPE_GROUPS`, so `authorizeOperatorScopesForMethod` falls to the
+ * WRITE default (engram/events/2026/06/10.md, /06/14.md). A method that becomes
+ * a CORE handler must be classified explicitly, because `method-scopes.test.ts`
+ * fails on an unclassified `coreGatewayHandlers` key. Those two facts pull in
+ * opposite directions during a migration: the safe landing is an explicit
+ * WRITE_SCOPE row that resolves to exactly what the default resolved to. This
+ * file is the ratchet -- it fails if any of the 28 names changes what it asks
+ * for, whichever side of the move it sits on.
+ *
+ * The `update.*` rows are the prefix rule (`ADMIN_METHOD_PREFIXES`), not listed
+ * names, so they are pinned as the prefix's answer rather than as a table entry.
+ */
+import { describe, expect, it } from "vitest";
+
+import {
+  authorizeOperatorScopesForMethod,
+  isGatewayMethodClassified,
+  resolveRequiredOperatorScopeForMethod,
+} from "../../easyclaw/src/gateway/method-scopes.js";
+import { listGatewayMethods } from "../../easyclaw/src/gateway/server-methods-list.js";
+
+/** Every gateway RPC name in chunk 14's scope, with the scope it resolves to today. */
+const CHUNK_14_METHOD_SCOPES = {
+  // rpc/admin.ts -- unclassified today, so the WRITE default.
+  "gateway.restart": "operator.write",
+  "agent-tags.list": "operator.write",
+  "agent-tags.get": "operator.write",
+  "agent-tags.set": "operator.write",
+  "agent-tags.reorder": "operator.write",
+  "agent-tags.bulk": "operator.write",
+  // rpc/surface.ts
+  "surface.presence": "operator.write",
+  // rpc/todo.ts
+  "todo.get": "operator.write",
+  // rpc/debug.ts -- the ONLY chunk-14 family already classified by name, and
+  // deliberately split: the reads answer a question, the three below write a
+  // file or mutate process-wide inspector state (#269).
+  "debug.eventloop": "operator.read",
+  "debug.meminfo": "operator.read",
+  "debug.forge_search": "operator.read",
+  "debug.session.list": "operator.read",
+  "debug.session.read": "operator.read",
+  "debug.session.tokenUsage": "operator.read",
+  "debug.heapsnapshot": "operator.write",
+  "debug.profile.start": "operator.write",
+  "debug.profile.stop": "operator.write",
+  // rpc/status.ts
+  "health.ready": "operator.write",
+  "onboarding.status": "operator.write",
+  "onboarding.kickoff": "operator.write",
+  "update.status": "operator.admin",
+  "update.clear": "operator.admin",
+  "update.skip": "operator.admin",
+  "update.dev.preview": "operator.admin",
+  // rpc/observe.ts
+  "observe.sessions.list": "operator.write",
+  "observe.session.get": "operator.write",
+  // site-settings.ts
+  "site.settings.get": "operator.write",
+  "site.settings.set": "operator.write",
+} as const satisfies Record<string, "operator.read" | "operator.write" | "operator.admin">;
+
+type ChunkMethod = keyof typeof CHUNK_14_METHOD_SCOPES;
+
+const METHOD_NAMES = Object.keys(CHUNK_14_METHOD_SCOPES) as ChunkMethod[];
+
+describe("chunk 14 gateway RPC scopes", () => {
+  it("covers all 28 methods the chunk registers", () => {
+    expect(METHOD_NAMES).toHaveLength(28);
+  });
+
+  it.each(METHOD_NAMES)("%s answers the same scope question", (method) => {
+    const expected = CHUNK_14_METHOD_SCOPES[method];
+    // A caller holding exactly the required scope is allowed.
+    expect(authorizeOperatorScopesForMethod(method, [expected])).toEqual({ allowed: true });
+    // A caller holding none of it is refused, naming the scope it is short of.
+    expect(authorizeOperatorScopesForMethod(method, [])).toEqual({
+      allowed: false,
+      missingScope: expected,
+    });
+    // operator.admin is the master key everywhere.
+    expect(authorizeOperatorScopesForMethod(method, ["operator.admin"])).toEqual({ allowed: true });
+  });
+
+  it("keeps the read/write split inside the debug family", () => {
+    // A read-only operator client (the shared-token CLI path grants none of
+    // these, which is why the split matters for the UI, not the CLI).
+    for (const method of [
+      "debug.eventloop",
+      "debug.meminfo",
+      "debug.forge_search",
+      "debug.session.list",
+      "debug.session.read",
+      "debug.session.tokenUsage",
+    ] as const) {
+      expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({
+        allowed: true,
+      });
+    }
+    for (const method of [
+      "debug.heapsnapshot",
+      "debug.profile.start",
+      "debug.profile.stop",
+    ] as const) {
+      expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({
+        allowed: false,
+        missingScope: "operator.write",
+      });
+    }
+  });
+
+  it("gates the whole update family on admin through the prefix rule", () => {
+    for (const method of [
+      "update.status",
+      "update.clear",
+      "update.skip",
+      "update.dev.preview",
+    ] as const) {
+      // Not a listed name -- the answer comes from ADMIN_METHOD_PREFIXES, so a
+      // write-scoped operator is refused.
+      expect(authorizeOperatorScopesForMethod(method, ["operator.write"])).toEqual({
+        allowed: false,
+        missingScope: "operator.admin",
+      });
+      expect(resolveRequiredOperatorScopeForMethod(method)).toBe("operator.admin");
+    }
+  });
+
+  it("records which of the 28 are classified by name today", () => {
+    // The debug family and the update prefix are classified; the rest resolve
+    // to the WRITE default and report as unclassified. When a name moves to a
+    // core handler it MUST become classified, so this list only ever shrinks.
+    const unclassified = METHOD_NAMES.filter((method) => !isGatewayMethodClassified(method));
+    expect(unclassified).toEqual([
+      "gateway.restart",
+      "agent-tags.list",
+      "agent-tags.get",
+      "agent-tags.set",
+      "agent-tags.reorder",
+      "agent-tags.bulk",
+      "surface.presence",
+      "todo.get",
+      "health.ready",
+      "onboarding.status",
+      "onboarding.kickoff",
+      "observe.sessions.list",
+      "observe.session.get",
+      "site.settings.get",
+      "site.settings.set",
+    ]);
+  });
+});
+
+describe("chunk 14 methods in the gateway hello advertisement", () => {
+  // `listGatewayMethods()` is BASE_METHODS + the projects handler keys + channel
+  // methods -- NOT `coreGatewayHandlers`. A method that stops being registered
+  // by the plugin therefore leaves `features.methods` unless its handler map is
+  // spread into the list, which is what the `projectsHandlers` entry there is.
+  // Today none of the 28 is in the base list: they all arrive through the
+  // plugin's registration. This records that starting point.
+  it("has none of the 28 in the base list while the plugin still registers them", () => {
+    const advertised = new Set(listGatewayMethods());
+    const present = METHOD_NAMES.filter((method) => advertised.has(method));
+    expect(present).toEqual([]);
+  });
+});
