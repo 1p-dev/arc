@@ -34,7 +34,7 @@
 // All verbs sit under the namespace flow.runtime.* (matches v3
 // conventions). The CLI maps shorter command names to these.
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { appendRuntimeEvent, newId } from "../flowRegistry.js";
 import { createWait } from "./runWaits.js";
 import { getState, setState, deleteState } from "./runState.js";

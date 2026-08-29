@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getTool, isOwnerOnlyTool, searchTools } from "openclaw/plugin-sdk/easy-tool-registry";
+import { getTool, isOwnerOnlyTool, searchTools } from "easy/plugin-sdk/easy-tool-registry";
 
 describe("tool registry", () => {
   it("advertises bounded session-history navigation in discovery results", () => {

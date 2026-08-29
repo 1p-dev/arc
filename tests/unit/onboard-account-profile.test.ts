@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 
-vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
+vi.mock("easy/plugin-sdk/provider-auth", async () => {
   const [profiles, store, integrity, credentialState] = await Promise.all([
     import("../../easyclaw/src/agents/auth-profiles/profiles.js"),
     import("../../easyclaw/src/agents/auth-profiles/store.js"),

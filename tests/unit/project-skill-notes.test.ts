@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const testPaths = vi.hoisted(() => ({ customSkillsDir: "" }));
 
-vi.mock("openclaw/plugin-sdk/easy-paths", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/easy-paths", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getCustomSkillsDir: () => testPaths.customSkillsDir,
 }));
@@ -27,9 +27,9 @@ import {
   readProjectSkillFile,
   resolveProjectSkillDirectory,
 } from "../../easyclaw/src/plugin-sdk/projects.js";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import * as pluginProjects from "openclaw/plugin-sdk/projects";
-import { createProject, setSessionProjectId } from "openclaw/plugin-sdk/projects";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import * as pluginProjects from "easy/plugin-sdk/projects";
+import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
 import {
   readSkillNoteSources,
   sharedSkillNotesDir,

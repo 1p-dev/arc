@@ -106,7 +106,7 @@ export function createFoldSourcesTool(
           ? undefined
           : currentProjectProvider
             ? await currentProjectProvider(sessionKey)
-            : await import("openclaw/plugin-sdk/projects").then(({ getSessionProjectId }) =>
+            : await import("easy/plugin-sdk/projects").then(({ getSessionProjectId }) =>
                 getSessionProjectId(sessionKey ?? ""));
         const service = await resolveService(serviceProvider);
         const context = {

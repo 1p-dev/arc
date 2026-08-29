@@ -11,13 +11,13 @@ import * as nodePath from "path";
 import {
   createEasySessionTranscriptHeader,
   CURRENT_EASY_SESSION_VERSION,
-} from "openclaw/plugin-sdk/session-transcript";
-import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
-import { loadSessionMeta, parseAgentIdFromKey, resolveSessionFile } from "openclaw/plugin-sdk/easy-session-files";
+} from "easy/plugin-sdk/session-transcript";
+import { getStateDir } from "easy/plugin-sdk/easy-paths";
+import { loadSessionMeta, parseAgentIdFromKey, resolveSessionFile } from "easy/plugin-sdk/easy-session-files";
 import { workspaceGet } from "./tools/workspace-manager.js";
-import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
-import { resolveAgentDir } from "openclaw/plugin-sdk/agent-runtime";
-import { transcribeAudioFileWithProvider } from "openclaw/plugin-sdk/media-understanding-runtime";
+import { SessionStore } from "easy/plugin-sdk/config-runtime";
+import { resolveAgentDir } from "easy/plugin-sdk/agent-runtime";
+import { transcribeAudioFileWithProvider } from "easy/plugin-sdk/media-understanding-runtime";
 import { requireWorkspaceFileAccess } from "./workspace-access.js";
 
 export type ChatAppendRole = "user" | "assistant";

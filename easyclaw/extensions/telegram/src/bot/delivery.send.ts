@@ -1,6 +1,6 @@
+import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
+import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
 import { type Bot, GrammyError } from "grammy";
-import { formatErrorMessage } from "openclaw/plugin-sdk/infra-runtime";
-import type { RuntimeEnv } from "openclaw/plugin-sdk/runtime-env";
 import { withTelegramApiErrorLogging } from "../api-logging.js";
 import { markdownToTelegramHtml } from "../format.js";
 import { buildInlineKeyboard } from "../send.js";

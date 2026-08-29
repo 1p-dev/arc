@@ -21,13 +21,13 @@ import {
   getChatCatalogDb,
   setChatCatalogDbPathForTests,
   type ChatTrashProofSnapshotV1,
-} from "openclaw/plugin-sdk/chat-catalog";
+} from "easy/plugin-sdk/chat-catalog";
 
 import {
   reapPassthroughSessionsOnce,
   type PassthroughReaperDependencies,
 } from "../../plugin/src/passthrough-reaper.js";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   upsertCompactionReport,
   type CompactionReportRecord,

@@ -1,4 +1,4 @@
-import * as providerAuth from "openclaw/plugin-sdk/provider-auth";
+import * as providerAuth from "easy/plugin-sdk/provider-auth";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildOpenAICodexImageGenerationProvider } from "./codex-image-generation-provider.js";
 
@@ -173,9 +173,7 @@ describe("OpenAI Codex image-generation provider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         text: async () =>
-          sseStream([
-            { type: "response.failed", error: { message: "moderation_blocked" } },
-          ]),
+          sseStream([{ type: "response.failed", error: { message: "moderation_blocked" } }]),
       }),
     );
 

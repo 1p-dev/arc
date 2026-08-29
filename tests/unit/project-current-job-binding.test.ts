@@ -8,27 +8,27 @@ const mocks = vi.hoisted(() => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "project-change-notice" })),
 }));
 
-vi.mock("openclaw/plugin-sdk/system-entry", () => ({
+vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntry: mocks.appendSystemEntry,
 }));
 
-vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
+vi.mock("easy/plugin-sdk/config-runtime", () => ({
   SessionStore: {
     mutate: vi.fn(async () => undefined),
   },
 }));
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   createProject,
   getSessionProjectId,
   linkEntity,
   setSessionProjectId,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import { insertRun, saveJob } from "../../plugin/src/registry.js";
 import { createProjectCurrentTool } from "../../plugin/src/tools/project-current.js";
-import type { Job, Run } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, Run } from "easy/plugin-sdk/easy-orchestration";
 import { recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
 
 let directory: string;

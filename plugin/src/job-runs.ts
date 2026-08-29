@@ -1,4 +1,4 @@
-import type { Job, Run } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, Run } from "easy/plugin-sdk/easy-orchestration";
 
 /**
  * Reconcile the denormalised job run order with the authoritative run rows.

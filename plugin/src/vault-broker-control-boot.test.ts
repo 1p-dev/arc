@@ -14,7 +14,7 @@ const KEYRING_ERROR =
 
 const getVaultService = vi.hoisted(() => vi.fn());
 
-vi.mock("openclaw/plugin-sdk/vault", () => ({ getVaultService }));
+vi.mock("easy/plugin-sdk/vault", () => ({ getVaultService }));
 
 import {
   resetVaultBrokerControlForTests,

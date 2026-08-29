@@ -24,7 +24,7 @@ import {
  * `loadSessionEntry` (the system-entry writer above all) do not carry the hub's
  * listing and group machinery, which imports the subagent registry and, through
  * it, the whole agent runner and every channel extension. Measured 2026-08-29:
- * that one import made `openclaw/plugin-sdk/easy-sessions` an 8,684-module graph.
+ * that one import made `easy/plugin-sdk/easy-sessions` an 8,684-module graph.
  *
  * `loadSessionEntry` is the per-turn hot path (2026-06-14: whole-store reads cost
  * 250 ms per call at 22k sessions); its point-query semantics are pinned in

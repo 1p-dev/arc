@@ -14,7 +14,7 @@
 //
 // rt.asks.list is also here as it's the read-side for the same table.
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import type { FlowShape } from "../../../flowdown/lib/types.js";
 import { randomUUID } from "node:crypto";
 import { createAsk, listAsks as listPendingAsks, markCompleted, markFailed, markTimedOut } from "./pendingAsks.js";

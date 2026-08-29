@@ -1,7 +1,7 @@
-import { formatCliCommand } from "openclaw/plugin-sdk/cli-runtime";
-import type { PollInput } from "openclaw/plugin-sdk/media-runtime";
-import { DEFAULT_ACCOUNT_ID } from "openclaw/plugin-sdk/routing";
-import { resolveGlobalSingleton } from "openclaw/plugin-sdk/text-runtime";
+import { formatCliCommand } from "easy/plugin-sdk/cli-runtime";
+import type { PollInput } from "easy/plugin-sdk/media-runtime";
+import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/routing";
+import { resolveGlobalSingleton } from "easy/plugin-sdk/text-runtime";
 
 export type ActiveWebSendOptions = {
   gifPlayback?: boolean;

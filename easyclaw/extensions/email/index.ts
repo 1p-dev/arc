@@ -5,7 +5,7 @@
 // host-binding seam for host code that wants to drive the plugin directly
 // (e.g. wire the operator-inbox alert emitter).
 
-import { defineChannelPluginEntry } from "openclaw/plugin-sdk/core";
+import { defineChannelPluginEntry } from "easy/plugin-sdk/core";
 import { CHANNEL_ID, emailChannelPlugin, setEmailChannelStateDirResolver } from "./src/channel.js";
 import { setEmailRuntime } from "./src/runtime.js";
 

@@ -7,15 +7,15 @@
 
 import * as fs from "fs/promises";
 import { statSync } from "node:fs";
-import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
+import { SessionStore } from "easy/plugin-sdk/config-runtime";
 import * as path from "path";
-import { getStateDir, statePath } from "openclaw/plugin-sdk/easy-paths";
-import { buildSandboxConstraints } from "openclaw/plugin-sdk/easy-job-sandbox";
-import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getStateDir, statePath } from "easy/plugin-sdk/easy-paths";
+import { buildSandboxConstraints } from "easy/plugin-sdk/easy-job-sandbox";
+import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 export { deriveRunStatus } from "./job-safety.js";
 import { saveJob } from "./registry.js";
 import { initLocalWorkspace } from "./workspace.js";
-import type { Job, Run, Task, WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, Run, Task, WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 import { truncateForModel } from "./truncate-for-model.js";
 
 export function workspaceErrorMessage(error: unknown): string {

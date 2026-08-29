@@ -19,7 +19,7 @@
  * the gateway's routing.set write boundary.
  */
 
-import { withLoopbackGateway } from "openclaw/plugin-sdk/easy-gateway";
+import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
 import { isSubscriptionServed } from "./model-billing.js";
 
 function ok(data: Record<string, unknown>) {

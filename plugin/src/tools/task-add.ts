@@ -1,10 +1,10 @@
 import { randomUUID } from "crypto";
-import { TaskAddInput } from "openclaw/plugin-sdk/easy-tool-registry";
+import { TaskAddInput } from "easy/plugin-sdk/easy-tool-registry";
 import { appendActivity, buildActivity, getJob, listRuns, listTasks, insertRun, updateRun, appendJobRunId, insertTask } from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
-import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
+import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { authoriseRunMutation, refusedContent } from "./task-authorise.js";
-import type { Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Run, Task } from "easy/plugin-sdk/easy-orchestration";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";
 
 const log = getTaggedLogger("task-add");

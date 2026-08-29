@@ -1,8 +1,8 @@
-import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
-import { createProviderApiKeyAuthMethod } from "openclaw/plugin-sdk/provider-auth";
-import { normalizeProviderId, type ModelProviderConfig } from "openclaw/plugin-sdk/provider-models";
-import { fetchKimiCodeUsage } from "openclaw/plugin-sdk/provider-usage";
-import { isRecord } from "openclaw/plugin-sdk/text-runtime";
+import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
+import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
+import { normalizeProviderId, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import { fetchKimiCodeUsage } from "easy/plugin-sdk/provider-usage";
+import { isRecord } from "easy/plugin-sdk/text-runtime";
 import { applyKimiCodeConfig, KIMI_CODING_MODEL_REF } from "./onboard.js";
 import { buildKimiCodingProvider, KIMI_BASE_URL } from "./provider-catalog.js";
 

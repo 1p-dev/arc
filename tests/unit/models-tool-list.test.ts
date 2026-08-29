@@ -69,7 +69,7 @@ const CATALOG = [
   },
 ];
 
-vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
   // rest for every other importer in the graph. Entries below override these.
@@ -91,7 +91,7 @@ vi.mock("../../plugin/src/onboard-auth.js", () => ({
   checkOnboardStatus: () => ({ providers: [{ provider: "anthropic" }, { provider: "zai" }] }),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
+vi.mock("easy/plugin-sdk/easy-paths", () => ({
   getStateDir: () => "/tmp/state",
 }));
 

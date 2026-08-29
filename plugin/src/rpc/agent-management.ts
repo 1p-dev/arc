@@ -3,20 +3,20 @@ import {
   mutateConfigFile,
   registeredAgentIdsFromConfig,
   SKIP_WRITE,
-} from "openclaw/plugin-sdk/easy-config";
+} from "easy/plugin-sdk/easy-config";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { getConfigPath, getWorkspacesDir } from "openclaw/plugin-sdk/easy-paths";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import { getConfigPath, getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
 
 import { registerAgentToolsRpc } from "../tools/agent-tools-rpc.js";
-import { emitSessionIndexUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { emitSessionIndexUpdated } from "easy/plugin-sdk/easy-domain-events";
 import {
   sessionIndexGet,
   sessionIndexSetKind,
 } from "../session-index.js";
 import { seedAuthoritativeSessionTitle } from "../session-title-authority.js";
-import { parseAgentIdFromKey } from "openclaw/plugin-sdk/easy-session-files";
+import { parseAgentIdFromKey } from "easy/plugin-sdk/easy-session-files";
 import { forgeActiveSessions } from "../forge-directive.js";
 import { flowEditorSessions } from "../flow-editor-directive.js";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
@@ -59,7 +59,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     const gate = (globalThis as any).__aaStartupGate as { profilesReady?: Promise<void> } | undefined;
     if (gate?.profilesReady) await gate.profilesReady;
     const detail = readAgentsProfilesDetailFlag(params);
-    const { getAllAgentProfiles } = await import("openclaw/plugin-sdk/easy-agents");
+    const { getAllAgentProfiles } = await import("easy/plugin-sdk/easy-agents");
     let profiles = getAllAgentProfiles();
 
     // openclaw.json is the registration authority: only registered agents are
@@ -133,9 +133,9 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       return;
     }
 
-    const { getAgentProfile } = await import("openclaw/plugin-sdk/easy-agents");
-    const { clearAgentProfileCache } = await import("openclaw/plugin-sdk/agent-runtime");
-    const { persistAgentProfile, persistPreloadSkills } = await import("openclaw/plugin-sdk/easy-agents");
+    const { getAgentProfile } = await import("easy/plugin-sdk/easy-agents");
+    const { clearAgentProfileCache } = await import("easy/plugin-sdk/agent-runtime");
+    const { persistAgentProfile, persistPreloadSkills } = await import("easy/plugin-sdk/easy-agents");
     const existing = getAgentProfile(agentId);
     if (!existing) {
       respond(false, { error: "agent_not_found" });
@@ -248,7 +248,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
   // a lock overlay. Cheap (mtime-cached read of openclaw.json).
   api.registerGatewayMethod("agent.sandbox.list", ({ respond }: any) => {
     try {
-      const { listSandboxedAgents } = require("openclaw/plugin-sdk/easy-agents");
+      const { listSandboxedAgents } = require("easy/plugin-sdk/easy-agents");
       respond(true, { sandboxed: listSandboxedAgents() });
     } catch (err) {
       respond(false, { error: "sandbox_list_failed", message: String(err) });

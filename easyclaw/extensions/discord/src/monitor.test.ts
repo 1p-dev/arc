@@ -897,16 +897,16 @@ const { enqueueSystemEventSpy, resolveAgentRouteMock } = vi.hoisted(() => ({
   })),
 }));
 
-vi.mock("openclaw/plugin-sdk/infra-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/infra-runtime")>();
+vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("easy/plugin-sdk/infra-runtime")>();
   return {
     ...actual,
     enqueueSystemEvent: enqueueSystemEventSpy,
   };
 });
 
-vi.mock("openclaw/plugin-sdk/routing", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/routing")>();
+vi.mock("easy/plugin-sdk/routing", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("easy/plugin-sdk/routing")>();
   return {
     ...actual,
     resolveAgentRoute: resolveAgentRouteMock,

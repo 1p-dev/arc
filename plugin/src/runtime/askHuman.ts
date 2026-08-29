@@ -21,7 +21,7 @@
 // `rt.notify_human` is one-way: it sends a message and returns. No
 // pending_asks row, no correlationId.
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createAsk } from "./pendingAsks.js";
 import { resolveAskTarget } from "./targetResolver.js";

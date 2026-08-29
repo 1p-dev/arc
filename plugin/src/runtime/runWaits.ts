@@ -5,7 +5,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { SQLInputValue } from "node:sqlite";
-import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
 import type { EventMatcher, FlowRunWait, FlowRunWaitStatus } from "./types.js";
 
 type Row = Record<string, unknown>;

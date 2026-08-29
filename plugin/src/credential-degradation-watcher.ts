@@ -12,8 +12,8 @@
 //
 // Fail-open: the SDK seam is imported dynamically and feature-detected, so a
 // plugin deployed against an older gateway simply logs once and does nothing.
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import type { CredentialDegradationEvent } from "openclaw/plugin-sdk/vault";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import type { CredentialDegradationEvent } from "easy/plugin-sdk/vault";
 import { askOperator, cancelOperatorRequest, type OperatorRequestSource } from "./operatorChannel.js";
 
 const SOURCE: OperatorRequestSource = { kind: "agent", agentId: "system" };
@@ -65,7 +65,7 @@ export function startCredentialDegradationWatcher(api: OpenClawPluginApi): void 
     return;
   }
   g.__credentialDegradationWatcherStarted = true;
-  void import("openclaw/plugin-sdk/vault")
+  void import("easy/plugin-sdk/vault")
     .then((seam) => {
       const subscribe = (
         seam as {

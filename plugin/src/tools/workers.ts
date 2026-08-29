@@ -1,4 +1,4 @@
-import type { WorkerRun, WorkerRunStatus } from "openclaw/plugin-sdk/easy-orchestration";
+import type { WorkerRun, WorkerRunStatus } from "easy/plugin-sdk/easy-orchestration";
 import {
   getWorkerRunBySession,
   listWorkerRuns,

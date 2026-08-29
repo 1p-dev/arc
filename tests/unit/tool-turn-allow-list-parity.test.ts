@@ -30,7 +30,7 @@ vi.mock("../../plugin/src/conversation-modes.js", () => ({
 }));
 
 let injectedLoadedTools: string[] = [];
-vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
+vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
   const actual = (await importOriginal()) as { SessionStore: Record<string, unknown> };
   return {
     ...actual,
@@ -44,9 +44,9 @@ vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
 import {
   resolveTurnAllowList,
   type ToolVisibilityTurnInputs,
-} from "openclaw/plugin-sdk/tool-policy";
+} from "easy/plugin-sdk/tool-policy";
 import { __clearAllowlistCache } from "../../plugin/src/agent-tool-allowlist.js";
-import { listGroups, resolveTools, type ToolGroup } from "openclaw/plugin-sdk/tool-policy";
+import { listGroups, resolveTools, type ToolGroup } from "easy/plugin-sdk/tool-policy";
 import { getDefaultConfig, type AgentRoleHint } from "../../plugin/src/prompt-config.js";
 import {
   gatherToolVisibilityTurnInputs,

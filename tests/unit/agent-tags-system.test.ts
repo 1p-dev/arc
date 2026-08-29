@@ -4,19 +4,19 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   getAgentTags,
   setAgentTags,
   syncSystemAgentProjectPolicy,
-} from "openclaw/plugin-sdk/easy-projects-scope";
+} from "easy/plugin-sdk/easy-projects-scope";
 import {
   DEFAULT_PROJECT_ID,
   bulkMembership,
   createProject,
   getProject,
   setSystemAgentIds,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 let directory = "";
 

@@ -14,18 +14,18 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   DEFAULT_PROJECT_ID,
   clearProjectEntityPresenceChecks,
-} from "openclaw/plugin-sdk/projects";
-import { bulkMembership, createProject, linkEntity } from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
+import { bulkMembership, createProject, linkEntity } from "easy/plugin-sdk/projects";
 import {
   ensureProjectEntityLinked,
   reconcileAgentProjectLinks,
   reconcileProjectEntityLinks,
   registerOrchestrationEntityPresenceChecks,
-} from "openclaw/plugin-sdk/easy-projects-scope";
+} from "easy/plugin-sdk/easy-projects-scope";
 
 let directory: string;
 

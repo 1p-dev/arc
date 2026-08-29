@@ -5,8 +5,8 @@ import {
   resolveProjectIdByIdOrName,
   updateProject,
   type ProjectAvatar,
-} from "openclaw/plugin-sdk/projects";
-import { repairRequiredSystemAgentTags } from "openclaw/plugin-sdk/easy-projects-scope";
+} from "easy/plugin-sdk/projects";
+import { repairRequiredSystemAgentTags } from "easy/plugin-sdk/easy-projects-scope";
 import {
   createProvisionedProject,
   ensureProjectDefaults,

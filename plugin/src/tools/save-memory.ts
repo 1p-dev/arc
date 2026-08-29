@@ -40,7 +40,7 @@ import { createHash } from "node:crypto";
 import * as path from "path";
 import { existsSync, lstatSync, realpathSync, statSync } from "fs";
 import { clearFailures } from "../turn-failures.js";
-import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
+import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import {
   appendProjectSkillNote,
   appendProjectSkillOverlayNote,
@@ -48,7 +48,7 @@ import {
   readProjectSkillNotesAt,
   replaceProjectSkillNotes,
   replaceProjectSkillOverlayNotes,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import { resolveSkillWithContext } from "../skill-resolution.js";
 import {
   appendSkillNote,

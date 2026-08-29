@@ -18,11 +18,11 @@ const mocks = vi.hoisted(() => ({
   appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true })),
 }));
 
-vi.mock("openclaw/plugin-sdk/session-transcript", () => ({
+vi.mock("easy/plugin-sdk/session-transcript", () => ({
   appendTranscriptMessage: mocks.appendTranscriptMessage,
 }));
 
-vi.mock("openclaw/plugin-sdk/system-entry", () => ({
+vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntryInSessionLane: mocks.appendSystemEntryInSessionLane,
 }));
 
@@ -35,7 +35,7 @@ vi.mock("../../plugin/src/chat-attachments.js", () => ({
   transcribeAudioAttachmentRefs: mocks.transcribeAudioAttachmentRefs,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-sessions", () => ({
+vi.mock("easy/plugin-sdk/easy-sessions", () => ({
   // A bare factory, not importOriginal: this seam's real module reaches the
   // gateway's system-entry writer and, through it, the channel extensions,
   // which the plugin test lane cannot resolve. So every export is named here
@@ -51,7 +51,7 @@ vi.mock("openclaw/plugin-sdk/easy-sessions", () => ({
   hasDynamicSurface: vi.fn(() => false),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.
@@ -59,7 +59,7 @@ vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   emitSessionIndexUpdated: mocks.emitSessionIndexUpdated,
 }));
 
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { registerChatRpcs } from "../../plugin/src/rpc/chat.js";
 
 let directory: string;

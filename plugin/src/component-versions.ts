@@ -45,9 +45,9 @@
 
 import * as fs from "fs";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
-import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
+import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
 import { foldHealth, foldStatus } from "./tools/fold-manager.js";
 import { getSearchIndexerStatus } from "./events/search-indexer.js";
 
@@ -93,18 +93,18 @@ function devDateFromStamp(v: string): string | undefined {
   return `${mo}.${dd}.${ts.slice(8, 10)}${ts.slice(10, 12)}`;
 }
 
-/** Read the running gateway's `openclaw/package.json` `.version`. */
+/** Read the running gateway's `easy/package.json` `.version`. */
 function readOpenclawPackageVersion(): string | undefined {
   try {
-    // Prefer the direct require.resolve, but modern openclaw builds don't
-    // list `./package.json` in their exports map, so we have to fall back
-    // to walking up from the package's main entry to find the file.
+    // Prefer the direct require.resolve, but the gateway does not list
+    // `./package.json` in its exports map, so we have to fall back to
+    // walking up from the package's main entry to find the file.
     let pkgPath: string | undefined;
     try {
-      pkgPath = require.resolve("openclaw/package.json");
+      pkgPath = require.resolve("easy/package.json");
     } catch {
       try {
-        const mainPath = require.resolve("openclaw");
+        const mainPath = require.resolve("easy");
         let dir = nodePath.dirname(mainPath);
         for (let i = 0; i < 8; i++) {
           const candidate = nodePath.join(dir, "package.json");

@@ -19,7 +19,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { workspaceStatePath } from "openclaw/plugin-sdk/easy-paths";
+import { workspaceStatePath } from "easy/plugin-sdk/easy-paths";
 import { type AgentRoleHint, buildSmartDefault, writePromptConfigIfMissing } from "./prompt-config.js";
 
 // ---------------------------------------------------------------------------

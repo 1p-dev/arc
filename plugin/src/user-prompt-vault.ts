@@ -9,8 +9,8 @@ import {
   type VaultRef,
   type VaultService,
   type VaultStoredItem,
-} from "openclaw/plugin-sdk/vault";
-import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
+} from "easy/plugin-sdk/vault";
+import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import {
   assertValidUserPromptCredentialName,
   InvalidCredentialNameError,

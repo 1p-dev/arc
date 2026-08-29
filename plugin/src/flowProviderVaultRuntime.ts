@@ -2,7 +2,7 @@ import {
   getVaultService,
   type VaultAuthorizationContext,
   type VaultService,
-} from "openclaw/plugin-sdk/vault";
+} from "easy/plugin-sdk/vault";
 import {
   parseFlowVaultBindingDefinitions,
   resolveFlowVaultBindingDefinition,
@@ -14,7 +14,7 @@ import {
   DEFAULT_PROJECT_ID,
   getProject,
   listProjectsForEntity,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import { getVaultBrokerControl } from "./vault-broker-control.js";
 
 type VaultBroker = ReturnType<typeof getVaultBrokerControl>;

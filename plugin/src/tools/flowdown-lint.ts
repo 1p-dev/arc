@@ -1,20 +1,20 @@
 import nodePath from "node:path";
-import { configHomePath, getConfigHome } from "openclaw/plugin-sdk/easy-paths";
+import { configHomePath, getConfigHome } from "easy/plugin-sdk/easy-paths";
 import nodeFs from "node:fs";
-import type { PluginRuntime } from "openclaw/plugin-sdk";
+import type { PluginRuntime } from "easy/plugin-sdk";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { runPass1 } from "../../../flowdown/lib/pass1.js";
 import type { ParsedFlow, LintResult } from "../../../flowdown/lib/types.js";
 import { formatJSON } from "../../../flowdown/lib/format.js";
 import { buildPass2SystemPrompt, parsePass2Response } from "../../../flowdown/lib/pass2.js";
 import { workspaceGet } from "./workspace-manager.js";
-import { getAllAgentProfiles, isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
-import { listProjectSkills } from "openclaw/plugin-sdk/projects";
+import { getAllAgentProfiles, isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
+import { listProjectSkills } from "easy/plugin-sdk/projects";
 import {
   resolveActiveProjectId,
   type SkillResolutionContext,
 } from "../skill-resolution.js";
-import { listTools as listRegisteredTools } from "openclaw/plugin-sdk/easy-tool-registry";
+import { listTools as listRegisteredTools } from "easy/plugin-sdk/easy-tool-registry";
 import {
   isPathWithinWorkspace,
   requireWorkspacePathAccess,

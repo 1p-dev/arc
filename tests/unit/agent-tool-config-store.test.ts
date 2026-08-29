@@ -9,7 +9,7 @@ import {
   getAllAgentToolConfigs,
   loadToolConfigCache,
   setAgentToolConfig,
-} from "openclaw/plugin-sdk/easy-tool-registry";
+} from "easy/plugin-sdk/easy-tool-registry";
 
 /**
  * Chunk 05 characterisation: the per-agent tool-config store in
@@ -254,7 +254,7 @@ describe("lazy first load", () => {
     // slot to model a process that has not read the store yet.
     delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.tool-registry.agent-tool-config")];
     vi.resetModules();
-    const fresh = await import("openclaw/plugin-sdk/easy-tool-registry");
+    const fresh = await import("easy/plugin-sdk/easy-tool-registry");
 
     expect(fresh.getAgentToolConfig("a")).toEqual(worker);
     expect(fresh.getAllAgentToolConfigs()).toEqual({ a: worker });

@@ -19,7 +19,7 @@ import {
   getDb,
   setDbPathForTests,
   sqlParams,
-} from "openclaw/plugin-sdk/easy-orchestration-db";
+} from "easy/plugin-sdk/easy-orchestration-db";
 import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
 import {
   applyImport,
@@ -42,7 +42,7 @@ import {
   getProjectLink,
   setProjectDefaultWorkspace,
   setProjectLink,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 let directory = "";
 let previousWorkspaceBase: string | undefined;

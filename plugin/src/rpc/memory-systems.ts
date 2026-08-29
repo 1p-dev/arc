@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import {
   FoldRuntimeServiceError,
@@ -30,7 +30,7 @@ import {
   triggerCoordinatedSleep,
   writeCoordinatedMemorySettings,
 } from "../engram-coordinator-bridge.js";
-import { emitMemorySystemsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { emitMemorySystemsUpdated } from "easy/plugin-sdk/easy-domain-events";
 import {
   getGlobalMemoryAccess,
   listGlobalMemoryAccesses,

@@ -18,37 +18,37 @@ import {
 } from "@buape/carbon";
 import type { APIStringSelectComponent } from "discord-api-types/v10";
 import { ButtonStyle, ChannelType } from "discord-api-types/v10";
-import { resolveHumanDelayConfig } from "openclaw/plugin-sdk/agent-runtime";
+import { resolveHumanDelayConfig } from "easy/plugin-sdk/agent-runtime";
 import {
   formatInboundEnvelope,
   resolveEnvelopeFormatOptions,
-} from "openclaw/plugin-sdk/channel-inbound";
-import { createChannelReplyPipeline } from "openclaw/plugin-sdk/channel-reply-pipeline";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import { isDangerousNameMatchingEnabled } from "openclaw/plugin-sdk/config-runtime";
-import { resolveMarkdownTableMode } from "openclaw/plugin-sdk/config-runtime";
-import { readSessionUpdatedAt, resolveStorePath } from "openclaw/plugin-sdk/config-runtime";
-import type { DiscordAccountConfig } from "openclaw/plugin-sdk/config-runtime";
+} from "easy/plugin-sdk/channel-inbound";
+import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
+import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
+import { readSessionUpdatedAt, resolveStorePath } from "easy/plugin-sdk/config-runtime";
+import type { DiscordAccountConfig } from "easy/plugin-sdk/config-runtime";
 import {
   buildPluginBindingResolvedText,
   parsePluginBindingApprovalCustomId,
   resolvePluginConversationBindingApproval,
-} from "openclaw/plugin-sdk/conversation-runtime";
-import { recordInboundSession } from "openclaw/plugin-sdk/conversation-runtime";
-import { enqueueSystemEvent } from "openclaw/plugin-sdk/infra-runtime";
-import { getAgentScopedMediaLocalRoots } from "openclaw/plugin-sdk/media-runtime";
+} from "easy/plugin-sdk/conversation-runtime";
+import { recordInboundSession } from "easy/plugin-sdk/conversation-runtime";
+import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
+import { getAgentScopedMediaLocalRoots } from "easy/plugin-sdk/media-runtime";
 import {
   dispatchPluginInteractiveHandler,
   type PluginInteractiveDiscordHandlerContext,
-} from "openclaw/plugin-sdk/plugin-runtime";
-import { resolveChunkMode, resolveTextChunkLimit } from "openclaw/plugin-sdk/reply-runtime";
-import { finalizeInboundContext } from "openclaw/plugin-sdk/reply-runtime";
-import { dispatchReplyWithBufferedBlockDispatcher } from "openclaw/plugin-sdk/reply-runtime";
-import { createReplyReferencePlanner } from "openclaw/plugin-sdk/reply-runtime";
-import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
-import { logVerbose } from "openclaw/plugin-sdk/runtime-env";
-import { createNonExitingRuntime, type RuntimeEnv } from "openclaw/plugin-sdk/runtime-env";
-import { logDebug, logError } from "openclaw/plugin-sdk/text-runtime";
+} from "easy/plugin-sdk/plugin-runtime";
+import { resolveChunkMode, resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
+import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
+import { dispatchReplyWithBufferedBlockDispatcher } from "easy/plugin-sdk/reply-runtime";
+import { createReplyReferencePlanner } from "easy/plugin-sdk/reply-runtime";
+import { resolveAgentRoute } from "easy/plugin-sdk/routing";
+import { logVerbose } from "easy/plugin-sdk/runtime-env";
+import { createNonExitingRuntime, type RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import { logDebug, logError } from "easy/plugin-sdk/text-runtime";
 import { resolveDiscordMaxLinesPerMessage } from "../accounts.js";
 import { resolveDiscordComponentEntry, resolveDiscordModalEntry } from "../components-registry.js";
 import {

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { writeJsonFileAtomic } from "../shared/filesystem-migrations.mjs";
-import { configHomePath, statePath } from "openclaw/plugin-sdk/easy-paths";
+import { configHomePath, statePath } from "easy/plugin-sdk/easy-paths";
 
 export type OperatorChannelConfigDocument = {
   channels?: unknown;

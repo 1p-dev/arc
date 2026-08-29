@@ -13,9 +13,9 @@
 // AND any sending service's SMTP relay (Brevo/SendGrid/Mailgun/Postmark/SES)
 // with no per-provider code.
 
-import type { ChannelOutboundAdapter } from "openclaw/plugin-sdk/channel-send-result";
-import { createAttachedChannelResultAdapter } from "openclaw/plugin-sdk/channel-send-result";
-import { loadWebMedia } from "openclaw/plugin-sdk/web-media";
+import type { ChannelOutboundAdapter } from "easy/plugin-sdk/channel-send-result";
+import { createAttachedChannelResultAdapter } from "easy/plugin-sdk/channel-send-result";
+import { loadWebMedia } from "easy/plugin-sdk/web-media";
 import { getEmailChannelRuntime } from "./channel.js";
 
 type Recipient = { address: string; name?: string };

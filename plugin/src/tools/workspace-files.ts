@@ -2,7 +2,7 @@ import * as fs from "fs/promises";
 import { resolveSessionProjectWorkspaceSync } from "../session-media-workspace.js";
 import { lstatSync, realpathSync } from "fs";
 import * as path from "path";
-import type { WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
+import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 import {
   ensureDefaultWorkspace,
   workspaceDelete,
@@ -10,7 +10,7 @@ import {
   workspaceUpdate,
 } from "./workspace-manager.js";
 import { mountShadowConflict } from "./workspace-mount-shadow.js";
-import { emitWorkspaceFilesUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
 import {
   deleteWorkspaceFile,
   listWorkspaceDirectory,
@@ -27,8 +27,8 @@ import {
   clearFullRewrites,
   formatPayloadBytes as formatBytes,
   recordFullRewrite,
-} from "openclaw/plugin-sdk/tool-payload-bounds";
-import { buildFileToolContent, isTextMime } from "openclaw/plugin-sdk/tool-file-content";
+} from "easy/plugin-sdk/tool-payload-bounds";
+import { buildFileToolContent, isTextMime } from "easy/plugin-sdk/tool-file-content";
 import {
   PanelCommandInput,
   PreviewUrlInput,
@@ -41,10 +41,10 @@ import {
   WorkspaceSearchInput,
   WorkspaceShowInput,
   WorkspaceWriteFileInput,
-} from "openclaw/plugin-sdk/easy-tool-registry";
+} from "easy/plugin-sdk/easy-tool-registry";
 import { getJob, getJobIdForSession, updatePlanTimestampForWorkspace } from "../registry.js";
 import { getFlowdownCompileDispatch } from "../flowdownCompileDispatchRegistry.js";
-import { listProjectsForEntity } from "openclaw/plugin-sdk/projects";
+import { listProjectsForEntity } from "easy/plugin-sdk/projects";
 import {
   listAccessibleWorkspaces,
   isPathWithinWorkspace,
@@ -59,7 +59,7 @@ import {
   jsonToolResult as ok,
   jsonToolResultWithBlocks as okWithBlocks,
   toolErrorResult as err,
-} from "openclaw/plugin-sdk/easy-tool-registry";
+} from "easy/plugin-sdk/easy-tool-registry";
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -586,7 +586,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
       // through sandbox_agent_edit, not this tool directly.
       if (context.agentId && relPath) {
         try {
-          const { isAgentSandboxed } = await import("openclaw/plugin-sdk/easy-agents");
+          const { isAgentSandboxed } = await import("easy/plugin-sdk/easy-agents");
           if (isAgentSandboxed(context.agentId) && isProtectedSandboxPath(relPath)) {
             return err(
               "protected_path",
@@ -793,7 +793,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
       // either.
       if (context.agentId) {
         try {
-          const { isAgentSandboxed } = await import("openclaw/plugin-sdk/easy-agents");
+          const { isAgentSandboxed } = await import("easy/plugin-sdk/easy-agents");
           if (isAgentSandboxed(context.agentId) && isProtectedSandboxPath(relPath)) {
             return err(
               "protected_path",

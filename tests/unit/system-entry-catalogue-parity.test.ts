@@ -4,7 +4,7 @@
  *
  * `easyclaw/src/sessions/system-entry.ts` owns `SYSTEM_ENTRY_TYPE_VALUES`, the
  * real catalogue the gateway validates against. The plugin cannot import it
- * (it consumes the gateway through `openclaw/plugin-sdk/*`), so it hand-mirrors
+ * (it consumes the gateway through `easy/plugin-sdk/*`), so it hand-mirrors
  * the union in `plugin/src/types/openclaw-plugin-sdk.d.ts`.
  *
  * One direction of drift is already caught by the compiler: a plugin that emits

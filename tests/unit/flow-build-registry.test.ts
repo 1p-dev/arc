@@ -3,7 +3,7 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { createHash } from "node:crypto";
-import { setDbPathForTests, closeDb, getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { setDbPathForTests, closeDb, getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   cleanupFlowBuildArtifacts,
   createFlowBuild,
@@ -12,7 +12,7 @@ import {
   markFlowBuildArtifactCleaned,
 } from "../../plugin/src/flowBuildRegistry.js";
 import { createRun } from "../../plugin/src/flowRegistry.js";
-import { DEFAULT_PROJECT_ID } from "openclaw/plugin-sdk/projects";
+import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {
   getFlowTriggerState,
   registerFlowTriggerStatesForFlow,

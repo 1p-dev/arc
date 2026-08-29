@@ -1,8 +1,8 @@
 import { randomUUID } from "crypto";
-import { TaskFailInput } from "openclaw/plugin-sdk/easy-tool-registry";
+import { TaskFailInput } from "easy/plugin-sdk/easy-tool-registry";
 import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, updateTaskFields } from "../registry.js";
-import type { MailboxMessage } from "openclaw/plugin-sdk/easy-orchestration";
-import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
+import type { MailboxMessage } from "easy/plugin-sdk/easy-orchestration";
+import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import { clearWorkerInFlight } from "./worker-inflight-tracker.js";

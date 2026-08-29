@@ -1,4 +1,4 @@
-import { withLoopbackGateway } from "openclaw/plugin-sdk/easy-gateway";
+import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
 
 export type RoutingUnavailableReason =
   | "not_in_catalog"

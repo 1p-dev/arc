@@ -4,11 +4,11 @@ import {
   canonicalizeAllowlistWithResolvedIds,
   patchAllowlistUsersInConfigEntries,
   summarizeMapping,
-} from "openclaw/plugin-sdk/allow-from";
-import type { DiscordGuildEntry } from "openclaw/plugin-sdk/config-runtime";
-import { formatErrorMessage } from "openclaw/plugin-sdk/infra-runtime";
-import type { RuntimeEnv } from "openclaw/plugin-sdk/runtime-env";
-import { normalizeStringEntries } from "openclaw/plugin-sdk/text-runtime";
+} from "easy/plugin-sdk/allow-from";
+import type { DiscordGuildEntry } from "easy/plugin-sdk/config-runtime";
+import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
+import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import { normalizeStringEntries } from "easy/plugin-sdk/text-runtime";
 import { resolveDiscordChannelAllowlist } from "../resolve-channels.js";
 import { resolveDiscordUserAllowlist } from "../resolve-users.js";
 

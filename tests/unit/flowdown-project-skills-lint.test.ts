@@ -4,17 +4,17 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("openclaw/plugin-sdk/system-entry", () => ({
+vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(),
 }));
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   createProject,
   createProjectSkill,
   setSessionProjectId,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import {
   createFlowdownLintTool,
   handleFlowdownLint,

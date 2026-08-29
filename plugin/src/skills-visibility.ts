@@ -18,8 +18,8 @@ import {
   getSearchIndex,
   type SearchableSkill,
 } from "./skills-sync.js";
-import { readFileCached } from "openclaw/plugin-sdk/easy-infra";
-import { configHomePath, getCustomSkillsDir } from "openclaw/plugin-sdk/easy-paths";
+import { readFileCached } from "easy/plugin-sdk/easy-infra";
+import { configHomePath, getCustomSkillsDir } from "easy/plugin-sdk/easy-paths";
 import { hasActiveVoiceCall, VOICE_SKILL } from "./voice-sessions.js";
 import { shouldUseSpeakBackMode, SPEAK_BACK_SKILL } from "./conversation-modes.js";
 import { getLoadedSkills } from "./session-skill-state.js";
@@ -29,7 +29,7 @@ import {
   resolveSkillWithContext,
   type SkillResolutionContext,
 } from "./skill-resolution.js";
-import { readProjectSkillsConfig } from "openclaw/plugin-sdk/projects";
+import { readProjectSkillsConfig } from "easy/plugin-sdk/projects";
 export { getLoadedSkills, loadSkill, unloadSkill } from "./session-skill-state.js";
 
 // ---------------------------------------------------------------------------
@@ -126,7 +126,7 @@ export async function resolveSkillVisibility(
   // nano-agent-security) and see no hints.
   let isSandbox = false;
   try {
-    const { isAgentSandboxed } = await import("openclaw/plugin-sdk/easy-agents");
+    const { isAgentSandboxed } = await import("easy/plugin-sdk/easy-agents");
     isSandbox = isAgentSandboxed(agentId);
   } catch { /* fall through */ }
   const effective = getEffectiveSkillsConfig(config, agentId, isSandbox);

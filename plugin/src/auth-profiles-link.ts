@@ -18,18 +18,18 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { resolveAgentDir } from "openclaw/plugin-sdk/agent-runtime";
-import { loadConfig } from "openclaw/plugin-sdk/config-runtime";
+import { resolveAgentDir } from "easy/plugin-sdk/agent-runtime";
+import { loadConfig } from "easy/plugin-sdk/config-runtime";
 import {
   isAuthSingleStoreConfigured as gatewayAuthSingleStoreConfigured,
   isAuthSingleStoreEnabled,
-} from "openclaw/plugin-sdk/provider-auth";
+} from "easy/plugin-sdk/provider-auth";
 import {
   centraliseAuthProfileFile,
   normaliseCanonicalAuthProfileStore,
   reconcileCanonicalAuthProfileStore,
 } from "../shared/filesystem-migrations.mjs";
-import { configHomePath, getCanonicalAuthDir, statePath } from "openclaw/plugin-sdk/easy-paths";
+import { configHomePath, getCanonicalAuthDir, statePath } from "easy/plugin-sdk/easy-paths";
 
 const AUTH_PROFILE_FILENAME = "auth-profiles.json";
 

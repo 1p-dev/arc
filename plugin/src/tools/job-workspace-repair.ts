@@ -1,7 +1,7 @@
 import * as fs from "fs/promises";
 import { getJob, saveJob } from "../registry.js";
 import { ensureNamedWorkspaceForLocalPath, workspaceGet } from "./workspace-manager.js";
-import type { WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
+import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 
 export function createJobWorkspaceRepairTool() {
   return {

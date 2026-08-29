@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import * as nodePath from "node:path";
 
-import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
+import { SessionStore } from "easy/plugin-sdk/config-runtime";
 
-import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
-import { parseAgentIdFromKey } from "openclaw/plugin-sdk/easy-session-files";
+import { getStateDir } from "easy/plugin-sdk/easy-paths";
+import { parseAgentIdFromKey } from "easy/plugin-sdk/easy-session-files";
 
 export const TODO_STATUSES = ["pending", "in_progress", "completed", "failed"] as const;
 export type TodoStatus = (typeof TODO_STATUSES)[number];

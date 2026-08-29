@@ -15,8 +15,8 @@ import {
   type VaultInstallationProfile,
   type VaultService,
   type VaultUseSession,
-} from "openclaw/plugin-sdk/vault";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+} from "easy/plugin-sdk/vault";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import type { FlowRun, FlowRunStatus, FlowShape } from "../../flowdown/lib/types.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./flowRuntimeLocalBridge.js";
@@ -37,8 +37,8 @@ import {
 // Static import is safe: runWaits imports only db + types (no back-edge to this
 // module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
 import { listOpenWaits } from "./runtime/runWaits.js";
-import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { statePath } from "openclaw/plugin-sdk/easy-paths";
+import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
+import { statePath } from "easy/plugin-sdk/easy-paths";
 import {
   assertFlowBuildArtifactIntegrity,
   isImmutableFlowBuildArtifactDirectory,
@@ -48,7 +48,7 @@ import {
   flowProjectEntityId,
   getProject,
   listProjectsForEntity,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 export interface FlowArtifactSpec {
   command: string;

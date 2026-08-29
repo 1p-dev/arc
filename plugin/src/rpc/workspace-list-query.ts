@@ -1,4 +1,4 @@
-import type { Workspace } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
 
 export type WorkspaceListParams = {
   agentId?: string;

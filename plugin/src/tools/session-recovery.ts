@@ -31,13 +31,13 @@
  * the auth path identical and avoids reinventing the device-key dance.
  */
 
-import { withLoopbackGateway, type LoopbackGatewayClient } from "openclaw/plugin-sdk/easy-gateway";
-import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
-import { getTrashItem } from "openclaw/plugin-sdk/chat-catalog";
-import { emitSessionIndexUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { withLoopbackGateway, type LoopbackGatewayClient } from "easy/plugin-sdk/easy-gateway";
+import { SessionStore } from "easy/plugin-sdk/config-runtime";
+import { getTrashItem } from "easy/plugin-sdk/chat-catalog";
+import { emitSessionIndexUpdated } from "easy/plugin-sdk/easy-domain-events";
 import { sessionIndexBulkUpsert } from "../session-index.js";
-import { loadSessionMeta, parseAgentIdFromKey, readTranscript, resolveSessionFile } from "openclaw/plugin-sdk/easy-session-files";
-import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
+import { loadSessionMeta, parseAgentIdFromKey, readTranscript, resolveSessionFile } from "easy/plugin-sdk/easy-session-files";
+import { getStateDir } from "easy/plugin-sdk/easy-paths";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

@@ -14,7 +14,7 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
 import type { EntityType, ManifestEntity } from "./manifest.js";
 import { depId } from "./manifest.js";
 import { redactSecrets } from "./redact.js";
@@ -37,7 +37,7 @@ import {
   projectSkillEntityId,
   resolveProjectSkillDirectory,
   type ProjectSkillRef,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 /** Yield control to the event loop so we don't block for seconds. */
 const yieldTick = () => new Promise<void>((r) => setImmediate(r));
@@ -625,8 +625,8 @@ function isSecretPath(relPath: string): boolean {
 // ---------------------------------------------------------------------------
 
 import { readFileSync } from "node:fs";
-import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
-import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
+import { getConfigPath } from "easy/plugin-sdk/easy-paths";
+import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
 
 interface OpenClawAgentEntry {
   id: string;

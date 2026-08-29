@@ -1,5 +1,5 @@
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { createEngramStatusTool } from "openclaw/plugin-sdk/engram";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import { createEngramStatusTool } from "easy/plugin-sdk/engram";
 
 import { createJobCloseTool } from "./tools/job-close.js";
 import { createJobCancelTool } from "./tools/job-cancel.js";
@@ -9,7 +9,7 @@ import { createJobListTool } from "./tools/job-list.js";
 import { createJobResumeTool } from "./tools/job-resume.js";
 import { resumeJob } from "./orchestrator.js";
 import { getJob } from "./registry.js";
-import { createTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
+import { createTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { createJobStatusTool } from "./tools/job-status.js";
 import { createJobRunTool } from "./tools/job-run.js";
 import { createRunCreateTool } from "./tools/run-create.js";
@@ -143,7 +143,7 @@ import {
   createToolSecretDeleteTool,
   createToolReachableTool,
   createToolSandboxMigrateTool,
-} from "openclaw/plugin-sdk/easy-dynamic-tools";
+} from "easy/plugin-sdk/easy-dynamic-tools";
 import { createJobWorkspaceRepairTool } from "./tools/job-workspace-repair.js";
 import { createWorkspaceCreateTool } from "./tools/workspace-create.js";
 import { ensureAgentWorkspaces } from "./tools/workspace-manager.js";

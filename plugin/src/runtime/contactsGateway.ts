@@ -14,7 +14,7 @@
 // (same trust level as other UI-call methods like operator.setConfig).
 // Restrict per workspace/role when multi-tenant lands.
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import {
   addChannel,
   ContactChannelAddressInUseError,
@@ -37,7 +37,7 @@ import {
 } from "./contacts.js";
 import { listFlowProvidersByManagedBy } from "../flowProviderRegistry.js";
 import type { ContactKind } from "./types.js";
-import { resolveCreationProjectIds } from "openclaw/plugin-sdk/projects";
+import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 
 // EasyClaw's gateway-method `respond` is (success: boolean, data: object).
 // All other registered methods (operator.getConfig, backup.*, etc.) follow

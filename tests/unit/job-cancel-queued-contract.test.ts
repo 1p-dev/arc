@@ -26,12 +26,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
 import { createTaskAddTool } from "../../plugin/src/tools/task-add.js";
 import { getJob, listRuns, listTasks, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
 import { recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
-import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-cancel-queued";
 const RUN_ID = "run-a";

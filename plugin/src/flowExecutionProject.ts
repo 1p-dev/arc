@@ -1,5 +1,5 @@
 import type { FlowBuild } from "./flowBuildRegistry.js";
-import { flowProjectEntityId, getProject, getProjectLink } from "openclaw/plugin-sdk/projects";
+import { flowProjectEntityId, getProject, getProjectLink } from "easy/plugin-sdk/projects";
 
 export type FlowExecutionProjectBindingStatus =
   | "bound"

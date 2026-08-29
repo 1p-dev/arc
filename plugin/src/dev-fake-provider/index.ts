@@ -14,9 +14,9 @@
 // Config writes use the shared config transaction so concurrent boot writers
 // cannot erase one another's changes.
 
-import { mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
+import { mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
 import * as path from "node:path";
-import { statePath, workspaceDir as workspaceDirFor } from "openclaw/plugin-sdk/easy-paths";
+import { statePath, workspaceDir as workspaceDirFor } from "easy/plugin-sdk/easy-paths";
 
 import {
   DEV_FAKE_MODELS,
@@ -33,7 +33,7 @@ import { createDevFakeServer } from "./server.js";
 import { reconcileDevFakeRouting } from "./routing.js";
 import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
 import { ensureAuthProfileSymlink } from "../auth-profiles-link.js";
-import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 
 type Logger = { info: (m: string) => void; warn: (m: string) => void };
 

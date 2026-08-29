@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { resolveRunProjectId } from "../../plugin/src/flowArtifactRunner.js";
 import { createRun, getRun } from "../../plugin/src/flowRegistry.js";
 import {
@@ -12,7 +12,7 @@ import {
   createProject,
   flowProjectEntityId,
   setEntityProjects,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 let directory: string;
 

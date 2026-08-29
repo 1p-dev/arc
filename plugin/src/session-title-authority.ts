@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { loadConfig, resolveStorePath, SessionStore } from "openclaw/plugin-sdk/config-runtime";
+import { loadConfig, resolveStorePath, SessionStore } from "easy/plugin-sdk/config-runtime";
 
 export type SessionTitleSource = "user" | "auto" | "derived" | "system";
 

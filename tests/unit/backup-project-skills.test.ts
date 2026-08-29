@@ -40,9 +40,9 @@ import {
   getDb,
   setDbPathForTests,
   sqlParams,
-} from "openclaw/plugin-sdk/easy-orchestration-db";
+} from "easy/plugin-sdk/easy-orchestration-db";
 import { listSources } from "../../plugin/src/context-sources.js";
-import { createProject, deleteProject, getProject, linkEntity } from "openclaw/plugin-sdk/projects";
+import { createProject, deleteProject, getProject, linkEntity } from "easy/plugin-sdk/projects";
 import { resolveSelection } from "../../plugin/src/backup/deps.js";
 import {
   registerMemorySystem,

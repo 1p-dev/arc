@@ -1,5 +1,5 @@
-import { DebugSessionListInput } from "openclaw/plugin-sdk/easy-tool-registry";
-import { listSessionKeys } from "openclaw/plugin-sdk/easy-session-files";
+import { DebugSessionListInput } from "easy/plugin-sdk/easy-tool-registry";
+import { listSessionKeys } from "easy/plugin-sdk/easy-session-files";
 
 export function createDebugSessionListTool() {
   return {

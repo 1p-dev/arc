@@ -1,10 +1,10 @@
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "openclaw/plugin-sdk/account-id";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/account-id";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
 import type {
   ChannelSetupDmPolicy,
   ChannelSetupWizard,
   WizardPrompter,
-} from "openclaw/plugin-sdk/setup-runtime";
+} from "easy/plugin-sdk/setup-runtime";
 import {
   resolveDefaultDiscordSetupAccountId,
   resolveDiscordSetupAccountConfig,

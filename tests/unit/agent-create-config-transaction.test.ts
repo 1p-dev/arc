@@ -9,7 +9,7 @@ const configWrite = vi.hoisted(() => ({
   skip: Symbol.for("agent-create-config-transaction.skip"),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-config", () => ({
+vi.mock("easy/plugin-sdk/easy-config", () => ({
   composeAgentsIntoConfig: (config: Record<string, unknown>) => config,
   mutateConfigFile: configWrite.mutateConfigFile,
   SKIP_WRITE: configWrite.skip,
@@ -21,7 +21,7 @@ vi.mock("../../plugin/src/agent-provision.js", () => ({
   avatarAssetsDir: () => "/does-not-exist",
   WORKER_PLUGIN_TOOLS: [],
 }));
-vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   persistAgentProfile: vi.fn(async () => {}),
   persistPreloadSkills: vi.fn(async () => {}),
@@ -31,20 +31,20 @@ vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
   workspaceFindByLocalPath: vi.fn(async () => null),
   ensureNamedWorkspaceForLocalPath: vi.fn(async () => ({ id: "ws-test", isDefault: true })),
 }));
-vi.mock("openclaw/plugin-sdk/easy-orchestration-db", () => ({
+vi.mock("easy/plugin-sdk/easy-orchestration-db", () => ({
   getDb: () => ({ prepare: () => ({ run: vi.fn() }) }),
 }));
-vi.mock("openclaw/plugin-sdk/projects", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/projects")>()),
+vi.mock("easy/plugin-sdk/projects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/projects")>()),
   deleteLinksForEntity: vi.fn(),
   resolveCreationProjectIds: () => [],
 }));
-vi.mock("openclaw/plugin-sdk/easy-projects-scope", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-projects-scope")>()),
+vi.mock("easy/plugin-sdk/easy-projects-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-projects-scope")>()),
   ensureProjectEntityLinked: vi.fn(),
 }));
-vi.mock("openclaw/plugin-sdk/tool-policy", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/tool-policy")>()),
+vi.mock("easy/plugin-sdk/tool-policy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/tool-policy")>()),
   resolveTools: () => ({ profile: "minimal" }),
 }));
 vi.mock("../../plugin/src/agent-delete-core.js", async (importOriginal) => ({

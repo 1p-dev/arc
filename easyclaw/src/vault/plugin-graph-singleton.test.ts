@@ -20,7 +20,7 @@ import {
 import type { VaultStoredItem } from "./types.js";
 
 /**
- * The plugin loader aliases `openclaw/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so core modules are evaluated a second time in a
  * registry of their own. Anything the vault keeps at module scope would exist
  * once per graph: the runtime's store diverges outright on a `:memory:` database,
@@ -64,14 +64,14 @@ describe("vault state across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of these modules in its graph.
-    expect(aliasMap["openclaw/plugin-sdk/vault"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["easy/plugin-sdk/vault"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/vault\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import("openclaw/plugin-sdk/vault")) as PluginSdkVault;
+    pluginGraph = (await jiti.import("easy/plugin-sdk/vault")) as PluginSdkVault;
   });
 
   afterEach(() => {

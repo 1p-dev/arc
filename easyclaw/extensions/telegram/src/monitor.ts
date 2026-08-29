@@ -1,11 +1,11 @@
 import type { RunOptions } from "@grammyjs/runner";
-import { resolveAgentMaxConcurrent } from "openclaw/plugin-sdk/config-runtime";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import { loadConfig } from "openclaw/plugin-sdk/config-runtime";
-import { formatErrorMessage } from "openclaw/plugin-sdk/infra-runtime";
-import { waitForAbortSignal } from "openclaw/plugin-sdk/runtime-env";
-import { registerUnhandledRejectionHandler } from "openclaw/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "openclaw/plugin-sdk/runtime-env";
+import { resolveAgentMaxConcurrent } from "easy/plugin-sdk/config-runtime";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { loadConfig } from "easy/plugin-sdk/config-runtime";
+import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
+import { waitForAbortSignal } from "easy/plugin-sdk/runtime-env";
+import { registerUnhandledRejectionHandler } from "easy/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
 import { resolveTelegramAccount } from "./accounts.js";
 import { resolveTelegramAllowedUpdates } from "./allowed-updates.js";
 import { TelegramExecApprovalHandler } from "./exec-approvals-handler.js";

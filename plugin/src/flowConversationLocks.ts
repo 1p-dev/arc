@@ -25,11 +25,11 @@
  * fire-and-forget so reads stay sync.
  */
 
-import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   createConversationBindingRecord,
   unbindConversationBindingRecord,
-} from "openclaw/plugin-sdk/conversation-runtime";
+} from "easy/plugin-sdk/conversation-runtime";
 
 export interface ConversationLock {
   channel: string;

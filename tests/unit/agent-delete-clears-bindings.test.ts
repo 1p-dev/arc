@@ -26,7 +26,7 @@ describe("both delete paths share one binding rule", () => {
     ).toBe(true);
     // Imported from the SDK seam, not copied. A local reimplementation would
     // pass the line above while reintroducing the divergence.
-    expect(core).toMatch(/from "openclaw\/plugin-sdk\/config-runtime"/);
+    expect(core).toMatch(/from "easy\/plugin-sdk\/config-runtime"/);
     expect(core).toContain("fresh.bindings =");
   });
 

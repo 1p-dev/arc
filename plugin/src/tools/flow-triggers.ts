@@ -18,7 +18,7 @@
  *   flow_triggers_fire             manually fire a trigger
  */
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import {
   setFlowTriggerState,
   unregisterFlowTriggerStatesForFlow,

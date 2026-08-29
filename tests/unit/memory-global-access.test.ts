@@ -52,7 +52,7 @@ vi.mock("../../plugin/src/engram-coordinator-bridge.js", () => ({
   writeCoordinatedMemorySettings: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
   // rest for every other importer in the graph. Entries below override these.
@@ -68,7 +68,7 @@ vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
 }));
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { registerMemorySystemsRpcs } from "../../plugin/src/rpc/memory-systems.js";
 import {
   createMemorySystemGetTool,

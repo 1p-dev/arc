@@ -9,15 +9,12 @@ import {
   resolveListedDefaultAccountId,
   resolveAccountWithDefaultFallback,
   type OpenClawConfig,
-} from "openclaw/plugin-sdk/account-resolution";
-import { isTruthyEnvValue } from "openclaw/plugin-sdk/infra-runtime";
-import {
-  listBoundAccountIds,
-  resolveDefaultAgentBoundAccountId,
-} from "openclaw/plugin-sdk/routing";
-import { formatSetExplicitDefaultInstruction } from "openclaw/plugin-sdk/routing";
-import { createSubsystemLogger } from "openclaw/plugin-sdk/runtime-env";
-import { normalizeSecretInputString } from "openclaw/plugin-sdk/secret-input";
+} from "easy/plugin-sdk/account-resolution";
+import { isTruthyEnvValue } from "easy/plugin-sdk/infra-runtime";
+import { listBoundAccountIds, resolveDefaultAgentBoundAccountId } from "easy/plugin-sdk/routing";
+import { formatSetExplicitDefaultInstruction } from "easy/plugin-sdk/routing";
+import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
+import { normalizeSecretInputString } from "easy/plugin-sdk/secret-input";
 import type { TelegramAccountConfig, TelegramActionConfig } from "../runtime-api.js";
 import { resolveTelegramToken } from "./token.js";
 

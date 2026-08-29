@@ -19,8 +19,8 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { resolveAgentSkillRole } from "openclaw/plugin-sdk/easy-agents";
-import { configHomePath, getCustomSkillsDir } from "openclaw/plugin-sdk/easy-paths";
+import { resolveAgentSkillRole } from "easy/plugin-sdk/easy-agents";
+import { configHomePath, getCustomSkillsDir } from "easy/plugin-sdk/easy-paths";
 import {
   PASSTHROUGH_AGENT_ID,
   getSessionProjectId,
@@ -28,11 +28,11 @@ import {
   readProjectSkillFile,
   resolveProjectSkill,
   type ProjectSkillMetadata,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import {
   catalogResolve,
   catalogWorkspaceSkillFileByDir,
-} from "openclaw/plugin-sdk/skill-catalog";
+} from "easy/plugin-sdk/skill-catalog";
 
 export interface SkillResolutionContext {
   /** Live chat identity. The project is resolved from this on every call. */

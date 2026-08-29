@@ -17,7 +17,7 @@
 // pipeline (boot warning, gateway method, UI consumer) picks it up
 // without further code changes.
 
-import { loadConfig } from "openclaw/plugin-sdk/config-runtime";
+import { loadConfig } from "easy/plugin-sdk/config-runtime";
 
 export type FeatureStatus = {
   available: boolean;

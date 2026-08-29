@@ -16,7 +16,7 @@ vi.mock("./bot-message-dispatch.js", () => ({
   dispatchTelegramMessage,
 }));
 
-vi.mock("openclaw/plugin-sdk/plugin-runtime", () => ({
+vi.mock("easy/plugin-sdk/plugin-runtime", () => ({
   getGlobalHookRunner,
 }));
 

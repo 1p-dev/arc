@@ -9,7 +9,7 @@
 // concerns and remain easy to unit-test.
 
 import { randomBytes } from "node:crypto";
-import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
 import { type Consumer, consumerKey, parseConsumer } from "./subscriptionConsumers.js";
 
 export type SubscriptionFilter = Record<string, unknown>;

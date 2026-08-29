@@ -4,27 +4,27 @@ const mocks = vi.hoisted(() => ({
   requireWorkspaceFileAccess: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/session-transcript", () => ({
+vi.mock("easy/plugin-sdk/session-transcript", () => ({
   createEasySessionTranscriptHeader: vi.fn(),
   CURRENT_EASY_SESSION_VERSION: 1,
 }));
 
-vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
+vi.mock("easy/plugin-sdk/config-runtime", () => ({
   SessionStore: { mutate: vi.fn() },
 }));
 
-vi.mock("openclaw/plugin-sdk/agent-runtime", () => ({
+vi.mock("easy/plugin-sdk/agent-runtime", () => ({
   resolveAgentDir: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/media-understanding-runtime", () => ({
+vi.mock("easy/plugin-sdk/media-understanding-runtime", () => ({
   transcribeAudioFileWithProvider: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
+vi.mock("easy/plugin-sdk/easy-paths", () => ({
   getStateDir: vi.fn(),
 }));
-vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
+vi.mock("easy/plugin-sdk/easy-session-files", () => ({
   loadSessionMeta: vi.fn(),
   parseAgentIdFromKey: vi.fn(),
   resolveSessionFile: vi.fn(),

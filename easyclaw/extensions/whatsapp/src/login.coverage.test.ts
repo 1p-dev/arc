@@ -18,9 +18,9 @@ function resolveTestAuthDir() {
   return testState.authDir;
 }
 
-vi.mock("openclaw/plugin-sdk/config-runtime", async () => {
-  const actual = await vi.importActual<typeof import("openclaw/plugin-sdk/config-runtime")>(
-    "openclaw/plugin-sdk/config-runtime",
+vi.mock("easy/plugin-sdk/config-runtime", async () => {
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/config-runtime")>(
+    "easy/plugin-sdk/config-runtime",
   );
   return {
     ...actual,

@@ -32,7 +32,7 @@ import path from "node:path";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { describeFlowdownCorrectionMove } from "../flowdownCorrectionMove.js";
 
-import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
+import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 
 import { FLOWDOWN_COMPILER_AGENT_ID, verifyFlowdownOperatorPreflightPermit } from "../flowdownOperatorPreflight.js";
 import {
@@ -45,10 +45,10 @@ import {
   createFlowdownCompilerBuildAdmission,
   runFlowBuild,
 } from "../flowRuntimeGateway.js";
-import { flowProjectEntityId } from "openclaw/plugin-sdk/projects";
-import { ensureProjectEntityLinked } from "openclaw/plugin-sdk/easy-projects-scope";
+import { flowProjectEntityId } from "easy/plugin-sdk/projects";
+import { ensureProjectEntityLinked } from "easy/plugin-sdk/easy-projects-scope";
 import { getJob, getJobIdForSession, listJobs, listRuns, listTasks } from "../registry.js";
-import { resolveCreationProjectIds } from "openclaw/plugin-sdk/projects";
+import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 import { getWorkerRunBySession } from "../worker-ledger.js";
 import {
   findFlowdownRevisionResumeTarget,

@@ -21,10 +21,10 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createFlowBuild, getFlowBuild } from "./flowBuildRegistry.js";
 import { describeFlowdownCorrectionMove } from "./flowdownCorrectionMove.js";
-import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job } from "easy/plugin-sdk/easy-orchestration";
 
 const WS = "ws_613";
 const FLOW = "inbox-day-count";

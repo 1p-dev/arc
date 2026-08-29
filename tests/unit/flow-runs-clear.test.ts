@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb, getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { DEFAULT_PROJECT_ID } from "openclaw/plugin-sdk/projects";
+import { setDbPathForTests, closeDb, getDb } from "easy/plugin-sdk/easy-orchestration-db";
+import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import { createRun, clearRuns, listRuns, listEvents, CLEAR_RUNS_UNSCOPED_MESSAGE } from "../../plugin/src/flowRegistry.js";
 
 // #81: clearRuns deletes TERMINAL flow runs (+ their events/waits) only, never

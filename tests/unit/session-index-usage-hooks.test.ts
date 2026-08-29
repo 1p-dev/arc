@@ -42,12 +42,12 @@ vi.mock("../../plugin/src/tools/context-usage.js", () => ({
   invalidateContextUsageCache: mocks.invalidateContextUsageCache,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
+vi.mock("easy/plugin-sdk/easy-session-files", () => ({
   loadSessionMeta: mocks.loadSessionMeta,
   loadSessionMetaPoint: mocks.loadSessionMetaPoint,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-sessions", () => ({
+vi.mock("easy/plugin-sdk/easy-sessions", () => ({
   // A bare factory, not importOriginal: this seam's real module reaches the
   // gateway's system-entry writer and, through it, the channel extensions,
   // which the plugin test lane cannot resolve. So every export is named here
@@ -63,7 +63,7 @@ vi.mock("openclaw/plugin-sdk/easy-sessions", () => ({
   hasDynamicSurface: vi.fn(() => false),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.

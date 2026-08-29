@@ -1,4 +1,4 @@
-import type { MarkdownTableMode } from "openclaw/plugin-sdk/config-runtime";
+import type { MarkdownTableMode } from "easy/plugin-sdk/config-runtime";
 import {
   chunkMarkdownIR,
   FILE_REF_EXTENSIONS_WITH_TLD,
@@ -6,8 +6,8 @@ import {
   markdownToIR,
   type MarkdownLinkSpan,
   type MarkdownIR,
-} from "openclaw/plugin-sdk/text-runtime";
-import { renderMarkdownWithMarkers } from "openclaw/plugin-sdk/text-runtime";
+} from "easy/plugin-sdk/text-runtime";
+import { renderMarkdownWithMarkers } from "easy/plugin-sdk/text-runtime";
 
 export type TelegramFormattedChunk = {
   html: string;
@@ -95,7 +95,10 @@ function buildTelegramStyle(
   if (span.style === "code_block" && span.lang) {
     const lang = sanitizeCodeLanguage(span.lang);
     if (lang) {
-      return { open: `<pre><code class="language-${escapeHtmlAttr(lang)}">`, close: "</code></pre>" };
+      return {
+        open: `<pre><code class="language-${escapeHtmlAttr(lang)}">`,
+        close: "</code></pre>",
+      };
     }
     return null;
   }
@@ -109,7 +112,10 @@ function buildTelegramStyle(
   return null;
 }
 
-function renderTelegramHtml(ir: MarkdownIR, options: { autoExpandBlockquotes?: boolean } = {}): string {
+function renderTelegramHtml(
+  ir: MarkdownIR,
+  options: { autoExpandBlockquotes?: boolean } = {},
+): string {
   const autoExpandBlockquotes = options.autoExpandBlockquotes ?? true;
   return renderMarkdownWithMarkers(ir, {
     styleMarkers: {

@@ -7,7 +7,7 @@ import {
   type CaptureChatTrashProofParams,
   type ChatTrashLineageStatus,
   type ChatTrashProofSnapshotV1,
-} from "openclaw/plugin-sdk/chat-catalog";
+} from "easy/plugin-sdk/chat-catalog";
 import {
   COMPACTION_REPORT_CUSTOM_TYPE,
   getCompactionReport,
@@ -19,7 +19,7 @@ import {
   type CompactionReportRecord,
 } from "../../easyclaw/src/gateway/compaction-reports-store.js";
 
-vi.mock("openclaw/plugin-sdk/system-entry", () => ({
+vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
 }));
 
@@ -38,7 +38,7 @@ const sessionStoreMocks = vi.hoisted(() => ({
   refreshTitleCache: vi.fn(async () => true),
 }));
 
-vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
+vi.mock("easy/plugin-sdk/config-runtime", () => ({
   loadConfig: () => ({}),
   resolveStorePath: (_store: string | undefined, options: { agentId: string }) => (
     `C:/test-state/agents/${options.agentId}/sessions/sessions.json`
@@ -52,8 +52,8 @@ vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
   },
 }));
 
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { DEFAULT_PROJECT_ID } from "openclaw/plugin-sdk/projects";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {
   trashChatCount,
   trashChatList,
@@ -70,7 +70,7 @@ import {
   deleteSessionProjectIds,
   getSessionProjectId,
   setSessionProjectIds,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import { registerSessionIndexRpcs } from "../../plugin/src/rpc/session-index.js";
 import { installSurfaceRpcs } from "../../plugin/src/rpc/surface.js";
 import {

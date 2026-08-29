@@ -6,12 +6,12 @@
  * Downloads the image if needed and writes it as avatar.webp to the agent's workspace.
  */
 
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { getConfigPath, getWorkspacesDir } from "openclaw/plugin-sdk/easy-paths";
+import { getConfigPath, getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
 import { avatarPoolDir } from "../agent-provision.js";
-import { emitAgentsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
 
 const AVATAR_FILENAME = "avatar.webp";
 

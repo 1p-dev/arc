@@ -16,9 +16,9 @@ import {
   clearUpdateGate,
   UPDATE_LOCK_STALE_MS,
   type UpdateCompletionOutcome,
-} from "openclaw/plugin-sdk/update-gate";
-import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
-import { emitAgentsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+} from "easy/plugin-sdk/update-gate";
+import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
+import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
 import {
   diffConfig,
   diffUnretainedRequest,
@@ -34,7 +34,7 @@ import {
 // OPENCLAW_CONFIG_PATH and OPENCLAW_STATE_DIR (k8s tenants put the real file at
 // `<state-dir>/openclaw.json`, NOT `~/.openclaw/openclaw.json`). Use the getter
 // at every read/write site, never cache the value.
-import { getConfigPath, getStateDir } from "openclaw/plugin-sdk/easy-paths";
+import { getConfigPath, getStateDir } from "easy/plugin-sdk/easy-paths";
 import { resolveDefaultAgentWorkspaceDirSync } from "../agent-workspace.js";
 import {
   acquireConfigLock,
@@ -42,8 +42,8 @@ import {
   composeAgentsIntoConfig,
   readAgentEntryFile,
   stripAgentsListForDisk,
-} from "openclaw/plugin-sdk/easy-config";
-import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
+} from "easy/plugin-sdk/easy-config";
+import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
 function configPath(): string { return getConfigPath(); }
 function backupDir(): string { return path.join(getStateDir(), "config-backups"); }
 
@@ -65,7 +65,7 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
   const tmpPath = configPath() + ".validate-tmp";
   try {
     const { readConfigFileSnapshotForWrite } = await import(
-      /* webpackIgnore: true */ "openclaw/plugin-sdk/config-runtime"
+      /* webpackIgnore: true */ "easy/plugin-sdk/config-runtime"
     );
 
     // Write candidate config to a temp file
@@ -327,7 +327,7 @@ async function writeConfig(
       readConfigFileSnapshotForWrite,
       writeConfigFile,
     } = await import(
-      /* webpackIgnore: true */ "openclaw/plugin-sdk/config-runtime"
+      /* webpackIgnore: true */ "easy/plugin-sdk/config-runtime"
     );
     const baseline = await readConfigFileSnapshotForWrite();
     let before: Record<string, any> = {};
@@ -1230,10 +1230,10 @@ export function createSiteAdminTool(sessionKey?: string) {
             typeof params.reason === "string" && params.reason.trim()
               ? `site_admin: ${params.reason.trim().slice(0, 160)}`
               : "site_admin";
-          let scheduled: import("openclaw/plugin-sdk/gateway-restart").ScheduledRestart;
+          let scheduled: import("easy/plugin-sdk/gateway-restart").ScheduledRestart;
           try {
             const { scheduleGatewaySigusr1Restart } = await import(
-              /* webpackIgnore: true */ "openclaw/plugin-sdk/gateway-restart"
+              /* webpackIgnore: true */ "easy/plugin-sdk/gateway-restart"
             );
             scheduled = scheduleGatewaySigusr1Restart({ delayMs: 0, reason });
           } catch (e: any) {

@@ -18,9 +18,9 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { getVaultService, type VaultRef } from "openclaw/plugin-sdk/vault";
-import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "openclaw/plugin-sdk/projects";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import { getVaultService, type VaultRef } from "easy/plugin-sdk/vault";
+import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "easy/plugin-sdk/projects";
 import { publishEvent } from "../runtime/eventBus.js";
 import {
   lookupActiveWebhook,

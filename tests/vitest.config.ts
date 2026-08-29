@@ -55,7 +55,7 @@ export default defineConfig({
       {
         // The plugin's stores import DEFAULT_PROJECT_ID from here, so without the
         // alias every suite that touches the plugin DB dies at import with
-        // "Cannot find package 'openclaw/plugin-sdk/projects'". Source rather
+        // "Cannot find package 'easy/plugin-sdk/projects'". Source rather
         // than dist: this is a constants surface, and pointing at src keeps it
         // honest when the SDK moves.
         find: /^(?:easy|openclaw)\/plugin-sdk\/projects$/,

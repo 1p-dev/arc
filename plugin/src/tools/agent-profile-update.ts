@@ -19,8 +19,8 @@
  * Registered in TOOLS_PROVISIONING (owner tier, never sandbox-reachable).
  */
 
-import { emitAgentsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
-import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
+import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
+import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
 
 function jsonText(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
@@ -66,9 +66,9 @@ export function createAgentProfileUpdateTool() {
         return err("protected_system_agent", "Engram's system profile is fixed.");
       }
 
-      const { getAgentProfile } = await import("openclaw/plugin-sdk/easy-agents");
-      const { clearAgentProfileCache } = await import("openclaw/plugin-sdk/agent-runtime");
-      const { persistAgentProfile } = await import("openclaw/plugin-sdk/easy-agents");
+      const { getAgentProfile } = await import("easy/plugin-sdk/easy-agents");
+      const { clearAgentProfileCache } = await import("easy/plugin-sdk/agent-runtime");
+      const { persistAgentProfile } = await import("easy/plugin-sdk/easy-agents");
       const existing = getAgentProfile(agentId);
       if (!existing) return err("not_found", `no agent profile registered for '${agentId}'`);
 

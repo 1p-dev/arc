@@ -1,13 +1,13 @@
 import * as nodePath from "path";
 import * as os from "os";
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import { emptyPluginConfigSchema } from "easy/plugin-sdk";
 
 // Boot + glue: each helper owns its block end-to-end. The slim register()
 // below is just a top-to-bottom orchestration of these calls.
 import { runBootSequence } from "./src/boot/init.js";
-import { setGlobalPluginLogger } from "openclaw/plugin-sdk/easy-infra";
+import { setGlobalPluginLogger } from "easy/plugin-sdk/easy-infra";
 import { registerAgentTools } from "./src/register-agent-tools.js";
 import { workspaceCallerContext } from "./src/workspace-access.js";
 import { registerTraceCommand } from "./src/register/trace-command.js";
@@ -144,23 +144,23 @@ import { createAcpxSetupTool } from "./src/tools/acpx-setup.js";
 // that aren't needed.
 
 // Misc glue (cache primers + dynamic tools + site settings)
-import { loadToolConfigCache } from "openclaw/plugin-sdk/easy-tool-registry";
-import { loadAgentOwnershipCache } from "openclaw/plugin-sdk/easy-agents";
+import { loadToolConfigCache } from "easy/plugin-sdk/easy-tool-registry";
+import { loadAgentOwnershipCache } from "easy/plugin-sdk/easy-agents";
 import {
   loadSecretStoreCache,
   registerAllOnBoot as registerDynamicToolsOnBoot,
-} from "openclaw/plugin-sdk/easy-dynamic-tools";
+} from "easy/plugin-sdk/easy-dynamic-tools";
 import { registerEasyVaultReferenceSources } from "./src/vault-reference-sources.js";
 import { registerSiteSettingsRpc } from "./src/site-settings.js";
 import { registerAgentUsageRpc } from "./src/rpc/agent-usage.js";
-import { onProjectsChanged } from "openclaw/plugin-sdk/projects";
+import { onProjectsChanged } from "easy/plugin-sdk/projects";
 import {
   reconcileOrphanProjectLinks,
   registerOrchestrationEntityPresenceChecks,
   syncSystemAgentProjectPolicy,
-} from "openclaw/plugin-sdk/easy-projects-scope";
-import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
-import { bootTime, bootTimeSync, bootRun } from "openclaw/plugin-sdk/easy-infra";
+} from "easy/plugin-sdk/easy-projects-scope";
+import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
+import { bootTime, bootTimeSync, bootRun } from "easy/plugin-sdk/easy-infra";
 // Backup / Restore — selective export/import. Static imports so the gateway
 // methods register SYNCHRONOUSLY inside register() (see the registration block
 // below). Registering them via a deferred bootRun lost the race against the

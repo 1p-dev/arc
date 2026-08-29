@@ -29,14 +29,14 @@
 
 import * as fsSync from "node:fs";
 import * as path from "path";
-import { composeAgentsIntoConfig, readAgentEntryFile } from "openclaw/plugin-sdk/easy-config";
-import { getConfigPath, statePath } from "openclaw/plugin-sdk/easy-paths";
+import { composeAgentsIntoConfig, readAgentEntryFile } from "easy/plugin-sdk/easy-config";
+import { getConfigPath, statePath } from "easy/plugin-sdk/easy-paths";
 import { isCoreAgentId } from "../agent-provision.js";
-import { partitionBindingsForDeletedAgent } from "openclaw/plugin-sdk/config-runtime";
-import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
+import { partitionBindingsForDeletedAgent } from "easy/plugin-sdk/config-runtime";
+import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import { listMemorySystems } from "../memory-systems.js";
 import { teardownAgentRegistration } from "../agent-delete-core.js";
-import { emitAgentsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
 
 function jsonText(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };

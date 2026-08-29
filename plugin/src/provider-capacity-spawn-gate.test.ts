@@ -14,7 +14,7 @@
  * in a silent wait), and any error fails OPEN.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadAuthProfileStore, resolveProviderCapacity } from "openclaw/plugin-sdk/provider-auth";
+import { loadAuthProfileStore, resolveProviderCapacity } from "easy/plugin-sdk/provider-auth";
 import { _resetProviderCapacityCache, providerCapacityHold } from "./provider-capacity.js";
 import { createTaskSpawnWorkerTool } from "./tools/task-spawn-worker.js";
 

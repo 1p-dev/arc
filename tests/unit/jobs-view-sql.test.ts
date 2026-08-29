@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { createProject, linkEntity } from "openclaw/plugin-sdk/projects";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { createProject, linkEntity } from "easy/plugin-sdk/projects";
 import {
   clearJobs,
   getJob,
@@ -22,7 +22,7 @@ import {
   saveTasks,
   type JobView,
 } from "../../plugin/src/registry.js";
-import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const VIEWS: JobView[] = [
   "all", "active", "working", "needs_input", "paused",

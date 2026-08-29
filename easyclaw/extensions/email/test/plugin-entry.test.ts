@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi, PluginRuntime } from "openclaw/plugin-sdk/core";
+import type { OpenClawPluginApi, PluginRuntime } from "easy/plugin-sdk/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import emailEntry from "../index.js";
 import { getEmailChannelRuntime, shutdownEmailChannel } from "../src/channel.js";

@@ -1,5 +1,5 @@
 import { Routes } from "discord-api-types/v10";
-import { loadConfig } from "openclaw/plugin-sdk/config-runtime";
+import { loadConfig } from "easy/plugin-sdk/config-runtime";
 import {
   buildReactionIdentifier,
   createDiscordClient,

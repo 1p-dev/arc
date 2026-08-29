@@ -34,15 +34,15 @@ import {
   listTasks,
   saveJob,
 } from "../registry.js";
-import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
-import { listProjectsForEntity } from "openclaw/plugin-sdk/projects";
-import { JobCreateInput } from "openclaw/plugin-sdk/easy-tool-registry";
+import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
+import { listProjectsForEntity } from "easy/plugin-sdk/projects";
+import { JobCreateInput } from "easy/plugin-sdk/easy-tool-registry";
 import type {
   FlowdownCompileWorkflow,
   FlowdownCompileWorkflowRequest,
   FlowdownEmergentInputEvidence,
   Job,
-} from "openclaw/plugin-sdk/easy-orchestration";
+} from "easy/plugin-sdk/easy-orchestration";
 import type { WorkspaceCallerContext } from "../workspace-access.js";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
 import { replaceFlowdownJobWorkflow } from "../flowdownWorkflowReplacement.js";

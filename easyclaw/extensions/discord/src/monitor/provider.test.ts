@@ -51,9 +51,9 @@ function createConfigWithDiscordAccount(overrides: Record<string, unknown> = {})
   } as OpenClawConfig;
 }
 
-vi.mock("openclaw/plugin-sdk/plugin-runtime", async () => {
-  const actual = await vi.importActual<typeof import("openclaw/plugin-sdk/plugin-runtime")>(
-    "openclaw/plugin-sdk/plugin-runtime",
+vi.mock("easy/plugin-sdk/plugin-runtime", async () => {
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/plugin-runtime")>(
+    "easy/plugin-sdk/plugin-runtime",
   );
   return {
     ...actual,
@@ -383,7 +383,7 @@ describe("monitorDiscordProvider", () => {
   });
 
   it("registers only the exact Carbon 520 error without adding a process listener", async () => {
-    const runtimeEnv = await import("openclaw/plugin-sdk/runtime-env");
+    const runtimeEnv = await import("easy/plugin-sdk/runtime-env");
     const registerHandler = vi
       .spyOn(runtimeEnv, "registerUnhandledRejectionHandler")
       .mockImplementation(() => () => {});

@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import { getReindexSchedulerStats } from "../events/init.js";
 import {
@@ -10,9 +10,9 @@ import {
 import {
   getLatestDomainEventSeq,
   listDomainEventsSince,
-} from "openclaw/plugin-sdk/easy-domain-events";
-import type { DomainEventType } from "openclaw/plugin-sdk/easy-domain-events";
-import { projectMembershipSet } from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/easy-domain-events";
+import type { DomainEventType } from "easy/plugin-sdk/easy-domain-events";
+import { projectMembershipSet } from "easy/plugin-sdk/projects";
 import { sessionIndexProjectMembershipSet } from "../session-index.js";
 
 export type ProjectSearchMembership = {

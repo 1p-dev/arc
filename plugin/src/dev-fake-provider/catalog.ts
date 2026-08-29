@@ -18,7 +18,7 @@
 // that returns our 400 goes through overflow -> compaction (the desired path);
 // only a BLOCKED model triggers fallback.
 
-import { FAULT_INJECTION_MODEL_FLAG } from "openclaw/plugin-sdk/test-model";
+import { FAULT_INJECTION_MODEL_FLAG } from "easy/plugin-sdk/test-model";
 
 export const DEV_FAKE_PROVIDER_ID = "easy-dev-fake";
 // NOT 18790: that is EasyClaw's own internal bridge port (gateway uses

@@ -11,10 +11,10 @@
  */
 
 import { searchSkills } from "../skills-sync.js";
-import { resolveAgentSkillRole } from "openclaw/plugin-sdk/easy-agents";
+import { resolveAgentSkillRole } from "easy/plugin-sdk/easy-agents";
 import { resolveEffectiveHintedSkills } from "../prompt-config.js";
 import { resolveActiveProjectId } from "../skill-resolution.js";
-import { readProjectSkillsConfig } from "openclaw/plugin-sdk/projects";
+import { readProjectSkillsConfig } from "easy/plugin-sdk/projects";
 import { publicSkillLocationFields } from "../skill-output.js";
 
 function ok(data: Record<string, unknown>) {

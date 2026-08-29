@@ -8,10 +8,10 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { appendJobRunId, getJob, insertRun, saveJob } from "../../plugin/src/registry.js";
 import { reactivateJobIfNeeded } from "../../plugin/src/tools/reactivate-job.js";
-import type { Job, Run } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, Run } from "easy/plugin-sdk/easy-orchestration";
 
 function mkJob(over: Partial<Job> = {}): Job {
   return {

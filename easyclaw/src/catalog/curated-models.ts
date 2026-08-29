@@ -1,7 +1,7 @@
 // THE curated model catalogue -- the gateway-owned single source of truth.
 //
 // This lives in the gateway (easyclaw) and is exposed to plugins via the
-// plugin-SDK subpath `openclaw/plugin-sdk/curated-models`. Every consumer reads
+// plugin-SDK subpath `easy/plugin-sdk/curated-models`. Every consumer reads
 // THIS file (directly inside the gateway, or through that subpath):
 //
 //   dispatch -- the gateway's per-run ModelRegistry construction registers the

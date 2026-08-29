@@ -11,9 +11,9 @@
  * byte-offset index, whose stale-index fallback streams in fixed chunks.
  */
 
-import { getSessionTranscriptStats } from "openclaw/plugin-sdk/session-transcript";
+import { getSessionTranscriptStats } from "easy/plugin-sdk/session-transcript";
 import { sessionIndexGet } from "../session-index.js";
-import { loadSessionMetaPoint, parseAgentIdFromKey, resolveSessionFile, type SessionMeta } from "openclaw/plugin-sdk/easy-session-files";
+import { loadSessionMetaPoint, parseAgentIdFromKey, resolveSessionFile, type SessionMeta } from "easy/plugin-sdk/easy-session-files";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

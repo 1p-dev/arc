@@ -15,8 +15,8 @@ const state = vi.hoisted(() => ({
   mutate: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-tool-registry", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/easy-tool-registry")>();
+vi.mock("easy/plugin-sdk/easy-tool-registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("easy/plugin-sdk/easy-tool-registry")>();
   return {
     ...actual,
     getAgentToolConfig: () => state.stored,
@@ -39,8 +39,8 @@ vi.mock("openclaw/plugin-sdk/easy-tool-registry", async (importOriginal) => {
   };
 });
 
-vi.mock("openclaw/plugin-sdk/easy-config", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/easy-config")>();
+vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("easy/plugin-sdk/easy-config")>();
   return {
     ...actual,
     mutateConfigFile: async (mutator: (config: Record<string, unknown>) => unknown) => {

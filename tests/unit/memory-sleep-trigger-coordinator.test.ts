@@ -25,7 +25,7 @@ vi.mock("../../plugin/src/memory-systems.js", () => ({
   updateAccessJson: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.

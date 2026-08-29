@@ -29,8 +29,8 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { createHash } from "crypto";
 import { avatarPoolDir } from "../agent-provision.js";
-import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
-import { getConfigPath, getWorkspacesDir } from "openclaw/plugin-sdk/easy-paths";
+import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
+import { getConfigPath, getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
 
 type PoolGender = "male" | "female" | "androgynous";
 

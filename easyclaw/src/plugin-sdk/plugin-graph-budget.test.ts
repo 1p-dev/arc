@@ -38,7 +38,8 @@ const FORBIDDEN: Array<{ label: string; pattern: RegExp }> = [
   { label: "agent command surface", pattern: /^src\/commands\/agent\.ts$/ },
   {
     label: "channel extensions",
-    pattern: /^extensions\/(whatsapp|discord|slack|telegram|signal|matrix|irc|line|msteams|email)\//,
+    pattern:
+      /^extensions\/(whatsapp|discord|slack|telegram|signal|matrix|irc|line|msteams|email)\//,
   },
 ];
 
@@ -152,7 +153,7 @@ describe("provider plugin import graph budget", () => {
  * entries close that. A seam is exactly the shape that goes wrong -- it is imported by
  * plugin code that runs in the gateway process and, in the plugin test lane, by suites
  * whose aliases cover only a handful of subpaths, so an accidental edge into an extension
- * surfaces there as "cannot find package openclaw/plugin-sdk/<something>" in a file the
+ * surfaces there as "cannot find package easy/plugin-sdk/<something>" in a file the
  * suite has never heard of.
  *
  * Ceilings are the measured size of each graph at the time of writing, with no slack, per
@@ -187,7 +188,7 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // and the ten authoring tools. 3,512, and the weight was there before the
     // move: `secret-store.ts` is 3,484 on its own because the vault runtime
     // reaches the auth-profile and provider-catalog graph, and the plugin's own
-    // secret store already reached it through `openclaw/plugin-sdk/vault`, a
+    // secret store already reached it through `easy/plugin-sdk/vault`, a
     // subpath this table never measured. The four modules that arrived in
     // series 3 cost 18 between them (alias-targets is 8 on its own; the
     // executor, registrar and tool-create add the orchestration store, the
@@ -259,7 +260,10 @@ describe("migration seam import graph budget", () => {
         const hit = graph.inputs.find((name) => channelRule.pattern.test(name));
         // Asserted as PRESENT on purpose: when the underlying edge is fixed this fails,
         // which is the prompt to delete the exception rather than let it rot.
-        expect(hit, `${seam.subpath} no longer reaches a channel extension -- delete this exception`).toBeTruthy();
+        expect(
+          hit,
+          `${seam.subpath} no longer reaches a channel extension -- delete this exception`,
+        ).toBeTruthy();
       });
       continue;
     }

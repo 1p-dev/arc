@@ -1,7 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-
 import {
   buildPluginLoaderAliasMap,
   buildPluginLoaderJitiOptions,
@@ -10,7 +9,7 @@ import { listCatalogue, listToolsForAgent, setCatalogue } from "./catalogue.js";
 import type { DynamicToolDefinition } from "./schema.js";
 
 /**
- * The plugin loader aliases `openclaw/plugin-sdk/*` onto `src/**` and compiles
+ * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles
  * it with its own jiti instance, so outside a dist runtime the catalogue module
  * is evaluated a second time in a registry of its own. The catalogue exists to
  * be ONE catalogue per process: the registrar fills it at boot from the
@@ -41,7 +40,12 @@ function def(name: string, agentId: string): DynamicToolDefinition {
     createdAt: "2026-08-29T00:00:00.000Z",
     createdBy: "main",
     version: 1,
-    verification: { status: "verified", testedAt: "2026-08-29T00:00:00.000Z", mode: "live", by: "main" },
+    verification: {
+      status: "verified",
+      testedAt: "2026-08-29T00:00:00.000Z",
+      mode: "live",
+      by: "main",
+    },
   } as DynamicToolDefinition;
 }
 
@@ -53,7 +57,7 @@ describe("dynamic-tool catalogue across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of the catalogue in its graph.
-    expect(aliasMap["openclaw/plugin-sdk/easy-dynamic-tools"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["easy/plugin-sdk/easy-dynamic-tools"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/easy-dynamic-tools\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
@@ -61,7 +65,7 @@ describe("dynamic-tool catalogue across plugin loader module graphs", () => {
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-      "openclaw/plugin-sdk/easy-dynamic-tools",
+      "easy/plugin-sdk/easy-dynamic-tools",
     )) as PluginSdkDynamicTools;
   }, 120_000);
 

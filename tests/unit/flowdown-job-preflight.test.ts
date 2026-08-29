@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseFlow } from "../../flowdown/lib/parser.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { issueFlowdownJobDispatchPermit } from "../../plugin/src/flowdownDispatchPermitRegistry.js";
 import {
   completeFlowdownSemanticLint,
@@ -36,7 +36,7 @@ import {
   saveIssuedFlowReadinessReport,
 } from "../../plugin/src/flowReadinessRegistry.js";
 import { createProvisionedProject } from "../../plugin/src/project-setup.js";
-import { setSystemAgentIds } from "openclaw/plugin-sdk/projects";
+import { setSystemAgentIds } from "easy/plugin-sdk/projects";
 import {
   appendActivity,
   getJob,
@@ -47,11 +47,11 @@ import {
   saveJob,
   updateTaskFields,
 } from "../../plugin/src/registry.js";
-import { JobCreateInput, JobRunInput } from "openclaw/plugin-sdk/easy-tool-registry";
+import { JobCreateInput, JobRunInput } from "easy/plugin-sdk/easy-tool-registry";
 import { createFlowdownCheckCapabilitiesTool } from "../../plugin/src/tools/flowdown-check-capabilities.js";
 import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";
 import { createJobCreateTool } from "../../plugin/src/tools/job-create.js";
-import { setSessionProjectId } from "openclaw/plugin-sdk/projects";
+import { setSessionProjectId } from "easy/plugin-sdk/projects";
 import { createJobRunTool } from "../../plugin/src/tools/job-run.js";
 import {
   createJobProvideInputTool,
@@ -80,7 +80,7 @@ import type {
   FlowdownOperatorPreflightPermit,
   FlowdownPrebuildReadinessRecord,
   Task,
-} from "openclaw/plugin-sdk/easy-orchestration";
+} from "easy/plugin-sdk/easy-orchestration";
 
 const CHANNEL_SOURCE = `# Flow: preflight-example
 

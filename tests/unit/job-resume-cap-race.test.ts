@@ -24,11 +24,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import type { TaggedLogger } from "openclaw/plugin-sdk/easy-infra";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import type { TaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { resumeJob } from "../../plugin/src/orchestrator.js";
 import { getJob, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
-import type { Job, Run } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, Run } from "easy/plugin-sdk/easy-orchestration";
 
 // Capacity is not what this suite is about: say "available" to both questions
 // so the only thing standing between a pass and a dispatch is the budget.

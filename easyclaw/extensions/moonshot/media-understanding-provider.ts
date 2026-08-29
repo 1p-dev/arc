@@ -1,3 +1,4 @@
+import { CURATED } from "easy/plugin-sdk/curated-models";
 import {
   describeImageWithModel,
   describeImagesWithModel,
@@ -7,8 +8,7 @@ import {
   assertOkOrThrowHttpError,
   normalizeBaseUrl,
   postJsonRequest,
-} from "openclaw/plugin-sdk/media-understanding";
-import { CURATED } from "openclaw/plugin-sdk/curated-models";
+} from "easy/plugin-sdk/media-understanding";
 import { MOONSHOT_DEFAULT_MODEL_ID } from "./provider-catalog.js";
 
 export const DEFAULT_MOONSHOT_VIDEO_BASE_URL = "https://api.moonshot.ai/v1";

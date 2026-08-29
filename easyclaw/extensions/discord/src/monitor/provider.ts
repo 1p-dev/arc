@@ -15,39 +15,33 @@ import {
   listNativeCommandSpecsForConfig,
   listSkillCommandsForAgents,
   type NativeCommandSpec,
-} from "openclaw/plugin-sdk/command-auth";
+} from "easy/plugin-sdk/command-auth";
 import {
   isNativeCommandsExplicitlyDisabled,
   resolveNativeCommandsEnabled,
   resolveNativeSkillsEnabled,
-} from "openclaw/plugin-sdk/config-runtime";
-import type { OpenClawConfig, ReplyToMode } from "openclaw/plugin-sdk/config-runtime";
-import { loadConfig } from "openclaw/plugin-sdk/config-runtime";
-import { isDangerousNameMatchingEnabled } from "openclaw/plugin-sdk/config-runtime";
+} from "easy/plugin-sdk/config-runtime";
+import type { OpenClawConfig, ReplyToMode } from "easy/plugin-sdk/config-runtime";
+import { loadConfig } from "easy/plugin-sdk/config-runtime";
+import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
 import {
   GROUP_POLICY_BLOCKED_LABEL,
   resolveOpenProviderRuntimeGroupPolicy,
   resolveDefaultGroupPolicy,
   warnMissingProviderGroupPolicyFallbackOnce,
-} from "openclaw/plugin-sdk/config-runtime";
-import { createConnectedChannelStatusPatch } from "openclaw/plugin-sdk/gateway-runtime";
-import { formatErrorMessage } from "openclaw/plugin-sdk/infra-runtime";
-import { getPluginCommandSpecs } from "openclaw/plugin-sdk/plugin-runtime";
-import { resolveTextChunkLimit } from "openclaw/plugin-sdk/reply-runtime";
-import {
-  danger,
-  isVerbose,
-  logVerbose,
-  shouldLogVerbose,
-  warn,
-} from "openclaw/plugin-sdk/runtime-env";
-import { createSubsystemLogger } from "openclaw/plugin-sdk/runtime-env";
+} from "easy/plugin-sdk/config-runtime";
+import { createConnectedChannelStatusPatch } from "easy/plugin-sdk/gateway-runtime";
+import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
+import { getPluginCommandSpecs } from "easy/plugin-sdk/plugin-runtime";
+import { resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
+import { danger, isVerbose, logVerbose, shouldLogVerbose, warn } from "easy/plugin-sdk/runtime-env";
+import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
 import {
   createNonExitingRuntime,
   registerUnhandledRejectionHandler,
   type RuntimeEnv,
-} from "openclaw/plugin-sdk/runtime-env";
-import { summarizeStringEntries } from "openclaw/plugin-sdk/text-runtime";
+} from "easy/plugin-sdk/runtime-env";
+import { summarizeStringEntries } from "easy/plugin-sdk/text-runtime";
 import { resolveDiscordAccount } from "../accounts.js";
 import { getDiscordGatewayEmitter } from "../monitor.gateway.js";
 import { fetchDiscordApplicationId } from "../probe.js";
@@ -878,7 +872,7 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
     const logger = createSubsystemLogger("discord/monitor");
     const guildHistories = new Map<
       string,
-      import("openclaw/plugin-sdk/reply-history").HistoryEntry[]
+      import("easy/plugin-sdk/reply-history").HistoryEntry[]
     >();
     let botUserId: string | undefined;
     let botUserName: string | undefined;

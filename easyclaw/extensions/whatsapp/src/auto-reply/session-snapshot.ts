@@ -1,4 +1,4 @@
-import type { loadConfig } from "openclaw/plugin-sdk/config-runtime";
+import type { loadConfig } from "easy/plugin-sdk/config-runtime";
 import {
   evaluateSessionFreshness,
   resolveChannelResetConfig,
@@ -8,8 +8,8 @@ import {
   resolveSessionKey,
   resolveStorePath,
   SessionStore,
-} from "openclaw/plugin-sdk/config-runtime";
-import { normalizeMainKey } from "openclaw/plugin-sdk/routing";
+} from "easy/plugin-sdk/config-runtime";
+import { normalizeMainKey } from "easy/plugin-sdk/routing";
 
 export function getSessionSnapshot(
   cfg: ReturnType<typeof loadConfig>,

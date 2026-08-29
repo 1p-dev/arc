@@ -1,11 +1,10 @@
 import {
   describeImageWithModel as describeImageWithModelImpl,
   transcribeFirstAudio as transcribeFirstAudioImpl,
-} from "openclaw/plugin-sdk/media-runtime";
+} from "easy/plugin-sdk/media-runtime";
 
-type DescribeImageWithModel =
-  typeof import("openclaw/plugin-sdk/media-runtime").describeImageWithModel;
-type TranscribeFirstAudio = typeof import("openclaw/plugin-sdk/media-runtime").transcribeFirstAudio;
+type DescribeImageWithModel = typeof import("easy/plugin-sdk/media-runtime").describeImageWithModel;
+type TranscribeFirstAudio = typeof import("easy/plugin-sdk/media-runtime").transcribeFirstAudio;
 
 export async function describeImageWithModel(
   ...args: Parameters<DescribeImageWithModel>

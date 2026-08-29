@@ -10,8 +10,8 @@ const { getGlobalHookRunner, dispatchReplyMock } = vi.hoisted(() => ({
 
 // Preserve every other plugin-runtime export; only the hook runner is faked so
 // the test controls whether `message_received` hooks are present.
-vi.mock("openclaw/plugin-sdk/plugin-runtime", async (importActual) => {
-  const actual = await importActual<typeof import("openclaw/plugin-sdk/plugin-runtime")>();
+vi.mock("easy/plugin-sdk/plugin-runtime", async (importActual) => {
+  const actual = await importActual<typeof import("easy/plugin-sdk/plugin-runtime")>();
   return { ...actual, getGlobalHookRunner };
 });
 

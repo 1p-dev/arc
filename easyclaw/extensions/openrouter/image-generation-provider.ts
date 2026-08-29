@@ -4,8 +4,8 @@ import type {
   ImageGenerationRequest,
   ImageGenerationResult,
   ImageGenerationSourceImage,
-} from "openclaw/plugin-sdk/image-generation";
-import { resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth";
+} from "easy/plugin-sdk/image-generation";
+import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
 
 // OpenRouter generates images via the chat-completions endpoint with
 // `modalities: ["image", "text"]` (NOT an /images/generations endpoint), so the

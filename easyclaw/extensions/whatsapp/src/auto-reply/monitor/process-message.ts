@@ -1,44 +1,38 @@
-import { resolveIdentityNamePrefix } from "openclaw/plugin-sdk/agent-runtime";
+import { resolveIdentityNamePrefix } from "easy/plugin-sdk/agent-runtime";
 import {
   resolveInboundSessionEnvelopeContext,
   toLocationContext,
-} from "openclaw/plugin-sdk/channel-inbound";
-import { formatInboundEnvelope } from "openclaw/plugin-sdk/channel-inbound";
-import { createChannelReplyPipeline } from "openclaw/plugin-sdk/channel-reply-pipeline";
-import { shouldComputeCommandAuthorized } from "openclaw/plugin-sdk/command-auth";
-import type { loadConfig } from "openclaw/plugin-sdk/config-runtime";
-import { resolveMarkdownTableMode } from "openclaw/plugin-sdk/config-runtime";
-import { recordSessionMetaFromInbound } from "openclaw/plugin-sdk/config-runtime";
+} from "easy/plugin-sdk/channel-inbound";
+import { formatInboundEnvelope } from "easy/plugin-sdk/channel-inbound";
+import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
+import { shouldComputeCommandAuthorized } from "easy/plugin-sdk/command-auth";
+import type { loadConfig } from "easy/plugin-sdk/config-runtime";
+import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
+import { recordSessionMetaFromInbound } from "easy/plugin-sdk/config-runtime";
 import {
   deriveInboundMessageHookContext,
   fireAndForgetHook,
   toPluginMessageContext,
   toPluginMessageReceivedEvent,
-} from "openclaw/plugin-sdk/hook-runtime";
-import { getAgentScopedMediaLocalRoots } from "openclaw/plugin-sdk/media-runtime";
-import { getGlobalHookRunner } from "openclaw/plugin-sdk/plugin-runtime";
-import {
-  buildHistoryContextFromEntries,
-  type HistoryEntry,
-} from "openclaw/plugin-sdk/reply-history";
-import { resolveSendableOutboundReplyParts } from "openclaw/plugin-sdk/reply-payload";
-import { resolveChunkMode, resolveTextChunkLimit } from "openclaw/plugin-sdk/reply-runtime";
-import type { getReplyFromConfig } from "openclaw/plugin-sdk/reply-runtime";
-import { finalizeInboundContext } from "openclaw/plugin-sdk/reply-runtime";
-import { dispatchReplyWithBufferedBlockDispatcher } from "openclaw/plugin-sdk/reply-runtime";
-import type { ReplyPayload } from "openclaw/plugin-sdk/reply-runtime";
-import {
-  resolveInboundLastRouteSessionKey,
-  type resolveAgentRoute,
-} from "openclaw/plugin-sdk/routing";
-import { logVerbose, shouldLogVerbose } from "openclaw/plugin-sdk/runtime-env";
-import type { getChildLogger } from "openclaw/plugin-sdk/runtime-env";
+} from "easy/plugin-sdk/hook-runtime";
+import { getAgentScopedMediaLocalRoots } from "easy/plugin-sdk/media-runtime";
+import { getGlobalHookRunner } from "easy/plugin-sdk/plugin-runtime";
+import { buildHistoryContextFromEntries, type HistoryEntry } from "easy/plugin-sdk/reply-history";
+import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
+import { resolveChunkMode, resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
+import type { getReplyFromConfig } from "easy/plugin-sdk/reply-runtime";
+import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
+import { dispatchReplyWithBufferedBlockDispatcher } from "easy/plugin-sdk/reply-runtime";
+import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
+import { resolveInboundLastRouteSessionKey, type resolveAgentRoute } from "easy/plugin-sdk/routing";
+import { logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
+import type { getChildLogger } from "easy/plugin-sdk/runtime-env";
 import {
   readStoreAllowFromForDmPolicy,
   resolvePinnedMainDmOwnerFromAllowlist,
   resolveDmGroupAccessWithCommandGate,
-} from "openclaw/plugin-sdk/security-runtime";
-import { jidToE164, normalizeE164 } from "openclaw/plugin-sdk/text-runtime";
+} from "easy/plugin-sdk/security-runtime";
+import { jidToE164, normalizeE164 } from "easy/plugin-sdk/text-runtime";
 import { resolveWhatsAppAccount } from "../../accounts.js";
 import { newConnectionId } from "../../reconnect.js";
 import { formatError } from "../../session.js";

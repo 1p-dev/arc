@@ -3,14 +3,14 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import {
   createProject,
   flowProjectEntityId,
   linkEntity,
   unlinkEntity,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import type { FlowProvider } from "../../plugin/src/flowProviderRegistry.js";
 import type { FlowTriggerSubscription } from "../../plugin/src/flowTriggerRegistry.js";
 import {

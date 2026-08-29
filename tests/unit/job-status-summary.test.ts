@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { appendMessage, insertRun, insertTask, saveJob } from "../../plugin/src/registry.js";
 import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
-import type { Job, MailboxMessage, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, MailboxMessage, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 /**
  * `job_status` answers with a summary, and the bulk is opt-in.

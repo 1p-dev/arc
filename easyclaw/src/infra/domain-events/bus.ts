@@ -5,7 +5,7 @@
  * and a `Symbol.for` key rather than in module `let`s. While the bus lived
  * inside the plugin, module scope was enough: every importer was in the
  * plugin's own graph. Reached through a plugin-sdk seam it is not, because the
- * plugin loader aliases `openclaw/plugin-sdk/*` onto `src/**` and compiles it
+ * plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so outside a dist runtime every core module the
  * SDK re-exports is evaluated a second time in a registry of its own
  * (dev-skills/router-coding, 2026-08-16). Module scope would then be one bus

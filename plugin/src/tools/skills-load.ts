@@ -37,7 +37,7 @@ import {
   searchSkills,
   type SearchableSkill,
 } from "../skills-sync.js";
-import { resolveAgentSkillRole } from "openclaw/plugin-sdk/easy-agents";
+import { resolveAgentSkillRole } from "easy/plugin-sdk/easy-agents";
 import { resolveEffectiveHintedSkills } from "../prompt-config.js";
 import {
   resolveActiveProjectId,
@@ -45,7 +45,7 @@ import {
   resolveWorkspaceSkill,
   type ResolvedSkill,
 } from "../skill-resolution.js";
-import { readProjectSkillNotesAt, readProjectSkillsConfig } from "openclaw/plugin-sdk/projects";
+import { readProjectSkillNotesAt, readProjectSkillsConfig } from "easy/plugin-sdk/projects";
 import {
   limitSkillNoteForLoad,
   readSkillNoteSources,

@@ -1,1 +1,1 @@
-export type { OpenClawPluginCommandDefinition } from "openclaw/plugin-sdk/core";
+export type { OpenClawPluginCommandDefinition } from "easy/plugin-sdk/core";

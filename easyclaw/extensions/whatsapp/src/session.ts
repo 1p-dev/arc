@@ -7,11 +7,11 @@ import {
   makeWASocket,
   useMultiFileAuthState,
 } from "@whiskeysockets/baileys";
-import { formatCliCommand } from "openclaw/plugin-sdk/cli-runtime";
-import { VERSION } from "openclaw/plugin-sdk/cli-runtime";
-import { danger, shouldLogVerbose, success } from "openclaw/plugin-sdk/runtime-env";
-import { getChildLogger, toPinoLikeLogger } from "openclaw/plugin-sdk/runtime-env";
-import { ensureDir, resolveUserPath } from "openclaw/plugin-sdk/text-runtime";
+import { formatCliCommand } from "easy/plugin-sdk/cli-runtime";
+import { VERSION } from "easy/plugin-sdk/cli-runtime";
+import { danger, shouldLogVerbose, success } from "easy/plugin-sdk/runtime-env";
+import { getChildLogger, toPinoLikeLogger } from "easy/plugin-sdk/runtime-env";
+import { ensureDir, resolveUserPath } from "easy/plugin-sdk/text-runtime";
 import qrcode from "qrcode-terminal";
 import {
   maybeRestoreCredsFromBackup,

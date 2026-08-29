@@ -26,7 +26,7 @@ vi.mock("../../plugin/src/conversation-modes.js", () => ({
   SPEAK_BACK_TOOL: "audio_say",
 }));
 
-vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
+vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
   const actual = (await importOriginal()) as { SessionStore: Record<string, unknown> };
   return {
     ...actual,
@@ -35,9 +35,9 @@ vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
 });
 
 import { __clearAllowlistCache } from "../../plugin/src/agent-tool-allowlist.js";
-import { listGroups, resolveTools, type ToolGroup } from "openclaw/plugin-sdk/tool-policy";
+import { listGroups, resolveTools, type ToolGroup } from "easy/plugin-sdk/tool-policy";
 import { getDefaultConfig, type AgentRoleHint } from "../../plugin/src/prompt-config.js";
-import { getTool, listTools, recordPluginTool } from "openclaw/plugin-sdk/easy-tool-registry";
+import { getTool, listTools, recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
 import { resolveToolVisibility } from "../../plugin/src/tools-visibility.js";
 
 function roleFor(group: ToolGroup, isSandbox: boolean): AgentRoleHint {

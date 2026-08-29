@@ -23,10 +23,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { deleteJob, saveJob } from "../../plugin/src/registry.js";
 import { createJobDeleteTool } from "../../plugin/src/tools/job-delete.js";
-import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job } from "easy/plugin-sdk/easy-orchestration";
 
 const BASE = "jobs/2026/Aug/probe";
 

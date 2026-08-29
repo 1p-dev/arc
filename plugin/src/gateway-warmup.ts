@@ -11,8 +11,8 @@
 import fsSync from "node:fs";
 import os from "node:os";
 import * as nodePath from "node:path";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { bootRecord, bootEmitNow } from "openclaw/plugin-sdk/easy-infra";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import { bootRecord, bootEmitNow } from "easy/plugin-sdk/easy-infra";
 import { resolveOpenClawDistDir } from "./openclaw-dist-path.js";
 
 export type GatewayWarmupStatus = "idle" | "starting" | "ready" | "failed";

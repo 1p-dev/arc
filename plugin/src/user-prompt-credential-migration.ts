@@ -6,7 +6,7 @@ import {
   type VaultAuthorizationContext,
   type VaultMigrationClaim,
   type VaultService,
-} from "openclaw/plugin-sdk/vault";
+} from "easy/plugin-sdk/vault";
 import { credentialsRoot, USER_PROMPT_CREDENTIAL_NAME_RE } from "./user-prompt-credentials.js";
 import { saveUserPromptVaultCredential, userPromptVaultSourceId } from "./user-prompt-vault.js";
 

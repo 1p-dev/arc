@@ -9,9 +9,9 @@ const providerAuth = vi.hoisted(() => ({
 }));
 const providerRefresh = vi.hoisted(() => ({ refreshProviderOAuthProfile: vi.fn() }));
 
-vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
+vi.mock("easy/plugin-sdk/provider-auth", async () => {
   const actual = await vi.importActual<Record<string, unknown>>(
-    "openclaw/plugin-sdk/provider-auth",
+    "easy/plugin-sdk/provider-auth",
   );
   const credentialState =
     await import("../../easyclaw/src/agents/auth-profiles/credential-state.js");
@@ -22,7 +22,7 @@ vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
     loadAuthProfileStore: providerAuth.loadAuthProfileStore,
   };
 });
-vi.mock("openclaw/plugin-sdk/provider-oauth-refresh", () => providerRefresh);
+vi.mock("easy/plugin-sdk/provider-oauth-refresh", () => providerRefresh);
 
 import { __testing } from "../../plugin/src/auth-health.js";
 

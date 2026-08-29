@@ -13,13 +13,13 @@ import {
   listSources,
   repairOrphanedLegacyContextSourceImports,
 } from "../../plugin/src/context-sources.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   DEFAULT_PROJECT_ID,
   createProject,
   deleteLinksForEntity,
   linkEntity,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 let directory: string;
 

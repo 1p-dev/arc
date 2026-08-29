@@ -11,20 +11,20 @@ vi.mock("../../plugin/src/agent-workspace.js", () => ({
   resolveAgentWorkspaceDir: editMocks.resolveWorkspace,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-agents")>()),
+vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-agents")>()),
   assertOwnerOrThrow: () => undefined,
   isAgentSandboxed: () => true,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-tool-registry")>()),
+vi.mock("easy/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-registry")>()),
   deleteAgentToolConfig: vi.fn(),
   setAgentToolConfig: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/tool-policy", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/tool-policy")>()),
+vi.mock("easy/plugin-sdk/tool-policy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/tool-policy")>()),
   isKnownGroup: () => true,
 }));
 

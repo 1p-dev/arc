@@ -1,6 +1,6 @@
 // Host-wiring runtime.
 //
-// The EasyClaw channel plugin SDK (openclaw/plugin-sdk/core,
+// The EasyClaw channel plugin SDK (easy/plugin-sdk/core,
 // channel-contract, channel-config-helpers, etc.) expects a `ChannelPlugin`
 // object with ~30 adapter slots (setup, pairing, threading, security,
 // outbound, directory, gateway methods, doctor, agent prompt, ...). The host
@@ -21,7 +21,14 @@
 // Keeping the wiring here means both consumers share the same lifecycle and
 // the same contract: bounces surface to the operator, every reject is visible.
 
+import { createHash } from "node:crypto";
+import { readFile, unlink } from "node:fs/promises";
+import { join } from "node:path";
+import { writeJsonFileAtomically } from "easy/plugin-sdk/json-store";
 import { normaliseAddress, resolveAccount, resolveDefaultAccountId } from "./accounts.js";
+import { dispatchAcceptedEmail } from "./dispatch.js";
+import { DedupeCache } from "./inbound/dedupe.js";
+import { RateLimiter } from "./inbound/filtering.js";
 import {
   ImapMonitor,
   type ImapClientFactory,
@@ -30,29 +37,21 @@ import {
   type PersistedImapFailureState,
 } from "./inbound/imap-monitor.js";
 import { MAX_IMAP_RETRY_DELAY_MS } from "./inbound/imap-retry-policy.js";
-import { createHash } from "node:crypto";
-import { readFile, unlink } from "node:fs/promises";
-import { join } from "node:path";
-import { writeJsonFileAtomically } from "openclaw/plugin-sdk/json-store";
-import { DedupeCache } from "./inbound/dedupe.js";
-import { RateLimiter } from "./inbound/filtering.js";
 import {
   runInboundPipeline,
   type InboundOutcome,
   type PipelineContext,
 } from "./inbound/pipeline.js";
-import { createNodemailerTransport, type SmtpTransport } from "./outbound/smtp-adapter.js";
-import { sendEmail, type OutboundSendInput, type OutboundSendOutcome } from "./outbound/send.js";
-import { JsonFileThreadStore, type ThreadStore } from "./thread-store.js";
-import type {
-  EmailChannelConfig,
-  ResolvedEmailAccount,
-} from "./types.js";
 import type { OperatorAlertEmitter } from "./operator-alerts.js";
+import { sendEmail, type OutboundSendInput, type OutboundSendOutcome } from "./outbound/send.js";
+import { createNodemailerTransport, type SmtpTransport } from "./outbound/smtp-adapter.js";
 import { getEmailRuntime, hasEmailRuntime } from "./runtime.js";
-import { dispatchAcceptedEmail } from "./dispatch.js";
+import { JsonFileThreadStore, type ThreadStore } from "./thread-store.js";
+import type { EmailChannelConfig, ResolvedEmailAccount } from "./types.js";
 
-export type AcceptedEmailDispatcher = (outcome: Extract<InboundOutcome, { outcome: "accept" | "autoreply" }>) => Promise<void> | void;
+export type AcceptedEmailDispatcher = (
+  outcome: Extract<InboundOutcome, { outcome: "accept" | "autoreply" }>,
+) => Promise<void> | void;
 
 export type EmailChannelRuntimeOptions = {
   channelConfig: EmailChannelConfig;
@@ -258,9 +257,7 @@ export class EmailChannelRuntime {
       const current = this.getAccountStatus(accountId);
       this.updateAccountStatus(accountId, {
         lastOutboundAt: Date.now(),
-        ...(INBOUND_DEGRADED_HEALTH_STATES.has(current.healthState)
-          ? {}
-          : { lastError: null }),
+        ...(INBOUND_DEGRADED_HEALTH_STATES.has(current.healthState) ? {} : { lastError: null }),
       });
       return outcome;
     } catch (err) {
@@ -294,7 +291,11 @@ export class EmailChannelRuntime {
   }
 
   /** For tests / integration: feed raw bytes directly into the pipeline. */
-  async ingestRaw(accountId: string, raw: Buffer | string, source: "imap" | "webhook" = "imap"): Promise<InboundOutcome> {
+  async ingestRaw(
+    accountId: string,
+    raw: Buffer | string,
+    source: "imap" | "webhook" = "imap",
+  ): Promise<InboundOutcome> {
     const rt = this.accounts.get(accountId);
     if (!rt) throw new Error(`email account not started: ${accountId}`);
     const outcome = await runInboundPipeline(rt.pipeline, { source, accountId, raw });
@@ -388,7 +389,9 @@ export class EmailChannelRuntime {
       monitor = new ImapMonitor(
         account,
         async (bytes, acct) => {
-          console.log(`[email-channel] imap fetched uid=${bytes.uid} bytes=${bytes.raw.length} account=${acct.accountId}`);
+          console.log(
+            `[email-channel] imap fetched uid=${bytes.uid} bytes=${bytes.raw.length} account=${acct.accountId}`,
+          );
           const outcome =
             pendingDispatch?.uid === bytes.uid
               ? pendingDispatch.outcome
@@ -399,7 +402,9 @@ export class EmailChannelRuntime {
                 });
           const reason = (outcome as { reason?: string }).reason ?? "";
           const stage = (outcome as { stage?: string }).stage ?? "";
-          console.log(`[email-channel] pipeline outcome=${outcome.outcome}${stage ? " stage=" + stage : ""}${reason ? " reason=" + reason : ""} account=${acct.accountId}`);
+          console.log(
+            `[email-channel] pipeline outcome=${outcome.outcome}${stage ? " stage=" + stage : ""}${reason ? " reason=" + reason : ""} account=${acct.accountId}`,
+          );
           if (outcome.outcome === "accept" || outcome.outcome === "autoreply") {
             // Retain the accepted outcome until dispatch succeeds. A failed
             // handler leaves the IMAP cursor untouched, and the next drain
@@ -408,9 +413,13 @@ export class EmailChannelRuntime {
             const path = await this.dispatchAcceptedOutcome(acct.accountId, outcome);
             pendingDispatch = null;
             if (path === "host") {
-              console.log(`[email-channel] dispatched accepted message via host callback account=${acct.accountId}`);
+              console.log(
+                `[email-channel] dispatched accepted message via host callback account=${acct.accountId}`,
+              );
             } else {
-              console.log(`[email-channel] dispatched via runtime.channel.reply account=${acct.accountId} from=${outcome.message.from.address} subject=${JSON.stringify(outcome.message.subject)}`);
+              console.log(
+                `[email-channel] dispatched via runtime.channel.reply account=${acct.accountId} from=${outcome.message.from.address} subject=${JSON.stringify(outcome.message.subject)}`,
+              );
             }
           }
         },
@@ -424,7 +433,9 @@ export class EmailChannelRuntime {
               lastError: null,
               lastConnectedAt: Date.now(),
             });
-            console.log(`[email-channel] imap connected account=${acct.accountId} host=${acct.inbound?.mode === "imap" ? acct.inbound.imap.host : "?"}`);
+            console.log(
+              `[email-channel] imap connected account=${acct.accountId} host=${acct.inbound?.mode === "imap" ? acct.inbound.imap.host : "?"}`,
+            );
           },
           onDisconnect: (acct) => {
             if (!this.isCurrentGeneration(accountId, generation)) return;
@@ -486,10 +497,7 @@ export class EmailChannelRuntime {
     statusSink?.(this.getAccountStatus(accountId));
   }
 
-  private updateAccountStatus(
-    accountId: string,
-    patch: Partial<EmailAccountRuntimeStatus>,
-  ): void {
+  private updateAccountStatus(accountId: string, patch: Partial<EmailAccountRuntimeStatus>): void {
     const status = {
       ...(this.accountStatus.get(accountId) ?? stoppedStatus()),
       ...patch,
@@ -508,8 +516,7 @@ export class EmailChannelRuntime {
   }
 
   private applyMonitorState(accountId: string, state: ImapMonitorState): void {
-    const terminalHealth =
-      state.failureKind === "authentication" ? "logged-out" : "plugin-error";
+    const terminalHealth = state.failureKind === "authentication" ? "logged-out" : "plugin-error";
     this.updateAccountStatus(accountId, {
       running: state.phase !== "failed",
       connected: state.phase === "stable",
@@ -551,7 +558,10 @@ async function readCursorFile(
 ): Promise<{ lastProcessedUid: number; uidValidity: number | null } | null> {
   try {
     const raw = await readFile(path, "utf-8");
-    const parsed = JSON.parse(raw) as Partial<{ lastProcessedUid: number; uidValidity: number | null }>;
+    const parsed = JSON.parse(raw) as Partial<{
+      lastProcessedUid: number;
+      uidValidity: number | null;
+    }>;
     if (typeof parsed.lastProcessedUid !== "number") return null;
     return {
       lastProcessedUid: parsed.lastProcessedUid,
@@ -579,9 +589,7 @@ async function readFailureStateFile(path: string): Promise<PersistedImapFailureS
       isFutureRetryTimestamp(parsed.nextRetryAt) &&
       parsed.failedAt === null;
     const failedState =
-      parsed.retryPhase === null &&
-      parsed.nextRetryAt === null &&
-      isSafeTimestamp(parsed.failedAt);
+      parsed.retryPhase === null && parsed.nextRetryAt === null && isSafeTimestamp(parsed.failedAt);
     if (
       parsed.version !== 1 ||
       typeof parsed.fingerprint !== "string" ||
@@ -618,7 +626,10 @@ async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
   await queueStateFileOperation(path, () => writeJsonFileAtomically(path, value));
 }
 
-async function queueStateFileOperation(path: string, operation: () => Promise<void>): Promise<void> {
+async function queueStateFileOperation(
+  path: string,
+  operation: () => Promise<void>,
+): Promise<void> {
   const previous = stateWriteQueues.get(path) ?? Promise.resolve();
   const next = previous.catch(() => undefined).then(operation);
   stateWriteQueues.set(path, next);
@@ -667,10 +678,7 @@ function isSafeTimestamp(value: unknown): value is number {
 }
 
 function isFutureRetryTimestamp(value: unknown): value is number {
-  return (
-    isSafeTimestamp(value) &&
-    value <= Date.now() + MAX_IMAP_RETRY_DELAY_MS + 60_000
-  );
+  return isSafeTimestamp(value) && value <= Date.now() + MAX_IMAP_RETRY_DELAY_MS + 60_000;
 }
 
 function imapConfigFingerprint(account: ResolvedEmailAccount): string {

@@ -40,7 +40,7 @@ vi.mock("../../plugin/src/flowRegistry.js", () => ({
   saveRunResult: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
   // rest for every other importer in the graph. Entries below override these.
@@ -65,9 +65,9 @@ import {
   flowProjectEntityId,
   getProjectLink,
   linkEntity,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
 import {
   removeFlowBuildArtifactDirectory,

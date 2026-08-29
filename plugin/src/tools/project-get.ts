@@ -4,7 +4,7 @@ import {
   getSessionProjectId,
   listLinksForProject,
   resolveProjectIdByIdOrName,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import { workspaceGet } from "./workspace-manager.js";
 
 export function createProjectGetTool(sessionKey?: string) {

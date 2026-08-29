@@ -1,14 +1,14 @@
-import type { ReplyToMode } from "openclaw/plugin-sdk/config-runtime";
-import type { TelegramAccountConfig } from "openclaw/plugin-sdk/config-runtime";
+import type { ReplyToMode } from "easy/plugin-sdk/config-runtime";
+import type { TelegramAccountConfig } from "easy/plugin-sdk/config-runtime";
 import {
   deriveInboundMessageHookContext,
   fireAndForgetHook,
   toPluginMessageContext,
   toPluginMessageReceivedEvent,
-} from "openclaw/plugin-sdk/hook-runtime";
-import { getGlobalHookRunner } from "openclaw/plugin-sdk/plugin-runtime";
-import { danger, logVerbose, shouldLogVerbose } from "openclaw/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "openclaw/plugin-sdk/runtime-env";
+} from "easy/plugin-sdk/hook-runtime";
+import { getGlobalHookRunner } from "easy/plugin-sdk/plugin-runtime";
+import { danger, logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
 import type { TelegramBotDeps } from "./bot-deps.js";
 import {
   buildTelegramMessageContext,

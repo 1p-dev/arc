@@ -12,7 +12,7 @@ const coreAuth = vi.hoisted(() => ({
   upsertAuthProfileAccount: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/provider-auth", () => coreAuth);
+vi.mock("easy/plugin-sdk/provider-auth", () => coreAuth);
 
 const PROFILE_ID = "anthropic:default";
 const CURRENT_EXPIRES = 2_000_000_000_000;

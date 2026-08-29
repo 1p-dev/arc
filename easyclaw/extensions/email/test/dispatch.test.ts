@@ -1,5 +1,5 @@
+import type { PluginRuntime } from "easy/plugin-sdk/core";
 import { describe, expect, it, vi } from "vitest";
-import type { PluginRuntime } from "openclaw/plugin-sdk/core";
 import { dispatchAcceptedEmail } from "../src/dispatch.js";
 import type { AcceptedInbound } from "../src/inbound/pipeline.js";
 import type { NormalisedInboundEmail } from "../src/types.js";

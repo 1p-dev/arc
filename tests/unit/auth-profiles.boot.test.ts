@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("openclaw/plugin-sdk/provider-auth", () => ({
+vi.mock("easy/plugin-sdk/provider-auth", () => ({
   recheckAuthSingleStoreEnabled: vi.fn(),
   withAuthProfileStorePathLocks: vi.fn(),
 }));

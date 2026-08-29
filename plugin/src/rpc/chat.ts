@@ -1,9 +1,9 @@
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import {
   appendTranscriptMessage,
   type TranscriptAppendableMessage,
-} from "openclaw/plugin-sdk/session-transcript";
-import { appendSystemEntryInSessionLane } from "openclaw/plugin-sdk/system-entry";
+} from "easy/plugin-sdk/session-transcript";
+import { appendSystemEntryInSessionLane } from "easy/plugin-sdk/system-entry";
 import {
   appendAttachmentManifestToText,
   buildAppendedTranscriptMessage,
@@ -13,9 +13,9 @@ import {
   requireChatAttachmentRefsAccess,
   transcribeAudioAttachmentRefs,
 } from "../chat-attachments.js";
-import { emitSessionIndexUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { emitSessionIndexUpdated } from "easy/plugin-sdk/easy-domain-events";
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../session-index.js";
-import { hasDynamicSurface } from "openclaw/plugin-sdk/easy-sessions";
+import { hasDynamicSurface } from "easy/plugin-sdk/easy-sessions";
 
 type ChatSessionOverrides = {
   model?: string | null;

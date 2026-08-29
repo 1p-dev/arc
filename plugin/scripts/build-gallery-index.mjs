@@ -42,8 +42,8 @@ const outputPath = path.join(pluginRoot, "templates", "packs", "_gallery-index.j
 const tmpFile = path.join(tmpdir(), `agency-gallery-index-${process.pid}-${Date.now()}.cjs`);
 
 // The registry resolves the user-templates dir through the gateway's path
-// canon (`openclaw/plugin-sdk/easy-paths`). This script runs at BUILD time,
-// outside any gateway -- there is no `openclaw` package to resolve here, and
+// canon (`easy/plugin-sdk/easy-paths`). This script runs at BUILD time,
+// outside any gateway -- there is no `easy` package to resolve here, and
 // the index only keeps bundled templates anyway -- so the seam is replaced
 // by a stub whose config home is a directory that does not exist. The loader
 // treats a missing user-templates dir as "no user templates", which is the
@@ -53,7 +53,7 @@ const buildTimeConfigHome = path.join(tmpdir(), `agency-gallery-index-${process.
 const stubEasyPathsPlugin = {
   name: "stub-easy-paths-at-build-time",
   setup(build) {
-    build.onResolve({ filter: /^openclaw\/plugin-sdk\/easy-paths$/ }, (args) => ({
+    build.onResolve({ filter: /^(?:easy|openclaw)\/plugin-sdk\/easy-paths$/ }, (args) => ({
       path: args.path,
       namespace: "easy-paths-build-stub",
     }));

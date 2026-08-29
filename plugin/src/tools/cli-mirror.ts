@@ -4,13 +4,13 @@ import * as nodePath from "node:path";
 import {
   buildAgentRuntimeBaseEnv,
   prepareAgentExecRuntime,
-} from "openclaw/plugin-sdk/vault";
+} from "easy/plugin-sdk/vault";
 import {
   issueLocalRuntimeGatewayCapability,
   LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
   revokeLocalRuntimeGatewayCapability,
-} from "openclaw/plugin-sdk/gateway-runtime";
-import { CliMirrorInput } from "openclaw/plugin-sdk/easy-tool-registry";
+} from "easy/plugin-sdk/gateway-runtime";
+import { CliMirrorInput } from "easy/plugin-sdk/easy-tool-registry";
 
 /**
  * cli_mirror — run a CLI command and/or tail a file, mirroring its output into

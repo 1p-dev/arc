@@ -8,7 +8,7 @@
 // overwritten contains secret fields, the existing secret values are
 // preserved — the import never wipes live credentials.
 
-import { composeAgentsIntoConfig, mutateConfigFile } from "openclaw/plugin-sdk/easy-config";
+import { composeAgentsIntoConfig, mutateConfigFile } from "easy/plugin-sdk/easy-config";
 import {
   readdirSync,
   readFileSync,
@@ -25,8 +25,8 @@ import {
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { getConfigPath, statePath } from "openclaw/plugin-sdk/easy-paths";
-import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getConfigPath, statePath } from "easy/plugin-sdk/easy-paths";
+import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
 import type { FlowArtifactSpec } from "../flowArtifactRunner.js";
 import {
   assertFlowBuildArtifactIntegrity,
@@ -52,7 +52,7 @@ import {
   type FlowTriggerSubscription,
 } from "../flowTriggerRegistry.js";
 import { resolveWorkspaceBase } from "../workspace.js";
-import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
+import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
 import {
   applySettingsToRow,
   getMemorySystem,
@@ -75,7 +75,7 @@ import {
   updateProjectSkill,
   type ProjectSkillRef,
   type ProjectSkillVisibility,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 export type CollisionResolution = "overwrite" | "skip";
 

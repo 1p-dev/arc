@@ -1,25 +1,25 @@
 import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
 import { forgetSyncStateForMount, forgetSyncStateForWorkspace } from "../sync-baselines.js";
 import {
   deleteLinksForEntity,
   listProjects,
   resolveProjectIdByIdOrName,
-} from "openclaw/plugin-sdk/projects";
-import { ensureProjectEntityLinked } from "openclaw/plugin-sdk/easy-projects-scope";
+} from "easy/plugin-sdk/projects";
+import { ensureProjectEntityLinked } from "easy/plugin-sdk/easy-projects-scope";
 import {
   emitWorkspaceDeleted,
   emitWorkspaceFilesUpdated,
   emitWorkspaceUpdated,
-} from "openclaw/plugin-sdk/easy-domain-events";
+} from "easy/plugin-sdk/easy-domain-events";
 import type {
   SyncDirection,
   SyncOperationStatus,
   Workspace,
   WorkspaceMountPoint,
-} from "openclaw/plugin-sdk/easy-orchestration";
+} from "easy/plugin-sdk/easy-orchestration";
 import { resolveWorkspaceBase } from "../workspace.js";
 import {
   pollOperationToCompletion,
@@ -46,7 +46,7 @@ import {
 } from "./workspace-mounts.js";
 import { foldDetach } from "./fold-manager.js";
 import { isFoldConfigured } from "./fold-client.js";
-import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
+import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
 
 function assertMutableWorkspace(row: Record<string, unknown>): void {
   if (row.agentId === ENGRAM_AGENT_ID) {

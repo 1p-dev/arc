@@ -18,16 +18,16 @@ const runtime = vi.hoisted(() => ({
     vi.fn<(config: Record<string, any>, options?: Record<string, unknown>) => Promise<void>>(),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-config", async (importOriginal) => {
-  const original = await importOriginal<typeof import("openclaw/plugin-sdk/easy-config")>();
+vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
+  const original = await importOriginal<typeof import("easy/plugin-sdk/easy-config")>();
   return {
     ...original,
     acquireConfigLock: runtime.acquireConfigLock,
   };
 });
 
-vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
-  const original = await importOriginal<typeof import("openclaw/plugin-sdk/config-runtime")>();
+vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
+  const original = await importOriginal<typeof import("easy/plugin-sdk/config-runtime")>();
   return {
     ...original,
     readConfigFileSnapshotForWrite: vi.fn(async () => {

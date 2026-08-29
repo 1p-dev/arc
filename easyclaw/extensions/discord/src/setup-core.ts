@@ -1,14 +1,14 @@
-import { DEFAULT_ACCOUNT_ID } from "openclaw/plugin-sdk/account-id";
-import type { DiscordGuildEntry } from "openclaw/plugin-sdk/config-runtime";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import { createEnvPatchedAccountSetupAdapter } from "openclaw/plugin-sdk/setup-adapter-runtime";
+import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/account-id";
+import type { DiscordGuildEntry } from "easy/plugin-sdk/config-runtime";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { createEnvPatchedAccountSetupAdapter } from "easy/plugin-sdk/setup-adapter-runtime";
 import type {
   ChannelSetupAdapter,
   ChannelSetupDmPolicy,
   ChannelSetupWizard,
-} from "openclaw/plugin-sdk/setup-runtime";
-import { createStandardChannelSetupStatus } from "openclaw/plugin-sdk/setup-runtime";
-import { formatDocsLink } from "openclaw/plugin-sdk/setup-tools";
+} from "easy/plugin-sdk/setup-runtime";
+import { createStandardChannelSetupStatus } from "easy/plugin-sdk/setup-runtime";
+import { formatDocsLink } from "easy/plugin-sdk/setup-tools";
 import {
   inspectDiscordSetupAccount,
   listDiscordSetupAccountIds,

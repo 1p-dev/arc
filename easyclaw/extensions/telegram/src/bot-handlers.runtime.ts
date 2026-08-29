@@ -1,42 +1,35 @@
 import type { Message, ReactionTypeEmoji } from "@grammyjs/types";
-import { isEmbeddedPiRunSteerEligible } from "openclaw/plugin-sdk/agent-runtime";
-import { resolveAgentDir, resolveDefaultAgentId } from "openclaw/plugin-sdk/agent-runtime";
-import { resolveDefaultModelForAgent } from "openclaw/plugin-sdk/agent-runtime";
-import { resolveChannelConfigWrites } from "openclaw/plugin-sdk/channel-config-helpers";
-import { shouldDebounceTextInbound } from "openclaw/plugin-sdk/channel-inbound";
-import {
-  createInboundDebouncer,
-  resolveInboundDebounceMs,
-} from "openclaw/plugin-sdk/channel-inbound";
+import { isEmbeddedPiRunSteerEligible } from "easy/plugin-sdk/agent-runtime";
+import { resolveAgentDir, resolveDefaultAgentId } from "easy/plugin-sdk/agent-runtime";
+import { resolveDefaultModelForAgent } from "easy/plugin-sdk/agent-runtime";
+import { resolveChannelConfigWrites } from "easy/plugin-sdk/channel-config-helpers";
+import { shouldDebounceTextInbound } from "easy/plugin-sdk/channel-inbound";
+import { createInboundDebouncer, resolveInboundDebounceMs } from "easy/plugin-sdk/channel-inbound";
 import {
   buildCommandsMessagePaginated,
   buildCommandsPaginationKeyboard,
   formatModelsAvailableHeader,
   resolveStoredModelOverride,
-} from "openclaw/plugin-sdk/command-auth";
-import { writeConfigFile } from "openclaw/plugin-sdk/config-runtime";
-import {
-  loadSessionStore,
-  SessionStore,
-  updateSessionStore,
-} from "openclaw/plugin-sdk/config-runtime";
-import type { DmPolicy } from "openclaw/plugin-sdk/config-runtime";
+} from "easy/plugin-sdk/command-auth";
+import { writeConfigFile } from "easy/plugin-sdk/config-runtime";
+import { loadSessionStore, SessionStore, updateSessionStore } from "easy/plugin-sdk/config-runtime";
+import type { DmPolicy } from "easy/plugin-sdk/config-runtime";
 import type {
   TelegramDirectConfig,
   TelegramGroupConfig,
   TelegramTopicConfig,
-} from "openclaw/plugin-sdk/config-runtime";
-import { applyModelOverrideToSessionEntry } from "openclaw/plugin-sdk/config-runtime";
+} from "easy/plugin-sdk/config-runtime";
+import { applyModelOverrideToSessionEntry } from "easy/plugin-sdk/config-runtime";
 import {
   buildPluginBindingResolvedText,
   parsePluginBindingApprovalCustomId,
   resolvePluginConversationBindingApproval,
-} from "openclaw/plugin-sdk/conversation-runtime";
-import { dispatchPluginInteractiveHandler } from "openclaw/plugin-sdk/plugin-runtime";
-import { resolveQueueSettings } from "openclaw/plugin-sdk/reply-runtime";
-import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
-import { resolveThreadSessionKeys } from "openclaw/plugin-sdk/routing";
-import { danger, logVerbose, warn } from "openclaw/plugin-sdk/runtime-env";
+} from "easy/plugin-sdk/conversation-runtime";
+import { dispatchPluginInteractiveHandler } from "easy/plugin-sdk/plugin-runtime";
+import { resolveQueueSettings } from "easy/plugin-sdk/reply-runtime";
+import { resolveAgentRoute } from "easy/plugin-sdk/routing";
+import { resolveThreadSessionKeys } from "easy/plugin-sdk/routing";
+import { danger, logVerbose, warn } from "easy/plugin-sdk/runtime-env";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
 import {
   isSenderAllowed,

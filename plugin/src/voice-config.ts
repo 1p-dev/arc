@@ -5,11 +5,11 @@
  * in a `voice-config.json` file inside the agent's workspace directory.
  */
 
-import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
+import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
 import * as fs from "fs";
 import * as path from "path";
-import { getConfigPath, getStateDir, getWorkspacesDir } from "openclaw/plugin-sdk/easy-paths";
-import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
+import { getConfigPath, getStateDir, getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
+import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
 
 const CONFIG_FILENAME = "voice-config.json";
 

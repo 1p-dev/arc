@@ -2,14 +2,14 @@ import { randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import {
   getProject,
   updateProject,
   type Project,
   type ProjectAvatar,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 const PROJECT_AVATAR_DIRNAME = "project-avatars";
 const PROJECT_ICON_CACHE_DIRNAME = "project-icon-cache";

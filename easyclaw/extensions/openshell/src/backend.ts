@@ -10,13 +10,13 @@ import type {
   SandboxBackendHandle,
   SandboxBackendManager,
   SshSandboxSession,
-} from "openclaw/plugin-sdk/sandbox";
+} from "easy/plugin-sdk/sandbox";
 import {
   createManagedTempDir,
   createRemoteShellSandboxFsBridge,
   disposeSshSandboxSession,
   runSshSandboxCommand,
-} from "openclaw/plugin-sdk/sandbox";
+} from "easy/plugin-sdk/sandbox";
 import {
   buildExecRemoteCommand,
   buildRemoteCommand,

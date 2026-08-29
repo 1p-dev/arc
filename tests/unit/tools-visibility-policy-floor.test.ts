@@ -15,7 +15,7 @@ import {
   readAgentToolPolicySync,
 } from "../../plugin/src/agent-tool-allowlist.js";
 import { getDefaultConfig } from "../../plugin/src/prompt-config.js";
-import { recordPluginTool } from "openclaw/plugin-sdk/easy-tool-registry";
+import { recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
 import {
   requiresOperatorNotifyTool,
   requiresTeammateTool,

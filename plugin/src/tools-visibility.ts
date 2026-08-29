@@ -4,7 +4,7 @@
  * The DECISION (which tools are force-loaded, hinted or discoverable, and the
  * allow-list order the prompt-prefix cache depends on) is owned by the gateway:
  * `easyclaw/src/agents/tools/policy/visibility.ts`, reached through the
- * `openclaw/plugin-sdk/tool-policy` seam. This file gathers the inputs the
+ * `easy/plugin-sdk/tool-policy` seam. This file gathers the inputs the
  * plugin still holds (the effective prompt-config tools, the stored-policy
  * allowlist, the session's loaded tools, the tool registry, speak-back mode)
  * and defers. It also keeps the session-store accessors for
@@ -21,16 +21,16 @@
  */
 
 import * as path from "path";
-import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
+import { SessionStore } from "easy/plugin-sdk/config-runtime";
 import {
   resolveToolVisibilityFromInputs,
   type ResolvedToolVisibility,
   type ToolVisibilityTurnInputs,
-} from "openclaw/plugin-sdk/tool-policy";
+} from "easy/plugin-sdk/tool-policy";
 import { getEffectiveToolsConfig } from "./prompt-config.js";
 import type { PromptConfig } from "./prompt-config.js";
-import { listTools } from "openclaw/plugin-sdk/easy-tool-registry";
-import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
+import { listTools } from "easy/plugin-sdk/easy-tool-registry";
+import { getStateDir } from "easy/plugin-sdk/easy-paths";
 import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "./conversation-modes.js";
 import {
   readAgentToolAllowlistSync,
@@ -45,7 +45,7 @@ export {
   requiresOperatorNotifyTool,
   requiresTeammateTool,
   type ResolvedToolVisibility,
-} from "openclaw/plugin-sdk/tool-policy";
+} from "easy/plugin-sdk/tool-policy";
 
 // ---------------------------------------------------------------------------
 // Session store access

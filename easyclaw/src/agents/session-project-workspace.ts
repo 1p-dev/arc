@@ -11,7 +11,7 @@
  * left its project (#615).
  *
  * The plugin injects the one resolver here at boot, importing this module over
- * `openclaw/plugin-sdk`, which the plugin bundle keeps external
+ * `easy/plugin-sdk`, which the plugin bundle keeps external
  * (plugin/scripts/build.mjs) so both halves share this module instance rather
  * than each holding a copy. Nothing else changes: with no resolver registered
  * -- a gateway running without the plugin, or any test that does not install

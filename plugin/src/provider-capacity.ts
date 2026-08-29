@@ -15,13 +15,13 @@
  * resumes it naturally.
  */
 
-import { resolveRunModelChain } from "openclaw/plugin-sdk/agent-runtime";
-import { loadConfig } from "openclaw/plugin-sdk/config-runtime";
+import { resolveRunModelChain } from "easy/plugin-sdk/agent-runtime";
+import { loadConfig } from "easy/plugin-sdk/config-runtime";
 import {
   loadAuthProfileStore,
   resolveChainCapacity,
   resolveProviderCapacity,
-} from "openclaw/plugin-sdk/provider-auth";
+} from "easy/plugin-sdk/provider-auth";
 
 /**
  * How long a capacity answer is reused. The orchestrator tick sweeps every

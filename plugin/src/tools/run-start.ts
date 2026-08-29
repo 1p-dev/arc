@@ -1,9 +1,9 @@
 import { randomUUID } from "crypto";
-import { RunStartInput, COORDINATOR_AGENT_ID } from "openclaw/plugin-sdk/easy-tool-registry";
+import { RunStartInput, COORDINATOR_AGENT_ID } from "easy/plugin-sdk/easy-tool-registry";
 import { getJob, listRuns, saveJob, updateRun, saveTasks, listTasks, appendActivity, buildActivity, appendJobRunId } from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
 import { makeCoordinationSessionKey } from "../coordination-context.js";
-import type { Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const MIN_SPAWN_DEPTH = 2;
 

@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   writeSettings: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/engram", () => ({}));
+vi.mock("easy/plugin-sdk/engram", () => ({}));
 
 vi.mock("../../plugin/src/memory-systems.js", () => ({
   applySettingsToRow: mocks.applySettings,

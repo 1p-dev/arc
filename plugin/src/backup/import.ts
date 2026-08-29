@@ -7,7 +7,7 @@ import { rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import yauzl from "yauzl";
-import { dataDir, getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { dataDir, getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { getMemorySystem } from "../memory-systems.js";
 import type { CollisionResolution } from "./apply.js";
 import { getApplier, hasApplier } from "./apply.js";
@@ -47,9 +47,9 @@ import {
   listProjects,
   restoreProjectsBackupState,
   setProjectDefaultWorkspace,
-} from "openclaw/plugin-sdk/projects";
-import { isStandaloneProjectWorkspaceId } from "openclaw/plugin-sdk/easy-projects-scope";
-import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
+} from "easy/plugin-sdk/projects";
+import { isStandaloneProjectWorkspaceId } from "easy/plugin-sdk/easy-projects-scope";
+import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import {
   canonicalProjectWorkspacePath,
   ensureProjectDefaultWorkspace,
@@ -61,11 +61,11 @@ import {
   assertProjectId,
   parseProjectSkillEntityId,
   projectSkillEntityId,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import {
   addProjectFoldSource,
   listManualFoldSources,
-} from "openclaw/plugin-sdk/context-sources";
+} from "easy/plugin-sdk/context-sources";
 import { getContextSourceResourceSourceIds } from "../context-sources.js";
 import {
   createImport,

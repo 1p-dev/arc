@@ -1,4 +1,4 @@
-import type { AgentProfile } from "openclaw/plugin-sdk/easy-agents";
+import type { AgentProfile } from "easy/plugin-sdk/easy-agents";
 /**
  * The wire shape of `agents.profiles`, in one place.
  *

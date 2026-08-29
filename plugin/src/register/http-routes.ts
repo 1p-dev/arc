@@ -1,7 +1,7 @@
-import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
+import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import { jobsHttpHandler } from "../http-handler.js";
 import { serveFileHttpHandler } from "../tools/serve-file.js";
@@ -10,7 +10,7 @@ import { readSiteSettings, toClientSettings } from "../site-settings.js";
 import { createBrandingHttpHandler, readBrandingIndex } from "../branding/index.js";
 import { handleWorkspaceOAuthCallback } from "../tools/workspace-sync.js";
 import { avatarAssetsDir, avatarPoolDir } from "../agent-provision.js";
-import { getConfigHome, workspaceDir as resolveWorkspaceDir } from "openclaw/plugin-sdk/easy-paths";
+import { getConfigHome, workspaceDir as resolveWorkspaceDir } from "easy/plugin-sdk/easy-paths";
 import {
   configureProjectAvatarStorage,
   handleProjectAvatarHttpRequest,

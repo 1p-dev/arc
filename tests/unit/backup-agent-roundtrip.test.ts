@@ -8,7 +8,7 @@ import {
   getDb,
   dataDir,
   sqlParams,
-} from "openclaw/plugin-sdk/easy-orchestration-db";
+} from "easy/plugin-sdk/easy-orchestration-db";
 import { configureSkillApplyRoot } from "../../plugin/src/backup/apply.js";
 import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
 import {
@@ -20,7 +20,7 @@ import {
 } from "../../plugin/src/backup/import.js";
 import type { Selection } from "../../plugin/src/backup/manifest.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { DEFAULT_PROJECT_ID, linkEntity } from "openclaw/plugin-sdk/projects";
+import { DEFAULT_PROJECT_ID, linkEntity } from "easy/plugin-sdk/projects";
 
 let tmpDir: string;
 let configPath: string;

@@ -3,7 +3,7 @@ import type {
   ChannelGatewayContext,
   OpenClawConfig,
   RuntimeEnv,
-} from "openclaw/plugin-sdk/testing";
+} from "easy/plugin-sdk/testing";
 import { vi } from "vitest";
 import { createRuntimeEnv } from "./runtime-env.js";
 

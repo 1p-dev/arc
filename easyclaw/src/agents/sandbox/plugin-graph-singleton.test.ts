@@ -15,7 +15,7 @@ import { invalidateSandboxCache, isAgentSandboxed } from "./sandboxed-agents.js"
 /**
  * Three caches in this chunk, one copy of each per process.
  *
- * The plugin loader aliases `openclaw/plugin-sdk/*` onto `src/**` and compiles
+ * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles
  * it with a jiti instance of its own, so every module behind a seam is
  * evaluated a second time in a registry the core graph cannot see. A cache does
  * not fail loudly when that happens -- it answers, from whatever it last read.
@@ -65,14 +65,14 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of these modules in its graph.
-  expect(aliasMap["openclaw/plugin-sdk/easy-agents"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["easy/plugin-sdk/easy-agents"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/easy-agents\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("openclaw/plugin-sdk/easy-agents")) as PluginSdkAgents;
+  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-agents")) as PluginSdkAgents;
   pluginSandbox = (await jiti.import(
     fileURLToPath(new URL("./sandboxed-agents.ts", import.meta.url)),
   )) as SandboxedAgentsModule;

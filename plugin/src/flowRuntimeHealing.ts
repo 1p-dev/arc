@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import type { FlowEvent, FlowRun } from "../../flowdown/lib/types.js";
 import {
   appendRuntimeEvent,
@@ -14,7 +14,7 @@ import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
-} from "openclaw/plugin-sdk/easy-gateway";
+} from "easy/plugin-sdk/easy-gateway";
 
 export interface RequestFlowRunHealingParams {
   runId: string;

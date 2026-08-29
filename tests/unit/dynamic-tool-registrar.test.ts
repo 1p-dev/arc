@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
 import { listCatalogue, setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
 import {

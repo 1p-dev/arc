@@ -12,10 +12,10 @@ const fixture = vi.hoisted(() => ({
   emit: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
+vi.mock("easy/plugin-sdk/easy-paths", () => ({
   getStateDir: () => fixture.stateDir,
 }));
-vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
+vi.mock("easy/plugin-sdk/easy-session-files", () => ({
   loadSessionStore: async () => fixture.store,
   parseAgentIdFromKey: (key: string) => key.split(":")[1] || "main",
 }));
@@ -25,7 +25,7 @@ vi.mock("../../plugin/src/session-index.js", () => ({
   sessionIndexRepairSessionIds: fixture.repair,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.

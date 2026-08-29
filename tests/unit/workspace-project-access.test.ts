@@ -15,7 +15,7 @@ import {
   getEasyDb,
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
@@ -27,7 +27,7 @@ import {
   setProjectLink,
   setSessionProjectId,
   setSystemAgentIds,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,
@@ -57,7 +57,7 @@ import { createFlowdownLintTool } from "../../plugin/src/tools/flowdown-lint.js"
 import { createFlowCompilationNotesTool } from "../../plugin/src/tools/flow-compilation-notes.js";
 import { createSaveMemoryTool } from "../../plugin/src/tools/save-memory.js";
 import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
-import type { Workspace } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
 
 let directory: string;
 let previousWorkspaceBase: string | undefined;

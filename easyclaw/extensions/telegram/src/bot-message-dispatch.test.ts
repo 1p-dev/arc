@@ -44,8 +44,8 @@ vi.mock("./draft-stream.js", () => ({
   createTelegramDraftStream,
 }));
 
-vi.mock("openclaw/plugin-sdk/reply-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/reply-runtime")>();
+vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("easy/plugin-sdk/reply-runtime")>();
   return {
     ...actual,
     generateTopicLabel,
@@ -73,8 +73,8 @@ vi.mock("./send.js", () => ({
   sendStickerTelegram,
 }));
 
-vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/config-runtime")>();
+vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("easy/plugin-sdk/config-runtime")>();
   return {
     ...actual,
     loadConfig,
@@ -1849,9 +1849,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
     expect(reasoningDraftStream.flush).toHaveBeenCalled();
     expect(deliverReplies).not.toHaveBeenCalledWith(
       expect.objectContaining({
-        replies: [
-          expect.objectContaining({ text: expect.stringContaining("Reasoning:\n> I am") }),
-        ],
+        replies: [expect.objectContaining({ text: expect.stringContaining("Reasoning:\n> I am") })],
       }),
     );
   });

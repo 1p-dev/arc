@@ -5,7 +5,7 @@
 // exercised directly (the plugin has no test runner; keep this file dependency-free
 // at RUNTIME -- the type-only import below is erased and adds no dependency).
 
-import type { MountMirrorWarning, SyncDirection, SyncOperationStatus } from "openclaw/plugin-sdk/easy-orchestration";
+import type { MountMirrorWarning, SyncDirection, SyncOperationStatus } from "easy/plugin-sdk/easy-orchestration";
 import { truncateForModel } from "../truncate-for-model.js";
 
 // ---------------------------------------------------------------------------

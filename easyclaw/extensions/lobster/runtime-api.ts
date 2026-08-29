@@ -1,12 +1,12 @@
-export { definePluginEntry } from "openclaw/plugin-sdk/core";
+export { definePluginEntry } from "easy/plugin-sdk/core";
 export type {
   AnyAgentTool,
   OpenClawPluginApi,
   OpenClawPluginToolContext,
   OpenClawPluginToolFactory,
-} from "openclaw/plugin-sdk/core";
+} from "easy/plugin-sdk/core";
 export {
   applyWindowsSpawnProgramPolicy,
   materializeWindowsSpawnProgram,
   resolveWindowsSpawnProgramCandidate,
-} from "openclaw/plugin-sdk/windows-spawn";
+} from "easy/plugin-sdk/windows-spawn";

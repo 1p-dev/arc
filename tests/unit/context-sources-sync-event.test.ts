@@ -8,7 +8,7 @@ const events = vi.hoisted(() => ({
   emitContextConnectionsUpdated: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.
@@ -18,7 +18,7 @@ vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { listSources, syncSources } from "../../plugin/src/context-sources.js";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 
 let directory: string;
 let projectName: string;

@@ -1,4 +1,4 @@
-import type { MockFn } from "openclaw/plugin-sdk/testing";
+import type { MockFn } from "easy/plugin-sdk/testing";
 import { beforeEach, vi } from "vitest";
 import type { SignalDaemonExitEvent, SignalDaemonHandle } from "./daemon.js";
 
@@ -71,9 +71,9 @@ export function createMockSignalDaemonHandle(
 
 // Use importActual so shared-worker mocks from earlier test files do not leak
 // into this harness's partial overrides.
-vi.mock("openclaw/plugin-sdk/config-runtime", async () => {
-  const actual = await vi.importActual<typeof import("openclaw/plugin-sdk/config-runtime")>(
-    "openclaw/plugin-sdk/config-runtime",
+vi.mock("easy/plugin-sdk/config-runtime", async () => {
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/config-runtime")>(
+    "easy/plugin-sdk/config-runtime",
   );
   return {
     ...actual,
@@ -85,9 +85,9 @@ vi.mock("openclaw/plugin-sdk/config-runtime", async () => {
   };
 });
 
-vi.mock("openclaw/plugin-sdk/reply-runtime", async () => {
-  const actual = await vi.importActual<typeof import("openclaw/plugin-sdk/reply-runtime")>(
-    "openclaw/plugin-sdk/reply-runtime",
+vi.mock("easy/plugin-sdk/reply-runtime", async () => {
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/reply-runtime")>(
+    "easy/plugin-sdk/reply-runtime",
   );
   return {
     ...actual,
@@ -123,9 +123,9 @@ vi.mock("./send.js", async () => {
   };
 });
 
-vi.mock("openclaw/plugin-sdk/conversation-runtime", async () => {
-  const actual = await vi.importActual<typeof import("openclaw/plugin-sdk/conversation-runtime")>(
-    "openclaw/plugin-sdk/conversation-runtime",
+vi.mock("easy/plugin-sdk/conversation-runtime", async () => {
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/conversation-runtime")>(
+    "easy/plugin-sdk/conversation-runtime",
   );
   return {
     ...actual,
@@ -134,9 +134,9 @@ vi.mock("openclaw/plugin-sdk/conversation-runtime", async () => {
   };
 });
 
-vi.mock("openclaw/plugin-sdk/security-runtime", async () => {
-  const actual = await vi.importActual<typeof import("openclaw/plugin-sdk/security-runtime")>(
-    "openclaw/plugin-sdk/security-runtime",
+vi.mock("easy/plugin-sdk/security-runtime", async () => {
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/security-runtime")>(
+    "easy/plugin-sdk/security-runtime",
   );
   return {
     ...actual,
@@ -158,9 +158,9 @@ vi.mock("./daemon.js", async () => {
   };
 });
 
-vi.mock("openclaw/plugin-sdk/infra-runtime", async () => {
-  const actual = await vi.importActual<typeof import("openclaw/plugin-sdk/infra-runtime")>(
-    "openclaw/plugin-sdk/infra-runtime",
+vi.mock("easy/plugin-sdk/infra-runtime", async () => {
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/infra-runtime")>(
+    "easy/plugin-sdk/infra-runtime",
   );
   return {
     ...actual,
@@ -175,8 +175,8 @@ vi.mock("openclaw/plugin-sdk/infra-runtime", async () => {
 export function installSignalToolResultTestHooks() {
   beforeEach(async () => {
     const [{ resetInboundDedupe }, { resetSystemEventsForTest }] = await Promise.all([
-      import("openclaw/plugin-sdk/reply-runtime"),
-      import("openclaw/plugin-sdk/infra-runtime"),
+      import("easy/plugin-sdk/reply-runtime"),
+      import("easy/plugin-sdk/infra-runtime"),
     ]);
     resetInboundDedupe();
     config = {

@@ -1,13 +1,9 @@
 import type { WebhookRequestBody } from "@line/bot-sdk";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { loadConfig } from "easy/plugin-sdk/config-runtime";
+import { DEFAULT_GROUP_HISTORY_LIMIT, type HistoryEntry } from "easy/plugin-sdk/reply-history";
+import { createNonExitingRuntime, logVerbose, type RuntimeEnv } from "easy/plugin-sdk/runtime-env";
 import type { NextFunction, Request, Response } from "express";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import { loadConfig } from "openclaw/plugin-sdk/config-runtime";
-import { DEFAULT_GROUP_HISTORY_LIMIT, type HistoryEntry } from "openclaw/plugin-sdk/reply-history";
-import {
-  createNonExitingRuntime,
-  logVerbose,
-  type RuntimeEnv,
-} from "openclaw/plugin-sdk/runtime-env";
 import { resolveLineAccount } from "./accounts.js";
 import { createLineWebhookReplayCache, handleLineWebhookEvents } from "./bot-handlers.js";
 import type { LineInboundContext } from "./bot-message-context.js";

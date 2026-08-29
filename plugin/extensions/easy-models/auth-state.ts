@@ -1,8 +1,8 @@
 import {
   evaluateStoredCredentialEligibility,
   type AuthProfileCredential,
-} from "openclaw/plugin-sdk/provider-auth";
-import { resolveAuthStorePathForDisplay } from "openclaw/plugin-sdk/agent-runtime";
+} from "easy/plugin-sdk/provider-auth";
+import { resolveAuthStorePathForDisplay } from "easy/plugin-sdk/agent-runtime";
 import * as fs from "node:fs";
 
 export type AuthState = "present" | "absent" | "unknown";

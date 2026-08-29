@@ -21,7 +21,7 @@
 // account still proves the instance HAS the subscription.
 
 import * as fs from "node:fs";
-import { resolveAuthStorePathForDisplay } from "openclaw/plugin-sdk/agent-runtime";
+import { resolveAuthStorePathForDisplay } from "easy/plugin-sdk/agent-runtime";
 
 const ALWAYS_SUBSCRIPTION = new Set([
   "openai-codex",

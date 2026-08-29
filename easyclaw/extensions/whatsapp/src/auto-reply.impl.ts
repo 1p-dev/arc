@@ -1,5 +1,5 @@
-export { SENTRY_PROMPT, stripSentryToken } from "openclaw/plugin-sdk/reply-runtime";
-export { SENTRY_TOKEN, SILENT_REPLY_TOKEN } from "openclaw/plugin-sdk/reply-runtime";
+export { SENTRY_PROMPT, stripSentryToken } from "easy/plugin-sdk/reply-runtime";
+export { SENTRY_TOKEN, SILENT_REPLY_TOKEN } from "easy/plugin-sdk/reply-runtime";
 
 export { DEFAULT_WEB_MEDIA_BYTES } from "./auto-reply/constants.js";
 export { resolveSentryRecipients, runWebSentryOnce } from "./auto-reply/sentry-runner.js";

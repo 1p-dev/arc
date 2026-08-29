@@ -5,8 +5,8 @@
  * browser capture, and the gateway resolves it inside the provider boundary.
  */
 
-import type { VaultRef } from "openclaw/plugin-sdk/vault";
-import { withLoopbackGateway } from "openclaw/plugin-sdk/easy-gateway";
+import type { VaultRef } from "easy/plugin-sdk/vault";
+import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
 import {
   modelRoutingKey,
   type RoutingUnavailableModel,

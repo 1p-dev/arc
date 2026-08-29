@@ -12,7 +12,7 @@ import {
 } from "./orchestration-store.js";
 
 /**
- * The plugin loader aliases `openclaw/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so outside a dist runtime the store module is
  * evaluated a second time in a registry of its own. The store exists to be ONE
  * connection per process (the WAL write convoy of 2026-06-23 was several
@@ -31,7 +31,7 @@ describe("orchestration store across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of the store in its graph.
-    expect(aliasMap["openclaw/plugin-sdk/easy-orchestration-db"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["easy/plugin-sdk/easy-orchestration-db"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/easy-orchestration-db\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
@@ -39,7 +39,7 @@ describe("orchestration store across plugin loader module graphs", () => {
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-      "openclaw/plugin-sdk/easy-orchestration-db",
+      "easy/plugin-sdk/easy-orchestration-db",
     )) as PluginSdkOrchestrationDb;
   });
 

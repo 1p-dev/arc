@@ -6,7 +6,7 @@ import {
   MAX_LISTED_PLAN_ITEMS,
   readJobPlanProgress,
 } from "../job-plan-progress.js";
-import { emitJobUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { emitJobUpdated } from "easy/plugin-sdk/easy-domain-events";
 
 export function createJobCloseTool() {
   return {

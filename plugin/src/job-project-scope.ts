@@ -2,7 +2,7 @@ import {
   listProjectsForEntity,
   projectMembershipSet,
   type Project,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 export type JobProjectScope =
   | {

@@ -16,7 +16,7 @@ const events = vi.hoisted(() => ({
   emitSessionIndexUpdated: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
   // rest for every other importer in the graph. Entries below override these.
@@ -29,9 +29,9 @@ vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
     run({ request: gateway.request }),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-session-files", () => transcript);
+vi.mock("easy/plugin-sdk/easy-session-files", () => transcript);
 
-vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.
@@ -39,7 +39,7 @@ vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   ...events,
 }));
 
-vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
+vi.mock("easy/plugin-sdk/config-runtime", () => ({
   SessionStore: {
     get: vi.fn(),
     list: vi.fn(() => []),
@@ -47,7 +47,7 @@ vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
   },
 }));
 
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { sessionIndexGet } from "../../plugin/src/session-index.js";
 import { createSessionsAdoptTool } from "../../plugin/src/tools/session-recovery.js";
 

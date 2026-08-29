@@ -15,7 +15,7 @@ import {
   statePath,
   workspaceDir,
   workspaceStatePath,
-} from "openclaw/plugin-sdk/easy-paths";
+} from "easy/plugin-sdk/easy-paths";
 import {
   resolveEasyCanonicalAuthDir,
   resolveEasyConfigHome,

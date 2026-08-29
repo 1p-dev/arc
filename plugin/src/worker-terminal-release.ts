@@ -19,7 +19,7 @@
  */
 
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "./coordinator-wake.js";
-import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
+import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { appendActivity, buildActivity, findClaimedTasksForSession, recordTaskSession, updateTaskFields } from "./registry.js";
 import { clearWorkerInFlight } from "./tools/worker-inflight-tracker.js";
 import { getWorkerRunBySession, workerStatusFromHookOutcome } from "./worker-ledger.js";

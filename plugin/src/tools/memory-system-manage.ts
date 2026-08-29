@@ -37,7 +37,7 @@ import {
   triggerCoordinatedSleep,
   writeCoordinatedMemorySettings,
 } from "../engram-coordinator-bridge.js";
-import { emitMemorySystemsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { emitMemorySystemsUpdated } from "easy/plugin-sdk/easy-domain-events";
 import { validateLegacyMemoryAccessUpdate } from "../memory-system-access.js";
 import {
   getGlobalMemoryAccess,
@@ -700,7 +700,7 @@ export function createMemorySystemRescanTool() {
         let skipped_duplicates: { slug: string; path: string; registered_root: string }[] = [];
         if (!one) {
           const known = new Set(listMemorySystems().map((r) => r.slug));
-          const { getDb } = await import("openclaw/plugin-sdk/easy-orchestration-db");
+          const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
           const wsRows = getDb().prepare("SELECT localPath FROM workspaces").all() as Array<{ localPath: string | null }>;
           const paths = wsRows.map((w) => w.localPath).filter((p): p is string => typeof p === "string" && p.length > 0);
           const report = scanForMemorySystems(paths);

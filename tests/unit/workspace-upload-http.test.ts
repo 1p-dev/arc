@@ -16,8 +16,8 @@ const mocks = vi.hoisted(() => ({
   writeWorkspaceFileFromLocalPath: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/infra-runtime", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/infra-runtime")>()),
+vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/infra-runtime")>()),
   resolveManagedEasyTmpDir: () => state.managedRoot,
 }));
 
@@ -29,11 +29,11 @@ vi.mock("../../plugin/src/workspace.js", () => ({
   writeWorkspaceFileFromLocalPath: mocks.writeWorkspaceFileFromLocalPath,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
+vi.mock("easy/plugin-sdk/easy-paths", () => ({
   getStateDir: () => state.managedRoot,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
+vi.mock("easy/plugin-sdk/easy-paths", () => ({
   getConfigPath: () => nodePath.join(state.managedRoot, "openclaw.json"),
   statePath: (...parts: string[]) => nodePath.join(state.managedRoot, ...parts),
 }));
@@ -99,11 +99,11 @@ vi.mock("../../plugin/src/workspace-file-cache.js", () => ({
   WORKSPACE_FILE_CACHE_CONTROL: "no-store",
 }));
 
-vi.mock("openclaw/plugin-sdk/device-bootstrap", () => ({
+vi.mock("easy/plugin-sdk/device-bootstrap", () => ({
   issueDeviceBootstrapToken: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/vault", () => ({
+vi.mock("easy/plugin-sdk/vault", () => ({
   getVaultService: vi.fn(),
 }));
 

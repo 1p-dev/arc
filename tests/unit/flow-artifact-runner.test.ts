@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { applyTransition, createRun, getRun, listEvents } from "../../plugin/src/flowRegistry.js";
 import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.js";
 import {

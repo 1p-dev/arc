@@ -1,7 +1,7 @@
 import {
   recheckAuthSingleStoreEnabled,
   withAuthProfileStorePathLocks,
-} from "openclaw/plugin-sdk/provider-auth";
+} from "easy/plugin-sdk/provider-auth";
 import {
   discoverAuthProfileStorePaths,
   ensureAuthProfileSymlinks,

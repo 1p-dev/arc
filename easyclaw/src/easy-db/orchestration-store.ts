@@ -5,7 +5,7 @@
  *
  * ONE connection per process, kept on `globalThis` through
  * `resolveGlobalSingleton` and a `Symbol.for` key rather than in a module
- * `let`. The plugin loader aliases `openclaw/plugin-sdk/*` onto `src/**` and
+ * `let`. The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and
  * compiles it with its own jiti instance, so outside a dist runtime every core
  * module the SDK re-exports is evaluated a second time in a registry of its
  * own (dev-skills/router-coding, 2026-08-16). A module-level slot would then

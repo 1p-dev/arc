@@ -1,8 +1,8 @@
 import { randomUUID } from "crypto";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 
-import type { MailboxMessage, Run, WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
+import type { MailboxMessage, Run, WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 import {
   appendActivity,
   appendJobRunId,
@@ -41,10 +41,10 @@ import {
 import { withJobLock } from "../job-mutex.js";
 import { resumeJob } from "../orchestrator.js";
 import { resumeBudgetExhausted, clearOperatorAttention } from "../job-safety.js";
-import { createTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
+import { createTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { buildJobResumePrompt } from "../job-prompt.js";
-import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
+import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
+import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
 import {
   workspaceFindByLocalPath,
   ensureNamedWorkspaceForLocalPath,
@@ -59,11 +59,11 @@ import {
   emitJobDeleted,
   emitJobUpdated,
   emitWorkspaceFilesUpdated,
-} from "openclaw/plugin-sdk/easy-domain-events";
+} from "easy/plugin-sdk/easy-domain-events";
 import { findOwningWorkspaceIdForLocalPath } from "../events/search-documents.js";
 import { maybeRecordUpload, base64ByteLength } from "../large-upload-tracker.js";
 import { createTaskAddTool } from "../tools/task-add.js";
-import { projectMembershipSet } from "openclaw/plugin-sdk/projects";
+import { projectMembershipSet } from "easy/plugin-sdk/projects";
 import { projectIdsForJobNotifications } from "../notification-projects.js";
 import { orderJobRuns } from "../job-runs.js";
 

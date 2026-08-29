@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   setTitle: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
+vi.mock("easy/plugin-sdk/config-runtime", () => ({
   loadConfig: () => ({}),
   resolveStorePath: (_store: string | undefined, options: { agentId: string }) =>
     `C:/test-state/agents/${options.agentId}/sessions/sessions.json`,

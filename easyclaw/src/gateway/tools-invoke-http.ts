@@ -381,7 +381,7 @@ export async function handleToolsInvokeHttpRequest(
   // assembly so it holds independent of list filtering: even a prompt-injected
   // jailed agent that NAMES a tool it was never shown is denied. The reachability
   // predicate is the single source of truth shared with the plugin's tool-verify
-  // (openclaw/plugin-sdk/sandbox); it reads the persisted jail allowlist directly
+  // (easy/plugin-sdk/sandbox); it reads the persisted jail allowlist directly
   // and denies by default (never the permissive DEFAULT_TOOL_ALLOW). Returns true
   // for non-sandboxed agents, so this only fires for jailed callers. See
   // planning/agent-forge-v2/sandboxed-agent-track.md.

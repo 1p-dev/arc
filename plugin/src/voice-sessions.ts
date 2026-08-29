@@ -2,10 +2,10 @@ import { randomUUID } from "crypto";
 import {
   beginVoiceRoutingSession,
   endVoiceRoutingSession,
-} from "openclaw/plugin-sdk/routing";
-import { appendSystemEntryInSessionLane } from "openclaw/plugin-sdk/system-entry";
+} from "easy/plugin-sdk/routing";
+import { appendSystemEntryInSessionLane } from "easy/plugin-sdk/system-entry";
 
-import { attachSurface, detachSurface } from "openclaw/plugin-sdk/easy-sessions";
+import { attachSurface, detachSurface } from "easy/plugin-sdk/easy-sessions";
 
 /** The skill that carries the spoken-reply rules. While a call is live it is
  *  force-loaded into the prompt every turn -- derived from the active-call

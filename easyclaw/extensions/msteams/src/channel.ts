@@ -1,25 +1,25 @@
-import { describeAccountSnapshot } from "openclaw/plugin-sdk/account-helpers";
-import { formatAllowFromLowercase } from "openclaw/plugin-sdk/allow-from";
-import { createMessageToolCardSchema } from "openclaw/plugin-sdk/channel-actions";
-import { createTopLevelChannelConfigAdapter } from "openclaw/plugin-sdk/channel-config-helpers";
+import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
+import { formatAllowFromLowercase } from "easy/plugin-sdk/allow-from";
+import { createMessageToolCardSchema } from "easy/plugin-sdk/channel-actions";
+import { createTopLevelChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
 import type {
   ChannelMessageActionAdapter,
   ChannelMessageToolDiscovery,
-} from "openclaw/plugin-sdk/channel-contract";
-import { createPairingPrefixStripper } from "openclaw/plugin-sdk/channel-pairing";
+} from "easy/plugin-sdk/channel-contract";
+import { createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
 import {
   createAllowlistProviderGroupPolicyWarningCollector,
   projectConfigWarningCollector,
-} from "openclaw/plugin-sdk/channel-policy";
-import { createChatChannelPlugin } from "openclaw/plugin-sdk/core";
+} from "easy/plugin-sdk/channel-policy";
+import { createChatChannelPlugin } from "easy/plugin-sdk/core";
 import {
   createChannelDirectoryAdapter,
   createRuntimeDirectoryLiveAdapter,
   listDirectoryEntriesFromSources,
-} from "openclaw/plugin-sdk/directory-runtime";
-import { createLazyRuntimeNamedExport } from "openclaw/plugin-sdk/lazy-runtime";
-import { createRuntimeOutboundDelegates } from "openclaw/plugin-sdk/outbound-runtime";
-import { createComputedAccountStatusAdapter } from "openclaw/plugin-sdk/status-helpers";
+} from "easy/plugin-sdk/directory-runtime";
+import { createLazyRuntimeNamedExport } from "easy/plugin-sdk/lazy-runtime";
+import { createRuntimeOutboundDelegates } from "easy/plugin-sdk/outbound-runtime";
+import { createComputedAccountStatusAdapter } from "easy/plugin-sdk/status-helpers";
 import type { ChannelMessageActionName, ChannelPlugin, OpenClawConfig } from "../runtime-api.js";
 import {
   buildProbeChannelStatusSummary,

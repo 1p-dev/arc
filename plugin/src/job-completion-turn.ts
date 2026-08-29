@@ -1,4 +1,4 @@
-import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job } from "easy/plugin-sdk/easy-orchestration";
 import { resolveJobOperatorSession } from "./job-operator-address.js";
 
 export type SessionInputDeliver = (params: {

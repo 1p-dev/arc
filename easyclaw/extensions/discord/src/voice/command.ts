@@ -10,10 +10,10 @@ import {
   ChannelType as DiscordChannelType,
   type APIApplicationCommandChannelOption,
 } from "discord-api-types/v10";
-import { resolveCommandAuthorizedFromAuthorizers } from "openclaw/plugin-sdk/command-auth";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import { isDangerousNameMatchingEnabled } from "openclaw/plugin-sdk/config-runtime";
-import type { DiscordAccountConfig } from "openclaw/plugin-sdk/config-runtime";
+import { resolveCommandAuthorizedFromAuthorizers } from "easy/plugin-sdk/command-auth";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
+import type { DiscordAccountConfig } from "easy/plugin-sdk/config-runtime";
 import { formatMention } from "../mentions.js";
 import {
   isDiscordGroupAllowedByPolicy,

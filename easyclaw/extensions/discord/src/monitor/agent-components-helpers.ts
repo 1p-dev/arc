@@ -10,19 +10,19 @@ import {
 } from "@buape/carbon";
 import type { APIStringSelectComponent } from "discord-api-types/v10";
 import { ChannelType } from "discord-api-types/v10";
-import { createChannelPairingChallengeIssuer } from "openclaw/plugin-sdk/channel-pairing";
-import { resolveCommandAuthorizedFromAuthorizers } from "openclaw/plugin-sdk/command-auth";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import type { DiscordAccountConfig } from "openclaw/plugin-sdk/config-runtime";
-import { isDangerousNameMatchingEnabled } from "openclaw/plugin-sdk/config-runtime";
-import { upsertChannelPairingRequest } from "openclaw/plugin-sdk/conversation-runtime";
-import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
-import { logVerbose } from "openclaw/plugin-sdk/runtime-env";
+import { createChannelPairingChallengeIssuer } from "easy/plugin-sdk/channel-pairing";
+import { resolveCommandAuthorizedFromAuthorizers } from "easy/plugin-sdk/command-auth";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { DiscordAccountConfig } from "easy/plugin-sdk/config-runtime";
+import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
+import { upsertChannelPairingRequest } from "easy/plugin-sdk/conversation-runtime";
+import { resolveAgentRoute } from "easy/plugin-sdk/routing";
+import { logVerbose } from "easy/plugin-sdk/runtime-env";
 import {
   readStoreAllowFromForDmPolicy,
   resolvePinnedMainDmOwnerFromAllowlist,
-} from "openclaw/plugin-sdk/security-runtime";
-import { logError } from "openclaw/plugin-sdk/text-runtime";
+} from "easy/plugin-sdk/security-runtime";
+import { logError } from "easy/plugin-sdk/text-runtime";
 import {
   createDiscordFormModal,
   parseDiscordComponentCustomId,
@@ -71,7 +71,7 @@ export type AgentComponentContext = {
   cfg: OpenClawConfig;
   accountId: string;
   discordConfig?: DiscordAccountConfig;
-  runtime?: import("openclaw/plugin-sdk/runtime-env").RuntimeEnv;
+  runtime?: import("easy/plugin-sdk/runtime-env").RuntimeEnv;
   token?: string;
   guildEntries?: Record<string, DiscordGuildEntryResolved>;
   allowFrom?: string[];

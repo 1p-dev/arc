@@ -10,7 +10,7 @@
 // flow trigger SUBSCRIPTIONS (spawning new runs); v4 dispatches the
 // same events (plus internal ones) to AWAITS (resuming runs).
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { resumeArtifactRun } from "./resumeRunner.js";
 import { listOpenWaits, markMatched, markTimedOut, findDueWakes } from "./runWaits.js";
 import {
@@ -21,7 +21,7 @@ import {
   markTimedOut as markAskTimedOut,
   touchIdleDeadline,
 } from "./pendingAsks.js";
-import { resolveConversationBindingRecord } from "openclaw/plugin-sdk/conversation-runtime";
+import { resolveConversationBindingRecord } from "easy/plugin-sdk/conversation-runtime";
 import { findChannelByAddress } from "./contacts.js";
 import { publishEvent, getInternalBus } from "./eventBus.js";
 import { matchEvent, findWinningChildMatcher } from "./matcher.js";

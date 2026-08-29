@@ -1,5 +1,5 @@
-import { resolveChannelGroupRequireMention } from "openclaw/plugin-sdk/channel-policy";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/core";
+import { resolveChannelGroupRequireMention } from "easy/plugin-sdk/channel-policy";
+import type { OpenClawConfig } from "easy/plugin-sdk/core";
 
 type GoogleChatGroupContext = {
   cfg: OpenClawConfig;

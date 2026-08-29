@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 
-import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   verifyFlowdownJobDispatchPermit,
   type FlowdownOperatorPreflight,
@@ -9,7 +9,7 @@ import {
 import type {
   FlowdownJobDispatchPermit,
   FlowdownPrebuildReadinessRecord,
-} from "openclaw/plugin-sdk/easy-orchestration";
+} from "easy/plugin-sdk/easy-orchestration";
 
 type StoredFlowdownDispatchPermit = FlowdownJobDispatchPermit & {
   flowPath: string;

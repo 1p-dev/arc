@@ -3,10 +3,10 @@ import * as fsp from "node:fs/promises";
 import {
   resolveAgentWorkspaceDir as resolveGatewayAgentWorkspaceDir,
   resolveDefaultAgentId as resolveGatewayDefaultAgentId,
-} from "openclaw/plugin-sdk/agent-runtime";
+} from "easy/plugin-sdk/agent-runtime";
 
-import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
-import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
+import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
+import { getConfigPath } from "easy/plugin-sdk/easy-paths";
 
 type AgentEntry = {
   id?: string;

@@ -8,7 +8,7 @@ const configRuntime = vi.hoisted(() => ({
   writeConfigFile: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/config-runtime", () => configRuntime);
+vi.mock("easy/plugin-sdk/config-runtime", () => configRuntime);
 
 import {
   foldEndpointCredentialId,

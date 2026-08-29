@@ -13,15 +13,15 @@ import {
   type VaultItemMetadata,
   type VaultRef,
   type VaultService,
-} from "openclaw/plugin-sdk/vault";
-import { resolveCredentialLayout } from "openclaw/plugin-sdk/state-paths";
+} from "easy/plugin-sdk/vault";
+import { resolveCredentialLayout } from "easy/plugin-sdk/state-paths";
 import {
   listVoiceCredentials,
   listProviderVoices,
   validateVoiceCredential,
 } from "../voice-credentials.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "../voice-config.js";
-import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
+import { getStateDir } from "easy/plugin-sdk/easy-paths";
 
 type VoiceProviderDefaults = {
   sttModel: string;

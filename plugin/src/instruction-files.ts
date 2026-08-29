@@ -26,8 +26,8 @@ import {
   hasMeaningfulInstructionContent,
   resolveAllAgentsFilePath,
   resolveProjectAgentsFilePath,
-} from "openclaw/plugin-sdk/projects";
-import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
+} from "easy/plugin-sdk/projects";
+import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
 
 /**
  * Render ceiling per scope. Writes through the gateway service are already

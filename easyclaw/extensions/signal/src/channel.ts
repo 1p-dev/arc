@@ -1,15 +1,12 @@
-import { buildDmGroupAccountAllowlistAdapter } from "openclaw/plugin-sdk/allowlist-config-edit";
-import { createPairingPrefixStripper } from "openclaw/plugin-sdk/channel-pairing";
-import {
-  attachChannelToResult,
-  attachChannelToResults,
-} from "openclaw/plugin-sdk/channel-send-result";
-import { resolveMarkdownTableMode } from "openclaw/plugin-sdk/config-runtime";
-import { createChatChannelPlugin } from "openclaw/plugin-sdk/core";
-import { resolveOutboundSendDep } from "openclaw/plugin-sdk/outbound-runtime";
-import { resolveTextChunkLimit } from "openclaw/plugin-sdk/reply-runtime";
-import { buildOutboundBaseSessionKey, type RoutePeer } from "openclaw/plugin-sdk/routing";
-import { createComputedAccountStatusAdapter } from "openclaw/plugin-sdk/status-helpers";
+import { buildDmGroupAccountAllowlistAdapter } from "easy/plugin-sdk/allowlist-config-edit";
+import { createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
+import { attachChannelToResult, attachChannelToResults } from "easy/plugin-sdk/channel-send-result";
+import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
+import { createChatChannelPlugin } from "easy/plugin-sdk/core";
+import { resolveOutboundSendDep } from "easy/plugin-sdk/outbound-runtime";
+import { resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
+import { buildOutboundBaseSessionKey, type RoutePeer } from "easy/plugin-sdk/routing";
+import { createComputedAccountStatusAdapter } from "easy/plugin-sdk/status-helpers";
 import { resolveSignalAccount, type ResolvedSignalAccount } from "./accounts.js";
 import { markdownToSignalTextChunks } from "./format.js";
 import {

@@ -3,7 +3,7 @@ import {
   listProjectSkills,
   resolveProjectIdByIdOrName,
   resolveProjectSkill,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 function projectIdFor(raw: Record<string, unknown>, sessionKey?: string): string {
   if (typeof raw.project === "string" && raw.project.trim()) {

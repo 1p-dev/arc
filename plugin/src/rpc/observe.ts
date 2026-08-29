@@ -1,13 +1,13 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import { CAPTURES_DIRNAME, CAPTURE_FILENAME, type CapturedLlmInput } from "../prompt-capture.js";
 import {
   listConfiguredAgentWorkspaces,
   resolveAgentWorkspaceDir,
 } from "../agent-workspace.js";
-import { getWorkspacesDir } from "openclaw/plugin-sdk/easy-paths";
+import { getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
 
 /**
  * observe.* — trace viewer surface over our existing prompt-capture data.

@@ -13,7 +13,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 const sched = vi.hoisted(() => ({ schedule: vi.fn() }));
 
-vi.mock("openclaw/plugin-sdk/gateway-restart", () => ({
+vi.mock("easy/plugin-sdk/gateway-restart", () => ({
   scheduleGatewaySigusr1Restart: (opts: unknown) => sched.schedule(opts),
 }));
 

@@ -31,25 +31,25 @@ import {
   writeFileSync,
 } from "fs";
 import { join, basename, dirname, isAbsolute, relative, resolve, sep } from "path";
-import { getFoldSource } from "openclaw/plugin-sdk/context-sources";
+import { getFoldSource } from "easy/plugin-sdk/context-sources";
 import {
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
   MEMORY_SPACE_SLUG_RE,
-} from "openclaw/plugin-sdk/memory-spaces";
+} from "easy/plugin-sdk/memory-spaces";
 import {
   getDb,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
   sqlParams,
-} from "openclaw/plugin-sdk/easy-orchestration-db";
+} from "easy/plugin-sdk/easy-orchestration-db";
 import {
   MEMORY_SPACE_RECALL_READ_GUIDANCE,
   newMemorySpaceRecallIndex,
   writeContractRequiresEngramCleanup,
 } from "./memory-system-scaffold.js";
-import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "openclaw/plugin-sdk/projects";
+import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "easy/plugin-sdk/projects";
 import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
-import { projectWorkspaceOwnershipById } from "openclaw/plugin-sdk/easy-projects-scope";
+import { projectWorkspaceOwnershipById } from "easy/plugin-sdk/easy-projects-scope";
 import { truncateForModel } from "./truncate-for-model.js";
 
 // ---------------------------------------------------------------------------

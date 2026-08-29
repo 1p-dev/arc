@@ -13,8 +13,8 @@
 import { readdir } from "node:fs/promises";
 import nodePath from "node:path";
 
-import { isOAuthProvider, type OAuthProvider, type SyncDirection, type Workspace, type WorkspaceRemote } from "openclaw/plugin-sdk/easy-orchestration";
-import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { isOAuthProvider, type OAuthProvider, type SyncDirection, type Workspace, type WorkspaceRemote } from "easy/plugin-sdk/easy-orchestration";
+import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   ensureDefaultWorkspace,
   workspaceMountAdd,
@@ -44,7 +44,7 @@ import {
   WorkspaceCloudMkdirInput,
   WorkspaceCloudStatusInput,
   WorkspaceCloudSyncInput,
-} from "openclaw/plugin-sdk/easy-tool-registry";
+} from "easy/plugin-sdk/easy-tool-registry";
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,
@@ -52,7 +52,7 @@ import {
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "../workspace-access.js";
-import { jsonToolResult as ok, toolErrorResult as err } from "openclaw/plugin-sdk/easy-tool-registry";
+import { jsonToolResult as ok, toolErrorResult as err } from "easy/plugin-sdk/easy-tool-registry";
 
 // ---------------------------------------------------------------------------
 // Shared helpers (same ok/err result convention as workspace-files.ts)

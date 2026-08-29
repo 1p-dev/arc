@@ -1,7 +1,7 @@
-import { JobStatusInput } from "openclaw/plugin-sdk/easy-tool-registry";
+import { JobStatusInput } from "easy/plugin-sdk/easy-tool-registry";
 import { getJob, listMessages, listRuns, listTasks } from "../registry.js";
-import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
-import { getAgentProfile } from "openclaw/plugin-sdk/easy-agents";
+import type { Job } from "easy/plugin-sdk/easy-orchestration";
+import { getAgentProfile } from "easy/plugin-sdk/easy-agents";
 import { deriveRunStatus } from "../job-safety.js";
 import { MAX_LISTED_PLAN_ITEMS, readJobPlanProgress } from "../job-plan-progress.js";
 import { orderJobRuns } from "../job-runs.js";

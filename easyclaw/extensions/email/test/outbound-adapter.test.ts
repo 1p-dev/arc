@@ -36,7 +36,7 @@ vi.mock("../src/channel.js", () => ({
 // Stub the shared media loader so the test never touches the filesystem/network.
 // We assert mediaLocalRoots are forwarded so the real loader's root enforcement
 // is actually wired through.
-vi.mock("openclaw/plugin-sdk/web-media", () => ({
+vi.mock("easy/plugin-sdk/web-media", () => ({
   loadWebMedia: async (mediaUrl: string, _maxBytes: number, options: any) => {
     h.mediaCalls.push({ mediaUrl, options });
     return h.state.mediaResult;
@@ -77,7 +77,10 @@ describe("emailOutbound.sendText optional fields", () => {
     const { input } = h.sent[0]!;
     expect(input.to).toEqual([{ address: "a@example.com" }]);
     expect(input.subject).toBe("Quarterly numbers");
-    expect(input.cc).toEqual([{ address: "c@example.com" }, { address: "c2@example.com", name: "C Two" }]);
+    expect(input.cc).toEqual([
+      { address: "c@example.com" },
+      { address: "c2@example.com", name: "C Two" },
+    ]);
     expect(input.bcc).toEqual([{ address: "b@example.com" }]);
     expect(input.body).toBe("Hi there\nbody line");
     expect(input.sessionKey).toBe("agent:main:email:dm:a@example.com");
@@ -135,9 +138,7 @@ describe("emailOutbound.sendMedia attachments", () => {
     expect(res.messageId).toBe("<abc@example.com>");
     // localRoots are forwarded so the loader enforces the agent's scoped roots.
     expect(h.mediaCalls[0]!.mediaUrl).toBe("/home/node/.openclaw/workspaces/main/report.pdf");
-    expect(h.mediaCalls[0]!.options.localRoots).toEqual([
-      "/home/node/.openclaw/workspaces/main",
-    ]);
+    expect(h.mediaCalls[0]!.options.localRoots).toEqual(["/home/node/.openclaw/workspaces/main"]);
     const { input } = h.sent[0]!;
     expect(input.subject).toBe("Q2 report");
     expect(input.cc).toEqual([{ address: "c@example.com" }]);

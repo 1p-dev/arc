@@ -1,7 +1,7 @@
 import * as path from "path";
-import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
+import { SessionStore } from "easy/plugin-sdk/config-runtime";
 
-import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
+import { getStateDir } from "easy/plugin-sdk/easy-paths";
 
 function storePathForAgent(agentId: string): string {
   return path.join(getStateDir(), "agents", agentId, "sessions", "sessions.json");

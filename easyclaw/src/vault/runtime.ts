@@ -34,7 +34,7 @@ type VaultRuntimeGlobalState = {
 };
 
 /**
- * The plugin loader compiles `openclaw/plugin-sdk/*` into its own module
+ * The plugin loader compiles `easy/plugin-sdk/*` into its own module
  * registry, so this file is evaluated once per module graph and a module-level
  * `runtime` would exist once per graph too. Park it on `globalThis` under a
  * registry symbol instead: every graph then shares one VaultStore, so one sqlite

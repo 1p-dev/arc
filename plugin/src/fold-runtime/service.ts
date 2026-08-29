@@ -8,14 +8,14 @@ import {
   syncSources,
   type ContextSource,
 } from "../context-sources.js";
-import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { getFoldBaseUrl, FoldApiError, type FoldClient, type FoldProject, type FoldProjectHealthResponse, type FoldProjectPauseDetails, type FoldProjectTokenUsageDay, type FoldProjectTokenUsageRange, type FoldProjectTokenUsageTotals } from "../tools/fold-client.js";
 import { listMemorySystems, type MemorySystemRow } from "../memory-systems.js";
 import {
   listProjects as listEasyProjects,
   listProjectsForEntity,
   type Project as EasyProject,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import { reindexFoldProject, type FoldReindexActionResult } from "./reindex.js";
 import { resolveCandidateProject, type FoldRuntimeReason } from "./resolve-candidate.js";
 

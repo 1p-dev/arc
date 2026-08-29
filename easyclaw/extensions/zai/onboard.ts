@@ -1,8 +1,8 @@
-import { CURATED } from "openclaw/plugin-sdk/curated-models";
+import { CURATED } from "easy/plugin-sdk/curated-models";
 import {
   applyProviderConfigWithModelCatalogPreset,
   type OpenClawConfig,
-} from "openclaw/plugin-sdk/provider-onboard";
+} from "easy/plugin-sdk/provider-onboard";
 import {
   buildZaiModelDefinition,
   resolveZaiBaseUrl,

@@ -7,7 +7,7 @@ import {
   FLOWDOWN_ACCESS_PATTERN,
   FLOWDOWN_CONNECTION_ID_PATTERN,
   FlowdownCredentialIdentitySchema,
-} from "openclaw/plugin-sdk/easy-tool-registry";
+} from "easy/plugin-sdk/easy-tool-registry";
 
 /**
  * Chunk 05 characterisation: every exported tool input schema is a contract

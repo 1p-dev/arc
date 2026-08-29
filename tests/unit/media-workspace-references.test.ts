@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { resolveManagedEasyTmpDir } from "openclaw/plugin-sdk/infra-runtime";
+import { resolveManagedEasyTmpDir } from "easy/plugin-sdk/infra-runtime";
 
 import {
   parseWorkspaceMediaReference,

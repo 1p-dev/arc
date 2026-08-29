@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { getChatCatalogDb } from "openclaw/plugin-sdk/chat-catalog";
+import { getChatCatalogDb } from "easy/plugin-sdk/chat-catalog";
 
 const sessionStoreState = vi.hoisted(() => ({ sessionFile: "" }));
 
-vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
-  const original = await importOriginal<typeof import("openclaw/plugin-sdk/config-runtime")>();
+vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
+  const original = await importOriginal<typeof import("easy/plugin-sdk/config-runtime")>();
   return {
     ...original,
     SessionStore: {
@@ -18,7 +18,7 @@ vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
   };
 });
 
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   lastAbortMs,
   lastOperatorMessageMs,

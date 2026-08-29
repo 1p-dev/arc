@@ -22,12 +22,12 @@ import {
   type CommandArgDefinition,
   type CommandArgValues,
   type CommandArgs,
-} from "openclaw/plugin-sdk/command-auth";
-import type { OpenClawConfig, loadConfig } from "openclaw/plugin-sdk/config-runtime";
-import { resolveStorePath, SessionStore } from "openclaw/plugin-sdk/config-runtime";
-import type { ResolvedAgentRoute } from "openclaw/plugin-sdk/routing";
-import { logVerbose } from "openclaw/plugin-sdk/runtime-env";
-import { chunkItems, withTimeout } from "openclaw/plugin-sdk/text-runtime";
+} from "easy/plugin-sdk/command-auth";
+import type { OpenClawConfig, loadConfig } from "easy/plugin-sdk/config-runtime";
+import { resolveStorePath, SessionStore } from "easy/plugin-sdk/config-runtime";
+import type { ResolvedAgentRoute } from "easy/plugin-sdk/routing";
+import { logVerbose } from "easy/plugin-sdk/runtime-env";
+import { chunkItems, withTimeout } from "easy/plugin-sdk/text-runtime";
 import { normalizeDiscordSlug } from "./allow-list.js";
 import { resolveDiscordChannelInfo } from "./message-utils.js";
 import {

@@ -2,11 +2,8 @@ import {
   CURATED,
   recommendedModelForProvider,
   toModelDefinition as projectCuratedModel,
-} from "openclaw/plugin-sdk/curated-models";
-import type {
-  ModelDefinitionConfig,
-  ModelProviderConfig,
-} from "openclaw/plugin-sdk/provider-models";
+} from "easy/plugin-sdk/curated-models";
+import type { ModelDefinitionConfig, ModelProviderConfig } from "easy/plugin-sdk/provider-models";
 
 export const MOONSHOT_BASE_URL = "https://api.moonshot.ai/v1";
 export const MOONSHOT_DEFAULT_MODEL_ID = recommendedModelForProvider("moonshot") ?? "kimi-k3";

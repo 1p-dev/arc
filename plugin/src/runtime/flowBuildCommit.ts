@@ -1,4 +1,4 @@
-import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   createFlowBuild,
   type CreateFlowBuildParams,

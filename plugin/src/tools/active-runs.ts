@@ -11,7 +11,7 @@
 // next turn.
 
 import * as fs from "node:fs";
-import { statePath } from "openclaw/plugin-sdk/easy-paths";
+import { statePath } from "easy/plugin-sdk/easy-paths";
 
 const ActiveRunsInput = {
   type: "object",

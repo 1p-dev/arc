@@ -7,7 +7,7 @@ import {
   setEntityProjects,
   unlinkEntity,
   type ProjectEntityType,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 type ProjectMembershipAction = "list" | "add" | "remove" | "set";
 

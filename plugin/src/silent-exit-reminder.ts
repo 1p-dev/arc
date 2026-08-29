@@ -23,11 +23,11 @@
 
 import { randomUUID } from "node:crypto";
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import { findClaimedTasksForSession } from "./registry.js";
 import { isOperatorEngaged } from "./operator-engagement.js";
-import { extractGatewayChannelFromSessionKey } from "openclaw/plugin-sdk/easy-routing";
+import { extractGatewayChannelFromSessionKey } from "easy/plugin-sdk/easy-routing";
 import {
   clearAutoBumpPending,
   markAutoBumpPending,

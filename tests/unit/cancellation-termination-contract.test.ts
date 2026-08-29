@@ -20,13 +20,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
 import { createWorkerCancelTool } from "../../plugin/src/tools/workers.js";
 import { recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
 import { saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
 import { terminationStateFromStops } from "../../plugin/src/tools/termination-state.js";
-import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-termination-contract";
 const RUN_ID = "run-a";

@@ -5,7 +5,7 @@ import {
   getToolset,
   listToolsets,
   searchToolsets,
-} from "openclaw/plugin-sdk/easy-tool-registry";
+} from "easy/plugin-sdk/easy-tool-registry";
 
 /**
  * Chunk 05 characterisation: the toolset catalogue as data, plus the lookup

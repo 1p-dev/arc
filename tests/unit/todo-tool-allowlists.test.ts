@@ -6,9 +6,9 @@ import {
   SANDBOX_BUILTINS,
   SUPPORT_TOOLS,
   WORKER_TOOLS,
-} from "openclaw/plugin-sdk/tool-policy";
-import { resolveTools } from "openclaw/plugin-sdk/tool-policy";
-import { TOOLS_ANY_ACTIVE } from "openclaw/plugin-sdk/tool-policy";
+} from "easy/plugin-sdk/tool-policy";
+import { resolveTools } from "easy/plugin-sdk/tool-policy";
+import { TOOLS_ANY_ACTIVE } from "easy/plugin-sdk/tool-policy";
 import {
   getDefaultForceLoadedSkills,
   getEffectiveSkillsConfig,

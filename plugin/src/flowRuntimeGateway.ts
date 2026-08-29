@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } from "node:path";
-import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
+import { getConfigPath } from "easy/plugin-sdk/easy-paths";
 import {
   resolveDefaultEmailAccountId,
   sendRuntimeChannelMessage,
@@ -26,8 +26,8 @@ import {
   collectGroundedAcceptanceWarnings,
 } from "./runtime/recipientGate.js";
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { DEFAULT_FLOW_SHAPE, type FlowRun, type FlowShape } from "../../flowdown/lib/types.js";
 import { parseFlow } from "../../flowdown/lib/parser.js";
 import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";
@@ -98,8 +98,8 @@ import {
   DEFAULT_PROJECT_ID,
   flowProjectEntityId,
   projectMembershipSet,
-} from "openclaw/plugin-sdk/projects";
-import { ensureProjectEntityLinked } from "openclaw/plugin-sdk/easy-projects-scope";
+} from "easy/plugin-sdk/projects";
+import { ensureProjectEntityLinked } from "easy/plugin-sdk/easy-projects-scope";
 import {
   assertCompiledTriggerRowsAcceptable,
   flowTriggerRequiresStagedActivation,
@@ -110,7 +110,7 @@ import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
-} from "openclaw/plugin-sdk/easy-gateway";
+} from "easy/plugin-sdk/easy-gateway";
 import {
   parseSkillNames,
   resolveSkillsForRun,

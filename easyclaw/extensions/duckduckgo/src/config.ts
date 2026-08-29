@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
 
 export const DEFAULT_DDG_SAFE_SEARCH = "moderate";
 

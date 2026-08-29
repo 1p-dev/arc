@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 import {
   issueLocalRuntimeGatewayCapability,
   revokeLocalRuntimeGatewayCapability,
-} from "openclaw/plugin-sdk/gateway-runtime";
-import { secureAgentRuntimePrincipalId } from "openclaw/plugin-sdk/vault";
+} from "easy/plugin-sdk/gateway-runtime";
+import { secureAgentRuntimePrincipalId } from "easy/plugin-sdk/vault";
 import {
   buildCleanAgentChildEnvironment,
   prepareAgentChildLaunch,

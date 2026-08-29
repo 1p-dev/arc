@@ -6,7 +6,7 @@ import {
   type VaultService,
   type VaultUseBinding,
   type VaultUseSession,
-} from "openclaw/plugin-sdk/vault";
+} from "easy/plugin-sdk/vault";
 
 const MAGIC = Buffer.from("EVLT", "ascii");
 const PROTOCOL_VERSION = 1;

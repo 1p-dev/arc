@@ -21,7 +21,7 @@
 // either fireCompiledTrigger (flow) or fireConsumer (non-flow). Same
 // pattern when channel-message dispatch is extended later.
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { publishEvent } from "../runtime/eventBus.js";
 
 export type Consumer =

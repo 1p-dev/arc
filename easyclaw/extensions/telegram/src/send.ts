@@ -4,23 +4,23 @@ import type {
   ReactionType,
   ReactionTypeEmoji,
 } from "@grammyjs/types";
+import { loadConfig } from "easy/plugin-sdk/config-runtime";
+import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
+import { recordChannelActivity } from "easy/plugin-sdk/infra-runtime";
+import { isDiagnosticFlagEnabled } from "easy/plugin-sdk/infra-runtime";
+import { formatErrorMessage, formatUncaughtError } from "easy/plugin-sdk/infra-runtime";
+import { createTelegramRetryRunner } from "easy/plugin-sdk/infra-runtime";
+import type { RetryConfig } from "easy/plugin-sdk/infra-runtime";
+import type { MediaKind } from "easy/plugin-sdk/media-runtime";
+import { buildOutboundMediaLoadOptions } from "easy/plugin-sdk/media-runtime";
+import { isGifMedia, kindFromMime } from "easy/plugin-sdk/media-runtime";
+import { normalizePollInput, type PollInput } from "easy/plugin-sdk/media-runtime";
+import { logVerbose } from "easy/plugin-sdk/runtime-env";
+import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
+import { redactSensitiveText } from "easy/plugin-sdk/text-runtime";
+import { loadWebMedia } from "easy/plugin-sdk/web-media";
 import { type ApiClientOptions, Bot, HttpError } from "grammy";
 import * as grammy from "grammy";
-import { loadConfig } from "openclaw/plugin-sdk/config-runtime";
-import { resolveMarkdownTableMode } from "openclaw/plugin-sdk/config-runtime";
-import { recordChannelActivity } from "openclaw/plugin-sdk/infra-runtime";
-import { isDiagnosticFlagEnabled } from "openclaw/plugin-sdk/infra-runtime";
-import { formatErrorMessage, formatUncaughtError } from "openclaw/plugin-sdk/infra-runtime";
-import { createTelegramRetryRunner } from "openclaw/plugin-sdk/infra-runtime";
-import type { RetryConfig } from "openclaw/plugin-sdk/infra-runtime";
-import type { MediaKind } from "openclaw/plugin-sdk/media-runtime";
-import { buildOutboundMediaLoadOptions } from "openclaw/plugin-sdk/media-runtime";
-import { isGifMedia, kindFromMime } from "openclaw/plugin-sdk/media-runtime";
-import { normalizePollInput, type PollInput } from "openclaw/plugin-sdk/media-runtime";
-import { logVerbose } from "openclaw/plugin-sdk/runtime-env";
-import { createSubsystemLogger } from "openclaw/plugin-sdk/runtime-env";
-import { redactSensitiveText } from "openclaw/plugin-sdk/text-runtime";
-import { loadWebMedia } from "openclaw/plugin-sdk/web-media";
 import { type ResolvedTelegramAccount, resolveTelegramAccount } from "./accounts.js";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
 import { buildTelegramThreadParams, buildTypingThreadParams } from "./bot/helpers.js";

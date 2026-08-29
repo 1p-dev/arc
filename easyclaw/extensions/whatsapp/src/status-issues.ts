@@ -1,13 +1,10 @@
-import type {
-  ChannelAccountSnapshot,
-  ChannelStatusIssue,
-} from "openclaw/plugin-sdk/channel-contract";
-import { formatCliCommand } from "openclaw/plugin-sdk/cli-runtime";
+import type { ChannelAccountSnapshot, ChannelStatusIssue } from "easy/plugin-sdk/channel-contract";
+import { formatCliCommand } from "easy/plugin-sdk/cli-runtime";
 import {
   asString,
   collectIssuesForEnabledAccounts,
   isRecord,
-} from "openclaw/plugin-sdk/status-helpers";
+} from "easy/plugin-sdk/status-helpers";
 
 type WhatsAppAccountStatus = {
   accountId?: unknown;

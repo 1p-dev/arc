@@ -11,30 +11,30 @@ import {
   buildMentionRegexes,
   matchesMentionPatterns,
   resolveMentionGatingWithBypass,
-} from "openclaw/plugin-sdk/channel-inbound";
-import { createChannelPairingChallengeIssuer } from "openclaw/plugin-sdk/channel-pairing";
-import { hasControlCommand, resolveControlCommandGate } from "openclaw/plugin-sdk/command-auth";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
+} from "easy/plugin-sdk/channel-inbound";
+import { createChannelPairingChallengeIssuer } from "easy/plugin-sdk/channel-pairing";
+import { hasControlCommand, resolveControlCommandGate } from "easy/plugin-sdk/command-auth";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
 import {
   resolveAllowlistProviderRuntimeGroupPolicy,
   resolveDefaultGroupPolicy,
   warnMissingProviderGroupPolicyFallbackOnce,
-} from "openclaw/plugin-sdk/config-runtime";
+} from "easy/plugin-sdk/config-runtime";
 import {
   readChannelAllowFromStore,
   resolvePairingIdLabel,
   upsertChannelPairingRequest,
-} from "openclaw/plugin-sdk/conversation-runtime";
-import { evaluateMatchedGroupAccessForPolicy } from "openclaw/plugin-sdk/group-access";
+} from "easy/plugin-sdk/conversation-runtime";
+import { evaluateMatchedGroupAccessForPolicy } from "easy/plugin-sdk/group-access";
 import {
   DEFAULT_GROUP_HISTORY_LIMIT,
   clearHistoryEntriesIfEnabled,
   recordPendingHistoryEntryIfEnabled,
   type HistoryEntry,
-} from "openclaw/plugin-sdk/reply-history";
-import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
-import type { RuntimeEnv } from "openclaw/plugin-sdk/runtime";
-import { danger, logVerbose } from "openclaw/plugin-sdk/runtime-env";
+} from "easy/plugin-sdk/reply-history";
+import { resolveAgentRoute } from "easy/plugin-sdk/routing";
+import type { RuntimeEnv } from "easy/plugin-sdk/runtime";
+import { danger, logVerbose } from "easy/plugin-sdk/runtime-env";
 import {
   firstDefined,
   isSenderAllowed,

@@ -4,7 +4,6 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-
 import {
   buildPluginLoaderAliasMap,
   buildPluginLoaderJitiOptions,
@@ -49,7 +48,7 @@ describe("dynamic-tool secret store across plugin loader module graphs", () => {
     process.env.OPENCLAW_STATE_DIR = dir;
 
     const aliasMap = buildPluginLoaderAliasMap(fileURLToPath(import.meta.url));
-    expect(aliasMap["openclaw/plugin-sdk/easy-dynamic-tools"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["easy/plugin-sdk/easy-dynamic-tools"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/easy-dynamic-tools\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
@@ -57,7 +56,7 @@ describe("dynamic-tool secret store across plugin loader module graphs", () => {
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-      "openclaw/plugin-sdk/easy-dynamic-tools",
+      "easy/plugin-sdk/easy-dynamic-tools",
     )) as typeof import("../../../plugin-sdk/easy-dynamic-tools.js");
   }, 120_000);
 

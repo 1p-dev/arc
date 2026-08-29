@@ -6,7 +6,7 @@ import * as nodeOs from "node:os";
 import { checkAndFixModelRouting } from "../../plugin/src/model-routing-check.js";
 // Curated id lists now live on the gateway-owned catalogue, read through the
 // plugin-SDK subpath (aliased to ../easyclaw/dist/plugin-sdk in vitest.config).
-import { recommendedModelForProvider } from "openclaw/plugin-sdk/curated-models";
+import { recommendedModelForProvider } from "easy/plugin-sdk/curated-models";
 
 // Flagships are each provider's `recommended: true` row (NOT array[0], which is
 // presentation-ordered) -- the exact value model-routing-check rewrites stale

@@ -1,15 +1,15 @@
-import type { MarkdownTableMode } from "openclaw/plugin-sdk/config-runtime";
-import { loadWebMedia } from "openclaw/plugin-sdk/media-runtime";
+import type { MarkdownTableMode } from "easy/plugin-sdk/config-runtime";
+import { loadWebMedia } from "easy/plugin-sdk/media-runtime";
 import {
   resolveOutboundMediaUrls,
   sendMediaWithLeadingCaption,
-} from "openclaw/plugin-sdk/reply-payload";
-import { chunkMarkdownTextWithMode, type ChunkMode } from "openclaw/plugin-sdk/reply-runtime";
-import type { ReplyPayload } from "openclaw/plugin-sdk/reply-runtime";
-import { logVerbose, shouldLogVerbose } from "openclaw/plugin-sdk/runtime-env";
-import { convertMarkdownTables } from "openclaw/plugin-sdk/text-runtime";
-import { markdownToWhatsApp } from "openclaw/plugin-sdk/text-runtime";
-import { sleep } from "openclaw/plugin-sdk/text-runtime";
+} from "easy/plugin-sdk/reply-payload";
+import { chunkMarkdownTextWithMode, type ChunkMode } from "easy/plugin-sdk/reply-runtime";
+import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
+import { logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
+import { convertMarkdownTables } from "easy/plugin-sdk/text-runtime";
+import { markdownToWhatsApp } from "easy/plugin-sdk/text-runtime";
+import { sleep } from "easy/plugin-sdk/text-runtime";
 import { newConnectionId } from "../reconnect.js";
 import { formatError } from "../session.js";
 import { whatsappOutboundLog } from "./loggers.js";

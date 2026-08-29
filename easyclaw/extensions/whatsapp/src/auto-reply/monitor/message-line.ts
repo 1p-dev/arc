@@ -1,9 +1,6 @@
-import { resolveMessagePrefix } from "openclaw/plugin-sdk/agent-runtime";
-import {
-  formatInboundEnvelope,
-  type EnvelopeFormatOptions,
-} from "openclaw/plugin-sdk/channel-inbound";
-import type { loadConfig } from "openclaw/plugin-sdk/config-runtime";
+import { resolveMessagePrefix } from "easy/plugin-sdk/agent-runtime";
+import { formatInboundEnvelope, type EnvelopeFormatOptions } from "easy/plugin-sdk/channel-inbound";
+import type { loadConfig } from "easy/plugin-sdk/config-runtime";
 import type { WebInboundMsg } from "../types.js";
 
 export function formatReplyContext(msg: WebInboundMsg) {

@@ -7,7 +7,7 @@
  * plugin still gathers the inputs it holds today (the effective prompt-config
  * tools, the stored-policy allowlist, the session's loaded tools, the tool
  * registry, speak-back mode) and defers the DECISION to this module through
- * `openclaw/plugin-sdk/tool-policy`.
+ * `easy/plugin-sdk/tool-policy`.
  *
  * Behavior is pinned by tests/unit/tool-visibility-allow-order.test.ts (the
  * allow-list order is a prompt-prefix-cache contract; commit aa2199f3a1) and
@@ -169,7 +169,11 @@ export function resolveToolVisibilityFromInputs(
   }
   const baseSet = new Set(baseNames);
   const loadedExtra = loaded.filter((n) => !baseSet.has(n)).sort();
-  const forceLoadedNames = new Set<string>([...baseNames, ...loadedExtra, ...inputs.modeForcedTools]);
+  const forceLoadedNames = new Set<string>([
+    ...baseNames,
+    ...loadedExtra,
+    ...inputs.modeForcedTools,
+  ]);
 
   const hintedNames = new Set(
     effective.hinted.filter((n) => isAllowed(n) && !forceLoadedNames.has(n)),

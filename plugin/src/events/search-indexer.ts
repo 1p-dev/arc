@@ -1,15 +1,15 @@
 import http from "node:http";
 import https from "node:https";
-import type { PluginLogger } from "openclaw/plugin-sdk";
+import type { PluginLogger } from "easy/plugin-sdk";
 import { buildJobSearchDocuments, buildTaskSearchDocuments, buildWorkspaceFileSearchScope } from "./search-documents.js";
-import type { DomainEvent, DomainEventSink } from "openclaw/plugin-sdk/easy-domain-events";
-import { bootTime } from "openclaw/plugin-sdk/easy-infra";
+import type { DomainEvent, DomainEventSink } from "easy/plugin-sdk/easy-domain-events";
+import { bootTime } from "easy/plugin-sdk/easy-infra";
 import {
   abortReasonError,
   getGate,
   gateWidthFromEnv,
   type GateRunOptions,
-} from "openclaw/plugin-sdk/easy-infra";
+} from "easy/plugin-sdk/easy-infra";
 
 type SearchIndexerConfig = {
   url?: string;

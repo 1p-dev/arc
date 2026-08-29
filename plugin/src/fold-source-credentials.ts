@@ -9,14 +9,14 @@ import {
   type VaultRef,
   type VaultService,
   type VaultStoredItem,
-} from "openclaw/plugin-sdk/vault";
-import { resolveCredentialLayout } from "openclaw/plugin-sdk/state-paths";
+} from "easy/plugin-sdk/vault";
+import { resolveCredentialLayout } from "easy/plugin-sdk/state-paths";
 import {
   FoldSourcesError,
   optionalFoldSourceCredentialRef,
   parseFoldSourceCredentialRef,
 } from "./fold-sources/types.js";
-import { getStateDir, statePath } from "openclaw/plugin-sdk/easy-paths";
+import { getStateDir, statePath } from "easy/plugin-sdk/easy-paths";
 
 const SOURCE_TYPE = "fold-source";
 let migrationPromise: Promise<void> | null = null;

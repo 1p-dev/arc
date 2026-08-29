@@ -13,7 +13,7 @@ import {
   type ProjectSkillLibrary,
   type ProjectSkillRef,
   type ProjectSkillVisibility,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 function required(value: unknown, code: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error(code);

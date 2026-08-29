@@ -20,14 +20,14 @@ import {
   type ChatTrashProofSnapshotV1,
   type ChatTrashProofCaptureContext,
   type ChatTrashTranscriptVariantProof,
-} from "openclaw/plugin-sdk/chat-catalog";
+} from "easy/plugin-sdk/chat-catalog";
 import {
   loadConfig,
   resolveStorePath,
   SessionStore,
   type SessionEntry,
   type SessionStoreReadResult,
-} from "openclaw/plugin-sdk/config-runtime";
+} from "easy/plugin-sdk/config-runtime";
 
 import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
 

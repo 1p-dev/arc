@@ -20,11 +20,11 @@
 // recoverable issues (feature unavailable, invalid input). Only
 // programmer errors throw.
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 // The unified-endpoint registry is gateway-owned (Plan 04); we read it via the
 // plugin-sdk re-export (plugin -> gateway, the allowed direction). webhook.list
 // surfaces it; the lifecycle RPCs manage it.
-import { listEndpoints, revokeEndpoint, setEndpointEnabled } from "openclaw/plugin-sdk/infra-runtime";
+import { listEndpoints, revokeEndpoint, setEndpointEnabled } from "easy/plugin-sdk/infra-runtime";
 import { registerRuntimeMethod } from "../runtime/registerRuntimeMethod.js";
 import { listActiveWebhooks, registerWebhook, revokeWebhook } from "./webhook.js";
 import { getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";

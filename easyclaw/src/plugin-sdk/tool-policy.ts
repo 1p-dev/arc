@@ -8,7 +8,7 @@
 // Deleted when chunk 07 stage two moves the plugin's remaining policy files
 // (tools-visibility.ts, agent-tool-allowlist.ts, tool-not-found-tracker.ts,
 // tools/tools-load.ts) into the gateway. Import as
-// `openclaw/plugin-sdk/tool-policy`.
+// `easy/plugin-sdk/tool-policy`.
 
 export * from "../agents/tools/policy/agent-tool-groups.js";
 export * from "../agents/tools/policy/agent-groups-access.js";

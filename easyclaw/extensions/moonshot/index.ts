@@ -1,10 +1,10 @@
-import { defineSingleProviderPluginEntry } from "openclaw/plugin-sdk/provider-entry";
-import { normalizeProviderId, type ModelProviderConfig } from "openclaw/plugin-sdk/provider-models";
+import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
+import { normalizeProviderId, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
 import {
   createMoonshotThinkingWrapper,
   resolveMoonshotThinkingType,
-} from "openclaw/plugin-sdk/provider-stream";
-import { fetchMoonshotUsage } from "openclaw/plugin-sdk/provider-usage";
+} from "easy/plugin-sdk/provider-stream";
+import { fetchMoonshotUsage } from "easy/plugin-sdk/provider-usage";
 import { moonshotMediaUnderstandingProvider } from "./media-understanding-provider.js";
 import {
   applyMoonshotConfig,

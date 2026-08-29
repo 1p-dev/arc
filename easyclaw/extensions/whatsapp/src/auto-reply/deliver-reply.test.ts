@@ -1,4 +1,4 @@
-import { loadWebMedia } from "openclaw/plugin-sdk/media-runtime";
+import { loadWebMedia } from "easy/plugin-sdk/media-runtime";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { logVerbose } from "../../../../src/globals.js";
 import { sleep } from "../../../../src/utils.js";
@@ -13,8 +13,8 @@ vi.mock("../../../../src/globals.js", async (importOriginal) => {
   };
 });
 
-vi.mock("openclaw/plugin-sdk/media-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/media-runtime")>();
+vi.mock("easy/plugin-sdk/media-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("easy/plugin-sdk/media-runtime")>();
   return {
     ...actual,
     loadWebMedia: vi.fn(),

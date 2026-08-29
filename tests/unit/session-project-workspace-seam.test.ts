@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  * (easyclaw/src/agents/session-project-workspace.ts), because exec and the
  * other default-write paths live there. The data it needs lives in the
  * `workspaces` table, which the PLUGIN owns, so the plugin injects the reader
- * at boot over `openclaw/plugin-sdk/runtime`.
+ * at boot over `easy/plugin-sdk/runtime`.
  *
  * That import is external in the plugin bundle (plugin/scripts/build.mjs), so
  * at runtime there is exactly one implementation and no twin. But the plugin
@@ -34,10 +34,10 @@ const pluginDeclarations = fs.readFileSync(
   "utf8",
 );
 
-/** The `openclaw/plugin-sdk/runtime` block of the plugin's ambient mirror. */
+/** The `easy/plugin-sdk/runtime` block of the plugin's ambient mirror. */
 function runtimeDeclarationBlock(): string {
-  const start = pluginDeclarations.indexOf('declare module "openclaw/plugin-sdk/runtime"');
-  expect(start, "the plugin must declare openclaw/plugin-sdk/runtime").toBeGreaterThan(-1);
+  const start = pluginDeclarations.indexOf('declare module "easy/plugin-sdk/runtime"');
+  expect(start, "the plugin must declare easy/plugin-sdk/runtime").toBeGreaterThan(-1);
   const rest = pluginDeclarations.slice(start);
   const end = rest.indexOf("\n}");
   return rest.slice(0, end);

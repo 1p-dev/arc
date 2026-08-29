@@ -4,11 +4,11 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("openclaw/plugin-sdk/system-entry", () => ({
+vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
 }));
 
-vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
+vi.mock("easy/plugin-sdk/config-runtime", () => ({
   SessionStore: {
     mutate: vi.fn(async () => undefined),
   },
@@ -18,8 +18,8 @@ import {
   getEasyDb,
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { getAgentTags } from "openclaw/plugin-sdk/easy-projects-scope";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { getAgentTags } from "easy/plugin-sdk/easy-projects-scope";
 import {
   DEFAULT_PROJECT_ID,
   bulkMembership,
@@ -27,7 +27,7 @@ import {
   setProjectLink,
   setSessionProjectId,
   setSystemAgentIds,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import { createProjectMembershipTool } from "../../plugin/src/tools/project-membership.js";
 import { createProjectSessionsTool } from "../../plugin/src/tools/project-sessions.js";
 import { createProjectGetTool } from "../../plugin/src/tools/project-get.js";

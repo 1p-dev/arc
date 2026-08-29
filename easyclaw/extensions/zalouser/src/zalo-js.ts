@@ -6,7 +6,7 @@ import path from "node:path";
 import {
   resolveCredentialLayout,
   resolveStateDir as resolvePluginStateDir,
-} from "openclaw/plugin-sdk/state-paths";
+} from "easy/plugin-sdk/state-paths";
 import { loadOutboundMediaFromUrl } from "../runtime-api.js";
 import { normalizeZaloReactionIcon } from "./reaction.js";
 import type {

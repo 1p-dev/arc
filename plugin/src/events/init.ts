@@ -2,15 +2,15 @@ import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 import chokidar, { type FSWatcher as ChokidarWatcher } from "chokidar";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { initializeDomainEventBus, registerDomainEventSink } from "openclaw/plugin-sdk/easy-domain-events";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import { initializeDomainEventBus, registerDomainEventSink } from "easy/plugin-sdk/easy-domain-events";
 import { startWorkspaceWatcher, type WorkspaceWatcherStats } from "./workspace-watcher.js";
 import { createSearchIndexerSink } from "./search-indexer.js";
-import { createDomainEventStoreSink } from "openclaw/plugin-sdk/easy-domain-events";
+import { createDomainEventStoreSink } from "easy/plugin-sdk/easy-domain-events";
 import { createWorkspaceSyncSink } from "./workspace-sync.js";
-import { emitAgentsUpdated, emitSkillsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
-import { bootTimeSync } from "openclaw/plugin-sdk/easy-infra";
-import { configHomePath, getConfigPath } from "openclaw/plugin-sdk/easy-paths";
+import { emitAgentsUpdated, emitSkillsUpdated } from "easy/plugin-sdk/easy-domain-events";
+import { bootTimeSync } from "easy/plugin-sdk/easy-infra";
+import { configHomePath, getConfigPath } from "easy/plugin-sdk/easy-paths";
 
 // Recursive watchers on skill / session trees consume one kernel inotify
 // watch per subdirectory. Without filtering, descending into `.git/`,

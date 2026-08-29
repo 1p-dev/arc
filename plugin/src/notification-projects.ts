@@ -2,7 +2,7 @@ import {
   bulkMembership,
   getSessionProjectId,
   listProjectsForEntity,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 type NotificationSource =
   | { kind: "agent"; sessionKey?: string }

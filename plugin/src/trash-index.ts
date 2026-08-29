@@ -9,16 +9,16 @@ import {
   type ChatTrashLineageStatus,
   type ChatTrashProofSnapshotV1,
   type TrashItemInput,
-} from "openclaw/plugin-sdk/chat-catalog";
+} from "easy/plugin-sdk/chat-catalog";
 import {
   loadConfig,
   resolveStorePath,
   SessionStore,
   type SessionEntry,
-} from "openclaw/plugin-sdk/config-runtime";
+} from "easy/plugin-sdk/config-runtime";
 
-import { getDb as getOrchestrationDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { DEFAULT_PROJECT_ID } from "openclaw/plugin-sdk/projects";
+import { getDb as getOrchestrationDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
+import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
 
 const getDb = getChatCatalogDb;

@@ -1,6 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { readBooleanParam } from "openclaw/plugin-sdk/boolean-param";
-import { resolveReactionMessageId } from "openclaw/plugin-sdk/channel-actions";
+import { readBooleanParam } from "easy/plugin-sdk/boolean-param";
+import { resolveReactionMessageId } from "easy/plugin-sdk/channel-actions";
 import {
   jsonResult,
   readNumberParam,

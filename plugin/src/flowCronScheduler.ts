@@ -20,7 +20,7 @@
  */
 
 import { Cron } from "croner";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import {
   fireCompiledTrigger,
   getAllFlowTriggerSubscriptions,

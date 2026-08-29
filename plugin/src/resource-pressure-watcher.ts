@@ -15,11 +15,11 @@
 // an older gateway degrades to "no watcher", never a boot failure), and every
 // handler failure is logged and swallowed.
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import type {
   ResourceDiskAlertEvent,
   ResourcePressureAlertEvent,
-} from "openclaw/plugin-sdk/resource-monitor";
+} from "easy/plugin-sdk/resource-monitor";
 import {
   askOperator,
   cancelOperatorRequest,
@@ -31,7 +31,7 @@ import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
-} from "openclaw/plugin-sdk/easy-gateway";
+} from "easy/plugin-sdk/easy-gateway";
 import { startDiskSafeguardOrchestrationHandler } from "./disk-safeguard-orchestration.js";
 
 const SOURCE: OperatorRequestSource = { kind: "agent", agentId: "system" };
@@ -400,7 +400,7 @@ export function startResourcePressureWatcher(api: OpenClawPluginApi): void {
     return;
   }
   g.__resourcePressureWatcherStarted = true;
-  void import("openclaw/plugin-sdk/resource-monitor")
+  void import("easy/plugin-sdk/resource-monitor")
     .then((seam) => {
       seam.onResourcePressureAlert((event) => {
         handleAlert(api, event).catch((err: unknown) => {

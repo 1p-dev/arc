@@ -1,4 +1,5 @@
-// Legacy compat surface for plugins that still import openclaw/extension-api.
+// Legacy compat surface for plugins that still import easy/extension-api (or its pre-rename
+// spelling openclaw/extension-api, accepted for one release).
 // Keep this file intentionally narrow and forward-only.
 
 const shouldWarnExtensionApiImport =

@@ -1,4 +1,4 @@
-import { snapshotProjectGraph, type ProjectGraphSnapshot } from "openclaw/plugin-sdk/projects";
+import { snapshotProjectGraph, type ProjectGraphSnapshot } from "easy/plugin-sdk/projects";
 import {
   SELECTION_KEY_BY_TYPE,
   isFoldProjectUuid,
@@ -12,14 +12,14 @@ import {
   type ProjectEntityType,
   type Selection,
 } from "./manifest.js";
-import { parseProjectSkillEntityId } from "openclaw/plugin-sdk/projects";
+import { parseProjectSkillEntityId } from "easy/plugin-sdk/projects";
 import {
   listManualFoldSources,
   listProjectFoldSources,
   type FoldSource,
-} from "openclaw/plugin-sdk/context-sources";
+} from "easy/plugin-sdk/context-sources";
 import { getContextSourceResourceSourceIds } from "../context-sources.js";
-import { projectWorkspaceOwnershipById } from "openclaw/plugin-sdk/easy-projects-scope";
+import { projectWorkspaceOwnershipById } from "easy/plugin-sdk/easy-projects-scope";
 
 const GLOBAL_TYPES = new Set<EntityType>(["skill", "systemNote"]);
 

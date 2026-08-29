@@ -1,7 +1,7 @@
-import { getChatCatalogDb as getDb } from "openclaw/plugin-sdk/chat-catalog";
+import { getChatCatalogDb as getDb } from "easy/plugin-sdk/chat-catalog";
 
-import { sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { DEFAULT_PROJECT_ID } from "openclaw/plugin-sdk/projects";
+import { sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
+import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {
   CHAT_TRASH_TYPE,
   reconcileChatMissingFromRuntime,
@@ -12,7 +12,7 @@ import {
   getSessionProjectId,
   getSessionProjectIds,
   setSessionProjectIds as setStoredSessionProjectIds,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 // ---------------------------------------------------------------------------
 // Types

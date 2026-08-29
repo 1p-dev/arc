@@ -38,10 +38,10 @@ import {
   type AgentProfile,
   getAllAgentProfiles,
   resolveAgentSkillRole,
-} from "openclaw/plugin-sdk/easy-agents";
+} from "easy/plugin-sdk/easy-agents";
 import { arePromptCataloguesHidden, resolveEffectiveHintedSkills } from "../prompt-config.js";
-import { searchTools } from "openclaw/plugin-sdk/easy-tool-registry";
-import { searchToolsets } from "openclaw/plugin-sdk/easy-tool-registry";
+import { searchTools } from "easy/plugin-sdk/easy-tool-registry";
+import { searchToolsets } from "easy/plugin-sdk/easy-tool-registry";
 import { searchFlows, type SearchableFlow } from "../flowSearch.js";
 import {
   searchFlowRuntime,
@@ -56,7 +56,7 @@ import { getAgentWorkspaceIdSync, workspaceGetDefault } from "./workspace-manage
 import {
   type FoldSearchResult,
 } from "./fold-client.js";
-import { gateWidthFromEnv, type GateRunOptions } from "openclaw/plugin-sdk/easy-infra";
+import { gateWidthFromEnv, type GateRunOptions } from "easy/plugin-sdk/easy-infra";
 import {
   flowProjectEntityId,
   getProject,
@@ -69,7 +69,7 @@ import {
   resolveEntityLinks,
   resolveMemoryConnections,
   type ResolvedEntityLink,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import {
   memorySystemScopePoliciesFromConnections,
   resolveMemorySystemScopePolicies,
@@ -79,7 +79,7 @@ import {
   filterSearchHitsForProject,
   type ProjectSearchMembership,
 } from "../rpc/search-events.js";
-import { projectWorkspaceOwnershipById } from "openclaw/plugin-sdk/easy-projects-scope";
+import { projectWorkspaceOwnershipById } from "easy/plugin-sdk/easy-projects-scope";
 import {
   resolveEffectiveContextSources,
   type ContextProjectRelation,
@@ -90,7 +90,7 @@ import {
 import {
   getFoldSource,
   listFoldSourceProjectLinks,
-} from "openclaw/plugin-sdk/context-sources";
+} from "easy/plugin-sdk/context-sources";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -1750,8 +1750,8 @@ async function searchAgentsProvider(
   projectScope?: ProjectContextSearchScope,
 ): Promise<UnifiedResult[]> {
   const { tokenise, SYNONYMS, scoreAgent } = await import("../forge-templates.js");
-  const { isAgentSandboxed } = await import("openclaw/plugin-sdk/easy-agents");
-  const { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } = await import("openclaw/plugin-sdk/easy-agents");
+  const { isAgentSandboxed } = await import("easy/plugin-sdk/easy-agents");
+  const { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } = await import("easy/plugin-sdk/easy-agents");
   const profiles = getAllAgentProfiles();
   if (profiles.length === 0) return [];
 

@@ -17,7 +17,7 @@ import {
   parseProjectSkillEntityId,
   projectSkillEntityId,
   type ResourceAccessPolicy,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 
 export type ProjectMappingProposal = {
   sourceProjectId: string;

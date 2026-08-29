@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   clearJobs,
   getJob,
@@ -19,7 +19,7 @@ import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
 import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
 import { createRunCompleteTool } from "../../plugin/src/tools/run-complete.js";
 import { createTaskCompleteTool } from "../../plugin/src/tools/task-complete.js";
-import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 let dir: string;
 

@@ -26,7 +26,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { configHomePath } from "openclaw/plugin-sdk/easy-paths";
+import { configHomePath } from "easy/plugin-sdk/easy-paths";
 import { parse as parseYaml } from "yaml";
 import { truncateForModel } from "./truncate-for-model.js";
 

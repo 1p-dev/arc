@@ -1,7 +1,7 @@
-import type { VaultAccessRequest, VaultAuthorizationContext } from "openclaw/plugin-sdk/vault";
-import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
-import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
-import { resolveProjectIdByIdOrName } from "openclaw/plugin-sdk/projects";
+import type { VaultAccessRequest, VaultAuthorizationContext } from "easy/plugin-sdk/vault";
+import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
+import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
+import { resolveProjectIdByIdOrName } from "easy/plugin-sdk/projects";
 import { resolveActiveProjectId } from "./skill-resolution.js";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";

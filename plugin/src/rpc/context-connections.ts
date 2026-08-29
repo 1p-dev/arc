@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import { getContextConnectionsService } from "../context-connections/default-service.js";
 import type { ContextConnectionsService } from "../context-connections/service.js";

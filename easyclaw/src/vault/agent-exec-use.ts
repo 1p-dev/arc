@@ -103,7 +103,7 @@ type AgentExecVaultBridges = {
 
 /**
  * The orchestration plugin registers these bridges through
- * `openclaw/plugin-sdk/vault`, and `src/agents/bash-tools.exec.ts` consumes them
+ * `easy/plugin-sdk/vault`, and `src/agents/bash-tools.exec.ts` consumes them
  * from core. The plugin loader may compile the SDK into its own module registry,
  * so module-level handlers would leave the consumer looking at an empty copy and
  * reporting "the broker bridge is not registered". Keep them on `globalThis`.

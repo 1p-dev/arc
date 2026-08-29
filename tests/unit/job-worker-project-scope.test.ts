@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { buildJobSystemPrompt } from "../../plugin/src/job-prompt.js";
-import { createProject, linkEntity } from "openclaw/plugin-sdk/projects";
+import { createProject, linkEntity } from "easy/plugin-sdk/projects";
 import {
   getJob,
   getTask,
@@ -19,7 +19,7 @@ import {
 import { claimTaskInternal } from "../../plugin/src/tools/task-claim.js";
 import { createTaskSpawnWorkerTool } from "../../plugin/src/tools/task-spawn-worker.js";
 import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
-import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const PROJECT_AGENT = "project-agent";
 const OTHER_PROJECT_AGENT = "other-project-agent";

@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import {
   SESSION_USAGE_SCHEMA_VERSION,
@@ -16,13 +16,13 @@ import {
 } from "../session-title-authority.js";
 import { recordSessionCompactionPolicy } from "../session-context-usage.js";
 import { invalidateContextUsageCache } from "../tools/context-usage.js";
-import { loadSessionMeta, loadSessionMetaPoint } from "openclaw/plugin-sdk/easy-session-files";
-import { hasDynamicSurface } from "openclaw/plugin-sdk/easy-sessions";
+import { loadSessionMeta, loadSessionMetaPoint } from "easy/plugin-sdk/easy-session-files";
+import { hasDynamicSurface } from "easy/plugin-sdk/easy-sessions";
 import {
   emitChatCompactionEnd,
   emitChatCompactionStart,
   emitSessionIndexUpdated,
-} from "openclaw/plugin-sdk/easy-domain-events";
+} from "easy/plugin-sdk/easy-domain-events";
 import { autoTouchForSession as autoTouchForSessionV4 } from "../runtime/dispatcher.js";
 import { derivePromptTokensFromRawUsage } from "./last-call-usage.js";
 

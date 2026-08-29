@@ -23,12 +23,12 @@
 //
 // SURFACE.md § 7 + CONTACTS.md § 3.
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import type {
   ConversationRef,
   SessionBindingRecord,
-} from "openclaw/plugin-sdk/conversation-runtime";
-import { resolveConversationBindingRecord } from "openclaw/plugin-sdk/conversation-runtime";
+} from "easy/plugin-sdk/conversation-runtime";
+import { resolveConversationBindingRecord } from "easy/plugin-sdk/conversation-runtime";
 import { getContact, getPrimaryContact } from "./contacts.js";
 import type {
   AskHumanTarget,

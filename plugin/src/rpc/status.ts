@@ -1,12 +1,12 @@
 import * as nodePath from "path";
 import * as fs from "node:fs/promises";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { workspaceStatePath } from "openclaw/plugin-sdk/easy-paths";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import { workspaceStatePath } from "easy/plugin-sdk/easy-paths";
 import { resolveDefaultAgentWorkspaceDirSync } from "../agent-workspace.js";
 
-import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
+import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
 import { ensureGatewayWarmup, getGatewayWarmupState } from "../gateway-warmup.js";
-import { clearUpdateGate, compareSemver, readUpdateStatus, skipUpdateGate, updateDbPath } from "openclaw/plugin-sdk/update-gate";
+import { clearUpdateGate, compareSemver, readUpdateStatus, skipUpdateGate, updateDbPath } from "easy/plugin-sdk/update-gate";
 import { resolveShippedUpdatesDir } from "../updates.js";
 import { ensureOnboardingKickoff } from "./onboarding-kickoff.js";
 

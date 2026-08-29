@@ -8,7 +8,7 @@
  *   - timeout sweep on a 60s timer
  */
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import {
   askOperator as opAskOperator,
   claimOperatorRequestAction as opClaimRequestAction,

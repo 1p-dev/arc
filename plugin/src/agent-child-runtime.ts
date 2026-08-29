@@ -6,7 +6,7 @@ import {
   type IsolatedAgentRuntimePrincipal,
   type PreparedAgentExecRuntime,
   type VaultInstallationProfile,
-} from "openclaw/plugin-sdk/vault";
+} from "easy/plugin-sdk/vault";
 
 const PORTABLE_ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 const SENSITIVE_ENV_KEY_PATTERNS: readonly RegExp[] = [

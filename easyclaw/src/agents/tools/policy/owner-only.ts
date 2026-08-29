@@ -5,7 +5,7 @@
  * session". `applyOwnerOnlyToolPolicy` (../../tool-policy.ts) combines this
  * with the per-tool `ownerOnly: true` construction metadata to strip tools
  * for non-owner senders; the plugin's `tools_load` consults the same set
- * through `openclaw/plugin-sdk/tool-policy` so a load can refuse up-front
+ * through `easy/plugin-sdk/tool-policy` so a load can refuse up-front
  * what dispatch would drop, instead of persisting a name that returns
  * "Tool not found" forever (the 2026-06-30 oc_cron loop).
  *

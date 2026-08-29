@@ -1,21 +1,18 @@
-import type { ChannelSetupAdapter, ChannelSetupInput } from "openclaw/plugin-sdk/channel-setup";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "openclaw/plugin-sdk/routing";
-import {
-  applyAccountNameToChannelSection,
-  patchScopedAccountConfig,
-} from "openclaw/plugin-sdk/setup";
+import type { ChannelSetupAdapter, ChannelSetupInput } from "easy/plugin-sdk/channel-setup";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/routing";
+import { applyAccountNameToChannelSection, patchScopedAccountConfig } from "easy/plugin-sdk/setup";
 import {
   mergeAllowFromEntries,
   createTopLevelChannelDmPolicy,
   promptParsedAllowFromForAccount,
   resolveSetupAccountId,
   setSetupChannelEnabled,
-} from "openclaw/plugin-sdk/setup";
-import type { ChannelSetupDmPolicy } from "openclaw/plugin-sdk/setup";
-import { type ChannelSetupWizard } from "openclaw/plugin-sdk/setup";
-import { formatDocsLink } from "openclaw/plugin-sdk/setup";
-import type { WizardPrompter } from "openclaw/plugin-sdk/setup";
+} from "easy/plugin-sdk/setup";
+import type { ChannelSetupDmPolicy } from "easy/plugin-sdk/setup";
+import { type ChannelSetupWizard } from "easy/plugin-sdk/setup";
+import { formatDocsLink } from "easy/plugin-sdk/setup";
+import type { WizardPrompter } from "easy/plugin-sdk/setup";
 import {
   listNextcloudTalkAccountIds,
   resolveDefaultNextcloudTalkAccountId,

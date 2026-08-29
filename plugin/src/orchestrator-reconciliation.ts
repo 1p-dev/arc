@@ -1,4 +1,4 @@
-import type { Run, Task, TaskActivity } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Run, Task, TaskActivity } from "easy/plugin-sdk/easy-orchestration";
 
 const IN_FLIGHT_TASK_STATUSES = new Set<Task["status"]>(["claimed", "planning"]);
 const RUNNABLE_TASK_STATUSES = new Set<Task["status"]>(["pending", "approved"]);

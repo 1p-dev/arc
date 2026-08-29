@@ -1,9 +1,9 @@
 import { constants } from "node:fs";
 import { copyFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { buildRandomTempFilePath } from "openclaw/plugin-sdk/temp-path";
+import { buildRandomTempFilePath } from "easy/plugin-sdk/temp-path";
 
-import { resolveManagedEasyTmpDir } from "openclaw/plugin-sdk/infra-runtime";
+import { resolveManagedEasyTmpDir } from "easy/plugin-sdk/infra-runtime";
 import { resolveWorkspaceFileForTransfer } from "./workspace.js";
 import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "./workspace-access.js";
 

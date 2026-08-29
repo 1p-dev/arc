@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Capture every gateway RPC the tool issues, with canned responses.
 const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
 
-vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
   // rest for every other importer in the graph. Entries below override these.

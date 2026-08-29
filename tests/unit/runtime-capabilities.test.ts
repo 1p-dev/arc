@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const configState = vi.hoisted(() => ({ hooksEnabled: true }));
 
-vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadConfig: () => ({ hooks: { enabled: configState.hooksEnabled } }),
 }));

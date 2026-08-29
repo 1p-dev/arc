@@ -1,14 +1,11 @@
-import {
-  buildModelsProviderData,
-  listSkillCommandsForAgents,
-} from "openclaw/plugin-sdk/command-auth";
-import { loadConfig, resolveStorePath } from "openclaw/plugin-sdk/config-runtime";
-import { getSessionEntry } from "openclaw/plugin-sdk/config-runtime";
-import { readChannelAllowFromStore } from "openclaw/plugin-sdk/conversation-runtime";
-import { upsertChannelPairingRequest } from "openclaw/plugin-sdk/conversation-runtime";
-import { enqueueSystemEvent } from "openclaw/plugin-sdk/infra-runtime";
-import { dispatchReplyWithBufferedBlockDispatcher } from "openclaw/plugin-sdk/reply-runtime";
-import { loadWebMedia } from "openclaw/plugin-sdk/web-media";
+import { buildModelsProviderData, listSkillCommandsForAgents } from "easy/plugin-sdk/command-auth";
+import { loadConfig, resolveStorePath } from "easy/plugin-sdk/config-runtime";
+import { getSessionEntry } from "easy/plugin-sdk/config-runtime";
+import { readChannelAllowFromStore } from "easy/plugin-sdk/conversation-runtime";
+import { upsertChannelPairingRequest } from "easy/plugin-sdk/conversation-runtime";
+import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
+import { dispatchReplyWithBufferedBlockDispatcher } from "easy/plugin-sdk/reply-runtime";
+import { loadWebMedia } from "easy/plugin-sdk/web-media";
 import { deliverReplies, emitInternalMessageSentHook } from "./bot/delivery.js";
 import { createTelegramDraftStream } from "./draft-stream.js";
 import { editMessageTelegram } from "./send.js";

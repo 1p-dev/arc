@@ -8,7 +8,7 @@
 //
 // SURFACE.md § 3 lists these under "rt.contacts.find / get".
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import {
   countContacts,
   findChannelByAddress,

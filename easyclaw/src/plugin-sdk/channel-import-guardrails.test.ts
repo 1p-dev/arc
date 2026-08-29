@@ -52,23 +52,38 @@ type GuardedSource = {
 const SAME_CHANNEL_SDK_GUARDS: GuardedSource[] = [
   {
     path: "extensions/discord/src/shared.ts",
-    forbiddenPatterns: [/["']openclaw\/plugin-sdk\/discord["']/, /plugin-sdk-internal\/discord/],
+    forbiddenPatterns: [
+      /["'](?:easy|openclaw)\/plugin-sdk\/discord["']/,
+      /plugin-sdk-internal\/discord/,
+    ],
   },
   {
     path: "extensions/slack/src/shared.ts",
-    forbiddenPatterns: [/["']openclaw\/plugin-sdk\/slack["']/, /plugin-sdk-internal\/slack/],
+    forbiddenPatterns: [
+      /["'](?:easy|openclaw)\/plugin-sdk\/slack["']/,
+      /plugin-sdk-internal\/slack/,
+    ],
   },
   {
     path: "extensions/telegram/src/shared.ts",
-    forbiddenPatterns: [/["']openclaw\/plugin-sdk\/telegram["']/, /plugin-sdk-internal\/telegram/],
+    forbiddenPatterns: [
+      /["'](?:easy|openclaw)\/plugin-sdk\/telegram["']/,
+      /plugin-sdk-internal\/telegram/,
+    ],
   },
   {
     path: "extensions/whatsapp/src/shared.ts",
-    forbiddenPatterns: [/["']openclaw\/plugin-sdk\/whatsapp["']/, /plugin-sdk-internal\/whatsapp/],
+    forbiddenPatterns: [
+      /["'](?:easy|openclaw)\/plugin-sdk\/whatsapp["']/,
+      /plugin-sdk-internal\/whatsapp/,
+    ],
   },
   {
     path: "extensions/signal/src/shared.ts",
-    forbiddenPatterns: [/["']openclaw\/plugin-sdk\/signal["']/, /plugin-sdk-internal\/signal/],
+    forbiddenPatterns: [
+      /["'](?:easy|openclaw)\/plugin-sdk\/signal["']/,
+      /plugin-sdk-internal\/signal/,
+    ],
   },
 ];
 
@@ -404,11 +419,11 @@ describe("channel import guardrails", () => {
   it("keeps bundled extension source files off root and compat plugin-sdk imports", () => {
     for (const file of collectExtensionSourceFiles()) {
       const text = readSource(file);
-      expect(text, `${file} should not import openclaw/plugin-sdk root`).not.toMatch(
-        /["']openclaw\/plugin-sdk["']/,
+      expect(text, `${file} should not import easy/plugin-sdk root`).not.toMatch(
+        /["'](?:easy|openclaw)\/plugin-sdk["']/,
       );
-      expect(text, `${file} should not import openclaw/plugin-sdk/compat`).not.toMatch(
-        /["']openclaw\/plugin-sdk\/compat["']/,
+      expect(text, `${file} should not import easy/plugin-sdk/compat`).not.toMatch(
+        /["'](?:easy|openclaw)\/plugin-sdk\/compat["']/,
       );
     }
   });
@@ -470,7 +485,7 @@ describe("channel import guardrails", () => {
         expect(
           text,
           `${normalized} should import ${extensionId} helpers via the local api barrel`,
-        ).not.toMatch(new RegExp(`["']openclaw/plugin-sdk/${extensionId}["']`, "u"));
+        ).not.toMatch(new RegExp(`["'](?:easy|openclaw)/plugin-sdk/${extensionId}["']`, "u"));
       }
     }
   });

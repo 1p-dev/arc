@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import type { TaggedLogger } from "openclaw/plugin-sdk/easy-infra";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import type { TaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { checkJob, resumeJob } from "../../plugin/src/orchestrator.js";
 import {
   getJob,
@@ -16,7 +16,7 @@ import {
   createJobProvideInputTool,
   createJobRequestInputTool,
 } from "../../plugin/src/tools/job-operator-input.js";
-import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-orchestrator-reconciliation";
 const RUN_ID = "run-orchestrator-reconciliation";

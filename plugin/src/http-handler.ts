@@ -14,10 +14,10 @@ import {
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
-import { resolveManagedEasyTmpDir } from "openclaw/plugin-sdk/infra-runtime";
+import { resolveManagedEasyTmpDir } from "easy/plugin-sdk/infra-runtime";
 import { workspaceGet } from "./tools/workspace-manager.js";
-import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
-import { getConfigPath, statePath } from "openclaw/plugin-sdk/easy-paths";
+import { getStateDir } from "easy/plugin-sdk/easy-paths";
+import { getConfigPath, statePath } from "easy/plugin-sdk/easy-paths";
 import {
   listVoiceCredentials,
   removeVoiceCredential,
@@ -48,13 +48,13 @@ import {
   buildWorkspaceFileEtag,
   WORKSPACE_FILE_CACHE_CONTROL,
 } from "./workspace-file-cache.js";
-import { issueDeviceBootstrapToken } from "openclaw/plugin-sdk/device-bootstrap";
+import { issueDeviceBootstrapToken } from "easy/plugin-sdk/device-bootstrap";
 import {
   getVaultService,
   type VaultAuthorizationContext,
   type VaultItemMetadata,
   type VaultStoredItem,
-} from "openclaw/plugin-sdk/vault";
+} from "easy/plugin-sdk/vault";
 import {
   VAULT_CAPTURE_MAX_BYTES,
   type VaultCaptureBinding,

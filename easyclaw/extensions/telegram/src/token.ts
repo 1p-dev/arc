@@ -1,9 +1,9 @@
-import { resolveNormalizedAccountEntry } from "openclaw/plugin-sdk/account-resolution";
-import type { BaseTokenResolution } from "openclaw/plugin-sdk/channel-contract";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import { tryReadSecretFileSync } from "openclaw/plugin-sdk/infra-runtime";
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "openclaw/plugin-sdk/routing";
-import { normalizeResolvedSecretInputString } from "openclaw/plugin-sdk/secret-input";
+import { resolveNormalizedAccountEntry } from "easy/plugin-sdk/account-resolution";
+import type { BaseTokenResolution } from "easy/plugin-sdk/channel-contract";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { tryReadSecretFileSync } from "easy/plugin-sdk/infra-runtime";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/routing";
+import { normalizeResolvedSecretInputString } from "easy/plugin-sdk/secret-input";
 import type { TelegramAccountConfig } from "../runtime-api.js";
 
 export type TelegramTokenSource = "env" | "tokenFile" | "config" | "none";

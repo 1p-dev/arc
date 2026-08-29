@@ -6,12 +6,12 @@ import {
   closeChatCatalogDbForTests,
   getChatCatalogDb,
   setChatCatalogDbPathForTests,
-} from "openclaw/plugin-sdk/chat-catalog";
+} from "easy/plugin-sdk/chat-catalog";
 
 // getSessionContextUsage pulls the model/window from loadSessionMeta (which
 // reads the session store). Stub it so the test only exercises the index-row
 // token maths + the over-window guard, with a fixed 1M window.
-vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
+vi.mock("easy/plugin-sdk/easy-session-files", () => ({
   loadSessionMeta: vi.fn(async () => ({
     model: "claude-opus-4-8",
     modelProvider: "anthropic",
@@ -19,13 +19,13 @@ vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
   })),
 }));
 
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   getSessionContextUsage,
   recordSessionCompactionPolicy,
 } from "../../plugin/src/session-context-usage.js";
 import { derivePromptTokensFromRawUsage } from "../../plugin/src/hooks/last-call-usage.js";
-import { loadSessionMeta } from "openclaw/plugin-sdk/easy-session-files";
+import { loadSessionMeta } from "easy/plugin-sdk/easy-session-files";
 
 let tmpDir: string;
 

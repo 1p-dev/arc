@@ -18,10 +18,10 @@ import {
   evaluateStoredCredentialEligibility,
   loadAuthProfileStore,
   type AuthProfileCredential,
-} from "openclaw/plugin-sdk/provider-auth";
-import { refreshProviderOAuthProfile } from "openclaw/plugin-sdk/provider-oauth-refresh";
+} from "easy/plugin-sdk/provider-auth";
+import { refreshProviderOAuthProfile } from "easy/plugin-sdk/provider-oauth-refresh";
 import { isAuthSingleStore } from "./auth-profiles-link.js";
-import { getCanonicalAuthDir, getStateDir } from "openclaw/plugin-sdk/easy-paths";
+import { getCanonicalAuthDir, getStateDir } from "easy/plugin-sdk/easy-paths";
 
 // ---------------------------------------------------------------------------
 // Constants

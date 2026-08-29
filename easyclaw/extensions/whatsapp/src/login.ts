@@ -1,9 +1,9 @@
 import { DisconnectReason } from "@whiskeysockets/baileys";
-import { formatCliCommand } from "openclaw/plugin-sdk/cli-runtime";
-import { loadConfig } from "openclaw/plugin-sdk/config-runtime";
-import { danger, info, success } from "openclaw/plugin-sdk/runtime-env";
-import { defaultRuntime, type RuntimeEnv } from "openclaw/plugin-sdk/runtime-env";
-import { logInfo } from "openclaw/plugin-sdk/text-runtime";
+import { formatCliCommand } from "easy/plugin-sdk/cli-runtime";
+import { loadConfig } from "easy/plugin-sdk/config-runtime";
+import { danger, info, success } from "easy/plugin-sdk/runtime-env";
+import { defaultRuntime, type RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import { logInfo } from "easy/plugin-sdk/text-runtime";
 import { resolveWhatsAppAccount } from "./accounts.js";
 import {
   createWaSocket,

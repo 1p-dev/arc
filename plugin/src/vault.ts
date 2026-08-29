@@ -99,8 +99,8 @@ export function ttlForAgent(agentId: string | null | undefined): number {
     // channel/tool bindings on the agents they own).
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { getAllAgentOwners } = require(
-      "openclaw/plugin-sdk/easy-agents",
-    ) as typeof import("openclaw/plugin-sdk/easy-agents");
+      "easy/plugin-sdk/easy-agents",
+    ) as typeof import("easy/plugin-sdk/easy-agents");
     const owners: Record<string, string> = getAllAgentOwners();
     if (Object.values(owners).includes(agentId)) return OWNER_TTL_MS;
   } catch {

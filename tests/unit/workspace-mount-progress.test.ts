@@ -11,7 +11,7 @@ vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
   workspaceSyncAll: vi.fn(),
 }));
 
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { registerWorkspaceMountActionRpcs } from "../../plugin/src/rpc/workspace-mount-actions.js";
 
 describe("workspace mount progress", () => {

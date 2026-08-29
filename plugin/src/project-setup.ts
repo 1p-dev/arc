@@ -1,7 +1,7 @@
 import * as nodePath from "node:path";
 import * as fs from "node:fs/promises";
 
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import {
   DEFAULT_PROJECT_ID,
@@ -18,9 +18,9 @@ import {
   setProjectLink,
   type Project,
   type ProjectAvatar,
-} from "openclaw/plugin-sdk/projects";
-import { isStandaloneProjectWorkspaceId } from "openclaw/plugin-sdk/easy-projects-scope";
-import type { Workspace } from "openclaw/plugin-sdk/easy-orchestration";
+} from "easy/plugin-sdk/projects";
+import { isStandaloneProjectWorkspaceId } from "easy/plugin-sdk/easy-projects-scope";
+import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
 import { resolveWorkspaceBase } from "./workspace.js";
 import {
   ensureDefaultWorkspace,

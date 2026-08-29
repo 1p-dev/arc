@@ -4,7 +4,7 @@ import {
   jsonToolResult,
   jsonToolResultWithBlocks,
   toolErrorResult,
-} from "openclaw/plugin-sdk/easy-tool-registry";
+} from "easy/plugin-sdk/easy-tool-registry";
 
 /**
  * Chunk 05 characterisation: the three result builders the workspace, search

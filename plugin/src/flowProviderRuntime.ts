@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import {

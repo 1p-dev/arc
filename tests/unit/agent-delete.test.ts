@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDb, getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { configureEngramCoordinatorClient } from "../../plugin/src/engram-coordinator-bridge.js";
 
 // agent_delete — the safe, CONFIRM-LOCKED delete path (there was none: the
@@ -30,8 +30,8 @@ const configRuntime = vi.hoisted(() => ({
   writeError: undefined as unknown,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-orchestration-db", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/easy-orchestration-db")>();
+vi.mock("easy/plugin-sdk/easy-orchestration-db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("easy/plugin-sdk/easy-orchestration-db")>();
   return {
     ...actual,
     getDb: (...args: Parameters<typeof actual.getDb>) => {
@@ -42,7 +42,7 @@ vi.mock("openclaw/plugin-sdk/easy-orchestration-db", async (importOriginal) => {
 });
 
 // The delete's config write goes through the gateway's transaction
-// (openclaw/plugin-sdk/easy-config -> easyclaw/src/config/mutate.ts), which
+// (easy/plugin-sdk/easy-config -> easyclaw/src/config/mutate.ts), which
 // imports writeConfigFile from the gateway's io module directly. The double
 // therefore sits on that module: a factory on the plugin-sdk config-runtime
 // namespace would be inert here (nothing on this path reads it), and the

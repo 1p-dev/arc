@@ -88,7 +88,7 @@ function collectRuntimeApiOverlapExports(params: {
     if (!moduleSpecifier) {
       continue;
     }
-    if (moduleSpecifier === "openclaw/plugin-sdk/line-runtime") {
+    if (moduleSpecifier === "easy/plugin-sdk/line-runtime") {
       pluginSdkLineRuntimeSeen = true;
       continue;
     }
@@ -167,7 +167,7 @@ function collectRuntimeApiPreExports(runtimeApiPath: string): string[] {
     if (!moduleSpecifier) {
       continue;
     }
-    if (moduleSpecifier === "openclaw/plugin-sdk/line-runtime") {
+    if (moduleSpecifier === "easy/plugin-sdk/line-runtime") {
       break;
     }
     const normalized = normalizeModuleSpecifier(moduleSpecifier);

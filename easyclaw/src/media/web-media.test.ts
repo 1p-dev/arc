@@ -3,7 +3,7 @@
  *
  * This lived in the WhatsApp extension, next to a byte-for-byte copy of
  * web-media.ts that differed only in its import lines. The copy is gone and the
- * extension now loads media through openclaw/plugin-sdk/media-runtime, so these
+ * extension now loads media through easy/plugin-sdk/media-runtime, so these
  * tests moved to the module they were always exercising (#423).
  */
 import fs from "node:fs/promises";

@@ -6,11 +6,11 @@ import {
   SANDBOX_BUILTINS,
   SUPPORT_TOOLS,
   WORKER_TOOLS,
-} from "openclaw/plugin-sdk/tool-policy";
-import { resolveTools } from "openclaw/plugin-sdk/tool-policy";
-import { TOOLS_ANY_ACTIVE } from "openclaw/plugin-sdk/tool-policy";
+} from "easy/plugin-sdk/tool-policy";
+import { resolveTools } from "easy/plugin-sdk/tool-policy";
+import { TOOLS_ANY_ACTIVE } from "easy/plugin-sdk/tool-policy";
 import { getEffectiveToolsConfig, type PromptConfig } from "../../plugin/src/prompt-config.js";
-import { getTool } from "openclaw/plugin-sdk/easy-tool-registry";
+import { getTool } from "easy/plugin-sdk/easy-tool-registry";
 
 const EMPTY_CONFIG: PromptConfig = {
   version: 2,

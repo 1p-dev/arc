@@ -11,7 +11,7 @@
  *      a notes-only directory (no SKILL.md) holding project-scoped lessons
  *      for a skill whose body lives outside the project. Created on demand
  *      by save_memory scope:"project"; written and read through the gateway
- *      store (openclaw/plugin-sdk/projects), never by path construction.
+ *      store (easy/plugin-sdk/projects), never by path construction.
  *
  * Attachment is additive, general -> specific: shared, then agent, then
  * project overlay, so the most specific note reads last and wins conflicts
@@ -43,9 +43,9 @@ import {
   SKILL_NOTES_MAX_BYTES,
   checkSkillNotesLimit,
   type SkillNotesLimitExceeded,
-} from "openclaw/plugin-sdk/projects";
-import { writeFileAtomic } from "openclaw/plugin-sdk/easy-infra";
-import { getConfigHome, getCustomSkillsDir, statePath } from "openclaw/plugin-sdk/easy-paths";
+} from "easy/plugin-sdk/projects";
+import { writeFileAtomic } from "easy/plugin-sdk/easy-infra";
+import { getConfigHome, getCustomSkillsDir, statePath } from "easy/plugin-sdk/easy-paths";
 
 /** Notes read from the applicable homes. A project body is exclusive. */
 export interface SkillNoteSources {

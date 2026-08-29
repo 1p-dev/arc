@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildTaskWorkerContext } from "../../plugin/src/coordination-context.js";
-import type { Job, Task, WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, Task, WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 
 /**
  * A truncated excerpt says it was truncated, and says where the rest is.

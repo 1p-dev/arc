@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as readline from "node:readline";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 export const ONBOARDING_SESSION_KEY = "agent:main:aa:onboarding";
 export const ONBOARDING_KICKOFF_TYPE = "onboarding-kickoff";

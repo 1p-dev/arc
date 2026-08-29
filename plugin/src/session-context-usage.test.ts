@@ -9,7 +9,7 @@ vi.mock("./session-index.js", () => ({
   SESSION_USAGE_SCHEMA_VERSION: 1,
   sessionIndexGetUsage: sessionIndexGetUsageMock,
 }));
-vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
+vi.mock("easy/plugin-sdk/easy-session-files", () => ({
   loadSessionMeta: loadSessionMetaMock,
 }));
 

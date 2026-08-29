@@ -1,13 +1,10 @@
-import { resolveAccountWithDefaultFallback } from "openclaw/plugin-sdk/account-resolution";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import { coerceSecretRef } from "openclaw/plugin-sdk/config-runtime";
-import { tryReadSecretFileSync } from "openclaw/plugin-sdk/infra-runtime";
-import { resolveDefaultSecretProviderAlias } from "openclaw/plugin-sdk/provider-auth";
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "openclaw/plugin-sdk/routing";
-import {
-  hasConfiguredSecretInput,
-  normalizeSecretInputString,
-} from "openclaw/plugin-sdk/secret-input";
+import { resolveAccountWithDefaultFallback } from "easy/plugin-sdk/account-resolution";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { coerceSecretRef } from "easy/plugin-sdk/config-runtime";
+import { tryReadSecretFileSync } from "easy/plugin-sdk/infra-runtime";
+import { resolveDefaultSecretProviderAlias } from "easy/plugin-sdk/provider-auth";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/routing";
+import { hasConfiguredSecretInput, normalizeSecretInputString } from "easy/plugin-sdk/secret-input";
 import type { TelegramAccountConfig } from "../runtime-api.js";
 import {
   mergeTelegramAccountConfig,

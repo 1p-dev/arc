@@ -17,12 +17,12 @@ const configPath = join(tmp, "openclaw.json");
 
 const AGENTS = ["alpha", "beta", "gamma"];
 
-vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
+vi.mock("easy/plugin-sdk/easy-paths", () => ({
   getConfigPath: () => configPath,
   getWorkspacesDir: () => tmp,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-config", () => ({
+vi.mock("easy/plugin-sdk/easy-config", () => ({
   composeAgentsIntoConfig: (config: unknown) => config,
   registeredAgentIdsFromConfig: (config: { agents?: { list?: Array<{ id: string }> } } | null) =>
     (config?.agents?.list ?? []).map((a) => a.id),
@@ -32,7 +32,7 @@ vi.mock("openclaw/plugin-sdk/easy-config", () => ({
 
 // Siblings registered by the same module; not under test here.
 vi.mock("../tools/agent-tools-rpc.js", () => ({ registerAgentToolsRpc: () => {} }));
-vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.
@@ -41,7 +41,7 @@ vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
 }));
 vi.mock("../session-index.js", () => ({ sessionIndexGet: vi.fn(), sessionIndexSetKind: vi.fn() }));
 vi.mock("../session-title-authority.js", () => ({ seedAuthoritativeSessionTitle: vi.fn() }));
-vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
   // importOriginal plus overrides: the seam now carries the profile surface as
   // well as the persistence helpers, and a factory naming only what this file
   // stubs would blank the rest for every other importer in the graph.
@@ -61,7 +61,7 @@ vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
     })),
   getAgentProfile: vi.fn(),
 }));
-vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
+vi.mock("easy/plugin-sdk/easy-session-files", () => ({
   parseAgentIdFromKey: vi.fn(),
 }));
 vi.mock("../forge-directive.js", () => ({ forgeActiveSessions: new Map() }));

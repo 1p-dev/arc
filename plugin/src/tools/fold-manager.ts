@@ -7,7 +7,7 @@
 
 import * as path from "path";
 import * as fs from "node:fs";
-import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { reindexFoldProject, type FoldReindexActionResult } from "../fold-runtime/reindex.js";
 import { getFoldClient, getFoldBaseUrl, isFoldConfigured, type FoldProject, type FoldProjectStats, type FoldSearchResult, type FoldNotifyChangesResponse, type FoldMemory, type FoldHealthResponse } from "./fold-client.js";
 
@@ -43,7 +43,7 @@ export async function foldHealth(): Promise<FoldHealthResponse> {
 // Path translation between the gateway's workspace tree and the path Fold
 // sees is the canon's (easyclaw/src/canon/paths.ts): re-exported so the
 // consumers that reach it through this module keep working.
-import { toFoldPath } from "openclaw/plugin-sdk/easy-paths";
+import { toFoldPath } from "easy/plugin-sdk/easy-paths";
 export { toFoldPath };
 
 // Path containment for Fold root_paths. Fold stores POSIX roots, but on a

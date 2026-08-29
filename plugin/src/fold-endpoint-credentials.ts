@@ -5,8 +5,8 @@ import {
   completeVaultMigration,
   getVaultInstallationProfile,
   releaseVaultMigration,
-} from "openclaw/plugin-sdk/vault";
-import { getConfigPath, statePath } from "openclaw/plugin-sdk/easy-paths";
+} from "easy/plugin-sdk/vault";
+import { getConfigPath, statePath } from "easy/plugin-sdk/easy-paths";
 import {
   readFoldSourceCredential,
   setFoldSourceCredential,
@@ -63,7 +63,7 @@ async function loadConfigRuntime(): Promise<{
     options?: Record<string, unknown>,
   ) => Promise<void>;
 }> {
-  const moduleId = "openclaw/plugin-sdk/config-runtime";
+  const moduleId = "easy/plugin-sdk/config-runtime";
   return await import(
     /* @vite-ignore */ moduleId
   ) as unknown as {

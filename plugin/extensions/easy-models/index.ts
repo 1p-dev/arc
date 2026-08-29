@@ -20,8 +20,8 @@
 // glm-*-flash/-v rows, any stale pi built-ins). Do NOT reintroduce an augment
 // hook here — curated display data has ONE home: curated-models.ts.
 
-import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
-import { CURATED, CURATED_GOOGLE_IDS } from "openclaw/plugin-sdk/curated-models";
+import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
+import { CURATED, CURATED_GOOGLE_IDS } from "easy/plugin-sdk/curated-models";
 import { providerAuthState, type AuthState } from "./auth-state.js";
 
 // ── Curated allowlists (derived from curated-models.ts; FIRST entry = flagship) ──

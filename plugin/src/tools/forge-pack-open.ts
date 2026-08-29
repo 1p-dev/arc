@@ -1,6 +1,6 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { ForgePackOpenInput } from "openclaw/plugin-sdk/easy-tool-registry";
+import { ForgePackOpenInput } from "easy/plugin-sdk/easy-tool-registry";
 import { materialisePack } from "../forge/pack-source.js";
 
 function toolText(obj: unknown) {

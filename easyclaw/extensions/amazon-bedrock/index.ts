@@ -1,9 +1,9 @@
-import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
+import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
 import {
   createAnthropicToolsCacheWrapper,
   createBedrockNoCacheWrapper,
   isAnthropicBedrockModel,
-} from "openclaw/plugin-sdk/provider-stream";
+} from "easy/plugin-sdk/provider-stream";
 
 const PROVIDER_ID = "amazon-bedrock";
 const CLAUDE_46_MODEL_RE = /claude-(?:opus|sonnet)-4(?:\.|-)6(?:$|[-.])/i;

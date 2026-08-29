@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb } from "easy/plugin-sdk/easy-orchestration-db";
 
 // The RC-D indexing gap (2026-07-03): fold-backed memory systems never index
 // on k8s tenants — local fold projects get no initial scan, the tenant fold
@@ -110,7 +110,7 @@ function writeContracts(systemRoot: string): void {
 }
 
 async function seedWorkspace(id: string, localPath: string, foldProjectId: string | null, foldSubdir?: string): Promise<void> {
-  const { getDb, sqlParams } = await import("openclaw/plugin-sdk/easy-orchestration-db");
+  const { getDb, sqlParams } = await import("easy/plugin-sdk/easy-orchestration-db");
   const db = getDb();
   const now = new Date().toISOString();
   db.prepare(
@@ -122,7 +122,7 @@ async function seedWorkspace(id: string, localPath: string, foldProjectId: strin
 
 /** Clean slate for tests that enumerate the whole registry. */
 async function wipeRegistry(): Promise<void> {
-  const { getDb } = await import("openclaw/plugin-sdk/easy-orchestration-db");
+  const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
   const db = getDb();
   db.prepare("DELETE FROM memory_systems").run();
   db.prepare("DELETE FROM workspaces").run();
@@ -677,7 +677,7 @@ describe("runFoldBindingHealSweep workspace dead bindings", () => {
     await wipeRegistry();
     const { runFoldBindingHealSweep } = await import("../../plugin/src/fold-heal.js");
     const { FoldApiError } = await import("../../plugin/src/tools/fold-client.js");
-    const { getDb } = await import("openclaw/plugin-sdk/easy-orchestration-db");
+    const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
 
     const mainWs = path.join(stateDir, "main-wsdead-a");
     await seedWorkspace("ws-dead", path.join(stateDir, "corpus-dead"), "gone-1");

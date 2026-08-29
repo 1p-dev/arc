@@ -3,7 +3,7 @@ import {
   getSessionProjectId,
   listProjectsForEntity,
   resolveProjectIdByIdOrName,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import { getJobIdForSession } from "../registry.js";
 import { changeSessionProject } from "../session-project-change.js";
 

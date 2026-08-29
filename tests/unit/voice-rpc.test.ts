@@ -30,8 +30,8 @@ const {
   validateVoiceCredential: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/system-entry", () => ({ appendSystemEntry: vi.fn() }));
-vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
+vi.mock("easy/plugin-sdk/system-entry", () => ({ appendSystemEntry: vi.fn() }));
+vi.mock("easy/plugin-sdk/easy-paths", () => ({
   getConfigPath: () => "missing-openclaw.json",
 }));
 vi.mock("../../plugin/src/voice-tunnel.js", () => ({

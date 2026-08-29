@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import type { VaultRef } from "openclaw/plugin-sdk/vault";
+import type { VaultRef } from "easy/plugin-sdk/vault";
 
 import type { FoldProject } from "../tools/fold-client.js";
 import {

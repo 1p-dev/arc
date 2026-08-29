@@ -10,7 +10,7 @@ import {
   getDb,
   setDbPathForTests,
   sqlParams,
-} from "openclaw/plugin-sdk/easy-orchestration-db";
+} from "easy/plugin-sdk/easy-orchestration-db";
 import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
 import {
   applyImport,
@@ -42,7 +42,7 @@ import {
   linkEntity,
   setGlobalLink,
   setProjectLink,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import {
   configureScheduledTaskAdapter,
   type PortableScheduledTask,

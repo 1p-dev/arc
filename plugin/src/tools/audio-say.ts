@@ -18,10 +18,10 @@
 import * as path from "path";
 import { writeWorkspaceFileFromBuffer } from "../workspace.js";
 import { ensureDefaultWorkspace, getAgentWorkspaceIdSync } from "./workspace-manager.js";
-import { emitWorkspaceFilesUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
 import { listVoiceCredentials, resolveVoiceCredentials } from "../voice-credentials.js";
 import { getAgentVoiceConfig } from "../voice-config.js";
-import type { WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
+import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 import {
   requireWorkspaceAccess,
   type WorkspaceCallerContext,

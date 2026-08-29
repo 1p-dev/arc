@@ -2,8 +2,8 @@ import type {
   GeneratedImageAsset,
   ImageGenerationProvider,
   ImageGenerationResult,
-} from "openclaw/plugin-sdk/image-generation";
-import { resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth";
+} from "easy/plugin-sdk/image-generation";
+import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
 
 // xAI's image API is OpenAI-Images-compatible (POST /images/generations,
 // b64_json output) at api.x.ai/v1, so this mirrors the openai adapter. xai is

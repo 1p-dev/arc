@@ -3,25 +3,25 @@ import {
   resolveEnvelopeFormatOptions,
   toLocationContext,
   type NormalizedLocation,
-} from "openclaw/plugin-sdk/channel-inbound";
-import { normalizeCommandBody } from "openclaw/plugin-sdk/command-auth";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import { readSessionUpdatedAt, resolveStorePath } from "openclaw/plugin-sdk/config-runtime";
+} from "easy/plugin-sdk/channel-inbound";
+import { normalizeCommandBody } from "easy/plugin-sdk/command-auth";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { readSessionUpdatedAt, resolveStorePath } from "easy/plugin-sdk/config-runtime";
 import type {
   TelegramDirectConfig,
   TelegramGroupConfig,
   TelegramTopicConfig,
-} from "openclaw/plugin-sdk/config-runtime";
-import { recordInboundSession } from "openclaw/plugin-sdk/conversation-runtime";
+} from "easy/plugin-sdk/config-runtime";
+import { recordInboundSession } from "easy/plugin-sdk/conversation-runtime";
 import {
   buildPendingHistoryContextFromMap,
   type HistoryEntry,
-} from "openclaw/plugin-sdk/reply-history";
-import { finalizeInboundContext } from "openclaw/plugin-sdk/reply-runtime";
-import type { ResolvedAgentRoute } from "openclaw/plugin-sdk/routing";
-import { resolveInboundLastRouteSessionKey } from "openclaw/plugin-sdk/routing";
-import { logVerbose, shouldLogVerbose } from "openclaw/plugin-sdk/runtime-env";
-import { resolvePinnedMainDmOwnerFromAllowlist } from "openclaw/plugin-sdk/security-runtime";
+} from "easy/plugin-sdk/reply-history";
+import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
+import type { ResolvedAgentRoute } from "easy/plugin-sdk/routing";
+import { resolveInboundLastRouteSessionKey } from "easy/plugin-sdk/routing";
+import { logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
+import { resolvePinnedMainDmOwnerFromAllowlist } from "easy/plugin-sdk/security-runtime";
 import { normalizeAllowFrom } from "./bot-access.js";
 import type {
   TelegramMediaRef,

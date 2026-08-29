@@ -32,7 +32,7 @@
  */
 
 import * as nodePath from "node:path";
-import type { PluginLogger } from "openclaw/plugin-sdk";
+import type { PluginLogger } from "easy/plugin-sdk";
 import { foldNotifyChanges, foldNotifyChangesForMemorySystem } from "../tools/fold-manager.js";
 import { workspaceGet } from "../tools/workspace-manager.js";
 

@@ -1,14 +1,14 @@
-import { loadConfig, type OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import { resolveMarkdownTableMode } from "openclaw/plugin-sdk/config-runtime";
-import { generateSecureUuid } from "openclaw/plugin-sdk/infra-runtime";
-import { normalizePollInput, type PollInput } from "openclaw/plugin-sdk/media-runtime";
-import { loadWebMedia } from "openclaw/plugin-sdk/media-runtime";
-import { createSubsystemLogger } from "openclaw/plugin-sdk/runtime-env";
-import { getChildLogger } from "openclaw/plugin-sdk/text-runtime";
-import { redactIdentifier } from "openclaw/plugin-sdk/text-runtime";
-import { convertMarkdownTables } from "openclaw/plugin-sdk/text-runtime";
-import { markdownToWhatsApp } from "openclaw/plugin-sdk/text-runtime";
-import { toWhatsappJid } from "openclaw/plugin-sdk/text-runtime";
+import { loadConfig, type OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
+import { generateSecureUuid } from "easy/plugin-sdk/infra-runtime";
+import { normalizePollInput, type PollInput } from "easy/plugin-sdk/media-runtime";
+import { loadWebMedia } from "easy/plugin-sdk/media-runtime";
+import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
+import { getChildLogger } from "easy/plugin-sdk/text-runtime";
+import { redactIdentifier } from "easy/plugin-sdk/text-runtime";
+import { convertMarkdownTables } from "easy/plugin-sdk/text-runtime";
+import { markdownToWhatsApp } from "easy/plugin-sdk/text-runtime";
+import { toWhatsappJid } from "easy/plugin-sdk/text-runtime";
 import { resolveWhatsAppAccount, resolveWhatsAppMediaMaxBytes } from "./accounts.js";
 import { type ActiveWebSendOptions, requireActiveWebListener } from "./active-listener.js";
 

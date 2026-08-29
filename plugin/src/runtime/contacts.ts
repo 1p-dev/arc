@@ -23,9 +23,9 @@
 //     structural validation.
 
 import { randomUUID } from "node:crypto";
-import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { deleteLinksForEntity } from "openclaw/plugin-sdk/projects";
-import { ensureProjectEntityLinked } from "openclaw/plugin-sdk/easy-projects-scope";
+import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
+import { deleteLinksForEntity } from "easy/plugin-sdk/projects";
+import { ensureProjectEntityLinked } from "easy/plugin-sdk/easy-projects-scope";
 import type { Contact, ContactChannel, ContactKind, ContactList, ContactRef } from "./types.js";
 
 /**

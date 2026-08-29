@@ -29,11 +29,11 @@ const bindingMock = vi.hoisted(() => ({
   resolveConversationBindingRecord: vi.fn(() => null as unknown),
 }));
 
-vi.mock("openclaw/plugin-sdk/conversation-runtime", () => ({
+vi.mock("easy/plugin-sdk/conversation-runtime", () => ({
   resolveConversationBindingRecord: bindingMock.resolveConversationBindingRecord,
 }));
 
-import { setDbPathForTests, closeDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   DEFAULT_CONTACTS_WORKSPACE_ID,
   addChannel,

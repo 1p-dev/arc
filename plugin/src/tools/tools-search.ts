@@ -7,8 +7,8 @@
  * EasyClaw built-ins.
  */
 
-import { searchTools, getTool, listTools, type ToolEntry } from "openclaw/plugin-sdk/easy-tool-registry";
-import { searchToolsets } from "openclaw/plugin-sdk/easy-tool-registry";
+import { searchTools, getTool, listTools, type ToolEntry } from "easy/plugin-sdk/easy-tool-registry";
+import { searchToolsets } from "easy/plugin-sdk/easy-tool-registry";
 import { getEffectiveToolsConfig, readPromptConfig, getDefaultConfig, inferPromptConfigRoleHint, type PromptConfig } from "../prompt-config.js";
 import { getLoadedTools } from "../tools-visibility.js";
 import { readAgentToolAllowlist, policyDeniedRemedy } from "../agent-tool-allowlist.js";

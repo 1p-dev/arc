@@ -18,10 +18,10 @@
 import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
-import { resolveManagedEasyTmpDir } from "openclaw/plugin-sdk/infra-runtime";
-import { resolveCredentialLayout } from "openclaw/plugin-sdk/state-paths";
+import { resolveManagedEasyTmpDir } from "easy/plugin-sdk/infra-runtime";
+import { resolveCredentialLayout } from "easy/plugin-sdk/state-paths";
 import { serveFilePath, removeServedFile } from "./serve-file.js";
-import { getConfigPath, getStateDir, statePath } from "openclaw/plugin-sdk/easy-paths";
+import { getConfigPath, getStateDir, statePath } from "easy/plugin-sdk/easy-paths";
 
 
 // ── Dynamic import of whatsapp extension ─────────────────────────────────

@@ -7,16 +7,16 @@ const { appendSystemEntryInSessionLane, beginVoiceRoutingSession, endVoiceRoutin
     endVoiceRoutingSession: vi.fn(),
   }));
 
-vi.mock("openclaw/plugin-sdk/routing", () => ({
+vi.mock("easy/plugin-sdk/routing", () => ({
   beginVoiceRoutingSession,
   endVoiceRoutingSession,
 }));
 
-vi.mock("openclaw/plugin-sdk/system-entry", () => ({
+vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntryInSessionLane,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-sessions", () => ({
+vi.mock("easy/plugin-sdk/easy-sessions", () => ({
   // A bare factory, not importOriginal: this seam's real module reaches the
   // gateway's system-entry writer and, through it, the channel extensions,
   // which the plugin test lane cannot resolve. So every export is named here

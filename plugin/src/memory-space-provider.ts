@@ -1,14 +1,14 @@
 import { statSync } from "node:fs";
 import * as path from "node:path";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { MemorySpacePermanentFaultError } from "openclaw/plugin-sdk/memory-spaces";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import { MemorySpacePermanentFaultError } from "easy/plugin-sdk/memory-spaces";
 import type {
   MemorySpaceDescriptor,
   MemorySpacePendingInputs,
   MemorySpaceProvider,
   MemorySpaceSelector,
   MemorySpaceSnapshot,
-} from "openclaw/plugin-sdk/memory-spaces";
+} from "easy/plugin-sdk/memory-spaces";
 import { resolveMemorySystemFoldSourceId } from "./context-sources.js";
 import {
   getMemorySystem,
@@ -37,10 +37,10 @@ import {
   listProjectMemoryConnections,
   listProjects,
   listProjectsForEntity,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import { handleSearchWithHits } from "./tools/context-search.js";
 import { workspaceList } from "./tools/workspace-manager.js";
-import type { WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
+import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 import {
   createWorkspaceDirectory,
   deleteWorkspaceDirectory,

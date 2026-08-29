@@ -13,15 +13,15 @@
  * the same path the provisioning sweep uses, so operator saves keep the
  * agent's dynamic tools and a sandboxed agent stays pinned to the jail group.
  */
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
 import * as fs from "fs/promises";
-import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
+import { getConfigPath } from "easy/plugin-sdk/easy-paths";
 import {
   ensureOrdinaryAgentRuntimeTools,
   isRetainedAgentToolPolicy,
   resolveAgentTools,
 } from "../agent-provision.js";
-import { isActiveSandboxMode } from "openclaw/plugin-sdk/easy-agents";
+import { isActiveSandboxMode } from "easy/plugin-sdk/easy-agents";
 import type { AgentRole } from "../agent-workspace-bootstrap.js";
 
 import {
@@ -30,13 +30,13 @@ import {
   listGroups,
   type ResolvedToolConfig,
   type ToolGroup,
-} from "openclaw/plugin-sdk/tool-policy";
+} from "easy/plugin-sdk/tool-policy";
 import {
   deleteAgentToolConfig,
   getAgentToolConfig,
   setAgentToolConfig,
-} from "openclaw/plugin-sdk/easy-tool-registry";
-import { listTools } from "openclaw/plugin-sdk/easy-tool-registry";
+} from "easy/plugin-sdk/easy-tool-registry";
+import { listTools } from "easy/plugin-sdk/easy-tool-registry";
 
 type Logger = {
   info: (msg: string) => void;

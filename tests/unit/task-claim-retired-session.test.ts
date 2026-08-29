@@ -24,9 +24,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { retireClearedFlowdownStages } from "../../plugin/src/flowdownWorkflowReplacement.js";
-import { createProject, linkEntity } from "openclaw/plugin-sdk/projects";
+import { createProject, linkEntity } from "easy/plugin-sdk/projects";
 import { getTask, insertRun, insertTask, saveJob } from "../../plugin/src/registry.js";
 import { claimTaskInternal } from "../../plugin/src/tools/task-claim.js";
 import {
@@ -36,7 +36,7 @@ import {
 } from "../../plugin/src/worker-ledger.js";
 import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
 import type { FlowdownCompileDispatch } from "../../plugin/src/flowdownCompileDispatchRegistry.js";
-import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const WORKER = "flowdown-compiler";
 const JOB_ID = "66666666-6666-4666-8666-666666666666";

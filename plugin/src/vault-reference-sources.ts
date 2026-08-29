@@ -1,11 +1,11 @@
-import { listManualFoldSources } from "openclaw/plugin-sdk/context-sources";
+import { listManualFoldSources } from "easy/plugin-sdk/context-sources";
 import {
   findNativeEasyVaultReferencePaths,
   registerVaultItemReferenceSource,
   type VaultItemReference,
   type VaultItemReferenceSource,
   type VaultStoredItem,
-} from "openclaw/plugin-sdk/vault";
+} from "easy/plugin-sdk/vault";
 import { getAllFlowTriggerSubscriptions } from "./flowTriggerRuntime.js";
 import {
   listVoiceCredentialVaultBindings,

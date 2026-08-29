@@ -9,7 +9,7 @@ import * as path from "node:path";
 vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
   workspaceGet: async () => undefined,
 }));
-vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
   // rest for every other importer in the graph. Entries below override these.

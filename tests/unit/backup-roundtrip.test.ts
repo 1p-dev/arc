@@ -8,7 +8,7 @@ import {
   closeDb,
   getDb,
   dataDir,
-} from "openclaw/plugin-sdk/easy-orchestration-db";
+} from "easy/plugin-sdk/easy-orchestration-db";
 import {
   createFlowBuild,
   computeFlowSourceHash,
@@ -36,7 +36,7 @@ import {
 } from "../../plugin/src/backup/pack.js";
 import { flowApplier } from "../../plugin/src/backup/apply.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { DEFAULT_PROJECT_ID, bulkMembership, linkEntity } from "openclaw/plugin-sdk/projects";
+import { DEFAULT_PROJECT_ID, bulkMembership, linkEntity } from "easy/plugin-sdk/projects";
 import {
   removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,

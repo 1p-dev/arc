@@ -18,13 +18,13 @@ import {
   closeDb,
   getDb,
   setDbPathForTests,
-} from "openclaw/plugin-sdk/easy-orchestration-db";
+} from "easy/plugin-sdk/easy-orchestration-db";
 import {
   isDirectProjectResourceLinkable,
   isSharedProjectMemoryId,
   isStandaloneProjectWorkspaceId,
   projectWorkspaceOwnershipById,
-} from "openclaw/plugin-sdk/easy-projects-scope";
+} from "easy/plugin-sdk/easy-projects-scope";
 
 let directory: string;
 

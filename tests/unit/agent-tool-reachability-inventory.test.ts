@@ -8,9 +8,9 @@ import {
   TEAMMATE_TOOL_NAME,
   TOOLS_LOAD_NAME,
 } from "../../easyclaw/src/agents/required-runtime-tools.js";
-import { resolveTools, type ToolGroup } from "openclaw/plugin-sdk/tool-policy";
-import { listTools } from "openclaw/plugin-sdk/easy-tool-registry";
-import { listToolsets } from "openclaw/plugin-sdk/easy-tool-registry";
+import { resolveTools, type ToolGroup } from "easy/plugin-sdk/tool-policy";
+import { listTools } from "easy/plugin-sdk/easy-tool-registry";
+import { listToolsets } from "easy/plugin-sdk/easy-tool-registry";
 
 const testDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDirectory, "../..");
@@ -74,7 +74,7 @@ const NATIVE_DISCOVERY_EXCEPTIONS: Readonly<Record<string, string>> = {
 };
 
 const EXTERNAL_FACTORY_NAMES: Readonly<Record<string, readonly string[]>> = {
-  "openclaw/plugin-sdk/engram#createEngramStatusTool": ["engram_status"],
+  "easy/plugin-sdk/engram#createEngramStatusTool": ["engram_status"],
 };
 
 type ImportBinding = {
@@ -119,12 +119,12 @@ function collectImportBindings(sourceFile: ts.SourceFile): Map<string, ImportBin
 function resolveSourceModule(fromFile: string, moduleSpecifier: string): string | undefined {
   // A migration seam is a real source file, not an external package: the
   // plugin reaches a tool the gateway now owns through
-  // `openclaw/plugin-sdk/<subpath>`, which is `easyclaw/src/plugin-sdk/<subpath>.ts`.
+  // `easy/plugin-sdk/<subpath>`, which is `easyclaw/src/plugin-sdk/<subpath>.ts`.
   // Resolving it keeps this inventory deriving tool names from the factory's
   // own source. The alternative -- an EXTERNAL_FACTORY_NAMES entry per tool --
   // would restate the names the guard exists to read, so a rename inside the
   // factory would stop being caught.
-  const seam = /^openclaw\/plugin-sdk\/([\w-]+)$/.exec(moduleSpecifier);
+  const seam = /^(?:easy|openclaw)\/plugin-sdk\/([\w-]+)$/.exec(moduleSpecifier);
   if (seam) {
     const seamFile = path.join(repoRoot, "easyclaw", "src", "plugin-sdk", `${seam[1]}.ts`);
     return fs.existsSync(seamFile) ? seamFile : undefined;

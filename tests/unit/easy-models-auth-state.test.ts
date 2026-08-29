@@ -3,9 +3,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
+vi.mock("easy/plugin-sdk/provider-auth", async () => {
   const actual = await vi.importActual<Record<string, unknown>>(
-    "openclaw/plugin-sdk/provider-auth",
+    "easy/plugin-sdk/provider-auth",
   );
   const credentialState = await import(
     "../../easyclaw/src/agents/auth-profiles/credential-state.js"

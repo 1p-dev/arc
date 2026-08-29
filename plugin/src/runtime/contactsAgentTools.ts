@@ -43,7 +43,7 @@ import {
   updateContactList,
 } from "./contacts.js";
 import type { ContactKind } from "./types.js";
-import { resolveCreationProjectIds } from "openclaw/plugin-sdk/projects";
+import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 
 type ToolResult =
   | { status: "ok"; [k: string]: unknown }

@@ -14,11 +14,11 @@ const mocks = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock("openclaw/plugin-sdk/system-entry", () => ({
+vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntry: mocks.appendSystemEntry,
 }));
 
-vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
+vi.mock("easy/plugin-sdk/config-runtime", () => ({
   SessionStore: {
     mutate: mocks.mutate,
   },
@@ -26,8 +26,8 @@ vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
 
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { systemForwardingPolicy } from "../../easyclaw/src/sessions/system-entry.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { createProject, getSessionProjectId } from "openclaw/plugin-sdk/projects";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { createProject, getSessionProjectId } from "easy/plugin-sdk/projects";
 import {
   assignInitialSessionProject,
   changeSessionProject,

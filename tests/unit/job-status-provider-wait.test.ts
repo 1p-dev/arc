@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
 import { saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
-import type { Job, OrchestratorState } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job, OrchestratorState } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-status-provider-wait";
 

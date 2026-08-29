@@ -14,8 +14,8 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { listToolsForAgent } from "openclaw/plugin-sdk/easy-dynamic-tools";
-import { SANDBOX_BUILTINS } from "openclaw/plugin-sdk/tool-policy";
+import { listToolsForAgent } from "easy/plugin-sdk/easy-dynamic-tools";
+import { SANDBOX_BUILTINS } from "easy/plugin-sdk/tool-policy";
 
 // ---------------------------------------------------------------------------
 // Types

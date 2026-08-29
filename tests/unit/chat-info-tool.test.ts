@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   resolveSessionFile: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/session-transcript", () => ({
+vi.mock("easy/plugin-sdk/session-transcript", () => ({
   getSessionTranscriptStats: mocks.getSessionTranscriptStats,
 }));
 
@@ -16,7 +16,7 @@ vi.mock("../../plugin/src/session-index.js", () => ({
   sessionIndexGet: mocks.sessionIndexGet,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
+vi.mock("easy/plugin-sdk/easy-session-files", () => ({
   loadSessionMetaPoint: mocks.loadSessionMetaPoint,
   parseAgentIdFromKey: mocks.parseAgentIdFromKey,
   resolveSessionFile: mocks.resolveSessionFile,

@@ -10,7 +10,7 @@
  * `resolveGlobalSingleton` and a `Symbol.for` key rather than a module `let`.
  * While this lived inside the plugin, module scope was enough: every importer
  * sat in the plugin's own graph. Reached through a plugin-sdk seam it is not,
- * because the plugin loader aliases `openclaw/plugin-sdk/*` onto `src/**` and
+ * because the plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and
  * compiles it with its own jiti instance, so outside a dist runtime the module
  * is evaluated a second time in a registry of its own. Module scope would then
  * be one catalogue PER GRAPH, and the failure would be silent in the worst

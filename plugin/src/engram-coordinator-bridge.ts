@@ -1,10 +1,10 @@
-import type { PluginRuntime } from "openclaw/plugin-sdk";
+import type { PluginRuntime } from "easy/plugin-sdk";
 import {
   type EngramMemoryCoordinatorState,
   type EngramMemoryDeletion,
   type EngramMemorySettings,
   type EngramSleepTriggerResult,
-} from "openclaw/plugin-sdk/engram";
+} from "easy/plugin-sdk/engram";
 
 import {
   applySettingsToRow,

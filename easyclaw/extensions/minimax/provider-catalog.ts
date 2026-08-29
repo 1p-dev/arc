@@ -1,12 +1,9 @@
-import type {
-  ModelDefinitionConfig,
-  ModelProviderConfig,
-} from "openclaw/plugin-sdk/provider-models";
+import type { ModelDefinitionConfig, ModelProviderConfig } from "easy/plugin-sdk/provider-models";
 import {
   MINIMAX_DEFAULT_MODEL_ID,
   MINIMAX_TEXT_MODEL_CATALOG,
   MINIMAX_TEXT_MODEL_ORDER,
-} from "openclaw/plugin-sdk/provider-models";
+} from "easy/plugin-sdk/provider-models";
 
 const MINIMAX_PORTAL_BASE_URL = "https://api.minimax.io/anthropic";
 const MINIMAX_DEFAULT_VISION_MODEL_ID = "MiniMax-VL-01";

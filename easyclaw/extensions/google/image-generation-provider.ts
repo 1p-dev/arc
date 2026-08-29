@@ -1,11 +1,11 @@
-import type { ImageGenerationProvider } from "openclaw/plugin-sdk/image-generation";
+import type { ImageGenerationProvider } from "easy/plugin-sdk/image-generation";
 import {
   assertOkOrThrowHttpError,
   normalizeBaseUrl,
   postJsonRequest,
-} from "openclaw/plugin-sdk/media-understanding";
-import { resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth";
-import { normalizeGoogleModelId, parseGeminiAuth } from "openclaw/plugin-sdk/provider-google";
+} from "easy/plugin-sdk/media-understanding";
+import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
+import { normalizeGoogleModelId, parseGeminiAuth } from "easy/plugin-sdk/provider-google";
 
 const DEFAULT_GOOGLE_IMAGE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 const DEFAULT_GOOGLE_IMAGE_MODEL = "gemini-3.1-flash-image";

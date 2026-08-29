@@ -1,15 +1,15 @@
 import * as fs from "fs/promises";
 import * as nodeFs from "node:fs";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import type { DiskSafeguardStatus } from "openclaw/plugin-sdk/resource-monitor";
-import { configHomePath, getConfigPath, getStateDir } from "openclaw/plugin-sdk/easy-paths";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import type { DiskSafeguardStatus } from "easy/plugin-sdk/resource-monitor";
+import { configHomePath, getConfigPath, getStateDir } from "easy/plugin-sdk/easy-paths";
 import {
   resolveAgentWorkspaceDirSync,
   resolveDefaultAgentId,
 } from "../agent-workspace.js";
 
-import type { Run } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Run } from "easy/plugin-sdk/easy-orchestration";
 import {
   STANDARD_BOOTSTRAP_FILES,
   FORCE_DISABLED_FILES,
@@ -29,8 +29,8 @@ import {
   isAgentSandboxed,
   recordPromptBuildPhase,
   turnTimingEnabled,
-} from "openclaw/plugin-sdk/easy-agents";
-import { readAgentEntryFile } from "openclaw/plugin-sdk/easy-config";
+} from "easy/plugin-sdk/easy-agents";
+import { readAgentEntryFile } from "easy/plugin-sdk/easy-config";
 import { buildHintedToolsSection, buildToolsetsSection } from "../tools-prompt-builder.js";
 import {
   buildCacheOrderedSkillSections,
@@ -40,8 +40,8 @@ import { buildPrimaryMemoryReadSection } from "../primary-memory-prompt.js";
 import {
   detectPromptSource,
   resolveGatewayChannelForPrompt,
-} from "openclaw/plugin-sdk/easy-routing";
-import { buildSurfaceContext, hasDynamicSurface } from "openclaw/plugin-sdk/easy-sessions";
+} from "easy/plugin-sdk/easy-routing";
+import { buildSurfaceContext, hasDynamicSurface } from "easy/plugin-sdk/easy-sessions";
 import { buildConversationModeContext } from "../conversation-modes.js";
 import { buildForgeSessionDirective, isForgeSession } from "../forge-directive.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../flow-editor-directive.js";
@@ -53,12 +53,12 @@ import {
 } from "../large-upload-tracker.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../runtime/promptHook.js";
 import { getLatestUserText, hasSiteContextMarker } from "../prompt-helpers.js";
-import { buildMainUpdateDirective } from "openclaw/plugin-sdk/update-gate";
+import { buildMainUpdateDirective } from "easy/plugin-sdk/update-gate";
 import { resolveShippedUpdatesDir } from "../updates.js";
-import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
+import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
 import { buildComponentVersionsSection } from "../component-versions.js";
 import { buildSystemPathPromptSections } from "../system-paths-prompt.js";
-import { isCoordinatorAgent, isOrchestrationAgent } from "openclaw/plugin-sdk/easy-tool-registry";
+import { isCoordinatorAgent, isOrchestrationAgent } from "easy/plugin-sdk/easy-tool-registry";
 import { listJobs, listRuns, listTasks, saveJob, updateRun } from "../registry.js";
 import { buildJobSystemPrompt } from "../job-prompt.js";
 import {
@@ -70,8 +70,8 @@ import {
   isActiveJob,
   readPlanFile,
 } from "../coordination-context.js";
-import { buildSandboxStatusLine } from "openclaw/plugin-sdk/easy-job-sandbox";
-import { readFileCached } from "openclaw/plugin-sdk/easy-infra";
+import { buildSandboxStatusLine } from "easy/plugin-sdk/easy-job-sandbox";
+import { readFileCached } from "easy/plugin-sdk/easy-infra";
 import { readCachedDiskSafeguardStatus } from "../disk-safeguard-seam.js";
 import {
   buildPersistentInstructionsSection,

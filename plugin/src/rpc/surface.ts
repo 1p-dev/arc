@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import {
   attachSurface,
@@ -7,8 +7,8 @@ import {
   hasDynamicSurface,
   refreshSurface,
   RPC_ATTACHABLE_SURFACES,
-} from "openclaw/plugin-sdk/easy-sessions";
-import { emitSessionIndexRead } from "openclaw/plugin-sdk/easy-domain-events";
+} from "easy/plugin-sdk/easy-sessions";
+import { emitSessionIndexRead } from "easy/plugin-sdk/easy-domain-events";
 import { sessionIndexMarkRead } from "../session-index.js";
 
 /**

@@ -87,23 +87,23 @@ vi.mock("./sdk-runtime.js", () => ({
   }),
 }));
 
-vi.mock("openclaw/plugin-sdk/routing", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/routing")>();
+vi.mock("easy/plugin-sdk/routing", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("easy/plugin-sdk/routing")>();
   return {
     ...actual,
     resolveAgentRoute: resolveAgentRouteMock,
   };
 });
 
-vi.mock("openclaw/plugin-sdk/agent-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/agent-runtime")>();
+vi.mock("easy/plugin-sdk/agent-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("easy/plugin-sdk/agent-runtime")>();
   return {
     ...actual,
     agentCommandFromIngress: agentCommandMock,
   };
 });
 
-vi.mock("openclaw/plugin-sdk/media-understanding-runtime", () => ({
+vi.mock("easy/plugin-sdk/media-understanding-runtime", () => ({
   transcribeAudioFile: transcribeAudioFileMock,
 }));
 

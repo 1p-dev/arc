@@ -2,8 +2,8 @@ import {
   CURATED,
   recommendedModelForProvider,
   toModelDefinition as projectCuratedModel,
-} from "openclaw/plugin-sdk/curated-models";
-import type { ModelDefinitionConfig } from "openclaw/plugin-sdk/provider-models";
+} from "easy/plugin-sdk/curated-models";
+import type { ModelDefinitionConfig } from "easy/plugin-sdk/provider-models";
 
 export const XAI_BASE_URL = "https://api.x.ai/v1";
 export const XAI_DEFAULT_MODEL_ID = recommendedModelForProvider("xai") ?? "grok-4.6";

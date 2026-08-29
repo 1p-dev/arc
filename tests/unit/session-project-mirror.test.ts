@@ -8,13 +8,13 @@ import {
   getEasyDb,
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
   getSessionProjectIds,
   setSessionProjectId,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import { sessionIndexReconcileProjectMirror } from "../../plugin/src/session-index.js";
 
 let directory: string;

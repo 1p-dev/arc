@@ -1,9 +1,9 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { TaskCompleteInput } from "openclaw/plugin-sdk/easy-tool-registry";
+import { TaskCompleteInput } from "easy/plugin-sdk/easy-tool-registry";
 import { getJob, listRuns, listTasks, recordTaskSession, saveJob, updateTaskFields, appendActivity, buildActivity } from "../registry.js";
-import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
-import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
+import type { Job } from "easy/plugin-sdk/easy-orchestration";
+import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import {
   classifyTerminal,

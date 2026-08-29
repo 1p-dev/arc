@@ -61,22 +61,22 @@ function storeInput(source: ManualFoldSourceWrite) {
 async function buildDefaultService(): Promise<FoldSourcesService> {
   return createFoldSourcesService({
     async resolveProject(value) {
-      const { resolveProjectIdByIdOrName } = await import("openclaw/plugin-sdk/projects");
+      const { resolveProjectIdByIdOrName } = await import("easy/plugin-sdk/projects");
       return resolveProjectIdByIdOrName(value);
     },
 
     async listProjects() {
-      const { listProjects } = await import("openclaw/plugin-sdk/projects");
+      const { listProjects } = await import("easy/plugin-sdk/projects");
       return listProjects().map((project) => ({ id: project.id, name: project.name }));
     },
 
     async listAgentProjectIds(agentId) {
-      const { listProjectsForEntity } = await import("openclaw/plugin-sdk/projects");
+      const { listProjectsForEntity } = await import("easy/plugin-sdk/projects");
       return listProjectsForEntity("agent", agentId).map((project) => project.id);
     },
 
     async listManualSources(input) {
-      const { listManualFoldSourcesPage } = await import("openclaw/plugin-sdk/context-sources");
+      const { listManualFoldSourcesPage } = await import("easy/plugin-sdk/context-sources");
       const page = listManualFoldSourcesPage({
         query: input.query,
         limit: input.limit,
@@ -92,19 +92,19 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
     },
 
     async getManualSource(id) {
-      const { getManualFoldSource } = await import("openclaw/plugin-sdk/context-sources");
+      const { getManualFoldSource } = await import("easy/plugin-sdk/context-sources");
       const source = getManualFoldSource(id);
       return source ? toRecord(source) : null;
     },
 
     async findSourceByIdentity(endpointUrl, foldProjectId) {
-      const { findFoldSourceByIdentity } = await import("openclaw/plugin-sdk/context-sources");
+      const { findFoldSourceByIdentity } = await import("easy/plugin-sdk/context-sources");
       const source = findFoldSourceByIdentity(endpointUrl, foldProjectId);
       return source ? toRecord(source) : null;
     },
 
     async createOrPromoteManualSource(source, linkProjectId) {
-      const { createOrPromoteManualFoldSource } = await import("openclaw/plugin-sdk/context-sources");
+      const { createOrPromoteManualFoldSource } = await import("easy/plugin-sdk/context-sources");
       createOrPromoteManualFoldSource(
         storeInput(source),
         linkProjectId ? { projectId: linkProjectId } : undefined,
@@ -112,7 +112,7 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
     },
 
     async upsertManualSource(source) {
-      const { updateManualFoldSource } = await import("openclaw/plugin-sdk/context-sources");
+      const { updateManualFoldSource } = await import("easy/plugin-sdk/context-sources");
       const { id: _id, ...input } = storeInput(source);
       updateManualFoldSource(source.id, input);
       const { clearFoldSourceClientCache } = await import("../context-sources.js");
@@ -126,12 +126,12 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
     },
 
     async listSourceProjectIds(sourceId) {
-      const { listFoldSourceProjectLinks } = await import("openclaw/plugin-sdk/context-sources");
+      const { listFoldSourceProjectLinks } = await import("easy/plugin-sdk/context-sources");
       return listFoldSourceProjectLinks(sourceId).map((link) => link.projectId);
     },
 
     async deleteManualSource(id) {
-      const { deleteManualFoldSource } = await import("openclaw/plugin-sdk/context-sources");
+      const { deleteManualFoldSource } = await import("easy/plugin-sdk/context-sources");
       deleteManualFoldSource(id);
     },
 
@@ -188,7 +188,7 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
     },
 
     async emitUpdated(projectIds, payload) {
-      const { emitContextConnectionsUpdated } = await import("openclaw/plugin-sdk/easy-domain-events");
+      const { emitContextConnectionsUpdated } = await import("easy/plugin-sdk/easy-domain-events");
       emitContextConnectionsUpdated(projectIds, { ...payload, entityType: "source" });
     },
   });

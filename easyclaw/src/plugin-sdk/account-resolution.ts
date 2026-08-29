@@ -23,7 +23,7 @@ export { normalizeE164, pathExists, resolveUserPath } from "../utils.js";
 // extensions/{discord,slack,telegram,signal}/api.js from it made loading any one of
 // them load all four -- and through discord, the agent command surface and the
 // embeddings stack. Import a channel's resolver from that channel's own module, or
-// from its scoped SDK barrel (openclaw/plugin-sdk/<channel>) when crossing the seam.
+// from its scoped SDK barrel (easy/plugin-sdk/<channel>) when crossing the seam.
 
 /** Resolve an account by id, then fall back to the default account when the primary lacks credentials. */
 export function resolveAccountWithDefaultFallback<TAccount>(params: {

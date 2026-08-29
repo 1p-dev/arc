@@ -1,7 +1,7 @@
 import * as fs from "fs/promises";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
-import { analyseTranscriptTokens, estimateTokens, findDeletedTranscriptById, listSessionKeys, loadSessionMeta, mapTranscriptEntryForDebug, parseAgentIdFromKey, readSystemPrompt, readTranscript, resolveSessionFile } from "openclaw/plugin-sdk/easy-session-files";
+import { analyseTranscriptTokens, estimateTokens, findDeletedTranscriptById, listSessionKeys, loadSessionMeta, mapTranscriptEntryForDebug, parseAgentIdFromKey, readSystemPrompt, readTranscript, resolveSessionFile } from "easy/plugin-sdk/easy-session-files";
 import { sessionIndexUsageWindows, type ProviderUsageWindow } from "../session-index.js";
 
 // Tiny TTL cache for the topbar usage-chip aggregate. The SQL query behind it

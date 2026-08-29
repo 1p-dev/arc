@@ -1,5 +1,5 @@
-import { resolveHumanDelayConfig } from "openclaw/plugin-sdk/agent-runtime";
-import { logTypingFailure } from "openclaw/plugin-sdk/channel-feedback";
+import { resolveHumanDelayConfig } from "easy/plugin-sdk/agent-runtime";
+import { logTypingFailure } from "easy/plugin-sdk/channel-feedback";
 import {
   buildMentionRegexes,
   createChannelInboundDebouncer,
@@ -8,34 +8,31 @@ import {
   matchesMentionPatterns,
   resolveEnvelopeFormatOptions,
   shouldDebounceTextInbound,
-} from "openclaw/plugin-sdk/channel-inbound";
-import {
-  logInboundDrop,
-  resolveMentionGatingWithBypass,
-} from "openclaw/plugin-sdk/channel-inbound";
-import { createChannelReplyPipeline } from "openclaw/plugin-sdk/channel-reply-pipeline";
-import { resolveControlCommandGate } from "openclaw/plugin-sdk/command-auth";
-import { hasControlCommand } from "openclaw/plugin-sdk/command-auth";
-import { resolveChannelGroupRequireMention } from "openclaw/plugin-sdk/config-runtime";
-import { readSessionUpdatedAt, resolveStorePath } from "openclaw/plugin-sdk/config-runtime";
-import { recordInboundSession } from "openclaw/plugin-sdk/conversation-runtime";
-import { enqueueSystemEvent } from "openclaw/plugin-sdk/infra-runtime";
-import { kindFromMime } from "openclaw/plugin-sdk/media-runtime";
+} from "easy/plugin-sdk/channel-inbound";
+import { logInboundDrop, resolveMentionGatingWithBypass } from "easy/plugin-sdk/channel-inbound";
+import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
+import { resolveControlCommandGate } from "easy/plugin-sdk/command-auth";
+import { hasControlCommand } from "easy/plugin-sdk/command-auth";
+import { resolveChannelGroupRequireMention } from "easy/plugin-sdk/config-runtime";
+import { readSessionUpdatedAt, resolveStorePath } from "easy/plugin-sdk/config-runtime";
+import { recordInboundSession } from "easy/plugin-sdk/conversation-runtime";
+import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
+import { kindFromMime } from "easy/plugin-sdk/media-runtime";
 import {
   buildPendingHistoryContextFromMap,
   clearHistoryEntriesIfEnabled,
   recordPendingHistoryEntryIfEnabled,
-} from "openclaw/plugin-sdk/reply-history";
-import { dispatchInboundMessage } from "openclaw/plugin-sdk/reply-runtime";
-import { finalizeInboundContext } from "openclaw/plugin-sdk/reply-runtime";
-import { createReplyDispatcherWithTyping } from "openclaw/plugin-sdk/reply-runtime";
-import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
-import { danger, logVerbose, shouldLogVerbose } from "openclaw/plugin-sdk/runtime-env";
+} from "easy/plugin-sdk/reply-history";
+import { dispatchInboundMessage } from "easy/plugin-sdk/reply-runtime";
+import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
+import { createReplyDispatcherWithTyping } from "easy/plugin-sdk/reply-runtime";
+import { resolveAgentRoute } from "easy/plugin-sdk/routing";
+import { danger, logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
 import {
   DM_GROUP_ACCESS_REASON,
   resolvePinnedMainDmOwnerFromAllowlist,
-} from "openclaw/plugin-sdk/security-runtime";
-import { normalizeE164 } from "openclaw/plugin-sdk/text-runtime";
+} from "easy/plugin-sdk/security-runtime";
+import { normalizeE164 } from "easy/plugin-sdk/text-runtime";
 import {
   formatSignalPairingIdLine,
   formatSignalSenderDisplay,

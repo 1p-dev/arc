@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
+vi.mock("easy/plugin-sdk/provider-auth", async () => {
   const [profiles, store, integrity, credentialState] = await Promise.all([
     import("../../easyclaw/src/agents/auth-profiles/profiles.js"),
     import("../../easyclaw/src/agents/auth-profiles/store.js"),

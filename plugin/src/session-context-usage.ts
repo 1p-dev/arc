@@ -31,7 +31,7 @@ import {
   sessionIndexGetUsage,
   type SessionIndexUsageRow,
 } from "./session-index.js";
-import { loadSessionMeta } from "openclaw/plugin-sdk/easy-session-files";
+import { loadSessionMeta } from "easy/plugin-sdk/easy-session-files";
 
 export type CompactionPolicySuppression = "openai_server";
 

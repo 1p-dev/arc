@@ -18,7 +18,7 @@
 // subscribe on the same account; multiple accounts can be configured side
 // by side; flows can filter by accountId, from, subject, etc.
 
-import type { PluginRuntime } from "openclaw/plugin-sdk/core";
+import type { PluginRuntime } from "easy/plugin-sdk/core";
 import type { AcceptedInbound, AutoReplyOutcome } from "./inbound/pipeline.js";
 import type { NormalisedInboundEmail } from "./types.js";
 
@@ -135,8 +135,7 @@ export async function dispatchAcceptedEmail(params: {
     MessageSidFull: email.messageId,
     ReplyToId: email.inReplyTo ?? undefined,
     RootMessageId: email.threadRoot,
-    Timestamp:
-      email.date instanceof Date ? email.date.getTime() : Date.now(),
+    Timestamp: email.date instanceof Date ? email.date.getTime() : Date.now(),
     OriginatingChannel: "email" as const,
     OriginatingTo: toAddress,
     // Email has no concept of @-mention -- the message is always for "us"

@@ -6,7 +6,7 @@ import {
   closeChatCatalogDbForTests,
   getChatCatalogDb,
   setChatCatalogDbPathForTests,
-} from "openclaw/plugin-sdk/chat-catalog";
+} from "easy/plugin-sdk/chat-catalog";
 
 import {
   SESSION_USAGE_SCHEMA_VERSION,

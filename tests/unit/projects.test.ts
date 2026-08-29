@@ -13,7 +13,7 @@ import {
   closeDb,
   getDb,
   setDbPathForTests,
-} from "openclaw/plugin-sdk/easy-orchestration-db";
+} from "easy/plugin-sdk/easy-orchestration-db";
 import {
   assertProjectEntityType,
   bulkMembership,
@@ -32,15 +32,15 @@ import {
   setGlobalLink,
   unlinkEntity,
   updateProject,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import {
   ensureProjectEntityLinked,
   reconcileAgentProjectLinks,
   reconcileOrphanProjectLinks,
   reconcileProjectEntityLinks,
   registerOrchestrationEntityPresenceChecks,
-} from "openclaw/plugin-sdk/easy-projects-scope";
-import { DEFAULT_PROJECT_ID, clearProjectEntityPresenceChecks } from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/easy-projects-scope";
+import { DEFAULT_PROJECT_ID, clearProjectEntityPresenceChecks } from "easy/plugin-sdk/projects";
 import {
   sessionIndexBulkUpsert,
   sessionIndexCount,
@@ -52,7 +52,7 @@ import {
 } from "../../plugin/src/session-index.js";
 import { clearJobs, deleteJob, listJobsPaged, listJobsView } from "../../plugin/src/registry.js";
 import { filterSearchHitsForProject } from "../../plugin/src/rpc/search-events.js";
-import { resolveCreationProjectIds } from "openclaw/plugin-sdk/projects";
+import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 import { createProjectListTool } from "../../plugin/src/tools/project-list.js";
 import { ensureNamedWorkspaceForLocalPath } from "../../plugin/src/tools/workspace-manager.js";
 

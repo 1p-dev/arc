@@ -2,19 +2,19 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { execFile as execFileCb } from "child_process";
 import { promisify } from "util";
-import { AgentCreateInput } from "openclaw/plugin-sdk/easy-tool-registry";
-import { getConfigPath, statePath, workspaceDir } from "openclaw/plugin-sdk/easy-paths";
+import { AgentCreateInput } from "easy/plugin-sdk/easy-tool-registry";
+import { getConfigPath, statePath, workspaceDir } from "easy/plugin-sdk/easy-paths";
 import {
   composeAgentsIntoConfig,
   mutateConfigFile,
   SKIP_WRITE,
-} from "openclaw/plugin-sdk/easy-config";
+} from "easy/plugin-sdk/easy-config";
 import {
   ENGRAM_AGENT_ID,
   persistAgentProfile,
   persistPreloadSkills,
   setAgentOwner,
-} from "openclaw/plugin-sdk/easy-agents";
+} from "easy/plugin-sdk/easy-agents";
 const execFile = promisify(execFileCb);
 
 const SANDBOX_AGENT_CLI = "/usr/local/bin/sandbox-agent";
@@ -102,10 +102,10 @@ export async function deprovisionSandboxUser(agentId: string): Promise<void> {
 import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
 import { avatarAssetsDir, WORKER_PLUGIN_TOOLS } from "../agent-provision.js";
 import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "./workspace-manager.js";
-import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { deleteLinksForEntity } from "openclaw/plugin-sdk/projects";
-import { ensureProjectEntityLinked } from "openclaw/plugin-sdk/easy-projects-scope";
-import { resolveCreationProjectIds } from "openclaw/plugin-sdk/projects";
+import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
+import { deleteLinksForEntity } from "easy/plugin-sdk/projects";
+import { ensureProjectEntityLinked } from "easy/plugin-sdk/easy-projects-scope";
+import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 
 const AVATAR_FILENAME = "avatar.webp";
 
@@ -499,7 +499,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       // hardcoded allow-list, and the sweep then inferred `worker` role
       // and broadened tools to workspace_delete / job_* /
       // task_* / oc_sessions_spawn -- catastrophic for a public-facing bot.
-      const { resolveTools } = await import("openclaw/plugin-sdk/tool-policy");
+      const { resolveTools } = await import("easy/plugin-sdk/tool-policy");
       const sandboxToolConfig = resolveTools("support");
       const agentEntry: Record<string, unknown> = {
         id: normalised,

@@ -10,27 +10,27 @@ import {
   type TopLevelComponents,
 } from "@buape/carbon";
 import { ButtonStyle, Routes } from "discord-api-types/v10";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import { resolveStorePath, SessionStore } from "openclaw/plugin-sdk/config-runtime";
-import type { DiscordExecApprovalConfig } from "openclaw/plugin-sdk/config-runtime";
-import { GatewayClient } from "openclaw/plugin-sdk/gateway-runtime";
-import { createOperatorApprovalsGatewayClient } from "openclaw/plugin-sdk/gateway-runtime";
-import type { EventFrame } from "openclaw/plugin-sdk/gateway-runtime";
-import { resolveExecApprovalCommandDisplay } from "openclaw/plugin-sdk/infra-runtime";
-import { getExecApprovalApproverDmNoticeText } from "openclaw/plugin-sdk/infra-runtime";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { resolveStorePath, SessionStore } from "easy/plugin-sdk/config-runtime";
+import type { DiscordExecApprovalConfig } from "easy/plugin-sdk/config-runtime";
+import { GatewayClient } from "easy/plugin-sdk/gateway-runtime";
+import { createOperatorApprovalsGatewayClient } from "easy/plugin-sdk/gateway-runtime";
+import type { EventFrame } from "easy/plugin-sdk/gateway-runtime";
+import { resolveExecApprovalCommandDisplay } from "easy/plugin-sdk/infra-runtime";
+import { getExecApprovalApproverDmNoticeText } from "easy/plugin-sdk/infra-runtime";
 import type {
   ExecApprovalDecision,
   ExecApprovalRequest,
   ExecApprovalResolved,
-} from "openclaw/plugin-sdk/infra-runtime";
+} from "easy/plugin-sdk/infra-runtime";
 import {
   normalizeAccountId,
   normalizeMessageChannel,
   resolveAgentIdFromSessionKey,
-} from "openclaw/plugin-sdk/routing";
-import type { RuntimeEnv } from "openclaw/plugin-sdk/runtime-env";
-import { compileSafeRegex, testRegexWithBoundedInput } from "openclaw/plugin-sdk/security-runtime";
-import { logDebug, logError } from "openclaw/plugin-sdk/text-runtime";
+} from "easy/plugin-sdk/routing";
+import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import { compileSafeRegex, testRegexWithBoundedInput } from "easy/plugin-sdk/security-runtime";
+import { logDebug, logError } from "easy/plugin-sdk/text-runtime";
 import { createDiscordClient, stripUndefinedFields } from "../send.shared.js";
 import { DiscordUiContainer } from "../ui.js";
 

@@ -12,14 +12,14 @@ const runtimeMocks = vi.hoisted(() => ({
   revokeCapability: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/vault", () => ({
+vi.mock("easy/plugin-sdk/vault", () => ({
   buildAgentRuntimeBaseEnv: runtimeMocks.buildAgentRuntimeBaseEnv,
   prepareAgentExecRuntime: runtimeMocks.prepareAgentExecRuntime,
 }));
 
 vi.mock("node:child_process", () => ({ spawn: runtimeMocks.spawn }));
 
-vi.mock("openclaw/plugin-sdk/gateway-runtime", () => ({
+vi.mock("easy/plugin-sdk/gateway-runtime", () => ({
   LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS: {
     V1_CHAT_COMPLETIONS: "http.v1.chat.completions",
   },

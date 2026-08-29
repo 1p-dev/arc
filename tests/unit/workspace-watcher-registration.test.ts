@@ -36,7 +36,7 @@ vi.mock("chokidar", () => ({
 // second vi.mock on the same specifier would simply replace the first and the
 // captured subscriber would never be set. importOriginal plus overrides,
 // because the seam also carries the store and the maintenance pass.
-vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   subscribeDomainEvents: (callback: (event: Record<string, unknown>) => void) => {
     capturedSubscriber = callback;

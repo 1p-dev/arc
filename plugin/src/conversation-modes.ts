@@ -1,10 +1,10 @@
 import { randomUUID } from "crypto";
 import * as path from "path";
 
-import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
-import { appendSystemEntry, type AppendSystemEntryResult } from "openclaw/plugin-sdk/system-entry";
+import { SessionStore } from "easy/plugin-sdk/config-runtime";
+import { appendSystemEntry, type AppendSystemEntryResult } from "easy/plugin-sdk/system-entry";
 
-import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
+import { getStateDir } from "easy/plugin-sdk/easy-paths";
 import { hasActiveVoiceCall } from "./voice-sessions.js";
 
 export const SPEAK_BACK_MODE = "speak-back" as const;

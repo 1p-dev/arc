@@ -21,7 +21,7 @@ vi.mock("../../plugin/src/events/search-indexer.js", () => ({
   getSearchIndexerStatus: () => sources.searchStatus(),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-platform", () => ({
+vi.mock("easy/plugin-sdk/easy-platform", () => ({
   getBuildInfo: () => ({ version: "0.0.0" }),
 }));
 

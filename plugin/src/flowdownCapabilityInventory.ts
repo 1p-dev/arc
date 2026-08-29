@@ -1,12 +1,12 @@
 import { checkCapabilities } from "../../flowdown/lib/capabilities.js";
 import type { ParsedFlow } from "../../flowdown/lib/types.js";
 
-import { getAgentProfile, isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
+import { getAgentProfile, isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import { readAgentToolAllowlist } from "./agent-tool-allowlist.js";
 import { listFlows } from "./flowList.js";
 import { listFlowProviders, type FlowProvider } from "./flowProviderRegistry.js";
 import { resolveSkillWithContext } from "./skill-resolution.js";
-import { getTool } from "openclaw/plugin-sdk/easy-tool-registry";
+import { getTool } from "easy/plugin-sdk/easy-tool-registry";
 
 export type FlowdownCapabilityInventoryContext = {
   workspaceDir: string;

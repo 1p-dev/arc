@@ -10,11 +10,11 @@
  * files are never overwritten.
  */
 
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
 import * as fs from "fs/promises";
 import { existsSync } from "fs";
 import * as path from "path";
-import { getConfigPath, statePath, workspaceDir } from "openclaw/plugin-sdk/easy-paths";
+import { getConfigPath, statePath, workspaceDir } from "easy/plugin-sdk/easy-paths";
 import {
   resolveAgentWorkspaceDirSync,
   resolveDefaultAgentId,
@@ -34,17 +34,17 @@ import {
 } from "./prompt-config.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./voice-config.js";
 import { ensureAuthProfileSymlink, isAuthSingleStore } from "./auth-profiles-link.js";
-import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "openclaw/plugin-sdk/tool-policy";
-import { getAgentToolConfig } from "openclaw/plugin-sdk/easy-tool-registry";
-import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
-import { listToolsForAgent } from "openclaw/plugin-sdk/easy-dynamic-tools";
+import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "easy/plugin-sdk/tool-policy";
+import { getAgentToolConfig } from "easy/plugin-sdk/easy-tool-registry";
+import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
+import { listToolsForAgent } from "easy/plugin-sdk/easy-dynamic-tools";
 import {
   type AgentProfile,
   BUILTIN_PROFILES,
   ENGRAM_AGENT_ID,
   isActiveSandboxMode,
   persistAgentProfile,
-} from "openclaw/plugin-sdk/easy-agents";
+} from "easy/plugin-sdk/easy-agents";
 const AVATAR_FILENAME = "avatar.webp";
 const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
 const TOOLS_LOAD_NAME = "tools_load";
@@ -917,7 +917,7 @@ export async function ensureCoreAgents(
   // not been set yet. Kernel + notebook skills load via the tiered force-load
   // path (see defaultSandboxConfig); no native-injection migration is needed.
   {
-    const { setAgentOwner, getAgentOwner } = await import("openclaw/plugin-sdk/easy-agents");
+    const { setAgentOwner, getAgentOwner } = await import("easy/plugin-sdk/easy-agents");
     for (const agent of config.agents.list) {
       if (!agent.id || !agent.sandbox) continue;
       // Record owner.

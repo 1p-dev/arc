@@ -14,12 +14,12 @@ vi.mock("../../plugin/src/context-sources.js", async (importOriginal) => ({
   getClientForSource: contextSourceMocks.getClientForSource,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-tool-registry")>()),
+vi.mock("easy/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-registry")>()),
   searchTools: contextSourceMocks.searchTools,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
   // rest for every other importer in the graph. Entries below override these.
@@ -45,8 +45,8 @@ import {
   listSources,
   upsertSource,
 } from "../../plugin/src/context-sources.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { createProject, setSessionProjectId } from "openclaw/plugin-sdk/projects";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
 import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
 import {
   buildProjectContextSearchScope,

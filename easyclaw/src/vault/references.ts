@@ -36,7 +36,7 @@ export class VaultReferenceCheckError extends Error {
 
 /**
  * The orchestration plugin registers its sources through
- * `openclaw/plugin-sdk/vault`, which the plugin loader may compile into its own
+ * `easy/plugin-sdk/vault`, which the plugin loader may compile into its own
  * module registry, while the vault service reads them from core. Keep the one
  * registry on `globalThis` so a source registered from either graph is visible
  * to the deletion and reference checks that run in the other.

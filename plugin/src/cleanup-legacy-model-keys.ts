@@ -10,8 +10,8 @@
 // schema-accepted and unread, so deferring cleanup is always safe.
 
 import { createRequire } from "node:module";
-import { mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
-import { statePath } from "openclaw/plugin-sdk/easy-paths";
+import { mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
+import { statePath } from "easy/plugin-sdk/easy-paths";
 
 const require = createRequire(import.meta.url);
 

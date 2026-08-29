@@ -18,7 +18,7 @@
 // `webhook-then-approve` template.
 
 import { randomBytes } from "node:crypto";
-import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
 import { getPublicBaseUrl } from "../runtime/capabilities.js";
 
 const WEBHOOK_PATH_PREFIX = "/webhooks/";

@@ -14,7 +14,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   getAgentTags,
   getAllAgentTags,
@@ -23,8 +23,8 @@ import {
   reorderTags,
   repairRequiredSystemAgentTags,
   setAgentTags,
-} from "openclaw/plugin-sdk/easy-projects-scope";
-import { setSystemAgentIds } from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/easy-projects-scope";
+import { setSystemAgentIds } from "easy/plugin-sdk/projects";
 
 let directory = "";
 

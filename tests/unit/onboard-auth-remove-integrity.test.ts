@@ -13,9 +13,9 @@ const configRuntime = vi.hoisted(() => ({
   // fail-closed cases assert was never called.
   //
   // It used to be a double of `writeConfigFile` on
-  // `openclaw/plugin-sdk/config-runtime`, which onboard-auth.ts does not import
+  // `easy/plugin-sdk/config-runtime`, which onboard-auth.ts does not import
   // at all: its config writes go through `mutateConfigFile` on
-  // `openclaw/plugin-sdk/easy-config` (-> src/config/mutate.ts, which takes the
+  // `easy/plugin-sdk/easy-config` (-> src/config/mutate.ts, which takes the
   // writer straight from src/config/io.ts). So the double sat outside the code
   // path entirely -- the two cases that expect a rewritten config failed, and
   // the two `not.toHaveBeenCalled` assertions passed without measuring
@@ -25,7 +25,7 @@ const configRuntime = vi.hoisted(() => ({
   writeConfigFile: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
+vi.mock("easy/plugin-sdk/provider-auth", async () => {
   const [profiles, store, integrity, credentialState] = await Promise.all([
     import("../../easyclaw/src/agents/auth-profiles/profiles.js"),
     import("../../easyclaw/src/agents/auth-profiles/store.js"),
@@ -46,10 +46,10 @@ vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
     upsertAuthProfileVaultBacked: profiles.upsertAuthProfileVaultBacked,
   };
 });
-vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => ({
   // `loadConfig` only: this seam is not onboard-auth's write path, and a double
   // of its writer here is inert (see the note on configRuntime above).
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/config-runtime")>()),
+  ...(await importOriginal<typeof import("easy/plugin-sdk/config-runtime")>()),
   loadConfig: configRuntime.loadConfig,
 }));
 // The write path the handler actually uses. `importOriginal` keeps the rest of
@@ -59,8 +59,8 @@ vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => ({
 // the fixture file, because this suite is about auth-store integrity and which
 // config references survive, not about the transaction. `writeConfigFile` is
 // called with the mutated config exactly when the real helper would persist.
-vi.mock("openclaw/plugin-sdk/easy-config", async (importOriginal) => {
-  const original = await importOriginal<typeof import("openclaw/plugin-sdk/easy-config")>();
+vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
+  const original = await importOriginal<typeof import("easy/plugin-sdk/easy-config")>();
   return {
     ...original,
     mutateConfigFile: async (mutator: (config: Record<string, any>) => unknown) => {
@@ -80,7 +80,7 @@ vi.mock("openclaw/plugin-sdk/easy-config", async (importOriginal) => {
     },
   };
 });
-vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
   // rest for every other importer in the graph. Entries below override these.

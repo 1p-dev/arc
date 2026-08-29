@@ -5,14 +5,14 @@ import {
   MemorySpacePermanentFaultError,
   type MemorySpaceBaselineExpectedIdentity,
   type MemorySpaceBaselineMaintenanceResult,
-} from "openclaw/plugin-sdk/memory-spaces";
+} from "easy/plugin-sdk/memory-spaces";
 import {
   listMemorySystems,
   readSettingsForSleep,
   resolveNestedMemorySystemRoots,
   type MemorySystemRow,
 } from "./memory-systems.js";
-import type { WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
+import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 import { createWorkspaceDirectory } from "./workspace.js";
 
 type BaselineLayout = "modern" | "legacy-wrapped" | "legacy-root";

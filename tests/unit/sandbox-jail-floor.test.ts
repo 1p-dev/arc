@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { SANDBOX_BUILTINS, SUPPORT_TOOLS } from "openclaw/plugin-sdk/tool-policy";
+import { SANDBOX_BUILTINS, SUPPORT_TOOLS } from "easy/plugin-sdk/tool-policy";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 // The list's one owner since chunk 07 stage one moved the policy data into the
-// gateway; the plugin path is a re-export shim of `openclaw/plugin-sdk/tool-policy`.
+// gateway; the plugin path is a re-export shim of `easy/plugin-sdk/tool-policy`.
 const policyDir = path.join(repoRoot, "easyclaw", "src", "agents", "tools", "policy");
 const sourcePath = path.join(policyDir, "agent-groups-access.ts");
 

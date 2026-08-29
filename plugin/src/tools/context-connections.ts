@@ -63,7 +63,7 @@ function slimPreviewForTool(
  */
 async function listUnmanagedResources(kind?: string, limit = 25, query?: string) {
   const [{ listUnmanageableResources, getProject }, { isDirectProjectResourceLinkable }] =
-    await Promise.all([import("openclaw/plugin-sdk/projects"), import("openclaw/plugin-sdk/easy-projects-scope")]);
+    await Promise.all([import("easy/plugin-sdk/projects"), import("easy/plugin-sdk/easy-projects-scope")]);
   const wanted = kind === "workspaces" ? "workspace" : kind === "memory_spaces" ? "memory" : null;
   if (kind && !wanted) {
     throw new ContextConnectionsError("invalid_kind", "Use kind:workspaces or kind:memory_spaces.");
@@ -197,7 +197,7 @@ export function createContextConnectionsTool(
         const action = typeof raw.action === "string" ? raw.action : "";
         const currentProjectId = currentProjectProvider
           ? await currentProjectProvider(sessionKey)
-          : await import("openclaw/plugin-sdk/projects").then(({ getSessionProjectId }) =>
+          : await import("easy/plugin-sdk/projects").then(({ getSessionProjectId }) =>
               getSessionProjectId(sessionKey ?? ""));
         const context = {
           actor: callerAgentId || "agent",

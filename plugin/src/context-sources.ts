@@ -23,10 +23,10 @@ import {
   type FoldSource,
   type FoldSourceConfig,
   type ProjectFoldSource,
-} from "openclaw/plugin-sdk/context-sources";
+} from "easy/plugin-sdk/context-sources";
 
-import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { emitContextConnectionsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
+import { emitContextConnectionsUpdated } from "easy/plugin-sdk/easy-domain-events";
 import {
   FoldClient,
   getFoldBaseUrl,
@@ -39,8 +39,8 @@ import {
   DEFAULT_PROJECT_ID,
   listProjectsForEntity,
   projectMembershipSet,
-} from "openclaw/plugin-sdk/projects";
-import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
+} from "easy/plugin-sdk/projects";
+import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import { listSharesForAgent } from "./sandbox-workspaces.js";
 import {
   resolveMemorySystemAccess,

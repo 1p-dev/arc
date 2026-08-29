@@ -17,7 +17,7 @@ import {
   getEasyDb,
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   DEFAULT_PROJECT_ID,
   createProject,
@@ -26,7 +26,7 @@ import {
   listProjects,
   setProjectLink,
   setProjectDefaultWorkspace,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import {
   canonicalProjectWorkspacePath,
   createProvisionedProject,

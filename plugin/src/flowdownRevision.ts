@@ -5,7 +5,7 @@ import {
   getLatestSuccessfulFlowBuild,
   type FlowBuild,
 } from "./flowBuildRegistry.js";
-import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job } from "easy/plugin-sdk/easy-orchestration";
 
 export type FlowdownRevisionBaseVerification =
   | { ok: true; build: FlowBuild }

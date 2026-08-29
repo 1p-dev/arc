@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { getWorkerRunBySession } from "./worker-ledger.js";
-import type { PluginLogger } from "openclaw/plugin-sdk";
+import type { PluginLogger } from "easy/plugin-sdk";
 import {
   appendActivity,
   buildActivity,
@@ -20,7 +20,7 @@ import { resolveJobOperatorSession } from "./job-operator-address.js";
 import { ensureJobWorkspace, makeCoordinationSessionKey, transcriptAgeMs } from "./coordination-context.js";
 import { buildJobResumePrompt } from "./job-prompt.js";
 import { pollRunningSyncOperations } from "./tools/workspace-sync.js";
-import { createTaggedLogger, type TaggedLogger } from "openclaw/plugin-sdk/easy-infra";
+import { createTaggedLogger, type TaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { resolveMaxResumeAttempts, resumeBudgetExhausted, classifyTerminal, clearOperatorAttention } from "./job-safety.js";
 import { chainCapacityHold, providerCapacityHold } from "./provider-capacity.js";
 import { governorCheck, governorHoldsRecovery } from "./resource-governor.js";
@@ -29,8 +29,8 @@ import {
   isOperatorEngaged,
   wasSessionInterruptedByOperator,
 } from "./operator-engagement.js";
-import { runDbMaintenance } from "openclaw/plugin-sdk/easy-domain-events";
-import type { Job, Task, TaskResumeNudge } from "openclaw/plugin-sdk/easy-orchestration";
+import { runDbMaintenance } from "easy/plugin-sdk/easy-domain-events";
+import type { Job, Task, TaskResumeNudge } from "easy/plugin-sdk/easy-orchestration";
 import {
   queueJobCancellationTurn,
   queueJobCompletionTurn,
@@ -932,7 +932,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
  */
 async function reapZombieRuns(
   job: Job,
-  runs: import("openclaw/plugin-sdk/easy-orchestration").Run[],
+  runs: import("easy/plugin-sdk/easy-orchestration").Run[],
   tasks: Task[],
   subagentRun: SubagentRun | undefined,
   log: TaggedLogger,

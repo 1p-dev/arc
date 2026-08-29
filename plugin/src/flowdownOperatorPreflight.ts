@@ -8,7 +8,7 @@ import type {
   FlowdownJobDispatchPermit,
   FlowdownOperatorPreflightPermit,
   FlowdownPrebuildReadinessRecord,
-} from "openclaw/plugin-sdk/easy-orchestration";
+} from "easy/plugin-sdk/easy-orchestration";
 
 export const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
 

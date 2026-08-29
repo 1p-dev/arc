@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const testPaths = vi.hoisted(() => ({ customSkillsDir: "" }));
 
-vi.mock("openclaw/plugin-sdk/system-entry", () => ({
+vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(),
 }));
 
@@ -23,7 +23,7 @@ vi.mock("openclaw/plugin-sdk/system-entry", () => ({
 // rescue. Without this the fixtures below are invisible and every case fails as
 // "No skill matched". All three value exports are listed, so nothing this
 // module provides is dropped by the mock.
-vi.mock("openclaw/plugin-sdk/skill-catalog", () => ({
+vi.mock("easy/plugin-sdk/skill-catalog", () => ({
   ensureSkillCatalog: async () => undefined,
   catalogResolve: async () => null,
   catalogWorkspaceSkillFileByDir: async (workspaceDir: string, skillName: string) => {
@@ -32,7 +32,7 @@ vi.mock("openclaw/plugin-sdk/skill-catalog", () => ({
   },
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-paths", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/easy-paths", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getCustomSkillsDir: () => testPaths.customSkillsDir,
 }));

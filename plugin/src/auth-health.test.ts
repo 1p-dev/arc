@@ -8,7 +8,7 @@
  * real module through the harness alias and mock the host boundary only.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { refreshProviderOAuthProfile } from "openclaw/plugin-sdk/provider-oauth-refresh";
+import { refreshProviderOAuthProfile } from "easy/plugin-sdk/provider-oauth-refresh";
 import { __testing } from "./auth-health.js";
 
 const silentLog = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never;

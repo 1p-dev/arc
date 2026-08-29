@@ -1,6 +1,6 @@
-import type { ProviderRuntimeModel } from "openclaw/plugin-sdk/plugin-entry";
-import { defineSingleProviderPluginEntry } from "openclaw/plugin-sdk/provider-entry";
-import { applyXaiModelCompat } from "openclaw/plugin-sdk/provider-models";
+import type { ProviderRuntimeModel } from "easy/plugin-sdk/plugin-entry";
+import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
+import { applyXaiModelCompat } from "easy/plugin-sdk/provider-models";
 import { applyVeniceConfig, VENICE_DEFAULT_MODEL_REF } from "./onboard.js";
 import { buildVeniceProvider } from "./provider-catalog.js";
 

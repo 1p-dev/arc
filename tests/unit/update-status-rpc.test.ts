@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { registerStatusRpcs } from "../../plugin/src/rpc/status.js";
-import { updateDbPath } from "openclaw/plugin-sdk/update-gate";
+import { updateDbPath } from "easy/plugin-sdk/update-gate";
 
 const originalDevFakeProvider = process.env.EASY_DEV_FAKE_PROVIDER;
 

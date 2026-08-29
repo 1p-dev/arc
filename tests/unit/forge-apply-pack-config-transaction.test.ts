@@ -15,7 +15,7 @@ const interleave = vi.hoisted(() => ({
   configPath: "",
   actualMutateConfigFile: undefined as
     | undefined
-    | typeof import("openclaw/plugin-sdk/easy-config").mutateConfigFile,
+    | typeof import("easy/plugin-sdk/easy-config").mutateConfigFile,
   onPackMutation: undefined as undefined | (() => void),
   onRawConfigWrite: undefined as undefined | (() => void),
 }));
@@ -44,8 +44,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-vi.mock("openclaw/plugin-sdk/easy-config", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/easy-config")>();
+vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("easy/plugin-sdk/easy-config")>();
   interleave.actualMutateConfigFile = actual.mutateConfigFile;
   const mutateConfigFile: typeof actual.mutateConfigFile = async (mutator, options) => {
     interleave.onPackMutation?.();
@@ -54,8 +54,8 @@ vi.mock("openclaw/plugin-sdk/easy-config", async (importOriginal) => {
   return { ...actual, mutateConfigFile };
 });
 
-vi.mock("openclaw/plugin-sdk/easy-projects-scope", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-projects-scope")>()),
+vi.mock("easy/plugin-sdk/easy-projects-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-projects-scope")>()),
   setAgentTags: vi.fn(),
 }));
 
@@ -106,7 +106,7 @@ beforeEach(async () => {
   resetConfigRuntime();
   interleave.onPackMutation = undefined;
   interleave.onRawConfigWrite = undefined;
-  await import("openclaw/plugin-sdk/easy-config");
+  await import("easy/plugin-sdk/easy-config");
 });
 
 afterEach(async () => {

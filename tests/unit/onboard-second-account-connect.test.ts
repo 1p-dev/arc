@@ -23,9 +23,9 @@ const coreAuth = vi.hoisted(() => ({
 }));
 const cliProjection = vi.hoisted(() => ({ provisionCliFromCanonical: vi.fn() }));
 
-vi.mock("openclaw/plugin-sdk/provider-auth", () => coreAuth);
-vi.mock("openclaw/plugin-sdk/claude-cli", () => cliProjection);
-vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
+vi.mock("easy/plugin-sdk/provider-auth", () => coreAuth);
+vi.mock("easy/plugin-sdk/claude-cli", () => cliProjection);
+vi.mock("easy/plugin-sdk/easy-paths", () => ({
   getCanonicalAuthDir: () => paths.canonicalDir,
   getConfigPath: () => `${paths.stateDir}/openclaw.json`,
   getStateDir: () => paths.stateDir,
@@ -35,13 +35,13 @@ vi.mock("../../plugin/src/auth-profiles-link.js", () => ({
   ensureAuthProfileSymlinks: vi.fn(),
   isAuthSingleStore: () => true,
 }));
-vi.mock("openclaw/plugin-sdk/easy-config", () => ({
+vi.mock("easy/plugin-sdk/easy-config", () => ({
   composeAgentsIntoConfig: (config: unknown) => config,
   mutateConfigFile: vi.fn(async () => true),
   SKIP_WRITE: Symbol("skip-write"),
   writeConfigAtomicSync: vi.fn(),
 }));
-vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
   // rest for every other importer in the graph. Entries below override these.

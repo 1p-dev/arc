@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import path from "node:path";
-import { JobRunInput } from "openclaw/plugin-sdk/easy-tool-registry";
+import { JobRunInput } from "easy/plugin-sdk/easy-tool-registry";
 import {
   appendJobRunId,
   getJob,
@@ -13,8 +13,8 @@ import type {
   FlowdownCompileWorkflow,
   FlowdownCompileWorkflowRequest,
   Run,
-} from "openclaw/plugin-sdk/easy-orchestration";
-import { listProjectsForEntity } from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/easy-orchestration";
+import { listProjectsForEntity } from "easy/plugin-sdk/projects";
 import type { WorkspaceCallerContext } from "../workspace-access.js";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
 import { replaceFlowdownJobWorkflow } from "../flowdownWorkflowReplacement.js";

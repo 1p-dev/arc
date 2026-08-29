@@ -18,11 +18,11 @@ import {
   assertOwnerOrThrow,
   ENGRAM_AGENT_ID,
   isAgentSandboxed,
-} from "openclaw/plugin-sdk/easy-agents";
+} from "easy/plugin-sdk/easy-agents";
 import { resolveAgentWorkspaceDir } from "../agent-workspace.js";
 
-import { setAgentToolConfig, deleteAgentToolConfig } from "openclaw/plugin-sdk/easy-tool-registry";
-import { isKnownGroup } from "openclaw/plugin-sdk/tool-policy";
+import { setAgentToolConfig, deleteAgentToolConfig } from "easy/plugin-sdk/easy-tool-registry";
+import { isKnownGroup } from "easy/plugin-sdk/tool-policy";
 import {
   insertShare,
   deleteShare,

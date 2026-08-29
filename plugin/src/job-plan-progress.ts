@@ -18,7 +18,7 @@
 
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
-import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job } from "easy/plugin-sdk/easy-orchestration";
 
 /** Guard against reading a pathological plan into memory. */
 const MAX_PLAN_BYTES = 256 * 1024;

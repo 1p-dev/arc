@@ -29,9 +29,9 @@ import {
   writePromptConfig,
   type PromptConfig,
 } from "../prompt-config.js";
-import { getTool } from "openclaw/plugin-sdk/easy-tool-registry";
-import { expandToolset, getToolset, listToolsets } from "openclaw/plugin-sdk/easy-tool-registry";
-import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
+import { getTool } from "easy/plugin-sdk/easy-tool-registry";
+import { expandToolset, getToolset, listToolsets } from "easy/plugin-sdk/easy-tool-registry";
+import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
 
 type Action = "force" | "hint" | "remove" | "reset";
 

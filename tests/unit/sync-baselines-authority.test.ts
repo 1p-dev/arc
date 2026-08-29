@@ -2,9 +2,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDb, getDb, markSyncBaselinesAuthoritative, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb, markSyncBaselinesAuthoritative, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { recordSyncBaseline } from "../../plugin/src/sync-baselines.js";
-import { pruneSyncOperations } from "openclaw/plugin-sdk/easy-domain-events";
+import { pruneSyncOperations } from "easy/plugin-sdk/easy-domain-events";
 import { refreshSyncOperation, workspaceMountHasSuccessfulSync, workspaceSync } from "../../plugin/src/tools/workspace-sync.js";
 
 // #467 phase 2. `sync_baselines` is now THE answer to "has this pair

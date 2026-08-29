@@ -3,8 +3,8 @@ import {
   listCombinedAccountIds,
   normalizeAccountId,
   resolveMergedAccountConfig,
-} from "openclaw/plugin-sdk/account-resolution";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
+} from "easy/plugin-sdk/account-resolution";
+import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
 
 type TlonAccountConfig = {
   name?: string;

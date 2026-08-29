@@ -12,7 +12,7 @@ vi.mock("../../plugin/src/events/search-indexer.js", () => ({
   triggerSearchIndexerFullReindex: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
   // rest for every other importer in the graph. Entries below override these.
@@ -28,8 +28,8 @@ vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
 }));
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { createProject } from "openclaw/plugin-sdk/projects";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { createProject } from "easy/plugin-sdk/projects";
 import { sessionIndexSetProjectId } from "../../plugin/src/session-index.js";
 import { handleSearchWithHits } from "../../plugin/src/tools/context-search.js";
 

@@ -8,8 +8,8 @@ import {
   resolveMergedAccountConfig,
   resolveUserPath,
   type OpenClawConfig,
-} from "openclaw/plugin-sdk/account-resolution";
-import { resolveOAuthDir } from "openclaw/plugin-sdk/state-paths";
+} from "easy/plugin-sdk/account-resolution";
+import { resolveOAuthDir } from "easy/plugin-sdk/state-paths";
 import { hasWebCredsSync } from "./auth-store.js";
 import type { DmPolicy, GroupPolicy, WhatsAppAccountConfig } from "./runtime-api.js";
 

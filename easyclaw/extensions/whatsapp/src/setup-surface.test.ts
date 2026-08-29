@@ -21,10 +21,9 @@ vi.mock("./login.js", () => ({
   loginWeb: loginWebMock,
 }));
 
-vi.mock("openclaw/plugin-sdk/setup", async () => {
-  const actual = await vi.importActual<typeof import("openclaw/plugin-sdk/setup")>(
-    "openclaw/plugin-sdk/setup",
-  );
+vi.mock("easy/plugin-sdk/setup", async () => {
+  const actual =
+    await vi.importActual<typeof import("easy/plugin-sdk/setup")>("easy/plugin-sdk/setup");
   return {
     ...actual,
     pathExists: pathExistsMock,

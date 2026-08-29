@@ -1,12 +1,12 @@
 import { randomUUID } from "crypto";
-import { TeammateMessageInput } from "openclaw/plugin-sdk/easy-tool-registry";
+import { TeammateMessageInput } from "easy/plugin-sdk/easy-tool-registry";
 import { appendMessage, getJob, listTasks } from "../registry.js";
 import {
   formatTeammatePost,
   resolveJobAgentSession,
   type TeamChatSendFn,
 } from "../teammate-post.js";
-import type { MailboxMessage } from "openclaw/plugin-sdk/easy-orchestration";
+import type { MailboxMessage } from "easy/plugin-sdk/easy-orchestration";
 
 const DEPRECATION_WARNING =
   "DEPRECATED: use teammate(action=send) with the recipient sessionKey. Update any durable notes, memory, prompts, or skills that told you to call teammate_message.";

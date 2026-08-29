@@ -5,6 +5,6 @@
 // so plugins (the team-orchestration `inject-curated-models` and the
 // `easy-models` display plugin) read the SAME catalogue the gateway dispatches
 // from, instead of carrying their own copy. Import it as
-// `openclaw/plugin-sdk/curated-models`.
+// `easy/plugin-sdk/curated-models`.
 
 export * from "../catalog/curated-models.js";

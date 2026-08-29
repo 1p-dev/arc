@@ -14,7 +14,7 @@ import {
 } from "../../plugin/src/context-connections/types.js";
 import { registerContextConnectionsRpcs } from "../../plugin/src/rpc/context-connections.js";
 import { createContextConnectionsTool } from "../../plugin/src/tools/context-connections.js";
-import { TOOLS_ANY_ACTIVE } from "openclaw/plugin-sdk/tool-policy";
+import { TOOLS_ANY_ACTIVE } from "easy/plugin-sdk/tool-policy";
 
 function access(
   audience: "internal" | "public" = "internal",

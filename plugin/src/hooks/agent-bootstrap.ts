@@ -1,6 +1,6 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import {
   FORCE_DISABLED_FILES,
@@ -10,7 +10,7 @@ import {
   isBootstrapFileEnabled,
 } from "../prompt-config.js";
 import { resolveRoleHint } from "../role-resolvers.js";
-import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
+import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import { rendersInstructionHierarchy } from "../instruction-files.js";
 
 /**

@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { bisyncSessionName } from "./workspace-mounts.js";
-import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   hasSyncBaselineForMount,
   hasSyncBaselineForPair,
@@ -10,7 +10,7 @@ import {
   recordSyncBaseline,
 } from "../sync-baselines.js";
 import { getJob } from "../registry.js";
-import { OAUTH_PROVIDERS } from "openclaw/plugin-sdk/easy-orchestration";
+import { OAUTH_PROVIDERS } from "easy/plugin-sdk/easy-orchestration";
 import {
   redactGoogleWorkspaceDriveSecrets,
   resolveGoogleWorkspaceDriveFs,
@@ -25,7 +25,7 @@ import type {
   SyncOperation,
   SyncOperationStatus,
   WorkspaceRemote,
-} from "openclaw/plugin-sdk/easy-orchestration";
+} from "easy/plugin-sdk/easy-orchestration";
 import { truncateForModel } from "../truncate-for-model.js";
 
 type OAuthTokenResponse = {

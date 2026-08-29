@@ -40,7 +40,7 @@ const promptMocks = vi.hoisted(() => ({
   resolveSkill: vi.fn(),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-paths", () => ({
+vi.mock("easy/plugin-sdk/easy-paths", () => ({
   getConfigPath: () => "/state/openclaw.json",
   getStateDir: () => "/state",
   getWorkspacesDir: () => "/workspaces",
@@ -83,7 +83,7 @@ vi.mock("../../plugin/src/tools-visibility.js", () => ({
   resolveToolVisibility: () => ({ forceLoaded: [], hinted: [], discoverable: [] }),
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-config", () => ({
+vi.mock("easy/plugin-sdk/easy-config", () => ({
   readAgentEntryFile: () => undefined,
 }));
 
@@ -100,13 +100,13 @@ vi.mock("../../plugin/src/disk-safeguard-seam.js", () => ({
   readCachedDiskSafeguardStatus: promptMocks.readDiskSafeguard,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-routing", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-routing")>()),
+vi.mock("easy/plugin-sdk/easy-routing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-routing")>()),
   detectPromptSource: () => "webchat",
   resolveGatewayChannelForPrompt: () => "webchat",
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-sessions", () => ({
+vi.mock("easy/plugin-sdk/easy-sessions", () => ({
   // A bare factory, not importOriginal: this seam's real module reaches the
   // gateway's system-entry writer and, through it, the channel extensions,
   // which the plugin test lane cannot resolve. So every export is named here
@@ -151,11 +151,11 @@ vi.mock("../../plugin/src/runtime/promptHook.js", () => ({
   renderPendingAsksSection: () => "",
 }));
 
-vi.mock("openclaw/plugin-sdk/update-gate", () => ({
+vi.mock("easy/plugin-sdk/update-gate", () => ({
   buildMainUpdateDirective: async () => "",
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-platform", () => ({
+vi.mock("easy/plugin-sdk/easy-platform", () => ({
   getBuildInfo: () => ({ version: "test" }),
 }));
 
@@ -163,8 +163,8 @@ vi.mock("../../plugin/src/component-versions.js", () => ({
   buildComponentVersionsSection: () => "",
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-tool-registry")>()),
+vi.mock("easy/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-registry")>()),
   isCoordinatorAgent: () => jobState.coordinator,
   isOrchestrationAgent: () => jobState.orchestration,
 }));
@@ -191,21 +191,21 @@ vi.mock("../../plugin/src/coordination-context.js", () => ({
   readPlanFile: async () => "",
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-job-sandbox", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-job-sandbox")>()),
+vi.mock("easy/plugin-sdk/easy-job-sandbox", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-job-sandbox")>()),
   buildSandboxStatusLine: () => "",
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-agents")>()),
+vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-agents")>()),
   recordPromptBuildPhase: () => undefined,
   turnTimingEnabled: () => false,
   isAgentSandboxed: () => promptState.sandboxed,
   getPreloadSkills: () => [],
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-infra", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-infra")>()),
+vi.mock("easy/plugin-sdk/easy-infra", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-infra")>()),
   readFileCached: async () => null,
 }));
 

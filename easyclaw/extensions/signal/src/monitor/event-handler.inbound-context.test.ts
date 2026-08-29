@@ -36,8 +36,8 @@ vi.mock("../send.js", () => ({
 // of the underlying src module: without the SDK-level mock below the first test
 // in this file reached the real embedded agent and spent ~50s failing on the
 // developer's real auth store. Mock the specifier the implementation imports.
-vi.mock("openclaw/plugin-sdk/reply-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/reply-runtime")>();
+vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("easy/plugin-sdk/reply-runtime")>();
   return {
     ...actual,
     dispatchInboundMessage: dispatchInboundMessageMock,
@@ -137,9 +137,8 @@ describe("signal createSignalEventHandler inbound context", () => {
     // prefix (or worse, the account's own address). Signal ships no threading
     // adapter, so core's `OriginatingTo ?? To` fallback applies, and the handler
     // has already normalized both to the canonical id.
-    const { buildThreadingToolContext } = await import(
-      "../../../../src/auto-reply/reply/agent-runner-utils.js"
-    );
+    const { buildThreadingToolContext } =
+      await import("../../../../src/auto-reply/reply/agent-runner-utils.js");
     const toolContext = buildThreadingToolContext({
       // oxlint-disable-next-line typescript/no-explicit-any
       sessionCtx: context as any,

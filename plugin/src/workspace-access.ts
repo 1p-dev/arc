@@ -1,4 +1,4 @@
-import type { Workspace } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
 import path from "node:path";
 import {
   getGlobalLink,
@@ -9,13 +9,13 @@ import {
   listProjectsForEntity,
   resolveEntityLinks,
   type ResolvedEntityLink,
-} from "openclaw/plugin-sdk/projects";
+} from "easy/plugin-sdk/projects";
 import {
   resolveProjectResourceAccess,
   type EffectiveProjectResourceAccess,
 } from "./project-resource-access.js";
 import { workspaceGet, workspaceList } from "./tools/workspace-manager.js";
-import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { listMemorySystems } from "./memory-systems.js";
 import { resolveMemorySystemAccess } from "./memory-system-access.js";
 import {
@@ -25,14 +25,14 @@ import {
 import {
   isStandaloneProjectWorkspaceId,
   projectWorkspaceOwnershipById,
-} from "openclaw/plugin-sdk/easy-projects-scope";
-import { getAgentTags } from "openclaw/plugin-sdk/easy-projects-scope";
+} from "easy/plugin-sdk/easy-projects-scope";
+import { getAgentTags } from "easy/plugin-sdk/easy-projects-scope";
 import {
   ENGRAM_AGENT_ID,
   isAgentSandboxed,
   isRequiredSystemAgentId,
   isSystemAgentTag,
-} from "openclaw/plugin-sdk/easy-agents";
+} from "easy/plugin-sdk/easy-agents";
 export type WorkspaceAccessRequirement = "use" | "manage";
 
 /**

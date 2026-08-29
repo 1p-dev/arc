@@ -11,12 +11,12 @@ import {
   type StringSelectMenuInteraction,
 } from "@buape/carbon";
 import { ApplicationCommandOptionType } from "discord-api-types/v10";
-import { resolveHumanDelayConfig } from "openclaw/plugin-sdk/agent-runtime";
-import { createChannelReplyPipeline } from "openclaw/plugin-sdk/channel-reply-pipeline";
+import { resolveHumanDelayConfig } from "easy/plugin-sdk/agent-runtime";
+import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
 import {
   resolveCommandAuthorizedFromAuthorizers,
   resolveNativeCommandSessionTargets,
-} from "openclaw/plugin-sdk/command-auth";
+} from "easy/plugin-sdk/command-auth";
 import {
   buildCommandTextFromArgs,
   findCommandByNativeName,
@@ -30,27 +30,27 @@ import {
   type CommandArgValues,
   type CommandArgs,
   type NativeCommandSpec,
-} from "openclaw/plugin-sdk/command-auth";
-import type { OpenClawConfig, loadConfig } from "openclaw/plugin-sdk/config-runtime";
-import { isDangerousNameMatchingEnabled } from "openclaw/plugin-sdk/config-runtime";
-import { resolveOpenProviderRuntimeGroupPolicy } from "openclaw/plugin-sdk/config-runtime";
+} from "easy/plugin-sdk/command-auth";
+import type { OpenClawConfig, loadConfig } from "easy/plugin-sdk/config-runtime";
+import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
+import { resolveOpenProviderRuntimeGroupPolicy } from "easy/plugin-sdk/config-runtime";
 import {
   ensureConfiguredBindingRouteReady,
   resolveConfiguredBindingRoute,
-} from "openclaw/plugin-sdk/conversation-runtime";
-import { buildPairingReply } from "openclaw/plugin-sdk/conversation-runtime";
-import { getAgentScopedMediaLocalRoots } from "openclaw/plugin-sdk/media-runtime";
-import { executePluginCommand, matchPluginCommand } from "openclaw/plugin-sdk/plugin-runtime";
+} from "easy/plugin-sdk/conversation-runtime";
+import { buildPairingReply } from "easy/plugin-sdk/conversation-runtime";
+import { getAgentScopedMediaLocalRoots } from "easy/plugin-sdk/media-runtime";
+import { executePluginCommand, matchPluginCommand } from "easy/plugin-sdk/plugin-runtime";
 import {
   resolveSendableOutboundReplyParts,
   resolveTextChunksWithFallback,
-} from "openclaw/plugin-sdk/reply-payload";
-import { resolveChunkMode, resolveTextChunkLimit } from "openclaw/plugin-sdk/reply-runtime";
-import { dispatchReplyWithDispatcher } from "openclaw/plugin-sdk/reply-runtime";
-import type { ReplyPayload } from "openclaw/plugin-sdk/reply-runtime";
-import { logVerbose } from "openclaw/plugin-sdk/runtime-env";
-import { createSubsystemLogger } from "openclaw/plugin-sdk/runtime-env";
-import { loadWebMedia } from "openclaw/plugin-sdk/web-media";
+} from "easy/plugin-sdk/reply-payload";
+import { resolveChunkMode, resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
+import { dispatchReplyWithDispatcher } from "easy/plugin-sdk/reply-runtime";
+import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
+import { logVerbose } from "easy/plugin-sdk/runtime-env";
+import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
+import { loadWebMedia } from "easy/plugin-sdk/web-media";
 import { resolveDiscordMaxLinesPerMessage } from "../accounts.js";
 import { chunkDiscordTextWithMode } from "../chunk.js";
 import {

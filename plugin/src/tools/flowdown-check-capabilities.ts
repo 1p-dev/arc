@@ -23,7 +23,7 @@ import { issueFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistr
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
 import { workspaceGet } from "./workspace-manager.js";
 import { resolveFlowdownCapabilityInventory } from "../flowdownCapabilityInventory.js";
-import { checkFlowdownCredentialIdentities, FlowdownCredentialIdentitySchema } from "openclaw/plugin-sdk/easy-tool-registry";
+import { checkFlowdownCredentialIdentities, FlowdownCredentialIdentitySchema } from "easy/plugin-sdk/easy-tool-registry";
 import {
   inspectFlowdownOperatorPreflight,
   type FlowdownOperatorPreflight,
@@ -32,7 +32,7 @@ import { inspectCurrentFlowdownSemanticLint } from "../flowdownSemanticLintRegis
 import type {
   FlowdownJobDispatchPermit,
   FlowdownPrebuildReadinessRecord,
-} from "openclaw/plugin-sdk/easy-orchestration";
+} from "easy/plugin-sdk/easy-orchestration";
 
 export { inspectFlowdownOperatorPreflight };
 export type { FlowdownOperatorPreflight };

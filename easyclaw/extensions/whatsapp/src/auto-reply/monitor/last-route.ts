@@ -1,6 +1,6 @@
-import type { loadConfig } from "openclaw/plugin-sdk/config-runtime";
-import { resolveStorePath, updateLastRoute } from "openclaw/plugin-sdk/config-runtime";
-import type { MsgContext } from "openclaw/plugin-sdk/reply-runtime";
+import type { loadConfig } from "easy/plugin-sdk/config-runtime";
+import { resolveStorePath, updateLastRoute } from "easy/plugin-sdk/config-runtime";
+import type { MsgContext } from "easy/plugin-sdk/reply-runtime";
 import { formatError } from "../../session.js";
 
 export function trackBackgroundTask(

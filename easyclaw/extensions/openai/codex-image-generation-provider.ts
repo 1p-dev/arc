@@ -3,9 +3,9 @@ import type {
   GeneratedImageAsset,
   ImageGenerationProvider,
   ImageGenerationResult,
-} from "openclaw/plugin-sdk/image-generation";
-import { deriveCodexAccountId, resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth";
-import { OPENAI_CODEX_DEFAULT_MODEL } from "openclaw/plugin-sdk/provider-models";
+} from "easy/plugin-sdk/image-generation";
+import { deriveCodexAccountId, resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
+import { OPENAI_CODEX_DEFAULT_MODEL } from "easy/plugin-sdk/provider-models";
 
 // Image generation on the ChatGPT subscription, not the paid Images API.
 //

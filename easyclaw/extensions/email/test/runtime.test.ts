@@ -1,6 +1,6 @@
+import type { PluginRuntime } from "easy/plugin-sdk/core";
 import { describe, it, expect, beforeEach } from "vitest";
 import { setEmailRuntime, getEmailRuntime, hasEmailRuntime } from "../src/runtime.js";
-import type { PluginRuntime } from "openclaw/plugin-sdk/core";
 
 const fakeRuntime = { fake: true } as unknown as PluginRuntime;
 

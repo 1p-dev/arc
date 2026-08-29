@@ -22,7 +22,7 @@ import {
   type VaultPrincipalType,
   type VaultRef,
   type VaultStoredItem,
-} from "openclaw/plugin-sdk/vault";
+} from "easy/plugin-sdk/vault";
 import {
   AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID,
   importLegacyUserPromptCredentials,

@@ -1,4 +1,4 @@
-import type { VaultRef } from "openclaw/plugin-sdk/vault";
+import type { VaultRef } from "easy/plugin-sdk/vault";
 
 export type FoldSourceProjectSummary = {
   id: string;

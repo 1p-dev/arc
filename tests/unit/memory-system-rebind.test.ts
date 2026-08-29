@@ -2,13 +2,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDb, getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { DEFAULT_PROJECT_ID } from "openclaw/plugin-sdk/projects";
+import { closeDb, getDb } from "easy/plugin-sdk/easy-orchestration-db";
+import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {
   readSettingsForSleep,
   zonePolicyForPath,
 } from "../../plugin/src/memory-systems.js";
-import { bulkMembership, createProject, setSessionProjectId } from "openclaw/plugin-sdk/projects";
+import { bulkMembership, createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
 
 // The easy-support-kb incident (2026-07-03, ai.host.example.com): a memory system
 // created once before its owner agent existed (→ shared home) and once after

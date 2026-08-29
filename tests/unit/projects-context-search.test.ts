@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
+vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
   // rest for every other importer in the graph. Entries below override these.
@@ -19,12 +19,12 @@ vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
   shouldFallbackToLoopbackSubagent: () => false,
 }));
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   formatSearchableSkillLocation,
   publicSkillLocationFields,
 } from "../../plugin/src/skill-output.js";
-import { createProject, linkEntity } from "openclaw/plugin-sdk/projects";
+import { createProject, linkEntity } from "easy/plugin-sdk/projects";
 import { sessionIndexSetProjectId } from "../../plugin/src/session-index.js";
 import {
   buildProjectContextSearchScope,

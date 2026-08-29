@@ -12,11 +12,11 @@
  * Owner-gated: the calling agent must be the owner of the target
  * sandboxed agent (`ownerAgentId`, default "main").
  */
-import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
+import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
 import * as fs from "fs/promises";
-import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
+import { getConfigPath } from "easy/plugin-sdk/easy-paths";
 
-import { assertOwnerOrThrow } from "openclaw/plugin-sdk/easy-agents";
+import { assertOwnerOrThrow } from "easy/plugin-sdk/easy-agents";
 import { workspaceGet } from "./workspace-manager.js";
 import {
   insertShare,

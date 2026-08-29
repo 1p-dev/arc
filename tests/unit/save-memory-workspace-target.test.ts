@@ -15,9 +15,9 @@ import {
   closeEasyDb,
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
-import { createProject } from "openclaw/plugin-sdk/projects";
+import { createProject } from "easy/plugin-sdk/projects";
 import { createSaveMemoryTool } from "../../plugin/src/tools/save-memory.js";
 import { createWorkspaceWriteFileTool } from "../../plugin/src/tools/workspace-files.js";
 import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";

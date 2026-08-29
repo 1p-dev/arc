@@ -1,6 +1,6 @@
 // Append-only audit log for backup exports and imports.
 
-import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
 
 export type AuditAction =
   | "export.start"

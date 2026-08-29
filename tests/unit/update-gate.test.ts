@@ -10,7 +10,7 @@ import {
   readUpdateStatus,
   seedUpdateDbIfMissing,
   updateDbPath,
-} from "openclaw/plugin-sdk/update-gate";
+} from "easy/plugin-sdk/update-gate";
 // The gate is gateway-owned; the release notes are plugin-shipped content, so
 // the plugin still owns resolving where they are and passes it in.
 import { resolveShippedUpdatesDir } from "../../plugin/src/updates.js";

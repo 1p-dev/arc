@@ -20,13 +20,13 @@ import {
   getSource,
   listSources,
 } from "../../plugin/src/context-sources.js";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   linkFoldSourceCredential,
   resetFoldSourceCredentialStoreForTests,
 } from "../../plugin/src/fold-source-credentials.js";
 import { getFoldSourcesService } from "../../plugin/src/fold-sources/default-service.js";
-import { createProject } from "openclaw/plugin-sdk/projects";
+import { createProject } from "easy/plugin-sdk/projects";
 
 let directory: string;
 let savedStateDir: string | undefined;

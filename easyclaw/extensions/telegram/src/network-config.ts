@@ -1,7 +1,7 @@
 import process from "node:process";
-import type { TelegramNetworkConfig } from "openclaw/plugin-sdk/config-runtime";
-import { isTruthyEnvValue } from "openclaw/plugin-sdk/infra-runtime";
-import { isWSL2Sync } from "openclaw/plugin-sdk/infra-runtime";
+import type { TelegramNetworkConfig } from "easy/plugin-sdk/config-runtime";
+import { isTruthyEnvValue } from "easy/plugin-sdk/infra-runtime";
+import { isWSL2Sync } from "easy/plugin-sdk/infra-runtime";
 
 export const TELEGRAM_DISABLE_AUTO_SELECT_FAMILY_ENV =
   "OPENCLAW_TELEGRAM_DISABLE_AUTO_SELECT_FAMILY";

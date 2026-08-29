@@ -14,7 +14,7 @@
 // and the artifact, not a security boundary.
 
 import type { SQLInputValue } from "node:sqlite";
-import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
 
 // The flow_run_state table is created by the orchestration store's one
 // migrator (easyclaw/src/easy-db/orchestration-schema.ts) at open, like every

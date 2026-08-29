@@ -1,11 +1,11 @@
-import { formatAllowFromLowercase } from "openclaw/plugin-sdk/allow-from";
+import { formatAllowFromLowercase } from "easy/plugin-sdk/allow-from";
 import {
   adaptScopedAccountAccessor,
   createScopedChannelConfigAdapter,
-} from "openclaw/plugin-sdk/channel-config-helpers";
-import { createChannelPluginBase } from "openclaw/plugin-sdk/core";
-import { DEFAULT_ACCOUNT_ID } from "openclaw/plugin-sdk/routing";
-import { hasConfiguredSecretInput } from "openclaw/plugin-sdk/secret-input";
+} from "easy/plugin-sdk/channel-config-helpers";
+import { createChannelPluginBase } from "easy/plugin-sdk/core";
+import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/routing";
+import { hasConfiguredSecretInput } from "easy/plugin-sdk/secret-input";
 import {
   buildChannelConfigSchema,
   getChatChannelMeta,

@@ -19,7 +19,7 @@ import {
   resolveTools,
   sameResolvedConfig,
   type ToolGroup,
-} from "openclaw/plugin-sdk/tool-policy";
+} from "easy/plugin-sdk/tool-policy";
 import {
   allowlistFromConfig,
   classifyNotFoundFromAllowlist,

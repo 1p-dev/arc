@@ -23,8 +23,8 @@ vi.mock("../../plugin/src/prompt-config.js", () => ({
     name === "AGENTS.md" ? state.agentsFileEnabled : true,
 }));
 vi.mock("../../plugin/src/role-resolvers.js", () => ({ resolveRoleHint: () => "general" }));
-vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-agents")>()),
+vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-agents")>()),
   isAgentSandboxed: () => state.sandboxed,
 }));
 
@@ -33,7 +33,7 @@ import {
   INSTRUCTION_RENDER_MAX_CHARS,
   rendersInstructionHierarchy,
 } from "../../plugin/src/instruction-files.js";
-import { INSTRUCTION_FILE_MAX_BYTES } from "openclaw/plugin-sdk/projects";
+import { INSTRUCTION_FILE_MAX_BYTES } from "easy/plugin-sdk/projects";
 
 type BootstrapFile = { name: string; path: string; content?: string; missing?: boolean };
 

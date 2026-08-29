@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import {
   type SavedAssistantImage,

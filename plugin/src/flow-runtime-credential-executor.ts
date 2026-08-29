@@ -9,7 +9,7 @@ import {
   GateQueueFullError,
   GateSkippedError,
   getGate,
-} from "openclaw/plugin-sdk/easy-infra";
+} from "easy/plugin-sdk/easy-infra";
 
 const RUNTIME_UID_MIN = 22_000;
 const RUNTIME_UID_MAX = 29_999;

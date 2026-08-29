@@ -21,10 +21,10 @@
  */
 
 import { promises as fsp, readFileSync, statSync } from "node:fs";
-import { ENGRAM_AGENT_ID, isActiveSandboxMode } from "openclaw/plugin-sdk/easy-agents";
-import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
-import { getTool, isOwnerOnlyTool } from "openclaw/plugin-sdk/easy-tool-registry";
-import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
+import { ENGRAM_AGENT_ID, isActiveSandboxMode } from "easy/plugin-sdk/easy-agents";
+import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
+import { getTool, isOwnerOnlyTool } from "easy/plugin-sdk/easy-tool-registry";
+import { getConfigPath } from "easy/plugin-sdk/easy-paths";
 const PASSTHROUGH_AGENT_ID = "passthrough";
 const TOOLS_LOAD_NAME = "tools_load";
 const TEAMMATE_TOOL_NAME = "teammate";

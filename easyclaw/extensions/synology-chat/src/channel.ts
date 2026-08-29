@@ -4,23 +4,23 @@
  * Implements the ChannelPlugin interface following the LINE pattern.
  */
 
-import { describeAccountSnapshot } from "openclaw/plugin-sdk/account-helpers";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/account-resolution";
+import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
+import type { OpenClawConfig } from "easy/plugin-sdk/account-resolution";
 import {
   createHybridChannelConfigAdapter,
   createScopedDmSecurityResolver,
-} from "openclaw/plugin-sdk/channel-config-helpers";
-import { waitUntilAbort } from "openclaw/plugin-sdk/channel-lifecycle";
+} from "easy/plugin-sdk/channel-config-helpers";
+import { waitUntilAbort } from "easy/plugin-sdk/channel-lifecycle";
 import {
   composeWarningCollectors,
   createConditionalWarningCollector,
   projectAccountConfigWarningCollector,
   projectAccountWarningCollector,
-} from "openclaw/plugin-sdk/channel-policy";
-import { attachChannelToResult } from "openclaw/plugin-sdk/channel-send-result";
-import { createChatChannelPlugin, type ChannelPlugin } from "openclaw/plugin-sdk/core";
-import { createEmptyChannelDirectoryAdapter } from "openclaw/plugin-sdk/directory-runtime";
-import { DEFAULT_ACCOUNT_ID } from "openclaw/plugin-sdk/setup";
+} from "easy/plugin-sdk/channel-policy";
+import { attachChannelToResult } from "easy/plugin-sdk/channel-send-result";
+import { createChatChannelPlugin, type ChannelPlugin } from "easy/plugin-sdk/core";
+import { createEmptyChannelDirectoryAdapter } from "easy/plugin-sdk/directory-runtime";
+import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/setup";
 import { listAccountIds, resolveAccount } from "./accounts.js";
 import { sendMessage, sendFileUrl } from "./client.js";
 import { SynologyChatChannelConfigSchema } from "./config-schema.js";

@@ -16,7 +16,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   insertTask,
   getTask,
@@ -25,8 +25,8 @@ import {
   updateTaskFields,
 } from "../../plugin/src/registry.js";
 import { findMissingDeclaredOutputs } from "../../plugin/src/tools/task-complete.js";
-import { TaskCompleteInput } from "openclaw/plugin-sdk/easy-tool-registry";
-import type { Job, Task } from "openclaw/plugin-sdk/easy-orchestration";
+import { TaskCompleteInput } from "easy/plugin-sdk/easy-tool-registry";
+import type { Job, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB = "job-atomic-test";
 

@@ -12,8 +12,8 @@
 // rather than importing them directly. `satisfies ChannelPlugin<...>` gives
 // us full checking at the top level.
 
-import type { ChannelPlugin } from "openclaw/plugin-sdk/core";
 import { join } from "node:path";
+import type { ChannelPlugin } from "easy/plugin-sdk/core";
 import {
   listAccountIds as listEmailAccountIds,
   parseEmailChannelConfigLenient,
@@ -21,11 +21,11 @@ import {
   type LenientEmailChannelConfig,
 } from "./accounts.js";
 import { EmailChannelRuntime, type EmailAccountRuntimeStatus } from "./host-wiring.js";
-import { InMemoryAlertEmitter, type OperatorAlertEmitter } from "./operator-alerts.js";
 import type { AcceptedEmailDispatcher } from "./host-wiring.js";
-import type { EmailChannelConfig, ResolvedEmailAccount } from "./types.js";
+import { InMemoryAlertEmitter, type OperatorAlertEmitter } from "./operator-alerts.js";
 import { emailOutbound } from "./outbound-adapter.js";
 import { canonicaliseSenders, checkAllowList } from "./security/sender-canonical.js";
+import type { EmailChannelConfig, ResolvedEmailAccount } from "./types.js";
 
 type EmailIngressExpectation = { senderIds: string[] };
 type EmailAdmissionResult = {

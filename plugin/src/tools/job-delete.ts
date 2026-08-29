@@ -23,7 +23,7 @@
 
 import { deleteJob, getJob } from "../registry.js";
 import type { WorkspaceOutcome } from "../registry.js";
-import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
+import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 
 const log = getTaggedLogger("job-delete");
 

@@ -1,4 +1,4 @@
-import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
 
 /**
  * Durable "this sync pair has been baselined" state (#467).

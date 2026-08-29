@@ -14,7 +14,7 @@ import {
 import type { DomainEvent } from "./types.js";
 
 /**
- * The plugin loader aliases `openclaw/plugin-sdk/*` onto `src/**` and compiles
+ * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles
  * it with its own jiti instance, so outside a dist runtime the bus module is
  * evaluated a second time in a registry of its own. The bus exists to be ONE
  * bus per process: the sinks are registered once at boot from the plugin's
@@ -44,7 +44,7 @@ describe("domain event bus across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of the bus in its graph.
-    expect(aliasMap["openclaw/plugin-sdk/easy-domain-events"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["easy/plugin-sdk/easy-domain-events"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/easy-domain-events\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
@@ -52,7 +52,7 @@ describe("domain event bus across plugin loader module graphs", () => {
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-      "openclaw/plugin-sdk/easy-domain-events",
+      "easy/plugin-sdk/easy-domain-events",
     )) as PluginSdkDomainEvents;
   });
 

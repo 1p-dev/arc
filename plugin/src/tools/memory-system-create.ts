@@ -51,16 +51,16 @@ import {
   repairedMemorySpaceWriteContract,
   writeContractRequiresEngramCleanup,
 } from "../memory-system-scaffold.js";
-import { emitMemorySystemsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { emitMemorySystemsUpdated } from "easy/plugin-sdk/easy-domain-events";
 import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "./workspace-manager.js";
-import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "openclaw/plugin-sdk/projects";
+import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "easy/plugin-sdk/projects";
 import {
   setGlobalMemoryAccess,
   setProjectMemoryAccess,
   type MemoryLinkPolicy,
 } from "../memory-connections.js";
-import { resolveCreationProjectIds } from "openclaw/plugin-sdk/projects";
-import { getProject, getSessionProjectId } from "openclaw/plugin-sdk/projects";
+import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
+import { getProject, getSessionProjectId } from "easy/plugin-sdk/projects";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

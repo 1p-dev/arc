@@ -13,7 +13,7 @@
  * config file's mtime changes.
  *
  * The cache lives on a `Symbol.for` slot rather than in a module variable
- * because the plugin loader compiles `openclaw/plugin-sdk/easy-agents` in a
+ * because the plugin loader compiles `easy/plugin-sdk/easy-agents` in a
  * registry of its own: this module is evaluated twice, and two module-scoped
  * caches would mean `invalidateSandboxCache()` -- called by the writers after a
  * config change -- clearing only the copy the writer happens to hold. The other

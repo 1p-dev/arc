@@ -13,7 +13,7 @@
 // discovery fetch is cheap, and it keeps the stored credential shape identical
 // to the other OAuth providers (access/refresh/expires/clientId).
 
-import type { ResolvedOAuthCredential } from "openclaw/plugin-sdk/provider-auth";
+import type { ResolvedOAuthCredential } from "easy/plugin-sdk/provider-auth";
 
 const XAI_OAUTH_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828";
 const XAI_OAUTH_ISSUER = "https://auth.x.ai";

@@ -1,5 +1,5 @@
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import {
   type CapturedLlmInput,
@@ -10,14 +10,14 @@ import {
   summariseTools,
 } from "../prompt-capture.js";
 import { workspaceList } from "../tools/workspace-manager.js";
-import { emitWorkspaceFilesUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
 import {
   clearFailures,
   detectToolFailure,
   isDirectSkillSave,
   recordToolFailure,
 } from "../turn-failures.js";
-import { recordLlmInput, recordLlmOutput } from "openclaw/plugin-sdk/easy-agents";
+import { recordLlmInput, recordLlmOutput } from "easy/plugin-sdk/easy-agents";
 
 /** Tool names whose successful invocation should emit workspace.files.updated. */
 const FILE_WRITE_TOOLS = new Set(["write", "edit"]);

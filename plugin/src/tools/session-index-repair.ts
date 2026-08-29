@@ -45,14 +45,14 @@
 import * as path from "path";
 import * as fs from "fs";
 
-import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
-import { loadSessionStore, parseAgentIdFromKey } from "openclaw/plugin-sdk/easy-session-files";
+import { getStateDir } from "easy/plugin-sdk/easy-paths";
+import { loadSessionStore, parseAgentIdFromKey } from "easy/plugin-sdk/easy-session-files";
 import {
   sessionIndexList,
   sessionIndexRepairSessionIds,
   type SessionIndexSessionIdRepairEntry,
 } from "../session-index.js";
-import { emitSessionIndexUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { emitSessionIndexUpdated } from "easy/plugin-sdk/easy-domain-events";
 
 const DEFAULT_MAX_FIXES = 200;
 const HARD_CEILING_MAX_FIXES = 5000;

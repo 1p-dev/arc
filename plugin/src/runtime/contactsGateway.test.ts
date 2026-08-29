@@ -10,7 +10,7 @@
  * is faked, because that is the host boundary.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { registerContactsGateway } from "./contactsGateway.js";
 
 type Handler = (ctx: {

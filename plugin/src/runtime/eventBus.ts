@@ -20,7 +20,7 @@
 
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import type { FlowEvent } from "./types.js";
 
 let _api: OpenClawPluginApi | null = null;

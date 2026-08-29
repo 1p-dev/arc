@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
-import { closeDb } from "openclaw/plugin-sdk/easy-orchestration-db";
+import { closeDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { listToolsForAgent, listToolsForGroup, setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
 import { executeDynamicTool } from "../../easyclaw/src/agents/tools/dynamic/executor.js";
 import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";

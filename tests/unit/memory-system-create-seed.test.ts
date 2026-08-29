@@ -24,12 +24,12 @@ beforeAll(async () => {
   delete process.env.FOLD_URL;
   delete process.env.FOLD_TOKEN;
 
-  const { setDbPathForTests } = await import("openclaw/plugin-sdk/easy-orchestration-db");
+  const { setDbPathForTests } = await import("easy/plugin-sdk/easy-orchestration-db");
   setDbPathForTests(path.join(stateDir, "orchestration.db"));
 });
 
 afterAll(async () => {
-  const { closeDb, setDbPathForTests } = await import("openclaw/plugin-sdk/easy-orchestration-db");
+  const { closeDb, setDbPathForTests } = await import("easy/plugin-sdk/easy-orchestration-db");
   closeDb();
   setDbPathForTests(null);
   for (const [key, value] of Object.entries(savedEnv)) {
@@ -51,7 +51,7 @@ function seedAgentWorkspace(db: DatabaseSync, agentId: string, localPath: string
 
 describe("memory_system_create seed_files", () => {
   it("writes seeds into memory/inbox at create time for another agent's primary", async () => {
-    const { getDb } = await import("openclaw/plugin-sdk/easy-orchestration-db");
+    const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
     const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
 
     const workspace = path.join(stateDir, "agent-sandy");
@@ -77,7 +77,7 @@ describe("memory_system_create seed_files", () => {
   });
 
   it("rejects path-shaped and oversized seed names, and reports refresh skips", async () => {
-    const { getDb } = await import("openclaw/plugin-sdk/easy-orchestration-db");
+    const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
     const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
     const tool = createMemorySystemCreateTool();
 
@@ -116,7 +116,7 @@ describe("rebuilding under a deleted agent's leftovers", () => {
   // primary Memory Space at all until the leftover is cleared. Neither the
   // seeds nor the readme get a chance to matter.
   it("refuses to create the new primary while the old folder is still there", async () => {
-    const { getDb } = await import("openclaw/plugin-sdk/easy-orchestration-db");
+    const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
     const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
 
     const workspace = path.join(stateDir, "agent-ghost");
@@ -146,7 +146,7 @@ describe("rebuilding under a deleted agent's leftovers", () => {
   });
 
   it("succeeds once the leftover folder is cleared", async () => {
-    const { getDb } = await import("openclaw/plugin-sdk/easy-orchestration-db");
+    const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
     const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
 
     const workspace = path.join(stateDir, "agent-phoenix");

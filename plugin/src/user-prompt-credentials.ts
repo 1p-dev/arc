@@ -8,7 +8,7 @@
 
 import { mkdir, open, readFile, readdir, rename, unlink } from "fs/promises";
 import path from "path";
-import { resolveCredentialLayout } from "openclaw/plugin-sdk/state-paths";
+import { resolveCredentialLayout } from "easy/plugin-sdk/state-paths";
 
 function resolveCredentialsRoot(): string {
   return resolveCredentialLayout().legacyUserPromptCredentialsDir;

@@ -1,7 +1,7 @@
-import { loadConfig, type OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import { resolveMarkdownTableMode } from "openclaw/plugin-sdk/config-runtime";
-import { kindFromMime } from "openclaw/plugin-sdk/media-runtime";
-import { resolveOutboundAttachmentFromUrl } from "openclaw/plugin-sdk/media-runtime";
+import { loadConfig, type OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
+import { kindFromMime } from "easy/plugin-sdk/media-runtime";
+import { resolveOutboundAttachmentFromUrl } from "easy/plugin-sdk/media-runtime";
 import { resolveSignalAccount } from "./accounts.js";
 import { signalRpcRequest } from "./client.js";
 import { markdownToSignalText, type SignalTextStyleRange } from "./format.js";

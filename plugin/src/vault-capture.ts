@@ -4,7 +4,7 @@ import {
   type VaultAuthorizationContext,
   type VaultItemKind,
   type VaultItemMetadata,
-} from "openclaw/plugin-sdk/vault";
+} from "easy/plugin-sdk/vault";
 import { USER_PROMPT_CREDENTIAL_NAME_RE } from "./user-prompt-credentials.js";
 
 export const VAULT_CAPTURE_MAX_BYTES = 1024 * 1024;

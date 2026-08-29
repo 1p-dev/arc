@@ -15,11 +15,11 @@
 import * as fs from "fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import * as nodePath from "path";
-import { getWorkspacesDir, statePath } from "openclaw/plugin-sdk/easy-paths";
-import { partitionBindingsForDeletedAgent } from "openclaw/plugin-sdk/config-runtime";
-import { mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
-import { deleteLinksForEntity } from "openclaw/plugin-sdk/projects";
-import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
+import { getWorkspacesDir, statePath } from "easy/plugin-sdk/easy-paths";
+import { partitionBindingsForDeletedAgent } from "easy/plugin-sdk/config-runtime";
+import { mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
+import { deleteLinksForEntity } from "easy/plugin-sdk/projects";
+import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
 
 export interface TeardownLogger {
   info?: (msg: string) => void;
@@ -163,7 +163,7 @@ export async function teardownAgentRegistration(params: {
 
   let db: DatabaseSync | null = null;
   try {
-    const { getDb } = await import("openclaw/plugin-sdk/easy-orchestration-db");
+    const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
     db = getDb();
   } catch (err) {
     record("plugin_db_open", false, String(err));
@@ -310,7 +310,7 @@ export async function teardownAgentRegistration(params: {
   //    cached copy too so a recreated agent on the same id cannot inherit the
   //    dead agent's role, domain and strengths.
   try {
-    const { clearAgentProfileCache } = await import("openclaw/plugin-sdk/agent-runtime");
+    const { clearAgentProfileCache } = await import("easy/plugin-sdk/agent-runtime");
     await fs.unlink(statePath("agents", agentId, "profile.json")).catch(() => {});
     clearAgentProfileCache(agentId);
     record("registry_and_profile", true);

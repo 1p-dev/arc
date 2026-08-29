@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import { resolveStateDir } from "openclaw/plugin-sdk/state-paths";
+import { resolveStateDir } from "easy/plugin-sdk/state-paths";
 import {
   createDedupeCache,
   createPersistentDedupe,

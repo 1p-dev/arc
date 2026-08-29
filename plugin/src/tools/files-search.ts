@@ -17,7 +17,7 @@ import {
   getAgentWorkspaceIdSync,
   workspaceGetDefault,
 } from "./workspace-manager.js";
-import { toolErrorResult } from "openclaw/plugin-sdk/easy-tool-registry";
+import { toolErrorResult } from "easy/plugin-sdk/easy-tool-registry";
 
 const DEFAULT_TIMEOUT_MS = 2000;
 const DEFAULT_FTS5_LIMIT = 5;

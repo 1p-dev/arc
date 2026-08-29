@@ -1,8 +1,8 @@
 import { randomUUID } from "crypto";
-import { TaskApprovePlanInput } from "openclaw/plugin-sdk/easy-tool-registry";
+import { TaskApprovePlanInput } from "easy/plugin-sdk/easy-tool-registry";
 import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, updateTaskFields } from "../registry.js";
 import { planLifecycleRejection } from "./task-plan-routing.js";
-import type { MailboxMessage } from "openclaw/plugin-sdk/easy-orchestration";
+import type { MailboxMessage } from "easy/plugin-sdk/easy-orchestration";
 
 export function createTaskApprovePlanTool(agentId?: string) {
   return {

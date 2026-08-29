@@ -1,6 +1,6 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
+import { mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
 import type { AgentSpec } from "./agent-spec.js";
 
 /** Minimal logger surface (matches `api.logger`). */
@@ -223,7 +223,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
   //      - template's `category` (from the source pack) → that name
   //      - otherwise → title-case domain, or "Custom"
   try {
-    const { setAgentTags } = await import("openclaw/plugin-sdk/easy-projects-scope");
+    const { setAgentTags } = await import("easy/plugin-sdk/easy-projects-scope");
     const tags: string[] = [];
     if (draft.sandbox) tags.push("Customer Facing");
     let categoryTag: string | null = null;

@@ -18,7 +18,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { emitMemorySystemsUpdated } from "openclaw/plugin-sdk/easy-domain-events";
+import { emitMemorySystemsUpdated } from "easy/plugin-sdk/easy-domain-events";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "./memory-system-primary.js";
 import {
   ensureNewMemorySpaceDirectories,
@@ -38,7 +38,7 @@ import {
   type AccessJson,
   type MemorySystemSettings,
 } from "./memory-systems.js";
-import { getWorkspacesDir, workspaceDir } from "openclaw/plugin-sdk/easy-paths";
+import { getWorkspacesDir, workspaceDir } from "easy/plugin-sdk/easy-paths";
 import {
   getAgentWorkspacePathSync,
   workspaceFindByLocalPath,

@@ -31,8 +31,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
-import { closeDb, getDb, setDbPathForTests } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { createProject, linkEntity } from "openclaw/plugin-sdk/projects";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { createProject, linkEntity } from "easy/plugin-sdk/projects";
 import { checkJob } from "../../plugin/src/orchestrator.js";
 import {
   getTask,
@@ -48,8 +48,8 @@ import { createTaskRejectPlanTool } from "../../plugin/src/tools/task-reject-pla
 import { createTaskSubmitPlanTool } from "../../plugin/src/tools/task-submit-plan.js";
 import { planLifecycleRejection } from "../../plugin/src/tools/task-plan-routing.js";
 import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
-import type { TaggedLogger } from "openclaw/plugin-sdk/easy-infra";
-import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
+import type { TaggedLogger } from "easy/plugin-sdk/easy-infra";
+import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "55555555-5555-4555-8555-555555555555";
 const RUN_ID = "66666666-6666-4666-8666-666666666666";

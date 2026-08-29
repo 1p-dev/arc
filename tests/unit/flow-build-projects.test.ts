@@ -22,14 +22,14 @@ vi.mock("../../plugin/src/flowRuntimeGateway.js", () => ({
   createFlowdownCompilerBuildAdmission: mocks.createFlowdownCompilerBuildAdmission,
 }));
 
-vi.mock("openclaw/plugin-sdk/projects", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/projects")>()),
+vi.mock("easy/plugin-sdk/projects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/projects")>()),
   flowProjectEntityId: (workspaceId: string, flowName: string) => `${workspaceId}::${flowName}`,
   resolveCreationProjectIds: mocks.resolveCreationProjectIds,
 }));
 
-vi.mock("openclaw/plugin-sdk/easy-projects-scope", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-projects-scope")>()),
+vi.mock("easy/plugin-sdk/easy-projects-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-projects-scope")>()),
   ensureProjectEntityLinked: mocks.ensureProjectEntityLinked,
 }));
 

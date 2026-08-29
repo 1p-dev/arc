@@ -14,7 +14,7 @@ import {
   type VaultSearchPage,
   type VaultSearchResult,
   type VaultUsePolicy,
-} from "openclaw/plugin-sdk/vault";
+} from "easy/plugin-sdk/vault";
 import {
   createVaultAgentContext,
   isVaultAgentSurfaceAllowed,
@@ -23,8 +23,8 @@ import {
   type VaultProjectIdResolver,
   type VaultToolContext,
 } from "../vault-access.js";
-import { getAgentProfile } from "openclaw/plugin-sdk/easy-agents";
-import { getProject } from "openclaw/plugin-sdk/projects";
+import { getAgentProfile } from "easy/plugin-sdk/easy-agents";
+import { getProject } from "easy/plugin-sdk/projects";
 import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-broker-control.js";
 import {
   InvalidVaultGenerateSpecError,

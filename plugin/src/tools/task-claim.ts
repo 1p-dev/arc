@@ -1,12 +1,12 @@
 import * as fs from "fs/promises";
-import { TaskClaimInput } from "openclaw/plugin-sdk/easy-tool-registry";
+import { TaskClaimInput } from "easy/plugin-sdk/easy-tool-registry";
 import { appendActivity, buildActivity, getJob, getTask, recordTaskSession, upsertJobTeamMember, listTasks, claimTaskConditional, updateTaskFields } from "../registry.js";
-import { getAgentProfile } from "openclaw/plugin-sdk/easy-agents";
+import { getAgentProfile } from "easy/plugin-sdk/easy-agents";
 import { validateJobAgentMembership } from "../job-project-scope.js";
-import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
+import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { governorCheck } from "../resource-governor.js";
 import { resolveJobPlanLocation } from "../job-plan-progress.js";
-import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
+import type { Job } from "easy/plugin-sdk/easy-orchestration";
 import { getWorkerRunBySession, resumeWorkerSessionForActiveClaim } from "../worker-ledger.js";
 
 const log = getTaggedLogger("task-claim");
@@ -68,7 +68,7 @@ async function buildPlanContext(job: Job): Promise<
 export type ClaimTaskResult =
   | {
       ok: true;
-      task: import("openclaw/plugin-sdk/easy-orchestration").Task;
+      task: import("easy/plugin-sdk/easy-orchestration").Task;
       plan: Awaited<ReturnType<typeof buildPlanContext>>;
       delegated: boolean;
     }

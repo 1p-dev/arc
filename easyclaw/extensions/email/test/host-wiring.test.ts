@@ -4,18 +4,18 @@
 // Asserts the SPEC contract: accepted messages dispatch, bounces never
 // dispatch (go to operator only), outbound threading works across sends.
 
-import { describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PluginRuntime } from "openclaw/plugin-sdk/core";
+import type { PluginRuntime } from "easy/plugin-sdk/core";
+import { describe, expect, it, vi } from "vitest";
 import { EmailChannelRuntime, type AcceptedEmailDispatcher } from "../src/host-wiring.js";
+import type { ImapClient, ImapClientFactory } from "../src/inbound/imap-monitor.js";
 import { InMemoryAlertEmitter } from "../src/operator-alerts.js";
+import type { SmtpSendInput, SmtpSendResult, SmtpTransport } from "../src/outbound/smtp-adapter.js";
 import { setEmailRuntime } from "../src/runtime.js";
 import { InMemoryThreadStore } from "../src/thread-store.js";
-import type { ImapClient, ImapClientFactory } from "../src/inbound/imap-monitor.js";
-import type { SmtpSendInput, SmtpSendResult, SmtpTransport } from "../src/outbound/smtp-adapter.js";
 import type { EmailChannelConfig } from "../src/types.js";
 
 class FakeImap extends EventEmitter implements ImapClient {
@@ -220,7 +220,9 @@ describe("EmailChannelRuntime — end-to-end", () => {
         stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-outbound-key-")),
       });
       await rt.start();
-      expect(rt.sessionKeyForOutbound("support", "Alice+case@Example.com")).toBe("central-email-key");
+      expect(rt.sessionKeyForOutbound("support", "Alice+case@Example.com")).toBe(
+        "central-email-key",
+      );
       expect(buildAgentSessionKey).toHaveBeenCalledWith({
         agentId: "main",
         channel: "email",
@@ -315,8 +317,14 @@ describe("EmailChannelRuntime — end-to-end", () => {
       const dispatched: Array<{ senderId: string }> = [];
       const fake = new FakeImap();
       fake.queue([
-        { uid: 1, raw: `From: alice@customer.com\nTo: s@x.com\nMessage-ID: <a@h>\nSubject: a\n\nbody a` },
-        { uid: 2, raw: `From: bob@customer.com\nTo: s@x.com\nMessage-ID: <b@h>\nSubject: b\n\nbody b` },
+        {
+          uid: 1,
+          raw: `From: alice@customer.com\nTo: s@x.com\nMessage-ID: <a@h>\nSubject: a\n\nbody a`,
+        },
+        {
+          uid: 2,
+          raw: `From: bob@customer.com\nTo: s@x.com\nMessage-ID: <b@h>\nSubject: b\n\nbody b`,
+        },
       ]);
       const factory: ImapClientFactory = () => fake;
 
@@ -352,7 +360,10 @@ describe("EmailChannelRuntime — end-to-end", () => {
     await withEnv("pw", async () => {
       const fake = new FakeImap();
       fake.queue([
-        { uid: 1, raw: `From: alice@example.com\nTo: support@example.com\nMessage-ID: <retry@h>\nSubject: retry\n\nbody` },
+        {
+          uid: 1,
+          raw: `From: alice@example.com\nTo: support@example.com\nMessage-ID: <retry@h>\nSubject: retry\n\nbody`,
+        },
       ]);
       const attempts: unknown[] = [];
       const errors: string[] = [];

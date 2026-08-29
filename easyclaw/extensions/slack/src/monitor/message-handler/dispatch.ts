@@ -1,19 +1,19 @@
-import { resolveHumanDelayConfig } from "openclaw/plugin-sdk/agent-runtime";
+import { resolveHumanDelayConfig } from "easy/plugin-sdk/agent-runtime";
 import {
   logAckFailure,
   logTypingFailure,
   removeAckReactionAfterReply,
-} from "openclaw/plugin-sdk/channel-feedback";
-import { createChannelReplyPipeline } from "openclaw/plugin-sdk/channel-reply-pipeline";
-import { resolveStorePath, updateLastRoute } from "openclaw/plugin-sdk/config-runtime";
-import { resolveAgentOutboundIdentity } from "openclaw/plugin-sdk/outbound-runtime";
-import { clearHistoryEntriesIfEnabled } from "openclaw/plugin-sdk/reply-history";
-import { resolveSendableOutboundReplyParts } from "openclaw/plugin-sdk/reply-payload";
-import { dispatchInboundMessage } from "openclaw/plugin-sdk/reply-runtime";
-import { createReplyDispatcherWithTyping } from "openclaw/plugin-sdk/reply-runtime";
-import type { ReplyPayload } from "openclaw/plugin-sdk/reply-runtime";
-import { danger, logVerbose, shouldLogVerbose } from "openclaw/plugin-sdk/runtime-env";
-import { resolvePinnedMainDmOwnerFromAllowlist } from "openclaw/plugin-sdk/security-runtime";
+} from "easy/plugin-sdk/channel-feedback";
+import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
+import { resolveStorePath, updateLastRoute } from "easy/plugin-sdk/config-runtime";
+import { resolveAgentOutboundIdentity } from "easy/plugin-sdk/outbound-runtime";
+import { clearHistoryEntriesIfEnabled } from "easy/plugin-sdk/reply-history";
+import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
+import { dispatchInboundMessage } from "easy/plugin-sdk/reply-runtime";
+import { createReplyDispatcherWithTyping } from "easy/plugin-sdk/reply-runtime";
+import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
+import { danger, logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
+import { resolvePinnedMainDmOwnerFromAllowlist } from "easy/plugin-sdk/security-runtime";
 import { editSlackMessage, reactSlackMessage, removeSlackReaction } from "../../actions.js";
 import { createSlackDraftStream } from "../../draft-stream.js";
 import { normalizeSlackOutboundText } from "../../format.js";
