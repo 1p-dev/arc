@@ -35,10 +35,13 @@ licence.
 
 ## Naming
 
-The directory is `easyclaw/`, but the npm package name remains `openclaw`
-(see [package.json](package.json)). Do not rename the package: the plugin SDK
-import path (`openclaw/plugin-sdk/...`), the runtime jiti alias, bare-metal
-install paths and the state-dir conventions all key off the package name.
+The directory is `easyclaw/`; the npm package is `easy` (see
+[package.json](package.json)), renamed from `openclaw` on 2026-08-29. The plugin
+SDK import path is `easy/plugin-sdk/...`. The old `openclaw/plugin-sdk/...`
+spelling still resolves for one release through a second `node_modules` link
+and the loader's alias map, both onto the same files, so a not-yet-converted
+plugin keeps loading and no SDK singleton is evaluated twice. The directory
+itself is renamed to `gateway/` at the end of the migration.
 
 ## Building
 

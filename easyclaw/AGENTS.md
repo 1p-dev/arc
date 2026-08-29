@@ -6,9 +6,13 @@ gateway codebase: change it directly, no upstream rebases, no patch discipline.
 Read the repository root [AGENTS.md](../AGENTS.md) first; this file adds only
 easyclaw-specific rules.
 
-The npm package name stays `openclaw` even though the directory is
-`easyclaw/`. Never rename the package: `openclaw/plugin-sdk` imports, the
-runtime jiti alias, install paths and state-dir conventions key off it.
+The npm package is `easy` (renamed from `openclaw` on 2026-08-29, R1 step 4)
+even though the directory is still `easyclaw/`. Import the plugin SDK as
+`easy/plugin-sdk/<subpath>`. The pre-rename `openclaw/plugin-sdk/*` spelling
+keeps resolving for one release, onto the SAME files: the image links
+`node_modules/openclaw` beside `node_modules/easy`, and the loader's alias map
+emits both keys for one target. The pair lives in `src/canon/env-names.ts`
+(`GATEWAY_PACKAGE_NAMES`); do not restate it, and do not add a third spelling.
 
 ## Structure
 
@@ -48,7 +52,7 @@ runtime jiti alias, install paths and state-dir conventions key off it.
   module in production paths; use a `*.runtime.ts` boundary for lazy loading,
   and check `pnpm build` output for `[INEFFECTIVE_DYNAMIC_IMPORT]` warnings.
 - Extension boundaries: extension production code imports only
-  `openclaw/plugin-sdk/<subpath>` plus its own local barrels — never core
+  `easy/plugin-sdk/<subpath>` plus its own local barrels — never core
   `src/**`, `src/plugin-sdk-internal/**`, or another extension's `src/**`.
   Add a public SDK subpath when a new seam is needed.
 - No prototype-mutation class composition; use explicit inheritance or helper
