@@ -8,8 +8,8 @@ import {
   DEV_FAKE_PROVIDER_ID,
   buildProviderEntry,
   devFakeAgentId,
-} from "../../plugin/src/dev-fake-provider/catalog.js";
-import { reconcileDevFakeConfig } from "../../plugin/src/dev-fake-provider/index.js";
+} from "../../easyclaw/src/dev-fake/catalog.js";
+import { reconcileDevFakeConfig } from "../../easyclaw/src/dev-fake/index.js";
 import { ensureCoreAgents } from "../../plugin/src/agent-provision.js";
 
 /**

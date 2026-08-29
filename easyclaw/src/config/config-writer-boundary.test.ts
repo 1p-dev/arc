@@ -543,14 +543,15 @@ describe("production config writer boundary", () => {
       // follows the code: this writer must still go through mutateConfigFile.
       "easyclaw/src/gateway/server-methods/system.ts",
       "plugin/src/boot/init.ts",
-      "plugin/src/dev-fake-provider/index.ts",
+      // Gateway-owned since chunk 11; a pin by path follows the file it pins.
+      "easyclaw/src/dev-fake/index.ts",
     ]) {
       const source = await readRepoSource(caller);
       expect(source, caller).toMatch(/\bmutateConfigFile\b/u);
       expect(source, caller).not.toMatch(/\bwriteConfigAtomic(?:Sync)?\b/u);
     }
 
-    const devFakeSource = await readRepoSource("plugin/src/dev-fake-provider/index.ts");
+    const devFakeSource = await readRepoSource("easyclaw/src/dev-fake/index.ts");
     expect(devFakeSource).toMatch(
       /label:\s*"dev-fake-provider-reconcile",\s*agentFileReviveIds,\s*agentFileDeleteIds,/u,
     );

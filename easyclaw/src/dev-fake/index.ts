@@ -14,9 +14,12 @@
 // Config writes use the shared config transaction so concurrent boot writers
 // cannot erase one another's changes.
 
-import { mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
+import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import * as path from "node:path";
-import { statePath, workspaceDir as workspaceDirFor } from "easy/plugin-sdk/easy-paths";
+import {
+  easyStatePath as statePath,
+  easyWorkspaceDir as workspaceDirFor,
+} from "../canon/paths.js";
 
 import {
   DEV_FAKE_MODELS,
@@ -31,9 +34,9 @@ import {
 } from "./catalog.js";
 import { createDevFakeServer } from "./server.js";
 import { reconcileDevFakeRouting } from "./routing.js";
-import { bootstrapAgentWorkspace } from "easy/plugin-sdk/easy-agent-provisioning";
-import { ensureAuthProfileSymlink } from "easy/plugin-sdk/easy-agent-provisioning";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
+import { bootstrapAgentWorkspace } from "../agents/registry/agent-workspace-bootstrap.js";
+import { ensureAuthProfileSymlink } from "../agents/auth-profiles/symlinks.js";
+import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
 
 type Logger = { info: (m: string) => void; warn: (m: string) => void };
 

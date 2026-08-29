@@ -229,6 +229,10 @@
       "types": "./dist/plugin-sdk/easy-context-sources.d.ts",
       "default": "./dist/plugin-sdk/easy-context-sources.js"
     },
+    "./plugin-sdk/easy-dev-fake": {
+      "types": "./dist/plugin-sdk/easy-dev-fake.d.ts",
+      "default": "./dist/plugin-sdk/easy-dev-fake.js"
+    },
     "./plugin-sdk/easy-diagnostic-tools": {
       "types": "./dist/plugin-sdk/easy-diagnostic-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-diagnostic-tools.js"

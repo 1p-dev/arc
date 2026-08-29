@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * `dev-fake-provider/routing.ts` had no coverage. It is the one boot step of
+ * `dev-fake/routing.ts` (gateway-owned since chunk 11) had no coverage. It is the one boot step of
  * this fixture that talks to the router, and it runs on EVERY boot -- including
  * with the flag off, where its job is to remove the fake routes. Two properties
  * matter and neither was held:
@@ -18,12 +18,17 @@ const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
 let table: Record<string, unknown> = {};
 let failuresRemaining = 0;
 
-vi.mock("easy/plugin-sdk/easy-gateway", () => ({
+/**
+ * The reconcile moved to the gateway in chunk 11 and imports the loopback
+ * client DIRECTLY, so mocking `easy/plugin-sdk/easy-gateway` would be INERT --
+ * and not silently: every case would spend its six retries against a real
+ * connection before failing. Enumerated rather than spread over
+ * `importOriginal`, because the real client's graph reaches the session tools
+ * and fails at import in a unit suite.
+ */
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
-  createPluginSubagentBackend: vi.fn(),
-  shouldFallbackToLoopbackSubagent: vi.fn(() => false),
-  createLoopbackGatewaySubagentBackend: vi.fn(),
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
     fn({
       request: async (method: string, params: Record<string, unknown>) => {
@@ -39,10 +44,10 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
 }));
 
 const { reconcileDevFakeRouting } = await import(
-  "../../plugin/src/dev-fake-provider/routing.js"
+  "../../easyclaw/src/dev-fake/routing.js"
 );
 const { applyDevFakeRoutingMutations } = await import(
-  "../../plugin/src/dev-fake-provider/routing-table.js"
+  "../../easyclaw/src/dev-fake/routing-table.js"
 );
 
 function makeLogger() {

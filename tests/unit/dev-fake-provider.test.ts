@@ -20,9 +20,9 @@ import {
   DEV_FAKE_TOOL_MODEL_ID,
   devFakeAgentId,
   devFakeAgentToolProfile,
-} from "../../plugin/src/dev-fake-provider/catalog.js";
-import { applyDevFakeMutations } from "../../plugin/src/dev-fake-provider/index.js";
-import { applyDevFakeRoutingMutations } from "../../plugin/src/dev-fake-provider/routing-table.js";
+} from "../../easyclaw/src/dev-fake/catalog.js";
+import { applyDevFakeMutations } from "../../easyclaw/src/dev-fake/index.js";
+import { applyDevFakeRoutingMutations } from "../../easyclaw/src/dev-fake/routing-table.js";
 import {
   buildCompactionFixtureReply,
   buildReply,
@@ -41,7 +41,7 @@ import {
   parseToolChainCommand,
   parseToolLoopCommand,
   validateV2CompactionTransport,
-} from "../../plugin/src/dev-fake-provider/server.js";
+} from "../../easyclaw/src/dev-fake/server.js";
 
 const ISO = "2026-06-02T00:00:00Z";
 const COMPACTION_ENTRY_A =
