@@ -16,7 +16,7 @@
  *
  * The registrations, and who owns each:
  *   1. the module            easyclaw/src/plugin-sdk/<name>.ts    -- YOURS, must exist first
- *   2. the entrypoint        easyclaw/scripts/lib/plugin-sdk-entrypoints.json
+ *   2. the entrypoint        easyclaw/scripts/lib/plugin-sdk-entrypoints/<name>.json
  *   3. the package export    easyclaw/package.json  "./plugin-sdk/<name>"
  *   4. the ambient block     plugin/src/types/openclaw-plugin-sdk[-<name>].d.ts
  *   5. the tests alias       tests/vitest.config.ts (before the last-resort catch-all)
@@ -76,7 +76,9 @@ const ROOT = path.resolve(args.flags.root ?? path.resolve(HERE, "..", ".."));
 
 const paths = {
   seamModule: (name) => path.join(ROOT, "easyclaw/src/plugin-sdk", `${name}.ts`),
-  entrypoints: path.join(ROOT, "easyclaw/scripts/lib/plugin-sdk-entrypoints.json"),
+  entrypointsDir: path.join(ROOT, "easyclaw/scripts/lib/plugin-sdk-entrypoints"),
+  entrypointFile: (name) =>
+    path.join(ROOT, "easyclaw/scripts/lib/plugin-sdk-entrypoints", `${name}.json`),
   packageJson: path.join(ROOT, "easyclaw/package.json"),
   typesDir: path.join(ROOT, "plugin/src/types"),
   testsVitest: path.join(ROOT, "tests/vitest.config.ts"),
@@ -173,12 +175,29 @@ function budgetRow(name) {
 
 // ------------------------------------------------------------ the writes ---
 
+function readEntrypoints() {
+  if (!fs.existsSync(paths.entrypointsDir)) return [];
+  return fs
+    .readdirSync(paths.entrypointsDir)
+    .filter((file) => file.endsWith(".json"))
+    .map((file) => file.slice(0, -".json".length))
+    .sort();
+}
+
+// ONE FILE PER SUBPATH, named for the subpath. The list used to be a single
+// JSON array this appended to, so every lane's entry landed on the same line --
+// the last one before the closing bracket -- and two lanes registering two
+// unrelated seams on the same afternoon rebased into a conflict in a file
+// neither had read (three times on 2026-08-29). Two new files cannot conflict:
+// git has nothing to reconcile.
 function addEntrypoint(name, changed) {
-  const entries = readJson(paths.entrypoints);
-  if (entries.includes(name)) return;
-  entries.push(name);
-  write(paths.entrypoints, `${JSON.stringify(entries, null, 2)}\n`);
-  changed.push(`entrypoints json: appended "${name}" (${entries.length} entries)`);
+  const file = paths.entrypointFile(name);
+  if (fs.existsSync(file)) return;
+  fs.mkdirSync(paths.entrypointsDir, { recursive: true });
+  write(file, `${JSON.stringify({ subpath: name }, null, 2)}\n`);
+  changed.push(
+    `entrypoint: wrote ${path.relative(ROOT, file)} (${readEntrypoints().length} entries)`,
+  );
 }
 
 function addPackageExport(name, changed) {
@@ -390,7 +409,8 @@ function checkSeam(name, context) {
   const imported = context.imported.has(name);
 
   if (!fs.existsSync(paths.seamModule(name))) gaps.push(`module easyclaw/src/plugin-sdk/${name}.ts missing`);
-  if (!context.entrypoints.includes(name)) gaps.push("entrypoint missing from plugin-sdk-entrypoints.json");
+  if (!context.entrypoints.includes(name))
+    gaps.push(`no entrypoint file scripts/lib/plugin-sdk-entrypoints/${name}.json`);
 
   const exportKey = `./plugin-sdk/${name}`;
   const exported = context.pkgExports[exportKey];
@@ -415,7 +435,7 @@ function checkSeam(name, context) {
 
 function checkContext() {
   return {
-    entrypoints: readJson(paths.entrypoints),
+    entrypoints: readEntrypoints(),
     pkgExports: readJson(paths.packageJson).exports ?? {},
     realSeams: fs.existsSync(paths.realSeams)
       ? Object.fromEntries(Object.entries(readJson(paths.realSeams)).filter(([k]) => !k.startsWith("_")))

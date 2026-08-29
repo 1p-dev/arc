@@ -57,7 +57,7 @@ describe("plugin-sdk package contract guardrails", () => {
     for (const reference of collectPluginSdkSubpathReferences()) {
       const missingFrom: string[] = [];
       if (!entrypoints.has(reference.subpath)) {
-        missingFrom.push("scripts/lib/plugin-sdk-entrypoints.json");
+        missingFrom.push("scripts/lib/plugin-sdk-entrypoints/<subpath>.json");
       }
       if (!exports.has(reference.subpath)) {
         missingFrom.push("package.json exports");

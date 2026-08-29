@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { pluginSdkSubpaths } from "./lib/plugin-sdk-entries.mjs";
 import {
   collectTypeScriptFilesFromRoots,
   resolveSourceRoots,
@@ -23,10 +24,7 @@ function readPackageExports() {
 }
 
 function readEntrypoints() {
-  const entrypoints = JSON.parse(
-    readFileSync(path.join(repoRoot, "scripts/lib/plugin-sdk-entrypoints.json"), "utf8"),
-  );
-  return new Set(entrypoints.filter((entry) => entry !== "index"));
+  return new Set(pluginSdkSubpaths);
 }
 
 function normalizePath(filePath) {
@@ -83,7 +81,7 @@ async function collectViolations() {
 
       const missingFrom = [];
       if (!entrypoints.has(subpath)) {
-        missingFrom.push("scripts/lib/plugin-sdk-entrypoints.json");
+        missingFrom.push("scripts/lib/plugin-sdk-entrypoints/<subpath>.json");
       }
       if (!exports.has(subpath)) {
         missingFrom.push("package.json exports");

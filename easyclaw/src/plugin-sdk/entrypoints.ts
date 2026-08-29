@@ -1,6 +1,35 @@
-import pluginSdkEntryList from "../../scripts/lib/plugin-sdk-entrypoints.json" with { type: "json" };
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-export const pluginSdkEntrypoints = [...pluginSdkEntryList];
+/**
+ * The plugin-sdk entrypoint list, assembled from ONE FILE PER SUBPATH in
+ * `scripts/lib/plugin-sdk-entrypoints/`. The file name is the datum.
+ *
+ * The list was a single JSON array until 2026-08-29, when three pairs of lanes
+ * each conflicted on the one line every `add-seam` run appended to. A directory
+ * has no shared insertion point.
+ *
+ * This module is imported by tests only -- nothing under `src/` imports it and
+ * `entrypoints` is not itself an SDK subpath, so it is never bundled into
+ * `dist/`. That is what makes a directory read safe here; a shipped module would
+ * still need the static import, because `scripts/` is not in the published
+ * package.
+ */
+const ENTRY_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "scripts",
+  "lib",
+  "plugin-sdk-entrypoints",
+);
+
+export const pluginSdkEntrypoints: string[] = fs
+  .readdirSync(ENTRY_DIR)
+  .filter((file) => file.endsWith(".json"))
+  .map((file) => file.slice(0, -".json".length))
+  .sort();
 
 export const pluginSdkSubpaths = pluginSdkEntrypoints.filter((entry) => entry !== "index");
 

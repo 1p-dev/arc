@@ -66,7 +66,13 @@ function fixture(): string {
     "easyclaw/src/plugin-sdk/easy-fixture.ts",
     `import { leaf } from "./leaf";\nexport const fixtureValue = leaf;\nexport function fixtureFn() {\n  return fixtureValue;\n}\n`,
   );
-  put(root, "easyclaw/scripts/lib/plugin-sdk-entrypoints.json", `["index", "easy-old"]\n`);
+  for (const entry of ["index", "easy-old"]) {
+    put(
+      root,
+      `easyclaw/scripts/lib/plugin-sdk-entrypoints/${entry}.json`,
+      `${JSON.stringify({ subpath: entry }, null, 2)}\n`,
+    );
+  }
   put(
     root,
     "easyclaw/package.json",
@@ -139,7 +145,7 @@ describe("add-seam.mjs", () => {
     // Before: the seam module exists and nothing else knows about it.
     const before = run(root, ["--check", "easy-fixture"]);
     expect(before.status).toBe(1);
-    expect(before.stdout).toContain("entrypoint missing");
+    expect(before.stdout).toContain("no entrypoint file");
     expect(before.stdout).toContain("no ambient declare block");
     expect(before.stdout).toContain("no SEAM_BUDGETS row");
 
@@ -148,7 +154,9 @@ describe("add-seam.mjs", () => {
     expect(added.status).toBe(0);
 
     // 1. entrypoint
-    expect(readJson(root, "easyclaw/scripts/lib/plugin-sdk-entrypoints.json")).toContain("easy-fixture");
+    expect(readJson(root, "easyclaw/scripts/lib/plugin-sdk-entrypoints/easy-fixture.json")).toEqual({
+      subpath: "easy-fixture",
+    });
     // 2. package export, in the shape the exports sync writes
     expect(readJson(root, "easyclaw/package.json").exports["./plugin-sdk/easy-fixture"]).toEqual({
       types: "./dist/plugin-sdk/easy-fixture.d.ts",
@@ -236,7 +244,7 @@ describe("add-seam.mjs", () => {
     const root = fixture();
     run(root, ["easy-fixture", "--exports", path.join(root, "exports-body.d.ts")]);
     const files = [
-      "easyclaw/scripts/lib/plugin-sdk-entrypoints.json",
+      "easyclaw/scripts/lib/plugin-sdk-entrypoints/easy-fixture.json",
       "easyclaw/package.json",
       "plugin/src/types/openclaw-plugin-sdk-easy-fixture.d.ts",
       "tests/vitest.config.ts",
@@ -284,7 +292,11 @@ describe("add-seam.mjs", () => {
     const result = run(root, ["easy-imaginary", "--exports", path.join(root, "exports-body.d.ts")]);
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("write easyclaw/src/plugin-sdk/easy-imaginary.ts first");
-    expect(readJson(root, "easyclaw/scripts/lib/plugin-sdk-entrypoints.json")).not.toContain("easy-imaginary");
+    expect(
+      fs.existsSync(
+        path.join(root, "easyclaw/scripts/lib/plugin-sdk-entrypoints/easy-imaginary.json"),
+      ),
+    ).toBe(false);
   });
 
   it("--check-all names the seam with the gap and exits 1", () => {
