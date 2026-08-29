@@ -1,0 +1,127 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createJiti } from "jiti";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  buildPluginLoaderAliasMap,
+  buildPluginLoaderJitiOptions,
+} from "../../../plugins/sdk-alias.js";
+import {
+  deleteAgentToolConfig,
+  getAgentToolConfig,
+  loadToolConfigCache,
+  setAgentToolConfig,
+} from "./agent-tool-config.js";
+import { getTool, listTools, recordPluginTool } from "./catalog.js";
+
+/**
+ * Two stateful modules in this chunk, one copy of each per process.
+ *
+ * The plugin loader aliases `openclaw/plugin-sdk/*` onto `src/**` and compiles
+ * it with a jiti instance of its own, so every module behind the seam is
+ * evaluated a second time in a registry the core graph cannot see. For the
+ * catalog that would mean the tools the plugin's boot wrapper records land
+ * in one Map while a gateway reader lists the other; for the tool-config
+ * store it would mean a `setAgentToolConfig` through the seam leaves the
+ * core copy serving whatever it loaded at boot. Neither fails loudly.
+ *
+ * Each case primes one graph, writes through the other and requires the first
+ * to see the change with no reload, so a regression to a module-scoped Map or
+ * `let` turns these red rather than silent.
+ */
+
+type PluginSdkToolRegistry = typeof import("../../../plugin-sdk/easy-tool-registry.js");
+
+let pluginGraph: PluginSdkToolRegistry;
+let directory = "";
+let previousStateDir: string | undefined;
+
+beforeAll(async () => {
+  const modulePath = fileURLToPath(import.meta.url);
+  const aliasMap = buildPluginLoaderAliasMap(modulePath);
+  // Guards the premise: outside a dist runtime the loader points the SDK at
+  // source, which is what puts a second copy of these modules in its graph.
+  expect(aliasMap["openclaw/plugin-sdk/easy-tool-registry"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/easy-tool-registry\.ts$/,
+  );
+  const jiti = createJiti(import.meta.url, {
+    ...buildPluginLoaderJitiOptions(aliasMap),
+    tryNative: false,
+  });
+  pluginGraph = (await jiti.import(
+    "openclaw/plugin-sdk/easy-tool-registry",
+  )) as PluginSdkToolRegistry;
+});
+
+beforeEach(() => {
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), "tool-registry-plugin-graph-"));
+  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  process.env.OPENCLAW_STATE_DIR = directory;
+  fs.writeFileSync(
+    path.join(directory, "plugin-state.json"),
+    `${JSON.stringify({ toolConfigVersion: 13, toolConfig: { primed: { group: "worker", alsoAllow: [], deny: [] } } })}\n`,
+  );
+  loadToolConfigCache();
+});
+
+afterEach(() => {
+  if (previousStateDir === undefined) {
+    delete process.env.OPENCLAW_STATE_DIR;
+  } else {
+    process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  }
+  fs.rmSync(directory, { recursive: true, force: true });
+});
+
+describe("the tool catalog is one Map across the plugin loader's second graph", () => {
+  it("is a genuinely separate module evaluation", () => {
+    expect(pluginGraph.recordPluginTool).not.toBe(recordPluginTool);
+  });
+
+  it("seeds the built-in mirror once and hands both graphs the same entries", () => {
+    expect(pluginGraph.getTool("timer")).toBe(getTool("timer"));
+    expect(pluginGraph.listTools().filter((t) => t.source === "openclaw")).toHaveLength(
+      listTools().filter((t) => t.source === "openclaw").length,
+    );
+  });
+
+  it("lists in core what the plugin graph recorded", () => {
+    pluginGraph.recordPluginTool({ name: "zz_graph_plugin", description: "recorded via the seam" });
+    expect(getTool("zz_graph_plugin")?.description).toBe("recorded via the seam");
+    expect(listTools().map((t) => t.name)).toContain("zz_graph_plugin");
+  });
+
+  it("lists in the plugin graph what core recorded", () => {
+    recordPluginTool({ name: "zz_graph_core", description: "recorded in core", ownerOnly: true });
+    expect(pluginGraph.getTool("zz_graph_core")?.ownerOnly).toBe(true);
+    expect(pluginGraph.isOwnerOnlyTool("zz_graph_core")).toBe(true);
+  });
+});
+
+describe("the tool-config cache is one cache across the plugin loader's second graph", () => {
+  it("shows core a write made through the plugin graph, with no reload", async () => {
+    expect(getAgentToolConfig("primed")?.group).toBe("worker");
+    await pluginGraph.setAgentToolConfig("via-seam", { group: "coordinator", alsoAllow: ["x"] });
+    expect(getAgentToolConfig("via-seam")).toMatchObject({
+      group: "coordinator",
+      alsoAllow: ["x"],
+    });
+  });
+
+  it("shows the plugin graph a delete made in core, with no reload", async () => {
+    expect(pluginGraph.getAgentToolConfig("primed")?.group).toBe("worker");
+    await deleteAgentToolConfig("primed");
+    expect(pluginGraph.getAgentToolConfig("primed")).toBeNull();
+    expect(getAgentToolConfig("primed")).toBeNull();
+  });
+
+  it("shows core a write made in core through the plugin graph's reader", async () => {
+    await setAgentToolConfig("in-core", { group: "support", deny: ["exec"] });
+    expect(pluginGraph.getAgentToolConfig("in-core")).toMatchObject({
+      group: "support",
+      deny: ["exec"],
+    });
+  });
+});

@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { listCoreToolSections } from "../../tool-catalog.js";
+import { normalizeToolName } from "../../tool-policy-shared.js";
+import { listTools } from "./catalog.js";
+
+/**
+ * The catalog's built-in mirror versus the gateway's own core tool
+ * definitions, measured (chunk 05, 2026-08-29).
+ *
+ * The chunk plan listed "replace the mirror by reading the gateway catalog"
+ * as a tightening inside the move. It is not one: the two tables disagree in
+ * names (the mirror carries the registered `oc_` names plus five tools the
+ * core table does not know; the core table carries six the mirror never
+ * offered) and in every description but two, and both sets of strings reach
+ * the agent through `tools_search` and `agent.tools.catalogue`. Collapsing
+ * them changes what an agent is told it can load, so it is a boundary change
+ * with its own ruling, its own commit and its own test.
+ *
+ * Until then this pins the measured difference. A row that moves here is
+ * either that ruling landing (update deliberately) or a drift between two
+ * hand-kept tables (the 2026-05-19 class), which is exactly what should fail.
+ */
+
+function measure() {
+  const mirror = listTools().filter((entry) => entry.source === "openclaw");
+  const core = listCoreToolSections().flatMap((section) => section.tools);
+  const coreIds = new Set(core.map((tool) => tool.id));
+  const mirrorByCanonicalName = new Map(
+    mirror.map((entry) => [normalizeToolName(entry.name), entry]),
+  );
+  const shared = core.filter((tool) => mirrorByCanonicalName.has(tool.id));
+  return {
+    mirrorCount: mirror.length,
+    coreCount: core.length,
+    onlyMirror: mirror
+      .filter((entry) => !coreIds.has(normalizeToolName(entry.name)))
+      .map((entry) => entry.name),
+    onlyCore: core.filter((tool) => !mirrorByCanonicalName.has(tool.id)).map((tool) => tool.id),
+    sharedCount: shared.length,
+    sameDescription: shared
+      .filter((tool) => mirrorByCanonicalName.get(tool.id)!.description === tool.description)
+      .map((tool) => tool.id),
+    registeredUnderOcPrefix: shared
+      .filter((tool) => mirrorByCanonicalName.get(tool.id)!.name !== tool.id)
+      .map((tool) => `${mirrorByCanonicalName.get(tool.id)!.name}->${tool.id}`),
+  };
+}
+
+describe("the built-in mirror and CORE_TOOL_DEFINITIONS are two tables today", () => {
+  it("differs exactly as measured", () => {
+    expect(measure()).toEqual({
+      mirrorCount: 31,
+      coreCount: 32,
+      onlyMirror: ["channel_pairing", "connections", "oc_pdf", "oc_resource_status", "teammate"],
+      onlyCore: [
+        "apply_patch",
+        "memory_search",
+        "memory_get",
+        "sessions_send",
+        "agent_chat",
+        "sessions_yield",
+      ],
+      sharedCount: 26,
+      sameDescription: ["read", "write"],
+      registeredUnderOcPrefix: [
+        "oc_sessions_list->sessions_list",
+        "oc_sessions_history->sessions_history",
+        "oc_sessions_spawn->sessions_spawn",
+        "oc_subagents->subagents",
+        "oc_session_status->session_status",
+        "oc_browser->browser",
+        "oc_message->message",
+        "oc_cron->cron",
+        "oc_nodes->nodes",
+        "oc_agents_list->agents_list",
+        "oc_image->image",
+        "oc_tts->tts",
+      ],
+    });
+  });
+
+  it("agrees on the owner-only names the two tables both know", () => {
+    // The mirror flags cron, gateway and nodes (the gateway's name set) plus
+    // the three flag-only tools the core table does not carry at all; what
+    // both tables know, they flag the same way.
+    const mirror = new Map(listTools().map((entry) => [normalizeToolName(entry.name), entry]));
+    for (const name of ["cron", "gateway", "nodes"]) {
+      expect(mirror.get(name)?.ownerOnly, name).toBe(true);
+    }
+    for (const name of ["browser", "message", "image", "tts", "timer", "read"]) {
+      expect(mirror.get(name)?.ownerOnly ?? false, name).toBe(false);
+    }
+  });
+});

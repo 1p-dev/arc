@@ -96,6 +96,14 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-agents.ts"),
       },
       {
+        // Migration seam for the tool hub the plugin used to own (the tool
+        // catalogue, toolsets, tool input schemas, the per-agent tool-config
+        // store, the result builders). Source rather than dist so the chunk-05
+        // pins run against the implementation the gateway actually ships.
+        find: /^openclaw\/plugin-sdk\/easy-tool-registry$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-tool-registry.ts"),
+      },
+      {
         // Migration seam for the session-key classifiers the plugin used to
         // own. Source rather than dist, same reason.
         find: /^openclaw\/plugin-sdk\/easy-routing$/,

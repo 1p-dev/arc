@@ -1,0 +1,1523 @@
+// Plain JSON Schema objects -- no external dependencies needed for workspace plugins.
+
+import { FlowdownCredentialIdentitySchema } from "../../../flowdown/credential-identity.js";
+import { OAUTH_PROVIDERS } from "../../../orchestration/types.js";
+
+export const WorkspaceRefInput = {
+  type: "object",
+  required: ["provider", "uri"],
+  properties: {
+    provider: { type: "string", description: "Workspace provider, e.g. local, gdrive, s3" },
+    uri: { type: "string", description: "Provider-specific workspace URI/path" },
+    mountPath: { type: "string", description: "Optional filesystem mount path for agents" },
+    label: { type: "string", description: "Optional workspace label, e.g. frontend, api, docs" },
+  },
+} as const;
+
+export const CliMirrorInput = {
+  type: "object",
+  properties: {
+    command: {
+      type: "string",
+      description:
+        "Exact shell command to run under the current agent's isolated runtime identity. Output is mirrored live. Vault-native children receive a clean environment; legacy installations retain their compatibility environment until conversion.",
+    },
+    tailFile: {
+      type: "string",
+      description:
+        "Optional file to tail and mirror live (supports one '*' glob segment; picks the newest match). Use with or instead of `command` to watch a file's progress.",
+    },
+    cwd: { type: "string", description: "Workspace-relative working directory for the command or tail pattern. Defaults to the current agent workspace." },
+    timeoutMs: { type: "number", description: "Hard cap in ms (default 600000, max 1800000)." },
+  },
+} as const;
+
+export const COORDINATOR_AGENT_ID = "coordinator";
+
+/**
+ * Agents that receive orchestration prompt injection (task worker context,
+ * coordinator context, etc.). Agents not in this
+ * set get zero prompt modification from the plugin.
+ */
+export const ORCHESTRATION_AGENTS: ReadonlySet<string> = new Set([
+  "main",
+  COORDINATOR_AGENT_ID,
+]);
+
+export function isCoordinatorAgent(agentId: string): boolean {
+  return agentId === COORDINATOR_AGENT_ID;
+}
+
+export function isOrchestrationAgent(agentId: string): boolean {
+  return ORCHESTRATION_AGENTS.has(agentId);
+}
+
+export const JobCreateInput = {
+  type: "object",
+  required: ["title", "description"],
+  properties: {
+    title: {
+      type: "string",
+      description:
+        "Human-readable title (3-8 words, Title Case). Avoid opaque IDs/slugs. For repeated job types, include a clear distinguishing phrase and provide an explicit unique slug. Example: 'Implement User Authentication Flow'.",
+    },
+    slug: {
+      type: "string",
+      description:
+        "Optional stable slug in kebab-case for references/search, e.g. 'user-auth-flow'. If omitted, derived from title.",
+    },
+    shortDescription: {
+      type: "string",
+      description:
+        "Optional one-line summary (<= 160 chars) for lists/cards. If omitted, derived from description.",
+    },
+    description: {
+      type: "string",
+      description:
+        "Describe what must be achieved, not how to orchestrate it (1-3 short paragraphs). Include relevant context, deliverables, acceptance criteria and genuine constraints, including execution constraints explicitly requested by the operator. Leave task breakdown, agent selection, sequencing, tools, synthesis and verification approach to the coordinator unless required by the operator, a specialist workflow contract, or a hard technical or safety constraint.",
+    },
+    workflow: {
+      type: "object",
+      description:
+        "Typed workflow metadata for a genuinely fresh Flowdown compile. Required when any member is `flowdown-compiler`. Supply the operatorPreflight and dispatchPermit from a current flowdown_check_capabilities result with readyForJobDispatch=true, plus its exact issued readiness record when required. If this flow already has an accepted build, job_create returns the original job/run revision target and writes nothing; continue with job_run.",
+      required: ["kind", "flowPath", "operatorPreflight", "dispatchPermit"],
+      properties: {
+        kind: {
+          type: "string",
+          enum: ["flowdown-compile"],
+          description: "Identifies this as a managed Flowdown compile job.",
+        },
+        operation: {
+          type: "string",
+          enum: ["compile"],
+          description:
+            "Fresh compile only. Omit or use compile. Accepted-build corrections use job_run, which carries operation revise and baseBuildId.",
+        },
+        flowPath: {
+          type: "string",
+          description: "FLOW.md path checked during operator pre-flight.",
+        },
+        credentials: {
+          type: "array",
+          description:
+            "The credential identities you resolved in the build chat, exactly as passed to flowdown_check_capabilities. " +
+            "Catalogue connection: {name, connectionRef: {source, provider, adapter, id}, capability, access?} where capability is the adapter's published id (gmail, calendar, drive) and the level goes in access. " +
+            "Long-tail: {name, bindingId, consumer, purpose}. The compiler reads these from the sealed snapshot; it cannot reach the catalogue itself.",
+          items: FlowdownCredentialIdentitySchema,
+        },
+        workspaceId: {
+          type: "string",
+          description: "Optional Workspace id used to resolve and authorise flowPath.",
+        },
+        operatorPreflight: {
+          type: "object",
+          required: ["version", "sourceHash", "reviewHash", "token"],
+          properties: {
+            version: { type: "number", enum: [1] },
+            sourceHash: { type: "string", description: "Current sourceHash from flowdown_check_capabilities." },
+            reviewHash: { type: "string", description: "Current reviewHash from flowdown_check_capabilities." },
+            token: { type: "string", description: "Current token from flowdown_check_capabilities." },
+          },
+        },
+        readiness: {
+          type: "object",
+          description:
+            "Source-bound prebuild result from flowdown_check_readiness. Required for channel, webhook, event and poller ingress; omitted for manual and schedule-only flows.",
+          required: [
+            "version",
+            "reportId",
+            "sourceHash",
+            "ingressContractDigest",
+            "readyForBuild",
+            "generatedAt",
+          ],
+          properties: {
+            version: { type: "number", enum: [1] },
+            reportId: { type: "string" },
+            sourceHash: { type: "string" },
+            ingressContractDigest: { type: "string" },
+            readyForBuild: { type: "boolean" },
+            generatedAt: { type: "string" },
+          },
+        },
+        dispatchPermit: {
+          type: "object",
+          description:
+            "Final versioned permit from flowdown_check_capabilities. It is emitted only when the operator marker, capabilities and any required prebuild readiness record pass together.",
+          required: [
+            "version",
+            "sourceHash",
+            "reviewHash",
+            "capabilityReportDigest",
+            "capabilitiesReady",
+            "externalIngress",
+            "readinessReportId",
+            "token",
+          ],
+          properties: {
+            version: { type: "number", enum: [1] },
+            sourceHash: { type: "string" },
+            reviewHash: { type: "string" },
+            capabilityReportDigest: { type: "string" },
+            capabilitiesReady: { type: "boolean", enum: [true] },
+            externalIngress: { type: "boolean" },
+            readinessReportId: {
+              // Pi converts arguments before validation. Keep null first or
+              // TypeBox converts a legitimate null permit field to "".
+              anyOf: [{ type: "null" }, { type: "string" }],
+            },
+            token: { type: "string" },
+          },
+        },
+      },
+    },
+    members: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["agentId", "role"],
+        properties: {
+          agentId: { type: "string" },
+          role: { type: "string" },
+          capabilities: { type: "array", items: { type: "string" } },
+        },
+      },
+    },
+    config: {
+      type: "object",
+      properties: {
+        planApproval: {
+          type: "boolean",
+          description: "Require plan approval before task execution. Defaults to false.",
+        },
+        maxSpawnDepth: { type: "number" },
+        requirePlanning: {
+          type: "boolean",
+          description:
+            "Request operator consultation before execution. The coordinator will contact the operator to discuss scope and approach before creating tasks.",
+        },
+        sandbox: {
+          type: "object",
+          description:
+            "Linux-native sandbox configuration. When enabled, task agents are restricted to the job workspace and optionally run under a separate OS user. No Docker required for sudo/systemd-run/chroot strategies.",
+          properties: {
+            enabled: {
+              type: "boolean",
+              description: "Enable sandboxed execution for this job's task agents.",
+            },
+            strategy: {
+              type: "string",
+              enum: ["sudo", "systemd-run", "chroot", "gateway"],
+              description:
+                "Execution strategy: 'sudo' runs as a separate OS user, 'systemd-run' uses ephemeral systemd scopes with hardening, 'chroot' runs in a jail, 'gateway' delegates to the gateway's built-in sandbox. Default: 'gateway'.",
+            },
+            runAsUser: {
+              type: "string",
+              description: "OS user to run commands as (for sudo/chroot strategies).",
+            },
+            chrootPath: {
+              type: "string",
+              description: "Path to the chroot jail (for chroot strategy).",
+            },
+            allowedPaths: {
+              type: "array",
+              items: { type: "string" },
+              description:
+                "Filesystem paths the agent may access. Defaults to the job's local workspace paths.",
+            },
+            deniedCommands: {
+              type: "array",
+              items: { type: "string" },
+              description: "Commands the agent must not run (glob patterns).",
+            },
+            denyNetwork: {
+              type: "boolean",
+              description: "Deny network access (where supported by strategy).",
+            },
+          },
+        },
+      },
+    },
+    workspaces: {
+      type: "array",
+      items: WorkspaceRefInput,
+      description: "Ordered workspace list; first item is the primary workspace.",
+    },
+    autoRun: {
+      type: "boolean",
+      description:
+        "Automatically create a run and return a coordinator spawn prompt. Defaults to true. Set to false to create the job without starting it.",
+    },
+    strategy: {
+      type: "string",
+      description:
+        "Coordination strategy when autoRun is true. captain (default) = coordinator delegates to specialists; parallel = all agents work simultaneously; pipeline = agents work sequentially.",
+    },
+  },
+} as const;
+
+export const JobIdInput = {
+  type: "object",
+  required: ["jobId"],
+  properties: {
+    jobId: { type: "string" },
+  },
+} as const;
+
+// `job_status` answers with a summary. The whole job document -- the brief, every
+// run repeating it as `instruction`, every task's description, result and logs --
+// used to come back on every call, and a coordinator polling a large job kept a
+// copy of all of it in its transcript each time. Ask for the parts you need.
+export const JobStatusInput = {
+  type: "object",
+  required: ["jobId"],
+  properties: {
+    jobId: { type: "string" },
+    detail: {
+      type: "array",
+      items: { type: "string", enum: ["tasks", "runs", "messages"] },
+      description:
+        "Add full records to the summary: `tasks` for every task's description, result and artifacts, `runs` for run instructions, plans and summaries, `messages` for the last 10 job messages. A single string is accepted too. Omit unless you need them -- the summary already carries the task board, the counts, the attention state and any run awaiting completion.",
+    },
+    taskId: {
+      type: "string",
+      description:
+        "Return this one task in full. Cheaper than `detail: [\"tasks\"]` when you are looking at a single task.",
+    },
+  },
+} as const;
+
+export const TaskAddInput = {
+  type: "object",
+  required: ["jobId", "runId", "title", "description"],
+  properties: {
+    jobId: { type: "string" },
+    runId: { type: "string" },
+    title: { type: "string" },
+    description: {
+      type: "string",
+      description:
+        "Full task spec -- include enough detail for an agent to start without asking questions",
+    },
+    dependsOn: {
+      type: "array",
+      items: { type: "string", description: "Task IDs that must be done first" },
+    },
+    workspaceIndexes: {
+      type: "array",
+      items: { type: "number", description: "Index into job.workspaces for task-scoped workspace access" },
+      description: "Optional workspace indexes relevant to this task. Defaults to [0].",
+    },
+  },
+} as const;
+
+export const TaskClaimInput = {
+  type: "object",
+  required: ["taskId", "jobId"],
+  properties: {
+    taskId: { type: "string" },
+    jobId: { type: "string" },
+    agentId: { type: "string", description: "Agent that will execute this task (e.g. coder, researcher, designer, general)" },
+  },
+} as const;
+
+export const TaskCompleteInput = {
+  type: "object",
+  required: ["taskId", "jobId", "result"],
+  properties: {
+    taskId: { type: "string" },
+    jobId: { type: "string" },
+    result: {
+      type: "string",
+      description:
+        "Summary of what was done. For EVERY output file, include the full workspace location (workspace name + relative path) AND the `workspace://workspaceId/path` link returned by `workspace_write_file.workspaceLink`. Never refer to files by bare name; the coordinator relays this verbatim and cannot guess the workspace.",
+    },
+    deletedOutputs: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "Workspace-relative paths this task deliberately deleted before completing -- a cleanup step, a scratch file that has done its job. Name a path here when your result mentions it and the file is meant to be gone, so its absence is not read as a deliverable that never landed. Anything you do not name here must still exist.",
+    },
+  },
+} as const;
+
+export const TaskFailInput = {
+  type: "object",
+  required: ["taskId", "jobId", "reason"],
+  properties: {
+    taskId: { type: "string" },
+    jobId: { type: "string" },
+    reason: { type: "string" },
+  },
+} as const;
+
+export const TaskDropInput = {
+  type: "object",
+  required: ["taskId", "jobId", "reason"],
+  properties: {
+    taskId: {
+      type: "string",
+      description: "ID of the task to drop.",
+    },
+    jobId: {
+      type: "string",
+      description: "ID of the job the task belongs to.",
+    },
+    reason: {
+      type: "string",
+      description:
+        "Why the task is no longer needed. Examples: 'superseded by task <id>', 'trivial job, planning phase not needed', 'plan changed after operator clarification'. This is NOT a failure -- use task_fail for genuine failures where the work was attempted and didn't succeed.",
+    },
+  },
+} as const;
+
+export const JobRunInput = {
+  type: "object",
+  required: ["jobId", "task"],
+  properties: {
+    jobId: { type: "string" },
+    task: { type: "string", description: "The top-level task for the job to accomplish" },
+    strategy: {
+      type: "string",
+      description:
+        "captain = coordinator delegates to specialists; parallel = all agents work simultaneously; pipeline = agents work sequentially. Defaults to captain.",
+    },
+    resumeRunId: {
+      type: "string",
+      description:
+        "Continue an EXISTING run instead of starting a new one. For a follow-up or revision of work already done on this job, pass the run id (from job_status -- usually the run that holds the report/findings) here: that run re-opens, the job re-activates, and its original coordinator resumes with `task`, so the work stays in the SAME run, workspace and report. Omit only when the new work is a genuinely separate batch that deserves its own run.",
+    },
+    supersedeActiveStage: {
+      type: "boolean",
+      description:
+        "Replace the sealed Flowdown workflow on a run that is STILL LIVE. Only needed when the correction was discovered after the job stopped awaiting operator input, which is the one case job_provide_input cannot serve. The in-flight compile stage is rebound to the new seal and its worker and finished work are kept. Omit for a terminal run: that path clears the stages instead, because their workers are already gone.",
+    },
+    workflow: {
+      ...JobCreateInput.properties.workflow,
+      description:
+        "Re-sealed workflow for a Flowdown correction on this job. Before the first accepted build, use operation compile without baseBuildId. After acceptance, use operation revise with the latest accepted baseBuildId. The server replaces the verified workflow before resuming the original coordinator.",
+      required: [
+        "kind",
+        "operation",
+        "flowPath",
+        "operatorPreflight",
+        "dispatchPermit",
+      ],
+      properties: {
+        ...JobCreateInput.properties.workflow.properties,
+        operation: {
+          type: "string",
+          enum: ["compile", "revise"],
+          description:
+            "Use compile to continue a corrected attempt that has no accepted build; use revise for a focused correction to the latest accepted build.",
+        },
+        baseBuildId: {
+          type: "string",
+          description: "Required with operation revise; omit with operation compile.",
+        },
+      },
+    },
+  },
+} as const;
+
+export const RunCreateInput = {
+  type: "object",
+  required: ["jobId", "instruction"],
+  properties: {
+    jobId: { type: "string" },
+    instruction: {
+      type: "string",
+      description: "High-level objective for this run.",
+    },
+    dependsOn: {
+      type: "array",
+      items: { type: "string", description: "Run IDs that must complete before this run can start." },
+    },
+    plan: {
+      type: "string",
+      description: "Detailed run-level plan.",
+    },
+    order: {
+      type: "number",
+      description: "Run position in the plan sequence (0-based).",
+    },
+  },
+} as const;
+
+export const RunStartInput = {
+  type: "object",
+  required: ["jobId", "runId"],
+  properties: {
+    jobId: { type: "string" },
+    runId: { type: "string" },
+    strategy: {
+      type: "string",
+      description: "captain | parallel | pipeline. Defaults to captain.",
+    },
+  },
+} as const;
+
+export const RunCompleteInput = {
+  type: "object",
+  required: ["jobId", "runId", "summary"],
+  properties: {
+    jobId: { type: "string" },
+    runId: { type: "string" },
+    summary: {
+      type: "string",
+      description:
+        "Summary of what the run accomplished. MUST enumerate every deliverable with both: (a) the full workspace location (workspace name + relative path, e.g. \"main / haikus.md\") and (b) the `workspace://workspaceId/path` link returned by `workspace_write_file.workspaceLink`. The parent agent relays this to the operator verbatim and cannot reconstruct missing links from a bare filename.",
+    },
+    planStagesResolved: {
+      type: "boolean",
+      description:
+        "Set true only to finalise a run while plan.md still has unchecked items. Prefer editing plan.md instead -- tick an item that is done, or strike it (`- [-] ... dropped: <why>`) if it is genuinely not needed -- so the plan records the decision. Requires planStagesResolvedReason.",
+    },
+    planStagesResolvedReason: {
+      type: "string",
+      description:
+        "Why the unchecked plan items do not block completion. Required when planStagesResolved is true; recorded on the job's message board.",
+    },
+  },
+} as const;
+
+export const TeammateMessageInput = {
+  type: "object",
+  required: ["jobId", "toAgentId", "body"],
+  properties: {
+    jobId: { type: "string" },
+    taskId: { type: "string", description: "Optional task this message concerns." },
+    toAgentId: { type: "string", description: "agentId of the recipient job team member" },
+    body: { type: "string", description: "The message content" },
+    subject: { type: "string" },
+  },
+} as const;
+
+export const TeammateBroadcastInput = {
+  type: "object",
+  required: ["jobId", "body"],
+  properties: {
+    jobId: { type: "string" },
+    taskId: { type: "string", description: "Optional task this message concerns." },
+    body: { type: "string", description: "The message content" },
+    subject: { type: "string" },
+  },
+} as const;
+
+export const TeammateInboxInput = {
+  type: "object",
+  required: ["jobId"],
+  properties: {
+    jobId: { type: "string" },
+    markRead: {
+      type: "boolean",
+      description: "Mark returned messages as read. Defaults to true.",
+    },
+  },
+} as const;
+
+export const TaskSubmitPlanInput = {
+  type: "object",
+  required: ["taskId", "jobId", "plan"],
+  properties: {
+    taskId: { type: "string" },
+    jobId: { type: "string" },
+    plan: {
+      type: "string",
+      description:
+        "Detailed description of what you intend to do. Include: files to modify, commands to run, APIs to call, and any destructive actions.",
+    },
+  },
+} as const;
+
+export const TaskApprovePlanInput = {
+  type: "object",
+  required: ["taskId", "jobId"],
+  properties: {
+    taskId: { type: "string" },
+    jobId: { type: "string" },
+    notes: {
+      type: "string",
+      description: "Optional guidance for the agent before they proceed",
+    },
+  },
+} as const;
+
+export const TaskRejectPlanInput = {
+  type: "object",
+  required: ["taskId", "jobId", "reason"],
+  properties: {
+    taskId: { type: "string" },
+    jobId: { type: "string" },
+    reason: {
+      type: "string",
+      description: "Why the plan was rejected. Be specific so the agent can revise.",
+    },
+  },
+} as const;
+
+// --- Work visibility tools ---
+
+export const TaskLogInput = {
+  type: "object",
+  required: ["taskId", "jobId", "message"],
+  properties: {
+    taskId: { type: "string" },
+    jobId: { type: "string" },
+    message: {
+      type: "string",
+      description: "A brief log entry (what happened, what was decided, blockers hit)",
+    },
+  },
+} as const;
+
+export const TaskAttachInput = {
+  type: "object",
+  required: ["taskId", "jobId", "kind", "title", "content"],
+  properties: {
+    taskId: { type: "string" },
+    jobId: { type: "string" },
+    kind: {
+      type: "string",
+      description: "One of: file_diff, test_result, generated_file, reference, text",
+    },
+    title: { type: "string", description: "Short label for the artifact" },
+    content: {
+      type: "string",
+      description: "The artifact body (diff text, test output, file contents, or URL)",
+    },
+    mimeType: { type: "string", description: "Optional MIME hint, e.g. application/json" },
+  },
+} as const;
+
+export const TaskLinkSessionInput = {
+  type: "object",
+  required: ["taskId", "jobId"],
+  properties: {
+    taskId: { type: "string" },
+    jobId: { type: "string" },
+    sessionKey: {
+      type: "string",
+      description: "The session key to link. If omitted, uses the current session.",
+    },
+  },
+} as const;
+
+export const TaskRetryInput = {
+  type: "object",
+  required: ["taskId", "jobId"],
+  properties: {
+    taskId: { type: "string" },
+    jobId: { type: "string" },
+    reason: {
+      type: "string",
+      description: "Why the task is being retried (optional)",
+    },
+  },
+} as const;
+
+export const WorkspaceOAuthStartInput = {
+  type: "object",
+  required: ["provider"],
+  properties: {
+    provider: {
+      type: "string",
+      enum: OAUTH_PROVIDERS,
+    },
+    jobId: { type: "string" },
+  },
+} as const;
+
+export const WorkspaceOAuthStatusInput = {
+  type: "object",
+  required: ["stateToken"],
+  properties: {
+    stateToken: { type: "string" },
+  },
+} as const;
+
+export const WorkspaceRemotesListInput = {
+  type: "object",
+  properties: {
+    jobId: { type: "string" },
+  },
+} as const;
+
+export const WorkspaceSyncInput = {
+  type: "object",
+  required: ["jobId", "remoteId", "direction"],
+  properties: {
+    jobId: { type: "string" },
+    remoteId: { type: "string" },
+    direction: {
+      type: "string",
+      enum: ["push", "pull", "bisync"],
+    },
+    subPath: { type: "string" },
+  },
+} as const;
+
+export const WorkspaceSyncStatusInput = {
+  type: "object",
+  required: ["operationId"],
+  properties: {
+    operationId: { type: "string" },
+  },
+} as const;
+
+// --- Workspace cloud sync (workspace_cloud_* agent tools) ---
+// Inputs for plugin/src/tools/workspace-cloud-tools.ts. `workspace` accepts an
+// id or slug everywhere; omitted means the default workspace.
+
+export const WorkspaceCloudStatusInput = {
+  type: "object",
+  properties: {
+    workspace: { type: "string", description: "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it." },
+  },
+} as const;
+
+export const WorkspaceCloudConnectInput = {
+  type: "object",
+  required: ["provider"],
+  properties: {
+    provider: {
+      type: "string",
+      enum: OAUTH_PROVIDERS,
+      description: "Cloud storage provider to connect (must show configured: true in workspace_cloud_status).",
+    },
+  },
+} as const;
+
+export const WorkspaceCloudConnectStatusInput = {
+  type: "object",
+  required: ["stateToken"],
+  properties: {
+    stateToken: { type: "string", description: "State token returned by workspace_cloud_connect." },
+  },
+} as const;
+
+export const WorkspaceCloudBrowseInput = {
+  type: "object",
+  required: ["remoteId"],
+  properties: {
+    remoteId: { type: "string", description: "Connected cloud account ID (from workspace_cloud_status)." },
+    path: { type: "string", description: "Cloud folder path to list. '' or omitted = drive root." },
+  },
+} as const;
+
+export const WorkspaceCloudMkdirInput = {
+  type: "object",
+  required: ["remoteId", "path"],
+  properties: {
+    remoteId: { type: "string", description: "Connected cloud account ID (from workspace_cloud_status)." },
+    path: {
+      type: "string",
+      description:
+        "Folder to create in the cloud account, from the drive root (e.g. 'Clients/Acme'). Parent folders are created too.",
+    },
+  },
+} as const;
+
+export const WorkspaceCloudAttachInput = {
+  type: "object",
+  required: ["remoteId"],
+  properties: {
+    workspace: { type: "string", description: "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it." },
+    remoteId: { type: "string", description: "Connected cloud account ID (from workspace_cloud_status)." },
+    remotePath: { type: "string", description: "Cloud folder to sync. '' or omitted = the entire drive." },
+    localSubPath: {
+      type: "string",
+      description: "Workspace sub-folder to sync into. Omit to use the '<Account>/<cloud path>' container convention (recommended). The workspace root itself is not allowed.",
+    },
+    direction: {
+      type: "string",
+      enum: ["bisync", "pull", "push"],
+      description: "bisync = two-way (default); pull = cloud to workspace only; push = workspace to cloud only.",
+    },
+    confirmLargeSync: {
+      type: "boolean",
+      description: "Set true only after the user explicitly confirms a storage warning. It cannot override the 95% hard block.",
+    },
+  },
+} as const;
+
+export const WorkspaceCloudDetachInput = {
+  type: "object",
+  required: ["mountId"],
+  properties: {
+    workspace: { type: "string", description: "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it." },
+    mountId: { type: "string", description: "Attached cloud folder (mount) ID from workspace_cloud_status." },
+  },
+} as const;
+
+export const WorkspaceCloudSyncInput = {
+  type: "object",
+  properties: {
+    workspace: { type: "string", description: "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it." },
+    mountId: { type: "string", description: "Sync only this attached cloud folder. Omit to sync every mount in the workspace." },
+    fullResync: {
+      type: "boolean",
+      description: "Start a full re-baseline in the background (two-way mounts only). Slow on big folders; use only when a sync looks wrong.",
+    },
+  },
+} as const;
+
+export const WorkspaceCloudHistoryInput = {
+  type: "object",
+  required: ["mountId"],
+  properties: {
+    workspace: { type: "string", description: "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it." },
+    mountId: { type: "string", description: "Attached cloud folder (mount) ID from workspace_cloud_status." },
+    limit: { type: "number", description: "Max runs to return (default 10, max 50)." },
+  },
+} as const;
+
+// --- Agent provisioning ---
+
+export const AgentCreateInput = {
+  type: "object",
+  required: ["agentId", "name", "domain"],
+  properties: {
+    agentId: {
+      type: "string",
+      description:
+        "Unique agent ID in kebab-case, e.g. devops, data-engineer. Must not be 'default' or an existing agent.",
+    },
+    name: {
+      type: "string",
+      description:
+        "Friendly personal label for the agent (e.g. 'Jake', 'Rex'). Shown in chats and voice captions. Trivial and operator-editable -- does not affect routing or identity. For the structural role like 'Coder' or 'Writer', use `title`.",
+    },
+    title: {
+      type: "string",
+      description:
+        "Structural role this agent fills (e.g. 'Coder', 'Writer', 'Customer Support'). Shown alongside the friendly `name`. Separate from the internal role category, which is derived from tools/skills.",
+    },
+    domain: {
+      type: "string",
+      description:
+        "Domain this agent specialises in, e.g. code, research, creative. Used for AGENTS.md and Engram seed.",
+    },
+    description: {
+      type: "string",
+      description:
+        "What this agent is good at. Written to the agent's workspace AGENTS.md.",
+    },
+    strengths: {
+      type: "string",
+      description:
+        "1-2 sentence summary of what this agent excels at. The coordinator reads this to decide which agent to assign tasks to.",
+    },
+    searchKeywords: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "Index-time search aliases (operator-language synonyms) for capability routing. Usually resolved from the source pack's template.yaml by the forge pipeline -- only set explicitly for hand-built agents that need to be findable by words absent from their name/strengths.",
+    },
+    skills: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "Skill allowlist for this agent. Defaults to ['job-worker', 'job-worker-<domain>'].",
+    },
+    preloadSkills: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "Skills to auto-load at session start. The agent loads these via `skills_load` (never via the file-reading tool) before starting work. Defaults based on domain (e.g. writer gets editing-documents).",
+    },
+    sandbox: {
+      type: "boolean",
+      description:
+        "If true, provision an isolated Linux user + chroot-style sandbox for this agent (via the sandbox-agent CLI). Tool execution runs as oc-<agentId> over SSH, with its own workspace + SSH keypair. Read the `sandboxed-agent` skill + walk the operator through the checklist before setting true. Defaults to false.",
+    },
+    admin: {
+      type: "boolean",
+      description:
+        "Only valid with sandbox=true. Grants the sandboxed agent a narrow sudoers rule to run `/usr/local/bin/sandbox-agent` so it can manage other sandboxes (Mai, coordinator). Defaults to false.",
+    },
+    emoji: {
+      type: "string",
+      description:
+        "Emoji for the agent identity (shown in UI). Defaults to a domain-based emoji.",
+    },
+    ownerAgentId: {
+      type: "string",
+      description:
+        "Agent id authorised to mutate this agent's tools/skills/prompt/workspaces. Sandboxed agents cannot self-modify; edits go through the owner. Defaults to 'main'.",
+    },
+  },
+} as const;
+
+// Input for `agent_forge` -- the conversational entry to the one creation
+// pipeline (createAgentFromSpec). Prefer this over agent_create for new agents.
+export const AgentForgeInput = {
+  type: "object",
+  required: ["name"],
+  properties: {
+    name: {
+      type: "string",
+      description:
+        "Friendly personal label for the new agent (e.g. 'Rex', 'Stella'). The agent id is derived from this unless you pass `id`.",
+    },
+    pack: {
+      type: "string",
+      description:
+        "Catalogue PEK pack id to forge from (e.g. the gallery selection). Supplies the role, skills, avatar, knowledge and tags -- you usually only add `name`. Omit to craft a role by hand via `roleBody` (+ `skills`), or to synthesise via `synthesisedDir`.",
+    },
+    synthesisedDir: {
+      type: "string",
+      description:
+        "Absolute path to a freshly synthesised PEK pack dir (template.yaml + ROLE.md + skills/), produced by the `synthesise-peks` skill. Fills the spec like `pack` does, but its skills are UNTRUSTED and run a fail-closed security scan before install. Mutually exclusive with `pack`.",
+    },
+    id: {
+      type: "string",
+      description:
+        "Optional explicit agent id (kebab-case). Derived from `name` when omitted. Suffixed -2/-3 if already taken.",
+    },
+    title: { type: "string", description: "Structural role label (e.g. 'DevOps', 'Writer'). Defaults from the pack." },
+    domain: { type: "string", description: "Domain: code, research, creative, sysadmin, support, etc. Defaults from the pack." },
+    description: { type: "string", description: "What the agent is good at. Defaults from the pack." },
+    roleBody: {
+      type: "string",
+      description:
+        "Role definition markdown (# Role / # Principles / # Character) for the CRAFT journey when no pack fits. Ignored when a `pack` supplies a body.",
+    },
+    skills: {
+      type: "object",
+      description: "Skills to force-load / hint. Supplied by the pack when `pack` is set; only set for hand-crafted agents.",
+      properties: {
+        forceLoaded: { type: "array", items: { type: "string" } },
+        hinted: { type: "array", items: { type: "string" } },
+      },
+    },
+    sandbox: { type: "boolean", description: "Provision a sandboxed (customer-facing) agent. Read the sandboxed-agent skill first. Defaults to false." },
+    emoji: { type: "string", description: "Identity emoji. Defaults to the pack's or a domain emoji." },
+    owner: { type: "string", description: "Agent id authorised to mutate this agent. Defaults to 'main'." },
+    knowledge: {
+      type: "array",
+      description: "Optional seed files for the new agent's workspace (e.g. KNOWLEDGE/operator-context.md). Each { path, content }.",
+      items: {
+        type: "object",
+        required: ["path", "content"],
+        properties: { path: { type: "string" }, content: { type: "string" } },
+      },
+    },
+    ownerProfile: {
+      type: "object",
+      description:
+        "What you (main) already know about the platform OWNER, seeded into the new agent's USER.md so an internal worker knows who it serves from birth -- and its first meeting starts already configured. Pass only facts the owner would want a worker to have; never secrets/credentials. Ignored for sandboxed (customer-facing) agents. All fields optional.",
+      properties: {
+        name: { type: "string", description: "The owner's name." },
+        callThem: { type: "string", description: "What to call them (preferred name / nickname)." },
+        pronouns: { type: "string" },
+        timezone: { type: "string" },
+        commPrefs: { type: "string", description: "Communication style / channel preferences." },
+        notes: { type: "string", description: "Anything else durable + useful (role, focus, hard preferences)." },
+      },
+    },
+    examplePrompts: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "5-10 chat-home starter prompts (the rotating suggestions under the composer) for THIS agent -- short, first-person, phrased as the user would actually type (e.g. 'Watch Vienna->Lisbon fares and ping me under EUR120'), spread across the agent's range. Seeded into <workspace>/example-prompts.md so the new agent shows its own starters instead of falling back to the platform default. Set on the craft/conversational path; a `pack`/`synthesisedDir` that ships its own example-prompts.md already covers this.",
+    },
+  },
+} as const;
+
+export const ForgePackOpenInput = {
+  type: "object",
+  required: ["packId"],
+  properties: {
+    packId: {
+      type: "string",
+      description: "Bundled PEK pack id to open for reading (e.g. 'travel-agent'). Use the catalogue / forge.gallery.filter to find ids.",
+    },
+  },
+} as const;
+
+// --- Workspace file operations ---
+
+export const WorkspaceListFilesInput = {
+  type: "object",
+  required: ["workspaceId"],
+  properties: {
+    workspaceId: {
+      type: "string",
+      description: "Workspace UUID (e.g. '52e56d9a-...'). Must be a UUID, not a name or slug. Use workspace_list to find IDs.",
+    },
+    basePath: {
+      type: "string",
+      description: "Job directory within the workspace (from your spawn prompt). All paths are relative to this.",
+    },
+    path: {
+      type: "string",
+      description: "Relative directory path within the job directory. Omit or empty for root.",
+    },
+  },
+} as const;
+
+export const WorkspaceReadFileInput = {
+  type: "object",
+  required: ["workspaceId", "path"],
+  properties: {
+    workspaceId: {
+      type: "string",
+      description: "Workspace ID.",
+    },
+    basePath: {
+      type: "string",
+      description: "Job directory within the workspace (from your spawn prompt). All paths are relative to this.",
+    },
+    path: {
+      type: "string",
+      description: "Relative file path within the job directory.",
+    },
+  },
+} as const;
+
+export const WorkspaceWriteFileInput = {
+  type: "object",
+  required: ["path"],
+  properties: {
+    workspaceId: {
+      type: "string",
+      description: "Workspace UUID (e.g. '52e56d9a-35ca-4ccc-9226-ff22f7a1d6be'). Must be a UUID, not a name or slug. Use workspace_list to find your workspace ID. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to write somewhere else on purpose.",
+    },
+    basePath: {
+      type: "string",
+      description: "Job directory within the workspace (from your spawn prompt). All paths are relative to this.",
+    },
+    path: {
+      type: "string",
+      description: "Relative file path within the job directory. Parent directories are created automatically.",
+    },
+    content: {
+      type: "string",
+      description: "Text content to write to the file. Required unless source_path is set.",
+    },
+    source_path: {
+      type: "string",
+      description: "Absolute path to a local file to copy into the workspace (e.g. '/tmp/videos/output.webm'). Use this for binary files (videos, images, PDFs) instead of content -- avoids encoding large files as text. Mutually exclusive with content.",
+    },
+    temp: {
+      type: "boolean",
+      description: "Write to the default workspace's tmp/ folder instead. When true, workspaceId and basePath are ignored -- the file is written to tmp/<path> in the default workspace.",
+    },
+  },
+} as const;
+
+export const WorkspaceEditFileInput = {
+  type: "object",
+  required: ["workspaceId", "path", "old_string", "new_string"],
+  properties: {
+    workspaceId: {
+      type: "string",
+      description: "Workspace UUID containing the file to edit.",
+    },
+    basePath: {
+      type: "string",
+      description: "Job directory within the workspace (from your spawn prompt). The file path is resolved relative to this. REQUIRED when working in a job context -- omitting it resolves the file from the workspace root, not your job directory, which will cause 'not_found' errors if your file lives under a basePath.",
+    },
+    path: {
+      type: "string",
+      description: "Relative path to an existing text file to edit. The file must already exist -- use workspace_write_file to create it.",
+    },
+    old_string: {
+      type: "string",
+      description: "The exact substring to find. Must match VERBATIM (whitespace, indentation, line endings). Must be UNIQUE in the file unless replace_all is true -- if the substring appears 0 times or more than once without replace_all, the edit fails. Include enough surrounding context to make it unique (a few lines before/after, not just one identifier).",
+    },
+    new_string: {
+      type: "string",
+      description: "What to replace old_string with. Must differ from old_string. Use the empty string to delete the matched text.",
+    },
+    replace_all: {
+      type: "boolean",
+      description: "When true, replace every occurrence of old_string. Default false: exactly one occurrence required, else error. Use replace_all when renaming an identifier or replacing every instance of a repeated literal.",
+    },
+  },
+} as const;
+
+export const WorkspaceShowInput = {
+  type: "object",
+  required: ["workspaceId"],
+  properties: {
+    workspaceId: {
+      type: "string",
+      description: "Workspace ID to open in the operator's file browser. Must be an actual workspace ID from workspace_list -- NEVER a word or name.",
+    },
+    basePath: {
+      type: "string",
+      description: "Job directory within the workspace (from your spawn prompt).",
+    },
+    path: {
+      type: "string",
+      description: "Optional directory path to navigate to within the job directory.",
+    },
+  },
+} as const;
+
+export const WorkspacePreviewInput = {
+  type: "object",
+  required: ["workspaceId", "path"],
+  properties: {
+    workspaceId: {
+      type: "string",
+      description: "Workspace ID containing the file to preview. Must be an actual workspace ID from workspace_list -- NEVER a word or name.",
+    },
+    basePath: {
+      type: "string",
+      description: "Job directory within the workspace (from your spawn prompt).",
+    },
+    path: {
+      type: "string",
+      description: "Path to a single file within the workspace (or within basePath if set). For HTML, use only self-contained single-file pages here -- sibling assets do not load.",
+    },
+    mode: {
+      type: "string",
+      enum: ["standard", "wide"],
+      description: "Display mode. standard = 60/40 chat/preview split. wide = collapses sidebar, 30/70 split for full-width preview. Default: standard.",
+    },
+  },
+} as const;
+
+export const PreviewUrlInput = {
+  type: "object",
+  required: ["url"],
+  properties: {
+    url: {
+      type: "string",
+      description: "The already-hosted URL to open in the preview iframe. Must be accessible from the operator's browser. Use this for running dev servers, deployed pages, and multi-file sites.",
+    },
+    mode: {
+      type: "string",
+      enum: ["standard", "wide"],
+      description: "Display mode. wide (default) = collapses sidebar, 30/70 split. standard = 60/40 split, sidebar stays.",
+    },
+    workspaceId: {
+      type: "string",
+      description: "Optional. The workspace backing this URL (typically a hosting mount's workspaceId). When set, the preview pane auto-reloads the iframe whenever files in that workspace change -- so the operator sees agent edits without manual refresh. Omit for arbitrary external URLs that aren't workspace-backed.",
+    },
+    cacheBust: {
+      type: "boolean",
+      description: "Optional. When true, the UI adds a fresh internal query parameter before loading the iframe. Use this for stateful viewers such as noVNC, or when reopening the same URL must create a fresh page rather than restore cached document state.",
+    },
+  },
+} as const;
+
+export const PanelCommandInput = {
+  type: "object",
+  required: ["command"],
+  properties: {
+    command: {
+      type: "string",
+      // KEEP IN SYNC with the PANEL_COMMANDS Set in plugin/src/tools/workspace-files.ts.
+      // This enum is the AJV gate -- a command missing here fails validation
+      // before the handler runs, no matter what the Set contains.
+      enum: [
+        "flowdown.focus_step",
+        "flowdown.zoom_fit",
+        "flowdown.zoom_in",
+        "flowdown.zoom_out",
+        "flowdown.reset_view",
+        "flowdown.clear_selection",
+        "flowdown.open",
+        "flowdown.push_subflow",
+        "flowdown.pop_subflow",
+        "provider.approval",
+        "forge.gallery.filter",
+        "forge.gallery.clear_filter",
+        "forge.select_template",
+        "forge.back_to_gallery",
+        "panel.open",
+        "panel.close",
+        "page.navigate",
+      ],
+      description:
+        "The command to dispatch to the operator's right panel. " +
+        "'flowdown.*' commands control the Flowdown flowchart visualiser. " +
+        "'provider.approval' opens the trigger-provider approval pane for a providerId before activation. " +
+        "'panel.open' (with 'tool', e.g. \"forge\") opens a visualiser in the right panel from ANY chat -- the same way you'd surface a preview page. " +
+        "Use `panel.open({ tool: \"forge\" })` to show the operator the agent CATALOGUE when they want to browse or create an agent (web UI only). " +
+        "'forge.*' commands then drive that catalogue, which is a BROWSE/SELECT visualiser with two read-only modes: " +
+        "gallery (browsing template tiles) and preview (looking at one template). It does NOT create anything -- " +
+        "there are no 'Forge this' / 'Create agent' buttons and no editable card. To actually create the agent the operator picked, " +
+        "call the `agent_forge` TOOL in chat with the selected pack id once they confirm (see the create-agent / forge skills). " +
+        "Intent routing in gallery mode: if the operator DESCRIBES what they want ('a blog writer', 'someone for MEDDPICC', 'help with app store'), " +
+        "you MUST match via context_search({ keywords: '<their words>', providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true }) " +
+        "-- verbose returns the full section per matching template -- then reason over the sections, " +
+        "pick 3-6 best-fit ids, and pass them as 'templateIds' to 'forge.gallery.filter'. That search is the ONLY matching surface -- " +
+        "do not guess ids, do not pass raw phrases. " +
+        "If the operator NAMES a specific template ('Logan', 'the deal strategist', 'show me Corin'), " +
+        "use 'forge.select_template' to jump straight to preview. " +
+        "If the operator is already in preview and PIVOTS to a new intent, call 'forge.back_to_gallery' first, then filter. " +
+        "'forge.gallery.clear_filter' resets the gallery. 'forge.back_to_gallery' returns from preview. " +
+        "The pane is read-only -- there are no editing verbs; gather any field variations (sandbox, channel, name...) in chat and pass them to `agent_forge`. " +
+        "'panel.close' closes whatever tool is active in the right panel. " +
+        "'page.navigate' (with 'path', a root-relative UI route like /admin/models) moves the operator's browser page -- " +
+        "webchat only, and only when the operator explicitly asked to be taken somewhere or accepted your offer; otherwise give a root-relative markdown link.",
+    },
+    tool: {
+      type: "string",
+      enum: ["forge"],
+      description:
+        "For 'panel.open': which visualiser to open in the right panel. " +
+        "'forge' opens the agent catalogue (browse/select). More visualisers will join this list.",
+    },
+    stepName: {
+      type: "string",
+      description:
+        "Step name (from the currently open flow) for 'flowdown.focus_step'. " +
+        "Must match a step header exactly, case-insensitive.",
+    },
+    workspaceId: {
+      type: "string",
+      description:
+        "Workspace ID for 'flowdown.open' and 'flowdown.push_subflow'. " +
+        "Must be an actual workspace ID from workspace_list.",
+    },
+    path: {
+      type: "string",
+      description:
+        "For 'flowdown.open' / 'flowdown.push_subflow': an absolute or workspace-relative path to a " +
+        "FLOW.md file (V2 layout: flows/<name>/FLOW.md). " +
+        "For 'page.navigate': a root-relative UI route like '/admin/models' (leading slash, no scheme or host).",
+    },
+    flowName: {
+      type: "string",
+      description:
+        "Optional friendly flow name for 'flowdown.open' and 'flowdown.push_subflow'. " +
+        "Defaults to the flow directory name.",
+    },
+    providerId: {
+      type: "string",
+      description:
+        "Provider ID for 'provider.approval'. Use the exact provider id returned by flow.providers.register/list.",
+    },
+    templateId: {
+      type: "string",
+      description:
+        "For 'forge.select_template': id of the template to load directly into preview. Use this whenever the operator " +
+        "has named or pointed at one specific template ('Logan', 'the deal strategist', 'show me that one'). " +
+        "Works from any state (filter active or not) -- skips the gallery and loads the preview card. " +
+        "Template ids are kebab-case slugs as returned by the forge_templates search (e.g. 'account-executive', 'blog-writer').",
+    },
+    domains: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "For 'forge.gallery.filter': restrict visible tiles to templates in these domains (e.g. ['content', 'frontend']).",
+    },
+    templateIds: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "For 'forge.gallery.filter': the primary matching surface. Pass the ids you picked from the verbose forge_templates " +
+        "search results after reasoning about the operator's intent. Keep the list small (3-6 ids) and ordered by best fit. " +
+        "If only one template clearly fits, use 'forge.select_template' instead to jump straight to preview.",
+    },
+  },
+} as const;
+
+export const WorkspaceMoveFileInput = {
+  type: "object",
+  required: ["workspaceId", "path", "destinationPath"],
+  properties: {
+    workspaceId: {
+      type: "string",
+      description: "Workspace UUID containing the file.",
+    },
+    basePath: {
+      type: "string",
+      description: "Optional guarded subtree within the Workspace.",
+    },
+    path: {
+      type: "string",
+      description: "Current relative file path.",
+    },
+    destinationPath: {
+      type: "string",
+      description: "Exact new relative file path in the same guarded subtree. Existing files are never overwritten.",
+    },
+  },
+} as const;
+
+export const WorkspaceDeleteFileInput = {
+  type: "object",
+  required: ["workspaceId", "path"],
+  properties: {
+    workspaceId: {
+      type: "string",
+      description: "Workspace UUID containing the file.",
+    },
+    basePath: {
+      type: "string",
+      description: "Optional guarded subtree within the Workspace.",
+    },
+    path: {
+      type: "string",
+      description: "Relative path of the regular file to delete. Directories and symlinks are refused.",
+    },
+  },
+} as const;
+
+export const WorkspaceSearchInput = {
+  type: "object",
+  required: ["workspaceId", "query"],
+  properties: {
+    workspaceId: {
+      type: "string",
+      description: "Workspace ID.",
+    },
+    basePath: {
+      type: "string",
+      description: "Job directory within the workspace (from your spawn prompt). Search is scoped to this directory.",
+    },
+    query: {
+      type: "string",
+      description: "Search term. Matches file names and file content.",
+    },
+    path: {
+      type: "string",
+      description: "Subdirectory to search within. Omit to search the entire job directory.",
+    },
+  },
+} as const;
+
+// --- Debug / session inspection tools ---
+
+export const DebugSessionListInput = {
+  type: "object",
+  properties: {
+    agentId: {
+      type: "string",
+      description: "Filter sessions by agent ID (e.g. 'coordinator', 'coder', 'main').",
+    },
+    label: {
+      type: "string",
+      description: "Filter sessions whose label contains this substring (case-insensitive).",
+    },
+    hoursAgo: {
+      type: "number",
+      description: "Only return sessions updated within the last N hours.",
+    },
+    limit: {
+      type: "number",
+      description: "Maximum number of sessions to return. Default 50.",
+    },
+  },
+} as const;
+
+export const LogsQueryInput = {
+  type: "object",
+  properties: {
+    job: {
+      type: "string",
+      description: "Filter by jobId. Accepts the full UUID or the 8-char prefix the structured logger emits.",
+    },
+    run: {
+      type: "string",
+      description: "Filter by runId. Accepts full UUID or 8-char prefix.",
+    },
+    task: {
+      type: "string",
+      description: "Filter by taskId. Accepts full UUID or 8-char prefix.",
+    },
+    component: {
+      type: "string",
+      description: "Filter by component tag emitted by the plugin (e.g. 'orch', 'health-check', 'coordinator').",
+    },
+    evt: {
+      type: "string",
+      description: "Filter by event slug (e.g. 'resume-dispatched', 'idle-coordinator', 'task-stuck-claimed').",
+    },
+    level: {
+      type: "string",
+      enum: ["info", "warn", "error"],
+      description: "Minimum log level to include.",
+    },
+    since: {
+      type: "string",
+      description:
+        "Inclusive range start. Accepts an ISO 8601 timestamp ('2026-05-17T12:00:00Z') or a relative point ('30m', '2h', '1d' ago). Default '1h'.",
+    },
+    until: {
+      type: "string",
+      description:
+        "Exclusive range end. Accepts a timezone-bearing ISO 8601 timestamp or a relative point ago. Default now. Example: since '1d' and until '12h' selects the 12-hour window from 24 to 12 hours ago.",
+    },
+    limit: {
+      type: "integer",
+      minimum: 1,
+      maximum: 500,
+      description: "Maximum number of lines to return. Default 100, max 500.",
+    },
+  },
+} as const;
+
+export const DebugSessionReadInput = {
+  type: "object",
+  properties: {
+    sessionKey: {
+      type: "string",
+      description:
+        "The session key to read (from debug_session_list or job_status). Optional if transcriptFile is provided.",
+    },
+    sessionId: {
+      type: "string",
+      description:
+        "The session ID (UUID). Used with sessionKey to find deleted/archived sessions. Available from debug_job_trace output.",
+    },
+    transcriptFile: {
+      type: "string",
+      description:
+        "Direct path to a JSONL transcript file. Use this for deleted/archived sessions -- the path is available from debug_job_trace output.",
+    },
+    offset: {
+      type: "number",
+      description: "Skip the first N messages (0-based). Use for pagination.",
+    },
+    limit: {
+      type: "number",
+      description: "Maximum messages to return. Default 100.",
+    },
+    roles: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "Filter by message role: 'system', 'user', 'assistant', 'tool'. Omit for all roles.",
+    },
+    fullSystemPrompt: {
+      type: "boolean",
+      description:
+        "If true, extract and return the complete system prompt separately. Shows exactly what the LLM received as its system instructions.",
+    },
+    tokenAnalysis: {
+      type: "boolean",
+      description:
+        "If true, include a token breakdown by role (system, user, assistant, tool calls, tool results).",
+    },
+  },
+} as const;
+
+export const DebugJobTraceInput = {
+  type: "object",
+  required: ["jobId"],
+  properties: {
+    jobId: {
+      type: "string",
+      description: "The job ID to trace.",
+    },
+    includeTokenAnalysis: {
+      type: "boolean",
+      description:
+        "Analyse each session transcript for token usage breakdown. Slower but gives detailed cost visibility.",
+    },
+    includeSystemPrompts: {
+      type: "boolean",
+      description:
+        "Include a preview of each session's system prompt. Shows what context the gateway and plugin injected.",
+    },
+  },
+} as const;
+
+// --- User prompt (interactive UI input) ---
+
+const UserPromptOptionSchema = {
+  type: "object",
+  required: ["value", "label"],
+  properties: {
+    value: { type: "string", description: "Machine-readable value returned in the answer." },
+    label: { type: "string", description: "Human-readable label shown in the UI." },
+    description: { type: "string", description: "Optional subtitle text under the label." },
+  },
+} as const;
+
+const UserPromptFieldSchema = {
+  type: "object",
+  required: ["type", "id", "label"],
+  properties: {
+    type: {
+      type: "string",
+      enum: ["text", "choice", "multi-choice", "confirm", "secret", "key-value"],
+      description: "Field type. text = single-line freeform input with its own label and description, choice = radio, multi-choice = checkboxes, confirm = yes/no, secret = masked input (vault-backed), key-value = dynamic rows (only for arbitrary user-defined keys; do NOT abuse it as a way to render labelled string fields -- use multiple text fields instead). For multi-line code or long-form content, just ask in chat. For file uploads, tell the user to drag and drop.",
+    },
+    id: { type: "string", description: "Unique field ID. Used as the key in the answers object." },
+    label: { type: "string", description: "Question or field label shown to the user. With multiple fields the form auto-paginates one per slide, so this becomes the slide's title." },
+    description: { type: "string", description: "Optional helper text shown below the label. Markdown supported -- use [link text](https://...) for clickable links, plus bold/italic/code. Use this to spell out what the field is for; never make the user guess from the label alone." },
+    required: { type: "boolean", description: "Whether the field must be filled before submit. Default false." },
+    default: { type: "string", description: "Pre-filled value (text fields) or pre-selected option (choice fields)." },
+    options: {
+      type: "array",
+      items: UserPromptOptionSchema,
+      description: "Options for choice / multi-choice fields.",
+    },
+    allowCustom: { type: "boolean", description: "Allow typing a custom answer (choice / multi-choice). Default false." },
+    min: { type: "number", description: "Minimum selections (multi-choice)." },
+    max: { type: "number", description: "Maximum selections (multi-choice)." },
+    confirmLabel: { type: "string", description: "Label for the confirm button (confirm fields). Default 'Yes'." },
+    denyLabel: { type: "string", description: "Label for the deny button (confirm fields). Default 'No'." },
+    keys: { type: "array", items: { type: "string" }, description: "Pre-defined keys (key-value)." },
+    allowCustomKeys: { type: "boolean", description: "Allow adding custom keys (key-value). Default true." },
+    placeholder: { type: "string", description: "Placeholder text shown inside the empty input (text, secret, key-value). Leave unset for a clean empty field -- the label and description already convey what's expected. Set only when a literal example value would help (e.g. 'you@gmail.com')." },
+    disablePasswordManager: { type: "boolean", description: "(secret only) Ask browsers and password managers not to fill or save this field. Default true." },
+    persist: {
+      type: "object",
+      description: "(secret only) Show a 'Save permanently' checkbox. When selected, store the value in the encrypted durable vault and return a native vault reference. Add useful metadata so agents can find it later with oc_vault.",
+      properties: {
+        name: { type: "string", description: "Stable, slug-style name to save under (e.g. 'easy-one-server-root'). Required when persist is set. Letters, digits, dot, dash, underscore only; max 128 chars." },
+        label: { type: "string", description: "Optional override for the checkbox label. Default: 'Save permanently'." },
+        default: { type: "boolean", description: "Whether the checkbox is ticked by default. Default false." },
+        title: { type: "string", description: "Optional searchable vault title. Defaults to the field label." },
+        description: { type: "string", description: "Optional searchable description of what the credential unlocks and when to use it. Defaults to the field description." },
+        kind: { type: "string", enum: ["secret-text", "secure-note", "api-key", "private-key", "certificate", "password", "oauth-bundle", "credential-bundle"], description: "Vault item kind. Defaults to secret-text." },
+        tags: { type: "array", items: { type: "string" }, description: "Optional searchable tags." },
+        aliases: { type: "array", items: { type: "string" }, description: "Optional alternative names agents may search for." },
+      },
+      required: ["name"],
+    },
+  },
+} as const;
+
+export const UserPromptInput = {
+  type: "object",
+  required: ["fields"],
+  properties: {
+    title: { type: "string", description: "Card heading shown above the form." },
+    description: { type: "string", description: "Explanatory text displayed above the fields. Markdown supported -- use [link text](https://...) for clickable links, plus bold/italic/code." },
+    fields: {
+      type: "array",
+      items: UserPromptFieldSchema,
+      description: "One or more input fields to present to the user.",
+    },
+    skippable: {
+      type: "boolean",
+      description: "Show a Skip button. Default true.",
+    },
+    submitLabel: {
+      type: "string",
+      description: "Custom text for the submit button. Default 'Submit'.",
+    },
+  },
+} as const;
+
+export const SessionDigestInput = {
+  type: "object",
+  properties: {
+    sessionKey: {
+      type: "string",
+      description:
+        'Session key to digest. Use "self" to digest your own current session. Otherwise provide a session key from job_status or debug_session_list.',
+    },
+    transcriptFile: {
+      type: "string",
+      description:
+        "Direct path to a JSONL transcript file. Use for deleted/archived sessions.",
+    },
+    maxChars: {
+      type: "number",
+      description:
+        "Maximum characters in the output. Default 30000. Reduce for shorter digests.",
+    },
+  },
+} as const;

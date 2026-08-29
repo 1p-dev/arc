@@ -713,6 +713,10 @@
       "types": "./dist/plugin-sdk/easy-job-sandbox.d.ts",
       "default": "./dist/plugin-sdk/easy-job-sandbox.js"
     },
+    "./plugin-sdk/easy-tool-registry": {
+      "types": "./dist/plugin-sdk/easy-tool-registry.d.ts",
+      "default": "./dist/plugin-sdk/easy-tool-registry.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

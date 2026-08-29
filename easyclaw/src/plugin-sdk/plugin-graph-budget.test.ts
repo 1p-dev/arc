@@ -174,6 +174,14 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // `orchestration/sandbox-constraints.ts` -- because its only other import
     // is the orchestration type vocabulary, which is erased.
     { subpath: "easy-job-sandbox", modules: 2 },
+    // Chunk 05's tool hub: the catalog, toolsets, tool input schemas, the
+    // per-agent tool-config store and the result builders. 18 = the six moved
+    // modules, the three policy data files the toolsets and the store read,
+    // the canon (config-path, paths, env-names) plus infra/home-dir, the orchestration type
+    // vocabulary, the system-agent ids, the plugin-state basename and the
+    // global-singleton helper. Measured 2026-08-29 with the metafile method
+    // above; reaches no channel extension.
+    { subpath: "easy-tool-registry", modules: 18 },
     { subpath: "easy-routing", modules: 4 },
     // The domain event bus, its publishers, its store and the maintenance
     // pass. 31 = the store seam's 26 plus the four event modules and the

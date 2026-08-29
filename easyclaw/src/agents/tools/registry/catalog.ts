@@ -1,0 +1,261 @@
+/**
+ * The tool catalog: every tool an agent can discover, with the metadata
+ * `tools_search`, `context_search`'s tool source, the `agent.tools.catalogue`
+ * RPC and the not-found classifier read. Gateway-owned (plugin migration,
+ * chunk 05); the plugin reaches it through `openclaw/plugin-sdk/easy-tool-registry`.
+ *
+ * Plugin tools are registered via `api.registerTool(factory)`. The plugin's
+ * boot sequence wraps that call to record each tool's name/label/description/
+ * parameters here (`recordPluginTool`); the wrapper moves with the boot
+ * sequence in chunk 23.
+ *
+ * Native EasyClaw built-in tools (read, write, edit, exec, web_search,
+ * web_fetch, image_generate, oc_message, oc_browser, etc.) are NOT recorded
+ * through that path -- the LLM still sees them via the API `tools` field on
+ * every turn (Anthropic native tool calling). For those the catalog seeds a
+ * hardcoded mirror with terse descriptions, so search results cover the full
+ * surface area. The mirror is data with a contract of its own (the agent sees
+ * these strings): it is pinned by tests/unit/tool-registry-catalogue.test.ts
+ * and differs from `agents/tool-catalog.ts` CORE_TOOL_DEFINITIONS in names
+ * and descriptions (mirror-vs-catalog.test.ts measures the difference);
+ * collapsing the two is a boundary change awaiting a ruling, not a move.
+ *
+ * ONE catalog per process. The plugin loader evaluates every module behind
+ * a plugin-sdk seam a second time in a registry of its own, so a plain
+ * module-scoped Map would leave the tools the boot wrapper recorded in one
+ * copy and every reader looking at the other. The map lives on
+ * `resolveGlobalSingleton`, seeded with the mirror exactly once, and
+ * plugin-graph-singleton.test.ts proves the two graphs share it.
+ */
+
+import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
+
+interface ToolEntry {
+  name: string;
+  label?: string;
+  description: string;
+  parameters?: unknown;
+  source: "plugin" | "openclaw";
+  /**
+   * Owner-only: dispatchable ONLY in an owner (admin-scoped) session. EasyClaw's
+   * `applyOwnerOnlyToolPolicy` strips these from the tool list for any non-owner
+   * sender (e.g. a spawned subagent), so they return "Tool X not found" at call
+   * time even though they are in the registry and the agent's allowlist. This
+   * mirrors EasyClaw's owner-only set (agents/tools/common.ts
+   * OWNER_ONLY_TOOL_NAME_FALLBACKS + per-tool `ownerOnly:true`); kept in sync by
+   * hand until the load mechanism moves into EasyClaw (see
+   * planning/tools/tool-loading-move-to-easyclaw.md). It lets `tools_load` refuse such
+   * a load up-front (instead of lying with status:ok) and the not-found
+   * classifier mark the failure terminal (instead of looping on tools_load).
+   */
+  ownerOnly?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// EasyClaw built-in tools (hardcoded -- they live in EasyClaw core, not the
+// plugin, but we want them findable via tools_search anyway). Descriptions
+// kept short. The full schema for any built-in tool is on the model's native
+// tools field every turn -- this is just for the search/list affordance.
+// ---------------------------------------------------------------------------
+
+const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
+  { name: "read", description: "Read file contents" },
+  { name: "write", description: "Create or overwrite files" },
+  { name: "edit", description: "Make precise edits to files" },
+  { name: "exec", description: "Run shell commands (pty available for TTY-required CLIs)" },
+  { name: "process", description: "Manage background exec sessions" },
+  { name: "web_search", description: "Search the web (Brave API)" },
+  { name: "web_fetch", description: "Fetch and extract readable content from a URL" },
+  {
+    name: "gateway",
+    description: "Restart, apply config, or run updates on the running gateway process",
+    ownerOnly: true,
+  },
+  {
+    name: "image_generate",
+    description: "Generate images with the configured image-generation model",
+  },
+  {
+    name: "connections",
+    description:
+      "Set up and manage tenant-owned external connections through EasyClaw, including Google Workspace OAuth",
+    ownerOnly: true,
+  },
+  {
+    name: "channel_pairing",
+    description:
+      "List and approve pending inbound DM pairing requests for configured messaging channels",
+    ownerOnly: true,
+  },
+  {
+    name: "webhook",
+    description: "Create, list, and revoke persistent inbound webhook endpoints",
+    ownerOnly: true,
+  },
+  {
+    name: "oc_browser",
+    description: "Control a browser (status/start/stop/profiles/tabs/snapshot/screenshot/actions)",
+  },
+  {
+    name: "oc_cron",
+    description: "Manage gateway cron jobs (status/list/add/update/remove/run/wake)",
+    ownerOnly: true,
+  },
+  {
+    name: "oc_image",
+    description: "Analyze images with a vision model (single or batch up to 20)",
+  },
+  { name: "oc_message", description: "Send, delete, and manage messages via channel plugins" },
+  {
+    name: "oc_nodes",
+    description:
+      "Discover and control paired nodes (status/describe/pairing/notify/camera/photos/screen/location/notifications/run/invoke)",
+    ownerOnly: true,
+  },
+  { name: "oc_pdf", description: "Analyze PDF documents with a model (single or batch up to 10)" },
+  {
+    name: "oc_resource_status",
+    description:
+      "Read the container's resource envelope: memory used vs limit (cgroup-aware), pressure state, CPU, top processes by memory, disk usage per mount with a space breakdown, and a recommendation. Check before spawning subagents or running memory- or disk-heavy commands.",
+  },
+  {
+    name: "summarise_file",
+    description:
+      "Inspect and summarise large readable text, source, Word, Excel, PowerPoint, PDF, EPUB or MSG files from their original path. Supported documents are converted to a temporary on-disk Markdown file and read in bounded chunks, keeping their contents out of the current chat context.",
+  },
+  {
+    name: "timer",
+    description:
+      "Schedule a bounded, restart-safe callback into the current chat, list the chat's pending timers, or cancel one early; one-shot timers auto-delete after the final run.",
+  },
+  {
+    name: "teammate",
+    description:
+      "Start a new chat with an agent or send an explicit message to an exact existing agent session. Active recipients are steered and idle recipients start a turn.",
+  },
+  {
+    name: "chat_folders",
+    description:
+      "List and organise the current Project's chats in nested sidebar folders, including paging, assignment, reparenting, ordering and safe subtree deletion.",
+  },
+  {
+    name: "oc_session_status",
+    description:
+      "Show session status card (usage + time + cost). Also sets per-session model overrides.",
+  },
+  {
+    name: "oc_sessions_history",
+    description:
+      "Read bounded session transcript data as a compact User/Agent chat by default. Accepts a canonical sessionKey or the session:...@entryId reference from context_search. Set includeSystem=true for typed system events or format='json' for the structured diagnostic payload. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the message budget. Every returned message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
+  },
+  {
+    name: "session_reports",
+    description:
+      "Fetch compaction history summaries for one visible session, including navigation anchors and covered entry or turn ranges",
+  },
+  { name: "oc_sessions_list", description: "List sessions with optional filters" },
+  {
+    name: "oc_sessions_spawn",
+    description:
+      'Start an ACP coding-harness session with runtime="acp". For Easy agent chats use teammate(action=start). The legacy subagent runtime is compatibility-only.',
+  },
+  { name: "oc_subagents", description: "List, kill, or steer spawned sub-agents" },
+  { name: "oc_tts", description: "Convert text to speech" },
+  {
+    name: "oc_agents_list",
+    description:
+      "Authoritative roster of Easy agents for teammate and task dispatch, each with role, domain and a one-line description. Supports agentId / detail / all",
+  },
+];
+
+const registry = resolveGlobalSingleton<Map<string, ToolEntry>>(
+  Symbol.for("easy.tool-registry.catalog"),
+  () => {
+    const seeded = new Map<string, ToolEntry>();
+    for (const t of OPENCLAW_BUILTIN) {
+      seeded.set(t.name, { ...t, source: "openclaw" });
+    }
+    return seeded;
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Plugin tool capture (called by the plugin's api.registerTool wrapper in boot/init.ts)
+// ---------------------------------------------------------------------------
+
+export function recordPluginTool(def: {
+  name?: string;
+  label?: string;
+  description?: string;
+  parameters?: unknown;
+  ownerOnly?: boolean;
+}): void {
+  if (!def?.name || typeof def.name !== "string") return;
+  if (!def.description || typeof def.description !== "string") return;
+  if (def.name === "teammate_message" || def.name === "teammate_broadcast") return;
+  registry.set(def.name, {
+    name: def.name,
+    label: typeof def.label === "string" ? def.label : undefined,
+    description: def.description,
+    parameters: def.parameters,
+    source: "plugin",
+    ownerOnly: def.ownerOnly === true,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Query
+// ---------------------------------------------------------------------------
+
+export function listTools(): ToolEntry[] {
+  return Array.from(registry.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function getTool(name: string): ToolEntry | undefined {
+  return registry.get(name);
+}
+
+/**
+ * True if `name` is a registered owner-only tool (see ToolEntry.ownerOnly).
+ * Used by `tools_load` (refuse the load up-front for a non-owner sender) and the
+ * not-found classifier (mark the dispatch failure terminal). Unknown names are
+ * not owner-only.
+ */
+export function isOwnerOnlyTool(name: string): boolean {
+  return registry.get(name)?.ownerOnly === true;
+}
+
+/**
+ * Lightweight keyword search: lowercases query terms, splits on whitespace,
+ * scores each tool by the count of terms matching name OR description.
+ * Ties broken by source (plugin > openclaw, since plugin tools are usually
+ * what the operator just installed) and then by name.
+ */
+export function searchTools(query: string, limit = 10): ToolEntry[] {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return listTools().slice(0, limit);
+
+  const scored: Array<{ entry: ToolEntry; score: number }> = [];
+  for (const entry of registry.values()) {
+    const haystack = `${entry.name} ${entry.label ?? ""} ${entry.description}`.toLowerCase();
+    let score = 0;
+    for (const term of terms) {
+      if (haystack.includes(term)) score += 1;
+      // Bonus for exact name match
+      if (entry.name.toLowerCase() === term) score += 5;
+      // Bonus for term appearing in name (vs description only)
+      if (entry.name.toLowerCase().includes(term)) score += 2;
+    }
+    if (score > 0) scored.push({ entry, score });
+  }
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.entry.source !== b.entry.source) return a.entry.source === "plugin" ? -1 : 1;
+    return a.entry.name.localeCompare(b.entry.name);
+  });
+
+  return scored.slice(0, limit).map((s) => s.entry);
+}
+
+export type { ToolEntry };
