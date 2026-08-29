@@ -16,7 +16,7 @@ vi.mock("easy/plugin-sdk/provider-auth", async () => {
   };
 });
 
-import { providerAuthState } from "../../plugin/extensions/easy-models/auth-state.js";
+import { providerAuthState } from "../../easyclaw/extensions/easy-models/auth-state.js";
 
 describe("easy-models provider auth state", () => {
   let homeDir: string;

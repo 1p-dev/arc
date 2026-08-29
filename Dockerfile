@@ -458,11 +458,6 @@ RUN cd /app/team-orchestration \
     && rm -rf src/ index.ts index.js prompts/ tsconfig.json \
     && echo 'const plugin = require("./dist/index.cjs"); module.exports = plugin;' > index.cjs \
     && sed -i 's/"entry": "index.ts"/"entry": "index.cjs"/' openclaw.plugin.json \
-    && mkdir -p /app/easy-models \
-    && cp -r extensions/easy-models/dist /app/easy-models/dist \
-    && cp extensions/easy-models/openclaw.plugin.json /app/easy-models/openclaw.plugin.json \
-    && sed 's/"index.ts"/"index.cjs"/' extensions/easy-models/package.json > /app/easy-models/package.json \
-    && echo 'const plugin = require("./dist/index.cjs"); module.exports = plugin;' > /app/easy-models/index.cjs \
     && npm prune --omit=dev \
     && mkdir -p node_modules \
     && ln -sfn /app node_modules/easy \
@@ -476,21 +471,13 @@ RUN cd /app/team-orchestration \
 # deploy scripts); node_modules/openclaw is the same directory under the
 # package's pre-rename name, kept for one release (R1 step 4) so an unconverted
 # plugin still loads -- and because both links realpath to /app, the two
-# spellings are ONE module instance, not two. easy-models' symlinks below chain
-# through these.
+# spellings are ONE module instance, not two.
 
-# easy-models sibling plugin (owns curated catalogues for
-# anthropic/openai/openai-codex; team-orchestration's boot adds it to
-# plugins.allow/entries automatically -- see ensure-easy-models-trust.ts).
-# Staged COMPILED by the team-orchestration build step above (dist/index.cjs
-# plus .cjs shim, no TS source), so the loader native-requires it and nothing
-# compiles through jiti at boot -- as source it recompiled ~9 modules on every
-# fresh pod. The symlink makes the bundle's externalised
-# "easy/plugin-sdk/*" requires resolve (and the pre-rename "openclaw/..."),
-# chaining through team-orchestration's node_modules/{easy,openclaw} -> /app.
-RUN mkdir -p /app/easy-models/node_modules \
-    && ln -s /app/team-orchestration/node_modules/easy /app/easy-models/node_modules/easy \
-    && ln -s /app/team-orchestration/node_modules/openclaw /app/easy-models/node_modules/openclaw
+# easy-models is a bundled gateway extension (easyclaw/extensions/easy-models):
+# compiled into /app/dist/extensions/easy-models by the easyclaw build above,
+# exactly like the email channel below. Nothing to copy here, and nothing to
+# trust: a BUNDLED plugin is not subject to the non-bundled allow-list filter
+# that `ensure-easy-models-trust.ts` existed to work around.
 
 # The email channel is a bundled gateway extension (easyclaw/extensions/email):
 # compiled into /app/dist/extensions/email by the easyclaw build above, with its
