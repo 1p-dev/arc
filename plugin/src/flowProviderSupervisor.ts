@@ -12,7 +12,7 @@ import {
   prepareAgentChildLaunch,
   type PrepareAgentChildLaunchInput,
   type PreparedAgentChildLaunch,
-} from "./agent-child-runtime.js";
+} from "easy/plugin-sdk/easy-agent-child-runtime";
 import { FLOWDOWN_VAULT_BINDINGS_ENV } from "./flowArtifactRunner.js";
 import {
   createFlowProviderGrant,

@@ -5,7 +5,7 @@ import {
   buildCleanAgentChildEnvironment,
   prepareAgentChildLaunch,
   type AgentChildEnvironmentAugmentContext,
-} from "../../plugin/src/agent-child-runtime.js";
+} from "../../easyclaw/src/agents/child-runtime.js";
 
 describe("agent child runtime boundary", () => {
   it("keeps only allowlisted host values and explicit non-secret values", () => {

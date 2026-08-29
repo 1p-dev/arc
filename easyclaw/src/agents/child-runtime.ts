@@ -1,12 +1,29 @@
+/**
+ * The environment and argv an agent's CHILD PROCESS is launched with.
+ *
+ * Security-critical and fail-closed. `buildCleanAgentChildEnvironment` starts
+ * from nothing and admits only what is provably safe: an allowlist of portable
+ * host values, explicit non-secret values, and never a credential or capability
+ * the caller asked for. `prepareAgentChildLaunch` refuses privileged and
+ * agent-owned execution outright when identity isolation is unavailable, rather
+ * than falling back to the parent's environment.
+ *
+ * Moved out of `plugin/src/agent-child-runtime.ts` by chunk 13; the two plugin
+ * supervisors reach it through `easy/plugin-sdk/easy-agent-child-runtime`.
+ * Pinned by `tests/unit/agent-child-runtime.test.ts`, whose six cases are the
+ * env scrub and the three fail-closed paths.
+ */
+import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import {
-  buildAgentRuntimeBaseEnv,
   getVaultInstallationProfile,
-  isPlatformCredentialEnvironmentKey,
-  prepareAgentExecRuntime,
-  type IsolatedAgentRuntimePrincipal,
-  type PreparedAgentExecRuntime,
   type VaultInstallationProfile,
-} from "easy/plugin-sdk/vault";
+} from "../vault/installation-profile.js";
+import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
+import {
+  prepareAgentExecRuntime,
+  type PreparedAgentExecRuntime,
+} from "../infra/exec-runtime.js";
+import type { IsolatedAgentRuntimePrincipal } from "../runtime-principals/provision.js";
 
 const PORTABLE_ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 const SENSITIVE_ENV_KEY_PATTERNS: readonly RegExp[] = [
