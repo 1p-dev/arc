@@ -12,20 +12,22 @@ const fixture = vi.hoisted(() => ({
   emit: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/easy-paths", () => ({
-  getStateDir: () => fixture.stateDir,
+vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveEasyStateDir: () => fixture.stateDir,
 }));
-vi.mock("easy/plugin-sdk/easy-session-files", () => ({
+vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   loadSessionStore: async () => fixture.store,
   parseAgentIdFromKey: (key: string) => key.split(":")[1] || "main",
 }));
 
-vi.mock("../../plugin/src/session-index.js", () => ({
+vi.mock("../../easyclaw/src/chat-catalog/session-index.js", () => ({
   sessionIndexList: () => fixture.rows,
   sessionIndexRepairSessionIds: fixture.repair,
 }));
 
-vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.
@@ -33,7 +35,7 @@ vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   emitSessionIndexUpdated: fixture.emit,
 }));
 
-import { createSessionIndexRepairTool } from "../../plugin/src/tools/session-index-repair.js";
+import { createSessionIndexRepairTool } from "../../easyclaw/src/agents/tools/sessions/session-index-repair.js";
 
 const SESSION_KEY = "agent:main:aa:repair-me";
 const SESSION_ID = "session-repair";

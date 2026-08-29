@@ -22,7 +22,7 @@ import { readFileCached } from "easy/plugin-sdk/easy-infra";
 import { configHomePath, getCustomSkillsDir } from "easy/plugin-sdk/easy-paths";
 import { hasActiveVoiceCall, VOICE_SKILL } from "./voice-sessions.js";
 import { shouldUseSpeakBackMode, SPEAK_BACK_SKILL } from "./conversation-modes.js";
-import { getLoadedSkills } from "./session-skill-state.js";
+import { getLoadedSkills } from "easy/plugin-sdk/easy-session-index";
 import {
   catalogSkillMeta,
   resolveActiveProjectId,
@@ -30,7 +30,7 @@ import {
   type SkillResolutionContext,
 } from "./skill-resolution.js";
 import { readProjectSkillsConfig } from "easy/plugin-sdk/projects";
-export { getLoadedSkills, loadSkill, unloadSkill } from "./session-skill-state.js";
+export { getLoadedSkills, loadSkill, unloadSkill } from "easy/plugin-sdk/easy-session-index";
 
 // ---------------------------------------------------------------------------
 // Types

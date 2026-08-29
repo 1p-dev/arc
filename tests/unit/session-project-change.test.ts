@@ -14,11 +14,12 @@ const mocks = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock("easy/plugin-sdk/system-entry", () => ({
+vi.mock("../../easyclaw/src/gateway/system-entry.js", () => ({
   appendSystemEntry: mocks.appendSystemEntry,
 }));
 
-vi.mock("easy/plugin-sdk/config-runtime", () => ({
+vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   SessionStore: {
     mutate: mocks.mutate,
   },
@@ -32,7 +33,7 @@ import {
   assignInitialSessionProject,
   changeSessionProject,
   changeSessionProjects,
-} from "../../plugin/src/session-project-change.js";
+} from "../../easyclaw/src/sessions/session-project-change.js";
 
 let directory: string;
 

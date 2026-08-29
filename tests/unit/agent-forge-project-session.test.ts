@@ -17,7 +17,8 @@ vi.mock("easy/plugin-sdk/projects", async (importOriginal) => ({
   resolveCreationProjectIds: mocks.resolveCreationProjectIds,
 }));
 
-vi.mock("../../plugin/src/session-project-change.js", () => ({
+vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   assignInitialSessionProject: mocks.assignInitialSessionProject,
 }));
 

@@ -1,7 +1,7 @@
 import { AgentForgeInput } from "easy/plugin-sdk/easy-tool-registry";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
 import type { AgentSpec } from "../forge/agent-spec.js";
-import { assignInitialSessionProject } from "../session-project-change.js";
+import { assignInitialSessionProject } from "easy/plugin-sdk/easy-session-index";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 
 const logger = {

@@ -17,14 +17,21 @@ const files = vi.hoisted(() => ({
   findDeletedTranscriptById: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/easy-session-files", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
   // importOriginal plus overrides: a bare factory would blank the transcript
   // readers for every other importer in the graph.
   ...(await importOriginal<Record<string, unknown>>()),
-  ...files,
+  loadSessionMeta: files.loadSessionMeta,
+  resolveSessionFile: files.resolveSessionFile,
+  parseAgentIdFromKey: files.parseAgentIdFromKey,
+  findDeletedTranscriptById: files.findDeletedTranscriptById,
+}));
+vi.mock("../../easyclaw/src/sessions/transcript-read.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readTranscript: files.readTranscript,
 }));
 
-import { createSessionDigestTool } from "../../plugin/src/tools/session-digest.js";
+import { createSessionDigestTool } from "../../easyclaw/src/agents/tools/sessions/session-digest.js";
 
 type Entry = { message?: { role: string; content: unknown } };
 

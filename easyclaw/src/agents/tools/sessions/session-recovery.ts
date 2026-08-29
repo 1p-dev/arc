@@ -31,13 +31,13 @@
  * the auth path identical and avoids reinventing the device-key dance.
  */
 
-import { withLoopbackGateway, type LoopbackGatewayClient } from "easy/plugin-sdk/easy-gateway";
-import { SessionStore } from "easy/plugin-sdk/config-runtime";
-import { getTrashItem } from "easy/plugin-sdk/chat-catalog";
-import { emitSessionIndexUpdated } from "easy/plugin-sdk/easy-domain-events";
-import { sessionIndexBulkUpsert } from "../session-index.js";
-import { loadSessionMeta, parseAgentIdFromKey, readTranscript, resolveSessionFile } from "easy/plugin-sdk/easy-session-files";
-import { getStateDir } from "easy/plugin-sdk/easy-paths";
+import { sessionIndexBulkUpsert } from "../../../chat-catalog/session-index.js";
+import { resolveStorePath, SessionStore } from "../../../config/sessions.js";
+import { withLoopbackGateway, type LoopbackGatewayClient } from "../../../gateway/loopback/client.js";
+import { emitSessionIndexUpdated } from "../../../infra/domain-events/publishers.js";
+import { loadSessionMeta, parseAgentIdFromKey, resolveSessionFile } from "../../../sessions/session-files.js";
+import { readTranscript } from "../../../sessions/transcript-read.js";
+import { getTrashItem } from "../../../trash/store.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -1523,13 +1523,13 @@ export function createSessionsFindResetStubsTool() {
       const fs = await import("node:fs");
       const path = await import("node:path");
 
-      const stateDir = getStateDir();
-      const sessionsDir = path.join(stateDir, "agents", agentId, "sessions");
       // The per-agent session entries now live in the shared SQLite store (the
       // sessions.json file was migrated away). Read this agent's entries from
       // the store; the archive + JSONL scanning below still works off the real
-      // files in sessionsDir. The storePath only supplies the agent namespace.
-      const storePath = path.join(sessionsDir, "sessions.json");
+      // files in sessionsDir. The storePath only supplies the agent namespace,
+      // and both come from the one resolver every reader of the store uses.
+      const storePath = resolveStorePath(undefined, { agentId });
+      const sessionsDir = path.dirname(storePath);
       const index: Record<string, { sessionId?: unknown }> = {};
       try {
         SessionStore.forEach(storePath, (row) => {

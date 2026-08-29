@@ -25,7 +25,7 @@ import {
   publicSkillLocationFields,
 } from "../../plugin/src/skill-output.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
-import { sessionIndexSetProjectId } from "../../plugin/src/session-index.js";
+import { sessionIndexSetProjectId } from "../../easyclaw/src/chat-catalog/session-index.js";
 import {
   buildProjectContextSearchScope,
   filterProjectSkillShadows,

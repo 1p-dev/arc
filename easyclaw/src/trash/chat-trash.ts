@@ -1,24 +1,19 @@
+import { getChatCatalogDb } from "../chat-catalog/store.js";
+import { loadConfig } from "../config/io.js";
+import { resolveStorePath, SessionStore } from "../config/sessions.js";
+import type { SessionEntry } from "../config/sessions/types.js";
+import { getOrchestrationDb, sqlParams } from "../easy-db/orchestration-store.js";
 import {
   captureChatTrashProof,
   dropCapturedChatTrashHistoryIndexes,
-  getChatCatalogDb,
-  getTrashItem,
-  putTrashItem,
   verifyCapturedChatTrashGenerationsAbsent,
   type CaptureChatTrashProofParams,
   type ChatTrashLineageStatus,
   type ChatTrashProofSnapshotV1,
-  type TrashItemInput,
-} from "easy/plugin-sdk/chat-catalog";
-import {
-  loadConfig,
-  resolveStorePath,
-  SessionStore,
-  type SessionEntry,
-} from "easy/plugin-sdk/config-runtime";
-
-import { getDb as getOrchestrationDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+} from "../gateway/chat-trash-proof.js";
+import { DEFAULT_PROJECT_ID } from "../projects/store.js";
+import { getTrashItem, putTrashItem } from "./store.js";
+import type { TrashItemInput } from "./types.js";
 import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
 
 const getDb = getChatCatalogDb;

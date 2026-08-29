@@ -1,12 +1,12 @@
-import { appendSystemEntry, type AppendSystemEntryResult } from "easy/plugin-sdk/system-entry";
+import { appendSystemEntry, type AppendSystemEntryResult } from "../gateway/system-entry.js";
 
-import { emitSessionIndexUpdated } from "easy/plugin-sdk/easy-domain-events";
-import { getProject, getSessionProjectId } from "easy/plugin-sdk/projects";
+import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
+import { getProject, getSessionProjectId } from "../projects/store.js";
 import {
   sessionIndexGet,
   sessionIndexSetProjectIds,
   type SessionProjectAssignment,
-} from "./session-index.js";
+} from "../chat-catalog/session-index.js";
 import {
   clearSessionSkillStateForProjectChange,
   type ClearedSessionSkillState,

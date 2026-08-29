@@ -33,7 +33,7 @@ import {
 } from "../events/search-indexer.js";
 import { searchSkills, type SearchableSkill } from "../skills-sync.js";
 import { formatSearchableSkillLocation } from "../skill-output.js";
-import { toChatReference } from "../chat-reference.js";
+import { toChatReference } from "easy/plugin-sdk/easy-session-index";
 import {
   type AgentProfile,
   getAllAgentProfiles,
@@ -74,7 +74,7 @@ import {
   memorySystemScopePoliciesFromConnections,
   resolveMemorySystemScopePolicies,
 } from "../memory-system-access-store.js";
-import { sessionIndexProjectMembershipSet } from "../session-index.js";
+import { sessionIndexProjectMembershipSet } from "easy/plugin-sdk/easy-session-index";
 import {
   filterSearchHitsForProject,
   type ProjectSearchMembership,

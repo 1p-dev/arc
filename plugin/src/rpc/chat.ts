@@ -14,7 +14,7 @@ import {
   transcribeAudioAttachmentRefs,
 } from "../chat-attachments.js";
 import { emitSessionIndexUpdated } from "easy/plugin-sdk/easy-domain-events";
-import { sessionIndexOnMessage, sessionIndexOnStart } from "../session-index.js";
+import { sessionIndexOnMessage, sessionIndexOnStart } from "easy/plugin-sdk/easy-session-index";
 import { hasDynamicSurface } from "easy/plugin-sdk/easy-sessions";
 
 type ChatSessionOverrides = {

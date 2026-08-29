@@ -45,14 +45,14 @@
 import * as path from "path";
 import * as fs from "fs";
 
-import { getStateDir } from "easy/plugin-sdk/easy-paths";
-import { loadSessionStore, parseAgentIdFromKey } from "easy/plugin-sdk/easy-session-files";
+import { resolveEasyStateDir } from "../../../canon/paths.js";
+import { loadSessionStore, parseAgentIdFromKey } from "../../../sessions/session-files.js";
 import {
   sessionIndexList,
   sessionIndexRepairSessionIds,
   type SessionIndexSessionIdRepairEntry,
-} from "../session-index.js";
-import { emitSessionIndexUpdated } from "easy/plugin-sdk/easy-domain-events";
+} from "../../../chat-catalog/session-index.js";
+import { emitSessionIndexUpdated } from "../../../infra/domain-events/publishers.js";
 
 const DEFAULT_MAX_FIXES = 200;
 const HARD_CEILING_MAX_FIXES = 5000;
@@ -180,7 +180,7 @@ export function createSessionIndexRepairTool() {
         );
       }
 
-      const stateDir = getStateDir();
+      const stateDir = resolveEasyStateDir();
 
       // GUARD #1: global "session store appears empty" abort.
       // If the state dir resolved wrong (e.g. on k8s where the path bug fell

@@ -17,10 +17,10 @@ import {
   setProjectLink,
 } from "easy/plugin-sdk/projects";
 import {
-  resolveSessionProjectWorkspaceSync,
-  resolveWorkspaceByLocalPathSync,
-} from "../../plugin/src/session-media-workspace.js";
-import { sessionIndexSetProjectIds } from "../../plugin/src/session-index.js";
+  resolveSessionProjectWorkspace,
+  resolveWorkspaceByPath,
+} from "../../easyclaw/src/agents/session-project-workspace.js";
+import { sessionIndexSetProjectIds } from "../../easyclaw/src/chat-catalog/session-index.js";
 
 let tmpDir: string;
 
@@ -65,14 +65,14 @@ afterEach(() => {
   }
 });
 
-describe("resolveSessionProjectWorkspaceSync", () => {
+describe("resolveSessionProjectWorkspace", () => {
   it("names the session's project default workspace by directory, id and name", () => {
     const workspaceDir = nodePath.join(tmpDir, "ws-alpha");
     const project = projectWithWorkspace("ws-alpha", workspaceDir, "Alpha");
     insertSession("agent:main:aa:in-alpha");
     sessionIndexSetProjectIds(["agent:main:aa:in-alpha"], project.id);
 
-    expect(resolveSessionProjectWorkspaceSync("agent:main:aa:in-alpha")).toEqual({
+    expect(resolveSessionProjectWorkspace("agent:main:aa:in-alpha")).toEqual({
       workspaceDir,
       workspaceId: "ws-alpha",
       workspaceName: "Alpha",
@@ -84,7 +84,7 @@ describe("resolveSessionProjectWorkspaceSync", () => {
     const project = projectWithWorkspace("ws-unnamed", workspaceDir, "");
     insertSession("agent:main:aa:unnamed");
     sessionIndexSetProjectIds(["agent:main:aa:unnamed"], project.id);
-    expect(resolveSessionProjectWorkspaceSync("agent:main:aa:unnamed")).toEqual({
+    expect(resolveSessionProjectWorkspace("agent:main:aa:unnamed")).toEqual({
       workspaceDir,
       workspaceId: "ws-unnamed",
       workspaceName: "ws-unnamed",
@@ -92,42 +92,42 @@ describe("resolveSessionProjectWorkspaceSync", () => {
   });
 
   it("is null for a blank key, a session with no project, the default project and a missing workspace", () => {
-    expect(resolveSessionProjectWorkspaceSync("")).toBeNull();
-    expect(resolveSessionProjectWorkspaceSync("agent:main:aa:nowhere")).toBeNull();
+    expect(resolveSessionProjectWorkspace("")).toBeNull();
+    expect(resolveSessionProjectWorkspace("agent:main:aa:nowhere")).toBeNull();
 
     insertSession("agent:main:aa:default");
-    expect(resolveSessionProjectWorkspaceSync("agent:main:aa:default")).toBeNull();
+    expect(resolveSessionProjectWorkspace("agent:main:aa:default")).toBeNull();
 
     const noWorkspace = createProject({ name: "No workspace" });
     insertSession("agent:main:aa:no-workspace");
     sessionIndexSetProjectIds(["agent:main:aa:no-workspace"], noWorkspace.id);
-    expect(resolveSessionProjectWorkspaceSync("agent:main:aa:no-workspace")).toBeNull();
+    expect(resolveSessionProjectWorkspace("agent:main:aa:no-workspace")).toBeNull();
 
     const project = projectWithWorkspace("ws-vanishing", nodePath.join(tmpDir, "ws-vanishing"));
     insertSession("agent:main:aa:vanishing");
     sessionIndexSetProjectIds(["agent:main:aa:vanishing"], project.id);
     getDb().prepare("DELETE FROM workspaces WHERE id = 'ws-vanishing'").run();
-    expect(resolveSessionProjectWorkspaceSync("agent:main:aa:vanishing")).toBeNull();
+    expect(resolveSessionProjectWorkspace("agent:main:aa:vanishing")).toBeNull();
   });
 
   it("is null rather than throwing when the row's path is empty", () => {
     const project = projectWithWorkspace("ws-empty-path", "");
     insertSession("agent:main:aa:empty-path");
     sessionIndexSetProjectIds(["agent:main:aa:empty-path"], project.id);
-    expect(resolveSessionProjectWorkspaceSync("agent:main:aa:empty-path")).toBeNull();
+    expect(resolveSessionProjectWorkspace("agent:main:aa:empty-path")).toBeNull();
   });
 });
 
-describe("resolveWorkspaceByLocalPathSync", () => {
+describe("resolveWorkspaceByPath", () => {
   it("finds the registered workspace for a directory or any of its subdirectories", () => {
     const root = nodePath.join(tmpDir, "ws-root");
     insertWorkspace("ws-root", root, "Root");
-    expect(resolveWorkspaceByLocalPathSync(root)).toEqual({ workspaceId: "ws-root", workspaceName: "Root" });
-    expect(resolveWorkspaceByLocalPathSync(nodePath.join(root, "deep", "er", "still"))).toEqual({
+    expect(resolveWorkspaceByPath(root)).toEqual({ workspaceId: "ws-root", workspaceName: "Root" });
+    expect(resolveWorkspaceByPath(nodePath.join(root, "deep", "er", "still"))).toEqual({
       workspaceId: "ws-root",
       workspaceName: "Root",
     });
-    expect(resolveWorkspaceByLocalPathSync(nodePath.join(root, "..", "ws-root", "x"))).toEqual({
+    expect(resolveWorkspaceByPath(nodePath.join(root, "..", "ws-root", "x"))).toEqual({
       workspaceId: "ws-root",
       workspaceName: "Root",
     });
@@ -138,18 +138,18 @@ describe("resolveWorkspaceByLocalPathSync", () => {
     const inner = nodePath.join(outer, "inner");
     insertWorkspace("ws-outer", outer, "Outer");
     insertWorkspace("ws-inner", inner, "");
-    expect(resolveWorkspaceByLocalPathSync(nodePath.join(inner, "file-dir"))).toEqual({
+    expect(resolveWorkspaceByPath(nodePath.join(inner, "file-dir"))).toEqual({
       workspaceId: "ws-inner",
       workspaceName: "ws-inner",
     });
-    expect(resolveWorkspaceByLocalPathSync(nodePath.join(outer, "other"))).toEqual({
+    expect(resolveWorkspaceByPath(nodePath.join(outer, "other"))).toEqual({
       workspaceId: "ws-outer",
       workspaceName: "Outer",
     });
   });
 
   it("is null for a blank directory and for a path outside every workspace", () => {
-    expect(resolveWorkspaceByLocalPathSync("")).toBeNull();
-    expect(resolveWorkspaceByLocalPathSync(nodePath.join(tmpDir, "nowhere", "at", "all"))).toBeNull();
+    expect(resolveWorkspaceByPath("")).toBeNull();
+    expect(resolveWorkspaceByPath(nodePath.join(tmpDir, "nowhere", "at", "all"))).toBeNull();
   });
 });

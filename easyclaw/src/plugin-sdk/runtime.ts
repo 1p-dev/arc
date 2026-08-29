@@ -21,8 +21,6 @@ export { registerUnhandledRejectionHandler } from "../infra/unhandled-rejections
 export {
   resolveSessionProjectWorkspace,
   resolveWorkspaceByPath,
-  setSessionProjectWorkspaceResolver,
-  setWorkspaceByPathResolver,
   type SessionProjectWorkspace,
   type WorkspaceIdentity,
 } from "../agents/session-project-workspace.js";

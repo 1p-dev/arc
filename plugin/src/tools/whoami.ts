@@ -21,7 +21,7 @@ import {
   type OnboardStatus,
   type ProviderInfo,
 } from "../onboard-auth.js";
-import { getSessionContextUsage } from "../session-context-usage.js";
+import { getSessionContextUsage } from "easy/plugin-sdk/easy-session-index";
 import { resolveProviderDisplay } from "../provider-display.js";
 import { getStateDir } from "easy/plugin-sdk/easy-paths";
 import {

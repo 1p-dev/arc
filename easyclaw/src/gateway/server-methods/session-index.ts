@@ -1,0 +1,603 @@
+/**
+ * `session_index.*` gateway methods: the chat sidebar (list / get / search /
+ * counts), pin and archive state, project assignment, read state, the
+ * current wide preview, the stats and usage probes the dashboard reads, and
+ * two operator maintenance verbs (reindex from a sessions.list snapshot,
+ * reconcile against a fresh liveKeys set). The legacy delete / purge verbs
+ * refuse and point at the typed Trash. Every handler is a thin wrapper over
+ * `chat-catalog/session-index.ts`; the only side effect outside it is the
+ * session-index domain event for SSE clients.
+ *
+ * Moved from the plugin in plugin-migration chunk 09; the bodies are the
+ * plugin's, and the methods keep their WRITE scope (`method-scopes.ts`).
+ */
+import {
+  MICRO_COLUMNS,
+  sessionIndexBulkUpsert,
+  sessionIndexCount,
+  sessionIndexCountsByKeys,
+  sessionIndexGet,
+  sessionIndexList,
+  sessionIndexMarkAllRead,
+  sessionIndexMarkRead,
+  sessionIndexReconcile,
+  sessionIndexRestore,
+  sessionIndexSearch,
+  sessionIndexSetArchived,
+  sessionIndexSetArchivedMany,
+  sessionIndexSetCurrentPreview,
+  sessionIndexSetPinned,
+  sessionIndexStats,
+  sessionIndexUsage,
+  type SessionIndexBulkEntry,
+  type SessionIndexRow,
+} from "../../chat-catalog/session-index.js";
+import {
+  emitSessionIndexRead,
+  emitSessionIndexReadScope,
+  emitSessionIndexUpdated,
+} from "../../infra/domain-events/publishers.js";
+import { getSessionContextUsage } from "../../sessions/context-usage.js";
+import {
+  assignInitialSessionProject,
+  changeSessionProject,
+  changeSessionProjects,
+} from "../../sessions/session-project-change.js";
+import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
+import { CHAT_TRASH_TYPE } from "../../trash/chat-trash.js";
+import type { GatewayRequestHandlers } from "./types.js";
+
+// one-line preview and keeps the per-row payload small.
+const LAST_TEXT_PREVIEW_CHARS = 75;
+const MAX_EXACT_SESSION_KEYS = 500;
+function toWireSessionRow(row: SessionIndexRow) {
+  const { firstText: _firstText, ...rest } = row;
+  if (typeof rest.lastText === "string" && rest.lastText.length > LAST_TEXT_PREVIEW_CHARS) {
+    rest.lastText = `${rest.lastText.slice(0, LAST_TEXT_PREVIEW_CHARS).trimEnd()}…`;
+  }
+  return rest;
+}
+
+function readSessionKeysParam(params: unknown): string[] {
+  const value =
+    params && typeof params === "object"
+      ? (params as Record<string, unknown>).sessionKeys
+      : undefined;
+  return Array.isArray(value) ? value.filter((key): key is string => typeof key === "string") : [];
+}
+
+function readExactSessionKeys(params: unknown): string[] {
+  return [
+    ...new Set(
+      readSessionKeysParam(params)
+        .map((key) => key.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+export const sessionIndexHandlers: GatewayRequestHandlers = {
+  // --- Pinned sessions (via session index) ---
+
+  "session_index.pin": async ({ params, respond }: any) => {
+    const { sessionKey, label } = (params ?? {}) as { sessionKey?: string; label?: string };
+    if (!sessionKey) {
+      respond(false, { error: "missing sessionKey" });
+      return;
+    }
+    try {
+      sessionIndexSetPinned(sessionKey, true, label);
+      emitSessionIndexUpdated(sessionKey, { action: "pin" });
+      respond(true, { ok: true });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to pin session" });
+    }
+  },
+
+  "session_index.unpin": async ({ params, respond }: any) => {
+    const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+    if (!sessionKey) {
+      respond(false, { error: "missing sessionKey" });
+      return;
+    }
+    try {
+      sessionIndexSetPinned(sessionKey, false);
+      emitSessionIndexUpdated(sessionKey, { action: "unpin" });
+      respond(true, { ok: true });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to unpin session" });
+    }
+  },
+
+  "session_index.archive": async ({ params, respond }: any) => {
+    const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+    if (!sessionKey) {
+      respond(false, { error: "missing sessionKey" });
+      return;
+    }
+    try {
+      sessionIndexSetArchived(sessionKey, true);
+      emitSessionIndexUpdated(sessionKey, { action: "archive", isArchived: true });
+      respond(true, { ok: true });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to archive session" });
+    }
+  },
+
+  "session_index.archiveMany": async ({ params, respond }: any) => {
+    const sessionKeys = readExactSessionKeys(params);
+    if (sessionKeys.length === 0) {
+      respond(false, { error: "session_keys_required" });
+      return;
+    }
+    if (sessionKeys.length > MAX_EXACT_SESSION_KEYS) {
+      respond(false, { error: "too_many_session_keys", max: MAX_EXACT_SESSION_KEYS });
+      return;
+    }
+    try {
+      const archivedKeys = sessionIndexSetArchivedMany(sessionKeys, true);
+      emitSessionIndexUpdated("*", {
+        action: "archive_bulk",
+        isArchived: true,
+        sessionKeys: archivedKeys,
+      });
+      respond(true, { ok: true, sessionKeys: archivedKeys });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to archive sessions" });
+    }
+  },
+
+  "session_index.unarchive": async ({ params, respond }: any) => {
+    const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+    if (!sessionKey) {
+      respond(false, { error: "missing sessionKey" });
+      return;
+    }
+    try {
+      sessionIndexSetArchived(sessionKey, false);
+      emitSessionIndexUpdated(sessionKey, { action: "unarchive", isArchived: false });
+      respond(true, { ok: true });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to unarchive session" });
+    }
+  },
+
+  "session_index.setProject": async ({ params, respond }: any) => {
+    const sessionKey = typeof params?.sessionKey === "string" ? params.sessionKey.trim() : "";
+    const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
+    if (!sessionKey) {
+      respond(false, { error: "session_key_required" });
+      return;
+    }
+    if (!projectId) {
+      respond(false, { error: "project_id_required" });
+      return;
+    }
+    try {
+      await changeSessionProject(sessionKey, projectId);
+      respond(true, { ok: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      respond(false, { error: message, message });
+    }
+  },
+
+  "session_index.setProjects": async ({ params, respond }: any) => {
+    const sessionKeys = readExactSessionKeys(params);
+    const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
+    if (sessionKeys.length === 0) {
+      respond(false, { error: "session_keys_required" });
+      return;
+    }
+    if (sessionKeys.length > MAX_EXACT_SESSION_KEYS) {
+      respond(false, { error: "too_many_session_keys", max: MAX_EXACT_SESSION_KEYS });
+      return;
+    }
+    if (!projectId) {
+      respond(false, { error: "project_id_required" });
+      return;
+    }
+    try {
+      const changes = await changeSessionProjects(sessionKeys, projectId);
+      respond(true, {
+        ok: true,
+        changed: changes.length,
+        sessionKeys: changes.map((change) => change.sessionKey),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      respond(false, { error: message, message });
+    }
+  },
+
+  "session_index.assignInitial": async ({ params, respond }: any) => {
+    const sessionKey = typeof params?.sessionKey === "string" ? params.sessionKey.trim() : "";
+    const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
+    if (!sessionKey) {
+      respond(false, { error: "session_key_required" });
+      return;
+    }
+    if (!projectId) {
+      respond(false, { error: "project_id_required" });
+      return;
+    }
+    try {
+      const assignment = assignInitialSessionProject(sessionKey, projectId);
+      respond(true, { ok: true, assignment });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      respond(false, { error: message, message });
+    }
+  },
+
+  // --- Session index: delete (soft-delete) ---
+
+  "session_index.delete": async ({ params, respond }: any) => {
+    const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+    if (!sessionKey) {
+      respond(false, { error: "missing sessionKey" });
+      return;
+    }
+    respond(false, {
+      error: "verified_trash_move_required",
+      message:
+        "session_index.delete cannot prove linked child chats. Use trash.move with the complete gateway session group.",
+    });
+  },
+
+  "session_index.restore": async ({ params, respond }: any) => {
+    const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+    if (!sessionKey) {
+      respond(false, { error: "missing sessionKey" });
+      return;
+    }
+    try {
+      const restored = sessionIndexRestore(sessionKey);
+      if (restored) {
+        const indexed = sessionIndexGet(sessionKey);
+        await refreshAuthoritativeSessionTitleCache(sessionKey, indexed?.agentId);
+      }
+      if (restored)
+        emitSessionIndexUpdated(sessionKey, { action: "restore", trashType: CHAT_TRASH_TYPE });
+      respond(true, { ok: true, restored });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to restore session" });
+    }
+  },
+
+  "session_index.purge": async ({ params, respond }: any) => {
+    const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+    if (!sessionKey) {
+      respond(false, { error: "missing sessionKey" });
+      return;
+    }
+    respond(false, {
+      error: "verified_trash_purge_required",
+      message:
+        "Permanent deletion must verify the gateway session, transcript files and linked chats before calling trash.purge.",
+    });
+  },
+
+  "session_index.markRead": async ({ params, respond }: any) => {
+    const sessionKey = typeof params?.sessionKey === "string" ? params.sessionKey.trim() : "";
+    if (!sessionKey) {
+      respond(false, { error: "missing sessionKey" });
+      return;
+    }
+    try {
+      const changed = sessionIndexMarkRead(sessionKey);
+      if (changed) emitSessionIndexRead(sessionKey);
+      respond(true, { ok: true, changed });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to mark session read" });
+    }
+  },
+
+  // --- Session index: current wide-preview (for re-open-on-load offer) ---
+
+  "session_index.setCurrentPreview": async ({ params, respond }: any) => {
+    const { sessionKey, preview } = (params ?? {}) as {
+      sessionKey?: string;
+      preview?: Record<string, unknown> | null;
+    };
+    if (!sessionKey) {
+      respond(false, { error: "missing sessionKey" });
+      return;
+    }
+    try {
+      // Store the bag verbatim (url- or file-kind); the setter guards on
+      // url/path and treats anything else as a clear.
+      sessionIndexSetCurrentPreview(
+        sessionKey,
+        preview && typeof preview === "object" ? preview : null,
+      );
+      // No emitSessionIndexUpdated: this state is consumed by an on-load read
+      // (the re-open toast), not a live-rendered field, so a cross-tab SSE
+      // nudge would only risk re-firing the toast against a freshly-written row.
+      respond(true, { ok: true });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to set current preview" });
+    }
+  },
+
+  // --- Session index: query methods ---
+
+  "session_index.list": async ({ params, respond }: any) => {
+    const p = (params ?? {}) as Record<string, unknown>;
+    const sessionKeys = Array.isArray(p.sessionKeys)
+      ? p.sessionKeys.filter((value): value is string => typeof value === "string")
+      : undefined;
+    try {
+      const rows = sessionIndexList({
+        agentId: typeof p.agentId === "string" ? p.agentId : undefined,
+        projectId: typeof p.projectId === "string" ? p.projectId : undefined,
+        sessionKeys,
+        excludeAgentIds: Array.isArray(p.excludeAgentIds)
+          ? (p.excludeAgentIds.filter((v) => typeof v === "string") as string[])
+          : undefined,
+        excludeSessionKeyContains: Array.isArray(p.excludeSessionKeyContains)
+          ? (p.excludeSessionKeyContains.filter((v) => typeof v === "string") as string[])
+          : undefined,
+        allowSessionKeyContains: Array.isArray(p.allowSessionKeyContains)
+          ? (p.allowSessionKeyContains.filter((v) => typeof v === "string") as string[])
+          : undefined,
+        isPinned: typeof p.isPinned === "boolean" ? p.isPinned : undefined,
+        isArchived: typeof p.isArchived === "boolean" ? p.isArchived : undefined,
+        unread: typeof p.unread === "boolean" ? p.unread : undefined,
+        includeDeleted: p.includeDeleted === true,
+        onlyDeleted: p.onlyDeleted === true,
+        limit: typeof p.limit === "number" ? p.limit : undefined,
+        offset: typeof p.offset === "number" ? p.offset : undefined,
+        orderBy:
+          p.orderBy === "createdAt"
+            ? "createdAt"
+            : p.orderBy === "lastTextAt"
+              ? "lastTextAt"
+              : "updatedAt",
+        order: p.order === "asc" ? "asc" : "desc",
+        minMessages: typeof p.minMessages === "number" ? p.minMessages : undefined,
+        slim: p.slim === true,
+        micro: p.micro === true,
+      });
+      // Trim each row for the wire (see toWireSessionRow): drop firstText
+      // entirely and cap lastText to a preview. These two free-text fields
+      // were the bulk of a 200-row sidebar page.
+      let sessions: Record<string, unknown>[] = rows.map(toWireSessionRow);
+      // micro: project each row down to ONLY the fields the sidebar renders.
+      // (The SQL already selects fewer columns, but rowToSessionIndex re-expands
+      // to the full typed shape with 0/null defaults; strip those back off the
+      // wire so the payload is actually minimal -- drop null/undefined too.)
+      if (p.micro === true) {
+        sessions = sessions.map((r) => {
+          const o: Record<string, unknown> = {};
+          for (const k of MICRO_COLUMNS) {
+            if (r[k] != null) o[k] = r[k];
+          }
+          return o;
+        });
+      }
+      // Only run the COUNT query when the caller actually needs it
+      const result: Record<string, unknown> = { sessions };
+      if (p.includeTotal !== false) {
+        result.total = sessionIndexCount({
+          agentId: typeof p.agentId === "string" ? p.agentId : undefined,
+          projectId: typeof p.projectId === "string" ? p.projectId : undefined,
+          sessionKeys,
+          excludeAgentIds: Array.isArray(p.excludeAgentIds)
+            ? (p.excludeAgentIds.filter((v) => typeof v === "string") as string[])
+            : undefined,
+          excludeSessionKeyContains: Array.isArray(p.excludeSessionKeyContains)
+            ? (p.excludeSessionKeyContains.filter((v) => typeof v === "string") as string[])
+            : undefined,
+          allowSessionKeyContains: Array.isArray(p.allowSessionKeyContains)
+            ? (p.allowSessionKeyContains.filter((v) => typeof v === "string") as string[])
+            : undefined,
+          isPinned: typeof p.isPinned === "boolean" ? p.isPinned : undefined,
+          isArchived: typeof p.isArchived === "boolean" ? p.isArchived : undefined,
+          unread: typeof p.unread === "boolean" ? p.unread : undefined,
+          includeDeleted: p.includeDeleted === true,
+          onlyDeleted: p.onlyDeleted === true,
+        });
+      }
+      respond(true, result);
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to list session index" });
+    }
+  },
+
+  "session_index.get": async ({ params, respond }: any) => {
+    const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+    if (!sessionKey) {
+      respond(false, { error: "missing sessionKey" });
+      return;
+    }
+    try {
+      const row = sessionIndexGet(sessionKey);
+      respond(true, { session: row });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to get session from index" });
+    }
+  },
+
+  // Batch message-count lookup for a set of session keys -- backs the session-
+  // card count badge (a parent + its spawned helpers, which can be 10-20 keys).
+  // One indexed query, no transcript reads; missing keys are simply absent and
+  // the UI defaults them to 0.
+  "session_index.counts": async ({ params, respond }: any) => {
+    const sessionKeys = readSessionKeysParam(params);
+    try {
+      const counts = sessionIndexCountsByKeys(sessionKeys);
+      respond(true, { counts });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to get session index counts" });
+    }
+  },
+
+  // Clear the unread flag across one sidebar scope in a single statement.
+  // `dryRun` returns the count alone so the confirmation can name a number
+  // before anything is written. Each cleared chat emits the same read signal
+  // opening one does, so every other client updates without a refetch.
+  "session_index.mark_all_read": async ({ params, respond }: any) => {
+    const p = (params ?? {}) as Record<string, unknown>;
+    try {
+      const result = sessionIndexMarkAllRead({
+        projectId: typeof p.projectId === "string" && p.projectId ? p.projectId : undefined,
+        agentId: typeof p.agentId === "string" && p.agentId ? p.agentId : undefined,
+        dryRun: p.dryRun === true,
+      });
+      if (result.sessionKeys.length > 0) {
+        emitSessionIndexReadScope({
+          projectId: typeof p.projectId === "string" ? p.projectId : undefined,
+          agentId: typeof p.agentId === "string" ? p.agentId : undefined,
+          count: result.count,
+        });
+      }
+      respond(true, { count: result.count });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to mark chats read" });
+    }
+  },
+
+  "session_index.search": async ({ params, respond }: any) => {
+    const p = (params ?? {}) as Record<string, unknown>;
+    const query = typeof p.query === "string" ? p.query.trim() : "";
+    if (!query) {
+      respond(false, { error: "missing query" });
+      return;
+    }
+    try {
+      const rows = sessionIndexSearch(query, {
+        agentId: typeof p.agentId === "string" ? p.agentId : undefined,
+        projectId: typeof p.projectId === "string" ? p.projectId : undefined,
+        includeDeleted: p.includeDeleted === true,
+        limit: typeof p.limit === "number" ? p.limit : undefined,
+        offset: typeof p.offset === "number" ? p.offset : undefined,
+        orderBy:
+          p.orderBy === "createdAt"
+            ? "createdAt"
+            : p.orderBy === "lastTextAt"
+              ? "lastTextAt"
+              : "updatedAt",
+        order: p.order === "asc" ? "asc" : "desc",
+      });
+      // Drop firstText from the wire (never rendered by the UI); see list above.
+      const sessions = rows.map(toWireSessionRow);
+      respond(true, { sessions });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to search session index" });
+    }
+  },
+
+  "session_index.stats": async ({ respond }: any) => {
+    try {
+      const stats = sessionIndexStats();
+      respond(true, stats);
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to get session index stats" });
+    }
+  },
+
+  "session_index.usage": async ({ params, respond }: any) => {
+    try {
+      const p = (params ?? {}) as Record<string, unknown>;
+      const windowHours = typeof p.windowHours === "number" ? p.windowHours : 5;
+      const usage = sessionIndexUsage(windowHours);
+      respond(true, usage);
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to get session usage" });
+    }
+  },
+
+  "session_index.reindex": async ({ params, respond }: any) => {
+    try {
+      const sessions: any[] = Array.isArray((params as any)?.sessions)
+        ? (params as any).sessions
+        : [];
+      if (sessions.length === 0) {
+        respond(false, {
+          error: "No sessions provided. The UI should pass sessions from sessions.list.",
+        });
+        return;
+      }
+
+      const entries: SessionIndexBulkEntry[] = sessions
+        .map((s: any) => {
+          const key = String(s.key ?? "");
+          const sessionId = s.sessionId ? String(s.sessionId) : "";
+          // Rebuild new cache rows only from the sessions.db authority projected
+          // by sessions.list. Display and derived titles are not saved titles.
+          const title = typeof s.title === "string" ? s.title : null;
+          return {
+            sessionKey: key,
+            sessionId,
+            title: title ? String(title) : undefined,
+            titleSource:
+              s.titleSource === "user" ||
+              s.titleSource === "auto" ||
+              s.titleSource === "derived" ||
+              s.titleSource === "system"
+                ? s.titleSource
+                : undefined,
+            kind: s.kind ? String(s.kind) : undefined,
+            model: s.model ? String(s.model) : undefined,
+            updatedAt: s.updatedAt
+              ? new Date(typeof s.updatedAt === "number" ? s.updatedAt : s.updatedAt).toISOString()
+              : undefined,
+            firstText: s.firstText ? String(s.firstText) : undefined,
+            lastText: s.lastMessagePreview ? String(s.lastMessagePreview) : undefined,
+            messageCount: typeof s.messageCount === "number" ? s.messageCount : undefined,
+          };
+        })
+        .filter((e) => e.sessionKey && e.sessionId);
+
+      const result = sessionIndexBulkUpsert(entries);
+      const stats = sessionIndexStats();
+      emitSessionIndexUpdated("*", { action: "reindex", ...result });
+      respond(true, { ok: true, ...result, stats });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to reindex sessions" });
+    }
+  },
+
+  // Read-only "what's this thread's context usage right now" lookup. Backs
+  // the composer-footer indicator gauge and any external monitor that wants
+  // to show a thread's % full without joining session_index + sessions.json
+  // client-side. Same shape as the `oc_context_usage` LLM tool returns, so
+  // a UI and an agent see the same numbers. NOT throttled at the RPC layer
+  // (the LLM tool wraps with a 60s cache; the UI fetches on poll cadence).
+  "session_index.context_usage": async ({ params, respond }: any) => {
+    const p = (params ?? {}) as Record<string, unknown>;
+    const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
+    if (!sessionKey) {
+      respond(false, { error: "sessionKey is required" });
+      return;
+    }
+    try {
+      const value = await getSessionContextUsage(sessionKey);
+      if (!value) {
+        respond(false, { error: "not_found", message: "no session_index row for this sessionKey" });
+        return;
+      }
+      respond(true, value);
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to read context usage" });
+    }
+  },
+
+  "session_index.reconcile": async ({ params, respond }: any) => {
+    const p = (params ?? {}) as Record<string, unknown>;
+    const agentId = typeof p.agentId === "string" ? p.agentId : undefined;
+    const liveKeys = Array.isArray(p.liveKeys) ? new Set(p.liveKeys.map(String)) : undefined;
+    if (!agentId || !liveKeys) {
+      respond(false, { error: "agentId and liveKeys[] are required" });
+      return;
+    }
+    try {
+      const deleted = sessionIndexReconcile(agentId, liveKeys);
+      if (deleted > 0) emitSessionIndexUpdated("*", { action: "reconcile", agentId, deleted });
+      respond(true, { ok: true, deleted });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to reconcile session index" });
+    }
+  },
+};

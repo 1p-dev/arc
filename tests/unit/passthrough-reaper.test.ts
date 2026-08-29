@@ -26,7 +26,7 @@ import {
 import {
   reapPassthroughSessionsOnce,
   type PassthroughReaperDependencies,
-} from "../../plugin/src/passthrough-reaper.js";
+} from "../../easyclaw/src/sessions/passthrough-reaper.js";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   upsertCompactionReport,

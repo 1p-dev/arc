@@ -37,7 +37,7 @@ import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";
 import {
   sessionIndexGetProjectId,
   sessionIndexSetProjectId,
-} from "../../plugin/src/session-index.js";
+} from "../../easyclaw/src/chat-catalog/session-index.js";
 
 let directory: string;
 let previousWorkspaceBase: string | undefined;

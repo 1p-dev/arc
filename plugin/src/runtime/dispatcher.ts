@@ -64,6 +64,34 @@ export function startDispatcher(api: OpenClawPluginApi): void {
     // Listen for EXTERNAL events. Today only channel.message is in scope;
     // additional event types (channel.reaction, etc.) become matchable here
     // as their plugins surface them.
+    // Flow Runtime v4 -- outbound auto-touch (SURFACE.md § 7). When the
+    // assistant produces a non-empty outbound on a session that owns open
+    // pending asks, reset their idle deadlines. The outbound counterpart to the
+    // inbound auto-touch in the message_received handler below; without it an
+    // ask whose host is doing all the talking would idle-time-out
+    // mid-conversation. Best-effort only: it observes the write and returns
+    // nothing, so its position in the before_message_write chain is
+    // irrelevant, and a failure is logged but never blocks the write.
+    (api as any).on?.("before_message_write", (event: any, ctx: any) => {
+      const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
+      const msg = event?.message;
+      if (!sessionKey || !msg || msg.role !== "assistant") return;
+      const text = typeof msg.content === "string"
+        ? msg.content
+        : Array.isArray(msg.content)
+          ? msg.content
+              .filter((p: any) => p?.type === "text" && typeof p.text === "string")
+              .map((p: any) => p.text)
+              .join("\n")
+          : "";
+      if (!text.trim()) return;
+      try {
+        autoTouchForSession(sessionKey);
+      } catch (err) {
+        api.logger.warn(`[runtime auto-touch] outbound: ${(err as Error).message}`);
+      }
+    });
+
     (api as any).on?.("message_received", async (event: unknown, context: unknown) => {
       const e = normaliseChannelMessage(event, context);
       if (!e) return;

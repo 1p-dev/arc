@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { loadConfig, resolveStorePath, SessionStore } from "easy/plugin-sdk/config-runtime";
+import { loadConfig } from "../config/io.js";
+import { resolveStorePath, SessionStore } from "../config/sessions.js";
 
 export type SessionTitleSource = "user" | "auto" | "derived" | "system";
 

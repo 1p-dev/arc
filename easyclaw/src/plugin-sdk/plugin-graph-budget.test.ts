@@ -217,6 +217,15 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // maintenance pass; the publishers reach `agents/policy/system-agents.ts`
     // for the passthrough id, which the store seam already pulls.
     { subpath: "easy-domain-events", modules: 31 },
+    // Chunk 09's sessions domain: the session index over easy.db, the typed
+    // chat Trash, the context usage, the project-change and title helpers,
+    // the passthrough reaper, the hooks installer and the recovery tools.
+    // 3,980 = the sessions graph (the hooks reach surface-presence and the
+    // project-change helper reaches the system-entry writer, both cut down by
+    // R4) plus the loopback client the recovery tools drive the gateway
+    // through. Measured 2026-08-29 with the metafile method above; reaches no
+    // channel extension.
+    { subpath: "easy-session-index", modules: 3980 },
     // Chunk 04's project-scope surface: the ownership-guarded entity-link path,
     // the Workspace / Memory-Space classification and the agent tags. 129 = the
     // orchestration-store seam's 26 plus the easy.db project store and its
@@ -239,6 +248,11 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // dependencies this graph already carried. Still no channel extension.
     { subpath: "easy-agents", modules: 3493 },
     { subpath: "easy-config", modules: 3487 },
+    // Both +3 on 2026-08-29 (chunk 09): agents/session-project-workspace.ts, which
+    // every agent-tool graph carries through exec, resolves the session's project
+    // workspace itself now instead of through a plugin-filled bridge, so it reaches
+    // chat-catalog/session-index.ts, trash/chat-trash.ts and trash/report-prune.ts.
+    // Measured with the metafile diff; still no channel extension.
     // Both measured 2026-08-29 after side chunk R4 cut the two edges behind the former
     // "known exception" rows. easy-sessions was 8,685, the 2026-08-13 incident's own
     // size: sessions/surface-presence took the system-entry writer, the writer took
@@ -251,8 +265,8 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // extension for one pure string function, now core's own
     // (config/sessions/explicit-session-key-normalization.discord.ts). The
     // `reachesChannelExtension` branch below stays for the next honest exception.
-    { subpath: "easy-session-files", modules: 3537 },
-    { subpath: "easy-sessions", modules: 3547 },
+    { subpath: "easy-session-files", modules: 3540 },
+    { subpath: "easy-sessions", modules: 3550 },
   ];
 
 describe("migration seam import graph budget", () => {

@@ -1,4 +1,5 @@
 import type { SessionTitleSource } from "../config/sessions/types.js";
+import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
 import { getChatCatalogDb } from "./store.js";
 
 export type CachedSessionTitle = {
@@ -22,10 +23,6 @@ export type SessionTitleReconcileState = {
   attempts: number;
   lastError: string | null;
 };
-
-type SessionIndexUpdatedPublisher = (sessionKey: string, payload?: Record<string, unknown>) => void;
-
-const SESSION_INDEX_UPDATED_PUBLISHER = Symbol.for("easy.session-index.updated.publisher");
 
 let titleCacheWriteOverrideForTest: ((input: SessionTitleCacheWrite) => void) | null = null;
 
@@ -182,16 +179,13 @@ export function writeSessionTitleReconcileState(params: {
     );
 }
 
-/** Publish through the plugin-owned domain-event bridge when the plugin is loaded. */
+/** Publish the session-index refresh hint on the domain-event bus. */
 export function publishSessionIndexUpdated(
   sessionKey: string,
   payload?: Record<string, unknown>,
 ): void {
   try {
-    const publisher = (globalThis as Record<PropertyKey, unknown>)[SESSION_INDEX_UPDATED_PUBLISHER];
-    if (typeof publisher === "function") {
-      (publisher as SessionIndexUpdatedPublisher)(sessionKey, payload);
-    }
+    emitSessionIndexUpdated(sessionKey, payload);
   } catch {
     // A UI refresh hint must never turn a committed title write into a failure.
   }

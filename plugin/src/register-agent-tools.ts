@@ -72,7 +72,7 @@ import { createDebugSessionReadTool } from "./tools/debug-session-read.js";
 import { createChatInfoTool } from "./tools/chat-info.js";
 import { createEnvInfoTool } from "./tools/env-info.js";
 import { createCliMirrorTool } from "./tools/cli-mirror.js";
-import { createSessionDigestTool } from "./tools/session-digest.js";
+import { createSessionDigestTool } from "easy/plugin-sdk/easy-session-index";
 import { createSkillsSearchTool } from "./tools/skills-search.js";
 import { createToolsSearchTool } from "./tools/tools-search.js";
 import {

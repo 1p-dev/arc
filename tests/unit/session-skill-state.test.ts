@@ -14,7 +14,7 @@ import {
   getLoadedSkills,
   loadSkill,
   unloadSkill,
-} from "../../plugin/src/session-skill-state.js";
+} from "../../easyclaw/src/sessions/session-skill-state.js";
 
 const AGENT_ID = "bay";
 let stateDir: string;

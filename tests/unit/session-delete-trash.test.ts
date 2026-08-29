@@ -3,20 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const gateway = vi.hoisted(() => ({ request: vi.fn() }));
 const catalogue = vi.hoisted(() => ({ getTrashItem: vi.fn() }));
 
-vi.mock("easy/plugin-sdk/easy-gateway", () => ({
-  // Full surface: this seam carries both the loopback client and the subagent
-  // backends, so a factory naming only what this file stubs would blank the
-  // rest for every other importer in the graph. Entries below override these.
-  connectGatewayClient: vi.fn(),
-  LoopbackGatewayClient: class {},
-  createPluginSubagentBackend: vi.fn(),
-  shouldFallbackToLoopbackSubagent: vi.fn(() => false),
-  createLoopbackGatewaySubagentBackend: vi.fn(),
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", async (importOriginal) => ({
+  // importOriginal plus one override: the recovery tools reach the gateway
+  // through the loopback client, and there is no gateway in a unit test.
+  ...(await importOriginal<Record<string, unknown>>()),
   withLoopbackGateway: async (run: (client: { request: typeof gateway.request }) => unknown) =>
     run({ request: gateway.request }),
 }));
 
-vi.mock("easy/plugin-sdk/config-runtime", () => ({
+vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   SessionStore: {
     get: vi.fn(),
     list: vi.fn(() => []),
@@ -24,20 +20,16 @@ vi.mock("easy/plugin-sdk/config-runtime", () => ({
   },
 }));
 
-vi.mock("easy/plugin-sdk/chat-catalog", () => ({
+vi.mock("../../easyclaw/src/trash/store.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   getTrashItem: catalogue.getTrashItem,
-  getChatCatalogDb: vi.fn(),
-  captureChatTrashProof: vi.fn(),
-  dropCapturedChatTrashHistoryIndexes: vi.fn(),
-  putTrashItem: vi.fn(),
-  verifyCapturedChatTrashGenerationsAbsent: vi.fn(),
 }));
 
 import {
   createSessionsDeleteTool,
   createSessionsRestoreFromArchiveTool,
   createSessionsRestoreFromTrashTool,
-} from "../../plugin/src/tools/session-recovery.js";
+} from "../../easyclaw/src/agents/tools/sessions/session-recovery.js";
 
 describe("oc_sessions_delete Trash modes", () => {
   beforeEach(() => {

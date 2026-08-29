@@ -9,7 +9,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
-vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
   // importOriginal plus one override: the reaper's default dependencies read
   // the config for the session store location; a test must never read the
   // developer's config file.
@@ -19,7 +19,7 @@ vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => ({
 
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 
-const STARTED_FLAG = "__reaperStarted";
+const REAPER_STATE = Symbol.for("easy.sessions.passthrough-reaper");
 
 let tmpDir: string;
 let previousStateDir: string | undefined;
@@ -30,11 +30,11 @@ beforeEach(() => {
   previousStateDir = process.env.EASY_STATE_DIR;
   process.env.EASY_STATE_DIR = tmpDir;
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
-  delete (globalThis as Record<string, unknown>)[STARTED_FLAG];
+  delete (globalThis as Record<string, unknown>)[REAPER_STATE];
 });
 
 afterEach(() => {
-  delete (globalThis as Record<string, unknown>)[STARTED_FLAG];
+  delete (globalThis as Record<string, unknown>)[REAPER_STATE];
   vi.useRealTimers();
   vi.resetModules();
   closeDb();
@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 async function loadReaper() {
-  return import("../../plugin/src/passthrough-reaper.js");
+  return import("../../easyclaw/src/sessions/passthrough-reaper.js");
 }
 
 describe("startPassthroughReaper", () => {

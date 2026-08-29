@@ -14,7 +14,7 @@ vi.mock("../../plugin/src/events/search-indexer.js", () => ({
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
 import { registerSearchAndEventsRpcs } from "../../plugin/src/rpc/search-events.js";
-import { sessionIndexSetProjectId } from "../../plugin/src/session-index.js";
+import { sessionIndexSetProjectId } from "../../easyclaw/src/chat-catalog/session-index.js";
 
 let directory: string;
 

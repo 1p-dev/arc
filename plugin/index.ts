@@ -19,7 +19,6 @@ import { installSilentExitReminderHook } from "./src/silent-exit-reminder.js";
 import { installUnattendedPromiseGuard } from "./src/unattended-promise-guard.js";
 import { installLlmCaptureHooks } from "./src/hooks/llm-capture.js";
 import { installPassthroughHook } from "./src/hooks/passthrough.js";
-import { installSessionIndexHooks } from "./src/hooks/session-index-hooks.js";
 import { installAssistantImagesHook } from "./src/hooks/assistant-images.js";
 import { installPromptBuilderHook } from "./src/hooks/prompt-builder.js";
 import { installWorkerLedgerHooks } from "./src/hooks/worker-ledger.js";
@@ -34,8 +33,6 @@ import { installSurfaceRpcs } from "./src/rpc/surface.js";
 import { installConversationModeRpcs } from "./src/rpc/conversation-mode.js";
 import { registerOnboardRpcs } from "./src/rpc/onboard.js";
 import { registerChatRpcs } from "./src/rpc/chat.js";
-import { registerSessionIndexRpcs } from "./src/rpc/session-index.js";
-import { sessionIndexReassignProject } from "./src/session-index.js";
 import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerContextConnectionsRpcs } from "./src/rpc/context-connections.js";
 import { registerFoldSourcesRpcs } from "./src/rpc/fold-sources.js";
@@ -100,34 +97,32 @@ import { createFlowPatchTool } from "./src/runtime/flowPatchTool.js";
 import { createFlowInstantiateTool } from "./src/runtime/flowInstantiateTool.js";
 import { createFlowStepTool } from "./src/tools/flow-step.js";
 import { createFlowResponseTool } from "./src/runtime/flowResponseTool.js";
-// TEMPORARY-#74-RECOVERY-TOOLS -- see plugin/src/tools/session-recovery.ts.
+// The sessions domain is gateway-owned (easyclaw src/sessions, src/chat-catalog,
+// src/agents/tools/sessions); the plugin still registers its hooks and tools
+// and starts its reaper, through the migration seam, until chunks 22 and 23
+// take those registrations too.
 import {
-  createSessionsRepointTool,
-  createSessionsReloadTool,
-  createSessionsCacheStatusTool,
-  createSessionsDeleteTool,
-  createSessionsRestoreFromTrashTool,
+  createContextUsageTool,
+  createSessionIndexRepairTool,
   createSessionsAdoptTool,
   createSessionsBatchTool,
-  createSessionsRecoverAllTool,
-  createSessionsRestoreFromArchiveTool,
+  createSessionsCacheStatusTool,
+  createSessionsDeleteTool,
   createSessionsFindResetStubsTool,
-} from "./src/tools/session-recovery.js";
+  createSessionsRecoverAllTool,
+  createSessionsReloadTool,
+  createSessionsRepointTool,
+  createSessionsRestoreFromArchiveTool,
+  createSessionsRestoreFromTrashTool,
+  installSessionIndexHooks,
+  sessionIndexReassignProject,
+} from "easy/plugin-sdk/easy-session-index";
 import { createActiveRunsTool } from "./src/tools/active-runs.js";
 import { createSubagentRunsTool } from "./src/tools/subagent-runs.js";
 import {
   registerModelCacheFlushMethod,
   createFlushModelCachesTool,
 } from "./src/tools/model-cache-flush.js";
-// Permanent, in-process Class-3 session_index drift repair (no WebSocket).
-// Designed to replace the WS-based recovery tools' Class-3 path on k8s
-// tenants where OPENCLAW_GATEWAY_URL is the public ingress URL.
-import { createSessionIndexRepairTool } from "./src/tools/session-index-repair.js";
-// Force-loaded for every non-passthrough agent: zero-param self-check that
-// returns the current prompt size + the active model's window so the LLM
-// can decide whether to compact / hand off / switch model BEFORE hitting
-// the wall. Body throttled to 60s per session.
-import { createContextUsageTool } from "./src/tools/context-usage.js";
 // Generic ACP harness smoke test (oc_acp_test) -- surfaces the real ACP error
 // (e.g. "Authentication required") instead of an opaque acpx exit code.
 import { createAcpTestTool } from "./src/tools/acp-test.js";
@@ -314,8 +309,8 @@ const teamOrchestration = {
     // new sessions.repoint / sessions.reload / sessions.cache_status
     // gateway RPCs. Toolset id `temp-session-recovery-74` for visual
     // grouping. Remove once the gateway tool's enum is extended (g1 fork)
-    // or a plugin RPC namespace replaces them. See
-    // plugin/src/tools/session-recovery.ts for full context.
+    // or a plugin RPC namespace replaces them. See easyclaw
+    // src/agents/tools/sessions/session-recovery.ts for full context.
     api.registerTool((_ctx: any) => createFlushModelCachesTool());
     api.registerTool((_ctx: any) => createSessionsRepointTool());
     api.registerTool((_ctx: any) => createSessionsReloadTool());
@@ -424,8 +419,9 @@ const teamOrchestration = {
     // (startPassthroughReaper) -- 72h retention, hourly sweep. The previous
     // agent_end hook was unreliable and left thousands of orphan transcripts.
 
-    // session_start/end + session_index before_message_write + llm_output token tracking
-    // moved to src/hooks/session-index-hooks.ts.
+    // session_start/end + session_index before_message_write + llm_output token
+    // tracking: the gateway's installer (easyclaw src/sessions/session-index-hooks.ts),
+    // registered here through the seam until chunk 22 decides how core registers hooks.
     installSessionIndexHooks(api);
 
     // Assistant image extraction (llm_output saver + before_message_write manifest)
@@ -617,9 +613,6 @@ const teamOrchestration = {
     // debug.* gateway methods (eventloop / forge_search / profile.start|stop /
     // session.list|read) moved to src/rpc/debug.ts.
     registerDebugRpcs(api);
-
-    // session_index.* gateway methods moved to src/rpc/session-index.ts.
-    registerSessionIndexRpcs(api);
 
     // memory_systems.* gateway methods (Memories UI + v0.2.2 upgrade hook).
     registerMemorySystemsRpcs(api);

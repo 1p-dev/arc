@@ -1,5 +1,5 @@
 import * as fs from "fs/promises";
-import { resolveSessionProjectWorkspaceSync } from "../session-media-workspace.js";
+import { resolveSessionProjectWorkspace } from "easy/plugin-sdk/runtime";
 import { lstatSync, realpathSync } from "fs";
 import * as path from "path";
 import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
@@ -615,7 +615,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           // through, so both tools land a file in the same place (#615).
           const sessionWorkspaceId = rawWsId
             ? undefined
-            : resolveSessionProjectWorkspaceSync(context.sessionKey ?? "")?.workspaceId;
+            : resolveSessionProjectWorkspace(context.sessionKey ?? "")?.workspaceId;
           const chosenWsId = rawWsId || sessionWorkspaceId;
           if (!chosenWsId)
             return err("missing_workspace_id", "workspaceId is required when temp is not set.");
@@ -776,7 +776,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
       // into its project workspace must be editable without it having to go
       // and find an id, or it will reach for the one it knows -- its own (#615).
       const chosenWsId =
-        rawWsId || resolveSessionProjectWorkspaceSync(context.sessionKey ?? "")?.workspaceId;
+        rawWsId || resolveSessionProjectWorkspace(context.sessionKey ?? "")?.workspaceId;
       if (!chosenWsId) return err("missing_workspace_id", "workspaceId is required.");
       if (!relPath) return err("missing_path", "path is required.");
       if (typeof oldString !== "string") return err("missing_old_string", "old_string is required.");

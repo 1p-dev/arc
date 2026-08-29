@@ -5,7 +5,8 @@ const { getSessionContextUsageMock, getResolvedSessionEffortMock } = vi.hoisted(
   getResolvedSessionEffortMock: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/session-context-usage.js", () => ({
+vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   getSessionContextUsage: getSessionContextUsageMock,
 }));
 

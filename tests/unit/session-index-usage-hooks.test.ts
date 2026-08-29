@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   loggerWarn: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/session-index.js", () => ({
+vi.mock("../../easyclaw/src/chat-catalog/session-index.js", () => ({
   SESSION_USAGE_SCHEMA_VERSION: 1,
   sessionIndexAddTokens: mocks.sessionIndexAddTokens, // secret-scan-ok -- mocked usage counter
   sessionIndexGetUsage: mocks.sessionIndexGetUsage,
@@ -29,25 +29,26 @@ vi.mock("../../plugin/src/session-index.js", () => ({
   sessionIndexSetModelProvider: mocks.sessionIndexSetModelProvider,
 }));
 
-vi.mock("../../plugin/src/session-title-authority.js", () => ({
+vi.mock("../../easyclaw/src/sessions/session-title-authority.js", () => ({
   setAuthoritativeSessionTitle: mocks.setAuthoritativeSessionTitle,
   reconcileAuthoritativeSessionTitle: mocks.reconcileAuthoritativeSessionTitle,
 }));
 
-vi.mock("../../plugin/src/session-context-usage.js", () => ({
+vi.mock("../../easyclaw/src/sessions/context-usage.js", () => ({
   recordSessionCompactionPolicy: mocks.recordSessionCompactionPolicy,
 }));
 
-vi.mock("../../plugin/src/tools/context-usage.js", () => ({
+vi.mock("../../easyclaw/src/agents/tools/sessions/context-usage.js", () => ({
   invalidateContextUsageCache: mocks.invalidateContextUsageCache,
 }));
 
-vi.mock("easy/plugin-sdk/easy-session-files", () => ({
+vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   loadSessionMeta: mocks.loadSessionMeta,
   loadSessionMetaPoint: mocks.loadSessionMetaPoint,
 }));
 
-vi.mock("easy/plugin-sdk/easy-sessions", () => ({
+vi.mock("../../easyclaw/src/sessions/surface-presence.js", () => ({
   // A bare factory, not importOriginal: this seam's real module reaches the
   // gateway's system-entry writer and, through it, the channel extensions,
   // which the plugin test lane cannot resolve. So every export is named here
@@ -63,7 +64,7 @@ vi.mock("easy/plugin-sdk/easy-sessions", () => ({
   hasDynamicSurface: vi.fn(() => false),
 }));
 
-vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.
@@ -73,11 +74,7 @@ vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   emitSessionIndexUpdated: mocks.emitSessionIndexUpdated,
 }));
 
-vi.mock("../../plugin/src/runtime/dispatcher.js", () => ({
-  autoTouchForSession: vi.fn(),
-}));
-
-import { installSessionIndexHooks } from "../../plugin/src/hooks/session-index-hooks.js";
+import { installSessionIndexHooks } from "../../easyclaw/src/sessions/session-index-hooks.js";
 
 type HookHandler = (event: Record<string, any>, ctx: Record<string, any>) => unknown;
 

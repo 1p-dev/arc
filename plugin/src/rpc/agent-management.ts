@@ -14,8 +14,8 @@ import { emitSessionIndexUpdated } from "easy/plugin-sdk/easy-domain-events";
 import {
   sessionIndexGet,
   sessionIndexSetKind,
-} from "../session-index.js";
-import { seedAuthoritativeSessionTitle } from "../session-title-authority.js";
+} from "easy/plugin-sdk/easy-session-index";
+import { seedAuthoritativeSessionTitle } from "easy/plugin-sdk/easy-session-index";
 import { parseAgentIdFromKey } from "easy/plugin-sdk/easy-session-files";
 import { forgeActiveSessions } from "../forge-directive.js";
 import { flowEditorSessions } from "../flow-editor-directive.js";

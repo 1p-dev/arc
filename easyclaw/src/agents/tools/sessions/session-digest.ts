@@ -9,8 +9,9 @@
  * agents without the noise of a raw transcript.
  */
 
-import { SessionDigestInput } from "easy/plugin-sdk/easy-tool-registry";
-import { loadSessionMeta, resolveSessionFile, readTranscript, parseAgentIdFromKey, findDeletedTranscriptById, type TranscriptEntry } from "easy/plugin-sdk/easy-session-files";
+import { findDeletedTranscriptById, loadSessionMeta, parseAgentIdFromKey, resolveSessionFile } from "../../../sessions/session-files.js";
+import { readTranscript, type TranscriptEntry } from "../../../sessions/transcript-read.js";
+import { SessionDigestInput } from "../registry/tool-schemas.js";
 import * as fs from "fs/promises";
 
 // ---------------------------------------------------------------------------

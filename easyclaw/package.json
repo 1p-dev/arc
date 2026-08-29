@@ -705,6 +705,10 @@
       "types": "./dist/plugin-sdk/easy-domain-events.d.ts",
       "default": "./dist/plugin-sdk/easy-domain-events.js"
     },
+    "./plugin-sdk/easy-session-index": {
+      "types": "./dist/plugin-sdk/easy-session-index.d.ts",
+      "default": "./dist/plugin-sdk/easy-session-index.js"
+    },
     "./plugin-sdk/easy-dynamic-tools": {
       "types": "./dist/plugin-sdk/easy-dynamic-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-dynamic-tools.js"

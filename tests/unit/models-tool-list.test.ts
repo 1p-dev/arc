@@ -99,7 +99,8 @@ vi.mock("../../plugin/src/tools/model-billing.js", () => ({
   isSubscriptionServed: (pid: string) => pid === "anthropic",
 }));
 
-vi.mock("../../plugin/src/session-context-usage.js", () => ({
+vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   getSessionContextUsage: async () => null,
 }));
 

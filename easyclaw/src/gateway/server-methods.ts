@@ -51,6 +51,7 @@ import {
 } from "./server-methods/reserved-engram-session.js";
 import { routingHandlers } from "./server-methods/routing.js";
 import { sendHandlers } from "./server-methods/send.js";
+import { sessionIndexHandlers } from "./server-methods/session-index.js";
 import { sessionMessagesOpenHandlers } from "./server-methods/session-messages-open.js";
 import { sessionsHandlers } from "./server-methods/sessions.js";
 import { sidebarHandlers } from "./server-methods/sidebar.js";
@@ -59,6 +60,7 @@ import { systemResourcesHandlers } from "./server-methods/system-resources.js";
 import { systemHandlers } from "./server-methods/system.js";
 import { talkHandlers } from "./server-methods/talk.js";
 import { toolsCatalogHandlers } from "./server-methods/tools-catalog.js";
+import { trashHandlers } from "./server-methods/trash.js";
 import { ttsHandlers } from "./server-methods/tts.js";
 import type { GatewayRequestHandlers, GatewayRequestOptions } from "./server-methods/types.js";
 import { uiPrefsHandlers } from "./server-methods/ui-prefs.js";
@@ -128,6 +130,8 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...chatHistoryPageHandlers,
   ...chatMutationHandlers,
   ...chatReportsHandlers,
+  ...sessionIndexHandlers,
+  ...trashHandlers,
   ...cronHandlers,
   ...webhookHandlers,
   ...deviceHandlers,

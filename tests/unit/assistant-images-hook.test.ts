@@ -23,8 +23,9 @@ vi.mock("../../plugin/src/agent-workspace.js", () => ({
   resolveAgentWorkspaceDirSync: workspaceMocks.resolve,
 }));
 
-vi.mock("../../plugin/src/session-media-workspace.js", () => ({
-  resolveSessionProjectWorkspaceSync: projectWorkspaceMocks.resolve,
+vi.mock("easy/plugin-sdk/runtime", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveSessionProjectWorkspace: projectWorkspaceMocks.resolve,
 }));
 
 import { installAssistantImagesHook } from "../../plugin/src/hooks/assistant-images.js";

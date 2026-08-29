@@ -85,7 +85,8 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
 vi.mock("../../plugin/src/onboard-auth.js", () => ({
   checkOnboardStatus: () => ({ providers: [] }),
 }));
-vi.mock("../../plugin/src/session-context-usage.js", () => ({
+vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   getSessionContextUsage: async () => ({
     modelProvider: "anthropic",
     model: "claude-sonnet-4-6",

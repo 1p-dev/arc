@@ -30,7 +30,7 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createProject } from "easy/plugin-sdk/projects";
-import { sessionIndexSetProjectId } from "../../plugin/src/session-index.js";
+import { sessionIndexSetProjectId } from "../../easyclaw/src/chat-catalog/session-index.js";
 import { handleSearchWithHits } from "../../plugin/src/tools/context-search.js";
 
 let directory: string;

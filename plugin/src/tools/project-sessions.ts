@@ -3,10 +3,10 @@ import {
   getSessionProjectId,
   resolveProjectIdByIdOrName,
 } from "easy/plugin-sdk/projects";
-import { changeSessionProjects } from "../session-project-change.js";
+import { changeSessionProjects } from "easy/plugin-sdk/easy-session-index";
 import {
   sessionIndexGet,
-} from "../session-index.js";
+} from "easy/plugin-sdk/easy-session-index";
 
 type ProjectSessionsAction = "inspect" | "set";
 

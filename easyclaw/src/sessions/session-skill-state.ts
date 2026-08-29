@@ -1,10 +1,8 @@
-import * as path from "path";
-import { SessionStore } from "easy/plugin-sdk/config-runtime";
+import { resolveStorePath, SessionStore } from "../config/sessions.js";
 
-import { getStateDir } from "easy/plugin-sdk/easy-paths";
-
+/** The agent's session store, by the one resolver every reader of it uses. */
 function storePathForAgent(agentId: string): string {
-  return path.join(getStateDir(), "agents", agentId, "sessions", "sessions.json");
+  return resolveStorePath(undefined, { agentId });
 }
 
 export function getLoadedSkills(agentId: string, sessionKey: string): string[] {

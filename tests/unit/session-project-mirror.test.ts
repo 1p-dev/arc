@@ -15,7 +15,7 @@ import {
   getSessionProjectIds,
   setSessionProjectId,
 } from "easy/plugin-sdk/projects";
-import { sessionIndexReconcileProjectMirror } from "../../plugin/src/session-index.js";
+import { sessionIndexReconcileProjectMirror } from "../../easyclaw/src/chat-catalog/session-index.js";
 
 let directory: string;
 

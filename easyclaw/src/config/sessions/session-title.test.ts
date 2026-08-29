@@ -10,6 +10,13 @@ import {
 } from "../../chat-catalog/store.js";
 import { setSessionTitleCacheWriteOverrideForTest } from "../../chat-catalog/title-cache.js";
 import { SessionStore } from "./session-store.js";
+
+const publish = vi.hoisted(() => vi.fn());
+vi.mock("../../infra/domain-events/publishers.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  emitSessionIndexUpdated: publish,
+}));
+
 import {
   dbImportTitleIfUntouched,
   dbUpsertEntry,
@@ -36,9 +43,7 @@ describe("sessions.db title authority", () => {
 
   afterEach(() => {
     setSessionTitleCacheWriteOverrideForTest(null);
-    delete (globalThis as Record<PropertyKey, unknown>)[
-      Symbol.for("easy.session-index.updated.publisher")
-    ];
+    publish.mockClear();
     clearSessionStoreCacheForTest();
     setSessionsDbPathForTests(null);
     closeChatCatalogDbForTests();
@@ -156,10 +161,7 @@ describe("sessions.db title authority", () => {
         updatedAt: "2026-01-02T00:00:00.000Z",
       },
     ]);
-    const publish = vi.fn();
-    (globalThis as Record<PropertyKey, unknown>)[
-      Symbol.for("easy.session-index.updated.publisher")
-    ] = publish;
+    publish.mockClear();
 
     await SessionStore.setTitle(storePath, key, "Pinned human", "user");
     await SessionStore.setTitle(storePath, key, "Refused machine", "system");

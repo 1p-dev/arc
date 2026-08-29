@@ -9,7 +9,7 @@
 
 import * as nodePath from "path";
 import { getConfigHome } from "easy/plugin-sdk/easy-paths";
-import { sessionIndexGet } from "./session-index.js";
+import { sessionIndexGet } from "easy/plugin-sdk/easy-session-index";
 
 export interface FlowEditorSessionState {
   workspaceId: string;

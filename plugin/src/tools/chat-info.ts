@@ -12,7 +12,7 @@
  */
 
 import { getSessionTranscriptStats } from "easy/plugin-sdk/session-transcript";
-import { sessionIndexGet } from "../session-index.js";
+import { sessionIndexGet } from "easy/plugin-sdk/easy-session-index";
 import { loadSessionMetaPoint, parseAgentIdFromKey, resolveSessionFile, type SessionMeta } from "easy/plugin-sdk/easy-session-files";
 
 function ok(data: Record<string, unknown>) {

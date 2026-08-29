@@ -15,7 +15,8 @@
 import {
   getSessionContextUsage,
   type SessionContextUsage,
-} from "../session-context-usage.js";
+} from "../../../sessions/context-usage.js";
+import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 
 interface CachedEntry {
   at: number;
@@ -23,7 +24,13 @@ interface CachedEntry {
 }
 
 const CACHE_TTL_MS = 60_000;
-const cache = new Map<string, CachedEntry>();
+// Invalidated by the llm_output hook in this graph and read by the tool the
+// plugin registers through the seam, which outside a dist runtime is a second
+// evaluation of this module: one cache per process, not per graph.
+const cache = resolveGlobalSingleton(
+  Symbol.for("easy.sessions.context-usage-tool-cache"),
+  () => new Map<string, CachedEntry>(),
+);
 
 /** Make the next tool call observe a completed turn/session/compaction write. */
 export function invalidateContextUsageCache(sessionKey: string): void {

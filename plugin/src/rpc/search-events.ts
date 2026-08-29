@@ -13,7 +13,7 @@ import {
 } from "easy/plugin-sdk/easy-domain-events";
 import type { DomainEventType } from "easy/plugin-sdk/easy-domain-events";
 import { projectMembershipSet } from "easy/plugin-sdk/projects";
-import { sessionIndexProjectMembershipSet } from "../session-index.js";
+import { sessionIndexProjectMembershipSet } from "easy/plugin-sdk/easy-session-index";
 
 export type ProjectSearchMembership = {
   agents: Set<string>;

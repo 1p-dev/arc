@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import type { OpenClawPluginApi } from "../plugins/types.js";
 
 import {
   SESSION_USAGE_SCHEMA_VERSION,
@@ -9,21 +9,20 @@ import {
   sessionIndexOnMessage,
   sessionIndexOnStart,
   sessionIndexSetModelProvider,
-} from "../session-index.js";
+} from "../chat-catalog/session-index.js";
 import {
   reconcileAuthoritativeSessionTitle,
   setAuthoritativeSessionTitle,
-} from "../session-title-authority.js";
-import { recordSessionCompactionPolicy } from "../session-context-usage.js";
-import { invalidateContextUsageCache } from "../tools/context-usage.js";
-import { loadSessionMeta, loadSessionMetaPoint } from "easy/plugin-sdk/easy-session-files";
-import { hasDynamicSurface } from "easy/plugin-sdk/easy-sessions";
+} from "./session-title-authority.js";
+import { recordSessionCompactionPolicy } from "./context-usage.js";
+import { invalidateContextUsageCache } from "../agents/tools/sessions/context-usage.js";
+import { loadSessionMeta, loadSessionMetaPoint } from "./session-files.js";
+import { hasDynamicSurface } from "./surface-presence.js";
 import {
   emitChatCompactionEnd,
   emitChatCompactionStart,
   emitSessionIndexUpdated,
-} from "easy/plugin-sdk/easy-domain-events";
-import { autoTouchForSession as autoTouchForSessionV4 } from "../runtime/dispatcher.js";
+} from "../infra/domain-events/publishers.js";
 import { derivePromptTokensFromRawUsage } from "./last-call-usage.js";
 
 const MAX_UNSUPPORTED_USAGE_MEMO = 512;
@@ -77,12 +76,10 @@ async function selfHealUsageTracking(params: {
  *   - `subagent_spawned` — use the supplied task/session label instead of
  *     deriving a title from the synthetic worker bootstrap message
  *   - `before_message_write` — extract text content from each transcript
- *     entry, update the session's last-text + message-count, AND fire the
- *     Flow Runtime v4 outbound auto-touch (SURFACE.md § 7) so any pending
- *     asks on this session reset their idle deadlines whenever the
- *     assistant produces non-empty output. Inbound auto-touch is handled
- *     by the dispatcher's message_received handler — this is the
- *     outbound counterpart.
+ *     entry, update the session's last-text + message-count. (The Flow
+ *     Runtime v4 outbound auto-touch that used to ride this hook is the
+ *     dispatcher's own `before_message_write` observer now, beside its
+ *     inbound counterpart.)
  *   - `llm_output` — accumulate input/output token counts on the session
  *     row (the prompt-capture llm_output hook in `hooks/llm-capture.ts`
  *     stores the per-agent latest input; this one keeps per-session
@@ -206,22 +203,6 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
       }
     } catch (err) {
       api.logger.warn(`session-index: before_message_write failed: ${err}`);
-    }
-
-    // Flow Runtime v4 — outbound auto-touch (SURFACE.md § 7). When
-    // the assistant produces a non-empty outbound on a session that
-    // owns open pending asks, reset their idle deadlines. This is
-    // the outbound counterpart to the inbound auto-touch already in
-    // the dispatcher's message_received handler. Without this, an
-    // ask whose host is doing all the talking would idle-time-out
-    // mid-conversation. Best-effort only; failures are logged but
-    // never block the message write.
-    if (role === "assistant") {
-      try {
-        autoTouchForSessionV4(sessionKey);
-      } catch (err) {
-        api.logger.warn(`[runtime auto-touch] outbound: ${(err as Error).message}`);
-      }
     }
   });
 

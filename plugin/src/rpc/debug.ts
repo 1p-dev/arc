@@ -2,7 +2,7 @@ import * as fs from "fs/promises";
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import { analyseTranscriptTokens, estimateTokens, findDeletedTranscriptById, listSessionKeys, loadSessionMeta, mapTranscriptEntryForDebug, parseAgentIdFromKey, readSystemPrompt, readTranscript, resolveSessionFile } from "easy/plugin-sdk/easy-session-files";
-import { sessionIndexUsageWindows, type ProviderUsageWindow } from "../session-index.js";
+import { sessionIndexUsageWindows, type ProviderUsageWindow } from "easy/plugin-sdk/easy-session-index";
 
 // Tiny TTL cache for the topbar usage-chip aggregate. The SQL query behind it
 // is sub-millisecond, but the UI polls per provider (ollama + xai) on every

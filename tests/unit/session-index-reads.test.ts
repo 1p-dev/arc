@@ -27,7 +27,7 @@ import {
   sessionIndexStats,
   sessionIndexUsage,
   sessionIndexUsageWindows,
-} from "../../plugin/src/session-index.js";
+} from "../../easyclaw/src/chat-catalog/session-index.js";
 
 let tmpDir: string;
 

@@ -39,8 +39,12 @@ vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   emitSessionIndexUpdated: vi.fn(),
 }));
-vi.mock("../session-index.js", () => ({ sessionIndexGet: vi.fn(), sessionIndexSetKind: vi.fn() }));
-vi.mock("../session-title-authority.js", () => ({ seedAuthoritativeSessionTitle: vi.fn() }));
+vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  sessionIndexGet: vi.fn(),
+  sessionIndexSetKind: vi.fn(),
+  seedAuthoritativeSessionTitle: vi.fn(),
+}));
 vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
   // importOriginal plus overrides: the seam now carries the profile surface as
   // well as the persistence helpers, and a factory naming only what this file

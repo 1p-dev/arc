@@ -1,13 +1,23 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { createExecTool } from "./bash-tools.exec.js";
-import {
-  setSessionProjectWorkspaceResolver,
-  setWorkspaceByPathResolver,
-} from "./session-project-workspace.js";
+const workspaceResolvers = vi.hoisted(() => ({
+  byPath: (_dir: string | undefined): { workspaceId: string; workspaceName: string } | null => null,
+  bySession: (
+    _sessionKey: string | undefined,
+  ): { workspaceDir: string; workspaceId: string; workspaceName: string } | null => null,
+}));
+
+// The resolver reads the session's project and the project's default workspace
+// from the stores; this suite is about the write notice, so it doubles the
+// resolver rather than seeding two databases for each case.
+vi.mock("./session-project-workspace.js", () => ({
+  resolveSessionProjectWorkspace: (sessionKey: string | undefined) => workspaceResolvers.bySession(sessionKey),
+  resolveWorkspaceByPath: (dir: string | undefined) => workspaceResolvers.byPath(dir),
+}));
 
 /**
  * #615: a file written by a project session left its project.
@@ -53,25 +63,24 @@ describe("exec project workspace default", () => {
       fs.mkdirSync(dir, { recursive: true });
     }
     resetProcessRegistryForTests();
-    setWorkspaceByPathResolver((dir) => {
+    workspaceResolvers.byPath = (dir) => {
       if (dir === projectWorkspace) return { workspaceId: "ws-5ede7948", workspaceName: "Lighthouse" };
       if (dir === agentWorkspace) return { workspaceId: "ws-main", workspaceName: "main" };
       return null;
-    });
-    setSessionProjectWorkspaceResolver((sessionKey) =>
+    };
+    workspaceResolvers.bySession = (sessionKey) =>
       sessionKey === SESSION
         ? {
             workspaceDir: projectWorkspace,
             workspaceId: "ws-5ede7948",
             workspaceName: "Lighthouse",
           }
-        : null,
-    );
+        : null;
   });
 
   afterEach(() => {
-    setSessionProjectWorkspaceResolver(null);
-    setWorkspaceByPathResolver(null);
+    workspaceResolvers.bySession = () => null;
+    workspaceResolvers.byPath = () => null;
   });
 
   it("runs in the project's workspace when no workdir is given", async () => {
@@ -131,17 +140,11 @@ describe("exec project workspace default", () => {
     expect(result.content[0]?.text).not.toContain("not the project workspace");
   });
 
-  // INVERSION: no plugin, no resolver, no change.
-  it("leaves every session alone when no resolver is installed", async () => {
-    setSessionProjectWorkspaceResolver(null);
-    const result = await runPwd(makeTool(SESSION, agentWorkspace));
-    expect(result.details?.cwd).toBe(realpath(agentWorkspace));
-  });
-
-  it("treats a throwing resolver as no project workspace", async () => {
-    setSessionProjectWorkspaceResolver(() => {
-      throw new Error("db is gone");
-    });
+  // INVERSION: a session with no project workspace, no change. (A store read
+  // that throws resolves to null inside session-project-workspace itself;
+  // tests/unit/session-media-workspace.test.ts pins that.)
+  it("leaves every session alone when it has no project workspace", async () => {
+    workspaceResolvers.bySession = () => null;
     const result = await runPwd(makeTool(SESSION, agentWorkspace));
     expect(result.details?.cwd).toBe(realpath(agentWorkspace));
   });

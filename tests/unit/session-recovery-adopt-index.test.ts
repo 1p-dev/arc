@@ -16,22 +16,26 @@ const events = vi.hoisted(() => ({
   emitSessionIndexUpdated: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/easy-gateway", () => ({
-  // Full surface: this seam carries both the loopback client and the subagent
-  // backends, so a factory naming only what this file stubs would blank the
-  // rest for every other importer in the graph. Entries below override these.
-  connectGatewayClient: vi.fn(),
-  LoopbackGatewayClient: class {},
-  createPluginSubagentBackend: vi.fn(),
-  shouldFallbackToLoopbackSubagent: vi.fn(() => false),
-  createLoopbackGatewaySubagentBackend: vi.fn(),
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", async (importOriginal) => ({
+  // importOriginal plus one override: the recovery tools reach the gateway
+  // through the loopback client, and there is no gateway in a unit test.
+  ...(await importOriginal<Record<string, unknown>>()),
   withLoopbackGateway: async (run: (client: { request: typeof gateway.request }) => unknown) =>
     run({ request: gateway.request }),
 }));
 
-vi.mock("easy/plugin-sdk/easy-session-files", () => transcript);
+vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  loadSessionMeta: transcript.loadSessionMeta,
+  resolveSessionFile: transcript.resolveSessionFile,
+  parseAgentIdFromKey: transcript.parseAgentIdFromKey,
+}));
+vi.mock("../../easyclaw/src/sessions/transcript-read.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readTranscript: transcript.readTranscript,
+}));
 
-vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.
@@ -39,7 +43,8 @@ vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   ...events,
 }));
 
-vi.mock("easy/plugin-sdk/config-runtime", () => ({
+vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   SessionStore: {
     get: vi.fn(),
     list: vi.fn(() => []),
@@ -48,8 +53,8 @@ vi.mock("easy/plugin-sdk/config-runtime", () => ({
 }));
 
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { sessionIndexGet } from "../../plugin/src/session-index.js";
-import { createSessionsAdoptTool } from "../../plugin/src/tools/session-recovery.js";
+import { sessionIndexGet } from "../../easyclaw/src/chat-catalog/session-index.js";
+import { createSessionsAdoptTool } from "../../easyclaw/src/agents/tools/sessions/session-recovery.js";
 
 let tmpDir = "";
 

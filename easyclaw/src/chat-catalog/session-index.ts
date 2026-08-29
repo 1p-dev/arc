@@ -1,18 +1,18 @@
-import { getChatCatalogDb as getDb } from "easy/plugin-sdk/chat-catalog";
+import { getChatCatalogDb as getDb } from "./store.js";
 
-import { sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { sqlParams } from "../easy-db/orchestration-store.js";
+import { DEFAULT_PROJECT_ID } from "../projects/store.js";
 import {
   CHAT_TRASH_TYPE,
   reconcileChatMissingFromRuntime,
   trashChatRestore,
-} from "./trash-index.js";
+} from "../trash/chat-trash.js";
 import {
   getProject,
   getSessionProjectId,
   getSessionProjectIds,
   setSessionProjectIds as setStoredSessionProjectIds,
-} from "easy/plugin-sdk/projects";
+} from "../projects/store.js";
 
 // ---------------------------------------------------------------------------
 // Types

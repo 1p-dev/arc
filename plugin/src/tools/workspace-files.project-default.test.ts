@@ -17,8 +17,9 @@ const SESSION = "agent:main:session-with-project";
 const requested: string[] = [];
 let workspaceRoot = "";
 
-vi.mock("../session-media-workspace.js", () => ({
-  resolveSessionProjectWorkspaceSync: (sessionKey: string) =>
+vi.mock("easy/plugin-sdk/runtime", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveSessionProjectWorkspace: (sessionKey: string) =>
     sessionKey === SESSION
       ? {
           workspaceDir: workspaceRoot,

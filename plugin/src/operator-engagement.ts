@@ -26,7 +26,7 @@ import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { SessionStore } from "easy/plugin-sdk/config-runtime";
 import { getStateDir, statePath } from "easy/plugin-sdk/easy-paths";
-import { sessionIndexGetLastExternalUserAt } from "./session-index.js";
+import { sessionIndexGetLastExternalUserAt } from "easy/plugin-sdk/easy-session-index";
 
 /**
  * Legacy list of prefixes that mark a user-role entry as a synthetic server

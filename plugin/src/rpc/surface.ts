@@ -9,7 +9,7 @@ import {
   RPC_ATTACHABLE_SURFACES,
 } from "easy/plugin-sdk/easy-sessions";
 import { emitSessionIndexRead } from "easy/plugin-sdk/easy-domain-events";
-import { sessionIndexMarkRead } from "../session-index.js";
+import { sessionIndexMarkRead } from "easy/plugin-sdk/easy-session-index";
 
 /**
  * `surface.presence` -- dynamic viewers report themselves on a session so the

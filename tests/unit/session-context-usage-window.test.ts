@@ -5,15 +5,16 @@ const { loadSessionMetaMock, sessionIndexGetUsageMock } = vi.hoisted(() => ({
   sessionIndexGetUsageMock: vi.fn(),
 }));
 
-vi.mock("./session-index.js", () => ({
+vi.mock("../../easyclaw/src/chat-catalog/session-index.js", () => ({
   SESSION_USAGE_SCHEMA_VERSION: 1,
   sessionIndexGetUsage: sessionIndexGetUsageMock,
 }));
-vi.mock("easy/plugin-sdk/easy-session-files", () => ({
+vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   loadSessionMeta: loadSessionMetaMock,
 }));
 
-import { getSessionContextUsage, recordSessionCompactionPolicy } from "./session-context-usage.js";
+import { getSessionContextUsage, recordSessionCompactionPolicy } from "../../easyclaw/src/sessions/context-usage.js";
 
 /**
  * Operator's confirmed bug on ai.host.example.com (session eecaa2c6, 2026-08-21): the

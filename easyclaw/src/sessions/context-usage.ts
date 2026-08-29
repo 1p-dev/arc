@@ -30,8 +30,9 @@ import {
   SESSION_USAGE_SCHEMA_VERSION,
   sessionIndexGetUsage,
   type SessionIndexUsageRow,
-} from "./session-index.js";
-import { loadSessionMeta } from "easy/plugin-sdk/easy-session-files";
+} from "../chat-catalog/session-index.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { loadSessionMeta } from "./session-files.js";
 
 export type CompactionPolicySuppression = "openai_server";
 
@@ -57,7 +58,13 @@ type StoredSessionCompactionPolicy = {
 };
 
 const MAX_SESSION_COMPACTION_POLICIES = 512;
-const sessionCompactionPolicies = new Map<string, StoredSessionCompactionPolicy>();
+// Written by the llm_output hook in this graph, read by the models and whoami
+// tools through the plugin-sdk seam, which outside a dist runtime is a second
+// evaluation of this module: one map per process, not per graph.
+const sessionCompactionPolicies = resolveGlobalSingleton(
+  Symbol.for("easy.sessions.compaction-policies"),
+  () => new Map<string, StoredSessionCompactionPolicy>(),
+);
 
 function normalizeBoundaryTokens(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return undefined;

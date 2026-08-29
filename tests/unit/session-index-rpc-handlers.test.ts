@@ -26,7 +26,7 @@ const events = vi.hoisted(() => ({
   emitSessionIndexReadScope: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.
@@ -48,33 +48,65 @@ const sessionStoreMocks = vi.hoisted(() => ({
   setTitle: vi.fn(async () => ({ state: "changed", current: null })),
 }));
 
-vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadConfig: () => ({}),
+}));
+
+vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   resolveStorePath: (_store: string | undefined, options: { agentId: string }) =>
     `C:/test-state/agents/${options.agentId}/sessions/sessions.json`,
   SessionStore: sessionStoreMocks,
+}));
+
+vi.mock("../../easyclaw/src/gateway/session-utils.js", () => ({
+  // The hub reaches the subagent registry and, through it, the channel
+  // extensions, which this lane cannot resolve. The trash handlers take their
+  // authoritative session group from here; each case injects its own loader.
+  loadSessionGroup: (sessionKey: string) => {
+    if (typeof injectedGroupLoader !== "function") {
+      throw new Error("authoritative_session_group_unavailable");
+    }
+    return injectedGroupLoader({ sessionKey });
+  },
 }));
 
 const sessionFiles = vi.hoisted(() => ({
   loadSessionMeta: vi.fn(async () => null as Record<string, unknown> | null),
 }));
 
-vi.mock("easy/plugin-sdk/easy-session-files", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...sessionFiles,
 }));
 
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createProject, DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
-import { registerSessionIndexRpcs } from "../../plugin/src/rpc/session-index.js";
-import { sessionIndexGet, sessionIndexList } from "../../plugin/src/session-index.js";
+import { sessionIndexHandlers } from "../../easyclaw/src/gateway/server-methods/session-index.js";
+import { trashHandlers } from "../../easyclaw/src/gateway/server-methods/trash.js";
+
+// The plugin used to register these through api.registerGatewayMethod; they are
+// core handler maps now. This keeps every case's registration-shaped install,
+// and routes the trash handlers' session-group loader through whatever the
+// case injects as api.runtime.subagent.getSessionGroup (see the hub double).
+let injectedGroupLoader: ((params: { sessionKey: string }) => unknown) | undefined;
+function registerSessionIndexRpcs(api: {
+  runtime?: { subagent?: { getSessionGroup?: (params: { sessionKey: string }) => unknown } };
+  registerGatewayMethod(name: string, handler: any): void;
+}): void {
+  injectedGroupLoader = api.runtime?.subagent?.getSessionGroup;
+  for (const [name, handler] of Object.entries({ ...sessionIndexHandlers, ...trashHandlers })) {
+    api.registerGatewayMethod(name, handler);
+  }
+}
+import { sessionIndexGet, sessionIndexList } from "../../easyclaw/src/chat-catalog/session-index.js";
 import {
   setTrashProofCaptureForTests,
   trashChatCount,
   trashChatMoveTree,
   type AuthoritativeChatTrashGroupMember,
-} from "../../plugin/src/trash-index.js";
+} from "../../easyclaw/src/trash/chat-trash.js";
 
 type Response = { ok: boolean; payload: any };
 type Handler = (request: { params: unknown; respond: (ok: boolean, payload: unknown) => void }) => Promise<void>;

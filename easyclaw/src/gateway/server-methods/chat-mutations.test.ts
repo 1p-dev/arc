@@ -16,17 +16,20 @@ import {
 } from "../../sessions/transcript-mutations.js";
 import { chatMutationHandlers } from "./chat-mutations.js";
 
+const publishSessionIndexUpdated = vi.hoisted(() => vi.fn());
+vi.mock("../../infra/domain-events/publishers.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  emitSessionIndexUpdated: publishSessionIndexUpdated,
+}));
+
 const SOURCE_KEY = "agent:main:aa:source-chat";
 const SOURCE_ID = "source-session-id";
-const PUBLISHER_KEY = Symbol.for("easy.session-index.updated.publisher");
 
 let root: string;
 let sessionsDir: string;
 let storePath: string;
 let transcriptPath: string;
 let previousStateDir: string | undefined;
-let previousPublisher: unknown;
-let publishSessionIndexUpdated: ReturnType<typeof vi.fn>;
 
 function message(
   id: string,
@@ -154,9 +157,6 @@ beforeEach(async () => {
   setSessionsDbPathForTests(join(root, "sessions.db"));
   setEasyDbPathForTests(join(root, "easy.db"));
 
-  previousPublisher = (globalThis as Record<PropertyKey, unknown>)[PUBLISHER_KEY];
-  publishSessionIndexUpdated = vi.fn();
-  (globalThis as Record<PropertyKey, unknown>)[PUBLISHER_KEY] = publishSessionIndexUpdated;
 
   writeSourceTranscript();
   await SessionStore.upsert(storePath, SOURCE_KEY, {
@@ -197,9 +197,6 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  const registry = globalThis as Record<PropertyKey, unknown>;
-  if (previousPublisher === undefined) delete registry[PUBLISHER_KEY];
-  else registry[PUBLISHER_KEY] = previousPublisher;
   closeEasyDb();
   setEasyDbPathForTests(null);
   closeSessionsDb();

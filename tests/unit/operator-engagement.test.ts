@@ -24,7 +24,7 @@ import {
   lastOperatorMessageMs,
   wasSessionInterruptedByOperator,
 } from "../../plugin/src/operator-engagement.js";
-import { sessionIndexOnStart } from "../../plugin/src/session-index.js";
+import { sessionIndexOnStart } from "../../easyclaw/src/chat-catalog/session-index.js";
 
 let tempDir: string;
 let transcriptPath: string;

@@ -5,7 +5,7 @@ import {
   resolveProjectIdByIdOrName,
 } from "easy/plugin-sdk/projects";
 import { getJobIdForSession } from "../registry.js";
-import { changeSessionProject } from "../session-project-change.js";
+import { changeSessionProject } from "easy/plugin-sdk/easy-session-index";
 
 function assertJobProjectSwitchAllowed(sessionKey: string, targetProjectId: string): void {
   const jobId = getJobIdForSession(sessionKey);

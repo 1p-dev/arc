@@ -1,15 +1,25 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createHostWorkspaceWriteTool,
   wrapToolWorkspaceWriteNotice,
 } from "./pi-tools.read.js";
-import {
-  setSessionProjectWorkspaceResolver,
-  setWorkspaceByPathResolver,
-} from "./session-project-workspace.js";
+const workspaceResolvers = vi.hoisted(() => ({
+  byPath: (_dir: string | undefined): { workspaceId: string; workspaceName: string } | null => null,
+  bySession: (
+    _sessionKey: string | undefined,
+  ): { workspaceDir: string; workspaceId: string; workspaceName: string } | null => null,
+}));
+
+// The resolver reads the session's project and the project's default workspace
+// from the stores; this suite is about the write notice, so it doubles the
+// resolver rather than seeding two databases for each case.
+vi.mock("./session-project-workspace.js", () => ({
+  resolveSessionProjectWorkspace: (sessionKey: string | undefined) => workspaceResolvers.bySession(sessionKey),
+  resolveWorkspaceByPath: (dir: string | undefined) => workspaceResolvers.byPath(dir),
+}));
 
 /**
  * #615 follow-on. The gateway's own write and edit tools write to the agent's
@@ -45,27 +55,25 @@ describe("gateway write tool workspace notice", () => {
     agentWorkspace = path.join(root, "agent");
     fs.mkdirSync(projectWorkspace, { recursive: true });
     fs.mkdirSync(agentWorkspace, { recursive: true });
-    setWorkspaceByPathResolver((dir) =>
+    workspaceResolvers.byPath = (dir) =>
       dir === agentWorkspace
         ? { workspaceId: "ws-main", workspaceName: "main" }
         : dir === projectWorkspace
           ? { workspaceId: "ws-5ede7948", workspaceName: "Lighthouse" }
-          : null,
-    );
-    setSessionProjectWorkspaceResolver((key) =>
+          : null;
+    workspaceResolvers.bySession = (key) =>
       key === SESSION
         ? {
             workspaceDir: projectWorkspace,
             workspaceId: "ws-5ede7948",
             workspaceName: "Lighthouse",
           }
-        : null,
-    );
+        : null;
   });
 
   afterEach(() => {
-    setSessionProjectWorkspaceResolver(null);
-    setWorkspaceByPathResolver(null);
+    workspaceResolvers.bySession = () => null;
+    workspaceResolvers.byPath = () => null;
   });
 
   it("says the file went to the agent workspace and not the project one", async () => {
@@ -88,8 +96,8 @@ describe("gateway write tool workspace notice", () => {
 
   // INVERSION: no resolver installed, nothing to say, result untouched.
   it("says nothing when no resolver is installed", async () => {
-    setSessionProjectWorkspaceResolver(null);
-    setWorkspaceByPathResolver(null);
+    workspaceResolvers.bySession = () => null;
+    workspaceResolvers.byPath = () => null;
     const text = await write(SESSION, "quiet.txt");
     expect(text).not.toContain("workspace:");
     expect(text).not.toContain("not the project workspace");

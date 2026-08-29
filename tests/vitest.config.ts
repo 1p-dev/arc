@@ -192,6 +192,16 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-domain-events.ts"),
       },
       {
+        // Migration seam for the sessions domain: the session index, the
+        // context usage, the project-change and title helpers, the reaper,
+        // the hooks installer and the recovery tool factories. Source rather
+        // than dist: the compaction-policy map, the tool cache and the
+        // reaper's start guard are process singletons, so a suite must reach
+        // the same ones the code under test fills.
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-session-index$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-session-index.ts"),
+      },
+      {
         // Migration seam for the dynamic-tool foundations: the definition
         // schema, storage, the in-memory catalogue and the vault-backed secret
         // slots. Source rather than dist: the catalogue is a singleton, so a

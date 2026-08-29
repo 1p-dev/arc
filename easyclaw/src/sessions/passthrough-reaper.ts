@@ -11,25 +11,22 @@
 import * as fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
+import { getChatCatalogDb } from "../chat-catalog/store.js";
+import { loadConfig } from "../config/io.js";
+import { resolveStorePath, SessionStore } from "../config/sessions.js";
+import type { SessionDbEntryReadResult as SessionStoreReadResult } from "../config/sessions/sessions-db.js";
+import type { SessionEntry } from "../config/sessions/types.js";
 import {
   captureChatTrashProof,
   createChatTrashProofCaptureContext,
   dropCapturedChatTrashHistoryIndexes,
-  getChatCatalogDb,
   verifyCapturedChatTrashGenerationsAbsent,
   type ChatTrashProofSnapshotV1,
   type ChatTrashProofCaptureContext,
   type ChatTrashTranscriptVariantProof,
-} from "easy/plugin-sdk/chat-catalog";
-import {
-  loadConfig,
-  resolveStorePath,
-  SessionStore,
-  type SessionEntry,
-  type SessionStoreReadResult,
-} from "easy/plugin-sdk/config-runtime";
-
-import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
+} from "../gateway/chat-trash-proof.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { REPORT_PRUNE_SEED_SQL } from "../trash/report-prune.js";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
 const PASSTHROUGH_SESSION_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:`;
@@ -1653,13 +1650,27 @@ export async function reapPassthroughSessionsOnce(
   };
 }
 
-let intervalHandle: ReturnType<typeof setInterval> | null = null;
+type PassthroughReaperState = {
+  started: boolean;
+  handle: ReturnType<typeof setInterval> | null;
+};
+
+/**
+ * One sweep per process. The plugin's register runs twice per boot and,
+ * outside a dist runtime, the plugin loader evaluates this module a second
+ * time in a graph of its own, so the start guard lives on the process-wide
+ * singleton rather than in module scope; `passthrough-reaper-start.test.ts`
+ * proves it holds across a second evaluation.
+ */
+const reaperState = resolveGlobalSingleton(
+  Symbol.for("easy.sessions.passthrough-reaper"),
+  (): PassthroughReaperState => ({ started: false, handle: null }),
+);
 
 /** Start the hourly passthrough reaper. Safe to call more than once. */
 export function startPassthroughReaper(log: Logger): void {
-  if (intervalHandle) return;
-  if ((globalThis as any).__reaperStarted) return;
-  (globalThis as any).__reaperStarted = true;
+  if (reaperState.started) return;
+  reaperState.started = true;
 
   log.info(
     `[passthrough-reaper] starting (retention ${RETENTION_MS / 3_600_000}h, ` +
@@ -1669,10 +1680,10 @@ export function startPassthroughReaper(log: Logger): void {
   reapPassthroughSessionsOnce(log).catch((error) =>
     log.warn(`[passthrough-reaper] initial reap failed: ${errorMessage(error)}`),
   );
-  intervalHandle = setInterval(() => {
+  reaperState.handle = setInterval(() => {
     reapPassthroughSessionsOnce(log).catch((error) =>
       log.warn(`[passthrough-reaper] reap failed: ${errorMessage(error)}`),
     );
   }, REAP_INTERVAL_MS);
-  intervalHandle.unref?.();
+  reaperState.handle.unref?.();
 }
