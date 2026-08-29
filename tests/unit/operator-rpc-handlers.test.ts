@@ -1,0 +1,636 @@
+/**
+ * Characterisation pins for the eleven `operator.*` gateway methods
+ * (plugin-migration chunk 16, section A of the chunk's TESTS.md).
+ *
+ * The methods are the operator inbox's whole API: the bell, the reply box, the
+ * one-click nudges and the Communication settings page all speak nothing else.
+ * Nine of the eleven had no test of any kind, and every one of them answers
+ * through `respond(ok, payload)` with a hand-shaped payload -- an error key and
+ * a message, never the gateway's `ErrorShape` -- so a "tidier" envelope during
+ * the move would break the UI silently rather than loudly.
+ *
+ * Written against the plugin registrations before they become core handlers.
+ * The registry and its SQLite are real; the config store, the flow bridge and
+ * the outbound send are doubled because they leave the process.
+ */
+
+import * as nodeFs from "node:fs";
+import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  emitProviderEvent: vi.fn(),
+  readOperatorChannelConfig: vi.fn(),
+  writeOperatorChannelConfig: vi.fn(),
+  sendRuntimeChannelMessage: vi.fn(),
+  isConversationLocked: vi.fn(),
+  projectIdForOperatorRequest: vi.fn(),
+}));
+
+vi.mock("../../plugin/src/flowProviderRuntime.js", () => ({
+  emitProviderEvent: mocks.emitProviderEvent,
+}));
+
+vi.mock("../../plugin/src/operator-channel-store.js", () => ({
+  readOperatorChannelConfig: mocks.readOperatorChannelConfig,
+  writeOperatorChannelConfig: mocks.writeOperatorChannelConfig,
+}));
+
+// importOriginal, not a bare factory: this seam also carries the conversation
+// locks and the project lookup for other importers in the graph, and a factory
+// naming only these three would blank the rest.
+vi.mock("easy/plugin-sdk/easy-operator-channel", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  sendRuntimeChannelMessage: mocks.sendRuntimeChannelMessage,
+  isConversationLocked: mocks.isConversationLocked,
+  projectIdForOperatorRequest: mocks.projectIdForOperatorRequest,
+}));
+
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import {
+  askOperator,
+  clearOperatorChannelAdapters,
+  getOperatorRequest,
+  setOperatorConfigReader,
+  setOperatorOutboundSender,
+} from "../../plugin/src/operatorChannel.js";
+import { setupOperatorChannel } from "../../plugin/src/setup-operator-channel.js";
+
+type Responded = { ok: boolean; payload: unknown };
+type Handler = (opts: { params: unknown; respond: (ok: boolean, payload?: unknown) => void }) => unknown;
+
+let tmpDb: string;
+let handlers: Record<string, Handler>;
+
+/**
+ * Install the operator channel against a fake plugin api and keep the gateway
+ * methods it registered. The same registrar wires the config reader, the
+ * outbound sender and the adapters, so the handlers below run against the real
+ * ones rather than against a hand-built approximation.
+ */
+function install(): Record<string, Handler> {
+  const registered: Record<string, Handler> = {};
+  setupOperatorChannel({
+    id: "team-orchestration",
+    name: "Job Orchestration",
+    source: "/plugins/team-orchestration",
+    rootDir: "/plugins/team-orchestration",
+    registerGatewayMethod: (method: string, handler: Handler) => {
+      registered[method] = handler;
+    },
+    on: vi.fn(),
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+  } as never);
+  return registered;
+}
+
+async function call(method: string, params?: unknown): Promise<Responded> {
+  const captured: Responded[] = [];
+  await handlers[method]({
+    params,
+    respond: (ok, payload) => captured.push({ ok, payload }),
+  });
+  expect(captured, `${method} answered ${captured.length} times`).toHaveLength(1);
+  return captured[0];
+}
+
+beforeEach(() => {
+  const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "operator-rpc-"));
+  tmpDb = nodePath.join(dir, "test.db");
+  setDbPathForTests(tmpDb);
+  for (const fn of Object.values(mocks)) fn.mockReset();
+  mocks.readOperatorChannelConfig.mockReturnValue({});
+  mocks.writeOperatorChannelConfig.mockResolvedValue(undefined);
+  mocks.sendRuntimeChannelMessage.mockResolvedValue({
+    ok: true,
+    channel: "telegram",
+    to: "1",
+    accountId: null,
+    conversationId: "1",
+    messageId: "m-1",
+  });
+  mocks.isConversationLocked.mockReturnValue(null);
+  mocks.projectIdForOperatorRequest.mockReturnValue(undefined);
+  mocks.emitProviderEvent.mockResolvedValue({ matchedFlowNames: [] });
+  clearOperatorChannelAdapters();
+  handlers = install();
+});
+
+afterEach(() => {
+  closeDb();
+  setDbPathForTests(null);
+  setOperatorConfigReader(null);
+  setOperatorOutboundSender(null);
+  clearOperatorChannelAdapters();
+  try {
+    nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true });
+  } catch {
+    /* ignore */
+  }
+});
+
+describe("the operator.* method set (A12)", () => {
+  it("registers exactly these eleven names", () => {
+    expect(Object.keys(handlers).toSorted()).toEqual([
+      "operator.ask",
+      "operator.cancelRequest",
+      "operator.claimAction",
+      "operator.finaliseAction",
+      "operator.getConfig",
+      "operator.getRequest",
+      "operator.listRequests",
+      "operator.releaseAction",
+      "operator.respondToRequest",
+      "operator.setConfig",
+      "operator.testChannel",
+    ]);
+  });
+});
+
+describe("operator.ask (A1)", () => {
+  it("answers the ask result and defaults the source to the UI agent", async () => {
+    const { ok, payload } = await call("operator.ask", { question: "ship it?" });
+
+    expect(ok).toBe(true);
+    expect(payload).toMatchObject({
+      notifiedChannels: ["in-app"],
+      failedChannels: [],
+      deduplicated: false,
+    });
+    const requestId = (payload as { requestId: string }).requestId;
+    expect(getOperatorRequest(requestId)).toMatchObject({
+      question: "ship it?",
+      urgency: "normal",
+      source: { kind: "agent", agentId: "ui" },
+    });
+  });
+
+  it("coerces the question to a string and drops non-numeric timeouts and non-array channels", async () => {
+    const { payload } = await call("operator.ask", {
+      question: 42,
+      context: "ctx",
+      source: { kind: "job", jobId: "j-1" },
+      urgency: "critical",
+      timeoutMs: "soon",
+      channels: "telegram",
+    });
+
+    const request = getOperatorRequest((payload as { requestId: string }).requestId);
+    expect(request).toMatchObject({
+      question: "42",
+      context: "ctx",
+      urgency: "critical",
+      source: { kind: "job", jobId: "j-1" },
+      channels: ["in-app"],
+    });
+    expect(request?.deadline).toBeUndefined();
+  });
+
+  it("answers a missing question as the empty string rather than refusing", async () => {
+    const { ok, payload } = await call("operator.ask", {});
+    expect(ok).toBe(true);
+    expect(getOperatorRequest((payload as { requestId: string }).requestId)?.question).toBe("");
+  });
+
+  it("reports a failure as ask_failed with the thrown message", async () => {
+    mocks.readOperatorChannelConfig.mockImplementation(() => {
+      throw new Error("config unreadable");
+    });
+    const fresh = install();
+    const captured: Responded[] = [];
+    await fresh["operator.ask"]({
+      params: { question: "x" },
+      respond: (ok, payload) => captured.push({ ok, payload }),
+    });
+    expect(captured[0]).toEqual({
+      ok: false,
+      payload: { error: "ask_failed", message: "config unreadable" },
+    });
+  });
+});
+
+describe("operator.respondToRequest (A2)", () => {
+  it("answers the request, defaults `via` to in-app and coerces the answer", async () => {
+    const { requestId } = await askOperator({
+      question: "ok?",
+      source: { kind: "agent", agentId: "a" },
+    });
+
+    const { ok, payload } = await call("operator.respondToRequest", { requestId, answer: 7 });
+
+    expect(ok).toBe(true);
+    expect(payload).toMatchObject({ ok: true, sourceHandled: false });
+    expect(getOperatorRequest(requestId)).toMatchObject({
+      status: "answered",
+      answer: "7",
+      answeredVia: "in-app",
+    });
+  });
+
+  it("passes the caller's via and from through", async () => {
+    const { requestId } = await askOperator({
+      question: "ok?",
+      source: { kind: "agent", agentId: "a" },
+    });
+    await call("operator.respondToRequest", {
+      requestId,
+      answer: "yes",
+      via: "telegram",
+      from: { conversationId: "c-1", senderId: "s-1" },
+    });
+    expect(getOperatorRequest(requestId)).toMatchObject({
+      answeredVia: "telegram",
+      answeredFrom: { conversationId: "c-1", senderId: "s-1" },
+    });
+  });
+
+  it("mirrors the registry's ok flag rather than always answering true", async () => {
+    const { ok, payload } = await call("operator.respondToRequest", {
+      requestId: "op_absent",
+      answer: "yes",
+    });
+    expect(ok).toBe(false);
+    expect(payload).toMatchObject({ ok: false, error: "not_found" });
+  });
+
+  it("refuses with missing_identifier when neither id nor token is given", async () => {
+    const { ok, payload } = await call("operator.respondToRequest", { answer: "yes" });
+    expect(ok).toBe(false);
+    expect(payload).toMatchObject({ error: "missing_identifier" });
+  });
+});
+
+describe("operator.cancelRequest (A3)", () => {
+  it("cancels with the default reason and mirrors ok", async () => {
+    const { requestId } = await askOperator({
+      question: "ok?",
+      source: { kind: "agent", agentId: "a" },
+    });
+
+    const { ok, payload } = await call("operator.cancelRequest", { requestId });
+
+    expect(ok).toBe(true);
+    expect(payload).toEqual({ ok: true });
+    const row = getDb()
+      .prepare("SELECT cancelReason FROM operator_requests WHERE id = ?")
+      .get(requestId) as { cancelReason: string };
+    expect(row.cancelReason).toBe("cancelled_by_operator");
+  });
+
+  it("takes the caller's reason, and reports an unknown id as not_found", async () => {
+    const { requestId } = await askOperator({
+      question: "ok?",
+      source: { kind: "agent", agentId: "a" },
+    });
+    await call("operator.cancelRequest", { requestId, reason: "superseded" });
+    expect(
+      (
+        getDb()
+          .prepare("SELECT cancelReason FROM operator_requests WHERE id = ?")
+          .get(requestId) as { cancelReason: string }
+      ).cancelReason,
+    ).toBe("superseded");
+
+    expect(await call("operator.cancelRequest", { requestId: "op_absent" })).toEqual({
+      ok: false,
+      payload: { ok: false, error: "not_found" },
+    });
+  });
+});
+
+describe("the in-app action lease: claim, finalise, release (A4, A5, A6)", () => {
+  async function pendingNudge(): Promise<string> {
+    const { requestId } = await askOperator({
+      question: "learn this",
+      source: { kind: "agent", agentId: "a" },
+      action: { kind: "open_chat", prompt: "explain" },
+    });
+    return requestId;
+  }
+
+  it("claims a pending action and hands the token only to the claimant", async () => {
+    const requestId = await pendingNudge();
+    const { ok, payload } = await call("operator.claimAction", { requestId });
+
+    expect(ok).toBe(true);
+    expect(payload).toMatchObject({ ok: true, claim: { requestId } });
+    const token = (payload as { claim: { claimToken: string } }).claim.claimToken;
+    expect(token).toBeTruthy();
+
+    // The token is never in an ordinary read.
+    const got = await call("operator.getRequest", { requestId });
+    expect(JSON.stringify(got.payload)).not.toContain(token);
+  });
+
+  it("coerces a non-string requestId to the empty string and answers not_found", async () => {
+    for (const requestId of [undefined, 42, null, { id: "x" }]) {
+      expect(await call("operator.claimAction", { requestId })).toEqual({
+        ok: false,
+        payload: { ok: false, error: "not_found" },
+      });
+    }
+  });
+
+  it("finalises once with the claim token and treats the retry as idempotent", async () => {
+    const requestId = await pendingNudge();
+    const claim = await call("operator.claimAction", { requestId });
+    const claimToken = (claim.payload as { claim: { claimToken: string } }).claim.claimToken;
+
+    expect(await call("operator.finaliseAction", { requestId, claimToken })).toEqual({
+      ok: true,
+      payload: { ok: true },
+    });
+    expect(await call("operator.finaliseAction", { requestId, claimToken })).toEqual({
+      ok: true,
+      payload: { ok: true, idempotent: true },
+    });
+    expect(getOperatorRequest(requestId)).toMatchObject({
+      status: "cancelled",
+      cancelReason: "action_opened",
+    });
+  });
+
+  it("refuses a finalise with the wrong token as claim_lost, and a missing token too", async () => {
+    const requestId = await pendingNudge();
+    await call("operator.claimAction", { requestId });
+
+    expect(await call("operator.finaliseAction", { requestId, claimToken: "wrong" })).toEqual({
+      ok: false,
+      payload: { ok: false, error: "claim_lost" },
+    });
+    expect(await call("operator.finaliseAction", { requestId })).toEqual({
+      ok: false,
+      payload: { ok: false, error: "claim_lost" },
+    });
+  });
+
+  it("releases a lease so another browser can claim immediately", async () => {
+    const requestId = await pendingNudge();
+    const first = await call("operator.claimAction", { requestId });
+    const claimToken = (first.payload as { claim: { claimToken: string } }).claim.claimToken;
+
+    expect(await call("operator.claimAction", { requestId })).toMatchObject({
+      ok: false,
+      payload: { ok: false, error: "action_already_claimed" },
+    });
+
+    expect(await call("operator.releaseAction", { requestId, claimToken })).toEqual({
+      ok: true,
+      payload: { ok: true },
+    });
+    expect(await call("operator.claimAction", { requestId })).toMatchObject({ ok: true });
+  });
+});
+
+describe("operator.listRequests (A7)", () => {
+  it("answers `{requests}` and decorates each row with its project id", async () => {
+    mocks.projectIdForOperatorRequest.mockReturnValue("proj-1");
+    await askOperator({ question: "a?", source: { kind: "agent", agentId: "a" } });
+
+    const { ok, payload } = await call("operator.listRequests", {});
+
+    expect(ok).toBe(true);
+    const requests = (payload as { requests: Array<Record<string, unknown>> }).requests;
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ question: "a?", projectId: "proj-1" });
+  });
+
+  it("prefers an open_chat action's own projectId over the source lookup", async () => {
+    mocks.projectIdForOperatorRequest.mockReturnValue("from-source");
+    await askOperator({
+      question: "nudge",
+      source: { kind: "agent", agentId: "a" },
+      action: { kind: "open_chat", prompt: "go", projectId: "from-action" },
+    });
+
+    const { payload } = await call("operator.listRequests", {});
+    expect(
+      (payload as { requests: Array<{ projectId?: string }> }).requests[0].projectId,
+    ).toBe("from-action");
+  });
+
+  it("filters by status and takes only a numeric limit", async () => {
+    const first = await askOperator({ question: "a?", source: { kind: "agent", agentId: "a" } });
+    await askOperator({ question: "b?", source: { kind: "agent", agentId: "a" } });
+    await call("operator.cancelRequest", { requestId: first.requestId });
+
+    const pending = await call("operator.listRequests", { status: "pending" });
+    expect((pending.payload as { requests: unknown[] }).requests).toHaveLength(1);
+
+    const limited = await call("operator.listRequests", { limit: 1 });
+    expect((limited.payload as { requests: unknown[] }).requests).toHaveLength(1);
+
+    const ignored = await call("operator.listRequests", { limit: "1" });
+    expect((ignored.payload as { requests: unknown[] }).requests).toHaveLength(2);
+  });
+
+  it("reports a failure as list_failed", async () => {
+    mocks.projectIdForOperatorRequest.mockImplementation(() => {
+      throw new Error("projects down");
+    });
+    await askOperator({ question: "a?", source: { kind: "agent", agentId: "a" } });
+
+    expect(await call("operator.listRequests", {})).toEqual({
+      ok: false,
+      payload: { error: "list_failed", message: "projects down" },
+    });
+  });
+});
+
+describe("operator.getRequest (A8)", () => {
+  it("answers `{request}` decorated with its project id", async () => {
+    mocks.projectIdForOperatorRequest.mockReturnValue("proj-1");
+    const { requestId } = await askOperator({
+      question: "a?",
+      source: { kind: "agent", agentId: "a" },
+    });
+
+    const { ok, payload } = await call("operator.getRequest", { requestId });
+    expect(ok).toBe(true);
+    expect((payload as { request: Record<string, unknown> }).request).toMatchObject({
+      id: requestId,
+      projectId: "proj-1",
+    });
+  });
+
+  it("answers a bare not_found with no message key for an unknown id", async () => {
+    const { ok, payload } = await call("operator.getRequest", { requestId: "op_absent" });
+    expect(ok).toBe(false);
+    expect(payload).toEqual({ error: "not_found" });
+  });
+});
+
+describe("operator.getConfig (A9)", () => {
+  it("normalises the stored channels and defaults routing to an empty object", async () => {
+    mocks.readOperatorChannelConfig.mockReturnValue({
+      channels: { telegram: { chat_id: 12345 } },
+    });
+
+    expect(await call("operator.getConfig", {})).toEqual({
+      ok: true,
+      payload: { channels: { telegram: [{ chat_id: "12345" }] }, routing: {} },
+    });
+  });
+
+  it("reports a failure as get_config_failed", async () => {
+    mocks.readOperatorChannelConfig.mockImplementation(() => {
+      throw new Error("disk gone");
+    });
+    expect(await call("operator.getConfig", {})).toEqual({
+      ok: false,
+      payload: { error: "get_config_failed", message: "disk gone" },
+    });
+  });
+});
+
+describe("operator.setConfig (A10)", () => {
+  function written(): Record<string, unknown> {
+    expect(mocks.writeOperatorChannelConfig).toHaveBeenCalledTimes(1);
+    return mocks.writeOperatorChannelConfig.mock.calls[0][0] as Record<string, unknown>;
+  }
+
+  it("merges into the stored config and answers the merged document", async () => {
+    mocks.readOperatorChannelConfig.mockReturnValue({
+      channels: { telegram: [{ chat_id: "1" }], slack: [{ user_id: "u" }] },
+      routing: { default: ["telegram"], critical: ["telegram"] },
+    });
+
+    const { ok, payload } = await call("operator.setConfig", {
+      channels: { telegram: [{ chat_id: "2", label: "work" }] },
+      routing: { critical: ["telegram", "slack"] },
+    });
+
+    expect(ok).toBe(true);
+    expect(payload).toEqual({
+      channels: { telegram: [{ chat_id: "2", label: "work" }], slack: [{ user_id: "u" }] },
+      routing: { default: ["telegram"], critical: ["telegram", "slack"] },
+    });
+    expect(written()).toEqual(payload);
+  });
+
+  it("deletes a channel on null and on an empty array", async () => {
+    mocks.readOperatorChannelConfig.mockReturnValue({
+      channels: { telegram: [{ chat_id: "1" }], slack: [{ user_id: "u" }] },
+    });
+    const { payload } = await call("operator.setConfig", {
+      channels: { telegram: null, slack: [] },
+    });
+    expect(payload).toEqual({ channels: {}, routing: {} });
+  });
+
+  it("wraps a bare target object into a one-element array and stringifies its values", async () => {
+    mocks.readOperatorChannelConfig.mockReturnValue({});
+    const { payload } = await call("operator.setConfig", {
+      channels: { telegram: { chat_id: 12345, muted: false, gone: null } },
+    });
+    expect(payload).toEqual({
+      channels: { telegram: [{ chat_id: "12345", muted: "false" }] },
+      routing: {},
+    });
+  });
+
+  it("merges routing only for array values and leaves other tiers alone", async () => {
+    mocks.readOperatorChannelConfig.mockReturnValue({ routing: { default: ["in-app"] } });
+    const { payload } = await call("operator.setConfig", {
+      routing: { critical: ["telegram"], fyi: "telegram" },
+    });
+    expect(payload).toMatchObject({
+      routing: { default: ["in-app"], critical: ["telegram"] },
+    });
+    expect((payload as { routing: Record<string, unknown> }).routing).not.toHaveProperty("fyi");
+  });
+
+  it("writes the existing config unchanged when the caller sends nothing", async () => {
+    mocks.readOperatorChannelConfig.mockReturnValue({
+      channels: { telegram: [{ chat_id: "1" }] },
+      routing: { default: ["telegram"] },
+    });
+    const { payload } = await call("operator.setConfig", {});
+    expect(payload).toEqual({
+      channels: { telegram: [{ chat_id: "1" }] },
+      routing: { default: ["telegram"] },
+    });
+  });
+
+  it("reports a failed write as set_config_failed and does not answer ok", async () => {
+    mocks.readOperatorChannelConfig.mockReturnValue({});
+    mocks.writeOperatorChannelConfig.mockRejectedValue(new Error("read-only fs"));
+    expect(await call("operator.setConfig", { channels: {} })).toEqual({
+      ok: false,
+      payload: { error: "set_config_failed", message: "read-only fs" },
+    });
+  });
+});
+
+describe("operator.testChannel (A11)", () => {
+  it("refuses without a channel", async () => {
+    expect(await call("operator.testChannel", {})).toEqual({
+      ok: false,
+      payload: { error: "missing_param", message: "channel is required" },
+    });
+  });
+
+  it("sends a one-way fyi ask on that channel only, then closes it as test_send", async () => {
+    mocks.readOperatorChannelConfig.mockReturnValue({ channels: { telegram: [{ chat_id: "1" }] } });
+
+    const { ok, payload } = await call("operator.testChannel", { channel: "telegram" });
+
+    expect(ok).toBe(true);
+    expect(payload).toMatchObject({ ok: true, notified: ["telegram", "in-app"], failed: [] });
+    expect(mocks.sendRuntimeChannelMessage).toHaveBeenCalledTimes(1);
+    const [, sent] = mocks.sendRuntimeChannelMessage.mock.calls[0] as [unknown, Record<string, unknown>];
+    expect(sent).toMatchObject({ channel: "telegram", to: "1", sessionKeyPrefix: "operator" });
+    // One-way: no reply footer on the test message.
+    expect(String(sent.text)).not.toContain("Reply here to answer");
+
+    const rows = getDb()
+      .prepare("SELECT status, cancelReason FROM operator_requests")
+      .all() as Array<{ status: string; cancelReason: string }>;
+    expect(rows).toEqual([{ status: "cancelled", cancelReason: "test_send" }]);
+  });
+
+  it("reports the per-target failure for the channel under test", async () => {
+    mocks.readOperatorChannelConfig.mockReturnValue({
+      channels: { telegram: [{ chat_id: "1", label: "personal" }] },
+    });
+    mocks.sendRuntimeChannelMessage.mockResolvedValue({ ok: false, error: "chat not found" });
+
+    const { ok, payload } = await call("operator.testChannel", { channel: "telegram" });
+
+    expect(ok).toBe(true);
+    expect(payload).toMatchObject({
+      ok: false,
+      notified: ["in-app"],
+      failed: [{ channel: "telegram[personal]", error: "chat not found" }],
+      error: "chat not found",
+    });
+  });
+
+  it("falls back to send_failed when no failure names the channel", async () => {
+    mocks.readOperatorChannelConfig.mockReturnValue({ channels: {} });
+
+    const { payload } = await call("operator.testChannel", { channel: "telegram" });
+    expect(payload).toMatchObject({
+      ok: false,
+      failed: [{ channel: "telegram", error: "no_target_configured" }],
+      error: "no_target_configured",
+    });
+  });
+
+  it("reports a thrown failure as test_failed", async () => {
+    mocks.readOperatorChannelConfig.mockImplementation(() => {
+      throw new Error("config unreadable");
+    });
+    const fresh = install();
+    const captured: Responded[] = [];
+    await fresh["operator.testChannel"]({
+      params: { channel: "telegram" },
+      respond: (ok, payload) => captured.push({ ok, payload }),
+    });
+    expect(captured[0]).toEqual({
+      ok: false,
+      payload: { error: "test_failed", message: "config unreadable" },
+    });
+  });
+});
