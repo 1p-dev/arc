@@ -19,7 +19,7 @@ import type { WorkspaceCallerContext } from "../../easyclaw/src/workspaces/acces
 import {
   createWorkspaceCloudMkdirTool,
   createWorkspaceCloudStatusTool,
-} from "../../plugin/src/tools/workspace-cloud-tools.js";
+} from "../../easyclaw/src/workspaces/cloud-tools.js";
 import { createWorkspaceWriteFileTool } from "../../easyclaw/src/workspaces/tools.js";
 import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
 import type { Workspace } from "easy/plugin-sdk/easy-orchestration";

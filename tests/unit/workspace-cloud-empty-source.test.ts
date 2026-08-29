@@ -7,7 +7,7 @@ import {
   emptySourceNote,
   findShadowedCopy,
   localFolderHasFiles,
-} from "../../plugin/src/tools/workspace-cloud-tools.js";
+} from "../../easyclaw/src/workspaces/cloud-tools.js";
 
 /**
  * A push of an empty folder succeeds having moved nothing, and reads exactly

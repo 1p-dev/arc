@@ -666,7 +666,7 @@ export const WorkspaceSyncStatusInput = {
 } as const;
 
 // --- Workspace cloud sync (workspace_cloud_* agent tools) ---
-// Inputs for plugin/src/tools/workspace-cloud-tools.ts. `workspace` accepts an
+// Inputs for easyclaw/src/workspaces/cloud-tools.ts. `workspace` accepts an
 // id or slug everywhere; omitted means the default workspace.
 
 export const WorkspaceCloudStatusInput = {

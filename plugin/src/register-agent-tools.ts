@@ -177,7 +177,7 @@ import {
   createWorkspaceCloudDetachTool,
   createWorkspaceCloudSyncTool,
   createWorkspaceCloudHistoryTool,
-} from "./tools/workspace-cloud-tools.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import {
   createSearchQueryTool,
   createSearchIndexStatusTool,
@@ -472,7 +472,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
 
   // --- Workspace cloud sync (agent tools) ---
   // Thin wrappers over workspace-sync.ts / workspace-manager.ts; see
-  // plugin/src/tools/workspace-cloud-tools.ts. Mutating tools are
+  // easyclaw/src/workspaces/cloud-tools.ts. Mutating tools are
   // operator-grade: they must NOT enter SANDBOX_BUILTINS or any
   // sandbox-reachable group (status is the only candidate for jailed agents).
   api.registerTool((ctx: any) => createWorkspaceCloudStatusTool(workspaceCallerContext(ctx)));

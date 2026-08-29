@@ -13,8 +13,8 @@
 import { readdir } from "node:fs/promises";
 import nodePath from "node:path";
 
-import { isOAuthProvider, type OAuthProvider, type SyncDirection, type Workspace, type WorkspaceRemote } from "easy/plugin-sdk/easy-orchestration";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
+import { isOAuthProvider, type OAuthProvider, type SyncDirection, type Workspace, type WorkspaceRemote } from "../orchestration/types.js";
+import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
 import {
   ensureDefaultWorkspace,
   workspaceMountAdd,
@@ -22,8 +22,8 @@ import {
   workspaceMountList,
   workspaceMountRemove,
   workspaceSyncAll,
-} from "easy/plugin-sdk/easy-workspaces";
-import { classifySyncError, defaultLocalSubPathFor } from "easy/plugin-sdk/easy-workspaces";
+} from "./manager.js";
+import { classifySyncError, defaultLocalSubPathFor } from "./mounts.js";
 import {
   parseSyncError,
   workspaceOAuthStart,
@@ -33,7 +33,7 @@ import {
   workspaceRemoteListDir,
   workspaceRemoteMkdir,
   workspaceRemotesList,
-} from "easy/plugin-sdk/easy-workspaces";
+} from "./sync.js";
 import {
   WorkspaceCloudAttachInput,
   WorkspaceCloudBrowseInput,
@@ -44,15 +44,15 @@ import {
   WorkspaceCloudMkdirInput,
   WorkspaceCloudStatusInput,
   WorkspaceCloudSyncInput,
-} from "easy/plugin-sdk/easy-tool-registry";
+} from "../agents/tools/registry/tool-schemas.js";
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,
   resolveWorkspaceCallerProjectId,
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
-} from "easy/plugin-sdk/easy-workspaces";
-import { jsonToolResult as ok, toolErrorResult as err } from "easy/plugin-sdk/easy-tool-registry";
+} from "./access.js";
+import { jsonToolResult as ok, toolErrorResult as err } from "../agents/tools/registry/tool-result.js";
 
 // ---------------------------------------------------------------------------
 // Shared helpers (same ok/err result convention as workspace-files.ts)

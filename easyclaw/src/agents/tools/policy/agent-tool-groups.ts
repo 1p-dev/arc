@@ -42,7 +42,7 @@ export const TOOLS_WORKSPACE_MANAGE = [
 ];
 
 /**
- * Workspace cloud sync (workspace_cloud_* in tools/workspace-cloud-tools.ts):
+ * Workspace cloud sync (workspace_cloud_* in workspaces/cloud-tools.ts):
  * status, OAuth connect + poll, remote folder browse, attach/detach, sync,
  * history. OPERATOR-GRADE, main only: connect hands out consent URLs for the
  * operator's own cloud accounts, and attach/detach/sync mutate what syncs
