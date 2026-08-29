@@ -120,10 +120,6 @@ function fixture(): string {
       `  test: {`,
       `    alias: [`,
       `      {`,
-      `        find: /^(?:easy|openclaw)\\/plugin-sdk\\/easy-old$/,`,
-      `        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-old.ts"),`,
-      `      },`,
-      `      {`,
       `        // LAST RESORT, and it must stay last: every explicit entry above wins.`,
       `        find: /^(?:easy|openclaw)\\/plugin-sdk\\/(.+)$/,`,
       `        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/$1.ts"),`,
@@ -174,10 +170,12 @@ describe("add-seam.mjs", () => {
     const ambient = readText(root, "plugin/src/types/openclaw-plugin-sdk-easy-fixture.d.ts");
     expect(ambient).toContain(`declare module "easy/plugin-sdk/easy-fixture" {`);
     expect(ambient).toContain("export function fixtureFn(): number;");
-    // 4. tests alias, BEFORE the catch-all -- after it, it would never be reached
+    // 4. NO tests alias. The catch-all already maps every subpath to its gateway
+    // source, which is exactly what an explicit seam entry used to say; writing
+    // one would put this lane on the same line as every other lane's for no
+    // change in resolution.
     const vitestConfig = readText(root, "tests/vitest.config.ts");
-    expect(vitestConfig).toContain("plugin-sdk\\/easy-fixture$/");
-    expect(vitestConfig.indexOf("easy-fixture$/")).toBeLessThan(vitestConfig.indexOf("LAST RESORT"));
+    expect(vitestConfig).not.toContain("easy-fixture");
     // 5. the harness mock the real generator wrote from plugin/src's own imports
     const mock = readText(root, "plugin/test/sdk-mocks/easy-fixture.ts");
     expect(mock).toContain("export const fixtureFn = vi.fn();");
@@ -308,6 +306,36 @@ describe("add-seam.mjs", () => {
     expect(result.status).toBe(1);
     expect(result.stdout).toContain("easy-old");
     expect(result.stdout).toContain("1 seams checked");
+  });
+
+  it("flags an explicit tests alias that only restates the catch-all", () => {
+    // The control for the check above: it must actually fire, or "no redundant
+    // alias" is a clean zero from a finder aimed one level off. Fifty such
+    // entries were deleted on 2026-08-29 and this is what stops them returning.
+    const root = fixture();
+    run(root, ["easy-fixture", "--exports", path.join(root, "exports-body.d.ts")]);
+    expect(run(root, ["--check", "easy-fixture"]).status).toBe(0);
+
+    const config = readText(root, "tests/vitest.config.ts");
+    put(
+      root,
+      "tests/vitest.config.ts",
+      config.replace(
+        "      {\n        // LAST RESORT",
+        [
+          "      {",
+          "        find: /^(?:easy|openclaw)\\/plugin-sdk\\/easy-fixture$/,",
+          '        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-fixture.ts"),',
+          "      },",
+          "      {",
+          "        // LAST RESORT",
+        ].join("\n"),
+      ),
+    );
+
+    const flagged = run(root, ["--check", "easy-fixture"]);
+    expect(flagged.status).toBe(1);
+    expect(flagged.stdout).toContain("only restates the catch-all");
   });
 
   it("flags a subpath that is both mocked and routed at the real module", () => {

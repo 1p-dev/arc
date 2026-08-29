@@ -6,8 +6,8 @@
  *   node easyclaw/scripts/add-seam.mjs --check <name>
  *   node easyclaw/scripts/add-seam.mjs --check-all
  *
- * A seam (`easy/plugin-sdk/<name>`) is one module and SEVEN registrations, and a
- * lane that lands six of them gets a green type-check and a red plugin bundle,
+ * A seam (`easy/plugin-sdk/<name>`) is one module and SIX registrations, and a
+ * lane that lands five of them gets a green type-check and a red plugin bundle,
  * or a green bundle and a harness suite that cannot mock the host boundary. The
  * round's log has both: 18 seams behind on the sdk-mock generator (lane-03), a
  * seam the type-check and the subpath check both passed but the bundler could
@@ -161,11 +161,6 @@ function findAmbientBlock(name) {
   return null;
 }
 
-function aliasPresent(name) {
-  if (!fs.existsSync(paths.testsVitest)) return false;
-  return read(paths.testsVitest).includes(`/plugin-sdk\\/${name}$/`);
-}
-
 function budgetRow(name) {
   const file = paths.budgetFile(name);
   if (!fs.existsSync(file)) return null;
@@ -277,30 +272,19 @@ function addAmbientBlock(name, exportsFile, changed) {
   changed.push(`ambient d.ts: wrote ${path.relative(ROOT, file)}`);
 }
 
-function addTestsAlias(name, changed) {
-  if (!fs.existsSync(paths.testsVitest)) return;
+/**
+ * The tests alias is NOT a registration any more -- see the header. What is
+ * still worth checking is that the catch-all every seam now relies on is there,
+ * and that nobody has re-added an entry that merely restates it.
+ */
+function aliasCoverage(name) {
+  if (!fs.existsSync(paths.testsVitest)) return { covered: true, redundant: false };
   const text = read(paths.testsVitest);
-  if (aliasPresent(name)) return;
-  const lines = text.split("\n");
-  // The catch-all must stay last, so a new alias goes immediately before the
-  // `{` that opens it. Anything appended after it would never be reached.
-  const marker = lines.findIndex((line) => line.includes("LAST RESORT, and it must stay last"));
-  if (marker === -1) throw new Error("tests/vitest.config.ts: last-resort alias marker not found");
-  let open = marker;
-  while (open >= 0 && lines[open].trim() !== "{") open--;
-  if (open < 0) throw new Error("tests/vitest.config.ts: cannot find the catch-all's opening brace");
-  const indent = lines[open].slice(0, lines[open].length - lines[open].trimStart().length);
-  const block = [
-    `${indent}{`,
-    `${indent}  // Migration seam. Source rather than dist, like the rest of the easy-*`,
-    `${indent}  // seams: the suites drive the module the gateway actually ships.`,
-    `${indent}  find: /^(?:easy|openclaw)\\/plugin-sdk\\/${name}$/,`,
-    `${indent}  replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/${name}.ts"),`,
-    `${indent}},`,
-  ];
-  lines.splice(open, 0, ...block);
-  write(paths.testsVitest, lines.join("\n"));
-  changed.push(`tests/vitest.config.ts: alias before the catch-all`);
+  const covered = /find:\s*\/\^\(\?:easy\|openclaw\)\\\/plugin-sdk\\\/\(\.\+\)\$\//.test(text);
+  const explicit = new RegExp(
+    `find:\\s*/\\^\\(\\?:easy\\|openclaw\\)\\\\/plugin-sdk\\\\/${name}\\$/,\\s*\\n\\s*replacement:[^\\n]*src/plugin-sdk/${name}\\.ts`,
+  );
+  return { covered, redundant: explicit.test(text) };
 }
 
 function runMockGenerator(changed) {
@@ -444,7 +428,11 @@ function checkSeam(name, context) {
   if (hasMock && isReal) gaps.push("both a harness mock AND a real-seams.json entry -- the mock is inert");
 
   if (isMigrationSeam(name)) {
-    if (!aliasPresent(name)) gaps.push("no explicit alias in tests/vitest.config.ts");
+    const alias = aliasCoverage(name);
+    if (!alias.covered)
+      gaps.push("tests/vitest.config.ts has no last-resort catch-all -- nothing resolves the seam");
+    if (alias.redundant)
+      gaps.push("an explicit tests/vitest.config.ts alias that only restates the catch-all");
     if (!budgetRow(name)) gaps.push(`no budget file src/plugin-sdk/budgets/${name}.json`);
   }
   return { name, gaps, notes, imported };
@@ -509,7 +497,6 @@ async function main() {
   addEntrypoint(name, changed);
   addPackageExport(name, changed);
   addAmbientBlock(name, args.flags.exports, changed);
-  addTestsAlias(name, changed);
   runMockGenerator(changed);
 
   if (args.flags["skip-measure"]) {
