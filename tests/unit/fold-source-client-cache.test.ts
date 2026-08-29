@@ -25,7 +25,7 @@ import {
   linkFoldSourceCredential,
   resetFoldSourceCredentialStoreForTests,
 } from "../../easyclaw/src/knowledge/fold-source-credentials.js";
-import { getFoldSourcesService } from "../../plugin/src/fold-sources/default-service.js";
+import { getFoldSourcesService } from "../../easyclaw/src/knowledge/fold-sources/default-service.js";
 import { createProject } from "easy/plugin-sdk/projects";
 
 let directory: string;

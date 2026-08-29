@@ -6,7 +6,7 @@ import {
   normaliseFoldEndpoint,
   type FoldSourcesServiceDependencies,
   type ManualFoldSourceRecord,
-} from "../../plugin/src/fold-sources/service.js";
+} from "../../easyclaw/src/knowledge/fold-sources/service.js";
 import { FoldSourcesError } from "../../easyclaw/src/knowledge/fold-sources/types.js";
 
 const PROJECT_ID = "cdb9f4d5-1111-4111-8111-111111111111";

@@ -1,5 +1,4 @@
-import { getFoldSourcesService } from "../fold-sources/default-service.js";
-import type { FoldSourcesService } from "../fold-sources/service.js";
+import { getFoldSourcesService, type FoldSourcesService } from "easy/plugin-sdk/easy-fold";
 import {
   FoldSourcesError,
   optionalFoldSourceCredentialRef,
