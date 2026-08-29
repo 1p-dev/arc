@@ -18,7 +18,7 @@
  * works.
  */
 
-import { isCoordinatorAgent } from "./tool-schemas.js";
+import { isCoordinatorAgent } from "openclaw/plugin-sdk/easy-tool-registry";
 
 const SPAWN_TOOLS: ReadonlySet<string> = new Set(["oc_sessions_spawn", "sessions_spawn"]);
 

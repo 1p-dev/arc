@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SANDBOX_BUILTINS } from "../../plugin/src/agent-groups-access.js";
+import { SANDBOX_BUILTINS } from "openclaw/plugin-sdk/tool-policy";
 import { JAIL_FLOOR, isWithinJailFloor } from "../../easyclaw/src/agents/sandbox/jail-floor.js";
 import { isToolReachableBySandboxAgent } from "../../easyclaw/src/agents/sandbox/reachability.js";
 

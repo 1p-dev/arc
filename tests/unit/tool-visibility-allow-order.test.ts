@@ -46,7 +46,7 @@ vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
 });
 
 import { __clearAllowlistCache } from "../../plugin/src/agent-tool-allowlist.js";
-import { listGroups, resolveTools, type ToolGroup } from "../../plugin/src/agent-groups.js";
+import { listGroups, resolveTools, type ToolGroup } from "openclaw/plugin-sdk/tool-policy";
 import { getDefaultConfig, type AgentRoleHint } from "../../plugin/src/prompt-config.js";
 import { resolveToolVisibility } from "../../plugin/src/tools-visibility.js";
 

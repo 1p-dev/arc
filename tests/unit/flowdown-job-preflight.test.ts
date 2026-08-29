@@ -47,7 +47,7 @@ import {
   saveJob,
   updateTaskFields,
 } from "../../plugin/src/registry.js";
-import { JobCreateInput, JobRunInput } from "../../plugin/src/tool-schemas.js";
+import { JobCreateInput, JobRunInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { createFlowdownCheckCapabilitiesTool } from "../../plugin/src/tools/flowdown-check-capabilities.js";
 import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";
 import { createJobCreateTool } from "../../plugin/src/tools/job-create.js";

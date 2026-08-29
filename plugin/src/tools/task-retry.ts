@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { TaskRetryInput } from "../tool-schemas.js";
+import { TaskRetryInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, updateTaskFields } from "../registry.js";
 import type { MailboxMessage } from "openclaw/plugin-sdk/easy-orchestration";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";

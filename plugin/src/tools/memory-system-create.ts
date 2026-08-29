@@ -59,7 +59,7 @@ import {
   setProjectMemoryAccess,
   type MemoryLinkPolicy,
 } from "../memory-connections.js";
-import { resolveCreationProjectIds } from "./project-context.js";
+import { resolveCreationProjectIds } from "openclaw/plugin-sdk/projects";
 import { getProject, getSessionProjectId } from "openclaw/plugin-sdk/projects";
 
 function ok(data: Record<string, unknown>) {

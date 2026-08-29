@@ -23,7 +23,8 @@ const mocks = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock("../../plugin/src/tools/project-context.js", () => ({
+vi.mock("openclaw/plugin-sdk/projects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/projects")>()),
   resolveCreationProjectIds: mocks.resolveCreationProjectIds,
 }));
 

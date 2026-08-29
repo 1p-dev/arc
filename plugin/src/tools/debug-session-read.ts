@@ -1,4 +1,4 @@
-import { DebugSessionReadInput } from "../tool-schemas.js";
+import { DebugSessionReadInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { loadSessionMeta, resolveSessionFile, readTranscript, readSystemPrompt, analyseTranscriptTokens, estimateTokens, mapTranscriptEntryForDebug, parseAgentIdFromKey, findDeletedTranscriptById } from "openclaw/plugin-sdk/easy-session-files";
 import * as fs from "fs/promises";
 

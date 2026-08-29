@@ -9,7 +9,7 @@
  * agents without the noise of a raw transcript.
  */
 
-import { SessionDigestInput } from "../tool-schemas.js";
+import { SessionDigestInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { loadSessionMeta, resolveSessionFile, readTranscript, parseAgentIdFromKey, findDeletedTranscriptById, type TranscriptEntry } from "openclaw/plugin-sdk/easy-session-files";
 import * as fs from "fs/promises";
 

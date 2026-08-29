@@ -1,4 +1,4 @@
-import { TaskDropInput } from "../tool-schemas.js";
+import { TaskDropInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { appendActivity, buildActivity, getJob, listTasks, recordTaskSession, saveJob, updateTaskFields } from "../registry.js";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";

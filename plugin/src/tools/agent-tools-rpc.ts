@@ -30,13 +30,13 @@ import {
   listGroups,
   type ResolvedToolConfig,
   type ToolGroup,
-} from "../agent-groups.js";
+} from "openclaw/plugin-sdk/tool-policy";
 import {
   deleteAgentToolConfig,
   getAgentToolConfig,
   setAgentToolConfig,
-} from "../agent-tool-config.js";
-import { listTools } from "../tool-registry.js";
+} from "openclaw/plugin-sdk/easy-tool-registry";
+import { listTools } from "openclaw/plugin-sdk/easy-tool-registry";
 
 type Logger = {
   info: (msg: string) => void;

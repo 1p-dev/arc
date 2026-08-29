@@ -1,4 +1,4 @@
-import { TaskLogInput } from "../tool-schemas.js";
+import { TaskLogInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { listTasks, appendActivity, buildActivity } from "../registry.js";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";

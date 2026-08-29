@@ -22,10 +22,10 @@
 
 import { isOwnerOnlyToolName as isGatewayOwnerOnlyToolName } from "openclaw/plugin-sdk/tool-policy";
 import { loadTools } from "../tools-visibility.js";
-import { getTool, isOwnerOnlyTool } from "../tool-registry.js";
-import { getToolset, listToolsets } from "../toolsets.js";
+import { getTool, isOwnerOnlyTool } from "openclaw/plugin-sdk/easy-tool-registry";
+import { getToolset, listToolsets } from "openclaw/plugin-sdk/easy-tool-registry";
 import { readAgentToolAllowlist, policyDeniedRemedy } from "../agent-tool-allowlist.js";
-import { toolHardExclusion } from "../tool-hard-exclusions.js";
+import { toolHardExclusion } from "openclaw/plugin-sdk/tool-policy";
 import type { PluginRuntime } from "openclaw/plugin-sdk";
 import { truncateForModel } from "../truncate-for-model.js";
 

@@ -14,7 +14,7 @@
 
 import { arePromptCataloguesHidden } from "./prompt-config.js";
 import type { ResolvedToolVisibility } from "./tools-visibility.js";
-import { listToolsets } from "./toolsets.js";
+import { listToolsets } from "openclaw/plugin-sdk/easy-tool-registry";
 
 /**
  * Render the hinted tools as a markdown table. Returns "" when the list

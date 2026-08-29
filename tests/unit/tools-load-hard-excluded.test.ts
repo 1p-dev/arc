@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadTools } from "../../plugin/src/tools-visibility.js";
-import { recordPluginTool } from "../../plugin/src/tool-registry.js";
+import { recordPluginTool } from "openclaw/plugin-sdk/easy-tool-registry";
 import { createToolsLoadTool } from "../../plugin/src/tools/tools-load.js";
 
 vi.mock("../../plugin/src/tools-visibility.js", () => ({

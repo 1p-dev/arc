@@ -44,7 +44,7 @@ import {
   WorkspaceCloudMkdirInput,
   WorkspaceCloudStatusInput,
   WorkspaceCloudSyncInput,
-} from "../tool-schemas.js";
+} from "openclaw/plugin-sdk/easy-tool-registry";
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,
@@ -52,7 +52,7 @@ import {
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "../workspace-access.js";
-import { jsonToolResult as ok, toolErrorResult as err } from "./tool-result.js";
+import { jsonToolResult as ok, toolErrorResult as err } from "openclaw/plugin-sdk/easy-tool-registry";
 
 // ---------------------------------------------------------------------------
 // Shared helpers (same ok/err result convention as workspace-files.ts)

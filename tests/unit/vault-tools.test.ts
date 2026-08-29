@@ -15,7 +15,7 @@ import {
 } from "../../easyclaw/src/vault/runtime.js";
 import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
 import { getEffectiveToolsConfig } from "../../plugin/src/prompt-config.js";
-import { recordPluginTool } from "../../plugin/src/tool-registry.js";
+import { recordPluginTool } from "openclaw/plugin-sdk/easy-tool-registry";
 import { createOcVaultManageTool } from "../../plugin/src/tools/oc-vault-manage.js";
 import { createOcVaultTool } from "../../plugin/src/tools/oc-vault.js";
 import { resolveToolVisibility } from "../../plugin/src/tools-visibility.js";

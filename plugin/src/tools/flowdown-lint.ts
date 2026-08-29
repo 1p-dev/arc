@@ -14,7 +14,7 @@ import {
   resolveActiveProjectId,
   type SkillResolutionContext,
 } from "../skill-resolution.js";
-import { listTools as listRegisteredTools } from "../tool-registry.js";
+import { listTools as listRegisteredTools } from "openclaw/plugin-sdk/easy-tool-registry";
 import {
   isPathWithinWorkspace,
   requireWorkspacePathAccess,

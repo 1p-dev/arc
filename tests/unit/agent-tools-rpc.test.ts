@@ -15,8 +15,8 @@ const state = vi.hoisted(() => ({
   mutate: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/agent-tool-config.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../plugin/src/agent-tool-config.js")>();
+vi.mock("openclaw/plugin-sdk/easy-tool-registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/easy-tool-registry")>();
   return {
     ...actual,
     getAgentToolConfig: () => state.stored,

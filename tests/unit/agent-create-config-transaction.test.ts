@@ -37,15 +37,14 @@ vi.mock("openclaw/plugin-sdk/easy-orchestration-db", () => ({
 vi.mock("openclaw/plugin-sdk/projects", async (importOriginal) => ({
   ...(await importOriginal<typeof import("openclaw/plugin-sdk/projects")>()),
   deleteLinksForEntity: vi.fn(),
+  resolveCreationProjectIds: () => [],
 }));
 vi.mock("openclaw/plugin-sdk/easy-projects-scope", async (importOriginal) => ({
   ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-projects-scope")>()),
   ensureProjectEntityLinked: vi.fn(),
 }));
-vi.mock("../../plugin/src/tools/project-context.js", () => ({
-  resolveCreationProjectIds: () => [],
-}));
-vi.mock("../../plugin/src/agent-groups.js", () => ({
+vi.mock("openclaw/plugin-sdk/tool-policy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/tool-policy")>()),
   resolveTools: () => ({ profile: "minimal" }),
 }));
 vi.mock("../../plugin/src/agent-delete-core.js", async (importOriginal) => ({

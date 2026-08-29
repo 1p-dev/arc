@@ -17,12 +17,14 @@ vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
   isAgentSandboxed: () => true,
 }));
 
-vi.mock("../../plugin/src/agent-tool-config.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-tool-registry")>()),
   deleteAgentToolConfig: vi.fn(),
   setAgentToolConfig: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/agent-groups.js", () => ({
+vi.mock("openclaw/plugin-sdk/tool-policy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/tool-policy")>()),
   isKnownGroup: () => true,
 }));
 

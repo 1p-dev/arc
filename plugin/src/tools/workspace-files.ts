@@ -41,7 +41,7 @@ import {
   WorkspaceSearchInput,
   WorkspaceShowInput,
   WorkspaceWriteFileInput,
-} from "../tool-schemas.js";
+} from "openclaw/plugin-sdk/easy-tool-registry";
 import { getJob, getJobIdForSession, updatePlanTimestampForWorkspace } from "../registry.js";
 import { getFlowdownCompileDispatch } from "../flowdownCompileDispatchRegistry.js";
 import { listProjectsForEntity } from "openclaw/plugin-sdk/projects";
@@ -59,7 +59,7 @@ import {
   jsonToolResult as ok,
   jsonToolResultWithBlocks as okWithBlocks,
   toolErrorResult as err,
-} from "./tool-result.js";
+} from "openclaw/plugin-sdk/easy-tool-registry";
 
 // ---------------------------------------------------------------------------
 // Shared helpers

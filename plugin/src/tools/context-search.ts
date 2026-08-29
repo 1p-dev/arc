@@ -40,8 +40,8 @@ import {
   resolveAgentSkillRole,
 } from "openclaw/plugin-sdk/easy-agents";
 import { arePromptCataloguesHidden, resolveEffectiveHintedSkills } from "../prompt-config.js";
-import { searchTools } from "../tool-registry.js";
-import { searchToolsets } from "../toolsets.js";
+import { searchTools } from "openclaw/plugin-sdk/easy-tool-registry";
+import { searchToolsets } from "openclaw/plugin-sdk/easy-tool-registry";
 import { searchFlows, type SearchableFlow } from "../flowSearch.js";
 import {
   searchFlowRuntime,

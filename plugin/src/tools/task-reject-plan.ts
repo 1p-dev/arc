@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { TaskRejectPlanInput } from "../tool-schemas.js";
+import { TaskRejectPlanInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, updateTaskFields } from "../registry.js";
 import { planLifecycleRejection } from "./task-plan-routing.js";
 import type { MailboxMessage } from "openclaw/plugin-sdk/easy-orchestration";

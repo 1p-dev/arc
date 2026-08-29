@@ -58,7 +58,7 @@ import { resolveShippedUpdatesDir } from "../updates.js";
 import { getBuildInfo } from "openclaw/plugin-sdk/easy-platform";
 import { buildComponentVersionsSection } from "../component-versions.js";
 import { buildSystemPathPromptSections } from "../system-paths-prompt.js";
-import { isCoordinatorAgent, isOrchestrationAgent } from "../tool-schemas.js";
+import { isCoordinatorAgent, isOrchestrationAgent } from "openclaw/plugin-sdk/easy-tool-registry";
 import { listJobs, listRuns, listTasks, saveJob, updateRun } from "../registry.js";
 import { buildJobSystemPrompt } from "../job-prompt.js";
 import {

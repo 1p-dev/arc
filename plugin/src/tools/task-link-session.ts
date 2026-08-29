@@ -1,4 +1,4 @@
-import { TaskLinkSessionInput } from "../tool-schemas.js";
+import { TaskLinkSessionInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { listTasks, updateTaskFields, appendActivity, buildActivity, recordTaskSession } from "../registry.js";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { markWorkerLinked, workerCancellationRequested } from "../worker-ledger.js";

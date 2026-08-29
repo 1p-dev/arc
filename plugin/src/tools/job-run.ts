@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import path from "node:path";
-import { JobRunInput } from "../tool-schemas.js";
+import { JobRunInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import {
   appendJobRunId,
   getJob,

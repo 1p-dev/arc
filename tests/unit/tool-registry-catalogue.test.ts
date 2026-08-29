@@ -6,7 +6,7 @@ import {
   listTools,
   recordPluginTool,
   searchTools,
-} from "../../plugin/src/tool-registry.js";
+} from "openclaw/plugin-sdk/easy-tool-registry";
 
 /**
  * Chunk 05 characterisation: the tool catalogue's contract, pinned before the

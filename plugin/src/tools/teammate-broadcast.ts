@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { TeammateBroadcastInput } from "../tool-schemas.js";
+import { TeammateBroadcastInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { appendMessage, getJob } from "../registry.js";
 import {
   formatTeammatePost,

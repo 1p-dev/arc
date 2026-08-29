@@ -8,9 +8,9 @@ import {
   TEAMMATE_TOOL_NAME,
   TOOLS_LOAD_NAME,
 } from "../../easyclaw/src/agents/required-runtime-tools.js";
-import { resolveTools, type ToolGroup } from "../../plugin/src/agent-groups.js";
-import { listTools } from "../../plugin/src/tool-registry.js";
-import { listToolsets } from "../../plugin/src/toolsets.js";
+import { resolveTools, type ToolGroup } from "openclaw/plugin-sdk/tool-policy";
+import { listTools } from "openclaw/plugin-sdk/easy-tool-registry";
+import { listToolsets } from "openclaw/plugin-sdk/easy-tool-registry";
 
 const testDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDirectory, "../..");

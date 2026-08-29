@@ -9,7 +9,7 @@ import {
   getAllAgentToolConfigs,
   loadToolConfigCache,
   setAgentToolConfig,
-} from "../../plugin/src/agent-tool-config.js";
+} from "openclaw/plugin-sdk/easy-tool-registry";
 
 /**
  * Chunk 05 characterisation: the per-agent tool-config store in
@@ -249,8 +249,12 @@ describe("deleteAgentToolConfig", () => {
 describe("lazy first load", () => {
   it("reads the file on the first read when nothing loaded the cache explicitly", async () => {
     writeState({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION, toolConfig: { a: worker } });
+    // The cache is ONE per process (resolveGlobalSingleton), so a fresh module
+    // evaluation alone would still see this file's earlier loads; drop the
+    // slot to model a process that has not read the store yet.
+    delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.tool-registry.agent-tool-config")];
     vi.resetModules();
-    const fresh = await import("../../plugin/src/agent-tool-config.js");
+    const fresh = await import("openclaw/plugin-sdk/easy-tool-registry");
 
     expect(fresh.getAgentToolConfig("a")).toEqual(worker);
     expect(fresh.getAllAgentToolConfigs()).toEqual({ a: worker });

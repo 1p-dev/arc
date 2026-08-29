@@ -21,8 +21,8 @@ import {
 } from "openclaw/plugin-sdk/easy-agents";
 import { resolveAgentWorkspaceDir } from "../agent-workspace.js";
 
-import { setAgentToolConfig, deleteAgentToolConfig } from "../agent-tool-config.js";
-import { isKnownGroup } from "../agent-groups.js";
+import { setAgentToolConfig, deleteAgentToolConfig } from "openclaw/plugin-sdk/easy-tool-registry";
+import { isKnownGroup } from "openclaw/plugin-sdk/tool-policy";
 import {
   insertShare,
   deleteShare,

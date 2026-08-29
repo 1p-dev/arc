@@ -163,7 +163,8 @@ vi.mock("../../plugin/src/component-versions.js", () => ({
   buildComponentVersionsSection: () => "",
 }));
 
-vi.mock("../../plugin/src/tool-schemas.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-tool-registry")>()),
   isCoordinatorAgent: () => jobState.coordinator,
   isOrchestrationAgent: () => jobState.orchestration,
 }));

@@ -52,7 +52,7 @@ import {
 } from "../../plugin/src/session-index.js";
 import { clearJobs, deleteJob, listJobsPaged, listJobsView } from "../../plugin/src/registry.js";
 import { filterSearchHitsForProject } from "../../plugin/src/rpc/search-events.js";
-import { resolveCreationProjectIds } from "../../plugin/src/tools/project-context.js";
+import { resolveCreationProjectIds } from "openclaw/plugin-sdk/projects";
 import { createProjectListTool } from "../../plugin/src/tools/project-list.js";
 import { ensureNamedWorkspaceForLocalPath } from "../../plugin/src/tools/workspace-manager.js";
 

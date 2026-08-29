@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { SANDBOX_BUILTINS, SUPPORT_TOOLS } from "../../plugin/src/agent-groups-access.js";
+import { SANDBOX_BUILTINS, SUPPORT_TOOLS } from "openclaw/plugin-sdk/tool-policy";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 // The list's one owner since chunk 07 stage one moved the policy data into the

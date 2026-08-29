@@ -2,8 +2,8 @@
 // the System Logs page. EasyClaw owns file discovery and rollover reads; this
 // tool only parses records, applies diagnostic filters, and bounds its output.
 
-import { LogsQueryInput } from "../tool-schemas.js";
-import { toolErrorResult } from "./tool-result.js";
+import { LogsQueryInput } from "openclaw/plugin-sdk/easy-tool-registry";
+import { toolErrorResult } from "openclaw/plugin-sdk/easy-tool-registry";
 
 const DEFAULT_SINCE = "1h";
 const DEFAULT_LIMIT = 100;

@@ -2,7 +2,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { execFile as execFileCb } from "child_process";
 import { promisify } from "util";
-import { AgentCreateInput } from "../tool-schemas.js";
+import { AgentCreateInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { getConfigPath, statePath, workspaceDir } from "openclaw/plugin-sdk/easy-paths";
 import {
   composeAgentsIntoConfig,
@@ -105,7 +105,7 @@ import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "./wo
 import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { deleteLinksForEntity } from "openclaw/plugin-sdk/projects";
 import { ensureProjectEntityLinked } from "openclaw/plugin-sdk/easy-projects-scope";
-import { resolveCreationProjectIds } from "./project-context.js";
+import { resolveCreationProjectIds } from "openclaw/plugin-sdk/projects";
 
 const AVATAR_FILENAME = "avatar.webp";
 
@@ -499,7 +499,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       // hardcoded allow-list, and the sweep then inferred `worker` role
       // and broadened tools to workspace_delete / job_* /
       // task_* / oc_sessions_spawn -- catastrophic for a public-facing bot.
-      const { resolveTools } = await import("../agent-groups.js");
+      const { resolveTools } = await import("openclaw/plugin-sdk/tool-policy");
       const sandboxToolConfig = resolveTools("support");
       const agentEntry: Record<string, unknown> = {
         id: normalised,

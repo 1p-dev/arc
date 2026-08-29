@@ -35,9 +35,9 @@ vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
 });
 
 import { __clearAllowlistCache } from "../../plugin/src/agent-tool-allowlist.js";
-import { listGroups, resolveTools, type ToolGroup } from "../../plugin/src/agent-groups.js";
+import { listGroups, resolveTools, type ToolGroup } from "openclaw/plugin-sdk/tool-policy";
 import { getDefaultConfig, type AgentRoleHint } from "../../plugin/src/prompt-config.js";
-import { getTool, listTools, recordPluginTool } from "../../plugin/src/tool-registry.js";
+import { getTool, listTools, recordPluginTool } from "openclaw/plugin-sdk/easy-tool-registry";
 import { resolveToolVisibility } from "../../plugin/src/tools-visibility.js";
 
 function roleFor(group: ToolGroup, isSandbox: boolean): AgentRoleHint {

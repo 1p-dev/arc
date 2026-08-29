@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { SANDBOX_BUILTINS } from "../../plugin/src/agent-groups-access.js";
+import { SANDBOX_BUILTINS } from "openclaw/plugin-sdk/tool-policy";
 import { setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
 import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
 import {

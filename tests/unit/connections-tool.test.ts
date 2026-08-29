@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createConnectionsTool } from "../../easyclaw/src/agents/tools/connections-tool.js";
 import { VaultAccessDeniedError } from "../../easyclaw/src/vault/service.js";
-import { MAIN_EXTRA_TOOLS } from "../../plugin/src/agent-groups-access.js";
-import { searchTools } from "../../plugin/src/tool-registry.js";
+import { MAIN_EXTRA_TOOLS } from "openclaw/plugin-sdk/tool-policy";
+import { searchTools } from "openclaw/plugin-sdk/easy-tool-registry";
 
 function output(result: { content: Array<{ text: string }> }) {
   return JSON.parse(result.content[0]!.text) as Record<string, unknown>;

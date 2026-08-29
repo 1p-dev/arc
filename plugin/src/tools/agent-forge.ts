@@ -1,8 +1,8 @@
-import { AgentForgeInput } from "../tool-schemas.js";
+import { AgentForgeInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
 import type { AgentSpec } from "../forge/agent-spec.js";
 import { assignInitialSessionProject } from "../session-project-change.js";
-import { resolveCreationProjectIds } from "./project-context.js";
+import { resolveCreationProjectIds } from "openclaw/plugin-sdk/projects";
 
 const logger = {
   info: (m: string) => console.log(m),

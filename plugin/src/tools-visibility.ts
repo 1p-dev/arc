@@ -29,7 +29,7 @@ import {
 } from "openclaw/plugin-sdk/tool-policy";
 import { getEffectiveToolsConfig } from "./prompt-config.js";
 import type { PromptConfig } from "./prompt-config.js";
-import { listTools } from "./tool-registry.js";
+import { listTools } from "openclaw/plugin-sdk/easy-tool-registry";
 import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
 import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "./conversation-modes.js";
 import {

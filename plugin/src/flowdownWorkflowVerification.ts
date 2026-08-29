@@ -18,7 +18,7 @@ import type {
   FlowdownCompileWorkflowRequest,
 } from "openclaw/plugin-sdk/easy-orchestration";
 import type { WorkspaceCallerContext } from "./workspace-access.js";
-import { checkFlowdownCredentialIdentities } from "./flowdownCredentialIdentity.js";
+import { checkFlowdownCredentialIdentities } from "openclaw/plugin-sdk/easy-tool-registry";
 import { listFlowConnectionCapabilities } from "./flowArtifactRunner.js";
 import { resolveAgentFlowPath } from "./tools/flowdown-lint.js";
 

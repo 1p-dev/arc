@@ -1,4 +1,4 @@
-import { TeammateInboxInput } from "../tool-schemas.js";
+import { TeammateInboxInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { listMessages, markMessagesRead } from "../registry.js";
 
 export function createTeammateInboxTool(agentId?: string) {

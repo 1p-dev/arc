@@ -36,7 +36,7 @@ import {
 } from "../registry.js";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { listProjectsForEntity } from "openclaw/plugin-sdk/projects";
-import { JobCreateInput } from "../tool-schemas.js";
+import { JobCreateInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import type {
   FlowdownCompileWorkflow,
   FlowdownCompileWorkflowRequest,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveTools } from "../../plugin/src/agent-groups.js";
+import { resolveTools } from "openclaw/plugin-sdk/tool-policy";
 import { getDefaultForceLoadedTools } from "../../plugin/src/prompt-config.js";
 
 describe("oc_context_usage dispatchability", () => {

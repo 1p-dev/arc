@@ -26,17 +26,14 @@ vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
   shouldFallbackToLoopbackSubagent: () => false,
 }));
 
-vi.mock("../../plugin/src/tool-registry.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../plugin/src/tool-registry.js")>()),
-  searchTools: mocks.searchTools,
-}));
-
 // The tools provider also emits toolset rows. They come from the real
 // catalogue, so leaving them live would tie these aggregation assertions to
 // whichever groups happen to mention "model" -- stub them, and drive them
-// explicitly in the toolset test below.
-vi.mock("../../plugin/src/toolsets.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../plugin/src/toolsets.js")>()),
+// explicitly in the toolset test below. One double for the seam: the tool
+// search and the toolset search live behind the same subpath now.
+vi.mock("openclaw/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-tool-registry")>()),
+  searchTools: mocks.searchTools,
   searchToolsets: mocks.searchToolsets,
 }));
 

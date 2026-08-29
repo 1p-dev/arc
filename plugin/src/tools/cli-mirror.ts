@@ -10,7 +10,7 @@ import {
   LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
   revokeLocalRuntimeGatewayCapability,
 } from "openclaw/plugin-sdk/gateway-runtime";
-import { CliMirrorInput } from "../tool-schemas.js";
+import { CliMirrorInput } from "openclaw/plugin-sdk/easy-tool-registry";
 
 /**
  * cli_mirror — run a CLI command and/or tail a file, mirroring its output into

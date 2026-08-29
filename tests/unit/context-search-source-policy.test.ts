@@ -14,8 +14,8 @@ vi.mock("../../plugin/src/context-sources.js", async (importOriginal) => ({
   getClientForSource: contextSourceMocks.getClientForSource,
 }));
 
-vi.mock("../../plugin/src/tool-registry.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../plugin/src/tool-registry.js")>()),
+vi.mock("openclaw/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-tool-registry")>()),
   searchTools: contextSourceMocks.searchTools,
 }));
 

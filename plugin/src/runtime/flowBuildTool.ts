@@ -48,7 +48,7 @@ import {
 import { flowProjectEntityId } from "openclaw/plugin-sdk/projects";
 import { ensureProjectEntityLinked } from "openclaw/plugin-sdk/easy-projects-scope";
 import { getJob, getJobIdForSession, listJobs, listRuns, listTasks } from "../registry.js";
-import { resolveCreationProjectIds } from "../tools/project-context.js";
+import { resolveCreationProjectIds } from "openclaw/plugin-sdk/projects";
 import { getWorkerRunBySession } from "../worker-ledger.js";
 import {
   findFlowdownRevisionResumeTarget,

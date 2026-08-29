@@ -31,9 +31,9 @@ import {
   TOOLS_OC_GATEWAY_OPS,
   TOOLS_PROVISIONING,
   TOOLS_SANDBOX_ADMIN,
-} from "../agent-tool-groups.js";
+} from "openclaw/plugin-sdk/tool-policy";
 import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
-import { isOwnerOnlyTool } from "../tool-registry.js";
+import { isOwnerOnlyTool } from "openclaw/plugin-sdk/easy-tool-registry";
 
 /**
  * Tools that may be wrapped by an alias, v1. Admission criteria -- ALL must

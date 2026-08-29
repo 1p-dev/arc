@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import * as path from "path";
-import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
+import { JobCreateInput, COORDINATOR_AGENT_ID } from "openclaw/plugin-sdk/easy-tool-registry";
 import {
   appendJobRunId,
   insertRun,
@@ -29,7 +29,7 @@ import {
 import { consumeIssuedFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistry.js";
 import { findFlowdownRevisionResumeTarget } from "../flowdownRevision.js";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
-import { resolveCreationProjectIds } from "./project-context.js";
+import { resolveCreationProjectIds } from "openclaw/plugin-sdk/projects";
 
 function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();

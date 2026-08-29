@@ -23,7 +23,7 @@ import { issueFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistr
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
 import { workspaceGet } from "./workspace-manager.js";
 import { resolveFlowdownCapabilityInventory } from "../flowdownCapabilityInventory.js";
-import { checkFlowdownCredentialIdentities, FlowdownCredentialIdentitySchema } from "../flowdownCredentialIdentity.js";
+import { checkFlowdownCredentialIdentities, FlowdownCredentialIdentitySchema } from "openclaw/plugin-sdk/easy-tool-registry";
 import {
   inspectFlowdownOperatorPreflight,
   type FlowdownOperatorPreflight,

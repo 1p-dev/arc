@@ -19,7 +19,7 @@ import {
   resolveTools,
   sameResolvedConfig,
   type ToolGroup,
-} from "../../plugin/src/agent-groups.js";
+} from "openclaw/plugin-sdk/tool-policy";
 import {
   allowlistFromConfig,
   classifyNotFoundFromAllowlist,

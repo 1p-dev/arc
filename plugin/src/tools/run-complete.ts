@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { RunCompleteInput } from "../tool-schemas.js";
+import { RunCompleteInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import {
   getJob,
   listMessages,

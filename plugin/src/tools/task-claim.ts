@@ -1,5 +1,5 @@
 import * as fs from "fs/promises";
-import { TaskClaimInput } from "../tool-schemas.js";
+import { TaskClaimInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { appendActivity, buildActivity, getJob, getTask, recordTaskSession, upsertJobTeamMember, listTasks, claimTaskConditional, updateTaskFields } from "../registry.js";
 import { getAgentProfile } from "openclaw/plugin-sdk/easy-agents";
 import { validateJobAgentMembership } from "../job-project-scope.js";

@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { TaskAttachInput } from "../tool-schemas.js";
+import { TaskAttachInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { listTasks, updateTaskFields } from "../registry.js";
 import type { TaskArtifact, TaskArtifactKind } from "openclaw/plugin-sdk/easy-orchestration";
 

@@ -5,7 +5,7 @@ import {
   createPanelCommandTool,
   createPreviewUrlTool,
 } from "../../plugin/src/tools/workspace-files.js";
-import { toolErrorResult } from "../../plugin/src/tools/tool-result.js";
+import { toolErrorResult } from "openclaw/plugin-sdk/easy-tool-registry";
 
 function textPayload(result: { content: Array<{ text: string }> }) {
   return JSON.parse(result.content[0]!.text) as Record<string, unknown>;

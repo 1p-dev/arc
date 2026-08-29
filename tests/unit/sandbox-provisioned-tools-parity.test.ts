@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SANDBOX_BUILTINS } from "../../plugin/src/agent-groups-access.js";
+import { SANDBOX_BUILTINS } from "openclaw/plugin-sdk/tool-policy";
 import { resolveAgentTools } from "../../plugin/src/agent-provision.js";
 
 /**

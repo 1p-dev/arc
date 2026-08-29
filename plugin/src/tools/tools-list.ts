@@ -24,7 +24,7 @@ import {
   type PromptConfig,
 } from "../prompt-config.js";
 import { getLoadedTools } from "../tools-visibility.js";
-import { listToolsets } from "../toolsets.js";
+import { listToolsets } from "openclaw/plugin-sdk/easy-tool-registry";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

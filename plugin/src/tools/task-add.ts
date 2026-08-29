@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { TaskAddInput } from "../tool-schemas.js";
+import { TaskAddInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { appendActivity, buildActivity, getJob, listRuns, listTasks, insertRun, updateRun, appendJobRunId, insertTask } from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";

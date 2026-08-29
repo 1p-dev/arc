@@ -37,7 +37,7 @@ import {
 } from "./contacts.js";
 import { listFlowProvidersByManagedBy } from "../flowProviderRegistry.js";
 import type { ContactKind } from "./types.js";
-import { resolveCreationProjectIds } from "../tools/project-context.js";
+import { resolveCreationProjectIds } from "openclaw/plugin-sdk/projects";
 
 // EasyClaw's gateway-method `respond` is (success: boolean, data: object).
 // All other registered methods (operator.getConfig, backup.*, etc.) follow

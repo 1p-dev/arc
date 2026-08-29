@@ -1,4 +1,4 @@
-import { JobStatusInput } from "../tool-schemas.js";
+import { JobStatusInput } from "openclaw/plugin-sdk/easy-tool-registry";
 import { getJob, listMessages, listRuns, listTasks } from "../registry.js";
 import type { Job } from "openclaw/plugin-sdk/easy-orchestration";
 import { getAgentProfile } from "openclaw/plugin-sdk/easy-agents";
