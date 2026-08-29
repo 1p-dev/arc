@@ -8,7 +8,7 @@ import {
   buildPluginLoaderAliasMap,
   buildPluginLoaderJitiOptions,
 } from "../../plugins/sdk-alias.js";
-import { invalidateAgentRoleCache } from "../skills/agent-skill-role.js";
+import { invalidateAgentRoleCache, resolveAgentSkillRole } from "../skills/agent-skill-role.js";
 import { getAgentOwner, loadAgentOwnershipCache, setAgentOwner } from "./ownership.js";
 import { invalidateSandboxCache, isAgentSandboxed } from "./sandboxed-agents.js";
 
@@ -23,18 +23,31 @@ import { invalidateSandboxCache, isAgentSandboxed } from "./sandboxed-agents.js"
  * its sandbox block was added, or an `assertOwnerOrThrow` that still allows an
  * edit the owner map no longer permits.
  *
- * Each case below primes the cache in the PLUGIN graph, changes the world from
- * CORE, and requires the plugin graph to see the change. With two copies each
- * would keep serving what it primed, so a regression to a module-scoped `let`
- * turns these red rather than silent.
+ * Each cache is proven in BOTH directions: prime it in one graph, change the
+ * world from the other, and require the first to see the change. One direction
+ * alone would miss a half-shared arrangement, where a reader takes the shared
+ * slot while a writer still assigns a module-local variable -- that reads as
+ * convergent from one side and not the other. With two copies each would keep
+ * serving what it primed, so a regression to a module-scoped `let` turns these
+ * red rather than silent.
  *
  * The config-file cases pin the mtime deliberately: an mtime move would let a
  * second copy notice the change on its own and the case would prove nothing.
+ *
+ * The reverse direction needs the two cache invalidators, which `easy-agents`
+ * deliberately does not export because no plugin file calls them. The plugin
+ * graph's own copies of the two modules are imported through the SAME jiti
+ * instance instead, and asserted below to be the very objects the seam
+ * re-exports -- so this widens the test's reach, not the seam's.
  */
 
 type PluginSdkAgents = typeof import("../../plugin-sdk/easy-agents.js");
+type SandboxedAgentsModule = typeof import("./sandboxed-agents.js");
+type SkillRoleModule = typeof import("../skills/agent-skill-role.js");
 
 let pluginGraph: PluginSdkAgents;
+let pluginSandbox: SandboxedAgentsModule;
+let pluginRole: SkillRoleModule;
 let directory = "";
 let configPath = "";
 let previousConfigPath: string | undefined;
@@ -60,6 +73,12 @@ beforeAll(async () => {
     tryNative: false,
   });
   pluginGraph = (await jiti.import("openclaw/plugin-sdk/easy-agents")) as PluginSdkAgents;
+  pluginSandbox = (await jiti.import(
+    fileURLToPath(new URL("./sandboxed-agents.ts", import.meta.url)),
+  )) as SandboxedAgentsModule;
+  pluginRole = (await jiti.import(
+    fileURLToPath(new URL("../skills/agent-skill-role.ts", import.meta.url)),
+  )) as SkillRoleModule;
 });
 
 beforeEach(() => {
@@ -98,6 +117,17 @@ describe("the agent caches across plugin loader module graphs", () => {
     // namespaces would make every convergence check trivially true.
     expect(pluginGraph.isAgentSandboxed).not.toBe(isAgentSandboxed);
     expect(pluginGraph.setAgentOwner).not.toBe(setAgentOwner);
+    expect(pluginSandbox.isAgentSandboxed).not.toBe(isAgentSandboxed);
+    expect(pluginRole.resolveAgentSkillRole).not.toBe(resolveAgentSkillRole);
+  });
+
+  it("reaches the plugin graph's own copies, not a third registry", () => {
+    // The invalidators the reverse cases call come from these module handles
+    // rather than from the seam. They are worth nothing unless they are the
+    // same objects the seam re-exports, so that the drop lands on the cache the
+    // plugin graph actually reads.
+    expect(pluginSandbox.isAgentSandboxed).toBe(pluginGraph.isAgentSandboxed);
+    expect(pluginRole.resolveAgentSkillRole).toBe(pluginGraph.resolveAgentSkillRole);
   });
 
   it("lets a sandbox-cache drop from core reach the answer the plugin graph gives", () => {
@@ -121,6 +151,27 @@ describe("the agent caches across plugin loader module graphs", () => {
     invalidateSandboxCache();
 
     expect(pluginGraph.resolveAgentSkillRole("helper")).toBe("worker");
+  });
+
+  it("lets a sandbox-cache drop from the plugin graph reach core's answer", () => {
+    writeConfigAtFixedMtime([{ id: "jailbot", sandbox: { mode: "all" } }]);
+    expect(isAgentSandboxed("jailbot")).toBe(true);
+
+    writeConfigAtFixedMtime([{ id: "jailbot", sandbox: { mode: "off" } }]);
+    pluginSandbox.invalidateSandboxCache();
+
+    expect(isAgentSandboxed("jailbot")).toBe(false);
+  });
+
+  it("lets a role-cache drop from the plugin graph reach core's answer", () => {
+    writeConfigAtFixedMtime([{ id: "helper", default: true }]);
+    expect(resolveAgentSkillRole("helper")).toBe("main");
+
+    writeConfigAtFixedMtime([{ id: "helper" }]);
+    pluginRole.invalidateAgentRoleCache();
+    pluginSandbox.invalidateSandboxCache();
+
+    expect(resolveAgentSkillRole("helper")).toBe("worker");
   });
 
   it("lets an ownership write from core reach the guard the plugin graph applies", async () => {

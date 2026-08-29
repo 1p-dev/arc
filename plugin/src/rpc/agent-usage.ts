@@ -14,7 +14,7 @@
  * follows the operator across devices.
  *
  * Stored in plugin-state.json under `agentUsage`. Pattern mirrors
- * agent-title.ts / agent-ownership.ts.
+ * agent-title.ts and the gateway's `agents/sandbox/ownership.ts`.
  */
 import * as fsp from "fs/promises";
 import * as path from "path";
