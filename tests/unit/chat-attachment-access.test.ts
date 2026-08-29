@@ -34,7 +34,7 @@ vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceGet: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/workspace-access.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/access.js", () => ({
   requireWorkspaceFileAccess: mocks.requireWorkspaceFileAccess,
 }));
 

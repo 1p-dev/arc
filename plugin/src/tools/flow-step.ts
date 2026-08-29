@@ -47,7 +47,7 @@ import { publishEvent } from "../runtime/eventBus.js";
 import {
   requireWorkspaceAccess,
   type WorkspaceCallerContext,
-} from "../workspace-access.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import type { ParsedFlow, FlowStep, FlowBranchInfo } from "../../../flowdown/lib/types.js";
 
 // ---------------------------------------------------------------------------

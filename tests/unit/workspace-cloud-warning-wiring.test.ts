@@ -15,7 +15,7 @@ import {
   setProjectLink,
   setSessionProjectId,
 } from "easy/plugin-sdk/projects";
-import type { WorkspaceCallerContext } from "../../plugin/src/workspace-access.js";
+import type { WorkspaceCallerContext } from "../../easyclaw/src/workspaces/access.js";
 import {
   createWorkspaceCloudMkdirTool,
   createWorkspaceCloudStatusTool,

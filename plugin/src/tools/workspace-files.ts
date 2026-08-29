@@ -54,7 +54,7 @@ import {
   resolveWorkspaceCallerProjectId,
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
-} from "../workspace-access.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import {
   jsonToolResult as ok,
   jsonToolResultWithBlocks as okWithBlocks,

@@ -37,7 +37,7 @@ import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,
   type WorkspaceCallerContext,
-} from "../workspace-access.js";
+} from "easy/plugin-sdk/easy-workspaces";
 
 function parseState(value: unknown): FlowTriggerRuntimeState {
   if (value === "active" || value === "disabled") return value;

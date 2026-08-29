@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isPathWithinWorkspace } from "../../plugin/src/workspace-access.js";
+import { isPathWithinWorkspace } from "../../easyclaw/src/workspaces/access.js";
 
 /**
  * The lexical containment predicate the Workspace access layer applies, pinned

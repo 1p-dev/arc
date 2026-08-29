@@ -1,4 +1,4 @@
-import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
+import type { Workspace } from "../orchestration/types.js";
 import path from "node:path";
 import {
   getGlobalLink,
@@ -9,30 +9,43 @@ import {
   listProjectsForEntity,
   resolveEntityLinks,
   type ResolvedEntityLink,
-} from "easy/plugin-sdk/projects";
+} from "../projects/store.js";
 import {
   resolveProjectResourceAccess,
   type EffectiveProjectResourceAccess,
-} from "easy/plugin-sdk/easy-workspaces";
-import { workspaceGet, workspaceList } from "easy/plugin-sdk/easy-workspaces";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { listMemorySystems } from "easy/plugin-sdk/easy-knowledge";
-import { resolveMemorySystemAccess } from "easy/plugin-sdk/easy-knowledge";
+} from "../projects/resource-access.js";
+import {
+  workspaceGet,
+  workspaceList,
+} from "./manager.js";
+import {
+  getOrchestrationDb as getDb,
+} from "../easy-db/orchestration-store.js";
+import {
+  listMemorySystems,
+} from "../knowledge/memory-systems.js";
+import {
+  resolveMemorySystemAccess,
+} from "../knowledge/memory-system-access.js";
 import {
   memorySystemScopePolicy,
   resolveMemorySystemScopePolicies,
-} from "easy/plugin-sdk/easy-knowledge";
+} from "../knowledge/memory-system-access-store.js";
 import {
   isStandaloneProjectWorkspaceId,
   projectWorkspaceOwnershipById,
-} from "easy/plugin-sdk/easy-projects-scope";
-import { getAgentTags } from "easy/plugin-sdk/easy-projects-scope";
+} from "../projects/workspace-scope.js";
+import {
+  getAgentTags,
+} from "../agents/tags/store.js";
 import {
   ENGRAM_AGENT_ID,
-  isAgentSandboxed,
   isRequiredSystemAgentId,
   isSystemAgentTag,
-} from "easy/plugin-sdk/easy-agents";
+} from "../agents/policy/system-agents.js";
+import {
+  isAgentSandboxed,
+} from "../agents/sandbox/sandboxed-agents.js";
 export type WorkspaceAccessRequirement = "use" | "manage";
 
 /**

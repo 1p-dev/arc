@@ -4,7 +4,7 @@ import { setProjectLink } from "easy/plugin-sdk/projects";
 import {
   resolveWorkspaceCallerProjectId,
   type WorkspaceCallerContext,
-} from "../workspace-access.js";
+} from "easy/plugin-sdk/easy-workspaces";
 
 export function createWorkspaceCreateTool(context: WorkspaceCallerContext = {}) {
   return {

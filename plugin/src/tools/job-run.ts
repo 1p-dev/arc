@@ -15,7 +15,7 @@ import type {
   Run,
 } from "easy/plugin-sdk/easy-orchestration";
 import { listProjectsForEntity } from "easy/plugin-sdk/projects";
-import type { WorkspaceCallerContext } from "../workspace-access.js";
+import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
 import { replaceFlowdownJobWorkflow } from "../flowdownWorkflowReplacement.js";
 import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";

@@ -271,7 +271,10 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // which erases.
     // Measured 2026-08-29 with the metafile method above; reaches no channel
     // extension.
-    { subpath: "easy-workspaces", modules: 3619 },
+    // 3,619 -> 3,621 is 08l's access decider: two modules, because everything
+    // it reads -- the projects store, the Memory Space registry, the agent
+    // tags -- this seam already carried.
+    { subpath: "easy-workspaces", modules: 3621 },
     { subpath: "easy-paths", modules: 5 },
     { subpath: "easy-infra", modules: 7 },
     { subpath: "easy-platform", modules: 7 },

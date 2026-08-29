@@ -19,7 +19,7 @@ import {
   isPathWithinWorkspace,
   requireWorkspacePathAccess,
   type WorkspaceCallerContext,
-} from "../workspace-access.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
 import { inspectFlowdownOperatorPreflight } from "../flowdownOperatorPreflight.js";
 import {

@@ -179,7 +179,7 @@ import {
 } from "./tools/search-index.js";
 import { createContextSearchTool } from "./tools/context-search.js";
 import { createFilesSearchTool } from "./tools/files-search.js";
-import { workspaceCallerContext } from "./workspace-access.js";
+import { workspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 
 /**
  * Register every "agent-facing" tool factory with the plugin API. Each

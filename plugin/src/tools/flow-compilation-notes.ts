@@ -21,7 +21,7 @@ import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import {
   requireWorkspaceAccess,
   type WorkspaceCallerContext,
-} from "../workspace-access.js";
+} from "easy/plugin-sdk/easy-workspaces";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

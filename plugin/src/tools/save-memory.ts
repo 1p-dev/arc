@@ -70,7 +70,7 @@ import {
   memorySystemScopePolicy,
   resolveMemorySystemScopePolicies,
 } from "easy/plugin-sdk/easy-knowledge";
-import type { WorkspaceCallerContext } from "../workspace-access.js";
+import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { workspaceFindByLocalPath } from "easy/plugin-sdk/easy-workspaces";
 
 function err(code: string, message: string) {

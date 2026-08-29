@@ -29,7 +29,7 @@ vi.mock("easy/plugin-sdk/runtime", async (importOriginal) => ({
       : null,
 }));
 
-vi.mock("../workspace-access.js", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/easy-workspaces", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   requireWorkspaceFileAccess: async (workspaceId: string) => {
     requested.push(workspaceId);

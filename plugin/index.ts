@@ -9,7 +9,7 @@ import { emptyPluginConfigSchema } from "easy/plugin-sdk";
 import { runBootSequence } from "./src/boot/init.js";
 import { setGlobalPluginLogger } from "easy/plugin-sdk/easy-infra";
 import { registerAgentTools } from "./src/register-agent-tools.js";
-import { workspaceCallerContext } from "./src/workspace-access.js";
+import { workspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { registerTraceCommand } from "./src/register/trace-command.js";
 import { registerHttpRoutes } from "./src/register/http-routes.js";
 

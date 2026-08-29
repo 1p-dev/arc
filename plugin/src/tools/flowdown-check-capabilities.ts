@@ -5,7 +5,7 @@ import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { checkCapabilities } from "../../../flowdown/lib/capabilities.js";
 import type { CapabilityReport, ParsedFlow } from "../../../flowdown/lib/types.js";
 import { resolveAgentFlowPath, resolveFlowPath } from "./flowdown-lint.js";
-import type { WorkspaceCallerContext } from "../workspace-access.js";
+import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { listFlowConnectionCapabilities, resolveFlowdownRuntimeJsDir } from "../flowArtifactRunner.js";
 import {
   classifyFlowdownIngress,

@@ -34,7 +34,7 @@ import {
   requireWorkspaceFileAccess,
   workspaceCallerContext,
   type WorkspaceCallerContext,
-} from "../../plugin/src/workspace-access.js";
+} from "../../easyclaw/src/workspaces/access.js";
 import {
   createWorkspaceGetTool,
   createWorkspaceDeleteTool,

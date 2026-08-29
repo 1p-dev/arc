@@ -22,7 +22,7 @@ import type {
 } from "easy/plugin-sdk/easy-orchestration";
 import { linkEntity } from "easy/plugin-sdk/projects";
 import { resolveProjectDefaultWorkspace } from "../project-setup.js";
-import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../workspace-access.js";
+import { requireWorkspaceAccess, type WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import {
   FLOWDOWN_COMPILER_AGENT_ID,
 } from "../flowdownOperatorPreflight.js";

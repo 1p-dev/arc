@@ -56,7 +56,7 @@ import {
 import {
   requireWorkspaceBasePathAccess,
   type WorkspaceCallerContext,
-} from "../workspace-access.js";
+} from "easy/plugin-sdk/easy-workspaces";
 
 // ── Types ────────────────────────────────────────────────────────────────
 

@@ -43,7 +43,7 @@ import type {
   FlowdownEmergentInputEvidence,
   Job,
 } from "easy/plugin-sdk/easy-orchestration";
-import type { WorkspaceCallerContext } from "../workspace-access.js";
+import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
 import { replaceFlowdownJobWorkflow } from "../flowdownWorkflowReplacement.js";
 import { inspectFlowdownOperatorPreflight } from "../flowdownOperatorPreflight.js";

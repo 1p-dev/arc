@@ -25,7 +25,7 @@ import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 import {
   requireWorkspaceAccess,
   type WorkspaceCallerContext,
-} from "../workspace-access.js";
+} from "easy/plugin-sdk/easy-workspaces";
 
 type SupportedProvider = "elevenlabs" | "openai";
 const SUPPORTED: SupportedProvider[] = ["elevenlabs", "openai"];

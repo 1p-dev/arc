@@ -22,7 +22,7 @@ let wsDir = "";
 vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceGet: async (id: string) => (id === "ws1" ? { id: "ws1", localPath: wsDir } : undefined),
 }));
-vi.mock("../../plugin/src/workspace-access.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/access.js", () => ({
   requireWorkspaceBasePathAccess: async (
     id: string,
     basePath: string | undefined,

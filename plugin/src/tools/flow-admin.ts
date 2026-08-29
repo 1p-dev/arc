@@ -10,7 +10,7 @@ import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,
   type WorkspaceCallerContext,
-} from "../workspace-access.js";
+} from "easy/plugin-sdk/easy-workspaces";
 
 export const ListFlowsInput = {
   type: "object",

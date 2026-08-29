@@ -56,7 +56,7 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
 }));
 const requireWorkspaceBasePathAccess = vi.fn();
 
-vi.mock("../../plugin/src/workspace-access.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/access.js", () => ({
   requireWorkspaceBasePathAccess: (...args: unknown[]) => requireWorkspaceBasePathAccess(...args),
 }));
 

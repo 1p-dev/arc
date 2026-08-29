@@ -2,7 +2,7 @@ import nodeFs from "node:fs";
 import nodePath from "node:path";
 
 import { vendorRuntimeIntoFlow } from "../flowArtifactRunner.js";
-import type { WorkspaceCallerContext } from "../workspace-access.js";
+import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { resolveAgentFlowPath } from "./flowdown-lint.js";
 
 export const FlowdownPrepareLocalTestsInput = {

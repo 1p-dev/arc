@@ -18,7 +18,7 @@ import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import { SessionStore } from "easy/plugin-sdk/config-runtime";
 import { resolveAgentDir } from "easy/plugin-sdk/agent-runtime";
 import { transcribeAudioFileWithProvider } from "easy/plugin-sdk/media-understanding-runtime";
-import { requireWorkspaceFileAccess } from "./workspace-access.js";
+import { requireWorkspaceFileAccess } from "easy/plugin-sdk/easy-workspaces";
 
 export type ChatAppendRole = "user" | "assistant";
 

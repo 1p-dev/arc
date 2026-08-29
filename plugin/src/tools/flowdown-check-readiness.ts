@@ -41,7 +41,7 @@ import {
   type WebhookReadinessSnapshot,
 } from "../flowReadiness.js";
 import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
-import type { WorkspaceCallerContext } from "../workspace-access.js";
+import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
 import { resolveAgentFlowPath } from "./flowdown-lint.js";
 import { checkFlowExecutionProjectBinding } from "../flowExecutionProject.js";
