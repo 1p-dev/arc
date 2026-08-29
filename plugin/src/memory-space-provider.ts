@@ -51,7 +51,7 @@ import {
   readWorkspaceFileForDownload,
   searchWorkspace,
   writeWorkspaceFileFromBase64,
-} from "./workspace.js";
+} from "easy/plugin-sdk/easy-workspaces";
 
 const TEXT_MIME_PREFIXES = [
   "text/",

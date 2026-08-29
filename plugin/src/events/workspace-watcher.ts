@@ -5,7 +5,7 @@ import type { PluginLogger } from "easy/plugin-sdk";
 import { subscribeDomainEvents } from "easy/plugin-sdk/easy-domain-events";
 import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
 import { workspaceGet, workspaceList } from "../tools/workspace-manager.js";
-import { resolveWorkspaceBase } from "../workspace.js";
+import { resolveWorkspaceBase } from "easy/plugin-sdk/easy-workspaces";
 import { updatePlanTimestampForWorkspace } from "../registry.js";
 import { createFoldChangeNotifier, type FoldChangeNotifier, type FoldChangeNotifierStats } from "./fold-change-notifier.js";
 

@@ -51,7 +51,7 @@ import {
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
 } from "../flowTriggerRegistry.js";
-import { resolveWorkspaceBase } from "../workspace.js";
+import { resolveWorkspaceBase } from "easy/plugin-sdk/easy-workspaces";
 import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
 import {
   applySettingsToRow,

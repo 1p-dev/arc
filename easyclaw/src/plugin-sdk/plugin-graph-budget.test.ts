@@ -236,6 +236,14 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // leaves. Cheap because it reaches the project store and nothing that reads
     // config.
     { subpath: "easy-projects-scope", modules: 129 },
+    // Chunk 08's Workspace file layer: the path guard and every read and
+    // mutation on a Workspace on disk, plus the browser-cache contract for a
+    // Workspace file URL. 7 = the two moved modules, the canon (paths,
+    // config-path, env-names) and infra/home-dir behind it, and the seam. It
+    // reaches no store and no config: the layer takes a WorkspaceRef and does
+    // filesystem work. Measured 2026-08-29 with the metafile method above;
+    // reaches no channel extension.
+    { subpath: "easy-workspaces", modules: 7 },
     { subpath: "easy-paths", modules: 5 },
     { subpath: "easy-infra", modules: 7 },
     { subpath: "easy-platform", modules: 7 },

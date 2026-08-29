@@ -54,7 +54,7 @@ import {
   readWorkspaceFileForDownload,
   searchWorkspace,
   writeWorkspaceFileFromBase64,
-} from "../workspace.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import {
   emitJobDeleted,
   emitJobUpdated,

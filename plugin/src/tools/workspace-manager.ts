@@ -20,7 +20,7 @@ import type {
   Workspace,
   WorkspaceMountPoint,
 } from "easy/plugin-sdk/easy-orchestration";
-import { resolveWorkspaceBase } from "../workspace.js";
+import { resolveWorkspaceBase } from "easy/plugin-sdk/easy-workspaces";
 import {
   pollOperationToCompletion,
   rcloneRc,

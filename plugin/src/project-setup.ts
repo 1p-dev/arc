@@ -21,7 +21,7 @@ import {
 } from "easy/plugin-sdk/projects";
 import { isStandaloneProjectWorkspaceId } from "easy/plugin-sdk/easy-projects-scope";
 import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
-import { resolveWorkspaceBase } from "./workspace.js";
+import { resolveWorkspaceBase } from "easy/plugin-sdk/easy-workspaces";
 import {
   ensureDefaultWorkspace,
   ensureNamedWorkspaceForLocalPath,

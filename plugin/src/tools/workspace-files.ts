@@ -20,7 +20,7 @@ import {
   writeWorkspaceFileFromPath,
   writeWorkspaceFileFromText,
   WORKSPACE_TOOL_INLINE_BYTE_LIMIT,
-} from "../workspace.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import {
   buildToolPayloadWarning,
   classifyToolPayload,

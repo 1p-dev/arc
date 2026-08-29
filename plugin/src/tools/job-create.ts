@@ -10,7 +10,7 @@ import {
   saveJob,
   updateRun,
 } from "../registry.js";
-import { initLocalWorkspace, jobDirInWorkspace } from "../workspace.js";
+import { initLocalWorkspace, jobDirInWorkspace } from "easy/plugin-sdk/easy-workspaces";
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
 import type {
   FlowdownCompileWorkflow,

@@ -117,6 +117,13 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-tool-visibility.ts"),
       },
       {
+        // Migration seam for the Workspace file layer the plugin used to own:
+        // the path guard and every read and mutation on a Workspace on disk.
+        // Source rather than dist, same reason.
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-workspaces$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-workspaces.ts"),
+      },
+      {
         // Migration seam for the session-key classifiers the plugin used to
         // own. Source rather than dist, same reason.
         find: /^(?:easy|openclaw)\/plugin-sdk\/easy-routing$/,

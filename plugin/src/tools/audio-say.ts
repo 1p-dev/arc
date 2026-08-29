@@ -16,7 +16,7 @@
  */
 
 import * as path from "path";
-import { writeWorkspaceFileFromBuffer } from "../workspace.js";
+import { writeWorkspaceFileFromBuffer } from "easy/plugin-sdk/easy-workspaces";
 import { ensureDefaultWorkspace, getAgentWorkspaceIdSync } from "./workspace-manager.js";
 import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
 import { listVoiceCredentials, resolveVoiceCredentials } from "../voice-credentials.js";

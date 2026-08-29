@@ -20,7 +20,7 @@ import * as path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { searchWorkspace } from "../../plugin/src/workspace.js";
+import { searchWorkspace } from "../../easyclaw/src/workspaces/files.js";
 
 const roots: string[] = [];
 

@@ -17,7 +17,7 @@ import {
   moveWorkspacePath,
   readWorkspaceFileForDownload,
   renameWorkspacePath,
-} from "../../plugin/src/workspace.js";
+} from "../../easyclaw/src/workspaces/files.js";
 
 /**
  * The mutating half of the Workspace file layer, pinned before it moves.

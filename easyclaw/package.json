@@ -729,6 +729,10 @@
       "types": "./dist/plugin-sdk/easy-tool-visibility.d.ts",
       "default": "./dist/plugin-sdk/easy-tool-visibility.js"
     },
+    "./plugin-sdk/easy-workspaces": {
+      "types": "./dist/plugin-sdk/easy-workspaces.d.ts",
+      "default": "./dist/plugin-sdk/easy-workspaces.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

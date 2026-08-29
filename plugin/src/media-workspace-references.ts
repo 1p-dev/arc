@@ -4,7 +4,7 @@ import path from "node:path";
 import { buildRandomTempFilePath } from "easy/plugin-sdk/temp-path";
 
 import { resolveManagedEasyTmpDir } from "easy/plugin-sdk/infra-runtime";
-import { resolveWorkspaceFileForTransfer } from "./workspace.js";
+import { resolveWorkspaceFileForTransfer } from "easy/plugin-sdk/easy-workspaces";
 import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "./workspace-access.js";
 
 type MediaToolFields = {

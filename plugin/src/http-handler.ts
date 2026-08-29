@@ -32,7 +32,6 @@ import {
   startVoiceSession,
 } from "./voice-sessions.js";
 import { setAgentVoiceConfig, getVoiceBotPublicUrl } from "./voice-config.js";
-import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
 import { isPowerPointPath, renderPowerPointPreviewPdf } from "./pptx-preview.js";
 import { ttlForAgent, vaultInvalidate, vaultStore } from "./vault.js";
 import {
@@ -47,7 +46,8 @@ import { readBrandingIndex } from "./branding/materialise.js";
 import {
   buildWorkspaceFileEtag,
   WORKSPACE_FILE_CACHE_CONTROL,
-} from "./workspace-file-cache.js";
+  writeWorkspaceFileFromLocalPath,
+} from "easy/plugin-sdk/easy-workspaces";
 import { issueDeviceBootstrapToken } from "easy/plugin-sdk/device-bootstrap";
 import {
   getVaultService,

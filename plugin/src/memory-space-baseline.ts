@@ -13,7 +13,7 @@ import {
   type MemorySystemRow,
 } from "./memory-systems.js";
 import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
-import { createWorkspaceDirectory } from "./workspace.js";
+import { createWorkspaceDirectory } from "easy/plugin-sdk/easy-workspaces";
 
 type BaselineLayout = "modern" | "legacy-wrapped" | "legacy-root";
 type DirectoryState = "directory" | "missing";

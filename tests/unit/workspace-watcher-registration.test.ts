@@ -51,7 +51,7 @@ vi.mock("../../plugin/src/registry.js", () => ({
   updatePlanTimestampForWorkspace: () => undefined,
 }));
 
-vi.mock("../../plugin/src/workspace.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/files.js", () => ({
   resolveWorkspaceBase: () => "/base/workspaces",
 }));
 

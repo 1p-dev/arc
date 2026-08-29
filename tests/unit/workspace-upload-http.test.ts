@@ -25,7 +25,7 @@ vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
   workspaceGet: mocks.workspaceGet,
 }));
 
-vi.mock("../../plugin/src/workspace.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/files.js", () => ({
   writeWorkspaceFileFromLocalPath: mocks.writeWorkspaceFileFromLocalPath,
 }));
 
@@ -94,7 +94,7 @@ vi.mock("../../plugin/src/branding/materialise.js", () => ({
   readBrandingIndex: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/workspace-file-cache.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/file-cache.js", () => ({
   buildWorkspaceFileEtag: vi.fn(),
   WORKSPACE_FILE_CACHE_CONTROL: "no-store",
 }));

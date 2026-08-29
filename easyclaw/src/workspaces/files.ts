@@ -2,8 +2,8 @@ import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
 import { createHash } from "crypto";
-import { resolveEasyWorkspaceBase } from "easy/plugin-sdk/easy-paths";
-import type { Workspace, WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
+import { resolveEasyWorkspaceBase } from "../canon/paths.js";
+import type { Workspace, WorkspaceRef } from "../orchestration/types.js";
 
 /** The workspace base (`WORKSPACE_BASE_PATH`, else the conventional root): the canon's. */
 export function resolveWorkspaceBase(): string {
