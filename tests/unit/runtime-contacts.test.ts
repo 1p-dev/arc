@@ -27,7 +27,9 @@ import {
 } from "../../easyclaw/src/projects/store.js";
 import { createContactListsManageTool } from "../../plugin/src/runtime/contactsAgentTools.js";
 import {
+  ContactChannelAddressInUseError,
   DEFAULT_CONTACTS_WORKSPACE_ID,
+  MAIN_LIST_ID,
   addChannel,
   countContacts,
   createContact,
@@ -39,12 +41,15 @@ import {
   getChannel,
   getContact,
   getContactList,
+  getContactListByName,
   getPrimaryContact,
   listAllContacts,
+  listContactLists,
   listContactRefs,
   listContacts,
   updateChannel,
   updateContact,
+  updateContactList,
 } from "../../plugin/src/runtime/contacts.js";
 
 let tmpDb: string;
@@ -456,5 +461,104 @@ describe("runtime contacts: reverse lookup (findChannelByAddress)", () => {
 describe("runtime contacts: DEFAULT_CONTACTS_WORKSPACE_ID", () => {
   it("exposes the expected v1 single-tenant constant", () => {
     expect(DEFAULT_CONTACTS_WORKSPACE_ID).toBe("default");
+  });
+});
+
+/**
+ * The contact-list surface the directory UI and the `contact_lists_manage`
+ * tool sit on. `updateContactList`, `getContactListByName`, `listContactLists`
+ * and `MAIN_LIST_ID` had no test naming them, and neither did the typed
+ * address-collision error the channel writer throws (chunk 17, series 17c).
+ */
+describe("runtime contacts: the contact-list surface", () => {
+  it("seeds the main list under a stable id every other default depends on", () => {
+    expect(MAIN_LIST_ID).toBe("list_main");
+    // Seeded on first touch of the store, not created by the caller.
+    expect(getContactList(MAIN_LIST_ID)).not.toBeNull();
+  });
+
+  it("updateContactList patches name and description independently", () => {
+    const list = createContactList({ name: "Finance", description: "money people" });
+
+    const renamed = updateContactList(list.id, { name: "Finance Team" })!;
+    expect(renamed.name).toBe("Finance Team");
+    // An omitted key leaves the field alone; only an explicit value changes it.
+    expect(renamed.description).toBe("money people");
+
+    const cleared = updateContactList(list.id, { description: null })!;
+    expect(cleared.description).toBeNull();
+    expect(cleared.name).toBe("Finance Team");
+    expect(cleared.updatedAt >= list.updatedAt).toBe(true);
+  });
+
+  it("updateContactList answers null for a list that is not there", () => {
+    expect(updateContactList("clist_missing", { name: "x" })).toBeNull();
+  });
+
+  it("refuses to rename a list onto another list's name, with the name in the message", () => {
+    createContactList({ name: "Finance" });
+    const other = createContactList({ name: "Ops" });
+    expect(() => updateContactList(other.id, { name: "Finance" })).toThrow(
+      "A contact list named 'Finance' already exists.",
+    );
+    // The refusal leaves the row alone rather than half-applying.
+    expect(getContactList(other.id)!.name).toBe("Ops");
+  });
+
+  it("getContactListByName is exact, not fuzzy or case-insensitive", () => {
+    const list = createContactList({ name: "Finance" });
+    expect(getContactListByName("Finance")!.id).toBe(list.id);
+    expect(getContactListByName("finance")).toBeNull();
+    expect(getContactListByName("Fin")).toBeNull();
+  });
+
+  it("listContactLists puts main first and orders the rest by name", () => {
+    createContactList({ name: "Ops" });
+    createContactList({ name: "Alpha" });
+    createContactList({ name: "finance" });
+    // list_main first regardless of its name (which is "Main", capitalised --
+    // the id is the stable thing, not the label), then plain name ASC. The
+    // ordering is SQLite's default BINARY collation, so it is case-sensitive
+    // and a lower-case name sorts after every capitalised one.
+    expect(listContactLists().map((row) => row.name)).toEqual([
+      "Main",
+      "Alpha",
+      "Ops",
+      "finance",
+    ]);
+    expect(listContactLists()[0].id).toBe(MAIN_LIST_ID);
+  });
+
+  it("addChannel refuses a duplicate address in the same list with a typed error", () => {
+    const one = createContact({ displayName: "One", kind: "customer" });
+    const two = createContact({ displayName: "Two", kind: "customer" });
+    addChannel({ contactId: one.id, channel: "email", address: "a@example.com" });
+
+    let caught: unknown;
+    try {
+      addChannel({ contactId: two.id, channel: "email", address: "a@example.com" });
+    } catch (err) {
+      caught = err;
+    }
+    // The type is what the tool layer branches on to report a usable message
+    // rather than a raw SQLite constraint string.
+    expect(caught).toBeInstanceOf(ContactChannelAddressInUseError);
+    expect(caught).toBeInstanceOf(Error);
+  });
+
+  it("the same address in a DIFFERENT list is allowed, which is why uniqueness is per list", () => {
+    // Control for the case above: without it, the assertion would also pass if
+    // addChannel refused every duplicate address globally.
+    const guests = createContactList({ name: "Guests" });
+    const inMain = createContact({ displayName: "One", kind: "customer" });
+    const inGuests = createContact({
+      displayName: "One again",
+      kind: "customer",
+      listId: guests.id,
+    });
+    addChannel({ contactId: inMain.id, channel: "email", address: "shared@example.com" });
+    expect(() =>
+      addChannel({ contactId: inGuests.id, channel: "email", address: "shared@example.com" }),
+    ).not.toThrow();
   });
 });
