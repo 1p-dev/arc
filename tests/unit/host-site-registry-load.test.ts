@@ -25,7 +25,7 @@ import * as path from "node:path";
 
 const workspaceGet = vi.fn();
 
-vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceGet: (id: string) => workspaceGet(id),
 }));
 vi.mock("../../plugin/src/tools/host-app/supervisor.js", () => ({

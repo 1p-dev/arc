@@ -28,14 +28,14 @@ vi.mock("easy/plugin-sdk/tool-policy", async (importOriginal) => ({
   isKnownGroup: () => true,
 }));
 
-vi.mock("../../plugin/src/sandbox-workspaces.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/sandbox.js", () => ({
   deleteShare: vi.fn(),
   getShare: vi.fn(),
   insertShare: vi.fn(),
   listSharesForAgent: () => [],
 }));
 
-vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceGet: vi.fn(),
 }));
 

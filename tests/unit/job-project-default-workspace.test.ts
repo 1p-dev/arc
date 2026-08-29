@@ -13,7 +13,7 @@ import {
   createJobCreateTool,
   resolveJobCreatedBySession,
 } from "../../plugin/src/tools/job-create.js";
-import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";
+import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
 
 let directory: string;
 let previousWorkspaceBase: string | undefined;

@@ -40,7 +40,7 @@ vi.mock("easy/plugin-sdk/session-transcript", () => ({
   createEasySessionTranscriptHeader: mocks.createEasySessionTranscriptHeader,
 }));
 
-vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceGet: vi.fn(),
 }));
 

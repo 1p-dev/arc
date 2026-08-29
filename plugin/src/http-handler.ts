@@ -15,7 +15,7 @@ import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { resolveManagedEasyTmpDir } from "easy/plugin-sdk/infra-runtime";
-import { workspaceGet } from "./tools/workspace-manager.js";
+import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import { getStateDir } from "easy/plugin-sdk/easy-paths";
 import { getConfigPath, statePath } from "easy/plugin-sdk/easy-paths";
 import {

@@ -13,7 +13,7 @@ import {
   resolveFlow as flowResolverResolve,
   invalidateWorkspaceIndex as flowResolverInvalidate,
 } from "../../../flowdown/lib/resolver.js";
-import { workspaceGet } from "../tools/workspace-manager.js";
+import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 
 /**
  * Register the UI-facing `flowdown.*` and `provider.test` gateway methods.

@@ -21,7 +21,7 @@ import {
   createWorkspaceCloudStatusTool,
 } from "../../plugin/src/tools/workspace-cloud-tools.js";
 import { createWorkspaceWriteFileTool } from "../../plugin/src/tools/workspace-files.js";
-import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";
+import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
 import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
 
 /**

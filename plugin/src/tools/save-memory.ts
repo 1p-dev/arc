@@ -71,7 +71,7 @@ import {
   resolveMemorySystemScopePolicies,
 } from "easy/plugin-sdk/easy-knowledge";
 import type { WorkspaceCallerContext } from "../workspace-access.js";
-import { workspaceFindByLocalPath } from "./workspace-manager.js";
+import { workspaceFindByLocalPath } from "easy/plugin-sdk/easy-workspaces";
 
 function err(code: string, message: string) {
   return { status: "error", error: code, message };

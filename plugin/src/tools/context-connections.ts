@@ -114,7 +114,7 @@ async function resourceNames(includeWorkspaces: boolean): Promise<Map<string, st
   const [{ listMemorySystems }, workspaces] = await Promise.all([
     import("easy/plugin-sdk/easy-knowledge"),
     includeWorkspaces
-      ? import("./workspace-manager.js").then(({ workspaceList }) => workspaceList())
+      ? import("easy/plugin-sdk/easy-workspaces").then(({ workspaceList }) => workspaceList())
       : Promise.resolve([]),
   ]);
   for (const workspace of workspaces) names.set(workspace.id, workspace.name);

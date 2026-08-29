@@ -8,7 +8,7 @@ import {
   workspaceDelete,
   workspaceMountList,
   workspaceUpdate,
-} from "./workspace-manager.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
 import {
   deleteWorkspaceFile,

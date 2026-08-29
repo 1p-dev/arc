@@ -26,7 +26,7 @@ import {
   setProjectSources,
   syncSources,
   type ContextSource,
-} from "../context-sources.js";
+} from "easy/plugin-sdk/easy-context-sources";
 import {
   querySearchIndex,
   type SearchQueryResult,
@@ -52,7 +52,7 @@ import {
   listForgeTemplatesByCategory,
   renderTemplateSection,
 } from "../forge-templates.js";
-import { getAgentWorkspaceIdSync, workspaceGetDefault } from "./workspace-manager.js";
+import { getAgentWorkspaceIdSync, workspaceGetDefault } from "easy/plugin-sdk/easy-workspaces";
 import {
   type FoldSearchResult,
 } from "easy/plugin-sdk/easy-fold";

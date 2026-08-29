@@ -7,7 +7,7 @@ import {
   sourceFoldProjectId,
   syncSources,
   type ContextSource,
-} from "../context-sources.js";
+} from "easy/plugin-sdk/easy-context-sources";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { getFoldBaseUrl, FoldApiError, type FoldClient, type FoldProject, type FoldProjectHealthResponse, type FoldProjectPauseDetails, type FoldProjectTokenUsageDay, type FoldProjectTokenUsageRange, type FoldProjectTokenUsageTotals } from "easy/plugin-sdk/easy-fold";
 import { listMemorySystems, type MemorySystemRow } from "easy/plugin-sdk/easy-knowledge";
@@ -584,7 +584,7 @@ export class FoldRuntimeService {
     for (const easyProject of easyProjects) {
       let sourceIds: string[] = [];
       try {
-        const { getProjectSourceIds } = await import("../context-sources.js");
+        const { getProjectSourceIds } = await import("easy/plugin-sdk/easy-context-sources");
         sourceIds = getProjectSourceIds(easyProject.id);
       } catch {
         sourceIds = [];

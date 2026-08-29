@@ -22,7 +22,7 @@
 
 import type { FlowRun } from "../../../flowdown/lib/types.js";
 import { resolveSkillWithContext } from "easy/plugin-sdk/easy-skills";
-import { workspaceGet } from "../tools/workspace-manager.js";
+import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 
 export interface ResolvedSkillBody {
   name: string;

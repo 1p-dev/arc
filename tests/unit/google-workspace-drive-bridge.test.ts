@@ -12,7 +12,7 @@ import {
   resolveGoogleWorkspaceDriveFs,
 } from "../../easyclaw/src/workspaces/google-workspace-drive.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { workspaceSyncAll } from "../../plugin/src/tools/workspace-manager.js";
+import { workspaceSyncAll } from "../../easyclaw/src/workspaces/manager.js";
 import {
   buildRcloneTransferRequest,
   resetWorkspaceRemoteSizeCacheForTests,

@@ -14,7 +14,7 @@ import {
 } from "easy/plugin-sdk/session-transcript";
 import { getStateDir } from "easy/plugin-sdk/easy-paths";
 import { loadSessionMeta, parseAgentIdFromKey, resolveSessionFile } from "easy/plugin-sdk/easy-session-files";
-import { workspaceGet } from "./tools/workspace-manager.js";
+import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import { SessionStore } from "easy/plugin-sdk/config-runtime";
 import { resolveAgentDir } from "easy/plugin-sdk/agent-runtime";
 import { transcribeAudioFileWithProvider } from "easy/plugin-sdk/media-understanding-runtime";

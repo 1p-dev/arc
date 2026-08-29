@@ -16,7 +16,7 @@ import { searchFlows, type SearchableFlow } from "../flowSearch.js";
 import {
   getAgentWorkspaceIdSync,
   workspaceGetDefault,
-} from "./workspace-manager.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import { toolErrorResult } from "easy/plugin-sdk/easy-tool-registry";
 
 const DEFAULT_TIMEOUT_MS = 2000;

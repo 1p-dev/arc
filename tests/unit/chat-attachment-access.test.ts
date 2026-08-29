@@ -30,7 +30,7 @@ vi.mock("easy/plugin-sdk/easy-session-files", () => ({
   resolveSessionFile: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceGet: vi.fn(),
 }));
 

@@ -21,7 +21,7 @@ vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => ({
   resolveManagedEasyTmpDir: () => state.managedRoot,
 }));
 
-vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceGet: mocks.workspaceGet,
 }));
 

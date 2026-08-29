@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { workspaceMountList } from "../../plugin/src/tools/workspace-manager.js";
+import { workspaceMountList } from "../../easyclaw/src/workspaces/manager.js";
 import { workspaceSyncMount } from "../../easyclaw/src/workspaces/sync.js";
 
 // #492, the wiring half: the mount list is what every surface reads (the UI

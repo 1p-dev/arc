@@ -27,7 +27,7 @@ vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
   persistPreloadSkills: vi.fn(async () => {}),
   setAgentOwner: vi.fn(async () => {}),
 }));
-vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceFindByLocalPath: vi.fn(async () => null),
   ensureNamedWorkspaceForLocalPath: vi.fn(async () => ({ id: "ws-test", isDefault: true })),
 }));

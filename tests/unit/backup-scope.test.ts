@@ -10,7 +10,7 @@ import {
 } from "../../easyclaw/src/plugin-sdk/context-sources.js";
 import { createProject } from "../../easyclaw/src/plugin-sdk/projects.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { listSources } from "../../plugin/src/context-sources.js";
+import { listSources } from "../../easyclaw/src/context-sources/service.js";
 
 import {
   captureExportProjectGraph,

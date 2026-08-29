@@ -10,6 +10,7 @@
  * so context_search can query remote/hosted Fold instances directly.
  */
 
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   deleteFoldSource,
   getFoldSource,
@@ -19,46 +20,58 @@ import {
   repairLegacyOrphanFoldSourceImports,
   replaceProjectFoldSources,
   resolveProjectFoldSourceIds,
-  upsertFoldSource,
   type FoldSource,
   type FoldSourceConfig,
   type ProjectFoldSource,
-} from "easy/plugin-sdk/context-sources";
+  upsertFoldSource,
+} from "./store.js";
 
-import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
-import { emitContextConnectionsUpdated } from "easy/plugin-sdk/easy-domain-events";
+import {
+  getOrchestrationDb as getDb,
+  sqlParams,
+} from "../easy-db/orchestration-store.js";
+import {
+  emitContextConnectionsUpdated,
+} from "../infra/domain-events/publishers.js";
 import {
   FoldClient,
   getFoldBaseUrl,
   getFoldClient,
   type FoldProject,
-} from "easy/plugin-sdk/easy-fold";
-import { resolveFoldEndpointCredential } from "easy/plugin-sdk/easy-fold";
-import { foldIndexedRoot, listMemorySystems } from "easy/plugin-sdk/easy-knowledge";
+} from "../knowledge/fold-client.js";
+import {
+  resolveFoldEndpointCredential,
+} from "../knowledge/fold-endpoint-credentials.js";
+import {
+  foldIndexedRoot,
+  listMemorySystems,
+} from "../knowledge/memory-systems.js";
 import {
   DEFAULT_PROJECT_ID,
   listProjectsForEntity,
   projectMembershipSet,
-} from "easy/plugin-sdk/projects";
-import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
-import { listSharesForAgent } from "./sandbox-workspaces.js";
+} from "../projects/store.js";
+import {
+  isAgentSandboxed,
+} from "../agents/sandbox/sandboxed-agents.js";
+import { listSharesForAgent } from "../workspaces/sandbox.js";
 import {
   resolveMemorySystemAccess,
   type MemorySystemScopePolicy,
-} from "easy/plugin-sdk/easy-knowledge";
+} from "../knowledge/memory-system-access.js";
 import {
   memorySystemScopePolicy,
   resolveMemorySystemScopePolicies,
-} from "easy/plugin-sdk/easy-knowledge";
+} from "../knowledge/memory-system-access-store.js";
 import {
   resolveProjectResourceAccess,
   type EffectiveProjectResourceConnection,
-} from "easy/plugin-sdk/easy-workspaces";
-import type {
+} from "../projects/resource-access.js";
+import {
   ContextProjectRelation,
   ContextSourceMemoryBinding,
   ContextSourceWorkspaceBinding,
-} from "easy/plugin-sdk/easy-knowledge";
+} from "../knowledge/context-source-resolver.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -177,7 +190,22 @@ export async function resolveFoldEndpoints(): Promise<FoldEndpoint[]> {
 // Per-source Fold client cache
 // ---------------------------------------------------------------------------
 
-const _clientCache = new Map<string, FoldClient>();
+/**
+ * One per-source Fold client cache for the process, not one per module scope.
+ *
+ * Plugin code reaches this module through `easy/plugin-sdk/easy-context-sources`,
+ * which the plugin loader evaluates in its own graph, while the gateway's own
+ * callers import it directly. The cache is invalidated by
+ * `clearFoldSourceClientCache` when a source's credential or endpoint changes;
+ * with two caches that invalidation clears one of them and the other keeps
+ * issuing requests with the OLD token until the process restarts. Nothing
+ * raises: the stale client simply gets 401s that read as "the credential is
+ * wrong", which is the opposite of what happened.
+ */
+const _clientCache = resolveGlobalSingleton(
+  Symbol.for("easy.context-sources.fold-client-cache"),
+  () => new Map<string, FoldClient>(),
+);
 
 /**
  * Get a FoldClient for a specific source.
@@ -195,7 +223,7 @@ export async function getClientForSource(source: ContextSource): Promise<FoldCli
     const cacheKey = `manual:${source.id}`;
     let client = _clientCache.get(cacheKey);
     if (!client) {
-      const { withFoldSourceCredential } = await import("easy/plugin-sdk/easy-fold");
+      const { withFoldSourceCredential } = await import("../knowledge/fold-source-credentials.js");
       // Native refs resolve only while constructing the trusted Fold client.
       // A missing ref and legacy item deliberately produces an unauthenticated
       // client. Existing pre-cutover items remain a read fallback.
@@ -228,7 +256,16 @@ export function clearFoldSourceClientCache(sourceId: string): void {
 // Source CRUD
 // ---------------------------------------------------------------------------
 
-let importedForLegacyDb: ReturnType<typeof getDb> | null = null;
+/**
+ * The legacy-import guard: the one-shot copy of a pre-easy.db `context_sources`
+ * table. Held on the process for the same reason -- two graphs would each run
+ * the import once, and the second pass would re-insert rows the first already
+ * moved.
+ */
+const legacyImportState = resolveGlobalSingleton<{ db: ReturnType<typeof getDb> | null }>(
+  Symbol.for("easy.context-sources.legacy-import-guard"),
+  () => ({ db: null }),
+);
 
 function legacyTableExists(db: ReturnType<typeof getDb>, table: string): boolean {
   return !!db
@@ -306,7 +343,7 @@ function legacyResourceSourceIds(
  */
 export function ensureContextSourceStoreReady(): void {
   const legacyDb = getDb();
-  if (importedForLegacyDb === legacyDb) return;
+  if (legacyImportState.db === legacyDb) return;
 
   const sources = readLegacySources(legacyDb).filter((source) => source.type === "fold");
   const defaults = readLegacyDefaults(legacyDb);
@@ -346,7 +383,7 @@ export function ensureContextSourceStoreReady(): void {
     })),
     projectSources: [...projectSources.values()],
   });
-  importedForLegacyDb = legacyDb;
+  legacyImportState.db = legacyDb;
 }
 
 export type LegacyOrphanContextSourceRepair = ReturnType<

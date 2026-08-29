@@ -1,6 +1,6 @@
 import * as fs from "fs/promises";
 import { getJob, saveJob } from "easy/plugin-sdk/easy-jobs";
-import { ensureNamedWorkspaceForLocalPath, workspaceGet } from "./workspace-manager.js";
+import { ensureNamedWorkspaceForLocalPath, workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 
 export function createJobWorkspaceRepairTool() {

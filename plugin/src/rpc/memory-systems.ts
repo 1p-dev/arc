@@ -437,7 +437,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     // a complete robust binding from this point on.
     if (nextSlug) {
       try {
-        const { getSource } = await import("../context-sources.js");
+        const { getSource } = await import("easy/plugin-sdk/easy-context-sources");
         const source = getSource(`fold:${nextSlug}`);
         if (source) {
           const cfg = source.config as { projectId?: string; url?: string; tokenVar?: string };
@@ -482,7 +482,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     const { slug } = (params ?? {}) as { slug?: string };
     if (!slug) { respond(false, { error: "missing slug" }); return; }
     try {
-      const { getMemorySystemFoldStatus } = await import("../tools/fold-manager.js");
+      const { getMemorySystemFoldStatus } = await import("easy/plugin-sdk/easy-fold");
       const status = await getMemorySystemFoldStatus(slug);
       if (!status) { respond(false, { error: `memory system not found: ${slug}` }); return; }
       let runtime_id: string | null = null;
@@ -611,7 +611,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     try {
       const row = getMemorySystem(slug);
       if (!row) { respond(false, { error: `memory system not found: ${slug}` }); return; }
-      const { attachFoldToMemorySystem, ensureMemorySystemIndexed, getMemorySystemFoldStatus } = await import("../tools/fold-manager.js");
+      const { attachFoldToMemorySystem, ensureMemorySystemIndexed, getMemorySystemFoldStatus } = await import("easy/plugin-sdk/easy-fold");
       const project = await attachFoldToMemorySystem(slug);
       if (!project) {
         respond(false, { error: "attach_failed", message: `Fold attach for "${slug}" did not complete — Fold may not be configured on this install.` });
@@ -665,7 +665,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       return;
     }
     try {
-      const { listSources, getSource } = await import("../context-sources.js");
+      const { listSources, getSource } = await import("easy/plugin-sdk/easy-context-sources");
       // Resolution order:
       //  1. UUID (immutable) — survives slug renames.
       //  2. Slug fallback — works for older attachments that don't carry the

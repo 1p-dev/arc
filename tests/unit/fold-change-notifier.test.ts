@@ -17,12 +17,12 @@ const mocks = vi.hoisted(() => ({
   workspaceGet: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/tools/fold-manager.js", () => ({
+vi.mock("../../easyclaw/src/knowledge/fold-manager.js", () => ({
   foldNotifyChanges: mocks.notifyWs,
   foldNotifyChangesForMemorySystem: mocks.notifyMs,
 }));
 
-vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceGet: mocks.workspaceGet,
 }));
 

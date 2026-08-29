@@ -19,7 +19,7 @@ vi.mock("../../plugin/src/tools/host-app/supervisor.js", () => ({
 }));
 // Set per-test in freshState() to a real temp dir (the `mount` action stats it).
 let wsDir = "";
-vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceGet: async (id: string) => (id === "ws1" ? { id: "ws1", localPath: wsDir } : undefined),
 }));
 vi.mock("../../plugin/src/workspace-access.js", () => ({

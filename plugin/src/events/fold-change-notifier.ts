@@ -33,8 +33,8 @@
 
 import * as nodePath from "node:path";
 import type { PluginLogger } from "easy/plugin-sdk";
-import { foldNotifyChanges, foldNotifyChangesForMemorySystem } from "../tools/fold-manager.js";
-import { workspaceGet } from "../tools/workspace-manager.js";
+import { foldNotifyChanges, foldNotifyChangesForMemorySystem } from "easy/plugin-sdk/easy-fold";
+import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 
 const DEBOUNCE_MS = 30_000;
 const MAX_WAIT_MS = 2 * 60_000;

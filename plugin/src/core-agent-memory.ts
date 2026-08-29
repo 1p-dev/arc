@@ -43,7 +43,7 @@ import {
   getAgentWorkspacePathSync,
   workspaceFindByLocalPath,
   workspaceUpdate,
-} from "./tools/workspace-manager.js";
+} from "easy/plugin-sdk/easy-workspaces";
 
 function titleCase(s: string): string {
   if (!s) return s;
@@ -227,7 +227,7 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   // Best-effort: give the new memory its own Fold project so it's searchable
   // from day one (no-op when Fold isn't configured). Never blocks provisioning.
   try {
-    const { attachFoldToMemorySystem } = await import("./tools/fold-manager.js");
+    const { attachFoldToMemorySystem } = await import("easy/plugin-sdk/easy-fold");
     const project = await attachFoldToMemorySystem(spec.slug);
     if (project)
       log.info(

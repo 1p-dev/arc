@@ -1,6 +1,6 @@
 import type { PluginLogger } from "easy/plugin-sdk";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { workspaceSyncAll } from "../tools/workspace-manager.js";
+import { workspaceSyncAll } from "easy/plugin-sdk/easy-workspaces";
 import type { DomainEvent, DomainEventSink } from "easy/plugin-sdk/easy-domain-events";
 
 type WorkspaceFileAction = "upload" | "mkdir" | "delete" | "rename" | "move";

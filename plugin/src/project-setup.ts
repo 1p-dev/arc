@@ -29,7 +29,7 @@ import {
   workspaceFindByLocalPath,
   workspaceGet,
   workspaceList,
-} from "./tools/workspace-manager.js";
+} from "easy/plugin-sdk/easy-workspaces";
 
 export type ProjectSetupCreateInput = {
   name: string;

@@ -12,7 +12,7 @@ import {
   getProjectSourceIds,
   listSources,
   repairOrphanedLegacyContextSourceImports,
-} from "../../plugin/src/context-sources.js";
+} from "../../easyclaw/src/context-sources/service.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   DEFAULT_PROJECT_ID,

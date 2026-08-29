@@ -5,7 +5,7 @@ import {
   listLinksForProject,
   resolveProjectIdByIdOrName,
 } from "easy/plugin-sdk/projects";
-import { workspaceGet } from "./workspace-manager.js";
+import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 
 export function createProjectGetTool(sessionKey?: string) {
   return {

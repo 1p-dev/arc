@@ -8,7 +8,7 @@ import {
   configureGoogleWorkspaceDriveRuntime,
   resetGoogleWorkspaceDriveRuntimeForTests,
 } from "../../easyclaw/src/workspaces/google-workspace-drive.js";
-import { workspaceMountAdd } from "../../plugin/src/tools/workspace-manager.js";
+import { workspaceMountAdd } from "../../easyclaw/src/workspaces/manager.js";
 import {
   resetWorkspaceRemoteSizeCacheForTests,
   workspaceGoogleDriveRemoteConnect,

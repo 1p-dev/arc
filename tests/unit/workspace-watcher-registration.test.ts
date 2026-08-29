@@ -70,7 +70,7 @@ const workspaces = new Map<string, { id: string; localPath: string; kind?: strin
   ["ws-a", { id: "ws-a", localPath: "/base/workspaces/alpha" }],
 ]);
 
-vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceList: async () => [...workspaces.values()],
   workspaceGet: async (id: string) => workspaces.get(id) ?? null,
 }));

@@ -49,7 +49,7 @@ import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
 import {
   workspaceFindByLocalPath,
   ensureNamedWorkspaceForLocalPath,
-} from "../tools/workspace-manager.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import {
   listWorkspaceDirectory,
   readWorkspaceFileForDownload,

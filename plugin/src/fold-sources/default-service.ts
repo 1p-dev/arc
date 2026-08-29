@@ -9,7 +9,7 @@ import { optionalFoldSourceCredentialRef } from "easy/plugin-sdk/easy-fold";
 let singleton: Promise<FoldSourcesService> | undefined;
 
 async function resourceDerivedSourceIds(): Promise<ReadonlySet<string>> {
-  const { getContextSourceResourceSourceIds } = await import("../context-sources.js");
+  const { getContextSourceResourceSourceIds } = await import("easy/plugin-sdk/easy-context-sources");
   return getContextSourceResourceSourceIds();
 }
 
@@ -115,12 +115,12 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
       const { updateManualFoldSource } = await import("easy/plugin-sdk/context-sources");
       const { id: _id, ...input } = storeInput(source);
       updateManualFoldSource(source.id, input);
-      const { clearFoldSourceClientCache } = await import("../context-sources.js");
+      const { clearFoldSourceClientCache } = await import("easy/plugin-sdk/easy-context-sources");
       clearFoldSourceClientCache(source.id);
     },
 
     async setSourceLinkedToProject(sourceId, projectId, linked) {
-      const { addProjectSources, removeProjectSources } = await import("../context-sources.js");
+      const { addProjectSources, removeProjectSources } = await import("easy/plugin-sdk/easy-context-sources");
       if (linked) addProjectSources(projectId, [sourceId]);
       else removeProjectSources(projectId, [sourceId]);
     },
@@ -156,7 +156,7 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
     async linkCredential(sourceId, credentialRef, projectId) {
       const { linkFoldSourceCredential } = await import("easy/plugin-sdk/easy-fold");
       const linked = await linkFoldSourceCredential(sourceId, credentialRef, projectId);
-      const { clearFoldSourceClientCache } = await import("../context-sources.js");
+      const { clearFoldSourceClientCache } = await import("easy/plugin-sdk/easy-context-sources");
       clearFoldSourceClientCache(sourceId);
       return { grantCreated: linked.grantCreated };
     },
@@ -164,14 +164,14 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
     async unlinkCredential(sourceId, credentialRef) {
       const { revokeFoldSourceCredentialGrant } = await import("easy/plugin-sdk/easy-fold");
       await revokeFoldSourceCredentialGrant(sourceId, credentialRef);
-      const { clearFoldSourceClientCache } = await import("../context-sources.js");
+      const { clearFoldSourceClientCache } = await import("easy/plugin-sdk/easy-context-sources");
       clearFoldSourceClientCache(sourceId);
     },
 
     async deleteLegacyCredential(sourceId) {
       const { deleteFoldSourceCredential } = await import("easy/plugin-sdk/easy-fold");
       await deleteFoldSourceCredential(sourceId);
-      const { clearFoldSourceClientCache } = await import("../context-sources.js");
+      const { clearFoldSourceClientCache } = await import("easy/plugin-sdk/easy-context-sources");
       clearFoldSourceClientCache(sourceId);
     },
 

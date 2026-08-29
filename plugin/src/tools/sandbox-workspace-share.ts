@@ -17,13 +17,13 @@ import * as fs from "fs/promises";
 import { getConfigPath } from "easy/plugin-sdk/easy-paths";
 
 import { assertOwnerOrThrow } from "easy/plugin-sdk/easy-agents";
-import { workspaceGet } from "./workspace-manager.js";
+import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import {
   insertShare,
   deleteShare,
   getShare,
   listSharesForAgent,
-} from "../sandbox-workspaces.js";
+} from "easy/plugin-sdk/easy-workspaces";
 
 type AgentEntry = {
   id: string;

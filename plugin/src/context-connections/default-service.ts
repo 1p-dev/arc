@@ -9,7 +9,7 @@ import { projectWorkspaceOwnershipById } from "easy/plugin-sdk/easy-projects-sco
 let singleton: Promise<ContextConnectionsService> | undefined;
 
 async function sourceRecords(): Promise<ConnectionSourceRecord[]> {
-  const { getContextSourceResourceSourceIds, listSources } = await import("../context-sources.js");
+  const { getContextSourceResourceSourceIds, listSources } = await import("easy/plugin-sdk/easy-context-sources");
   const sources = listSources();
   const resourceDerivedSourceIds = getContextSourceResourceSourceIds(sources);
   return sources.map((source) => ({
@@ -216,7 +216,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     async listMemories() {
       const [{ listMemorySystems }, { listSources, resolveMemorySystemFoldSourceId }] = await Promise.all([
         import("easy/plugin-sdk/easy-knowledge"),
-        import("../context-sources.js"),
+        import("easy/plugin-sdk/easy-context-sources"),
       ]);
       const sources = listSources();
       return listMemorySystems().map((memory) => ({
@@ -233,8 +233,8 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
 
     async listWorkspaces() {
       const [{ workspaceList }, { listSources, sourceFoldProjectId }] = await Promise.all([
-        import("../tools/workspace-manager.js"),
-        import("../context-sources.js"),
+        import("easy/plugin-sdk/easy-workspaces"),
+        import("easy/plugin-sdk/easy-context-sources"),
       ]);
       const sourceIdByFoldProjectId = new Map<string, string>();
       for (const source of listSources()) {
@@ -270,7 +270,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async listProjectSourceLinks(projectId) {
-      const { getProjectSources } = await import("../context-sources.js");
+      const { getProjectSources } = await import("easy/plugin-sdk/easy-context-sources");
       return getProjectSources(projectId).map((link) => ({
         sourceId: link.sourceId,
         mutable: true,
@@ -279,12 +279,12 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async getProjectSourceIds(projectId) {
-      const { getProjectSourceIds } = await import("../context-sources.js");
+      const { getProjectSourceIds } = await import("easy/plugin-sdk/easy-context-sources");
       return getProjectSourceIds(projectId);
     },
 
     async setProjectSourceIds(projectId, sourceIds) {
-      const { setProjectSources } = await import("../context-sources.js");
+      const { setProjectSources } = await import("easy/plugin-sdk/easy-context-sources");
       setProjectSources(projectId, sourceIds);
     },
 
@@ -294,7 +294,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
         { listSources },
       ] = await Promise.all([
         import("../tools/context-search.js"),
-        import("../context-sources.js"),
+        import("easy/plugin-sdk/easy-context-sources"),
       ]);
       const requestedIds = new Set(sources.map((source) => source.id));
       return resolveContextSearchSources(

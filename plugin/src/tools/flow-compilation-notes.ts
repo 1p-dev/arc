@@ -17,7 +17,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { workspaceGet } from "./workspace-manager.js";
+import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import {
   requireWorkspaceAccess,
   type WorkspaceCallerContext,

@@ -184,7 +184,7 @@ describe("memory-system registry identity", () => {
     const { createMemorySpaceProvider } = await import(
       "../../plugin/src/memory-space-provider.js"
     );
-    const { workspaceCreate } = await import("../../plugin/src/tools/workspace-manager.js");
+    const { workspaceCreate } = await import("../../easyclaw/src/workspaces/manager.js");
     const workspacePath = path.join(stateDir, "workspace-alias");
     const physicalRoot = path.join(workspacePath, "physical-memory");
     const aliasRoot = path.join(workspacePath, "alias-memory");
@@ -247,7 +247,7 @@ describe("memory-system registry identity", () => {
       sameEngramTargetBinding,
       targetBindingFromMemorySpaceSnapshot,
     } = await import("../../easyclaw/src/engram/target-binding.js");
-    const { workspaceCreate } = await import("../../plugin/src/tools/workspace-manager.js");
+    const { workspaceCreate } = await import("../../easyclaw/src/workspaces/manager.js");
     const workspacePath = path.join(stateDir, "workspace-nested");
     const parentRoot = path.join(workspacePath, "parent");
     const childA = path.join(parentRoot, "memory", "child-a");
@@ -264,7 +264,7 @@ describe("memory-system registry identity", () => {
     // A snapshot needs a resolvable Fold source, otherwise it faults with
     // memory_fold_source_missing before it gets anywhere near the nested-root
     // freezing this test is about.
-    const { upsertSource } = await import("../../plugin/src/context-sources.js");
+    const { upsertSource } = await import("../../easyclaw/src/context-sources/service.js");
     upsertSource({
       id: "fold:parent-memory",
       type: "fold",

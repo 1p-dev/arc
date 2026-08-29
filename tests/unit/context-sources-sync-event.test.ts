@@ -8,16 +8,18 @@ const events = vi.hoisted(() => ({
   emitContextConnectionsUpdated: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
-  // importOriginal plus overrides: the seam carries the whole bus, the
-  // publishers and the store, and a factory naming only what this file stubs
-  // would blank the rest for every other importer in the graph.
+// The gateway module the service calls directly since chunk 08 moved it.
+// Mocking the `easy/plugin-sdk/easy-domain-events` subpath here would be an
+// inert double: a different module id, which nothing in this graph imports.
+// importOriginal plus overrides, because the publishers module carries more
+// than this file stubs and a factory naming only these would blank the rest.
+vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...events,
 }));
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { listSources, syncSources } from "../../plugin/src/context-sources.js";
+import { listSources, syncSources } from "../../easyclaw/src/context-sources/service.js";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 
 let directory: string;

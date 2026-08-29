@@ -142,7 +142,7 @@ import {
 } from "easy/plugin-sdk/easy-dynamic-tools";
 import { createJobWorkspaceRepairTool } from "./tools/job-workspace-repair.js";
 import { createWorkspaceCreateTool } from "./tools/workspace-create.js";
-import { ensureAgentWorkspaces } from "./tools/workspace-manager.js";
+import { ensureAgentWorkspaces } from "easy/plugin-sdk/easy-workspaces";
 import { provisionCoreAgentMemory } from "./core-agent-memory.js";
 import {
   createWorkspaceListTool,
@@ -425,7 +425,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
         })),
       );
       const { ensureFoldAttachedForAgentWorkspaces } = await import(
-        "./tools/fold-manager.js"
+        "easy/plugin-sdk/easy-fold"
       );
       const fold = await ensureFoldAttachedForAgentWorkspaces(api.logger, {
         agentIds: requiredAgentIds,

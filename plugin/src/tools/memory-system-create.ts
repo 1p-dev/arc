@@ -52,7 +52,7 @@ import {
   writeContractRequiresEngramCleanup,
 } from "easy/plugin-sdk/easy-knowledge";
 import { emitMemorySystemsUpdated } from "easy/plugin-sdk/easy-domain-events";
-import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "./workspace-manager.js";
+import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "easy/plugin-sdk/easy-workspaces";
 import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "easy/plugin-sdk/projects";
 import {
   setGlobalMemoryAccess,
@@ -704,10 +704,10 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         // creation and k8s tenants run fold's file watcher off, so without an
         // explicit reindex a re-created system with existing files sits at 0
         // memories forever.
-        let foldIndexing: import("./fold-manager.js").MemorySystemIndexOutcome | null = null;
+        let foldIndexing: import("easy/plugin-sdk/easy-fold").MemorySystemIndexOutcome | null = null;
         if (!foldProject) {
           try {
-            const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("./fold-manager.js");
+            const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("easy/plugin-sdk/easy-fold");
             const project = await attachFoldToMemorySystem(slug);
             if (project) {
               foldIndexing = await ensureMemorySystemIndexed(slug, { poll: true, timeoutMs: 15_000 });

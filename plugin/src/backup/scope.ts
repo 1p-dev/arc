@@ -18,7 +18,7 @@ import {
   listProjectFoldSources,
   type FoldSource,
 } from "easy/plugin-sdk/context-sources";
-import { getContextSourceResourceSourceIds } from "../context-sources.js";
+import { getContextSourceResourceSourceIds } from "easy/plugin-sdk/easy-context-sources";
 import { projectWorkspaceOwnershipById } from "easy/plugin-sdk/easy-projects-scope";
 
 const GLOBAL_TYPES = new Set<EntityType>(["skill", "systemNote"]);

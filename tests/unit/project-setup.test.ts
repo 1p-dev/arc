@@ -44,7 +44,7 @@ import {
   workspaceDelete,
   workspaceFindByLocalPath,
   workspaceGet,
-} from "../../plugin/src/tools/workspace-manager.js";
+} from "../../easyclaw/src/workspaces/manager.js";
 
 let directory: string;
 let previousWorkspaceBase: string | undefined;

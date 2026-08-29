@@ -1,5 +1,5 @@
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { workspaceSyncAll } from "../tools/workspace-manager.js";
+import { workspaceSyncAll } from "easy/plugin-sdk/easy-workspaces";
 import { classifySyncError } from "easy/plugin-sdk/easy-workspaces";
 import { refreshSyncOperation, rcloneRc } from "easy/plugin-sdk/easy-workspaces";
 

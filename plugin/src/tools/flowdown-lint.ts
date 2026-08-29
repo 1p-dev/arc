@@ -7,7 +7,7 @@ import { runPass1 } from "../../../flowdown/lib/pass1.js";
 import type { ParsedFlow, LintResult } from "../../../flowdown/lib/types.js";
 import { formatJSON } from "../../../flowdown/lib/format.js";
 import { buildPass2SystemPrompt, parsePass2Response } from "../../../flowdown/lib/pass2.js";
-import { workspaceGet } from "./workspace-manager.js";
+import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import { getAllAgentProfiles, isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import { listProjectSkills } from "easy/plugin-sdk/projects";
 import {

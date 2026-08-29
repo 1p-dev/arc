@@ -197,7 +197,7 @@ export async function teardownAgentRegistration(params: {
     const wsRows = db.prepare("SELECT id, foldProjectId FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string; foldProjectId: string | null }>;
     const { isFoldConfigured } = await import("easy/plugin-sdk/easy-fold");
     if (isFoldConfigured()) {
-      const { foldDetach } = await import("./tools/fold-manager.js");
+      const { foldDetach } = await import("easy/plugin-sdk/easy-fold");
       for (const ws of wsRows) {
         if (ws.foldProjectId) {
           try { await foldDetach(ws.id); } catch { /* non-critical */ }
@@ -294,7 +294,7 @@ export async function teardownAgentRegistration(params: {
     db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
     db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
     deleteLinksForEntity("agent", agentId);
-    const { cleanupDeletedAgentLegacyContextDefaults } = await import("./context-sources.js");
+    const { cleanupDeletedAgentLegacyContextDefaults } = await import("easy/plugin-sdk/easy-context-sources");
     const legacyCleanup = cleanupDeletedAgentLegacyContextDefaults(agentId);
     record(
       "plugin_db_rows",

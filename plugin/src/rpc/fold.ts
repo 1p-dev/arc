@@ -17,7 +17,7 @@ import {
   foldReindex,
   foldSearch,
   foldStatus,
-} from "../tools/fold-manager.js";
+} from "easy/plugin-sdk/easy-fold";
 
 function runtimeIds(value: unknown): string[] | undefined {
   if (value === undefined) return undefined;

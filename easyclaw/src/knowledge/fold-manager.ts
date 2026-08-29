@@ -7,9 +7,24 @@
 
 import * as path from "path";
 import * as fs from "node:fs";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { reindexFoldProject, type FoldReindexActionResult } from "easy/plugin-sdk/easy-fold";
-import { getFoldClient, getFoldBaseUrl, isFoldConfigured, type FoldProject, type FoldProjectStats, type FoldSearchResult, type FoldNotifyChangesResponse, type FoldMemory, type FoldHealthResponse } from "easy/plugin-sdk/easy-fold";
+import {
+  getOrchestrationDb as getDb,
+} from "../easy-db/orchestration-store.js";
+import {
+  reindexFoldProject,
+  type FoldReindexActionResult,
+} from "./fold-runtime/reindex.js";
+import {
+  getFoldBaseUrl,
+  getFoldClient,
+  isFoldConfigured,
+  type FoldHealthResponse,
+  type FoldMemory,
+  type FoldNotifyChangesResponse,
+  type FoldProject,
+  type FoldProjectStats,
+  type FoldSearchResult,
+} from "./fold-client.js";
 
 // Normalise a subdir param: strip leading/trailing slashes, reject "..", reject empty.
 function normaliseSubdir(subdir: string | undefined): string | undefined {
@@ -43,7 +58,9 @@ export async function foldHealth(): Promise<FoldHealthResponse> {
 // Path translation between the gateway's workspace tree and the path Fold
 // sees is the canon's (easyclaw/src/canon/paths.ts): re-exported so the
 // consumers that reach it through this module keep working.
-import { toFoldPath } from "easy/plugin-sdk/easy-paths";
+import {
+  toFoldPath,
+} from "../canon/paths.js";
 export { toFoldPath };
 
 // Path containment for Fold root_paths. Fold stores POSIX roots, but on a
@@ -174,7 +191,7 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
   const client = await getFoldClient();
   if (!client) return null;
 
-  const { getMemorySystem, registerMemorySystem, foldIndexedRoot } = await import("easy/plugin-sdk/easy-knowledge");
+  const { getMemorySystem, registerMemorySystem, foldIndexedRoot } = await import("./memory-systems.js");
   const row = getMemorySystem(slug);
   if (!row) return null;
 
@@ -417,7 +434,7 @@ async function adoptWorkspaceProjectForRoot(
  *  EMPTY, so without this a freshly created fold project stays invisible to
  *  context_search until someone runs an explicit sync. */
 function scheduleContextSourceSync(): void {
-  void import("../context-sources.js")
+  void import("../context-sources/service.js")
     .then((m) => m.syncSources())
     .catch(() => { /* best effort — the next explicit sync picks it up */ });
 }
@@ -472,7 +489,7 @@ export async function ensureMemorySystemIndexed(
   const client = await getFoldClient();
   if (!client || !isFoldConfigured()) return { status: "unbound", memory_count: null, source_files: 0 };
 
-  const { getMemorySystem, foldIndexedRoot } = await import("easy/plugin-sdk/easy-knowledge");
+  const { getMemorySystem, foldIndexedRoot } = await import("./memory-systems.js");
   const row = getMemorySystem(slug);
   const projectRef = row?.fold_project_id || row?.fold_project;
   if (!row || !projectRef) return { status: "unbound", memory_count: null, source_files: 0 };
@@ -570,7 +587,7 @@ export interface MemorySystemFoldStatus {
  * repair is `memory_systems.attach_fold` (verify-and-heal + index verify).
  */
 export async function getMemorySystemFoldStatus(slug: string): Promise<MemorySystemFoldStatus | null> {
-  const { getMemorySystem, foldIndexedRoot } = await import("easy/plugin-sdk/easy-knowledge");
+  const { getMemorySystem, foldIndexedRoot } = await import("./memory-systems.js");
   const row = getMemorySystem(slug);
   if (!row) return null;
 
@@ -681,7 +698,7 @@ export async function relocateFoldForMemorySystem(params: {
   const client = await getFoldClient();
   if (!client) throw new Error("fold_not_configured");
 
-  const { getMemorySystem, registerMemorySystem, foldIndexedRoot } = await import("easy/plugin-sdk/easy-knowledge");
+  const { getMemorySystem, registerMemorySystem, foldIndexedRoot } = await import("./memory-systems.js");
   const row = getMemorySystem(params.slug);
   if (!row) throw new Error("memory_system_not_found");
   const projectId = row.fold_project_id ?? row.fold_project;
@@ -876,7 +893,7 @@ export async function foldNotifyChangesForMemorySystem(
   const client = await getFoldClient();
   if (!client) return null;
 
-  const { getMemorySystem } = await import("easy/plugin-sdk/easy-knowledge");
+  const { getMemorySystem } = await import("./memory-systems.js");
   const row = getMemorySystem(slug);
   const projectRef = row?.fold_project_id || row?.fold_project;
   if (!projectRef) return null;

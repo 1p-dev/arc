@@ -9,8 +9,8 @@ const contextSourceMocks = vi.hoisted(() => ({
   searchTools: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/context-sources.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../plugin/src/context-sources.js")>()),
+vi.mock("../../easyclaw/src/context-sources/service.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/context-sources/service.js")>()),
   getClientForSource: contextSourceMocks.getClientForSource,
 }));
 
@@ -44,7 +44,7 @@ import {
   getProjectSourceIds,
   listSources,
   upsertSource,
-} from "../../plugin/src/context-sources.js";
+} from "../../easyclaw/src/context-sources/service.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
 import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";

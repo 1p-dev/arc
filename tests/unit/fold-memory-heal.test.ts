@@ -135,7 +135,7 @@ async function wipeRegistry(): Promise<void> {
 describe("ensureMemorySystemIndexed", () => {
   it("queues an incremental reindex when the index is empty and files exist", async () => {
     const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { ensureMemorySystemIndexed } = await import("../../plugin/src/tools/fold-manager.js");
+    const { ensureMemorySystemIndexed } = await import("../../easyclaw/src/knowledge/fold-manager.js");
 
     const root = path.join(stateDir, "ws-idx", "memories", "kb-idx");
     seedContractFiles(root);
@@ -156,7 +156,7 @@ describe("ensureMemorySystemIndexed", () => {
   });
 
   it("reports verified once the count moves during the poll", async () => {
-    const { ensureMemorySystemIndexed } = await import("../../plugin/src/tools/fold-manager.js");
+    const { ensureMemorySystemIndexed } = await import("../../easyclaw/src/knowledge/fold-manager.js");
     foldMock.getProjectStats
       .mockResolvedValueOnce({ total_memories: 0 })
       .mockResolvedValue({ total_memories: 3 });
@@ -168,7 +168,7 @@ describe("ensureMemorySystemIndexed", () => {
   });
 
   it("reports verify_failed when the count never moves", async () => {
-    const { ensureMemorySystemIndexed } = await import("../../plugin/src/tools/fold-manager.js");
+    const { ensureMemorySystemIndexed } = await import("../../easyclaw/src/knowledge/fold-manager.js");
     foldMock.getProjectStats.mockResolvedValue({ total_memories: 0 });
     foldMock.reindexProject.mockResolvedValue({ job_id: "j3", status: "queued", message: "" });
 
@@ -178,7 +178,7 @@ describe("ensureMemorySystemIndexed", () => {
   });
 
   it("is a no-op when the index already covers the files", async () => {
-    const { ensureMemorySystemIndexed } = await import("../../plugin/src/tools/fold-manager.js");
+    const { ensureMemorySystemIndexed } = await import("../../easyclaw/src/knowledge/fold-manager.js");
     foldMock.getProjectStats.mockResolvedValue({ total_memories: 5 });
     const out = await ensureMemorySystemIndexed("kb-idx");
     expect(out.status).toBe("indexed");
@@ -187,7 +187,7 @@ describe("ensureMemorySystemIndexed", () => {
 
   it("does not reindex an empty source dir", async () => {
     const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { ensureMemorySystemIndexed } = await import("../../plugin/src/tools/fold-manager.js");
+    const { ensureMemorySystemIndexed } = await import("../../easyclaw/src/knowledge/fold-manager.js");
     const root = path.join(stateDir, "ws-empty", "memories", "kb-empty");
     seedContractFiles(root);
     registerMemorySystem({
@@ -208,7 +208,7 @@ describe("ensureMemorySystemIndexed", () => {
 describe("attachFoldToMemorySystem migration guards", () => {
   it("never relocates a project claimed by a workspace — clears the bad binding and attaches fresh", async () => {
     const { registerMemorySystem, getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { attachFoldToMemorySystem } = await import("../../plugin/src/tools/fold-manager.js");
+    const { attachFoldToMemorySystem } = await import("../../easyclaw/src/knowledge/fold-manager.js");
 
     const ws = path.join(stateDir, "ws-claim");
     const root = path.join(ws, "memories", "kb-claim");
@@ -234,7 +234,7 @@ describe("attachFoldToMemorySystem migration guards", () => {
 
   it("keeps a shared legacy binding (content inside a claimed corpus project) and repairs the row halves", async () => {
     const { registerMemorySystem, getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { attachFoldToMemorySystem } = await import("../../plugin/src/tools/fold-manager.js");
+    const { attachFoldToMemorySystem } = await import("../../easyclaw/src/knowledge/fold-manager.js");
 
     const agentWs = path.join(stateDir, "agent-shared");
     const root = path.join(agentWs, "fold"); // 0.2.2 shape: system root IS <ws>/fold
@@ -256,7 +256,7 @@ describe("attachFoldToMemorySystem migration guards", () => {
 
   it("adopts an existing workspace project over the exact same root instead of creating a twin", async () => {
     const { registerMemorySystem, getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { attachFoldToMemorySystem } = await import("../../plugin/src/tools/fold-manager.js");
+    const { attachFoldToMemorySystem } = await import("../../easyclaw/src/knowledge/fold-manager.js");
 
     const agentWs = path.join(stateDir, "agent-adopt");
     const root = path.join(agentWs, "fold");
@@ -278,7 +278,7 @@ describe("attachFoldToMemorySystem migration guards", () => {
 
   it("refuses to heal a binding that names a different fold endpoint", async () => {
     const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { attachFoldToMemorySystem } = await import("../../plugin/src/tools/fold-manager.js");
+    const { attachFoldToMemorySystem } = await import("../../easyclaw/src/knowledge/fold-manager.js");
 
     const ws = path.join(stateDir, "ws-ep");
     const root = path.join(ws, "memories", "kb-ep");
@@ -301,7 +301,7 @@ describe("attachFoldToMemorySystem migration guards", () => {
 describe("getMemorySystemFoldStatus", () => {
   it("carries fold's skipped-file counts beside the verdict, and leaves them null when stats fail", async () => {
     const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { getMemorySystemFoldStatus } = await import("../../plugin/src/tools/fold-manager.js");
+    const { getMemorySystemFoldStatus } = await import("../../easyclaw/src/knowledge/fold-manager.js");
 
     const ws = path.join(stateDir, "ws-skips");
     const root = path.join(ws, "memories", "kb-skips");
@@ -332,7 +332,7 @@ describe("getMemorySystemFoldStatus", () => {
 
   it("classifies unbound / live / half_binding / dead_binding / stale_root", async () => {
     const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { getMemorySystemFoldStatus } = await import("../../plugin/src/tools/fold-manager.js");
+    const { getMemorySystemFoldStatus } = await import("../../easyclaw/src/knowledge/fold-manager.js");
 
     const ws = path.join(stateDir, "ws-status");
     const root = path.join(ws, "memories", "kb-status");
@@ -375,7 +375,7 @@ describe("getMemorySystemFoldStatus", () => {
 
   it("marks a claimed corpus project containing the content as live + shared", async () => {
     const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { getMemorySystemFoldStatus } = await import("../../plugin/src/tools/fold-manager.js");
+    const { getMemorySystemFoldStatus } = await import("../../easyclaw/src/knowledge/fold-manager.js");
 
     const agentWs = path.join(stateDir, "agent-status-shared");
     const root = path.join(agentWs, "fold");

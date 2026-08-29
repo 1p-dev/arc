@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { workspaceGet } from "../../plugin/src/tools/workspace-manager.js";
+import { workspaceGet } from "../../easyclaw/src/workspaces/manager.js";
 
 describe("workspaceGet reference resolution", () => {
   let root: string;

@@ -54,7 +54,7 @@ import { clearJobs, deleteJob, listJobsPaged, listJobsView } from "easy/plugin-s
 import { filterSearchHitsForProject } from "../../plugin/src/rpc/search-events.js";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 import { createProjectListTool } from "../../plugin/src/tools/project-list.js";
-import { ensureNamedWorkspaceForLocalPath } from "../../plugin/src/tools/workspace-manager.js";
+import { ensureNamedWorkspaceForLocalPath } from "../../easyclaw/src/workspaces/manager.js";
 
 let directory: string;
 let databasePath: string;

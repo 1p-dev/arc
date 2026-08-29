@@ -41,7 +41,7 @@ import {
   setDbPathForTests,
   sqlParams,
 } from "easy/plugin-sdk/easy-orchestration-db";
-import { listSources } from "../../plugin/src/context-sources.js";
+import { listSources } from "../../easyclaw/src/context-sources/service.js";
 import { createProject, deleteProject, getProject, linkEntity } from "easy/plugin-sdk/projects";
 import { resolveSelection } from "../../plugin/src/backup/deps.js";
 import {

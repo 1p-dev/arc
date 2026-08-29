@@ -9,7 +9,7 @@ import type {
   MemorySpaceSelector,
   MemorySpaceSnapshot,
 } from "easy/plugin-sdk/memory-spaces";
-import { resolveMemorySystemFoldSourceId } from "./context-sources.js";
+import { resolveMemorySystemFoldSourceId } from "easy/plugin-sdk/easy-context-sources";
 import {
   getMemorySystem,
   listMemorySystems,
@@ -39,7 +39,7 @@ import {
   listProjectsForEntity,
 } from "easy/plugin-sdk/projects";
 import { handleSearchWithHits } from "./tools/context-search.js";
-import { workspaceList } from "./tools/workspace-manager.js";
+import { workspaceList } from "easy/plugin-sdk/easy-workspaces";
 import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 import {
   createWorkspaceDirectory,

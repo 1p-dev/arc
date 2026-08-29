@@ -101,7 +101,7 @@ export async function deprovisionSandboxUser(agentId: string): Promise<void> {
 
 import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
 import { avatarAssetsDir, WORKER_PLUGIN_TOOLS } from "../agent-provision.js";
-import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "./workspace-manager.js";
+import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "easy/plugin-sdk/easy-workspaces";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { deleteLinksForEntity } from "easy/plugin-sdk/projects";
 import { ensureProjectEntityLinked } from "easy/plugin-sdk/easy-projects-scope";
@@ -455,7 +455,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       if (agentWorkspaceId) {
         try {
           const [{ foldAttach }, { isFoldConfigured }] = await Promise.all([
-            import("./fold-manager.js"),
+            import("easy/plugin-sdk/easy-fold"),
             import("easy/plugin-sdk/easy-fold"),
           ]);
           if (isFoldConfigured()) {

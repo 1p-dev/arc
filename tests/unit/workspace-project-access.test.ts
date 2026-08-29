@@ -52,7 +52,7 @@ import {
   workspaceList,
   workspaceSetDefault,
   workspaceUpdate,
-} from "../../plugin/src/tools/workspace-manager.js";
+} from "../../easyclaw/src/workspaces/manager.js";
 import { createFlowdownLintTool } from "../../plugin/src/tools/flowdown-lint.js";
 import { createFlowCompilationNotesTool } from "../../plugin/src/tools/flow-compilation-notes.js";
 import { createSaveMemoryTool } from "../../plugin/src/tools/save-memory.js";

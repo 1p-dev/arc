@@ -18,9 +18,14 @@
  * simply START WORKING as grants under the proxy tools -- no migration; the
  * legacy `mountPath` column is ignored (kept in the schema so old rows load).
  */
-import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
-import { workspaceGet } from "./tools/workspace-manager.js";
-import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
+import {
+  getOrchestrationDb as getDb,
+  sqlParams,
+} from "../easy-db/orchestration-store.js";
+import { workspaceGet } from "./manager.js";
+import {
+  Workspace,
+} from "../orchestration/types.js";
 
 export interface SandboxWorkspaceShare {
   agentId: string;

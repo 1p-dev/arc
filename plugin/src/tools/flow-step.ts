@@ -40,7 +40,7 @@ import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { resolveFlow } from "../../../flowdown/lib/resolver.js";
 import { buildBranchMap } from "../../../flowdown/lib/stateMachine.js";
 import { resolveNextIndex, escalationFor } from "../../../flowdown/lib/stepper.js";
-import { workspaceFindByLocalPath, workspaceGet } from "./workspace-manager.js";
+import { workspaceFindByLocalPath, workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import { getRun } from "../flowRegistry.js";
 import { listAsks, markCompleted } from "../runtime/pendingAsks.js";
 import { publishEvent } from "../runtime/eventBus.js";

@@ -12,7 +12,7 @@ const sources = vi.hoisted(() => ({
   searchStatus: async (): Promise<unknown> => ({ version: "0.3.174" }),
 }));
 
-vi.mock("../../plugin/src/tools/fold-manager.js", () => ({
+vi.mock("../../easyclaw/src/knowledge/fold-manager.js", () => ({
   foldStatus: () => ({ configured: sources.foldConfigured }),
   foldHealth: () => sources.foldHealth(),
 }));

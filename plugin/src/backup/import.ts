@@ -66,7 +66,7 @@ import {
   addProjectFoldSource,
   listManualFoldSources,
 } from "easy/plugin-sdk/context-sources";
-import { getContextSourceResourceSourceIds } from "../context-sources.js";
+import { getContextSourceResourceSourceIds } from "easy/plugin-sdk/easy-context-sources";
 import {
   createImport,
   getImport,

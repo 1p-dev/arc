@@ -31,7 +31,7 @@ import {
   listSources,
   setProjectSources,
   upsertSource,
-} from "../../plugin/src/context-sources.js";
+} from "../../easyclaw/src/context-sources/service.js";
 import { createProject, listLinksForProject, setProjectLink } from "easy/plugin-sdk/projects";
 import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
 import {

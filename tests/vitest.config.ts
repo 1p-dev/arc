@@ -361,6 +361,12 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-jobs-core.ts"),
       },
       {
+        // Migration seam. Source rather than dist, like the rest of the easy-*
+        // seams: the suites drive the module the gateway actually ships.
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-context-sources$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-context-sources.ts"),
+      },
+      {
         // LAST RESORT, and it must stay last: every explicit entry above wins, including
         // the ones that deliberately point at dist. This catches the subpaths a suite
         // never imports but its GRAPH reaches -- a gateway module pulls the plugin

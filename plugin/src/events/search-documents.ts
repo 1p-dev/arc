@@ -2,7 +2,7 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { getJob, listActivities, listRuns, listTasks } from "easy/plugin-sdk/easy-jobs";
-import { workspaceGet, workspaceList } from "../tools/workspace-manager.js";
+import { workspaceGet, workspaceList } from "easy/plugin-sdk/easy-workspaces";
 import type { Job, Run, Task, TaskActivity } from "easy/plugin-sdk/easy-orchestration";
 
 export type SearchDocumentType = "job" | "task" | "workspace_file";

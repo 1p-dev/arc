@@ -6,7 +6,7 @@ import * as path from "node:path";
 // host-site.ts pulls in workspace + subagent runtime helpers we don't need for
 // the migration logic. Stub them so importing the module stays light (same
 // pattern as tests/unit/providers-tool.test.ts).
-vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceGet: async () => undefined,
 }));
 vi.mock("easy/plugin-sdk/easy-gateway", () => ({

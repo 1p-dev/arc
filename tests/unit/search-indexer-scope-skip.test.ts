@@ -19,7 +19,7 @@ import type { DomainEvent, DomainEventSink } from "easy/plugin-sdk/easy-domain-e
 
 let workspace: { id: string; localPath: string; name?: string; slug?: string; description?: string } | null = null;
 
-vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceGet: async () => workspace,
   workspaceList: async () => (workspace ? [workspace] : []),
 }));

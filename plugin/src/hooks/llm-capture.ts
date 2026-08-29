@@ -9,7 +9,7 @@ import {
   setLlmInputCapture,
   summariseTools,
 } from "../prompt-capture.js";
-import { workspaceList } from "../tools/workspace-manager.js";
+import { workspaceList } from "easy/plugin-sdk/easy-workspaces";
 import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
 import {
   clearFailures,

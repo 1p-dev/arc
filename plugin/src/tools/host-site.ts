@@ -33,7 +33,7 @@ import * as path from "path";
 import * as crypto from "crypto";
 
 import { writeFileAtomic } from "easy/plugin-sdk/easy-infra";
-import { workspaceGet } from "./workspace-manager.js";
+import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import type { AppSpec, AppState, AppUrlBinding, SiteKind } from "./host-app/types.js";
 import { DEFAULT_RESPAWN_POLICY } from "./host-app/types.js";
 import {

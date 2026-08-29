@@ -19,7 +19,7 @@ import {
   getClientForSource,
   getSource,
   listSources,
-} from "../../plugin/src/context-sources.js";
+} from "../../easyclaw/src/context-sources/service.js";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   linkFoldSourceCredential,

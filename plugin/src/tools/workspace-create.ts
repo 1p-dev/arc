@@ -1,4 +1,4 @@
-import { workspaceCreate } from "./workspace-manager.js";
+import { workspaceCreate } from "easy/plugin-sdk/easy-workspaces";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 import { setProjectLink } from "easy/plugin-sdk/projects";
 import {

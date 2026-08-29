@@ -1,41 +1,52 @@
 import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
+import {
+  getOrchestrationDb as getDb,
+  sqlParams,
+} from "../easy-db/orchestration-store.js";
 import {
   deleteLinksForEntity,
   listProjects,
   resolveProjectIdByIdOrName,
-} from "easy/plugin-sdk/projects";
-import { ensureProjectEntityLinked } from "easy/plugin-sdk/easy-projects-scope";
+} from "../projects/store.js";
+import {
+  ensureProjectEntityLinked,
+} from "../projects/entity-links.js";
 import {
   emitWorkspaceDeleted,
   emitWorkspaceFilesUpdated,
   emitWorkspaceUpdated,
-} from "easy/plugin-sdk/easy-domain-events";
-import type {
+} from "../infra/domain-events/publishers.js";
+import {
   SyncDirection,
   SyncOperationStatus,
   Workspace,
   WorkspaceMountPoint,
-} from "easy/plugin-sdk/easy-orchestration";
+} from "../orchestration/types.js";
 import {
   resolveWorkspaceBase,
+} from "./files.js";
+import {
   assessMountMirror,
   assessWorkspaceMountCapacity,
   classifySyncError,
   cleanMountPath,
   describeMountConflict,
-  enqueueSync,
   findMountOverlaps,
-  forgetSyncStateForMount,
-  forgetSyncStateForWorkspace,
   isScheduledSyncCircuitOpen,
   shouldSkipScheduledSync,
   syncErrorNeedsResync,
   type MountPathInfo,
   type WorkspaceMountCapacityDecision,
-} from "easy/plugin-sdk/easy-workspaces";
+} from "./mounts.js";
+import {
+  enqueueSync,
+} from "./sync-queue.js";
+import {
+  forgetSyncStateForMount,
+  forgetSyncStateForWorkspace,
+} from "./sync-baselines.js";
 import {
   pollOperationToCompletion,
   rcloneRc,
@@ -44,10 +55,14 @@ import {
   workspaceRemoteMkdir,
   workspaceRemoteSize,
   workspaceSyncMount,
-} from "easy/plugin-sdk/easy-workspaces";
-import { foldDetach } from "./fold-manager.js";
-import { isFoldConfigured } from "easy/plugin-sdk/easy-fold";
-import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
+} from "./sync.js";
+import { foldDetach } from "../knowledge/fold-manager.js";
+import {
+  isFoldConfigured,
+} from "../knowledge/fold-client.js";
+import {
+  ENGRAM_AGENT_ID,
+} from "../agents/policy/system-agents.js";
 
 function assertMutableWorkspace(row: Record<string, unknown>): void {
   if (row.agentId === ENGRAM_AGENT_ID) {

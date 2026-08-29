@@ -22,7 +22,7 @@ import {
   workspaceMountList,
   workspaceMountRemove,
   workspaceSyncAll,
-} from "./workspace-manager.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import { classifySyncError, defaultLocalSubPathFor } from "easy/plugin-sdk/easy-workspaces";
 import {
   parseSyncError,

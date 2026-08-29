@@ -23,7 +23,7 @@ import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { upsertFoldSource } from "../../easyclaw/src/context-sources/store.js";
 import { getContextConnectionsService } from "../../plugin/src/context-connections/default-service.js";
-import { listSources } from "../../plugin/src/context-sources.js";
+import { listSources } from "../../easyclaw/src/context-sources/service.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { setGlobalMemoryAccess, setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
 import { createProject, setGlobalLink, setProjectLink } from "easy/plugin-sdk/projects";

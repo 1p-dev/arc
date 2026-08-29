@@ -30,13 +30,20 @@ const configRuntime = vi.hoisted(() => ({
   writeError: undefined as unknown,
 }));
 
-vi.mock("easy/plugin-sdk/easy-orchestration-db", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/easy-orchestration-db")>();
+// The double sits on the STORE, not on the `easy-orchestration-db` seam that
+// re-exports it. Two paths open this database during a delete -- the plugin's
+// `agent-delete-core.ts` through the seam, and the gateway's Memory Space
+// registry directly since chunk 08 moved it -- and a double on the seam is
+// inert for the second. It was: the `memory_space_registrations` step went on
+// succeeding while the test claimed the database could not open.
+vi.mock("../../easyclaw/src/easy-db/orchestration-store.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../easyclaw/src/easy-db/orchestration-store.js")>();
   return {
     ...actual,
-    getDb: (...args: Parameters<typeof actual.getDb>) => {
+    getOrchestrationDb: (...args: Parameters<typeof actual.getOrchestrationDb>) => {
       if (dbRuntime.openError) throw dbRuntime.openError;
-      return actual.getDb(...args);
+      return actual.getOrchestrationDb(...args);
     },
   };
 });

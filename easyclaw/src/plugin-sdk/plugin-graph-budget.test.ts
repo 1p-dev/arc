@@ -271,7 +271,7 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // which erases.
     // Measured 2026-08-29 with the metafile method above; reaches no channel
     // extension.
-    { subpath: "easy-workspaces", modules: 144 },
+    { subpath: "easy-workspaces", modules: 3619 },
     { subpath: "easy-paths", modules: 5 },
     { subpath: "easy-infra", modules: 7 },
     { subpath: "easy-platform", modules: 7 },
@@ -351,11 +351,13 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // its own. Making the config write lazy again was tried and measured: it
     // changes nothing, because the vault runtime carries the config graph
     // whatever this module does. The client itself is a fetch wrapper over the
-    // gate helper and costs a handful. 08g's shared re-index guard is the
+    // gate helper and costs a handful. 3,490 -> 3,613 is 08k's Fold manager,
+    // which reads the Memory Space registry and the context-source store: the
+    // same projects graph every seam in this neighbourhood already carries. 08g's shared re-index guard is the
     // single module of the 3,489 -> 3,490: it takes a client by parameter and
     // imports nothing but types. Measured by scripts/add-seam.mjs with the
     // metafile method above; reaches no channel extension.
-    { subpath: "easy-fold", modules: 3490 },
+    { subpath: "easy-fold", modules: 3613 },
     // Chunk 15's job core (`src/jobs/model/`): the Project boundary a job's agent selection is
     // scoped by, the resume-limit and dirty-completion predicates, the living
     // plan's outstanding stages, and the coordination context every coordinator
@@ -402,6 +404,15 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // Measured by scripts/add-seam.mjs with the metafile method above; reaches
     // no channel extension.
     { subpath: "easy-knowledge", modules: 3590 },
+    // Chunk 08's context-source SERVICE (distinct from the older
+    // `context-sources` subpath, which is the store beneath it): the dynamic
+    // Fold source registry, the per-project connections, the resource-derived
+    // bindings and the per-source client cache. 3,613 is the store plus the
+    // projects graph plus the Fold client, all of which the plugin already
+    // reached through `easy/plugin-sdk/context-sources`, `projects` and this
+    // chunk's own `easy-fold`. Measured by scripts/add-seam.mjs with the
+    // metafile method above; reaches no channel extension.
+    { subpath: "easy-context-sources", modules: 3613 },
   ];
 
 describe("migration seam import graph budget", () => {

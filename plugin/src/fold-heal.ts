@@ -142,7 +142,12 @@ export async function runFoldBindingHealSweep(opts: {
   if (!client) return skipped("fold_not_configured");
 
   const { listMemorySystems, foldIndexedRoot } = await import("easy/plugin-sdk/easy-knowledge");
-  const { attachFoldToMemorySystem, ensureMemorySystemIndexed, toFoldPath } = await import("./tools/fold-manager.js");
+  const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import(
+    "easy/plugin-sdk/easy-fold"
+  );
+  // The Fold path mapping is the canon's, taken directly rather than through
+  // the Fold manager's re-export: one source of truth for a path helper.
+  const { toFoldPath } = await import("easy/plugin-sdk/easy-paths");
 
   const result: HealSweepResult = { ran: true, healed: [], failed: [], orphansDeleted: [], orphansReported: [], workspaceBindingsCleared: [] };
 
@@ -195,7 +200,7 @@ export async function runFoldBindingHealSweep(opts: {
     }
     if (result.workspaceBindingsCleared.length > 0) {
       try {
-        const { ensureFoldAttachedForAgentWorkspaces } = await import("./tools/fold-manager.js");
+        const { ensureFoldAttachedForAgentWorkspaces } = await import("easy/plugin-sdk/easy-fold");
         const re = await ensureFoldAttachedForAgentWorkspaces(logger);
         logger?.info?.(`[fold-heal] auto-attach after dead-binding clear: attached=${re.attached} failed=${re.failed}`);
       } catch (err) {
@@ -436,7 +441,7 @@ export async function runFoldEmptyIndexProbe(opts?: { logger?: Log }): Promise<E
   if (!client) return result;
 
   const { listMemorySystems } = await import("easy/plugin-sdk/easy-knowledge");
-  const { ensureMemorySystemIndexed, countFilesUnder } = await import("./tools/fold-manager.js");
+  const { ensureMemorySystemIndexed, countFilesUnder } = await import("easy/plugin-sdk/easy-fold");
 
   for (const row of listMemorySystems()) {
     if (!row.fold_project_id && !row.fold_project) continue;

@@ -28,8 +28,8 @@ import {
   deleteShare,
   getShare,
   listSharesForAgent,
-} from "../sandbox-workspaces.js";
-import { workspaceGet } from "./workspace-manager.js";
+} from "easy/plugin-sdk/easy-workspaces";
+import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 type Edits = {
   group?: string;
   alsoAllow?: string[];

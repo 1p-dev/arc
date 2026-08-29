@@ -142,7 +142,7 @@ export function createMemorySystemGetTool() {
         // Best-effort live indexing status. "Did my content index?" is the
         // question this tool gets asked right after a write, and the registry
         // row alone cannot answer it. A fold outage must not fail the get.
-        const foldStatus = await import("./fold-manager.js")
+        const foldStatus = await import("easy/plugin-sdk/easy-fold")
           .then(({ getMemorySystemFoldStatus }) => getMemorySystemFoldStatus(detail.slug))
           .catch(() => null);
         return ok({
@@ -398,7 +398,7 @@ export function createMemorySystemRegisterTool() {
         // readable slug for the `fold:<slug>` source ID derivation.
         if (foldProject || foldProjectId) {
           try {
-            const { listSources, getSource } = await import("../context-sources.js");
+            const { listSources, getSource } = await import("easy/plugin-sdk/easy-context-sources");
             type FoldSourceCfg = { slug?: string; projectId?: string; url?: string; tokenVar?: string };
             if (foldProjectId) {
               for (const s of listSources()) {
@@ -612,7 +612,7 @@ export function createFoldRelocateTool() {
             : undefined;
         const reindex = params.reindex === true;
 
-        const { relocateFoldForMemorySystem } = await import("./fold-manager.js");
+        const { relocateFoldForMemorySystem } = await import("easy/plugin-sdk/easy-fold");
         const out = await relocateFoldForMemorySystem({ slug, newSystemRoot, newWorkspacePath, reindex });
         log("fold_relocate", { slug, new_system_root: newSystemRoot, root_path: out.rootPath, reindex, job_id: out.jobId });
         emitMemorySystemsUpdated(slug, { action: "fold_relocate" });
@@ -776,7 +776,7 @@ export function createMemorySystemAttachFoldTool() {
         // exactly the broken states it exists for (easy-support-kb).
         const hadBinding = !!(row.fold_project || row.fold_project_id);
 
-        const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("./fold-manager.js");
+        const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("easy/plugin-sdk/easy-fold");
         const project = await attachFoldToMemorySystem(slug);
         if (!project) {
           return err("attach_failed", `Fold attach for "${slug}" did not complete — check the gateway log ([memory-systems]/[fold]) and retry.`);

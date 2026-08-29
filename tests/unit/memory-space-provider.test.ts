@@ -112,7 +112,7 @@ vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
   ),
 }));
 
-vi.mock("../../plugin/src/context-sources.js", () => ({
+vi.mock("../../easyclaw/src/context-sources/service.js", () => ({
   resolveMemorySystemFoldSourceId: vi.fn(() => mocks.foldSourceId),
 }));
 
@@ -130,7 +130,7 @@ vi.mock("../../plugin/src/skills-sync.js", () => ({
   readCanonicalBundledSkill: mocks.readCanonicalBundledSkill,
 }));
 
-vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceList: vi.fn(async () => [{ id: "workspace-1", localPath: mocks.workspaceRoot }]),
 }));
 

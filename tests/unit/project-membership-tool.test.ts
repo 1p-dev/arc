@@ -33,7 +33,7 @@ import { createProjectSessionsTool } from "../../plugin/src/tools/project-sessio
 import { createProjectGetTool } from "../../plugin/src/tools/project-get.js";
 import { createProjectCurrentTool } from "../../plugin/src/tools/project-current.js";
 import { createProjectAdminTool } from "../../plugin/src/tools/project-admin.js";
-import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";
+import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
 import {
   sessionIndexGetProjectId,
   sessionIndexSetProjectId,

@@ -14,7 +14,7 @@ import {
   resolveProjectResourceAccess,
   type EffectiveProjectResourceAccess,
 } from "easy/plugin-sdk/easy-workspaces";
-import { workspaceGet, workspaceList } from "./tools/workspace-manager.js";
+import { workspaceGet, workspaceList } from "easy/plugin-sdk/easy-workspaces";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { listMemorySystems } from "easy/plugin-sdk/easy-knowledge";
 import { resolveMemorySystemAccess } from "easy/plugin-sdk/easy-knowledge";

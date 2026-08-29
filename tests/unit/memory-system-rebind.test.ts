@@ -741,7 +741,7 @@ describe("scanForMemorySystems duplicate guard", () => {
 describe("attachFoldToMemorySystem verify-and-heal", () => {
   it("repairs a half-binding (id only) when the project root is healthy", async () => {
     const { registerMemorySystem, getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { attachFoldToMemorySystem } = await import("../../plugin/src/tools/fold-manager.js");
+    const { attachFoldToMemorySystem } = await import("../../easyclaw/src/knowledge/fold-manager.js");
 
     const ws = path.join(stateDir, "ws-half");
     const root = path.join(ws, "memories", "kb-half");
@@ -770,7 +770,7 @@ describe("attachFoldToMemorySystem verify-and-heal", () => {
 
   it("relocates the project when its root is stale (system moved)", async () => {
     const { registerMemorySystem, getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { attachFoldToMemorySystem } = await import("../../plugin/src/tools/fold-manager.js");
+    const { attachFoldToMemorySystem } = await import("../../easyclaw/src/knowledge/fold-manager.js");
 
     const ws = path.join(stateDir, "ws-stale");
     const root = path.join(ws, "memories", "kb-stale");
@@ -803,7 +803,7 @@ describe("attachFoldToMemorySystem verify-and-heal", () => {
 
   it("clears a dead binding (project deleted) and attaches a fresh project", async () => {
     const { registerMemorySystem, getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
-    const { attachFoldToMemorySystem } = await import("../../plugin/src/tools/fold-manager.js");
+    const { attachFoldToMemorySystem } = await import("../../easyclaw/src/knowledge/fold-manager.js");
 
     const ws = path.join(stateDir, "ws-dead");
     const root = path.join(ws, "memories", "kb-dead");
