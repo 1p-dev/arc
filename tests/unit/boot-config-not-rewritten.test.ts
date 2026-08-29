@@ -40,8 +40,15 @@ import { checkAndFixModelRouting } from "../../plugin/src/model-routing-check.js
  *    skips entirely when the easy-models extension is not installed beside it.
  *  - `checkAndFixModelRouting` -- rewrites stale curated pins; the fixture pins
  *    no models at all, so it finds no edits.
+ *  - the `plugin-data-migration` pass (`plugin/src/boot/init.ts:527`) -- NOT
+ *    EXERCISABLE IN ISOLATION: it is written inline in the boot body rather than
+ *    in a module this test can import, so the list is complete but the run below
+ *    is four of five. It is SKIP_WRITE unless `pluginData` exists (it does not
+ *    here), it moves `preloadSkills` into `plugin-state.json` and deletes
+ *    `pluginData`, and it never reads or writes `models.providers` -- so it
+ *    cannot touch a key the retired scrubs took even when it does write.
  *
- * A fifth writer appearing in the chain does not fail this test by itself, which
+ * A sixth writer appearing in the chain does not fail this test by itself, which
  * is what `config-writer-boundary.test.ts` is for. What fails here is any of
  * them touching a key the retired scrubs used to take.
  */
