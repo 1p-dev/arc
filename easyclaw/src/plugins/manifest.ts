@@ -268,6 +268,13 @@ export type OpenClawPackageStartup = {
    * startup surface needed before the server starts listening.
    */
   deferConfiguredChannelFullLoadUntilAfterListen?: boolean;
+  /**
+   * Opt-in for a bundled channel plugin whose channel id is not one of the
+   * built-in chat channels, so it has no static setup catalogue entry: the
+   * gateway registers it at startup whenever it is enabled, before any account
+   * exists, so its catalogue metadata and config hot-reload rule are present.
+   */
+  registerChannelBeforeConfigured?: boolean;
 };
 
 export type OpenClawPackageManifest = {

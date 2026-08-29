@@ -87,8 +87,11 @@ export function resolveGatewayStartupPluginIds(params: {
       if (plugin.channels.length > 0) {
         // Built-in channels already have a static setup catalogue and stay lazy
         // until configured. Enabled external channels must register, however, so
-        // their setup metadata appears before the first account exists.
-        return plugin.origin !== "bundled";
+        // their setup metadata appears before the first account exists; so does
+        // a bundled channel whose manifest opts in (`openclaw.startup
+        // .registerChannelBeforeConfigured`), because its channel id is not a
+        // built-in one and it has no static catalogue entry to fall back on.
+        return plugin.origin !== "bundled" || plugin.startupRegisterChannelBeforeConfigured === true;
       }
       if (plugin.origin !== "bundled") {
         return true;

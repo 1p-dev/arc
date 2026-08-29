@@ -60,6 +60,7 @@ export type PluginManifestRecord = {
   source: string;
   setupSource?: string;
   startupDeferConfiguredChannelFullLoadUntilAfterListen?: boolean;
+  startupRegisterChannelBeforeConfigured?: boolean;
   manifestPath: string;
   schemaCacheKey?: string;
   configSchema?: Record<string, unknown>;
@@ -196,6 +197,8 @@ function buildRecord(params: {
     startupDeferConfiguredChannelFullLoadUntilAfterListen:
       params.candidate.packageManifest?.startup?.deferConfiguredChannelFullLoadUntilAfterListen ===
       true,
+    startupRegisterChannelBeforeConfigured:
+      params.candidate.packageManifest?.startup?.registerChannelBeforeConfigured === true,
     manifestPath: params.manifestPath,
     schemaCacheKey: params.schemaCacheKey,
     configSchema: params.configSchema,

@@ -335,6 +335,8 @@ describe("stageBundledPluginRuntime", () => {
     expect(manifestRegistry.plugins[0]?.startupDeferConfiguredChannelFullLoadUntilAfterListen).toBe(
       true,
     );
+    // The sibling flag rides the same `startup` block; absent here, so false.
+    expect(manifestRegistry.plugins[0]?.startupRegisterChannelBeforeConfigured).toBe(false);
   });
 
   it("removes stale runtime plugin directories that are no longer in dist", () => {

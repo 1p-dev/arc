@@ -154,9 +154,44 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
     ).toEqual(["email"]);
   });
 
+  it("registers a bundled channel that declares registerChannelBeforeConfigured when it is enabled and has no account", () => {
+    // `email` is not a built-in chat channel, so it has no static setup
+    // catalogue entry: the registration is what lists it on the Communications
+    // page before the first account exists and gives channels.email its
+    // hot-reload rule. The manifest opts in; nothing else changes.
+    loadPluginManifestRegistry.mockReturnValue(
+      bundledEmailRegistry({ startupRegisterChannelBeforeConfigured: true }),
+    );
+
+    expect(
+      resolveGatewayStartupPluginIds({
+        config: allowListedConfig,
+        workspaceDir: "/tmp",
+        env: process.env,
+      }),
+    ).toEqual(["email"]);
+  });
+
+  it("registers the flagged bundled channel from its manifest default alone, with no allowlist and no entry", () => {
+    loadPluginManifestRegistry.mockReturnValue(
+      bundledEmailRegistry({
+        startupRegisterChannelBeforeConfigured: true,
+        enabledByDefault: true,
+      }),
+    );
+
+    expect(
+      resolveGatewayStartupPluginIds({
+        config: {} as OpenClawConfig,
+        workspaceDir: "/tmp",
+        env: process.env,
+      }),
+    ).toEqual(["email"]);
+  });
+
   it("keeps a bundled non-built-in channel lazy until configured when its manifest says nothing", () => {
-    // Pinned before R3's startup commit for the email row; stays true for every
-    // other bundled channel (matrix here) after it.
+    // Every other bundled channel (matrix here) keeps the built-in rule: no
+    // flag, no registration until an account is configured.
     expect(
       resolveGatewayStartupPluginIds({
         config: {
@@ -170,6 +205,9 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
 
   it("does not register a bundled email channel that the operator disabled", () => {
     listPotentialConfiguredChannelIds.mockReturnValue([]);
+    loadPluginManifestRegistry.mockReturnValue(
+      bundledEmailRegistry({ startupRegisterChannelBeforeConfigured: true }),
+    );
 
     expect(
       resolveGatewayStartupPluginIds({
@@ -186,6 +224,10 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
   });
 
   it("does not register a bundled email channel that a denylist blocks", () => {
+    loadPluginManifestRegistry.mockReturnValue(
+      bundledEmailRegistry({ startupRegisterChannelBeforeConfigured: true }),
+    );
+
     expect(
       resolveGatewayStartupPluginIds({
         config: {

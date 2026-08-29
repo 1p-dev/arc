@@ -35,6 +35,12 @@ describe("email bundled-extension declarations", () => {
     expect(manifest.enabledByDefault).toBe(true);
   });
 
+  it("asks the gateway to register it at startup before any account exists", () => {
+    // Without this the bundled channel stays lazy until configured, and a tenant
+    // with no account loses the Email card and the channels.email hot-reload rule.
+    expect(packageJson.openclaw.startup).toEqual({ registerChannelBeforeConfigured: true });
+  });
+
   it("pins its transports exactly and stages them into dist at build time", () => {
     for (const name of ["imapflow", "mailparser", "nodemailer", "marked", "zod"]) {
       expect(packageJson.dependencies[name], name).toMatch(/^\d+\.\d+\.\d+$/);
@@ -62,5 +68,6 @@ describe("email bundled-extension declarations", () => {
       enabledByDefault: true,
     });
     expect(entry?.packageManifest?.channel?.id).toBe("email");
+    expect(entry?.packageManifest?.startup).toEqual({ registerChannelBeforeConfigured: true });
   });
 });
