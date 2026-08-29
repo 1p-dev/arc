@@ -82,7 +82,7 @@ vi.mock("../../easyclaw/src/agents/tools/serve-file.js", async (importOriginal) 
   removeServedFile: mocks.removeServedFile,
 }));
 
-import { createWhatsAppConnectTool } from "../../plugin/src/tools/whatsapp-connect.js";
+import { createWhatsAppConnectTool } from "../../easyclaw/src/agents/tools/whatsapp-connect.js";
 
 type Control = {
   start?: { qrDataUrl?: string; message: string };

@@ -72,7 +72,7 @@ import {
   createDebugSessionReadTool,
   createLogsQueryTool,
 } from "easy/plugin-sdk/easy-diagnostic-tools";
-import { createWhatsAppConnectTool } from "./tools/whatsapp-connect.js";
+import { createWhatsAppConnectTool } from "easy/plugin-sdk/easy-whatsapp-connect";
 import { createSiteAdminTool } from "easy/plugin-sdk/easy-site-admin";
 import { createChatInfoTool } from "./tools/chat-info.js";
 import { createEnvInfoTool } from "./tools/env-info.js";

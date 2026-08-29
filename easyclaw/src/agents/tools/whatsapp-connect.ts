@@ -13,15 +13,29 @@
  *   4. Returns just the URL -- the agent never handles base64
  *
  * Available to the main agent only.
+ *
+ * Moved from the plugin in plugin-migration chunk 16
+ * (`src/tools/whatsapp-connect.ts`); the body is the plugin's.
+ * `serveFilePath` and `removeServedFile` come straight from `serve-file.ts`
+ * beside it -- chunk 14 moved that here, and a gateway module must never reach
+ * through the `easy-hosting` seam to a module in its own tree. The three canon
+ * helpers below are the const arrows the `easy-paths` seam exposed, kept as
+ * local aliases so every call site is unchanged.
+ * `plugin/src/register-agent-tools.ts` still registers the tool, through
+ * `easy/plugin-sdk/easy-whatsapp-connect`, until chunk 23 moves that registrar.
  */
 
 import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
-import { resolveManagedEasyTmpDir } from "easy/plugin-sdk/infra-runtime";
-import { resolveCredentialLayout } from "easy/plugin-sdk/state-paths";
-import { removeServedFile, serveFilePath } from "easy/plugin-sdk/easy-hosting";
-import { getConfigPath, getStateDir, statePath } from "easy/plugin-sdk/easy-paths";
+import { easyStatePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
+import { resolveCredentialLayout } from "../../config/credential-paths.js";
+import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
+import { removeServedFile, serveFilePath } from "./serve-file.js";
+
+const getConfigPath = (): string => resolveEasyConfigPath();
+const getStateDir = (): string => resolveEasyStateDir();
+const statePath = easyStatePath;
 
 
 // ── Dynamic import of whatsapp extension ─────────────────────────────────

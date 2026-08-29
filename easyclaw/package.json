@@ -389,6 +389,10 @@
       "types": "./dist/plugin-sdk/easy-voice.d.ts",
       "default": "./dist/plugin-sdk/easy-voice.js"
     },
+    "./plugin-sdk/easy-whatsapp-connect": {
+      "types": "./dist/plugin-sdk/easy-whatsapp-connect.d.ts",
+      "default": "./dist/plugin-sdk/easy-whatsapp-connect.js"
+    },
     "./plugin-sdk/easy-workspaces": {
       "types": "./dist/plugin-sdk/easy-workspaces.d.ts",
       "default": "./dist/plugin-sdk/easy-workspaces.js"
