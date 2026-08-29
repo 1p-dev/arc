@@ -10,6 +10,7 @@ import {
   devFakeAgentId,
 } from "../../plugin/src/dev-fake-provider/catalog.js";
 import { reconcileDevFakeConfig } from "../../plugin/src/dev-fake-provider/index.js";
+import { ensureCoreAgents } from "../../plugin/src/agent-provision.js";
 
 /**
  * A second boot with dev-fake ENABLED leaves openclaw.json alone.
@@ -39,6 +40,18 @@ import { reconcileDevFakeConfig } from "../../plugin/src/dev-fake-provider/index
  *     below and it fails without the canonical compare.
  *  3. A real difference still writes -- otherwise the fix would be "never
  *     reconcile", which is worse than the defect.
+ *  4. THE ACTUAL mai CAUSE, found on deploy 29 once the instrument in (2) named
+ *     the path (`[changed: $.agents.list]`). Key order was a real defect but not
+ *     this one: the reconcile and the CORE-AGENT PROVISIONING SWEEP were two
+ *     writers fighting over the same four entries. The reconcile wrote a bare
+ *     `tools: { profile: "coding" }`; the sweep resolved that into
+ *     `{ profile: "coding", alsoAllow: [...] }` and wrote; the next boot the
+ *     reconcile's shallow `{ ...entry, ...desired }` spread discarded the
+ *     resolution and wrote again. Neither converges alone, which is why the
+ *     canonical compare could not have stopped it. Only the four agents
+ *     `devFakeAgentToolProfile` gives `coding` are affected -- `dev-fake-16k`
+ *     and the three `dev-fake-tool-*`; `minimal` is retained untouched by the
+ *     sweep, which is why the other four never fought.
  */
 
 const FIXED_MTIME = new Date("2026-01-01T00:00:00.000Z");
@@ -267,6 +280,75 @@ describe("dev-fake reconcile boot idempotency", () => {
     const after = snapshot();
     expect(after.bytes, logger.lines.join(" | ")).toBe(before.bytes);
     expect(after.mtimeMs).toBe(before.mtimeMs);
+  });
+
+  it("[two writers] leaves a resolved tool policy alone when the profile is the one it wants", async () => {
+    // Pin 1 of the deploy-29 fix. An entry already carrying the SWEEP's
+    // resolution -- same profile, plus the allow list it derived -- is not a
+    // reason to rewrite the config. The fixture is the exact shape the sweep
+    // produces, so this fails against the pre-fix reconcile.
+    process.env.OPENCLAW_AGENT_FILES = "off";
+    await bootOnce();
+
+    const resolved = JSON.parse(snapshot().bytes);
+    const entry = (resolved.agents.list as Array<{ id: string; tools?: unknown }>).find(
+      (a) => a.id === "dev-fake-16k",
+    )!;
+    expect(entry.tools).toEqual({ profile: "coding" });
+    entry.tools = { profile: "coding", alsoAllow: ["web_search", "browser"] };
+    fs.writeFileSync(configPath, `${JSON.stringify(resolved, null, 2)}\n`, "utf-8");
+    fs.utimesSync(configPath, FIXED_MTIME, FIXED_MTIME);
+    const before = snapshot();
+
+    const logger = await bootOnce();
+    const after = snapshot();
+    expect(after.bytes, logger.lines.join(" | ")).toBe(before.bytes);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+    // And the resolution survived rather than being flattened back to intent.
+    const kept = (JSON.parse(after.bytes).agents.list as Array<{ id: string; tools?: unknown }>)
+      .find((a) => a.id === "dev-fake-16k")!;
+    expect(kept.tools).toEqual({ profile: "coding", alsoAllow: ["web_search", "browser"] });
+  });
+
+  it("[two writers] converges after ONE round with the real provisioning sweep", async () => {
+    // Pin 2, and the one that would have caught this on any tenant: run the two
+    // writers against each other, in boot order, until they are supposed to
+    // agree. Before the fix the third step below rewrote the file for ever.
+    process.env.OPENCLAW_AGENT_FILES = "off";
+    await bootOnce();
+    await ensureCoreAgents(makeLogger());
+
+    // The sweep resolved the four `coding` agents and left the four `minimal`
+    // ones alone -- recorded, because it is what makes only half of them fight.
+    const swept = JSON.parse(snapshot().bytes);
+    const toolsOf = (id: string) =>
+      (swept.agents.list as Array<{ id: string; tools?: { profile?: string } }>).find(
+        (a) => a.id === id,
+      )?.tools;
+    for (const id of ["dev-fake-16k", "dev-fake-tool-32k", "dev-fake-tool-64k", "dev-fake-tool-128k"]) {
+      expect(toolsOf(id)?.profile, id).toBe("coding");
+      expect(Object.keys(toolsOf(id) ?? {}).length, `${id} was not resolved`).toBeGreaterThan(1);
+    }
+    for (const id of ["dev-fake-32k", "dev-fake-64k", "dev-fake-128k", "dev-fake-error"]) {
+      expect(toolsOf(id), id).toEqual({ profile: "minimal" });
+    }
+
+    fs.utimesSync(configPath, FIXED_MTIME, FIXED_MTIME);
+    const before = snapshot();
+
+    const second = await bootOnce();
+    const afterReconcile = snapshot();
+    expect(afterReconcile.bytes, second.lines.join(" | ")).toBe(before.bytes);
+    expect(afterReconcile.mtimeMs).toBe(before.mtimeMs);
+    expect(second.lines).toEqual([]);
+
+    // ...and the sweep, run again behind it, also has nothing left to do. Both
+    // halves of the boot are quiet, which is the claim mai's next boot proves.
+    const sweepAgain = makeLogger();
+    await ensureCoreAgents(sweepAgain);
+    const afterSweep = snapshot();
+    expect(afterSweep.bytes).toBe(before.bytes);
+    expect(afterSweep.mtimeMs).toBe(before.mtimeMs);
   });
 
   it("CONTROL: the same comparison notices a write of one key", async () => {

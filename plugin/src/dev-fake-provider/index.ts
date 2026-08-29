@@ -61,7 +61,48 @@ interface OpenClawConfig {
   [k: string]: unknown;
 }
 
-function buildAgentEntry(model: DevFakeModel): Record<string, unknown> {
+/**
+ * The dev-fake agents' tool policy is an INTENT, not a resolution.
+ *
+ * This fixture writes a bare `{ profile }`; the core-agent provisioning sweep
+ * then resolves that profile into the full policy the agent runs on -- for
+ * `coding` that is `{ profile: "coding", alsoAllow: [...] }`, keeping the
+ * profile field. `minimal` it retains untouched (`isRetainedAgentToolPolicy`).
+ *
+ * Until 2026-08-29 the reconcile spread its bare `{ profile }` back over the
+ * entry on every boot, discarding the resolution, and the sweep resolved it
+ * again on the next one: two writers rewriting `openclaw.json` for ever over
+ * the same four entries -- the ones `devFakeAgentToolProfile` gives `coding`,
+ * i.e. `dev-fake-16k` and the three `dev-fake-tool-*`. Deploy 29 named it:
+ * `writer=dev-fake-provider-reconcile ... [changed: $.agents.list]`.
+ *
+ * So the rule is ownership, not comparison: once something has resolved the
+ * profile this fixture asked for, the resolution is not ours to overwrite. A
+ * DIFFERENT profile is still reset to the bare intent, so a catalogue change
+ * (a model moving between `coding` and `minimal`) is still applied and the
+ * sweep re-resolves it on the following boot.
+ */
+function keepResolvedToolPolicy(
+  existing: Record<string, unknown> | undefined,
+  model: DevFakeModel,
+): Record<string, unknown> {
+  const wanted = devFakeAgentToolProfile(model);
+  const current = existing?.tools;
+  if (
+    current &&
+    typeof current === "object" &&
+    !Array.isArray(current) &&
+    (current as { profile?: unknown }).profile === wanted
+  ) {
+    return current as Record<string, unknown>;
+  }
+  return { profile: wanted };
+}
+
+function buildAgentEntry(
+  model: DevFakeModel,
+  existing?: Record<string, unknown>,
+): Record<string, unknown> {
   const id = devFakeAgentId(model);
   const name = devFakeAgentName(model);
   return {
@@ -70,7 +111,7 @@ function buildAgentEntry(model: DevFakeModel): Record<string, unknown> {
     workspace: workspaceDirFor(id),
     agentDir: agentDirFor(id),
     skills: [],
-    tools: { profile: devFakeAgentToolProfile(model) },
+    tools: keepResolvedToolPolicy(existing, model),
     identity: { name, emoji: "🧪" },
     subagents: { allowAgents: [] },
   };
@@ -102,7 +143,7 @@ export function applyDevFakeMutations(config: OpenClawConfig, enabled: boolean):
       const id = devFakeAgentId(model);
       desiredIds.add(id);
       const idx = list.findIndex((a) => a?.id === id);
-      const desired = buildAgentEntry(model);
+      const desired = buildAgentEntry(model, idx === -1 ? undefined : list[idx]);
       if (idx === -1) {
         list.push(desired);
         changed = true;
