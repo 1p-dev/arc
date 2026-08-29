@@ -31,7 +31,7 @@ import {
   canonicalMemorySpaceRoot,
   maintainMemorySpaceBaseline,
   memorySpaceRootFingerprint,
-} from "./memory-space-baseline.js";
+} from "easy/plugin-sdk/memory-spaces";
 import {
   getGlobalMemoryConnection,
   listProjectMemoryConnections,

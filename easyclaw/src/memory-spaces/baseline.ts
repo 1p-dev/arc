@@ -5,15 +5,15 @@ import {
   MemorySpacePermanentFaultError,
   type MemorySpaceBaselineExpectedIdentity,
   type MemorySpaceBaselineMaintenanceResult,
-} from "easy/plugin-sdk/memory-spaces";
+} from "./provider.js";
 import {
   listMemorySystems,
   readSettingsForSleep,
   resolveNestedMemorySystemRoots,
   type MemorySystemRow,
-} from "easy/plugin-sdk/easy-knowledge";
-import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
-import { createWorkspaceDirectory } from "easy/plugin-sdk/easy-workspaces";
+} from "../knowledge/memory-systems.js";
+import type { WorkspaceRef } from "../orchestration/types.js";
+import { createWorkspaceDirectory } from "../workspaces/files.js";
 
 type BaselineLayout = "modern" | "legacy-wrapped" | "legacy-root";
 type DirectoryState = "directory" | "missing";

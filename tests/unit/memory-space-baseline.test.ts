@@ -35,9 +35,11 @@ vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
 }));
 
 import {
+  canonicalMemorySpaceRoot,
   maintainMemorySpaceBaseline,
+  MEMORY_SPACE_BASELINE_LOCK_PATHS,
   memorySpaceRootFingerprint,
-} from "../../plugin/src/memory-space-baseline.js";
+} from "../../easyclaw/src/memory-spaces/baseline.js";
 import type { MemorySystemRow } from "../../easyclaw/src/knowledge/memory-systems.js";
 
 const roots: string[] = [];
@@ -457,6 +459,60 @@ describe("Memory Space structural baseline", () => {
       });
       expect(existsSync(join(root, "system"))).toBe(false);
       expect(existsSync(join(root, "memory"))).toBe(false);
+    }
+  });
+});
+
+/**
+ * The two exports the eleven cases above never named, added before the module
+ * moves to the gateway. Both are load-bearing for identity: the canonical root
+ * is what the fingerprint is taken over, and the fingerprint is what makes a
+ * Space swapped underneath a caller detectable.
+ */
+describe("the canonical Memory Space root", () => {
+  it("resolves a symlinked root, so two names for one Space are one identity", () => {
+    const real = createRoot("canonical-real");
+    const linkParent = createRoot("canonical-link");
+    const link = join(linkParent, "via-symlink");
+    symlinkSync(real, link, "dir");
+
+    // Both spellings have to answer with the same canonical path, or the same
+    // Space reached two ways looks like two Spaces and the baseline is
+    // maintained twice.
+    expect(canonicalMemorySpaceRoot(link)).toBe(canonicalMemorySpaceRoot(real));
+    expect(memorySpaceRootFingerprint(link)).toBe(memorySpaceRootFingerprint(real));
+  });
+
+  it("refuses a root that is a file rather than a directory", () => {
+    const parent = createRoot("canonical-file");
+    const file = join(parent, "not-a-dir");
+    writeFileSync(file, "hello\n");
+    expect(() => canonicalMemorySpaceRoot(file)).toThrow("memory_space_root_not_directory");
+  });
+
+  it("throws rather than inventing a path when the root does not exist", () => {
+    const parent = createRoot("canonical-missing");
+    // Fails closed: a missing root must not resolve to something nearby that
+    // the baseline would then write into.
+    expect(() => canonicalMemorySpaceRoot(join(parent, "no-such-dir"))).toThrow();
+  });
+});
+
+describe("the baseline lock paths", () => {
+  it("cover all three layouts, because a Space can be in any of them", () => {
+    const paths = new Set<string>(MEMORY_SPACE_BASELINE_LOCK_PATHS);
+    // Modern (memory/), wrapped legacy (engram/) and the oldest root legacy
+    // layout are all live shapes -- the eleven cases above exercise each of
+    // them -- so the lock list has to name the structural directories of all
+    // three or a baseline pass could write into an unlocked route.
+    for (const modern of ["system", "memory", "memory/inbox", "memory/library"]) {
+      expect(paths.has(modern), `missing modern path ${modern}`).toBe(true);
+    }
+    for (const wrapped of ["engram", "engram/inbox", "engram/library"]) {
+      expect(paths.has(wrapped), `missing wrapped path ${wrapped}`).toBe(true);
+    }
+    for (const bare of ["inbox", "library"]) {
+      expect(paths.has(bare), `missing root-legacy path ${bare}`).toBe(true);
     }
   });
 });
