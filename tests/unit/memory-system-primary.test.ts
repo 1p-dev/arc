@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   CORE_PRIMARY_MEMORY_IDENTITIES,
   corePrimaryAgentForMemorySlug,
-} from "../../plugin/src/memory-system-primary.js";
+} from "../../easyclaw/src/knowledge/memory-system-primary.js";
 
 /**
  * Which slugs identify a core agent's primary Memory Space, pinned before the

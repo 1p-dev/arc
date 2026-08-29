@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   FoldReindexActionError,
   reindexFoldProject,
-} from "../../plugin/src/fold-runtime/reindex.js";
+} from "../../easyclaw/src/knowledge/fold-runtime/reindex.js";
 
 function stats() {
   return {

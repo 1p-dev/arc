@@ -2,7 +2,7 @@ import { getMemorySystem } from "../memory-systems.js";
 import {
   FoldReindexActionError,
   reindexFoldProject,
-} from "../fold-runtime/reindex.js";
+} from "easy/plugin-sdk/easy-fold";
 import { getFoldClient } from "easy/plugin-sdk/easy-fold";
 
 function ok(data: Record<string, unknown>) {

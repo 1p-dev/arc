@@ -1,4 +1,4 @@
-import { FoldReindexActionError } from "../fold-runtime/reindex.js";
+import { FoldReindexActionError } from "easy/plugin-sdk/easy-fold";
 import {
   FoldRuntimeServiceError,
   getFoldRuntimeService,

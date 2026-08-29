@@ -2,7 +2,7 @@ import type {
   ContextProjectRelation as ResolverContextProjectRelation,
   ContextSourceProvenance,
   ContextSourceRejectionReason as ResolverContextSourceRejectionReason,
-} from "../tools/context-source-resolver.js";
+} from "easy/plugin-sdk/easy-knowledge";
 
 export const CONTEXT_CONNECTION_KINDS = [
   "agents",

@@ -53,12 +53,12 @@ import {
 import {
   resolveProjectResourceAccess,
   type EffectiveProjectResourceConnection,
-} from "./project-resource-access.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import type {
   ContextProjectRelation,
   ContextSourceMemoryBinding,
   ContextSourceWorkspaceBinding,
-} from "./tools/context-source-resolver.js";
+} from "easy/plugin-sdk/easy-knowledge";
 
 // ---------------------------------------------------------------------------
 // Types

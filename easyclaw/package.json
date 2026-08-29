@@ -741,6 +741,10 @@
       "types": "./dist/plugin-sdk/easy-fold.d.ts",
       "default": "./dist/plugin-sdk/easy-fold.js"
     },
+    "./plugin-sdk/easy-knowledge": {
+      "types": "./dist/plugin-sdk/easy-knowledge.d.ts",
+      "default": "./dist/plugin-sdk/easy-knowledge.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

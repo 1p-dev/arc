@@ -5,7 +5,7 @@ import {
   type ContextSourceMemoryBinding,
   type ContextSourceWorkspaceBinding,
   type EffectiveContextProjectScope,
-} from "../../plugin/src/tools/context-source-resolver.js";
+} from "../../easyclaw/src/knowledge/context-source-resolver.js";
 
 const sources = [
   { id: "fold:primary", type: "fold" },

@@ -48,7 +48,7 @@ import {
   writeContractRequiresEngramCleanup,
 } from "./memory-system-scaffold.js";
 import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "easy/plugin-sdk/projects";
-import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
+import { corePrimaryAgentForMemorySlug } from "easy/plugin-sdk/easy-knowledge";
 import { projectWorkspaceOwnershipById } from "easy/plugin-sdk/easy-projects-scope";
 import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 

@@ -38,7 +38,7 @@ import {
   buildProjectContextSearchScope,
   resolveContextSearchSources,
 } from "../../plugin/src/tools/context-search.js";
-import { resolveEffectiveContextSources } from "../../plugin/src/tools/context-source-resolver.js";
+import { resolveEffectiveContextSources } from "../../easyclaw/src/knowledge/context-source-resolver.js";
 
 let directory: string;
 

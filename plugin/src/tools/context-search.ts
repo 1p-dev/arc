@@ -86,7 +86,7 @@ import {
   type ContextSourceSelection,
   type EffectiveContextProjectScope,
   type EffectiveContextSources,
-} from "./context-source-resolver.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import {
   getFoldSource,
   listFoldSourceProjectLinks,

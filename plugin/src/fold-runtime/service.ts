@@ -16,7 +16,7 @@ import {
   listProjectsForEntity,
   type Project as EasyProject,
 } from "easy/plugin-sdk/projects";
-import { reindexFoldProject, type FoldReindexActionResult } from "./reindex.js";
+import { reindexFoldProject, type FoldReindexActionResult } from "easy/plugin-sdk/easy-fold";
 import { resolveCandidateProject, type FoldRuntimeReason } from "./resolve-candidate.js";
 
 const INVENTORY_CACHE_MS = 5_000;

@@ -13,7 +13,7 @@ import {
 import {
   resolveProjectResourceAccess,
   type EffectiveProjectResourceAccess,
-} from "./project-resource-access.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import { workspaceGet, workspaceList } from "./tools/workspace-manager.js";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { listMemorySystems } from "./memory-systems.js";

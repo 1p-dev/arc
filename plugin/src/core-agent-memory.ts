@@ -19,7 +19,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { emitMemorySystemsUpdated } from "easy/plugin-sdk/easy-domain-events";
-import { CORE_PRIMARY_MEMORY_IDENTITIES } from "./memory-system-primary.js";
+import { CORE_PRIMARY_MEMORY_IDENTITIES } from "easy/plugin-sdk/easy-knowledge";
 import {
   ensureNewMemorySpaceDirectories,
   newMemorySpaceRecallIndex,

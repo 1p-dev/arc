@@ -2,7 +2,7 @@ import type {
   FoldClient,
   FoldProjectStats,
   FoldReindexResponse,
-} from "easy/plugin-sdk/easy-fold";
+} from "../fold-client.js";
 
 export type FoldReindexActionResult = FoldReindexResponse & {
   before: {

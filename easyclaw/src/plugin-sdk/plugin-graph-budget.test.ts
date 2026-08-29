@@ -241,7 +241,9 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // and since series 08c/08d the sync baseline record, the mount and scheduler
     // policy, the instance-wide transfer queue and the Google Workspace Drive
     // bridge; since 08e the directory-download archive, the large-upload
-    // tracker, the mount-shadow refusal and the `workspace.list` filter.
+    // tracker, the mount-shadow refusal and the `workspace.list` filter; since
+    // 08g the shared project-resource policy (`projects/resource-access.ts`),
+    // which has no imports at all and is the single module of the 38 -> 39.
     // 38 = the file layer's 7 (the two file modules, the canon paths,
     // config-path and env-names, infra/home-dir, and the seam), the three
     // modules that arrived, the orchestration store's graph behind the baseline
@@ -262,7 +264,7 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // which erases.
     // Measured 2026-08-29 with the metafile method above; reaches no channel
     // extension.
-    { subpath: "easy-workspaces", modules: 38 },
+    { subpath: "easy-workspaces", modules: 39 },
     { subpath: "easy-paths", modules: 5 },
     { subpath: "easy-infra", modules: 7 },
     { subpath: "easy-platform", modules: 7 },
@@ -333,9 +335,18 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // its own. Making the config write lazy again was tried and measured: it
     // changes nothing, because the vault runtime carries the config graph
     // whatever this module does. The client itself is a fetch wrapper over the
-    // gate helper and costs a handful. Measured by scripts/add-seam.mjs with
-    // the metafile method above; reaches no channel extension.
-    { subpath: "easy-fold", modules: 3489 },
+    // gate helper and costs a handful. 08g's shared re-index guard is the
+    // single module of the 3,489 -> 3,490: it takes a client by parameter and
+    // imports nothing but types. Measured by scripts/add-seam.mjs with the
+    // metafile method above; reaches no channel extension.
+    { subpath: "easy-fold", modules: 3490 },
+    // Chunk 08's knowledge leaves: the core agents' primary Memory Space
+    // identities and the effective context-source resolver. 3 = those two plus
+    // the seam. Both are pure policy over values the caller already holds --
+    // no store, no filesystem, no client -- which is why they move before the
+    // modules that use them. Measured by scripts/add-seam.mjs with the metafile
+    // method above; reaches no channel extension.
+    { subpath: "easy-knowledge", modules: 3 },
   ];
 
 describe("migration seam import graph budget", () => {
