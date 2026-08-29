@@ -209,12 +209,17 @@ export function validateDefinition(input: unknown): ValidationResult {
       }
     }
     // Input values may not flow into the URL origin or be used as full headers --
-    // only specific substitution points (path, body). We check templating paths:
-    const urlTokens = extractTemplateTokens(h.url);
-    for (const tok of urlTokens) {
-      if (tok.startsWith("secret:")) {
-        // secrets in URL would leak into logs; reject.
-        add("impl.url", `secret reference '{{${tok}}}' not allowed in URL -- put in headers`);
+    // only specific substitution points (path, body). We check templating paths.
+    // Guarded on a string URL: this scan used to run unconditionally, so a
+    // definition whose `impl.url` was missing or not a string reached
+    // `String.prototype.matchAll` on it and raised a TypeError instead of
+    // returning the `impl.url` issue three lines above.
+    if (typeof h.url === "string") {
+      for (const tok of extractTemplateTokens(h.url)) {
+        if (tok.startsWith("secret:")) {
+          // secrets in URL would leak into logs; reject.
+          add("impl.url", `secret reference '{{${tok}}}' not allowed in URL -- put in headers`);
+        }
       }
     }
   } else if (def.impl.kind === "alias") {

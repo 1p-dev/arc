@@ -136,17 +136,30 @@ describe("the http implementation", () => {
     expect(issueFor(base({ impl: { kind: "http", method: "GET", url: "" } }), "impl.url")).toContain("required");
   });
 
-  it("THROWS instead of reporting an issue when the URL is missing or not a string", () => {
-    // Characterisation of a defect, not an endorsement: the URL-token scan
-    // runs unconditionally, outside the `else` that guards it, so a
-    // non-string URL reaches `String.prototype.matchAll` and raises a
-    // TypeError instead of producing an `impl.url` issue. Recorded in the
-    // chunk LOG; it fails closed (the tool call errors, nothing is written),
-    // and correcting it is a behaviour change, so it belongs in its own
-    // commit, never inside the move. This test exists so the move is proven
-    // to preserve the behaviour, and so the fix has to update it on purpose.
-    expect(() => validateDefinition(base({ impl: { kind: "http", method: "GET" } }))).toThrow(TypeError);
-    expect(() => validateDefinition(base({ impl: { kind: "http", method: "GET", url: 7 } }))).toThrow(TypeError);
+  it("reports an impl.url issue when the URL is missing or not a string, rather than throwing", () => {
+    // This asserted `toThrow(TypeError)` until the fix: the URL-token scan ran
+    // unconditionally, outside the `else` that guards it, so a non-string URL
+    // reached `String.prototype.matchAll` and raised. Both shapes fail closed,
+    // so no tenant lost protection either way; the author now gets the issue
+    // list every other malformed definition gets.
+    for (const impl of [
+      { kind: "http", method: "GET" },
+      { kind: "http", method: "GET", url: 7 },
+      { kind: "http", method: "GET", url: null },
+      { kind: "http", method: "GET", url: {} },
+    ]) {
+      const result = validateDefinition(base({ impl }));
+      expect(result.valid).toBe(false);
+      expect(issueFor(base({ impl }), "impl.url")).toContain("required non-empty string");
+    }
+  });
+
+  it("still refuses a secret in the URL once the URL is a string again", () => {
+    // The guard must not have turned the secret-in-URL check off for the
+    // definitions that do carry a URL.
+    expect(
+      issueFor(base({ impl: { kind: "http", method: "GET", url: "https://a.test/x?k={{secret:acme_key}}" } }), "impl.url"),
+    ).toContain("not allowed in URL");
   });
 
   it("bounds the timeout to a sane window", () => {
