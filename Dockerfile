@@ -476,8 +476,9 @@ RUN cd /app/team-orchestration \
 # easy-models is a bundled gateway extension (easyclaw/extensions/easy-models):
 # compiled into /app/dist/extensions/easy-models by the easyclaw build above,
 # exactly like the email channel below. Nothing to copy here, and nothing to
-# trust: a BUNDLED plugin is not subject to the non-bundled allow-list filter
-# that `ensure-easy-models-trust.ts` existed to work around.
+# trust: the loader force-adds every bundled plugin that declares providers to
+# the effective allow-list, so no `plugins.allow` entry is needed (pinned in
+# easyclaw/src/plugins/bundled-provider-allowlist.test.ts).
 
 # The email channel is a bundled gateway extension (easyclaw/extensions/email):
 # compiled into /app/dist/extensions/email by the easyclaw build above, with its

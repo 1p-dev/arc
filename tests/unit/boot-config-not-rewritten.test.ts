@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mutateConfigFile } from "easy/plugin-sdk/easy-config";
 import { cleanupLegacyModelKeys } from "../../easyclaw/src/catalog/cleanup-legacy-model-keys.js";
 import { reconcileDevFakeProvider } from "../../easyclaw/src/dev-fake/index.js";
-import { ensureEasyModelsTrust } from "../../easyclaw/src/plugins/ensure-easy-models-trust.js";
 import { checkAndFixModelRouting } from "../../easyclaw/src/catalog/model-routing-check.js";
 import { ensureCoreAgents } from "../../easyclaw/src/agents/registry/provision.js";
 
@@ -26,7 +25,7 @@ import { ensureCoreAgents } from "../../easyclaw/src/agents/registry/provision.j
  * existed to remove goes through the boot chain and comes out with the same
  * bytes and the same mtime.
  *
- * The boot chain still has six config writers. Each is named here with the gate
+ * The boot chain still has five config writers. Each is named here with the gate
  * that makes it a no-op on this fixture, so this test says "nothing wrote"
  * rather than "nothing ran":
  *
@@ -46,8 +45,6 @@ import { ensureCoreAgents } from "../../easyclaw/src/agents/registry/provision.j
  *    from the fixture: it is the one boot writer that still removes config keys
  *    and the design says it keeps doing so, so this test must not accidentally
  *    pin it as inert.
- *  - `ensureEasyModelsTrust` -- appends `plugins.allow` / `plugins.entries`, and
- *    skips entirely when the easy-models extension is not installed beside it.
  *  - `checkAndFixModelRouting` -- rewrites stale curated pins; the fixture pins
  *    no models at all, so it finds no edits. Gateway-owned since chunk 11
  *    (`easyclaw/src/catalog/model-routing-check.ts`); the boot chain still
@@ -171,7 +168,6 @@ async function runBootConfigWriters(): Promise<{
   for (const [name, run] of [
     ["dev-fake-provider", () => reconcileDevFakeProvider(logger)],
     ["cleanup-legacy-model-keys", () => cleanupLegacyModelKeys({ logger })],
-    ["easy-models-trust", () => ensureEasyModelsTrust({ logger })],
     ["model-routing-check", () => checkAndFixModelRouting({ stateDir, logger, apply: true })],
   ] as const) {
     try {
@@ -257,7 +253,6 @@ describe("the boot chain does not rewrite openclaw.json", () => {
       changed: false,
       reason: expect.stringContaining("routing store not migrated"),
     });
-    expect(results["easy-models-trust"]).toMatchObject({ changed: false });
     expect(results["model-routing-check"]).toMatchObject({ edits: [] });
   });
 
