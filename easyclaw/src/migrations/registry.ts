@@ -1,4 +1,5 @@
 import { migration as updateDbVersionNormalise } from "./2026-08-28-update-db-version-normalise.js";
+import { migration as engramOrphanMemorySettings } from "./2026-08-29-engram-orphan-memory-settings.js";
 import type { EasyMigration } from "./types.js";
 
 /**
@@ -11,4 +12,7 @@ import type { EasyMigration } from "./types.js";
  * Empty is the normal state: a migration lives here only between the release
  * that introduces it and the release that retires it (see README.md).
  */
-export const EASY_MIGRATIONS: readonly EasyMigration[] = [updateDbVersionNormalise];
+export const EASY_MIGRATIONS: readonly EasyMigration[] = [
+  updateDbVersionNormalise,
+  engramOrphanMemorySettings,
+];
