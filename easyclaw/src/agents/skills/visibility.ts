@@ -260,8 +260,19 @@ export async function resolveSkillVisibilityFromInputs(
   const rest = deduped.filter((n) => !isNano(n));
   const ordered = [...nanos, ...rest];
   const forceLoadedNames = new Set(ordered);
+  // A jailed agent's hint tier is jailed exactly like its discoverable tier: it
+  // may be hinted only skills it can actually see, which is its own workspace.
+  // Everything else names a skill it cannot load (skills_load is not in the
+  // sandbox floor) and puts a piece of the platform's taxonomy into a
+  // customer-facing prompt. The DEFAULT hint list for a sandboxed agent has
+  // always been empty; this is what makes it a boundary rather than a default,
+  // so an explicit list written into a sandboxed agent's prompt-config cannot
+  // reach across it.
+  const visibleToJail = isSandbox ? new Set(allSkills.map((s) => s.name)) : null;
   const hintedNames = new Set(
-    [...effective.hinted, ...projectConfig.hinted].filter((n) => !forceLoadedNames.has(n)),
+    [...effective.hinted, ...projectConfig.hinted].filter(
+      (n) => !forceLoadedNames.has(n) && (visibleToJail === null || visibleToJail.has(n)),
+    ),
   );
 
   // Resolve force-loaded: read SKILL.md content. Role-specific dir wins

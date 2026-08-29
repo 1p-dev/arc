@@ -390,28 +390,76 @@ describe("skills-visibility: sandbox jailing", () => {
   });
 
   /**
-   * PRESENT TRUTH, and a divergence from the stated intent. `prompt-config.ts`
-   * says of the sandbox branch: "Hints stay empty because they leak platform
-   * internals to the customer-facing LLM" -- but that only sets the DEFAULT to
-   * `[]`. An explicit `skills.hinted` list in a sandboxed agent's
-   * prompt-config.json is still used, and `resolveSkillVisibility` does not
-   * clear the hint tier for a jailed agent the way it clears the discoverable
-   * tier. The discoverable jail (the case above) is real; the hint jail is not.
-   * Pinned as it stands so a deliberate change is visible; escalated to the
-   * coordinator rather than fixed here, because closing it is a behaviour
-   * change and needs its own commit and a ruling.
+   * The sandbox boundary, ruled by the operator 2026-08-29 after this suite
+   * pinned the gap. A jailed agent's hint tier is jailed like its discoverable
+   * tier: an explicit `skills.hinted` in a sandboxed agent's prompt-config
+   * cannot name a skill outside the jail. The pair is the point -- one case
+   * proves the boundary holds, the next proves it did not close on everyone.
    */
-  it("still renders an EXPLICITLY configured hint list to a jailed agent", async () => {
+  it("drops a hinted skill that lies outside a jailed agent's workspace", async () => {
     stubs.sandboxed.add("sandy");
+    stubs.searchIndex = [indexEntry("platform-internals")];
+    const jailed = freshWorkspace(true);
+    stubs.workspaceSkills.set(jailed, [indexEntry("own-pack", { isWorkspaceLocal: true })]);
 
     const result = await visibility(
-      config({ forceLoaded: [], hinted: ["leak-me"] }),
+      config({ forceLoaded: [], hinted: ["platform-internals", "own-pack"] }),
       "sandy",
+      "sess",
+      jailed,
+    );
+
+    // Its own workspace skill still hints; the platform skill does not.
+    expect(result.hinted.map((s) => s.name)).toEqual(["own-pack"]);
+  });
+
+  it("drops every hint when a jailed agent has no workspace to see", async () => {
+    stubs.sandboxed.add("sandy");
+    stubs.searchIndex = [indexEntry("platform-internals")];
+
+    const result = await visibility(
+      config({ forceLoaded: [], hinted: ["platform-internals"] }),
+      "sandy",
+      "sess",
+      undefined,
+    );
+
+    expect(result.hinted).toEqual([]);
+  });
+
+  it("leaves an UNJAILED agent's explicit hint list exactly as it was", async () => {
+    // The control on the fix: the same list, the same index, no sandbox flag.
+    // A jail that closed on everyone would fail here and nowhere else.
+    stubs.searchIndex = [indexEntry("platform-internals")];
+    const ws = freshWorkspace(true);
+    stubs.workspaceSkills.set(ws, [indexEntry("own-pack", { isWorkspaceLocal: true })]);
+
+    const result = await visibility(
+      config({ forceLoaded: [], hinted: ["platform-internals", "own-pack"] }),
+      BARE_AGENT,
+      "sess",
+      ws,
+    );
+
+    expect(result.hinted.map((s) => s.name)).toEqual(["platform-internals", "own-pack"]);
+  });
+
+  it("still hints an unjailed agent a name the index does not carry", async () => {
+    // The jail filters on index membership, so it must not touch the catalog
+    // fallback that a hinted skill-data child depends on.
+    stubs.catalogMeta.set("skill-learning", {
+      description: "how to turn a lesson into a skill",
+      path: easyConfigHomePath("skill-data", "skill-learning", "SKILL.md"),
+    });
+
+    const result = await visibility(
+      config({ forceLoaded: [], hinted: ["skill-learning"] }),
+      BARE_AGENT,
       "sess",
       workspace,
     );
 
-    expect(result.hinted.map((s) => s.name)).toEqual(["leak-me"]);
+    expect(result.hinted.map((s) => s.name)).toEqual(["skill-learning"]);
   });
 
   it("never lets the global catalogue reach a jailed agent", async () => {
