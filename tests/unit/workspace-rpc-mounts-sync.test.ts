@@ -6,10 +6,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { registerWorkspaceRpcs } from "../../plugin/src/rpc/workspace.js";
+import { workspaceHandlers } from "../../easyclaw/src/gateway/server-methods/workspace.js";
 
 /**
- * The mount, sync-status and provider RPCs, driven through the REAL handlers.
+ * The mount, sync-status and provider methods, driven through the gateway's own
+ * handler table.
  * Third of the three suites written before the cutover; coverage plan in
  * TESTS.md section N.
  *
@@ -63,10 +64,9 @@ beforeEach(() => {
   setDbPathForTests(":memory:");
   previousBase = process.env.WORKSPACE_BASE_PATH;
   process.env.WORKSPACE_BASE_PATH = join(directory, "workspaces");
-  registerWorkspaceRpcs({
-    registerGatewayMethod: (name: string, handler: never) => { handlers.set(name, handler); },
-    runtime: { connections: {}, sessionInput: {} },
-  } as never);
+  for (const [name, handler] of Object.entries(workspaceHandlers)) {
+    handlers.set(name, handler as never);
+  }
 });
 
 afterEach(() => {

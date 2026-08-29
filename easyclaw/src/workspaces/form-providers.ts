@@ -1,8 +1,8 @@
 import { randomUUID } from "crypto";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { FORM_PROVIDERS, isFormProvider } from "easy/plugin-sdk/easy-orchestration";
-import { makeRemoteName, rcloneRc } from "easy/plugin-sdk/easy-workspaces";
-import type { FormProvider, WorkspaceRemote } from "easy/plugin-sdk/easy-orchestration";
+import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { FORM_PROVIDERS, isFormProvider } from "../orchestration/types.js";
+import { makeRemoteName, rcloneRc } from "./sync.js";
+import type { FormProvider, WorkspaceRemote } from "../orchestration/types.js";
 
 export type FormField = {
   name: string;

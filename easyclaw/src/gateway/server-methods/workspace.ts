@@ -1,0 +1,657 @@
+/**
+ * The workspace gateway methods: named-workspace CRUD, the file browser,
+ * mounts, sync, cloud remotes and the provider connect forms.
+ *
+ * Moved here from `plugin/src/rpc/workspace.ts` in chunk 08. Every handler body
+ * is carried over VERBATIM -- plugin-registered and core methods take the same
+ * `GatewayRequestHandler`, so `respond` is the same function on both sides and
+ * a registration call became a table entry with nothing inside the braces
+ * rewritten. That matters here more than usual: the UI renders these payloads
+ * field by field and shows the refusal MESSAGES (it branches on no error code
+ * at all), so the shapes and the sentences are the contract. They are pinned in
+ * tests/unit/workspace-rpc-{crud,files,mounts-sync}.test.ts.
+ *
+ * Two refusal shapes survive the move unchanged and deliberately: most answer
+ * `respond(false, {error, message})` with the message in the PAYLOAD, while the
+ * four protected-path guards use the frame's error argument as
+ * `{code, message}`. The UI reads `payload?.message || res.error?.message`, so
+ * both surface today; unifying them is a wire change, not a move.
+ *
+ * `workspace.googleDrive.connect` is NOT here. It needs `api.runtime.connections`
+ * and `api.runtime.sessionInput`, which only a plugin holds, so it stays
+ * registered plugin-side -- the same split chunk 12 used for voice's prime
+ * runner.
+ */
+
+import * as fs from "fs/promises";
+import * as nodePath from "path";
+
+import { ENGRAM_AGENT_ID } from "../../agents/policy/system-agents.js";
+import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.js";
+import { workspaceErrorMessage } from "../../jobs/model/coordination-context.js";
+import { isOAuthProvider } from "../../orchestration/types.js";
+import type { FormProvider, OAuthProvider, SyncDirection } from "../../orchestration/types.js";
+import { listGlobalLinks } from "../../projects/store.js";
+import {
+  copyWorkspacePath,
+  crossMoveWorkspacePath,
+  deleteWorkspacePath,
+  getWorkspaceProtection,
+  isProtectedPath,
+  listWorkspaceDirectory,
+  mkdirWorkspace,
+  moveWorkspacePath,
+  readWorkspaceFileForDownload,
+  renameWorkspacePath,
+  searchWorkspace,
+  writeWorkspaceFileFromBase64,
+} from "../../workspaces/files.js";
+import { workspaceFormProvidersList, workspaceRemoteConnectForm } from "../../workspaces/form-providers.js";
+import { base64ByteLength, maybeRecordUpload } from "../../workspaces/large-upload-tracker.js";
+import { selectWorkspacesForList } from "../../workspaces/list-query.js";
+import {
+  WorkspaceMountCapacityError,
+  workspaceCreate,
+  workspaceDelete,
+  workspaceGet,
+  workspaceGetDefault,
+  workspaceList,
+  workspaceMountAdd,
+  workspaceMountCapacityPreflight,
+  workspaceMountList,
+  workspaceMountRemove,
+  workspaceSetDefault,
+  workspaceSetPinned,
+  workspaceSyncAll,
+  workspaceTouch,
+} from "../../workspaces/manager.js";
+import {
+  parseSyncError,
+  workspaceOAuthStart,
+  workspaceOAuthStatus,
+  workspaceProvidersList,
+  workspaceRcloneStatus,
+  workspaceRemoteListDir,
+  workspaceRemoteMkdir,
+  workspaceRemotesDisconnect,
+  workspaceRemotesList,
+  workspaceSharePointSiteAttach,
+  workspaceSharePointSitesList,
+  workspaceSync,
+  workspaceSyncStatus,
+} from "../../workspaces/sync.js";
+import { buildZipFromDir, summarizeDirForZip } from "../../workspaces/zip-builder.js";
+import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+
+/**
+ * Engram's agent workspace is fixed: every file MUTATION refuses, and
+ * `workspace.files.crossMove` checks both ends so its files cannot be moved out
+ * either. The refusal travels in the payload, like most of this module's.
+ */
+function refuseEngramWorkspaceMutation(
+  workspace: { agentId?: string | null },
+  respond: RespondFn,
+): boolean {
+  if (workspace.agentId !== ENGRAM_AGENT_ID) return false;
+  respond(false, {
+    error: "protected_system_agent",
+    message: "Engram's agent workspace is fixed. Configure only its Model Router rule.",
+  });
+  return true;
+}
+
+export const workspaceHandlers: GatewayRequestHandlers = {
+  "workspace.oauth.start": async ({ params, respond }) => {
+    const { provider, jobId } = params as { provider: OAuthProvider; jobId?: string };
+    try {
+      if (!isOAuthProvider(provider)) {
+        respond(false, { error: "invalid_provider", message: `Unsupported provider: ${provider}` });
+        return;
+      }
+      const result = await workspaceOAuthStart({ provider, jobId });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_oauth_start_failed", message: parseSyncError(error) });
+    }
+  },
+  "workspace.oauth.status": async ({ params, respond }) => {
+    const { stateToken } = params as { stateToken: string };
+    try {
+      const result = await workspaceOAuthStatus({ stateToken });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_oauth_status_failed", message: parseSyncError(error) });
+    }
+  },
+  "workspace.remotes.list": async ({ params, respond }) => {
+    const { jobId, projectId } = (params ?? {}) as { jobId?: string; projectId?: string };
+    try {
+      const result = await workspaceRemotesList({ jobId, projectId });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_remotes_list_failed", message: parseSyncError(error) });
+    }
+  },
+  "workspace.remotes.disconnect": async ({ params, respond }) => {
+    const { jobId, remoteId, removeConfig, projectId } = params as {
+      jobId?: string;
+      remoteId: string;
+      removeConfig?: boolean;
+      projectId?: string;
+    };
+    try {
+      const result = await workspaceRemotesDisconnect({ jobId, remoteId, removeConfig, projectId });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_remotes_disconnect_failed", message: parseSyncError(error) });
+    }
+  },
+  "workspace.sync": async ({ params, respond }) => {
+    const { jobId, remoteId, direction, subPath, projectId } = params as {
+      jobId: string;
+      remoteId: string;
+      direction: SyncDirection;
+      subPath?: string;
+      projectId?: string;
+    };
+    try {
+      const result = await workspaceSync({ jobId, remoteId, direction, subPath, projectId });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_sync_failed", message: parseSyncError(error) });
+    }
+  },
+  "workspace.sync.status": async ({ params, respond }) => {
+    const { operationId } = params as { operationId: string };
+    try {
+      const result = await workspaceSyncStatus({ operationId });
+      if (!result) {
+        respond(false, { error: "not_found", message: `Sync operation ${operationId} not found.` });
+        return;
+      }
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_sync_status_failed", message: parseSyncError(error) });
+    }
+  },
+  "workspace.rclone.status": async ({ respond }) => {
+    try {
+      const result = await workspaceRcloneStatus();
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_rclone_status_failed", message: parseSyncError(error) });
+    }
+  },
+  "workspace.providers.list": async ({ respond }) => {
+    try {
+      const result = [...(await workspaceProvidersList()), ...workspaceFormProvidersList()];
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_providers_list_failed", message: parseSyncError(error) });
+    }
+  },
+  "workspace.remote.connectForm": async ({ params, respond }) => {
+    const { provider, values, label, jobId } = params as {
+      provider: FormProvider;
+      values: Record<string, string>;
+      label?: string;
+      jobId?: string;
+    };
+    try {
+      const result = await workspaceRemoteConnectForm({ provider, values, label, jobId });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_connect_form_failed", message: parseSyncError(error) });
+    }
+  },
+  "workspace.sharepoint.sites.list": async ({ params, respond }) => {
+    const { remoteId, query } = params as { remoteId: string; query?: string };
+    try {
+      const result = await workspaceSharePointSitesList({ remoteId, query });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_sharepoint_sites_failed", message: parseSyncError(error) });
+    }
+  },
+  "workspace.sharepoint.attach": async ({ params, respond }) => {
+    const { remoteId, siteId } = params as { remoteId: string; siteId: string };
+    try {
+      const result = await workspaceSharePointSiteAttach({ remoteId, siteId });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_sharepoint_attach_failed", message: parseSyncError(error) });
+    }
+  },
+  "workspace.create": async ({ params, respond }) => {
+    const { name, description, isManual, projectIds } = params as {
+      name: string;
+      description?: string;
+      isManual?: boolean;
+      projectIds?: string[];
+    };
+    try {
+      const result = await workspaceCreate({ name, description, isManual: isManual ?? true, projectIds });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_create_failed", message: (error as Error).message });
+    }
+  },
+  "workspace.list": async ({ params, respond }) => {
+    try {
+      const selection = selectWorkspacesForList(await workspaceList(), params);
+      const globalAccessById = new Map(
+        listGlobalLinks("workspace").map((link) => [link.entityId, link.access]),
+      );
+      const enriched = selection.workspaces.map((ws) => ({
+        ...ws,
+        globalAccess: globalAccessById.get(ws.id) ?? null,
+      }));
+      respond(true, enriched);
+    } catch (error) {
+      respond(false, { error: "workspace_list_failed", message: (error as Error).message });
+    }
+  },
+  "workspace.get": async ({ params, respond }) => {
+    const { id } = params as { id: string };
+    try {
+      const result = await workspaceGet(id);
+      if (!result) {
+        respond(false, { error: "not_found", message: `Workspace ${id} not found.` });
+        return;
+      }
+      const mounts = await workspaceMountList(id);
+      const protection = getWorkspaceProtection(result);
+      respond(true, { workspace: result, mounts, protectedPaths: protection.protectedPaths, protectedExact: protection.protectedExact });
+    } catch (error) {
+      respond(false, { error: "workspace_get_failed", message: (error as Error).message });
+    }
+  },
+  "workspace.getDefault": async ({ respond }) => {
+    try {
+      const result = await workspaceGetDefault();
+      if (!result) {
+        respond(false, { error: "not_found", message: "No default workspace configured." });
+        return;
+      }
+      const mounts = await workspaceMountList(result.id);
+      respond(true, { workspace: result, mounts });
+    } catch (error) {
+      respond(false, { error: "workspace_get_default_failed", message: (error as Error).message });
+    }
+  },
+  "workspace.setDefault": async ({ params, respond }) => {
+    const { id } = params as { id: string };
+    try {
+      const result = await workspaceSetDefault(id);
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_set_default_failed", message: (error as Error).message });
+    }
+  },
+  "workspace.pin": async ({ params, respond }) => {
+    const { id, pinned } = params as { id: string; pinned: boolean };
+    try {
+      const result = await workspaceSetPinned(id, pinned);
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_pin_failed", message: (error as Error).message });
+    }
+  },
+  "workspace.touch": async ({ params, respond }) => {
+    const { id } = params as { id: string };
+    try {
+      await workspaceTouch(id);
+      respond(true, { ok: true });
+    } catch (error) {
+      respond(false, { error: "workspace_touch_failed", message: (error as Error).message });
+    }
+  },
+  "workspace.delete": async ({ params, respond }) => {
+    const { id } = params as { id: string };
+    try {
+      const result = await workspaceDelete(id);
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_delete_failed", message: (error as Error).message });
+    }
+  },
+  "workspace.mount.preflight": async ({ params, respond }) => {
+    const { workspaceId, remoteId, remotePaths, direction, projectId } = params as {
+      workspaceId: string;
+      remoteId: string;
+      remotePaths: string[];
+      direction?: SyncDirection;
+      projectId?: string;
+    };
+    try {
+      const result = await workspaceMountCapacityPreflight({
+        workspaceId,
+        remoteId,
+        remotePaths,
+        direction,
+        projectId,
+      });
+      respond(true, result);
+    } catch (error) {
+      respond(false, {
+        error: "workspace_mount_preflight_failed",
+        message: error instanceof Error ? error.message : "Could not check workspace storage. No sync was started.",
+      });
+    }
+  },
+  "workspace.mount.add": async ({ params, respond }) => {
+    const { workspaceId, remoteId, remotePath, localSubPath, direction, label, projectId, capacityConfirmed } = params as {
+      workspaceId: string;
+      remoteId: string;
+      remotePath: string;
+      localSubPath?: string;
+      direction?: SyncDirection;
+      label?: string;
+      projectId?: string;
+      capacityConfirmed?: boolean;
+    };
+    try {
+      const result = await workspaceMountAdd({
+        workspaceId,
+        remoteId,
+        remotePath,
+        localSubPath,
+        direction,
+        label,
+        projectId,
+        capacityConfirmed,
+      });
+      respond(true, result);
+    } catch (error) {
+      if (error instanceof WorkspaceMountCapacityError) {
+        respond(false, { error: error.code, message: error.message, capacity: error.capacity });
+        return;
+      }
+      respond(false, { error: "workspace_mount_add_failed", message: (error as Error).message });
+    }
+  },
+  "workspace.mount.remove": async ({ params, respond }) => {
+    const { workspaceId, mountId } = params as { workspaceId: string; mountId: string };
+    try {
+      const result = await workspaceMountRemove({ workspaceId, mountId });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_mount_remove_failed", message: (error as Error).message });
+    }
+  },
+  "workspace.mount.list": async ({ params, respond }) => {
+    const { workspaceId } = params as { workspaceId: string };
+    try {
+      const result = await workspaceMountList(workspaceId);
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_mount_list_failed", message: (error as Error).message });
+    }
+  },
+  "workspace.syncAll": async ({ params, respond }) => {
+    const { workspaceId, jobId, mountId } = params as {
+      workspaceId: string;
+      jobId?: string;
+      mountId?: string;
+    };
+    try {
+      // jobId is used by the rclone sync engine to resolve the local path.
+      // If not provided, fall back to workspaceId as a synthetic reference
+      // (workspace-level sync doesn't need a specific job dir).
+      const effectiveJobId = jobId || workspaceId;
+      const result = await workspaceSyncAll({ workspaceId, jobId: effectiveJobId, mountId });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_sync_all_failed", message: parseSyncError(error) });
+    }
+  },
+  "workspace.files.list": async ({ params, respond }) => {
+    const { workspaceId, path, includeHidden } = params as {
+      workspaceId: string;
+      path?: string;
+      includeHidden?: boolean;
+    };
+    const ws = await workspaceGet(workspaceId);
+    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    try {
+      const ref = { provider: "local" as const, uri: ws.localPath };
+      const result = await listWorkspaceDirectory(ref, path, includeHidden === true);
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  },
+  "workspace.files.search": async ({ params, respond }) => {
+    const { workspaceId, query, path, limit } = params as {
+      workspaceId: string;
+      query: string;
+      path?: string;
+      limit?: number;
+    };
+    const ws = await workspaceGet(workspaceId);
+    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    try {
+      const ref = { provider: "local" as const, uri: ws.localPath };
+      const result = await searchWorkspace(ref, query, path, limit ?? 100);
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  },
+  "workspace.files.download": async ({ params, respond }) => {
+    const { workspaceId, path } = params as { workspaceId: string; path: string };
+    const ws = await workspaceGet(workspaceId);
+    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    try {
+      const ref = { provider: "local" as const, uri: ws.localPath };
+      const result = await readWorkspaceFileForDownload(ref, path);
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  },
+  "workspace.files.downloadDir": async ({ params, respond }) => {
+    const { workspaceId, path: dirPath } = params as { workspaceId: string; path?: string };
+    const ws = await workspaceGet(workspaceId);
+    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    try {
+      const root = nodePath.resolve(ws.localPath);
+      const target = dirPath ? nodePath.resolve(root, dirPath) : root;
+      const rootPrefix = `${root}${nodePath.sep}`;
+      if (target !== root && !target.startsWith(rootPrefix)) {
+        respond(false, { error: "invalid_path", message: "Path is outside workspace root." }); return;
+      }
+      const stat = await fs.stat(target);
+      if (!stat.isDirectory()) {
+        respond(false, { error: "not_a_directory", message: "Path is not a directory." }); return;
+      }
+      const zipBuffer = await buildZipFromDir(target, root);
+      const folderName = dirPath ? nodePath.basename(target) : nodePath.basename(root);
+      respond(true, { fileName: `${folderName}.zip`, mimeType: "application/zip", contentBase64: zipBuffer.toString("base64") });
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  },
+  "workspace.files.dirSummary": async ({ params, respond }) => {
+    const { workspaceId, path: dirPath } = params as { workspaceId: string; path?: string };
+    const ws = await workspaceGet(workspaceId);
+    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    try {
+      const root = nodePath.resolve(ws.localPath);
+      const target = dirPath ? nodePath.resolve(root, dirPath) : root;
+      const rootPrefix = `${root}${nodePath.sep}`;
+      if (target !== root && !target.startsWith(rootPrefix)) {
+        respond(false, { error: "invalid_path", message: "Path is outside workspace root." });
+        return;
+      }
+      const stat = await fs.stat(target);
+      if (!stat.isDirectory()) {
+        respond(false, { error: "not_a_directory", message: "Path is not a directory." });
+        return;
+      }
+      const summary = await summarizeDirForZip(target);
+      respond(true, summary);
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  },
+  "workspace.files.upload": async ({ params, respond }) => {
+    const { workspaceId, path, contentBase64, overwrite } = params as {
+      workspaceId: string;
+      path: string;
+      contentBase64: string;
+      overwrite?: boolean;
+    };
+    const ws = await workspaceGet(workspaceId);
+    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (refuseEngramWorkspaceMutation(ws, respond)) return;
+    try {
+      const ref = { provider: "local" as const, uri: ws.localPath };
+      const result = await writeWorkspaceFileFromBase64(ref, path, contentBase64, overwrite !== false);
+      emitWorkspaceFilesUpdated(workspaceId, { action: "upload", origin: "user", path });
+      // Flag oversized / archive uploads so the prompt builder can warn the
+      // agent and force-load the attachment skill on its next turn.
+      try {
+        maybeRecordUpload({ workspaceId, workspaceRoot: ws.localPath, path, sizeBytes: base64ByteLength(contentBase64) });
+      } catch { /* best-effort -- never break the upload */ }
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  },
+  "workspace.files.mkdir": async ({ params, respond }) => {
+    const { workspaceId, path } = params as { workspaceId: string; path: string };
+    const ws = await workspaceGet(workspaceId);
+    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (refuseEngramWorkspaceMutation(ws, respond)) return;
+    try {
+      const ref = { provider: "local" as const, uri: ws.localPath };
+      const result = await mkdirWorkspace(ref, path);
+      emitWorkspaceFilesUpdated(workspaceId, { action: "mkdir", origin: "user", path });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  },
+  "workspace.files.delete": async ({ params, respond }) => {
+    const { workspaceId, path } = params as { workspaceId: string; path: string };
+    const ws = await workspaceGet(workspaceId);
+    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (refuseEngramWorkspaceMutation(ws, respond)) return;
+    const protection = getWorkspaceProtection(ws);
+    if (isProtectedPath(protection, path)) {
+      respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be deleted.` }); return;
+    }
+    try {
+      const ref = { provider: "local" as const, uri: ws.localPath };
+      await deleteWorkspacePath(ref, path);
+      emitWorkspaceFilesUpdated(workspaceId, { action: "delete", origin: "user", path });
+      respond(true, { deleted: true });
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  },
+  "workspace.files.rename": async ({ params, respond }) => {
+    const { workspaceId, path, newName } = params as { workspaceId: string; path: string; newName: string };
+    const ws = await workspaceGet(workspaceId);
+    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (refuseEngramWorkspaceMutation(ws, respond)) return;
+    const protection = getWorkspaceProtection(ws);
+    if (isProtectedPath(protection, path)) {
+      respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be renamed.` }); return;
+    }
+    try {
+      const ref = { provider: "local" as const, uri: ws.localPath };
+      const result = await renameWorkspacePath(ref, path, newName);
+      emitWorkspaceFilesUpdated(workspaceId, { action: "rename", origin: "user", path, newName });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  },
+  "workspace.files.move": async ({ params, respond }) => {
+    const { workspaceId, path, destPath } = params as { workspaceId: string; path: string; destPath: string };
+    const ws = await workspaceGet(workspaceId);
+    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (refuseEngramWorkspaceMutation(ws, respond)) return;
+    const protection = getWorkspaceProtection(ws);
+    if (isProtectedPath(protection, path)) {
+      respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be moved.` }); return;
+    }
+    try {
+      const ref = { provider: "local" as const, uri: ws.localPath };
+      const result = await moveWorkspacePath(ref, path, destPath);
+      emitWorkspaceFilesUpdated(workspaceId, { action: "move", origin: "user", path, destPath });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  },
+  "workspace.files.copy": async ({ params, respond }) => {
+    const { sourceWorkspaceId, sourcePath, destWorkspaceId, destPath } = params as {
+      sourceWorkspaceId: string; sourcePath: string; destWorkspaceId: string; destPath: string;
+    };
+    const srcWs = await workspaceGet(sourceWorkspaceId);
+    if (!srcWs) { respond(false, { error: "not_found", message: `Source workspace ${sourceWorkspaceId} not found.` }); return; }
+    const destWs = await workspaceGet(destWorkspaceId);
+    if (!destWs) { respond(false, { error: "not_found", message: `Destination workspace ${destWorkspaceId} not found.` }); return; }
+    if (refuseEngramWorkspaceMutation(destWs, respond)) return;
+    try {
+      const srcRef = { provider: "local" as const, uri: srcWs.localPath };
+      const destRef = { provider: "local" as const, uri: destWs.localPath };
+      const result = await copyWorkspacePath(srcRef, sourcePath, destRef, destPath);
+      emitWorkspaceFilesUpdated(destWorkspaceId, { action: "copy", origin: "user", path: result.path });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  },
+  "workspace.files.crossMove": async ({ params, respond }) => {
+    const { sourceWorkspaceId, sourcePath, destWorkspaceId, destPath } = params as {
+      sourceWorkspaceId: string; sourcePath: string; destWorkspaceId: string; destPath: string;
+    };
+    const srcWs = await workspaceGet(sourceWorkspaceId);
+    if (!srcWs) { respond(false, { error: "not_found", message: `Source workspace ${sourceWorkspaceId} not found.` }); return; }
+    const destWs = await workspaceGet(destWorkspaceId);
+    if (!destWs) { respond(false, { error: "not_found", message: `Destination workspace ${destWorkspaceId} not found.` }); return; }
+    if (refuseEngramWorkspaceMutation(srcWs, respond) || refuseEngramWorkspaceMutation(destWs, respond)) return;
+    const protection = getWorkspaceProtection(srcWs);
+    if (isProtectedPath(protection, sourcePath)) {
+      respond(false, undefined, { code: "protected_path", message: `"${sourcePath}" is protected and cannot be moved.` }); return;
+    }
+    try {
+      const srcRef = { provider: "local" as const, uri: srcWs.localPath };
+      const destRef = { provider: "local" as const, uri: destWs.localPath };
+      const result = await crossMoveWorkspacePath(srcRef, sourcePath, destRef, destPath);
+      emitWorkspaceFilesUpdated(sourceWorkspaceId, { action: "move", origin: "user", path: sourcePath });
+      emitWorkspaceFilesUpdated(destWorkspaceId, { action: "move", origin: "user", path: result.path });
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  },
+  "workspace.remote.listDir": async ({ params, respond }) => {
+    const { remoteId, path, projectId } = params as { remoteId: string; path?: string; projectId?: string };
+    try {
+      const remotes = await workspaceRemotesList({ jobId: undefined, projectId });
+      const remote = remotes.find((r: any) => r.id === remoteId);
+      if (!remote) { respond(false, { error: "not_found", message: `Remote ${remoteId} not found.` }); return; }
+      const entries = await workspaceRemoteListDir({ remoteId: remote.id, path, projectId });
+      respond(true, { entries });
+    } catch (error) {
+      respond(false, { error: "remote_list_failed", message: error instanceof Error ? error.message : "Failed to list remote directory." });
+    }
+  },
+  "workspace.remote.mkdir": async ({ params, respond }) => {
+    const { remoteId, path, projectId } = params as { remoteId: string; path: string; projectId?: string };
+    try {
+      const remotes = await workspaceRemotesList({ jobId: undefined, projectId });
+      const remote = remotes.find((r: any) => r.id === remoteId);
+      if (!remote) { respond(false, { error: "not_found", message: `Remote ${remoteId} not found.` }); return; }
+      await workspaceRemoteMkdir({ remoteId: remote.id, path, projectId });
+      respond(true, { created: true });
+    } catch (error) {
+      respond(false, { error: "remote_mkdir_failed", message: error instanceof Error ? error.message : "Failed to create remote folder." });
+    }
+  },
+};

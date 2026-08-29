@@ -185,6 +185,52 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "debug.session.tokenUsage",
   ],
   [WRITE_SCOPE]: [
+    // The workspace surface, moved out of the plugin in chunk 08. WRITE is
+    // what these resolved to before the move: plugin-registered methods are
+    // absent from this table and authorizeOperatorScopesForMethod defaults
+    // them to WRITE. Listing them keeps the gate identical and lets
+    // least-privilege minting answer for them instead of default-denying.
+    // Several are read-only in nature; classifying those as READ would
+    // LOOSEN access (a READ holder could then call them), so that is a
+    // product decision rather than part of a move.
+    "workspace.create",
+    "workspace.delete",
+    "workspace.files.copy",
+    "workspace.files.crossMove",
+    "workspace.files.delete",
+    "workspace.files.dirSummary",
+    "workspace.files.download",
+    "workspace.files.downloadDir",
+    "workspace.files.list",
+    "workspace.files.mkdir",
+    "workspace.files.move",
+    "workspace.files.rename",
+    "workspace.files.search",
+    "workspace.files.upload",
+    "workspace.get",
+    "workspace.getDefault",
+    "workspace.list",
+    "workspace.mount.add",
+    "workspace.mount.list",
+    "workspace.mount.preflight",
+    "workspace.mount.remove",
+    "workspace.oauth.start",
+    "workspace.oauth.status",
+    "workspace.pin",
+    "workspace.providers.list",
+    "workspace.rclone.status",
+    "workspace.remote.connectForm",
+    "workspace.remote.listDir",
+    "workspace.remote.mkdir",
+    "workspace.remotes.disconnect",
+    "workspace.remotes.list",
+    "workspace.setDefault",
+    "workspace.sharepoint.attach",
+    "workspace.sharepoint.sites.list",
+    "workspace.sync",
+    "workspace.sync.status",
+    "workspace.syncAll",
+    "workspace.touch",
     "send",
     "poll",
     "agent",

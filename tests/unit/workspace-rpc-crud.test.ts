@@ -6,15 +6,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { registerWorkspaceRpcs } from "../../plugin/src/rpc/workspace.js";
+import { workspaceHandlers } from "../../easyclaw/src/gateway/server-methods/workspace.js";
 
 /**
  * The workspace lifecycle RPCs, driven through the REAL handlers.
  *
- * `registerWorkspaceRpcs` is handed a recording `api`, so every case below runs
- * the same function body the gateway serves, against real stores (`:memory:`
- * for both databases, a temp directory for the workspace base). Nothing here is
- * a double.
+ * The cases drive the gateway's own handler table, so every one runs the
+ * function body the gateway serves, against real stores (`:memory:` for both
+ * databases, a temp directory for the workspace base). Nothing here is a
+ * double. Before the cutover these same cases drove the plugin's registrar;
+ * only the import changed.
  *
  * Written before the cutover moves these into
  * `easyclaw/src/gateway/server-methods/`, so the move has something to be
@@ -51,10 +52,9 @@ beforeEach(() => {
   setDbPathForTests(":memory:");
   previousBase = process.env.WORKSPACE_BASE_PATH;
   process.env.WORKSPACE_BASE_PATH = join(directory, "workspaces");
-  registerWorkspaceRpcs({
-    registerGatewayMethod: (name: string, handler: never) => { handlers.set(name, handler); },
-    runtime: { connections: {}, sessionInput: {} },
-  } as never);
+  for (const [name, handler] of Object.entries(workspaceHandlers)) {
+    handlers.set(name, handler as never);
+  }
 });
 
 afterEach(() => {
@@ -68,12 +68,11 @@ afterEach(() => {
 });
 
 describe("the workspace RPC surface", () => {
-  it("registers exactly the 39 advertised methods", () => {
-    // The number is the cutover's contract: 38 become core handlers and
-    // workspace.googleDrive.connect stays plugin-side, and both halves have to
-    // add back up to this.
-    expect(handlers.size).toBe(39);
-    expect(handlers.has("workspace.googleDrive.connect")).toBe(true);
+  it("is 38 core handlers, with googleDrive.connect left plugin-side", () => {
+    // The cutover's arithmetic: 38 here plus the one the plugin still
+    // registers is the 39 that were advertised before the move.
+    expect(handlers.size).toBe(38);
+    expect(handlers.has("workspace.googleDrive.connect")).toBe(false);
   });
 });
 
