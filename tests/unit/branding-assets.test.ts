@@ -385,6 +385,17 @@ describe("branding/paths traversal guard", () => {
   });
 });
 
+// `writeSiteSettings` declares its patch as `Partial<SiteSettings> & { ... :
+// string | null }`, and an intersection of `string | undefined` with
+// `string | null | undefined` is `string | undefined`, so the declared type
+// cannot express the null the writer is built to clear on (the branch is
+// `if ("siteIconDataUrl" in raw)` and a falsy value deletes the key). null is
+// also what a JSON client actually sends, so the tests keep sending it and
+// the intersection is the thing to fix, in plugin/src/site-settings.ts.
+function clearing(patch: Record<string, null>): Parameters<typeof writeSiteSettings>[1] {
+  return patch as unknown as Parameters<typeof writeSiteSettings>[1];
+}
+
 describe("site-settings/toClientSettings", () => {
   // Pins the wire/echo invariant: this shape goes over the settings RPC AND is
   // echoed at the unauthenticated /__branding__/settings.json (the login
@@ -462,7 +473,7 @@ describe("site-settings independent display logo and app icon", () => {
       siteIconDataUrl: PNG_DATA_URL,
     });
 
-    const saved = await writeSiteSettings(dir, { siteIconDataUrl: null });
+    const saved = await writeSiteSettings(dir, clearing({ siteIconDataUrl: null }));
     const persisted = JSON.parse(await fs.readFile(path.join(dir, "site-settings.json"), "utf-8"));
     expect(saved.siteLogoDataUrl).toBe(PNG_DATA_URL);
     expect(saved.siteIconDataUrl).toBeUndefined();
@@ -483,7 +494,7 @@ describe("site-settings independent display logo and app icon", () => {
       siteIconDataUrl: PNG_DATA_URL,
     });
 
-    const saved = await writeSiteSettings(dir, { siteLogoDataUrl: null });
+    const saved = await writeSiteSettings(dir, clearing({ siteLogoDataUrl: null }));
     const persisted = JSON.parse(await fs.readFile(path.join(dir, "site-settings.json"), "utf-8"));
     expect(saved.siteLogoDataUrl).toBeUndefined();
     expect(saved.siteIconDataUrl).toBe(PNG_DATA_URL);
@@ -544,7 +555,7 @@ describe("site-settings site-logo format migration", () => {
 
     const settings = await readSiteSettings(dir);
     expect(settings.siteLogoDataUrl).toBeUndefined();
-    expect((settings as Record<string, unknown>).siteLogoFormatVersion).toBeUndefined();
+    expect(settings).not.toHaveProperty("siteLogoFormatVersion");
     expect(settings).toMatchObject({
       siteName: "Legacy",
       siteDescription: "legacy desc",
@@ -571,9 +582,9 @@ describe("site-settings site-logo format migration", () => {
 
     const client = toClientSettings(saved, await readBrandingIndex(dir));
     expect(client.hasSiteLogo).toBe(true);
-    expect((client as Record<string, unknown>).siteLogoFormatVersion).toBeUndefined();
+    expect(client).not.toHaveProperty("siteLogoFormatVersion");
 
-    await writeSiteSettings(dir, { siteLogoDataUrl: null });
+    await writeSiteSettings(dir, clearing({ siteLogoDataUrl: null }));
     const cleared = JSON.parse(await fs.readFile(path.join(dir, "site-settings.json"), "utf-8"));
     expect(cleared.siteLogoDataUrl).toBeUndefined();
     expect(cleared.siteLogoFormatVersion).toBeUndefined();

@@ -78,8 +78,9 @@ describe("Fold source credentials", () => {
   it("links the captured item without copying material and grants only source-scoped use", async () => {
     const service = await getVaultService();
     const material = Buffer.from("fold-secret-one", "utf8");
+    // The item's project comes from the authorization context, never from this
+    // input, so the context is what puts it in PROJECT_ID.
     const item = await service.createItem(operatorContext(), {
-      projectId: PROJECT_ID,
       metadata: {
         kind: "api-key",
         title: "Captured Fold key",
@@ -137,7 +138,6 @@ describe("Fold source credentials", () => {
     const service = await getVaultService();
     const material = Buffer.from("other-project-secret", "utf8");
     const item = await service.createItem(operatorContext("project-b"), {
-      projectId: "project-b",
       metadata: {
         kind: "api-key",
         title: "Other project key",
@@ -168,7 +168,6 @@ describe("Fold source credentials", () => {
     const service = await getVaultService();
     const material = Buffer.from("temporary-secret", "utf8");
     const item = await service.createItem(operatorContext(), {
-      projectId: PROJECT_ID,
       metadata: {
         kind: "secret-text",
         title: "Temporary capture",

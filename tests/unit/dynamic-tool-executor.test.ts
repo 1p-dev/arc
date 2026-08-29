@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import { applyInputDefaults } from "../../easyclaw/src/agents/tools/dynamic/executor.js";
+import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
 
 // A booking-style tool schema: `start` required; `attendee_email` and
 // `description` optional WITH a default of "" (the pattern the tool-author
 // skill pushes); `priority` optional with a numeric default; `note` optional
 // with NO default. Mirrors the sandbox_create_booking tool from the live Tala
 // session where omitting an optional field used to hard-fail template resolution.
-const schema = {
+// Typed as the definition's own schema slot, so `type` stays the literal
+// "object" the executor requires rather than widening to `string`.
+const schema: DynamicToolDefinition["input_schema"] = {
   type: "object",
   required: ["start"],
   properties: {

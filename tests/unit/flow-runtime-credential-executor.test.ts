@@ -89,7 +89,12 @@ function failedChild(message: string) {
 describe("Flowdown isolated credential executor", () => {
   it("passes authority only on inherited fd 3 and returns only the upstream response", async () => {
     const fixture = successfulChild();
-    const spawnProcess = vi.fn(() => fixture.child as any);
+    // Declared with the three arguments the executor passes, so `mock.calls[0]`
+    // is that tuple rather than the empty one a zero-arity mock records.
+    const spawnProcess = vi.fn(
+      (_command: string, _args: readonly string[], _options: Record<string, unknown>) =>
+        fixture.child as any,
+    );
 
     const result = await executeFlowRuntimeCredentialRequest(input(), {
       spawnProcess: spawnProcess as any,

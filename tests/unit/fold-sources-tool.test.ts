@@ -27,7 +27,9 @@ describe("fold_sources agent tool", () => {
         nextCursor: null,
       })),
       create: vi.fn(async () => ({
-        ok: true,
+        // `vi.fn` infers its own return type, so the literal has to say `true`
+        // itself: the service's result type admits no other value.
+        ok: true as const,
         source: {
           id: "source-a",
           displayName: "Handbook",
@@ -40,7 +42,7 @@ describe("fold_sources agent tool", () => {
         },
       })),
       update: vi.fn(),
-      delete: vi.fn(async (input) => ({ ok: true, id: input.id })),
+      delete: vi.fn(async (input) => ({ ok: true as const, id: input.id })),
     };
   });
 

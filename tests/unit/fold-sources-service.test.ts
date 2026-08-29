@@ -98,7 +98,7 @@ describe("Fold Sources service", () => {
       listResourceDerivedSourceIds: vi.fn(async () => new Set(resourceDerivedSourceIds)),
       isResourceDerivedSource: vi.fn(async (id) => resourceDerivedSourceIds.has(id)),
       hasCredential: vi.fn(async (id) => legacyCredentials.has(id)),
-      listCredentialSourceIds: vi.fn(async (ids) =>
+      listCredentialSourceIds: vi.fn(async (ids: readonly string[]) =>
         new Set(ids.filter((id) => legacyCredentials.has(id)))),
       linkCredential: vi.fn(async (id, credentialRef) => {
         credentialRefs.set(id, credentialRef);
@@ -114,7 +114,7 @@ describe("Fold Sources service", () => {
         id: input.foldProjectId,
         slug: "customer-handbook",
         name: "Customer handbook",
-        provider: "github",
+        provider: "github" as const,
         root_path: "/srv/customer-handbook",
         memory_count: 10,
         include: ["**/*"],
@@ -367,7 +367,7 @@ describe("Fold Sources service", () => {
         { actor: "agent", callerAgentId: "outsider", requireProjectAccess: true },
       ),
     ).rejects.toEqual(
-      expect.objectContaining<FoldSourcesError>({ code: "project_access_denied" }),
+      expect.objectContaining<Partial<FoldSourcesError>>({ code: "project_access_denied" }),
     );
   });
 

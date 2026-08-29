@@ -74,7 +74,8 @@ describe("manual Fold source client cache", () => {
       consumer: "fold-cache-test",
       purpose: "test Fold client cache",
     }, {
-      projectId: project.id,
+      // The project comes from the context above; createItem's input has no
+      // projectId of its own.
       metadata: {
         kind: "api-key",
         title: "Fold cache key",

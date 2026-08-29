@@ -83,10 +83,17 @@ describe("#146 files-only agents.list is not a phantom diff", () => {
     // stripped agents.list, so its `agents` object carries only non-list keys.
     // `after` = the composed in-memory config the writer holds, WITH the roster
     // materialised back into agents.list.
-    const before = { channels: { whatsapp: { enabled: false } }, agents: { defaultAgentId: "main" } };
+    // `agents.defaults` stands for the non-list keys: it is a real key of
+    // AgentsConfig, which `defaultAgentId` (a derived value, never persisted
+    // under agents) is not, so the fixture is now a config the writer produces.
+    const agentDefaults = { model: "anthropic/claude-sonnet-4" };
+    const before = { channels: { whatsapp: { enabled: false } }, agents: { defaults: agentDefaults } };
     const after = {
       channels: { whatsapp: { enabled: true } },
-      agents: { defaultAgentId: "main", list: [{ id: "main", agentDir: "main", prompt: "x".repeat(40000) }] },
+      agents: {
+        defaults: agentDefaults,
+        list: [{ id: "main", agentDir: "main", prompt: "x".repeat(40000) }],
+      },
     };
     const d = diffConfig(stripAgentsListForDisk(before), stripAgentsListForDisk(after));
     const paths = d.changes.map((c) => c.path);
@@ -100,7 +107,7 @@ describe("#146 files-only agents.list is not a phantom diff", () => {
 
   it("still reports a real agents.list change when NOT files-only (strip is a no-op)", () => {
     process.env.OPENCLAW_AGENT_FILES = "0"; // legacy array mode: list IS persisted
-    const before = { agents: { list: [] as unknown[] } };
+    const before = { agents: { list: [] } };
     const after = { agents: { list: [{ id: "main" }] } };
     const d = diffConfig(stripAgentsListForDisk(before), stripAgentsListForDisk(after));
     expect(d.changes.some((c) => c.path.startsWith("agents"))).toBe(true);
