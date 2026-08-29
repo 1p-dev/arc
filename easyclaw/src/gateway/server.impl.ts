@@ -170,6 +170,7 @@ import {
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NodeRegistry } from "./node-registry.js";
+import { reportProviderConfigNotices } from "./provider-config-notices.js";
 import { installProviderTerminalNotices } from "./provider-terminal-notices.js";
 import { installStoreFailureNotices } from "./store-failure-notices.js";
 import {
@@ -1443,6 +1444,13 @@ async function startOwnedGatewayServer(
   // Subscribed before the first store read, so a store that fails to open on
   // this boot has somewhere to say so (#558).
   const storeFailureUnsub = minimalTestGateway ? null : installStoreFailureNotices();
+  // What openclaw.json still says about providers, once per boot. Not a
+  // subscription and nothing to dispose: it reads the config file, appends a
+  // notice per finding and finishes. Fire-and-forget because a diagnostic must
+  // never sit in front of the listener, and it swallows its own failures.
+  if (!minimalTestGateway) {
+    void reportProviderConfigNotices();
+  }
   if (!minimalTestGateway) {
     // Eager skill-catalog init: validates every source signature against the
     // persisted snapshot at BOOT, so a deploy-changed tree bumps the session
