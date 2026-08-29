@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   REMOVED_MODEL_PATTERNS,
   isRemovedModel,
-} from "../../plugin/src/removed-models.js";
+} from "./removed-models.js";
 
 /**
  * The withdrawn-model list ("remove list") had no test of its own: it was

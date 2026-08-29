@@ -46,13 +46,13 @@
 //
 // Idempotent: subsequent runs on a fresh config are no-ops.
 
-import { mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
+import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import {
   CURATED_ANTHROPIC_MODELS,
   CURATED_CODEX_MODELS,
   CURATED_OPENAI_MODELS,
   recommendedModelForProvider,
-} from "easy/plugin-sdk/curated-models";
+} from "./curated-models.js";
 import { isRemovedModel } from "./removed-models.js";
 
 // --- Provider flagship + curated lookup ------------------------------------

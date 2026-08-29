@@ -6,7 +6,7 @@ import { mutateConfigFile } from "easy/plugin-sdk/easy-config";
 import { cleanupLegacyModelKeys } from "../../plugin/src/cleanup-legacy-model-keys.js";
 import { reconcileDevFakeProvider } from "../../plugin/src/dev-fake-provider/index.js";
 import { ensureEasyModelsTrust } from "../../plugin/src/ensure-easy-models-trust.js";
-import { checkAndFixModelRouting } from "../../plugin/src/model-routing-check.js";
+import { checkAndFixModelRouting } from "../../easyclaw/src/catalog/model-routing-check.js";
 import { ensureCoreAgents } from "../../plugin/src/agent-provision.js";
 
 /**
@@ -47,7 +47,9 @@ import { ensureCoreAgents } from "../../plugin/src/agent-provision.js";
  *  - `ensureEasyModelsTrust` -- appends `plugins.allow` / `plugins.entries`, and
  *    skips entirely when the easy-models extension is not installed beside it.
  *  - `checkAndFixModelRouting` -- rewrites stale curated pins; the fixture pins
- *    no models at all, so it finds no edits.
+ *    no models at all, so it finds no edits. Gateway-owned since chunk 11
+ *    (`easyclaw/src/catalog/model-routing-check.ts`); the boot chain still
+ *    reaches it through the `easy-model-routing-check` seam.
  *  - `ensureCoreAgents` -- the agent provisioning sweep, named here on
  *    2026-08-29. It is the one writer in the chain that is SUPPOSED to write:
  *    it registers the core agents, resolves every agent's tool policy and

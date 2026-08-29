@@ -874,7 +874,7 @@ const OPENAI: CuratedModel[] = [
 // INPUT window (maxTokens is the output budget), so 272K. NOT the old flat
 // 240K and NOT the 400K total. Direct-OpenAI gpt-5.5 is 1M via the API -- a
 // different provider entry above.
-// gpt-5.3-codex was withdrawn by OpenAI (see plugin/src/removed-models.ts):
+// gpt-5.3-codex was withdrawn by OpenAI (see easyclaw/src/catalog/removed-models.ts):
 // do NOT re-add it -- it no longer resolves, and the boot model-routing
 // scanner strips withdrawn ids from injected definitions.
 const CODEX_CONTEXT_TOKENS = 272_000;
@@ -915,7 +915,7 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
 
 // NOTE: no `gpt-*-codex` coding variants here -- they do not resolve for
 // ChatGPT-subscription accounts on this surface (tried 2026-06-12), and
-// gpt-5.3-codex is withdrawn outright (plugin/src/removed-models.ts).
+// gpt-5.3-codex is withdrawn outright (easyclaw/src/catalog/removed-models.ts).
 //
 // GPT-5.6 (public 9 Jul 2026) ships on both direct OpenAI and this surface as
 // three tiers: gpt-5.6-sol / -terra / -luna (there is no bare "gpt-5.6"
@@ -1900,7 +1900,7 @@ const ZAI: CuratedModel[] = [
 // upstream (temperature 1.0, top_p 0.95); passing other values errors.
 // kimi-k2.5 and the moonshot-v1 series are closed to new users and sunset
 // 2026-08-31, so they are deliberately NOT curated. The retired kimi-k2-*
-// preview ids are in plugin/src/removed-models.ts.
+// preview ids are in easyclaw/src/catalog/removed-models.ts.
 const MOONSHOT_K27_COST = { input: 0.95, output: 4, cacheRead: 0.19, cacheWrite: 0 } as const;
 // Moonshot thinking is {type:"enabled"|"disabled"} (see moonshot-stream-
 // wrappers.ts). K2.6 is a plain on/off pair — it thinks on every turn while

@@ -21,7 +21,7 @@ type MoonshotCatalogEntry = {
 // closed to new users and sunsets 2026-08-31; it stays here (NOT curated) so an
 // existing config pin keeps real pricing until the sunset. The retired
 // kimi-k2-* preview ids are gone upstream (2026-05-25) and are stripped by
-// plugin/src/removed-models.ts instead. Current models always resolve from the
+// easyclaw/src/catalog/removed-models.ts instead. Current models always resolve from the
 // gateway-owned curated catalogue.
 const MOONSHOT_LEGACY_MODEL_CATALOG = {
   "kimi-k2.5": {

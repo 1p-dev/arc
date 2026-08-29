@@ -261,6 +261,10 @@
       "types": "./dist/plugin-sdk/easy-knowledge.d.ts",
       "default": "./dist/plugin-sdk/easy-knowledge.js"
     },
+    "./plugin-sdk/easy-model-routing-check": {
+      "types": "./dist/plugin-sdk/easy-model-routing-check.d.ts",
+      "default": "./dist/plugin-sdk/easy-model-routing-check.js"
+    },
     "./plugin-sdk/easy-orchestration": {
       "types": "./dist/plugin-sdk/easy-orchestration.d.ts",
       "default": "./dist/plugin-sdk/easy-orchestration.js"
