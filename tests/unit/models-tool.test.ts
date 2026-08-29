@@ -106,7 +106,7 @@ vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
   LoopbackGatewayClient: class {},
 }));
 
-vi.mock("../../plugin/src/onboard-auth.js", () => ({
+vi.mock("../../easyclaw/src/agents/auth-profiles/onboard-status.js", () => ({
   checkOnboardStatus: () => ({ providers: [] }),
 }));
 vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
@@ -117,14 +117,23 @@ vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
     effective: 10_000,
   }),
 }));
-vi.mock("easy/plugin-sdk/easy-model-tool-support", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+/**
+ * The tool is a GATEWAY module since chunk 11's unit 1 released it, so it
+ * imports these four directly and a mock of the `easy-model-tool-support` seam
+ * would be INERT. Each mock follows its import.
+ */
+vi.mock("../../easyclaw/src/agents/providers/provider-display.js", () => ({
   resolveProviderDisplay: (provider: string) => ({ name: provider }),
+}));
+vi.mock("../../easyclaw/src/agents/tools/model-billing.js", () => ({
   isSubscriptionServed: () => false,
 }));
-vi.mock("easy/plugin-sdk/easy-paths", () => ({ getStateDir: () => "state" }));
+vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveEasyStateDir: () => "state",
+}));
 
-import { createModelsTool } from "../../plugin/src/tools/models.js";
+import { createModelsTool } from "../../easyclaw/src/agents/tools/models.js";
 
 type Result = Record<string, unknown>;
 

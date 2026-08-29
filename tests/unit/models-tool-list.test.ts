@@ -69,50 +69,69 @@ const CATALOG = [
   },
 ];
 
+/**
+ * ONE fake gateway behind TWO modules. The tool is a GATEWAY module since
+ * chunk 11 released it, so it imports `gateway/loopback/client.js` DIRECTLY --
+ * mocking only the `easy-gateway` seam leaves `models.list` unanswered, the
+ * payload undefined, and every case failing on `.find` of undefined. That is
+ * how this suite failed when the tool moved.
+ */
+const withFakeGateway = async (fn: (client: unknown) => Promise<unknown>) =>
+  fn({
+    request: async (method: string) => {
+      if (method === "models.list") return { models: CATALOG };
+      return {};
+    },
+  });
+
 vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
-  // rest for every other importer in the graph. Entries below override these.
+  // rest for every other importer in the graph.
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
   createPluginSubagentBackend: vi.fn(),
   shouldFallbackToLoopbackSubagent: vi.fn(() => false),
   createLoopbackGatewaySubagentBackend: vi.fn(),
-  withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
-    fn({
-      request: async (method: string) => {
-        if (method === "models.list") return { models: CATALOG };
-        return {};
-      },
-    }),
+  // Lazy: `vi.mock` factories are hoisted above the const above.
+  withLoopbackGateway: (fn: (client: unknown) => Promise<unknown>) => withFakeGateway(fn),
 }));
 
-vi.mock("../../plugin/src/onboard-auth.js", () => ({
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+  // Enumerated, not `importOriginal`: the real client's graph reaches the
+  // session tools and fails at import in a unit suite.
+  connectGatewayClient: vi.fn(),
+  LoopbackGatewayClient: class {},
+  withLoopbackGateway: (fn: (client: unknown) => Promise<unknown>) => withFakeGateway(fn),
+}));
+
+vi.mock("../../easyclaw/src/agents/auth-profiles/onboard-status.js", () => ({
   checkOnboardStatus: () => ({ providers: [{ provider: "anthropic" }, { provider: "zai" }] }),
 }));
 
-vi.mock("easy/plugin-sdk/easy-paths", () => ({
-  getStateDir: () => "/tmp/state",
+vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveEasyStateDir: () => "/tmp/state",
 }));
 
 /**
- * The model/provider/routing tool helpers moved to the gateway in chunk 11 and
- * the tools reach them through one seam, so the per-module mocks below became
- * one. `importOriginal` keeps every name this file does not stub REAL -- an
- * enumerated factory would blank the rest and the suite would pass on stubs it
- * never wrote.
- *
- * `readRoutingUnavailableModels` is stubbed here rather than through the
- * loopback mock: it lives behind the seam now and imports the gateway's
- * loopback client directly, so the `easy/plugin-sdk/easy-gateway` mock in this
- * file no longer intercepts it. Left unstubbed it would open a real connection
- * -- the inert-mock trap, one level down.
+ * The tool is a GATEWAY module since chunk 11's unit 1 released it, so it
+ * imports these four directly and a mock of the `easy-model-tool-support` seam
+ * would be INERT. Each mock follows its import.
  */
-vi.mock("easy/plugin-sdk/easy-model-tool-support", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  isSubscriptionServed: (pid: string) => pid === "anthropic",
-  getResolvedSessionEffort: async () => null,
+vi.mock("../../easyclaw/src/agents/providers/provider-display.js", () => ({
   resolveProviderDisplay: (provider: string) => ({ name: provider, vendor: null }),
+}));
+vi.mock("../../easyclaw/src/agents/tools/model-billing.js", () => ({
+  isSubscriptionServed: (pid: string) => pid === "anthropic",
+}));
+vi.mock("../../easyclaw/src/agents/tools/session-effort.js", () => ({
+  getResolvedSessionEffort: async () => null,
+}));
+// The routing reader opens a loopback connection; this suite drives no routing
+// data, so it is stubbed empty rather than left to dial out.
+vi.mock("../../easyclaw/src/agents/tools/model-routing-status.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   readRoutingUnavailableModels: async () => [],
 }));
 
@@ -121,7 +140,7 @@ vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
   getSessionContextUsage: async () => null,
 }));
 
-import { createModelsTool } from "../../plugin/src/tools/models.js";
+import { createModelsTool } from "../../easyclaw/src/agents/tools/models.js";
 
 type ListResult = {
   status: string;

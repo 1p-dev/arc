@@ -27,23 +27,23 @@
  * out of scope here on purpose.
  */
 
-import { checkOnboardStatus } from "easy/plugin-sdk/easy-onboard-status";
+import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
 import { getSessionContextUsage } from "easy/plugin-sdk/easy-session-index";
 
-import { getStateDir } from "easy/plugin-sdk/easy-paths";
-import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
+import { resolveEasyStateDir as getStateDir } from "../../canon/paths.js";
+import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 
+import { resolveProviderDisplay } from "../providers/provider-display.js";
+import { isSubscriptionServed } from "./model-billing.js";
 import {
   automaticRoutingStatus,
-  getResolvedSessionEffort,
   indexRoutingUnavailable,
-  isSubscriptionServed,
   modelRoutingKey,
   readRoutingUnavailableModels,
-  resolveProviderDisplay,
   type RoutingUnavailableModel,
   type RoutingUnavailableReason,
-} from "easy/plugin-sdk/easy-model-tool-support";
+} from "./model-routing-status.js";
+import { getResolvedSessionEffort } from "./session-effort.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
