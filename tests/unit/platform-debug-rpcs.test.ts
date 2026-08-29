@@ -1,0 +1,353 @@
+/**
+ * Chunk 14 pin: the nine `debug.*` gateway methods at their RPC boundary.
+ *
+ * Only their SCOPES were pinned (platform-rpc-scopes.test.ts); no handler had
+ * coverage. They are an operator-facing diagnostic surface that reads
+ * transcripts, writes heap snapshots and mutates process-wide inspector state,
+ * so the shapes and the guards are worth writing down before the module moves.
+ *
+ * The doubles deliberately name the REAL modules rather than the plugin-sdk
+ * seams the plugin file currently imports through. The seams re-export those
+ * modules with live bindings, so the doubles take effect on both sides of the
+ * move -- which is how this file avoids the inert-double trap by construction
+ * instead of needing a repoint afterwards.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const files = vi.hoisted(() => ({
+  listSessionKeys: vi.fn(),
+  loadSessionMeta: vi.fn(),
+  resolveSessionFile: vi.fn(),
+  findDeletedTranscriptById: vi.fn(),
+  parseAgentIdFromKey: vi.fn(),
+}));
+const transcripts = vi.hoisted(() => ({
+  readTranscript: vi.fn(),
+  readSystemPrompt: vi.fn(),
+  estimateTokens: vi.fn(),
+  analyseTranscriptTokens: vi.fn(),
+  mapTranscriptEntryForDebug: vi.fn(),
+}));
+const index = vi.hoisted(() => ({ sessionIndexUsageWindows: vi.fn() }));
+const forge = vi.hoisted(() => ({ searchForgeTemplates: vi.fn() }));
+
+vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...files,
+}));
+vi.mock("../../easyclaw/src/sessions/transcript-read.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...transcripts,
+}));
+vi.mock("../../easyclaw/src/chat-catalog/session-index.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...index,
+}));
+vi.mock("../../easyclaw/src/agents/forge/template-search.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...forge,
+}));
+
+import { registerDebugRpcs } from "../../plugin/src/rpc/debug.js";
+
+type Handler = (req: unknown) => Promise<void>;
+let methods: Map<string, Handler>;
+let logged: string[];
+
+function install() {
+  methods = new Map();
+  logged = [];
+  registerDebugRpcs({
+    registerGatewayMethod: (name: string, handler: Handler) => methods.set(name, handler),
+    logger: { info: (m: string) => logged.push(m), warn: () => {}, error: () => {}, debug: () => {} },
+  } as never);
+}
+
+async function call(method: string, params?: Record<string, unknown>) {
+  let out: { ok: boolean; payload: any } | undefined;
+  await methods.get(method)!({
+    params,
+    respond: (ok: boolean, payload: unknown) => {
+      out = { ok, payload };
+    },
+  } as never);
+  if (!out) throw new Error(`${method} did not respond`);
+  return out;
+}
+
+beforeEach(() => {
+  for (const m of [...Object.values(files), ...Object.values(transcripts), index.sessionIndexUsageWindows, forge.searchForgeTemplates]) m.mockReset();
+  // Clear the MAP, not the globalThis key. The module does
+  //   const tokenUsageCache = (_gv.__g1_tokenUsageCache as Map) ?? new Map();
+  // at import, so it holds its own reference: deleting the property leaves the
+  // module using the same populated Map and cases leak into each other. Two
+  // cases below failed for exactly that reason before this line was right.
+  (
+    (globalThis as Record<string, unknown>).__g1_tokenUsageCache as
+      | Map<string, unknown>
+      | undefined
+  )?.clear();
+  delete (globalThis as Record<string, unknown>).__cpuProfileSession;
+  delete (globalThis as Record<string, unknown>).__cpuProfileStartedAt;
+  install();
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("the debug method set", () => {
+  it("registers exactly these nine", () => {
+    expect([...methods.keys()].sort()).toEqual([
+      "debug.eventloop",
+      "debug.forge_search",
+      "debug.heapsnapshot",
+      "debug.meminfo",
+      "debug.profile.start",
+      "debug.profile.stop",
+      "debug.session.list",
+      "debug.session.read",
+      "debug.session.tokenUsage",
+    ]);
+  });
+});
+
+describe("debug.eventloop", () => {
+  it("reports a measured lag alongside process vitals", async () => {
+    const r = await call("debug.eventloop");
+    expect(r.ok).toBe(true);
+    expect(r.payload).toMatchObject({
+      lagMs: expect.any(Number),
+      respondMs: expect.any(Number),
+      uptime: expect.any(Number),
+      memoryMB: expect.any(Number),
+    });
+  });
+});
+
+describe("debug.forge_search", () => {
+  it("defaults the query and the limit, and projects only four fields", async () => {
+    forge.searchForgeTemplates.mockResolvedValue([
+      { template: { id: "t1", title: "T", name: "n", secret: "x" }, score: 0.9 },
+    ]);
+    const r = await call("debug.forge_search");
+    expect(forge.searchForgeTemplates).toHaveBeenCalledWith("website builder", 8);
+    expect(r.payload).toEqual({
+      query: "website builder",
+      count: 1,
+      // The raw template is NOT echoed; only these four fields.
+      results: [{ id: "t1", title: "T", name: "n", score: 0.9 }],
+    });
+  });
+
+  it("passes an explicit query and limit through", async () => {
+    forge.searchForgeTemplates.mockResolvedValue([]);
+    await call("debug.forge_search", { query: "shop", limit: 2 });
+    expect(forge.searchForgeTemplates).toHaveBeenCalledWith("shop", 2);
+  });
+
+  it("reports a search failure with its message and stack", async () => {
+    forge.searchForgeTemplates.mockRejectedValue(new Error("index missing"));
+    const r = await call("debug.forge_search");
+    expect(r.ok).toBe(false);
+    expect(r.payload.message).toBe("index missing");
+    expect(r.payload.stack).toBeTypeOf("string");
+  });
+});
+
+describe("debug.session.list", () => {
+  const row = (over: Record<string, unknown> = {}) => ({
+    sessionKey: "agent:main:web:a",
+    sessionId: "sid-a",
+    agentId: "main",
+    label: "Label",
+    model: "claude-opus-4-8",
+    modelProvider: "anthropic",
+    inputTokens: 10,
+    outputTokens: 20,
+    totalTokens: 30,
+    contextTokens: 40,
+    spawnedBy: "agent:main:main",
+    spawnDepth: 1,
+    loadedTools: ["read"],
+    loadedSkills: ["s"],
+    updatedAt: 1_787_000_000_000,
+    ...over,
+  });
+
+  it("projects each row and renders updatedAt as ISO", async () => {
+    files.listSessionKeys.mockResolvedValue([row()]);
+    const r = await call("debug.session.list");
+    expect(r.payload.sessions[0]).toEqual({
+      sessionKey: "agent:main:web:a",
+      sessionId: "sid-a",
+      agentId: "main",
+      label: "Label",
+      model: "claude-opus-4-8",
+      provider: "anthropic",
+      inputTokens: 10,
+      outputTokens: 20,
+      totalTokens: 30,
+      contextTokens: 40,
+      spawnedBy: "agent:main:main",
+      spawnDepth: 1,
+      loadedTools: ["read"],
+      loadedSkills: ["s"],
+      updatedAt: new Date(1_787_000_000_000).toISOString(),
+    });
+  });
+
+  it("falls back to displayName when there is no label", async () => {
+    files.listSessionKeys.mockResolvedValue([row({ label: undefined, displayName: "Shown" })]);
+    const r = await call("debug.session.list");
+    expect(r.payload.sessions[0]!.label).toBe("Shown");
+  });
+
+  it("pages with a default limit of fifty and reports the full total", async () => {
+    files.listSessionKeys.mockResolvedValue(Array.from({ length: 60 }, () => row()));
+    const first = await call("debug.session.list");
+    expect(first.payload).toMatchObject({ total: 60, showing: 50, offset: 0 });
+    const second = await call("debug.session.list", { limit: 20, offset: 50 });
+    expect(second.payload).toMatchObject({ total: 60, showing: 10, offset: 50 });
+  });
+
+  it("turns hoursAgo into a minUpdatedAt floor for the store query", async () => {
+    files.listSessionKeys.mockResolvedValue([]);
+    const before = Date.now();
+    await call("debug.session.list", { agentId: "main", label: "x", hoursAgo: 2 });
+    const arg = files.listSessionKeys.mock.calls[0]![0] as { minUpdatedAt: number };
+    expect(arg).toMatchObject({ agentId: "main", labelContains: "x" });
+    expect(arg.minUpdatedAt).toBeGreaterThanOrEqual(before - 2 * 3600_000 - 5_000);
+  });
+
+  it("omits the floor entirely when hoursAgo is absent", async () => {
+    files.listSessionKeys.mockResolvedValue([]);
+    await call("debug.session.list");
+    expect(files.listSessionKeys.mock.calls[0]![0]).toMatchObject({ minUpdatedAt: undefined });
+  });
+});
+
+describe("debug.session.tokenUsage", () => {
+  it("defaults to the 1h/24h/7d windows", async () => {
+    index.sessionIndexUsageWindows.mockReturnValue([{ hours: 1 }]);
+    await call("debug.session.tokenUsage");
+    expect(index.sessionIndexUsageWindows).toHaveBeenCalledWith([1, 24, 168], undefined);
+  });
+
+  it("lowercases and trims the provider filter", async () => {
+    index.sessionIndexUsageWindows.mockReturnValue([]);
+    await call("debug.session.tokenUsage", { providerContains: "  OLLAMA " });
+    expect(index.sessionIndexUsageWindows).toHaveBeenCalledWith([1, 24, 168], "ollama");
+  });
+
+  it("serves a repeat inside the TTL from cache -- the whole point of it", async () => {
+    // The UI polls per provider on every visible tab every 30s; the cache
+    // collapses concurrent polls into one SQL query.
+    index.sessionIndexUsageWindows.mockReturnValue([{ hours: 1 }]);
+    const first = await call("debug.session.tokenUsage", { windowsHours: [1] });
+    const second = await call("debug.session.tokenUsage", { windowsHours: [1] });
+    expect(index.sessionIndexUsageWindows).toHaveBeenCalledTimes(1);
+    expect(second.payload).toEqual(first.payload);
+  });
+
+  it("queries again once the TTL has passed", async () => {
+    index.sessionIndexUsageWindows.mockReturnValue([{ hours: 1 }]);
+    await call("debug.session.tokenUsage", { windowsHours: [1] });
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10_001);
+    await call("debug.session.tokenUsage", { windowsHours: [1] });
+    expect(index.sessionIndexUsageWindows).toHaveBeenCalledTimes(2);
+  });
+
+  it("keys the cache by provider AND window set, so they do not collide", async () => {
+    index.sessionIndexUsageWindows.mockReturnValue([]);
+    await call("debug.session.tokenUsage", { windowsHours: [1] });
+    await call("debug.session.tokenUsage", { windowsHours: [24] });
+    await call("debug.session.tokenUsage", { windowsHours: [1], providerContains: "xai" });
+    expect(index.sessionIndexUsageWindows).toHaveBeenCalledTimes(3);
+  });
+
+  it("ignores non-positive window values rather than querying for them", async () => {
+    index.sessionIndexUsageWindows.mockReturnValue([]);
+    await call("debug.session.tokenUsage", { windowsHours: [1, 0, -3, 24] });
+    expect(index.sessionIndexUsageWindows).toHaveBeenCalledWith([1, 24], undefined);
+  });
+});
+
+describe("debug.session.read", () => {
+  it("refuses when no transcript can be located, with a stable code", async () => {
+    files.loadSessionMeta.mockResolvedValue(null);
+    files.parseAgentIdFromKey.mockReturnValue(undefined);
+    const r = await call("debug.session.read", { sessionKey: "agent:main:web:gone" });
+    expect(r).toEqual({
+      ok: false,
+      payload: { error: "session_not_found", message: "Could not locate transcript." },
+    });
+  });
+
+  it("reads through the store meta and reports the file it used", async () => {
+    files.loadSessionMeta.mockResolvedValue({ sessionId: "sid", model: "m", modelProvider: "p" });
+    files.resolveSessionFile.mockResolvedValue("/t/sid.jsonl");
+    transcripts.readTranscript.mockResolvedValue({ entries: [{ a: 1 }], total: 7, fileBytes: 99 });
+    transcripts.mapTranscriptEntryForDebug.mockImplementation((e: unknown, i: number) => ({ i, e }));
+
+    const r = await call("debug.session.read", { sessionKey: "agent:main:web:a" });
+    expect(r.ok).toBe(true);
+    expect(r.payload).toMatchObject({
+      sessionKey: "agent:main:web:a",
+      sessionId: "sid",
+      transcriptFile: "/t/sid.jsonl",
+      transcriptBytes: 99,
+      totalMessages: 7,
+      showing: 1,
+      offset: 0,
+      model: "m",
+      provider: "p",
+    });
+    // messagesOnly defaults to true so existing callers are unaffected.
+    expect(transcripts.readTranscript).toHaveBeenCalledWith("/t/sid.jsonl", {
+      offset: undefined,
+      limit: 100,
+      roles: undefined,
+      messagesOnly: true,
+    });
+  });
+
+  it("adds the system prompt and token breakdown only when asked", async () => {
+    files.loadSessionMeta.mockResolvedValue({ sessionId: "sid" });
+    files.resolveSessionFile.mockResolvedValue("/t/sid.jsonl");
+    transcripts.readTranscript.mockResolvedValue({ entries: [], total: 0, fileBytes: 1 });
+    transcripts.readSystemPrompt.mockResolvedValue("PROMPT");
+    transcripts.estimateTokens.mockReturnValue(42);
+    transcripts.analyseTranscriptTokens.mockResolvedValue({ total: 5 });
+
+    const plain = await call("debug.session.read", { sessionKey: "agent:main:web:a" });
+    expect(plain.payload).not.toHaveProperty("systemPrompt");
+    expect(plain.payload).not.toHaveProperty("tokenBreakdown");
+
+    const full = await call("debug.session.read", {
+      sessionKey: "agent:main:web:a",
+      fullSystemPrompt: true,
+      tokenAnalysis: true,
+    });
+    expect(full.payload).toMatchObject({
+      systemPrompt: "PROMPT",
+      systemPromptLength: 6,
+      systemPromptEstimatedTokens: 42,
+      tokenBreakdown: { total: 5 },
+    });
+  });
+
+  it("returns the stored record but strips the internal lookup hint", async () => {
+    files.loadSessionMeta.mockResolvedValue({ sessionId: "sid", __agentDir: "/secret", keep: 1 });
+    files.resolveSessionFile.mockResolvedValue("/t/sid.jsonl");
+    transcripts.readTranscript.mockResolvedValue({ entries: [], total: 0, fileBytes: 1 });
+    const r = await call("debug.session.read", { sessionKey: "agent:main:web:a" });
+    expect(r.payload.meta).toMatchObject({ sessionId: "sid", keep: 1 });
+    expect(r.payload.meta).not.toHaveProperty("__agentDir");
+  });
+});
+
+describe("the profiler pair", () => {
+  it("refuses a stop with no active session rather than throwing", async () => {
+    const r = await call("debug.profile.stop");
+    expect(r).toEqual({ ok: false, payload: { message: "No active profiling session" } });
+  });
+});
