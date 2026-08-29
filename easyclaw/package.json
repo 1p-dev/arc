@@ -193,6 +193,10 @@
       "types": "./dist/plugin-sdk/discord-core.d.ts",
       "default": "./dist/plugin-sdk/discord-core.js"
     },
+    "./plugin-sdk/easy-acp-tools": {
+      "types": "./dist/plugin-sdk/easy-acp-tools.d.ts",
+      "default": "./dist/plugin-sdk/easy-acp-tools.js"
+    },
     "./plugin-sdk/easy-agent-child-runtime": {
       "types": "./dist/plugin-sdk/easy-agent-child-runtime.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-child-runtime.js"

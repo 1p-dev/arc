@@ -117,12 +117,11 @@ import {
   registerModelCacheFlushMethod,
   createFlushModelCachesTool,
 } from "./src/tools/model-cache-flush.js";
-// Generic ACP harness smoke test (oc_acp_test) -- surfaces the real ACP error
-// (e.g. "Authentication required") instead of an opaque acpx exit code.
-import { createAcpTestTool } from "./src/tools/acp-test.js";
-// Generic "enable the ACP runtime for a harness" tool (oc_acpx_setup) -- safe,
-// idempotent config enable via the sanctioned writer + status.
-import { createAcpxSetupTool } from "./src/tools/acpx-setup.js";
+// The two ACP harness tools, now gateway-owned. oc_acp_test is the smoke test
+// that surfaces the real ACP error (e.g. "Authentication required") instead of
+// an opaque acpx exit code; oc_acpx_setup is the safe, idempotent config enable
+// via the sanctioned writer, plus status.
+import { createAcpTestTool, createAcpxSetupTool } from "easy/plugin-sdk/easy-acp-tools";
 // The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
 // touch / extend tools / spawnFreshMediator / the flow-ask-mediator skill /
 // the auto-provisioned `mediator` system agent) is gone — see
