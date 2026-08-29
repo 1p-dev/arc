@@ -8,7 +8,7 @@ vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(),
 }));
 
-import type { ResolvedSkill } from "../../plugin/src/skill-resolution.js";
+import type { ResolvedSkill } from "../../easyclaw/src/agents/skills/resolution.js";
 import {
   classifySkillChangeRoute,
   createSkillsLoadTool,

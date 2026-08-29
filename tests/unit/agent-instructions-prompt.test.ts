@@ -82,7 +82,7 @@ vi.mock("../../plugin/src/agent-workspace.js", () => ({
 vi.mock("../../plugin/src/skills-visibility.js", () => ({
   resolveSkillVisibility: async () => ({ forceLoaded: [], hinted: [], discoverable: [] }),
 }));
-vi.mock("../../plugin/src/skill-resolution.js", () => ({
+vi.mock("easy/plugin-sdk/easy-skills", () => ({
   resolveSkillWithContext: async () => undefined,
 }));
 vi.mock("../../plugin/src/tools-visibility.js", () => ({

@@ -19,11 +19,18 @@ vi.mock("easy/plugin-sdk/system-entry", () => ({
 
 // Workspace bodies resolve through the gateway skill catalog, not a disk scan:
 // 1261f72dd deleted the legacy findWorkspaceSkill recursive walk, and
-// skill-resolution.ts now treats a null from the catalog as a real miss with no
+// The gateway skill resolver now treats a null from the catalog as a real miss with no
 // rescue. Without this the fixtures below are invisible and every case fails as
 // "No skill matched". All three value exports are listed, so nothing this
 // module provides is dropped by the mock.
-vi.mock("easy/plugin-sdk/skill-catalog", () => ({
+// Mocked at the catalog module itself, not at the `easy/plugin-sdk/skill-catalog`
+// seam: the resolver moved into the gateway and imports `catalog/wiring.js`
+// directly, so a mock on the seam specifier is an inert double that lets every
+// case fail as "No skill matched". Mocking wiring.js covers both the direct
+// import and anything still reaching it through the seam. `importOriginal` is
+// spread so nothing the module provides is dropped.
+vi.mock("../../easyclaw/src/agents/skills/catalog/wiring.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   ensureSkillCatalog: async () => undefined,
   catalogResolve: async () => null,
   catalogWorkspaceSkillFileByDir: async (workspaceDir: string, skillName: string) => {
@@ -32,9 +39,14 @@ vi.mock("easy/plugin-sdk/skill-catalog", () => ({
   },
 }));
 
-vi.mock("easy/plugin-sdk/easy-paths", async (importOriginal) => ({
+// Mocked at the CANON, not at the `easy-paths` seam. The seam's
+// `getCustomSkillsDir()` is a call-through to `resolveEasyCustomSkillsDir`, so
+// overriding the canon covers the plugin modules that still go through the seam
+// AND the gateway resolver, which now imports the canon directly. Overriding
+// only the seam would leave the resolver reading the real custom-skills dir.
+vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  getCustomSkillsDir: () => testPaths.customSkillsDir,
+  resolveEasyCustomSkillsDir: () => testPaths.customSkillsDir,
 }));
 
 import { createSkillsLoadTool } from "../../plugin/src/tools/skills-load.js";

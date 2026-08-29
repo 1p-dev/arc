@@ -1,7 +1,8 @@
 /**
  * skills_load -- load one or more skills by exact name.
  *
- * Resolution order (see ../skill-resolution.ts):
+ * Resolution order (see the easy/plugin-sdk/easy-skills seam, backed by
+ *   easyclaw/src/agents/skills/resolution.ts):
  *   1. Active-project skill (searchable or routed)
  *   2. Workspace-local SKILL.md (agent workspace, depth 1-2)
  *   3. Role-scoped skill
@@ -44,7 +45,7 @@ import {
   resolveSkillWithContext,
   resolveWorkspaceSkill,
   type ResolvedSkill,
-} from "../skill-resolution.js";
+} from "easy/plugin-sdk/easy-skills";
 import { readProjectSkillNotesAt, readProjectSkillsConfig } from "easy/plugin-sdk/projects";
 import {
   limitSkillNoteForLoad,

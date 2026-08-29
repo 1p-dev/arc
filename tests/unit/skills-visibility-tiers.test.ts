@@ -21,7 +21,7 @@
  *
  * What is stubbed, and why: the collaborators that reach disk or process state
  * on the turn path -- the search index and workspace/project discovery
- * (`skills-sync.ts`), the precedence chain (`skill-resolution.ts`), the session
+ * (`skills-sync.ts`), the precedence chain (the `easy/plugin-sdk/easy-skills` seam), the session
  * loaded-skills accessor (the `easy-session-index` seam), and the two live-mode
  * registries (voice, speak-back). Each belongs to another module or another
  * chunk; this suite pins the MERGE, the ORDER and the SCOPE decisions that
@@ -79,7 +79,7 @@ vi.mock("../../plugin/src/skills-sync.js", async (importOriginal) => ({
   discoverProjectSkills: async () => stubs.projectSkills,
 }));
 
-vi.mock("../../plugin/src/skill-resolution.js", async (importOriginal) => ({
+vi.mock("easy/plugin-sdk/easy-skills", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveActiveProjectId: () => stubs.activeProjectId,
   resolveSkillWithContext: async (name: string, context: Record<string, unknown>) => {

@@ -13,9 +13,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const testPaths = vi.hoisted(() => ({ customSkillsDir: "" }));
 
-vi.mock("easy/plugin-sdk/easy-paths", async (importOriginal) => ({
+// Mocked at the CANON, not at the `easy-paths` seam. The seam's
+// `getCustomSkillsDir()` is a call-through to `resolveEasyCustomSkillsDir`, so
+// overriding the canon covers the plugin modules that still go through the seam
+// AND the gateway resolver, which now imports the canon directly. Overriding
+// only the seam would leave the resolver reading the real custom-skills dir.
+vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  getCustomSkillsDir: () => testPaths.customSkillsDir,
+  resolveEasyCustomSkillsDir: () => testPaths.customSkillsDir,
 }));
 import {
   closeEasyDb,
@@ -28,7 +33,11 @@ import {
   resolveProjectSkillDirectory,
 } from "../../easyclaw/src/plugin-sdk/projects.js";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import * as pluginProjects from "easy/plugin-sdk/projects";
+// Spied on directly, not through the `easy/plugin-sdk/projects` re-export: the
+// gateway skill resolver imports the skills store itself, so a spy installed on
+// the seam object no longer intercepts the read it is meant to fail. Spying on
+// the source module covers the seam's consumers as well as the resolver.
+import * as projectSkillsStore from "../../easyclaw/src/projects/skills-store.js";
 import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
 import {
   readSkillNoteSources,
@@ -305,7 +314,7 @@ describe("project skill notes", () => {
       "utf8",
     );
     setSessionProjectId(sessionKey, project.id);
-    vi.spyOn(pluginProjects, "readProjectSkillFile").mockRejectedValueOnce(
+    vi.spyOn(projectSkillsStore, "readProjectSkillFile").mockRejectedValueOnce(
       new Error("project_skill_file_unreadable"),
     );
 

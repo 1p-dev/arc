@@ -22,7 +22,7 @@ import {
 } from "../prompt-config.js";
 import { resolveRoleHint } from "../role-resolvers.js";
 import { resolveSkillVisibility } from "../skills-visibility.js";
-import { resolveSkillWithContext } from "../skill-resolution.js";
+import { resolveSkillWithContext } from "easy/plugin-sdk/easy-skills";
 import { gatherToolVisibilityTurnInputs, resolveToolVisibility } from "../tools-visibility.js";
 import {
   getPreloadSkills,

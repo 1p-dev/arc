@@ -1,38 +1,41 @@
 /**
  * Skill resolution -- finds the on-disk directory for a named skill.
  *
- * Resolution order matches skills_load:
+ * Resolution order matches skills_load (the paths are illustrative, written in
+ * bare-metal form; every one of them is resolved through the canon):
  *   1. Active-project skill (skills or routed skill-data)
  *   2. Workspace-local SKILL.md (depth 1-2 under the agent workspace)
- *   3. ~/.openclaw/skills-<role>/<name>/SKILL.md   (role-scoped)
+ *   3. <config-home>/skills-<role>/<name>/SKILL.md   (role-scoped)
  *   4. Instance custom skill
- *   5. ~/.openclaw/skills/<name>/SKILL.md          (global synced)
- *   6. ~/.openclaw/skill-data/<name>/SKILL.md      (child skills)
+ *   5. <config-home>/skills/<name>/SKILL.md          (global synced)
+ *   6. <config-home>/skill-data/<name>/SKILL.md      (child skills)
  *
  * Returns the directory plus the parsed SKILL.md content so callers don't
  * have to reread it. Used by skills_load (display) and save_memory (as a
  * skill-name typo guard). Skill NOTES.md are NOT resolved here: a
  * project-owned body uses the NOTES.md in its own bundle exclusively, while
  * lower-scope bodies use agent-workspace and shared notes keyed by name. The
- * loader applies that policy through ./skill-notes.ts.
+ * loader applies that policy through the notes module.
+ *
+ * Every directory here comes from the canon resolver, so the two config-home
+ * spellings and the k8s / bare-metal layouts are decided in one place. The
+ * catalog already carries every source; converging this directory walk onto a
+ * pure catalog lookup is phase 4 of the skills re-architecture and a deliberate
+ * behaviour change, not part of the move that brought this file here.
  */
 
-import * as fs from "fs/promises";
-import * as path from "path";
-import { resolveAgentSkillRole } from "easy/plugin-sdk/easy-agents";
-import { configHomePath, getCustomSkillsDir } from "easy/plugin-sdk/easy-paths";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
+import { PASSTHROUGH_AGENT_ID, getSessionProjectId } from "../../projects/store.js";
 import {
-  PASSTHROUGH_AGENT_ID,
-  getSessionProjectId,
   listProjectSkills,
   readProjectSkillFile,
   resolveProjectSkill,
   type ProjectSkillMetadata,
-} from "easy/plugin-sdk/projects";
-import {
-  catalogResolve,
-  catalogWorkspaceSkillFileByDir,
-} from "easy/plugin-sdk/skill-catalog";
+} from "../../projects/skills-store.js";
+import { catalogResolve, catalogWorkspaceSkillFileByDir } from "./catalog/wiring.js";
+import { resolveAgentSkillRole } from "./agent-skill-role.js";
 
 export interface SkillResolutionContext {
   /** Live chat identity. The project is resolved from this on every call. */
@@ -198,7 +201,7 @@ export async function resolveSkillWithContext(
   const agentRole = agentId ? resolveAgentSkillRole(agentId) ?? undefined : undefined;
 
   if (agentRole) {
-    const roleDir = configHomePath(`skills-${agentRole}`, skillName);
+    const roleDir = easyConfigHomePath(`skills-${agentRole}`, skillName);
     const content = await readIfExists(path.join(roleDir, "SKILL.md"));
     if (content) {
       return {
@@ -212,7 +215,7 @@ export async function resolveSkillWithContext(
 
   // Instance custom-skills (shared across this instance's agents). Precedence:
   // workspace-local > role > custom > global/bundled > child.
-  const customDir = path.join(getCustomSkillsDir(), skillName);
+  const customDir = path.join(resolveEasyCustomSkillsDir(), skillName);
   const customContent = await readIfExists(path.join(customDir, "SKILL.md"));
   if (customContent) {
     return {
@@ -223,7 +226,7 @@ export async function resolveSkillWithContext(
     };
   }
 
-  const globalDir = configHomePath("skills", skillName);
+  const globalDir = easyConfigHomePath("skills", skillName);
   const globalContent = await readIfExists(path.join(globalDir, "SKILL.md"));
   if (globalContent) {
     return {
@@ -234,7 +237,7 @@ export async function resolveSkillWithContext(
     };
   }
 
-  const childDir = configHomePath("skill-data", skillName);
+  const childDir = easyConfigHomePath("skill-data", skillName);
   const childContent = await readIfExists(path.join(childDir, "SKILL.md"));
   if (childContent) {
     return {

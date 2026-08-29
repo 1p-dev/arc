@@ -13,7 +13,7 @@ import { listProjectSkills } from "easy/plugin-sdk/projects";
 import {
   resolveActiveProjectId,
   type SkillResolutionContext,
-} from "../skill-resolution.js";
+} from "easy/plugin-sdk/easy-skills";
 import { listTools as listRegisteredTools } from "easy/plugin-sdk/easy-tool-registry";
 import {
   isPathWithinWorkspace,
@@ -62,7 +62,7 @@ const KNOWN_SERVICE_KINDS = [
 /**
  * Enumerate all installed skill names visible to the runtime, for R2
  * (skill references valid). Matches the resolution order documented in
- * skill-resolution.ts: workspace-local, role-scoped, global, child, and
+ * the gateway skill resolver: workspace-local, role-scoped, global, child, and
  * plugin-bundled skills. Returns lowercase bare names suitable for
  * comparison against `**RUN SKILL:** \`<name>\`` targets. When a project is
  * active, its searchable skills and routed skill-data are both valid exact

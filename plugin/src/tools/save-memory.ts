@@ -49,7 +49,7 @@ import {
   replaceProjectSkillNotes,
   replaceProjectSkillOverlayNotes,
 } from "easy/plugin-sdk/projects";
-import { resolveSkillWithContext } from "../skill-resolution.js";
+import { resolveSkillWithContext } from "easy/plugin-sdk/easy-skills";
 import {
   appendSkillNote,
   readSkillNoteSources,

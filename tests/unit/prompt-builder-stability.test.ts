@@ -75,7 +75,7 @@ vi.mock("../../plugin/src/skills-visibility.js", () => ({
   resolveSkillVisibility: async () => promptState.skillsVisibility,
 }));
 
-vi.mock("../../plugin/src/skill-resolution.js", () => ({
+vi.mock("easy/plugin-sdk/easy-skills", () => ({
   resolveSkillWithContext: promptMocks.resolveSkill,
 }));
 

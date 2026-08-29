@@ -12,7 +12,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { parseSkillNames } from "../../plugin/src/runtime/skills-injection.js";
-import { resolveSkillWithContext } from "../../plugin/src/skill-resolution.js";
+import { resolveSkillWithContext } from "../../easyclaw/src/agents/skills/resolution.js";
 import { readCanonicalBundledSkill } from "../../plugin/src/skills-sync.js";
 
 const NAMES = [

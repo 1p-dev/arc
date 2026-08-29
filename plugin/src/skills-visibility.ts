@@ -28,7 +28,7 @@ import {
   resolveActiveProjectId,
   resolveSkillWithContext,
   type SkillResolutionContext,
-} from "./skill-resolution.js";
+} from "easy/plugin-sdk/easy-skills";
 import { readProjectSkillsConfig } from "easy/plugin-sdk/projects";
 export { getLoadedSkills, loadSkill, unloadSkill } from "easy/plugin-sdk/easy-session-index";
 

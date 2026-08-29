@@ -2,7 +2,7 @@ import type { VaultAccessRequest, VaultAuthorizationContext } from "easy/plugin-
 import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
 import { resolveProjectIdByIdOrName } from "easy/plugin-sdk/projects";
-import { resolveActiveProjectId } from "./skill-resolution.js";
+import { resolveActiveProjectId } from "easy/plugin-sdk/easy-skills";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
 

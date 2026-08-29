@@ -733,6 +733,10 @@
       "types": "./dist/plugin-sdk/easy-workspaces.d.ts",
       "default": "./dist/plugin-sdk/easy-workspaces.js"
     },
+    "./plugin-sdk/easy-skills": {
+      "types": "./dist/plugin-sdk/easy-skills.d.ts",
+      "default": "./dist/plugin-sdk/easy-skills.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

@@ -5,7 +5,7 @@ import { getAgentProfile, isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import { readAgentToolAllowlist } from "easy/plugin-sdk/easy-tool-visibility";
 import { listFlows } from "./flowList.js";
 import { listFlowProviders, type FlowProvider } from "./flowProviderRegistry.js";
-import { resolveSkillWithContext } from "./skill-resolution.js";
+import { resolveSkillWithContext } from "easy/plugin-sdk/easy-skills";
 import { getTool } from "easy/plugin-sdk/easy-tool-registry";
 
 export type FlowdownCapabilityInventoryContext = {

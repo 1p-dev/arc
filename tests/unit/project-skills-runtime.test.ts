@@ -13,7 +13,7 @@ import {
   setProjectSkillVisibility,
 } from "../../easyclaw/src/plugin-sdk/projects.js";
 import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
-import { resolveSkillWithContext } from "../../plugin/src/skill-resolution.js";
+import { resolveSkillWithContext } from "../../easyclaw/src/agents/skills/resolution.js";
 import { searchSkills } from "../../plugin/src/skills-sync.js";
 import { resolveSkillVisibility } from "../../plugin/src/skills-visibility.js";
 import type { PromptConfig } from "../../plugin/src/prompt-config.js";
