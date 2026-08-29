@@ -1,0 +1,337 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { registerWorkspaceRpcs } from "../../plugin/src/rpc/workspace.js";
+
+/**
+ * The workspace file-browser RPCs, driven through the REAL handlers against
+ * real stores. Companion to workspace-rpc-crud.test.ts; coverage plan in
+ * TESTS.md section N.
+ *
+ * Two things these pin that a payload-shape test would miss:
+ *
+ *  - the REFUSAL SHAPES. This module answers refusals two different ways --
+ *    66 put `{error, message}` in the payload, and 4 (the protected-path
+ *    guards) use the frame's error argument as `{code, message}`. The UI reads
+ *    `payload?.message || res.error?.message`, so both reach the operator
+ *    today, and NEITHER is unified here: a move is not the commit that changes
+ *    a wire shape.
+ *  - Engram's agent workspace refuses all SEVEN file mutations, and crossMove
+ *    checks both ends.
+ */
+type Responded = [ok: boolean, payload?: unknown, error?: unknown];
+
+let directory: string;
+let previousBase: string | undefined;
+const handlers = new Map<string, (opts: { params: Record<string, unknown>; respond: (...a: Responded) => void }) => Promise<void> | void>();
+
+async function call(method: string, params: Record<string, unknown> = {}): Promise<Responded> {
+  const handler = handlers.get(method);
+  if (!handler) throw new Error(`no handler registered for ${method}`);
+  const seen: Responded[] = [];
+  await handler({ params, respond: (...args: Responded) => { seen.push(args); } });
+  if (seen.length !== 1) throw new Error(`${method} responded ${seen.length} times`);
+  return seen[0]!;
+}
+
+async function ok<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  const [success, payload] = await call(method, params);
+  if (!success) throw new Error(`${method} failed: ${JSON.stringify(payload)}`);
+  return payload as T;
+}
+
+async function makeWorkspace(name: string): Promise<{ id: string; localPath: string }> {
+  return await ok<{ id: string; localPath: string }>("workspace.create", { name });
+}
+
+beforeEach(() => {
+  handlers.clear();
+  directory = mkdtempSync(join(tmpdir(), "workspace-rpc-files-"));
+  setEasyDbPathForTests(":memory:");
+  setDbPathForTests(":memory:");
+  previousBase = process.env.WORKSPACE_BASE_PATH;
+  process.env.WORKSPACE_BASE_PATH = join(directory, "workspaces");
+  registerWorkspaceRpcs({
+    registerGatewayMethod: (name: string, handler: never) => { handlers.set(name, handler); },
+    runtime: { connections: {}, sessionInput: {} },
+  } as never);
+});
+
+afterEach(() => {
+  closeDb();
+  closeEasyDb();
+  setDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  if (previousBase === undefined) delete process.env.WORKSPACE_BASE_PATH;
+  else process.env.WORKSPACE_BASE_PATH = previousBase;
+  rmSync(directory, { recursive: true, force: true });
+});
+
+describe("reading a workspace's files", () => {
+  it("lists every entry field the browser renders, for a file and a directory", async () => {
+    const ws = await makeWorkspace("Reports");
+    mkdirSync(join(ws.localPath, "docs"), { recursive: true });
+    writeFileSync(join(ws.localPath, "docs", "a.md"), "hello\n");
+    writeFileSync(join(ws.localPath, "top.txt"), "top\n");
+
+    const listed = await ok<{ entries: Array<Record<string, unknown>> }>("workspace.files.list", {
+      workspaceId: ws.id,
+      path: "",
+    });
+    const byName = new Map(listed.entries.map((entry) => [entry.name as string, entry]));
+
+    expect(byName.get("top.txt")).toMatchObject({ path: "top.txt", kind: "file" });
+    expect(byName.get("top.txt")).toHaveProperty("size");
+    expect(byName.get("top.txt")).toHaveProperty("modifiedAt");
+    // childCount is what the browser shows beside a folder.
+    expect(byName.get("docs")).toMatchObject({ kind: "directory", childCount: 1 });
+  });
+
+  it("searches content and names, returning the two fields the UI shows", async () => {
+    const ws = await makeWorkspace("Reports");
+    writeFileSync(join(ws.localPath, "notes.md"), "the needle is here\n");
+    writeFileSync(join(ws.localPath, "needle-by-name.txt"), "nothing\n");
+
+    const found = await ok<{ hits: Array<{ path: string; snippet: string }> }>(
+      "workspace.files.search",
+      { workspaceId: ws.id, query: "needle" },
+    );
+    const paths = found.hits.map((hit) => hit.path);
+    expect(paths).toContain("notes.md");
+    expect(paths).toContain("needle-by-name.txt");
+    expect(found.hits.find((hit) => hit.path === "notes.md")?.snippet).toContain("needle");
+  });
+
+  it("downloads a file as base64 with the name and mime the UI needs", async () => {
+    const ws = await makeWorkspace("Reports");
+    writeFileSync(join(ws.localPath, "a.md"), "hello\n");
+
+    const got = await ok<{ contentBase64: string; mimeType: string; fileName: string }>(
+      "workspace.files.download",
+      { workspaceId: ws.id, path: "a.md" },
+    );
+    expect(got.fileName).toBe("a.md");
+    expect(got.mimeType).toBe("text/markdown");
+    // The bytes must survive the round trip: this is what the browser saves.
+    expect(Buffer.from(got.contentBase64, "base64").toString("utf8")).toBe("hello\n");
+  });
+
+  it("summarises a directory before the UI offers to download it", async () => {
+    const ws = await makeWorkspace("Reports");
+    mkdirSync(join(ws.localPath, "docs"), { recursive: true });
+    writeFileSync(join(ws.localPath, "docs", "a.md"), "hello\n");
+
+    const summary = await ok<{
+      fileCount: number; dirCount: number; totalBytes: number;
+      truncated: boolean; sample: Array<{ path: string; size: number }>;
+    }>("workspace.files.dirSummary", { workspaceId: ws.id, path: "docs" });
+
+    expect(summary).toMatchObject({ fileCount: 1, dirCount: 0, totalBytes: 6, truncated: false });
+    expect(summary.sample[0]).toMatchObject({ path: "a.md", size: 6 });
+  });
+
+  it("downloads a directory as a named archive", async () => {
+    const ws = await makeWorkspace("Reports");
+    mkdirSync(join(ws.localPath, "docs"), { recursive: true });
+    writeFileSync(join(ws.localPath, "docs", "a.md"), "hello\n");
+
+    const got = await ok<{ contentBase64: string; fileName: string }>(
+      "workspace.files.downloadDir",
+      { workspaceId: ws.id, path: "docs" },
+    );
+    expect(got.fileName).toContain("docs");
+    expect(Buffer.from(got.contentBase64, "base64").byteLength).toBeGreaterThan(0);
+  });
+
+  it("refuses an unknown workspace with the payload-form not_found", async () => {
+    const [success, payload] = await call("workspace.files.list", {
+      workspaceId: "no-such",
+      path: "",
+    });
+    expect(success).toBe(false);
+    expect(payload).toMatchObject({ error: "not_found", message: "Workspace no-such not found." });
+  });
+});
+
+describe("mutating a workspace's files", () => {
+  it("uploads bytes and reports the modifiedAt notes-api reads", async () => {
+    const ws = await makeWorkspace("Reports");
+    const uploaded = await ok<{ modifiedAt?: string }>("workspace.files.upload", {
+      workspaceId: ws.id,
+      path: "note.md",
+      contentBase64: Buffer.from("written\n").toString("base64"),
+    });
+    expect(readFileSync(join(ws.localPath, "note.md"), "utf8")).toBe("written\n");
+    expect(uploaded).toHaveProperty("modifiedAt");
+  });
+
+  it("makes a directory the next listing shows", async () => {
+    const ws = await makeWorkspace("Reports");
+    await ok("workspace.files.mkdir", { workspaceId: ws.id, path: "fresh" });
+    const listed = await ok<{ entries: Array<{ name: string; kind: string }> }>(
+      "workspace.files.list", { workspaceId: ws.id, path: "" },
+    );
+    expect(listed.entries).toContainEqual(expect.objectContaining({ name: "fresh", kind: "directory" }));
+  });
+
+  it("renames, moves and deletes, each observable in the listing the caller re-reads", async () => {
+    const ws = await makeWorkspace("Reports");
+    mkdirSync(join(ws.localPath, "docs"), { recursive: true });
+    writeFileSync(join(ws.localPath, "a.md"), "hello\n");
+
+    expect(await ok("workspace.files.rename", { workspaceId: ws.id, path: "a.md", newName: "b.md" }))
+      .toMatchObject({ path: "b.md" });
+    // destPath is the destination DIRECTORY, not the destination file path:
+    // the basename comes along. Passing "docs/b.md" here asks for
+    // docs/b.md/b.md and fails with ENOENT.
+    await ok("workspace.files.move", { workspaceId: ws.id, path: "b.md", destPath: "docs" });
+    const inDocs = await ok<{ entries: Array<{ name: string }> }>("workspace.files.list", {
+      workspaceId: ws.id, path: "docs",
+    });
+    expect(inDocs.entries.map((entry) => entry.name)).toEqual(["b.md"]);
+
+    expect(await ok("workspace.files.delete", { workspaceId: ws.id, path: "docs/b.md" }))
+      .toMatchObject({ deleted: true });
+    const after = await ok<{ entries: unknown[] }>("workspace.files.list", {
+      workspaceId: ws.id, path: "docs",
+    });
+    expect(after.entries).toEqual([]);
+  });
+
+  it("copies across workspaces leaving both, and crossMove leaving only the destination", async () => {
+    const source = await makeWorkspace("Source");
+    const dest = await makeWorkspace("Dest");
+    writeFileSync(join(source.localPath, "copy-me.md"), "one\n");
+    writeFileSync(join(source.localPath, "move-me.md"), "two\n");
+
+    await ok("workspace.files.copy", {
+      sourceWorkspaceId: source.id, sourcePath: "copy-me.md",
+      destWorkspaceId: dest.id, destPath: "copy-me.md",
+    });
+    await ok("workspace.files.crossMove", {
+      sourceWorkspaceId: source.id, sourcePath: "move-me.md",
+      destWorkspaceId: dest.id, destPath: "move-me.md",
+    });
+
+    const left = await ok<{ entries: Array<{ name: string }> }>("workspace.files.list", {
+      workspaceId: source.id, path: "",
+    });
+    const arrived = await ok<{ entries: Array<{ name: string }> }>("workspace.files.list", {
+      workspaceId: dest.id, path: "",
+    });
+    expect(left.entries.map((e) => e.name)).toEqual(["copy-me.md"]);
+    expect(arrived.entries.map((e) => e.name).sort()).toEqual(["copy-me.md", "move-me.md"]);
+  });
+});
+
+describe("the two refusal shapes, both kept as they are", () => {
+  it("a protected path refuses through the frame's error argument, not the payload", async () => {
+    // Protection is a property of the WORKSPACE, not of the filename: a plain
+    // named workspace has no protected paths at all, an agent's workspace
+    // protects its identity files, and the default workspace protects `jobs`.
+    // So this needs an agent workspace -- and a non-Engram one, or the Engram
+    // guard answers first and in the other shape.
+    const ws = await makeWorkspace("Ordinary agent space");
+    getDb().prepare("UPDATE workspaces SET agentId = 'worker-a' WHERE id = ?").run(ws.id);
+    writeFileSync(join(ws.localPath, "AGENTS.md"), "structure\n");
+
+    const [success, payload, error] = await call("workspace.files.delete", {
+      workspaceId: ws.id,
+      path: "AGENTS.md",
+    });
+    expect(success).toBe(false);
+    // Four of this module's seventy refusals look like this. The UI reads
+    // `payload?.message || res.error?.message`, so it surfaces -- but a caller
+    // that only read the payload would see nothing at all.
+    expect(payload).toBeUndefined();
+    expect(error).toMatchObject({
+      code: "protected_path",
+      message: '"AGENTS.md" is protected and cannot be deleted.',
+    });
+  });
+
+  it("a plain named workspace has no protected paths -- the control", async () => {
+    const ws = await makeWorkspace("Reports");
+    writeFileSync(join(ws.localPath, "AGENTS.md"), "structure\n");
+    // The same filename in a workspace with no agentId is an ordinary file.
+    expect(await ok("workspace.files.delete", { workspaceId: ws.id, path: "AGENTS.md" }))
+      .toMatchObject({ deleted: true });
+  });
+
+  it("everything else refuses through the payload", async () => {
+    const [, payload, error] = await call("workspace.files.download", {
+      workspaceId: "no-such",
+      path: "a.md",
+    });
+    expect(error).toBeUndefined();
+    expect(payload).toMatchObject({ error: "not_found" });
+  });
+});
+
+describe("Engram's agent workspace is fixed", () => {
+  async function engramWorkspace(): Promise<{ id: string; localPath: string }> {
+    const ws = await makeWorkspace("Engram space");
+    getDb().prepare("UPDATE workspaces SET agentId = 'engram' WHERE id = ?").run(ws.id);
+    return ws;
+  }
+
+  it("refuses all seven file mutations", async () => {
+    const ws = await engramWorkspace();
+    writeFileSync(join(ws.localPath, "a.md"), "hello\n");
+    const other = await makeWorkspace("Ordinary");
+
+    const attempts: Array<[string, Record<string, unknown>]> = [
+      ["workspace.files.upload", { workspaceId: ws.id, path: "n.md", contentBase64: "eA==" }],
+      ["workspace.files.mkdir", { workspaceId: ws.id, path: "fresh" }],
+      ["workspace.files.delete", { workspaceId: ws.id, path: "a.md" }],
+      ["workspace.files.rename", { workspaceId: ws.id, path: "a.md", newName: "b.md" }],
+      ["workspace.files.move", { workspaceId: ws.id, path: "a.md", destPath: "x/a.md" }],
+      ["workspace.files.copy", {
+        sourceWorkspaceId: other.id, sourcePath: "any.md",
+        destWorkspaceId: ws.id, destPath: "any.md",
+      }],
+      ["workspace.files.crossMove", {
+        sourceWorkspaceId: other.id, sourcePath: "any.md",
+        destWorkspaceId: ws.id, destPath: "any.md",
+      }],
+    ];
+
+    for (const [method, params] of attempts) {
+      const [success, payload] = await call(method, params);
+      expect(success, `${method} did not refuse`).toBe(false);
+      expect(payload, `${method} refused for the wrong reason`).toMatchObject({
+        error: "protected_system_agent",
+      });
+    }
+    // The file is still there: the refusals ran before any write.
+    expect(readFileSync(join(ws.localPath, "a.md"), "utf8")).toBe("hello\n");
+  });
+
+  it("checks BOTH ends of a crossMove, not just the destination", async () => {
+    const ws = await engramWorkspace();
+    writeFileSync(join(ws.localPath, "a.md"), "hello\n");
+    const dest = await makeWorkspace("Ordinary");
+
+    // Engram as the SOURCE. Guarding only the destination would let its files
+    // be moved out of it, which is the same loss by another route.
+    const [success, payload] = await call("workspace.files.crossMove", {
+      sourceWorkspaceId: ws.id, sourcePath: "a.md",
+      destWorkspaceId: dest.id, destPath: "a.md",
+    });
+    expect(success).toBe(false);
+    expect(payload).toMatchObject({ error: "protected_system_agent" });
+    expect(readFileSync(join(ws.localPath, "a.md"), "utf8")).toBe("hello\n");
+  });
+
+  it("lets an ordinary workspace do all of it -- the control", async () => {
+    const ws = await makeWorkspace("Ordinary");
+    writeFileSync(join(ws.localPath, "a.md"), "hello\n");
+    await ok("workspace.files.rename", { workspaceId: ws.id, path: "a.md", newName: "b.md" });
+    await ok("workspace.files.delete", { workspaceId: ws.id, path: "b.md" });
+  });
+});
