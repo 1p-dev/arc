@@ -216,19 +216,41 @@ export async function readSiteSettings(stateDir: string): Promise<StoredSiteSett
   return normaliseSiteSettings(state.siteSettings);
 }
 
+/**
+ * The optional keys a patch may CLEAR by sending an explicit `null`. Every one
+ * of them is decided below with `if ("<key>" in raw)`, so a null (or any value
+ * its validator rejects) deletes the stored key, while an absent key leaves it
+ * alone.
+ */
+type ClearableSiteSettingKey =
+  | "siteLogoDataUrl"
+  | "siteIconDataUrl"
+  | "topbarLogoDataUrl"
+  | "topbarColor"
+  | "accentColor"
+  | "topbarIconColor"
+  | "userAvatarDataUrl"
+  | "userRole"
+  | "brandingCompletedAt";
+
+/**
+ * A patch for `writeSiteSettings`.
+ *
+ * This used to be `Partial<SiteSettings>` INTERSECTED with a `| null` widening
+ * of the clearable keys, which does not widen anything: intersecting
+ * `string | undefined` with `string | null | undefined` gives
+ * `string | undefined` back, so the type could not express the null the runtime
+ * has always honoured, and a caller that cleared a setting had to route around
+ * the type. Overriding the keys instead of intersecting them says what the
+ * function does.
+ */
+export type SiteSettingsPatch = Partial<Omit<SiteSettings, ClearableSiteSettingKey>> & {
+  [K in ClearableSiteSettingKey]?: SiteSettings[K] | null;
+};
+
 export async function writeSiteSettings(
   stateDir: string,
-  patch: Partial<SiteSettings> & {
-    siteLogoDataUrl?: string | null;
-    siteIconDataUrl?: string | null;
-    topbarLogoDataUrl?: string | null;
-    topbarColor?: string | null;
-    accentColor?: string | null;
-    topbarIconColor?: string | null;
-    userAvatarDataUrl?: string | null;
-    userRole?: string | null;
-    brandingCompletedAt?: string | null;
-  },
+  patch: SiteSettingsPatch,
 ): Promise<StoredSiteSettings> {
   const current = await readSiteSettings(stateDir);
   const raw = patch && typeof patch === "object" ? patch as Record<string, unknown> : {};

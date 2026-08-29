@@ -1,0 +1,138 @@
+/**
+ * Chunk 14 (site admin / platform) pin: what a `site.settings.set` patch does
+ * to the stored settings, and in particular the three-way difference between a
+ * value, an explicit `null` and an absent key.
+ *
+ * This is the T1 hand-in's contract. `writeSiteSettings` decides each optional
+ * key with `if ("<key>" in raw)`, so:
+ *
+ *   - a value writes it (after that key's validator),
+ *   - an explicit `null` DELETES it -- the operator clearing a brand colour,
+ *     an avatar, a role -- because the validator returns undefined and the
+ *     `else` branch deletes,
+ *   - an absent key leaves the stored value alone.
+ *
+ * The runtime has always done this. The TYPE could not say so: the patch
+ * parameter intersected `Partial<SiteSettings>` with a `| null` widening, and
+ * an intersection of `string | undefined` with `string | null | undefined` is
+ * `string | undefined` again, so `null` was not assignable and every caller
+ * that clears had to go through `any`. The fix is type-only and lands in its
+ * own commit; these cases are what it has to keep true, and they are written
+ * against the code as it stands so they are green on both sides of it.
+ *
+ * Only the non-image keys are exercised for the clear. The image keys take the
+ * identical `in raw` / validator / delete shape, and driving them would mean
+ * transcoding a real logo through sharp for no extra coverage of the rule.
+ */
+import * as nodeFs from "node:fs";
+import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { readSiteSettings, writeSiteSettings } from "../../plugin/src/site-settings.js";
+
+let stateDir: string;
+
+/** What is actually on disk, not what the writer returned. */
+function storedFile(): Record<string, unknown> {
+  return JSON.parse(nodeFs.readFileSync(nodePath.join(stateDir, "site-settings.json"), "utf-8"));
+}
+
+beforeEach(() => {
+  stateDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "site-settings-patch-"));
+});
+
+afterEach(() => {
+  nodeFs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+describe("site settings defaults", () => {
+  it("answers the built-in defaults before anything is written", async () => {
+    const settings = await readSiteSettings(stateDir);
+    expect(settings).toEqual({
+      siteName: "Easy",
+      siteDescription: "AI agent orchestration platform",
+      userName: "User",
+    });
+  });
+});
+
+describe("a site settings patch", () => {
+  it("merges the keys it carries and leaves the rest of the record standing", async () => {
+    await writeSiteSettings(stateDir, { siteName: "Acme", userRole: "Head of Delivery" });
+    const next = await writeSiteSettings(stateDir, { userName: "Ada" });
+
+    expect(next.siteName).toBe("Acme");
+    expect(next.userName).toBe("Ada");
+    expect(next.userRole).toBe("Head of Delivery");
+    // The description was never patched, so it is still the default.
+    expect(next.siteDescription).toBe("AI agent orchestration platform");
+  });
+
+  it("clears a stored key when the patch carries an explicit null", async () => {
+    await writeSiteSettings(stateDir, {
+      topbarColor: "#0b1b3a",
+      accentColor: "#5354D8",
+      topbarIconColor: "#ffffff",
+      userRole: "Head of Delivery",
+      brandingCompletedAt: "2026-08-29T00:00:00.000Z",
+    });
+    expect(storedFile()).toMatchObject({
+      topbarColor: "#0b1b3a",
+      accentColor: "#5354D8",
+      topbarIconColor: "#ffffff",
+      userRole: "Head of Delivery",
+      brandingCompletedAt: "2026-08-29T00:00:00.000Z",
+    });
+
+    const cleared = await writeSiteSettings(stateDir, {
+      topbarColor: null,
+      accentColor: null,
+      topbarIconColor: null,
+      userRole: null,
+      brandingCompletedAt: null,
+    });
+
+    for (const key of [
+      "topbarColor",
+      "accentColor",
+      "topbarIconColor",
+      "userRole",
+      "brandingCompletedAt",
+    ] as const) {
+      expect(cleared, key).not.toHaveProperty(key);
+      expect(storedFile(), key).not.toHaveProperty(key);
+    }
+    // And a re-read does not resurrect them from anywhere.
+    expect(await readSiteSettings(stateDir)).toEqual(cleared);
+  });
+
+  it("treats an empty string as a clear, the way the UI's cleared input arrives", async () => {
+    await writeSiteSettings(stateDir, { topbarColor: "#0b1b3a" });
+    const cleared = await writeSiteSettings(stateDir, { topbarColor: "   " });
+    expect(cleared).not.toHaveProperty("topbarColor");
+  });
+
+  it("leaves a stored key alone when the patch omits it -- the inversion", async () => {
+    // Without this, "null clears" would be indistinguishable from "every write
+    // is a full replacement", and the pin above would prove nothing.
+    await writeSiteSettings(stateDir, { topbarColor: "#0b1b3a", userRole: "Ops" });
+    const next = await writeSiteSettings(stateDir, { siteName: "Acme" });
+    expect(next.topbarColor).toBe("#0b1b3a");
+    expect(next.userRole).toBe("Ops");
+    expect(storedFile()).toMatchObject({ topbarColor: "#0b1b3a", userRole: "Ops" });
+  });
+
+  it("stamps updatedAt on every write, which is what cache-busts the hosted assets", async () => {
+    const first = await writeSiteSettings(stateDir, { siteName: "Acme" });
+    expect(typeof first.updatedAt).toBe("number");
+    const second = await writeSiteSettings(stateDir, { siteName: "Acme Ltd" });
+    expect(second.updatedAt).toBeGreaterThanOrEqual(first.updatedAt!);
+  });
+
+  it("falls back to the default rather than storing a blank required field", async () => {
+    await writeSiteSettings(stateDir, { siteName: "Acme" });
+    const blanked = await writeSiteSettings(stateDir, { siteName: "   " });
+    expect(blanked.siteName).toBe("Easy");
+  });
+});
