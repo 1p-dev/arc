@@ -109,7 +109,7 @@ import {
   createMemorySystemRescanTool,
   createMemorySystemAttachFoldTool,
   createFoldRelocateTool,
-} from "./tools/memory-system-manage.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import { createSkillsRefreshTool } from "./tools/skills-refresh.js";
 import { createSkillsLoadTool } from "./tools/skills-load.js";
 import { createFlowdownLintTool } from "./tools/flowdown-lint.js";

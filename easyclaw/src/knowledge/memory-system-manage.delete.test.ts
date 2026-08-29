@@ -9,6 +9,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *
  * These are the tests that are RED on the old tool: it made no coordinator call
  * at all.
+ *
+ * Moved with the module in chunk 08 series 08x. All three doubles below were
+ * repointed with it: they named plugin-sdk seams the module no longer imports
+ * now that it is gateway code, and a double of a module the code does not call
+ * is inert -- `calls` would stay empty and the suite would fail for the wrong
+ * reason, or worse, an assertion of absence would pass for the wrong one.
  */
 
 const calls: string[] = [];
@@ -26,19 +32,19 @@ const getMemorySystem = vi.fn((slug: string) => ({
   system_root: `/workspaces/memory-systems/memories/${slug}`,
 }));
 
-vi.mock("easy/plugin-sdk/easy-knowledge", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-knowledge")>()),
+vi.mock("./memory-systems.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./memory-systems.js")>()),
   getMemorySystem,
   deleteMemorySystem,
 }));
 
-vi.mock("easy/plugin-sdk/engram", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/engram")>()),
+vi.mock("../engram/coordinator-bridge.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../engram/coordinator-bridge.js")>()),
   deleteCoordinatedMemory,
 }));
 
-vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-domain-events")>()),
+vi.mock("../infra/domain-events/publishers.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../infra/domain-events/publishers.js")>()),
   emitMemorySystemsUpdated: vi.fn(),
 }));
 

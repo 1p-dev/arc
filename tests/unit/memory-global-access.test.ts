@@ -73,7 +73,7 @@ import { registerMemorySystemsRpcs } from "../../plugin/src/rpc/memory-systems.j
 import {
   createMemorySystemGetTool,
   createMemorySystemListTool,
-} from "../../plugin/src/tools/memory-system-manage.js";
+} from "../../easyclaw/src/knowledge/memory-system-manage.js";
 import { createSaveMemoryTool } from "../../easyclaw/src/agents/memory/save-memory.js";
 
 let directory: string;

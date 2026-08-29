@@ -36,7 +36,7 @@ function policy(
 describe("effective Memory Space access", () => {
   it("keeps the retired per-agent search subscription tool out of the runtime", () => {
     const source = readFileSync(
-      new URL("../../plugin/src/tools/memory-system-manage.ts", import.meta.url),
+      new URL("../../easyclaw/src/knowledge/memory-system-manage.ts", import.meta.url),
       "utf8",
     );
     expect(source).not.toContain("createMemorySystemSearchAccessTool");

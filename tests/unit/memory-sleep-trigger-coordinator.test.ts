@@ -33,7 +33,7 @@ vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   emitMemorySystemsUpdated: vi.fn(),
 }));
 
-import { createMemorySystemSleepTriggerTool } from "../../plugin/src/tools/memory-system-manage.js";
+import { createMemorySystemSleepTriggerTool } from "../../easyclaw/src/knowledge/memory-system-manage.js";
 
 describe("memory_system_sleep_trigger coordinator delegation", () => {
   beforeEach(() => {
