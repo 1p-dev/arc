@@ -4,11 +4,12 @@
 // decision logic and the policy data -- group definitions, per-role rollups,
 // tool categories, hard exclusions, the visibility resolver -- live in
 // `src/agents/tools/policy/` (one owner). The plugin's `tools-visibility.ts`,
-// `tools/tools-load.ts` and the group-file shims import them from here.
-// Deleted when chunk 07 stage two moves the plugin's remaining policy files
-// (tools-visibility.ts, agent-tool-allowlist.ts, tool-not-found-tracker.ts,
-// tools/tools-load.ts) into the gateway. Import as
-// `easy/plugin-sdk/tool-policy`.
+// `tools/tools-load.ts` and the group-data importers left in chunks 05 and 13
+// import them from here. This seam stays PURE (data and pure functions, so the
+// plugin harness resolves it at the real module); the reader, the classifier,
+// the loop tracker and the loader, which all touch IO or process state, are
+// `easy/plugin-sdk/easy-tool-visibility`. Deleted with its last consumer.
+// Import as `easy/plugin-sdk/tool-policy`.
 
 export * from "../agents/tools/policy/agent-tool-groups.js";
 export * from "../agents/tools/policy/agent-groups-access.js";

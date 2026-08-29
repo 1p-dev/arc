@@ -10,7 +10,8 @@ vi.mock("../../plugin/src/tools-visibility.js", () => ({
 
 // No allowlist: the agent's role policy denies nothing, which is exactly the
 // configuration in which the hard exclusion used to be invisible.
-vi.mock("../../plugin/src/agent-tool-allowlist.js", () => ({
+vi.mock("easy/plugin-sdk/easy-tool-visibility", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-visibility")>()),
   readAgentToolAllowlist: () => null,
   policyDeniedRemedy: () => "ask the operator to add it to your role's tool policy.",
 }));

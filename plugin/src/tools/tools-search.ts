@@ -11,7 +11,7 @@ import { searchTools, getTool, listTools, type ToolEntry } from "easy/plugin-sdk
 import { searchToolsets } from "easy/plugin-sdk/easy-tool-registry";
 import { getEffectiveToolsConfig, readPromptConfig, getDefaultConfig, inferPromptConfigRoleHint, type PromptConfig } from "../prompt-config.js";
 import { getLoadedTools } from "../tools-visibility.js";
-import { readAgentToolAllowlist, policyDeniedRemedy } from "../agent-tool-allowlist.js";
+import { readAgentToolAllowlist, policyDeniedRemedy } from "easy/plugin-sdk/easy-tool-visibility";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

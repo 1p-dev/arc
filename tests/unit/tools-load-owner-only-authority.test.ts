@@ -29,7 +29,8 @@ vi.mock("../../plugin/src/tools-visibility.js", () => ({
 
 // No allowlist ceiling: an unmanaged agent, so the owner-only gate is the
 // only thing standing between the load and the persisted deadlock.
-vi.mock("../../plugin/src/agent-tool-allowlist.js", () => ({
+vi.mock("easy/plugin-sdk/easy-tool-visibility", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-visibility")>()),
   readAgentToolAllowlist: () => null,
   policyDeniedRemedy: () => "ask the operator to add it to your role's tool policy.",
 }));

@@ -14,7 +14,8 @@ vi.mock("../../plugin/src/tools-visibility.js", () => ({
 
 // This suite exercises live attachment, not registration-policy discovery.
 // Policy reader behavior has its own fail-closed integration coverage.
-vi.mock("../../plugin/src/agent-tool-allowlist.js", () => ({
+vi.mock("easy/plugin-sdk/easy-tool-visibility", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-visibility")>()),
   readAgentToolAllowlist: () => null,
   policyDeniedRemedy: () => "Tool policy denied the request.",
 }));

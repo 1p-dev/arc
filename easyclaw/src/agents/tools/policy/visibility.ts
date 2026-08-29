@@ -22,9 +22,9 @@ const TEAMMATE_TOOL_NAME = "teammate";
 const OPERATOR_NOTIFY_TOOL_NAME = "operator_notify";
 
 /**
- * The stored per-agent policy shape (`agents.list[i].tools`). Structural twin
- * of the plugin's `AgentToolPolicy` (agent-tool-allowlist.ts) for the life of
- * the seam; the reader itself moves in chunk 07 stage two.
+ * The stored per-agent policy shape (`agents.list[i].tools`). ONE owner since
+ * chunk 07 stage two: the reader (`allowlist.ts`) re-exports this type rather
+ * than declaring a twin of it.
  */
 export type AgentToolPolicy = {
   profile?: string;

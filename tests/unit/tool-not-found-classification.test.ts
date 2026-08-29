@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { classifyNotFoundFromAllowlist } from "../../plugin/src/agent-tool-allowlist.js";
+import { classifyNotFoundFromAllowlist } from "easy/plugin-sdk/easy-tool-visibility";
 import {
   NOT_FOUND_THRESHOLD,
   getInlineLoopStop,
   recordToolCallOutcome,
   resetFailureLoop,
-} from "../../plugin/src/tool-not-found-tracker.js";
+} from "easy/plugin-sdk/easy-tool-visibility";
 
 type NotFoundCase = "unknown" | "not_loaded" | "policy_denied";
 

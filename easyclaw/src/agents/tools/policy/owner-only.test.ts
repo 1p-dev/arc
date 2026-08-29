@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { applyOwnerOnlyToolPolicy } from "../../tool-policy.js";
 import type { AnyAgentTool } from "../common.js";
 import { recordPluginTool } from "../registry/catalog.js";
+import { classifyNotFound } from "./not-found.js";
 import { isOwnerOnlyToolName } from "./owner-only.js";
 
 /**
@@ -19,8 +20,9 @@ import { isOwnerOnlyToolName } from "./owner-only.js";
  * metadata. The negative half: an unflagged constructed tool teaches nothing
  * and loads.
  *
- * The plugin's loader and classifier are loaded dynamically (the plugin is a
- * separate package; a static import would pull its tree into this program).
+ * The plugin's loader is loaded dynamically (the plugin is a separate package;
+ * a static import would pull its tree into this program). The classifier is
+ * this directory's own module since chunk 07 stage two.
  */
 
 const pluginSrc = path.resolve(import.meta.dirname, "../../../../../plugin/src");
@@ -34,7 +36,6 @@ let createToolsLoadTool: (
   agentId?: string,
   senderIsOwner?: boolean,
 ) => { execute: (id: string, params: Record<string, unknown>, ctx?: unknown) => Promise<ToolResult> };
-let classifyNotFound: (params: { agentId: string; toolName: string }) => { notFoundCase: string };
 
 const AGENT = "zz-owner-only-s6";
 let directory = "";
@@ -42,7 +43,6 @@ const previous: Record<string, string | undefined> = {};
 
 beforeAll(async () => {
   ({ createToolsLoadTool } = await loadPluginModule("tools/tools-load.ts"));
-  ({ classifyNotFound } = await loadPluginModule("agent-tool-allowlist.ts"));
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "owner-only-s6-"));
   for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH"]) previous[key] = process.env[key];
   process.env.OPENCLAW_STATE_DIR = directory;

@@ -133,7 +133,8 @@ vi.mock("../../plugin/src/flow-editor-directive.js", () => ({
   buildFlowEditorDirective: () => "",
   isFlowEditorSession: () => false,
 }));
-vi.mock("../../plugin/src/tool-not-found-tracker.js", () => ({
+vi.mock("easy/plugin-sdk/easy-tool-visibility", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-visibility")>()),
   consumeNotFoundWarning: () => null,
 }));
 vi.mock("../../plugin/src/large-upload-tracker.js", () => ({

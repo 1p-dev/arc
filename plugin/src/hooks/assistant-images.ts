@@ -8,7 +8,7 @@ import {
   saveAssistantImages,
 } from "../assistant-images.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
-import { resolveSessionProjectWorkspaceSync } from "../session-media-workspace.js";
+import { resolveSessionProjectWorkspace } from "easy/plugin-sdk/runtime";
 import {
   consumeSuccessHint,
   detectToolFailure,
@@ -16,12 +16,13 @@ import {
   TOOL_SUCCESS_AFTER_FAILURE_HINT,
 } from "../turn-failures.js";
 import {
+  classifyNotFound,
   getInlineLoopStop,
   matchNotFoundTool,
   recordToolCallOutcome,
   resetFailureLoop,
-} from "../tool-not-found-tracker.js";
-import { classifyNotFound, type NotFoundCase } from "../agent-tool-allowlist.js";
+  type NotFoundCase,
+} from "easy/plugin-sdk/easy-tool-visibility";
 import { resolveAgentWorkspaceDirSync } from "../agent-workspace.js";
 
 /** Flatten a tool-result message body (+ runtime error) to scannable text for
@@ -160,7 +161,7 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
     if (detected.length === 0) return;
 
     const agentId = ctx.agentId ?? "main";
-    const projectWorkspace = resolveSessionProjectWorkspaceSync(sessionKey);
+    const projectWorkspace = resolveSessionProjectWorkspace(sessionKey);
     const workspaceDir =
       projectWorkspace?.workspaceDir ??
       resolveAgentWorkspaceDirSync(agentId, {
@@ -342,7 +343,7 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
     }
 
     const agentId = ctx.agentId ?? "main";
-    const projectWorkspace = resolveSessionProjectWorkspaceSync(sessionKey);
+    const projectWorkspace = resolveSessionProjectWorkspace(sessionKey);
     const workspaceDir =
       projectWorkspace?.workspaceDir ??
       resolveAgentWorkspaceDirSync(agentId, {

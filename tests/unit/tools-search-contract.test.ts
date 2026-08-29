@@ -10,7 +10,7 @@ vi.mock("../../plugin/src/conversation-modes.js", () => ({
 
 import { SessionStore, resolveStorePath } from "easy/plugin-sdk/config-runtime";
 import { listToolsets, recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
-import { __clearAllowlistCache } from "../../plugin/src/agent-tool-allowlist.js";
+import { __clearAllowlistCache } from "easy/plugin-sdk/easy-tool-visibility";
 import {
   getDefaultConfig,
   getEffectiveToolsConfig,

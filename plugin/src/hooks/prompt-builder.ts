@@ -45,7 +45,7 @@ import { buildSurfaceContext, hasDynamicSurface } from "easy/plugin-sdk/easy-ses
 import { buildConversationModeContext } from "../conversation-modes.js";
 import { buildForgeSessionDirective, isForgeSession } from "../forge-directive.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../flow-editor-directive.js";
-import { consumeNotFoundWarning } from "../tool-not-found-tracker.js";
+import { consumeNotFoundWarning } from "easy/plugin-sdk/easy-tool-visibility";
 import {
   hasPendingLargeUploads,
   getPendingLargeUploadsForDir,
@@ -737,7 +737,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // Loop-guard warning: if the agent has hit "Tool X not found" twice in
     // a row on the same tool, inject a strong note telling it to stop and
     // re-load via tools_load. Cleared once any other call succeeds (or
-    // changes target). See plugin/src/tool-not-found-tracker.ts.
+    // changes target). See easyclaw/src/agents/tools/policy/failure-loop-tracker.ts.
     const notFoundWarning = sessionKey ? consumeNotFoundWarning(sessionKey) : null;
 
     // Flow Runtime v4 — Pattern A pending asks injection. If any flow has

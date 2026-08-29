@@ -35,7 +35,7 @@ import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "./conversation-modes.js
 import {
   readAgentToolAllowlistSync,
   readAgentToolPolicySync,
-} from "./agent-tool-allowlist.js";
+} from "easy/plugin-sdk/easy-tool-visibility";
 
 // The visibility floor predicates and the resolved shape are the gateway's;
 // re-exported so existing importers (the seam and floor tests included) keep

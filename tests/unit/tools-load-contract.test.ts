@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadTools } from "../../plugin/src/tools-visibility.js";
-import { readAgentToolAllowlist } from "../../plugin/src/agent-tool-allowlist.js";
+import { readAgentToolAllowlist } from "easy/plugin-sdk/easy-tool-visibility";
 import { listToolsets, recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
 import { createToolsLoadTool } from "../../plugin/src/tools/tools-load.js";
 
@@ -18,7 +18,8 @@ vi.mock("../../plugin/src/tools-visibility.js", () => ({
   loadTools: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/agent-tool-allowlist.js", () => ({
+vi.mock("easy/plugin-sdk/easy-tool-visibility", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-visibility")>()),
   readAgentToolAllowlist: vi.fn(),
   policyDeniedRemedy: (label: string) => `ask the operator to add ${label} in Agents > Advanced > Tools`,
 }));

@@ -13,7 +13,7 @@ import {
   readAgentToolAllowlist,
   readAgentToolAllowlistSync,
   readAgentToolPolicySync,
-} from "../../plugin/src/agent-tool-allowlist.js";
+} from "easy/plugin-sdk/easy-tool-visibility";
 import { getDefaultConfig } from "../../plugin/src/prompt-config.js";
 import { recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
 import {

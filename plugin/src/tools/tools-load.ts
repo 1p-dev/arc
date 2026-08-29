@@ -24,7 +24,7 @@ import { isOwnerOnlyToolName } from "easy/plugin-sdk/tool-policy";
 import { loadTools } from "../tools-visibility.js";
 import { getTool } from "easy/plugin-sdk/easy-tool-registry";
 import { getToolset, listToolsets } from "easy/plugin-sdk/easy-tool-registry";
-import { readAgentToolAllowlist, policyDeniedRemedy } from "../agent-tool-allowlist.js";
+import { readAgentToolAllowlist, policyDeniedRemedy } from "easy/plugin-sdk/easy-tool-visibility";
 import { toolHardExclusion } from "easy/plugin-sdk/tool-policy";
 import type { PluginRuntime } from "easy/plugin-sdk";
 import { truncateForModel } from "easy/plugin-sdk/easy-infra";
@@ -149,9 +149,9 @@ function asStringArray(value: unknown): string[] {
     .filter(Boolean);
 }
 
-// readAgentToolAllowlist now lives in ../agent-tool-allowlist.js (shared with the
-// dispatch-time not-found classifier, so load-time and dispatch-time verdicts
-// about "is this tool policy-denied" can never diverge).
+// readAgentToolAllowlist is the gateway's reader, shared with the dispatch-time
+// not-found classifier, so load-time and dispatch-time verdicts about "is this
+// tool policy-denied" can never diverge.
 
 export function createToolsLoadTool(
   registrationSessionKey?: string,

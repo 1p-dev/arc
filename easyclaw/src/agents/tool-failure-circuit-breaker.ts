@@ -1,7 +1,8 @@
 /**
  * Run-level tool-failure circuit breaker (hard backstop).
  *
- * The plugin's inline STOP directive (tool-not-found-tracker.ts) tries to coax
+ * The inline STOP directive (agents/tools/policy/failure-loop-tracker.ts, on
+ * the tool-result channel) tries to coax
  * the model out of a failing-tool loop first. But an injected message only works
  * if the model obeys it — and a wedged model may not (live incident: a
  * `sysadmin` agent called an unloaded `process` tool 440 times in a single run,

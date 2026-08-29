@@ -107,6 +107,16 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-tool-registry.ts"),
       },
       {
+        // Migration seam for the tool-visibility runtime the plugin used to own
+        // (the per-agent allowlist reader and its mtime cache, the not-found
+        // classifier and remedy, the in-run failure-loop tracker). Source
+        // rather than dist: the reader's cache and the tracker's streak map are
+        // process singletons, so a suite must reach the same ones the code
+        // under test fills.
+        find: /^(?:easy|openclaw)\/plugin-sdk\/easy-tool-visibility$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-tool-visibility.ts"),
+      },
+      {
         // Migration seam for the session-key classifiers the plugin used to
         // own. Source rather than dist, same reason.
         find: /^(?:easy|openclaw)\/plugin-sdk\/easy-routing$/,

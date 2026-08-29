@@ -33,13 +33,18 @@
  * size cap (oldest-evicted) AND a stale-entry TTL. Entries are also deleted
  * eagerly on success / user-message / reset, so in practice only sessions with
  * an in-flight failing run hold an entry.
+ *
+ * Gateway-owned since chunk 07 stage two; the plugin's hooks (the tool-result
+ * writer and the prompt builder) reach it through
+ * `easy/plugin-sdk/easy-tool-visibility`.
  */
 
+import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import {
   policyDeniedRemedy,
   TOOL_NOT_FOUND_CAPTURE_REGEX,
   type NotFoundCase,
-} from "./agent-tool-allowlist.js";
+} from "./not-found.js";
 
 type FailureKind = "not_found" | "generic";
 
@@ -69,9 +74,17 @@ interface FailureLoopStore {
   map: Map<string, FailureLoopEntry>;
 }
 
-const store: FailureLoopStore = ((globalThis as any).__toolFailureLoopTracker ??= {
-  map: new Map(),
-});
+// ONE store per process. It has always lived on globalThis, because the plugin
+// loader evaluates every module behind a seam a second time and a module-scoped
+// Map would count a run's failures in one graph while the STOP is decided from
+// the other. The slot is now a Symbol.for key through the shared helper, which
+// is the same guarantee with a name that cannot collide;
+// failure-loop-tracker.plugin-graph-singleton.test.ts proves the two graphs
+// share it.
+const store: FailureLoopStore = resolveGlobalSingleton(
+  Symbol.for("easy.tool-policy.failure-loop-tracker"),
+  () => ({ map: new Map<string, FailureLoopEntry>() }),
+);
 
 /**
  * After this many consecutive `not found` failures of the same tool, the tool
@@ -96,14 +109,11 @@ const STALE_AFTER_MS = 5 * 60 * 1000;
  *  long-lived gateway even if some reset path is ever missed. Oldest evicted. */
 const MAX_TRACKED_SESSIONS = 1000;
 
-/** Back-compat alias for the original export name (imported by prompt-builder). */
-export const NOT_FOUND_WARN_THRESHOLD = NOT_FOUND_THRESHOLD;
-
 /**
  * If `text` is a "Tool X not found / is not available" result, return the tool
  * name; otherwise null. Lets the result-channel hook detect a not-found failure
  * and recover the tool name to classify, without duplicating the regex (the
- * shape lives in agent-tool-allowlist.ts, the not-found home).
+ * shape lives in not-found.ts, the not-found home).
  */
 export function matchNotFoundTool(text: string): string | null {
   const m = text.match(TOOL_NOT_FOUND_CAPTURE_REGEX);
@@ -350,12 +360,4 @@ export function consumeNotFoundWarning(sessionKey: string): string | null {
 export function resetFailureLoop(sessionKey: string): void {
   if (!sessionKey) return;
   store.map.delete(sessionKey);
-}
-
-/** Back-compat alias (imported elsewhere as the session-reset clear). */
-export const clearNotFoundTracker = resetFailureLoop;
-
-/** Test/diagnostic helper. */
-export function __getFailureLoopEntry(sessionKey: string): FailureLoopEntry | undefined {
-  return store.map.get(sessionKey);
 }

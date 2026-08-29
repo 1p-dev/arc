@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   __clearAllowlistCache,
   readAgentToolAllowlistSync,
-} from "../../plugin/src/agent-tool-allowlist.js";
+} from "easy/plugin-sdk/easy-tool-visibility";
 
 /**
  * Chunk 07 stage two characterisation: the sync allowlist reader's mtime

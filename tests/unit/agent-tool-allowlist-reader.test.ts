@@ -23,7 +23,7 @@ import {
 import {
   allowlistFromConfig,
   classifyNotFoundFromAllowlist,
-} from "../../plugin/src/agent-tool-allowlist.js";
+} from "easy/plugin-sdk/easy-tool-visibility";
 import {
   getDefaultForceLoadedTools,
   TOOLS_DISCOVERY_KERNEL,

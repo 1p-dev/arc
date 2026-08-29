@@ -8,7 +8,7 @@ import {
   matchNotFoundTool,
   recordToolCallOutcome,
   resetFailureLoop,
-} from "../../plugin/src/tool-not-found-tracker.js";
+} from "easy/plugin-sdk/easy-tool-visibility";
 
 /**
  * Chunk 07 stage two characterisation: the per-session failure-loop tracker

@@ -45,7 +45,7 @@ vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
   };
 });
 
-import { __clearAllowlistCache } from "../../plugin/src/agent-tool-allowlist.js";
+import { __clearAllowlistCache } from "easy/plugin-sdk/easy-tool-visibility";
 import { listGroups, resolveTools, type ToolGroup } from "easy/plugin-sdk/tool-policy";
 import { getDefaultConfig, type AgentRoleHint } from "../../plugin/src/prompt-config.js";
 import { resolveToolVisibility } from "../../plugin/src/tools-visibility.js";

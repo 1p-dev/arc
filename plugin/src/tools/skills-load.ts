@@ -31,7 +31,7 @@
  * lives in this turn's tool result and may be compacted away).
  */
 
-import { readAgentToolAllowlistDetailed } from "../agent-tool-allowlist.js";
+import { readAgentToolAllowlistDetailed } from "easy/plugin-sdk/easy-tool-visibility";
 import {
   readCanonicalBundledSkill,
   searchSkills,

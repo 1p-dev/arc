@@ -13,7 +13,7 @@ import {
   __clearAllowlistCache,
   classifyNotFound,
   classifyNotFoundFromAllowlist,
-} from "../../plugin/src/agent-tool-allowlist.js";
+} from "easy/plugin-sdk/easy-tool-visibility";
 import { createToolsLoadTool } from "../../plugin/src/tools/tools-load.js";
 
 /**

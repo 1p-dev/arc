@@ -721,6 +721,10 @@
       "types": "./dist/plugin-sdk/easy-tool-registry.d.ts",
       "default": "./dist/plugin-sdk/easy-tool-registry.js"
     },
+    "./plugin-sdk/easy-tool-visibility": {
+      "types": "./dist/plugin-sdk/easy-tool-visibility.d.ts",
+      "default": "./dist/plugin-sdk/easy-tool-visibility.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

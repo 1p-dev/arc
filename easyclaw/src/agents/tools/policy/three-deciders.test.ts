@@ -87,7 +87,7 @@ beforeAll(async () => {
   // the path was a re-export shim until chunk 05 deleted it.
   const groups = await import("./agent-groups.js");
   resolveTools = groups.resolveTools as unknown as typeof resolveTools;
-  const allowlist = await loadPluginModule("agent-tool-allowlist.ts");
+  const allowlist = await import("./allowlist.js");
   clearAllowlistCache = allowlist.__clearAllowlistCache;
 });
 

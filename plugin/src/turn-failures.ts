@@ -16,7 +16,7 @@
  * within the same conversation, not across cold boots.
  */
 
-import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "./agent-tool-allowlist.js";
+import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "easy/plugin-sdk/easy-tool-visibility";
 import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
 interface FailureRecord {
@@ -101,14 +101,15 @@ export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
  * "Tool X not found" / "is not available" — the model called a tool that is not
  * loaded in this session. This is NOT a save-the-lesson moment: there is nothing
  * to learn (the fix is "load it or stop calling it"), and the dedicated
- * consecutive-failure loop tracker (tool-not-found-tracker.ts) already owns this
- * case with a targeted STOP directive on the tool-result channel. Classifying it
- * exploratory here suppresses the redundant save-the-lesson ceremony that
- * otherwise fired on every iteration of a not-found loop
- * (it both wasted Opus turns and competed with the real STOP message). See the
- * 440x `process`-not-found incident. The regex shape now lives in
- * agent-tool-allowlist.ts (TOOL_NOT_FOUND_MESSAGE_REGEX), the plugin's
- * not-found home, so it is not copy-pasted across the failure trackers.
+ * consecutive-failure loop tracker (the gateway's failure-loop-tracker.ts)
+ * already owns this case with a targeted STOP directive on the tool-result
+ * channel. Classifying it exploratory here suppresses the redundant
+ * save-the-lesson ceremony that otherwise fired on every iteration of a
+ * not-found loop (it both wasted Opus turns and competed with the real STOP
+ * message). See the 440x `process`-not-found incident. The regex shape lives in
+ * the gateway's not-found.ts (TOOL_NOT_FOUND_MESSAGE_REGEX), reached through
+ * `easy/plugin-sdk/easy-tool-visibility`, so it is not copy-pasted across the
+ * failure trackers.
  */
 
 /** The structured failure kinds the easyclaw producer attaches to a tool result.
