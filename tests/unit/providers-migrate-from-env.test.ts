@@ -34,12 +34,13 @@ let connectResult: Record<string, unknown> = { profileId: "openai:default" };
 let connectThrows: Error | null = null;
 let onboardProviders: Array<{ provider: string; source: string }> = [];
 
-vi.mock("easy/plugin-sdk/easy-gateway", () => ({
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+  // The handler is a GATEWAY module since chunk 11 unit 2, so it imports the
+  // loopback client directly and a mock of `easy/plugin-sdk/easy-gateway` would
+  // be inert. Enumerated, because `importOriginal` on the real client drags the
+  // session tools in and fails at import.
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
-  createPluginSubagentBackend: vi.fn(),
-  shouldFallbackToLoopbackSubagent: vi.fn(() => false),
-  createLoopbackGatewaySubagentBackend: vi.fn(),
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
     fn({
       request: async (method: string, params: Record<string, unknown>) => {
@@ -50,12 +51,14 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
     }),
 }));
 
-vi.mock("easy/plugin-sdk/easy-onboard-status", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/agents/auth-profiles/onboard-status.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   checkOnboardStatus: () => ({ providers: onboardProviders }),
 }));
 
-const { handleMigrateProviderFromEnv } = await import("../../plugin/src/onboard-auth.js");
+const { handleMigrateProviderFromEnv } = await import(
+  "../../easyclaw/src/agents/auth-profiles/migrate-from-env.js"
+);
 
 const METHOD = "providers.migrateFromEnv";
 
@@ -239,15 +242,26 @@ describe("the providers.migrateFromEnv RPC contract", () => {
     expect(authorizeOperatorScopesForMethod(METHOD, ["operator.admin"])).toEqual({ allowed: true });
   });
 
-  it("is UNclassified and UNadvertised today, which is what the cut changes", () => {
-    // Same ratchet as `onboard.status`: the WRITE default comes from the
-    // AUTHORIZER, so the resolver has no answer while the method is
-    // plugin-registered. Making it a core handler must flip both, and must add
-    // the name to the hello frame -- `listGatewayMethods()` is not
-    // `coreGatewayHandlers`, so a moved method drops out of `features.methods`
-    // unless it is named there.
-    expect(resolveRequiredOperatorScopeForMethod(METHOD)).toBeUndefined();
-    expect(isGatewayMethodClassified(METHOD)).toBe(false);
-    expect(listGatewayMethods()).not.toContain(METHOD);
+  it("is now CLASSIFIED and ADVERTISED, which is what making it core requires", () => {
+    // Both flipped in the cut, and both had to. A core handler must be
+    // classified or `method-scopes.test.ts` fails on an unclassified
+    // `coreGatewayHandlers` key; and `listGatewayMethods()` is BASE_METHODS +
+    // named handler-map keys, NOT `coreGatewayHandlers`, so a method leaving
+    // the plugin drops out of the hello frame's `features.methods` unless it is
+    // named there. Chunk 09 lost 31 names exactly that way.
+    expect(resolveRequiredOperatorScopeForMethod(METHOD)).toBe("operator.write");
+    expect(isGatewayMethodClassified(METHOD)).toBe(true);
+    expect(listGatewayMethods()).toContain(METHOD);
+  });
+
+  it("stayed WRITE rather than joining its admin-gated providers.* siblings", () => {
+    // `providers.connect` and the rest of the family are ADMIN. This one
+    // resolved to the WRITE default while plugin-registered, and the migration
+    // ratchet is that it resolves to exactly what it resolved to before --
+    // tightening it here would lock out every operator client that can call it
+    // today. Recorded so the difference reads as deliberate, not as an
+    // oversight in the scope table.
+    expect(resolveRequiredOperatorScopeForMethod("providers.connect")).toBe("operator.admin");
+    expect(resolveRequiredOperatorScopeForMethod(METHOD)).toBe("operator.write");
   });
 });

@@ -113,6 +113,7 @@ const BASE_METHODS = [
   "providers.probe",
   "providers.discover",
   "providers.connect",
+  "providers.migrateFromEnv",
   "tools.catalog",
   "agents.list",
   "agents.create",

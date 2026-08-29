@@ -404,6 +404,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "agent-tags.reorder",
     "agent-tags.bulk",
     "surface.presence",
+    // Plugin-registered until chunk 11 unit 2, so it resolved to the WRITE
+    // default. It is listed WRITE and NOT with the admin-gated `providers.*`
+    // family beside it: the ratchet for a migration is that a method resolves
+    // to exactly what it resolved to before, and tightening it to ADMIN here
+    // would lock out every operator client that can call it today.
+    "providers.migrateFromEnv",
     "todo.get",
     "observe.sessions.list",
     "observe.session.get",

@@ -178,6 +178,11 @@ const ADVERTISED = [
   "providers.get",
   "providers.health",
   "providers.list",
+  // Plugin-registered until plugin-migration chunk 11 unit 2 made it a core
+  // handler. Advertised because `listGatewayMethods()` is BASE_METHODS plus
+  // named handler-map keys, NOT `coreGatewayHandlers`, so a method that leaves
+  // the plugin drops out of the hello frame unless it is named there.
+  "providers.migrateFromEnv",
   "providers.probe",
   "providers.set",
   "providers.setAccountDisabled",

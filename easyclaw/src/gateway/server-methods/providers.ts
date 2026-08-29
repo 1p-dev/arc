@@ -1,4 +1,5 @@
 import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
+import { resolveEasyStateDir } from "../../canon/paths.js";
 import {
   deleteAuthProfilesForProvider,
   setAuthProfileOrder,
@@ -13,6 +14,7 @@ import {
   clearOperatorDisable,
   setOperatorDisable,
 } from "../../agents/auth-profiles/operator-disable.js";
+import { handleMigrateProviderFromEnv } from "../../agents/auth-profiles/migrate-from-env.js";
 import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
@@ -911,6 +913,38 @@ export const providersHandlers: GatewayRequestHandlers = {
       respond(true, { providers: available }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  /**
+   * Move a provider's legacy env-var credential onto the modern store.
+   *
+   * Plugin-registered until chunk 11 unit 2. The handler shape is the
+   * plugin's: `ok:false` becomes a `providers_migrate_failed` error rather
+   * than a rejected promise, and a thrown error becomes
+   * `providers_migrate_error`, because the Settings MIGRATE button
+   * distinguishes them.
+   */
+  "providers.migrateFromEnv": async ({ params, respond, context }) => {
+    try {
+      const result = await handleMigrateProviderFromEnv({
+        provider: (params as { provider?: string } | undefined)?.provider ?? "",
+        stateDir: resolveEasyStateDir(),
+        log: context.logGateway,
+      });
+      if (result.ok) {
+        respond(true, result);
+      } else {
+        respond(false, undefined, {
+          code: "providers_migrate_failed",
+          message: result.error,
+        });
+      }
+    } catch (error) {
+      respond(false, undefined, {
+        code: "providers_migrate_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
   },
 };
