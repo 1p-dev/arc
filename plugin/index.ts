@@ -146,7 +146,7 @@ import { createAcpxSetupTool } from "./src/tools/acpx-setup.js";
 // Misc glue (cache primers + dynamic tools + site settings)
 import { loadToolConfigCache } from "./src/agent-tool-config.js";
 import { loadAgentOwnershipCache } from "openclaw/plugin-sdk/easy-agents";
-import { loadSecretStoreCache } from "./src/dynamic-tools/secret-store.js";
+import { loadSecretStoreCache } from "openclaw/plugin-sdk/easy-dynamic-tools";
 import { registerEasyVaultReferenceSources } from "./src/vault-reference-sources.js";
 import { registerAllOnBoot as registerDynamicToolsOnBoot } from "./src/dynamic-tools/registrar.js";
 import { registerSiteSettingsRpc } from "./src/site-settings.js";

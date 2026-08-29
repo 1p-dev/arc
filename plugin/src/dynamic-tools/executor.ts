@@ -16,9 +16,14 @@ import { createHash, randomUUID } from "crypto";
 import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
 import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { AliasTimeoutError, invokeAliasTarget, isAliasableTarget } from "./alias-targets.js";
-import type { DynamicToolDefinition, HttpMethod } from "./schema.js";
-import { buildAliasArgs, extractTemplateTokens, referencedSecretNames, resolveFixedOrigin } from "./schema.js";
-import { resolveSecrets } from "./secret-store.js";
+import type { DynamicToolDefinition, HttpMethod } from "openclaw/plugin-sdk/easy-dynamic-tools";
+import {
+  buildAliasArgs,
+  extractTemplateTokens,
+  referencedSecretNames,
+  resolveFixedOrigin,
+  resolveSecrets,
+} from "openclaw/plugin-sdk/easy-dynamic-tools";
 
 export interface ExecuteParams {
   definition: DynamicToolDefinition;

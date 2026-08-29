@@ -37,7 +37,7 @@ import { ensureAuthProfileSymlink, isAuthSingleStore } from "./auth-profiles-lin
 import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "./agent-groups.js";
 import { getAgentToolConfig } from "./agent-tool-config.js";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
-import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
+import { listToolsForAgent } from "openclaw/plugin-sdk/easy-dynamic-tools";
 import {
   type AgentProfile,
   BUILTIN_PROFILES,

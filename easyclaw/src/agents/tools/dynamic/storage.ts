@@ -1,7 +1,8 @@
 /**
  * Dynamic-tool definitions on disk.
  *
- * Layout:
+ * Layout, under the canon's state dir (never a literal path -- instances lay
+ * out their filesystems differently):
  *   <stateDir>/dynamic-tools/<tool_name>/
  *     definition.json       -- the whole spec
  *     handler.js            -- reserved (v2)
@@ -14,11 +15,11 @@
 import * as fs from "fs";
 import * as fsp from "fs/promises";
 import * as path from "path";
-import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
+import { resolveEasyStateDir } from "../../../canon/paths.js";
 import { validateDefinition, type DynamicToolDefinition } from "./schema.js";
 
 function rootDir(): string {
-  return path.join(getStateDir(), "dynamic-tools");
+  return path.join(resolveEasyStateDir(), "dynamic-tools");
 }
 
 function toolDir(name: string): string {

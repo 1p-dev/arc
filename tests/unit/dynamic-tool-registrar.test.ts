@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
-import { listCatalogue, setCatalogue } from "../../plugin/src/dynamic-tools/catalogue.js";
+import { listCatalogue, setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
 import {
   refreshOne,
   registerAllOnBoot,
@@ -13,8 +13,8 @@ import {
   snapshotCatalogue,
   unregisterOne,
 } from "../../plugin/src/dynamic-tools/registrar.js";
-import type { DynamicToolDefinition } from "../../plugin/src/dynamic-tools/schema.js";
-import { retireDefinition, writeDefinition } from "../../plugin/src/dynamic-tools/storage.js";
+import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
+import { retireDefinition, writeDefinition } from "../../easyclaw/src/agents/tools/dynamic/storage.js";
 
 /**
  * The registrar: the bridge between definitions on disk and the tools the

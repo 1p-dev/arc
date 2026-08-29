@@ -14,21 +14,21 @@
  * in-process config snapshot (the snapshot the invoke gate reads). The tool
  * becomes dispatchable live -- no restart, no new session.
  */
-import { applyDynamicTools, resolveTools, sameResolvedConfig } from "./agent-groups.js";
-import { isActiveSandboxMode, isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
-import { mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
-import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
+import { mutateConfigFile, SKIP_WRITE } from "../../../config/mutate.js";
+import { isActiveSandboxMode, isAgentSandboxed } from "../../sandbox/sandboxed-agents.js";
+import { applyDynamicTools, resolveTools, sameResolvedConfig } from "../policy/agent-groups.js";
+import { listToolsForAgent } from "./catalogue.js";
 
 type Logger = { info: (m: string) => void; warn: (m: string) => void };
 
 /**
  * Recompute + hot-apply a single SANDBOXED agent's tool config in-process.
  *
- * Mirrors the sandbox branch of `resolveAgentTools` (agent-provision.ts:108-112)
- * -- kept here rather than importing that module so the tool layer isn't coupled
- * to the provisioning file (and to avoid editing a file another agent may be in).
- * The `support`-group pin is a hard sandbox invariant, so this can never widen a
- * jailed agent's surface -- it only lands the agent's targeted `sandbox_` tools.
+ * Mirrors the sandbox branch of the provisioning sweep's `resolveAgentTools`,
+ * restated here rather than imported so the tool layer is not coupled to the
+ * provisioning file. The `support`-group pin is a hard sandbox invariant, so
+ * this can never widen a jailed agent's surface -- it only lands the agent's
+ * targeted `sandbox_` tools.
  *
  * Returns false (no-op) for a non-sandbox agent (they discover dynamic tools via
  * `tools_load`, not a fixed allowlist), an absent agent, an unchanged config, or

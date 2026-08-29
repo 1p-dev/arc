@@ -16,7 +16,7 @@ import {
   resetDynamicToolSecretStoreForTests,
   resolveSecrets,
   setSecretFromVaultRef,
-} from "../../plugin/src/dynamic-tools/secret-store.js";
+} from "../../easyclaw/src/agents/tools/dynamic/secret-store.js";
 
 describe("dynamic-tool vault secrets", () => {
   let root: string;

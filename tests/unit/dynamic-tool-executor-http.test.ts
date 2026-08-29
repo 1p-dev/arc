@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeDb, getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
-import type { DynamicToolDefinition } from "../../plugin/src/dynamic-tools/schema.js";
+import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
 
 /**
  * The dynamic-tool HTTP executor: the code path a jailed agent's tool call
@@ -24,8 +24,8 @@ import type { DynamicToolDefinition } from "../../plugin/src/dynamic-tools/schem
 
 let secrets: Record<string, string> = {};
 
-vi.mock("../../plugin/src/dynamic-tools/secret-store.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../plugin/src/dynamic-tools/secret-store.js")>()),
+vi.mock("../../easyclaw/src/agents/tools/dynamic/secret-store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/dynamic/secret-store.js")>()),
   resolveSecrets: async (names: string[]) =>
     Object.fromEntries(names.filter((n) => n in secrets).map((n) => [n, secrets[n]])),
 }));

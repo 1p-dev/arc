@@ -179,6 +179,14 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-domain-events.ts"),
       },
       {
+        // Migration seam for the dynamic-tool foundations: the definition
+        // schema, storage, the in-memory catalogue and the vault-backed secret
+        // slots. Source rather than dist: the catalogue is a singleton, so a
+        // suite must reach the same one the code under test fills.
+        find: /^openclaw\/plugin-sdk\/easy-dynamic-tools$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/easy-dynamic-tools.ts"),
+      },
+      {
         // Migration seam for the project-scope surface: the ownership-guarded
         // entity-link path, the Workspace / Memory-Space classification it
         // rests on, and the agent tags. Source rather than dist, like the rest

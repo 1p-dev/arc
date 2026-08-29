@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { SANDBOX_BUILTINS } from "../../plugin/src/agent-groups-access.js";
-import { setCatalogue } from "../../plugin/src/dynamic-tools/catalogue.js";
-import type { DynamicToolDefinition } from "../../plugin/src/dynamic-tools/schema.js";
+import { setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
+import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
 import {
   getDefaultForceLoadedTools,
   getEffectiveToolsConfig,

@@ -8,7 +8,8 @@
  * natively; credentials live on main's side of the boundary.
  *
  * This file is pure -- types and a validator, no I/O. Keep it that way so
- * unit tests can import it without pulling in the DB or filesystem.
+ * unit tests can import it without pulling in the DB or filesystem, and so
+ * the plugin-sdk seam that serves it stays a leaf.
  */
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";

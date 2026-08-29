@@ -17,10 +17,15 @@
  * warn log + SIGUSR1 suggestion if the attempt throws.
  */
 
-import { getToolByName, listCatalogue, setCatalogue } from "./catalogue.js";
 import { executeDynamicTool } from "./executor.js";
-import { listDefinitionsSync, readDefinition } from "./storage.js";
-import type { DynamicToolDefinition } from "./schema.js";
+import type { DynamicToolDefinition } from "openclaw/plugin-sdk/easy-dynamic-tools";
+import {
+  getToolByName,
+  listCatalogue,
+  listDefinitionsSync,
+  readDefinition,
+  setCatalogue,
+} from "openclaw/plugin-sdk/easy-dynamic-tools";
 
 // Keep factories alive so we can offer them back if the plugin reloads them.
 const _registeredNames = new Set<string>();

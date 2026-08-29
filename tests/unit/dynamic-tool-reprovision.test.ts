@@ -7,9 +7,9 @@ import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandbo
 import {
   reprovisionSandboxAgentTools,
   reprovisionSandboxTargets,
-} from "../../plugin/src/agent-reprovision.js";
-import { setCatalogue } from "../../plugin/src/dynamic-tools/catalogue.js";
-import type { DynamicToolDefinition } from "../../plugin/src/dynamic-tools/schema.js";
+} from "../../easyclaw/src/agents/tools/dynamic/reprovision.js";
+import { setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
+import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
 
 /**
  * Live re-provisioning of a jailed agent's tool config.

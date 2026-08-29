@@ -5,20 +5,38 @@
  * should be visible to agent X / group Y". This module is the single place
  * that answers; it reads from the live in-memory map populated by the
  * registrar at boot and refreshed on tool_create / tool_retire.
+ *
+ * ONE catalogue per process, held on `globalThis` through
+ * `resolveGlobalSingleton` and a `Symbol.for` key rather than a module `let`.
+ * While this lived inside the plugin, module scope was enough: every importer
+ * sat in the plugin's own graph. Reached through a plugin-sdk seam it is not,
+ * because the plugin loader aliases `openclaw/plugin-sdk/*` onto `src/**` and
+ * compiles it with its own jiti instance, so outside a dist runtime the module
+ * is evaluated a second time in a registry of its own. Module scope would then
+ * be one catalogue PER GRAPH, and the failure would be silent in the worst
+ * direction: the registrar fills the catalogue on one graph at boot, the
+ * provisioning sweep and the prompt advertisement read the other, find it
+ * empty, and every jailed agent quietly loses its dynamic tools. No error, no
+ * warning. `catalogue.plugin-graph-singleton.test.ts` holds both graphs at
+ * once and proves they meet.
  */
 
+import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import type { DynamicToolDefinition } from "./schema.js";
 
-let _catalogue: DynamicToolDefinition[] = [];
+type CatalogueState = { definitions: DynamicToolDefinition[] };
+
+const STATE_KEY = Symbol.for("easy.dynamic-tools.catalogue.state");
+const state = resolveGlobalSingleton<CatalogueState>(STATE_KEY, () => ({ definitions: [] }));
 
 /** Replace the entire catalogue. Called by the registrar on boot + after mutations. */
 export function setCatalogue(defs: DynamicToolDefinition[]): void {
-  _catalogue = defs.filter((d) => !d.retiredAt);
+  state.definitions = defs.filter((d) => !d.retiredAt);
 }
 
 /** Read-only snapshot. */
 export function listCatalogue(): DynamicToolDefinition[] {
-  return [..._catalogue];
+  return [...state.definitions];
 }
 
 /**
@@ -36,7 +54,7 @@ function isGrantable(def: DynamicToolDefinition): boolean {
 /** All tools visible to a specific agent. Union of per-agent and per-group targeting. */
 export function listToolsForAgent(agentId: string, agentGroup: string | null): string[] {
   const out = new Set<string>();
-  for (const def of _catalogue) {
+  for (const def of state.definitions) {
     if (!isGrantable(def)) continue;
     if (def.availableToAgents?.includes(agentId)) out.add(def.name);
     if (agentGroup && def.availableToGroups?.includes(agentGroup)) out.add(def.name);
@@ -47,7 +65,7 @@ export function listToolsForAgent(agentId: string, agentGroup: string | null): s
 /** All tools visible to every agent in a given group. */
 export function listToolsForGroup(group: string): string[] {
   const out = new Set<string>();
-  for (const def of _catalogue) {
+  for (const def of state.definitions) {
     if (!isGrantable(def)) continue;
     if (def.availableToGroups?.includes(group)) out.add(def.name);
   }
@@ -56,5 +74,5 @@ export function listToolsForGroup(group: string): string[] {
 
 /** Fetch a single tool by name (including retired ones, so audit logs resolve). */
 export function getToolByName(name: string): DynamicToolDefinition | null {
-  return _catalogue.find((d) => d.name === name) ?? null;
+  return state.definitions.find((d) => d.name === name) ?? null;
 }

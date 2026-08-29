@@ -1,19 +1,33 @@
-/** Encrypted vault backing for long-lived dynamic-tool secrets. */
+/**
+ * Encrypted vault backing for long-lived dynamic-tool secrets.
+ *
+ * A dynamic-tool secret is a NAMED SLOT over a vault item, never a copy of its
+ * material: `tool_secret_set` attaches an alias to an item the operator
+ * captured through the isolated browser-to-gateway path, and the executor
+ * resolves only the slot names a definition literally references. Nothing here
+ * but `resolveSecrets` returns material.
+ *
+ * The plaintext `tool-secrets.json` is an IMPORT SOURCE, not the store: it is
+ * read once, on a legacy-compatible installation only, mirrored into the vault
+ * and verified, and left where it is. A vault-native installation never opens
+ * it.
+ */
 
 import { timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import {
-  getVaultInstallationProfile,
-  getVaultService,
-  type VaultAuthorizationContext,
-  type VaultItemExposure,
-  type VaultItemMetadata,
-  type VaultRef,
-  type VaultService,
-  type VaultStoredItem,
-} from "openclaw/plugin-sdk/vault";
-import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
+import { resolveEasyStateDir } from "../../../canon/paths.js";
+import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
+import { getVaultInstallationProfile } from "../../../vault/installation-profile.js";
+import { getVaultService } from "../../../vault/runtime.js";
+import type { VaultService } from "../../../vault/service.js";
+import type {
+  VaultAuthorizationContext,
+  VaultItemExposure,
+  VaultItemMetadata,
+  VaultRef,
+  VaultStoredItem,
+} from "../../../vault/types.js";
 
 const SOURCE_TYPE = "dynamic-tool-secret";
 const INTEGRATION_ID = "dynamic-tools";
@@ -27,10 +41,20 @@ interface LegacySecretEntry {
   description?: string;
 }
 
-let legacyMigration: Promise<void> | null = null;
+/**
+ * The one-shot legacy import is process state, not module state, for the same
+ * reason the catalogue is: reached through the plugin-sdk seam this module is
+ * evaluated twice, and a per-graph promise would run the import twice --
+ * concurrently, on the same vault, from two graphs that cannot see each
+ * other's in-flight work.
+ */
+type SecretStoreState = { legacyMigration: Promise<void> | null };
+
+const STATE_KEY = Symbol.for("easy.dynamic-tools.secret-store.state");
+const state = resolveGlobalSingleton<SecretStoreState>(STATE_KEY, () => ({ legacyMigration: null }));
 
 export function resetDynamicToolSecretStoreForTests(): void {
-  legacyMigration = null;
+  state.legacyMigration = null;
 }
 
 function sourceId(name: string): string {
@@ -66,7 +90,7 @@ function integrationContext(purpose: string): VaultAuthorizationContext {
 }
 
 function legacyFilePath(): string {
-  return path.join(getStateDir(), "tool-secrets.json");
+  return path.join(resolveEasyStateDir(), "tool-secrets.json");
 }
 
 function slotAlias(name: string): string {
@@ -307,17 +331,17 @@ async function migrateLegacyStore(): Promise<void> {
 }
 
 async function readyService(): Promise<VaultService> {
-  if (!legacyMigration) {
-    legacyMigration = (
-      getVaultInstallationProfile({ stateDir: getStateDir() }).profile === "legacy-compatible"
+  if (!state.legacyMigration) {
+    state.legacyMigration = (
+      getVaultInstallationProfile({ stateDir: resolveEasyStateDir() }).profile === "legacy-compatible"
         ? migrateLegacyStore()
         : Promise.resolve()
     ).catch((error) => {
-      legacyMigration = null;
+      state.legacyMigration = null;
       throw error;
     });
   }
-  await legacyMigration;
+  await state.legacyMigration;
   return getVaultService();
 }
 

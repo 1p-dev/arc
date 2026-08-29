@@ -10,7 +10,6 @@
  * only register/list/delete by name.
  */
 
-import { readDefinition, retireDefinition, writeDefinition } from "../dynamic-tools/storage.js";
 import {
   registerOne,
   snapshotCatalogue,
@@ -20,17 +19,21 @@ import {
   executeDynamicTool,
   previewResolvedRequest,
 } from "../dynamic-tools/executor.js";
+import { aliasTargetRejectionReason } from "../dynamic-tools/alias-targets.js";
+import type { DynamicToolDefinition } from "openclaw/plugin-sdk/easy-dynamic-tools";
 import {
   deleteSecret,
   hasSecret,
   listSecretNames,
+  readDefinition,
+  referencedSecretNames,
+  reprovisionSandboxTargets,
+  retireDefinition,
   setSecretFromVaultRef,
-} from "../dynamic-tools/secret-store.js";
-import { aliasTargetRejectionReason } from "../dynamic-tools/alias-targets.js";
-import { referencedSecretNames, validateDefinition } from "../dynamic-tools/schema.js";
-import type { DynamicToolDefinition } from "../dynamic-tools/schema.js";
+  validateDefinition,
+  writeDefinition,
+} from "openclaw/plugin-sdk/easy-dynamic-tools";
 import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
-import { reprovisionSandboxTargets } from "../agent-reprovision.js";
 import * as fs from "fs";
 import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
 import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";

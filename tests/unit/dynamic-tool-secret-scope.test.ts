@@ -17,7 +17,7 @@ import {
   resetDynamicToolSecretStoreForTests,
   resolveSecrets,
   setSecretFromVaultRef,
-} from "../../plugin/src/dynamic-tools/secret-store.js";
+} from "../../easyclaw/src/agents/tools/dynamic/secret-store.js";
 
 /**
  * Scoping and redaction in the dynamic-tool secret store.

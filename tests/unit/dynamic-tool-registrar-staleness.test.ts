@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
 import { closeDb } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { setCatalogue } from "../../plugin/src/dynamic-tools/catalogue.js";
+import { setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
 import { registerOne } from "../../plugin/src/dynamic-tools/registrar.js";
-import type { DynamicToolDefinition } from "../../plugin/src/dynamic-tools/schema.js";
-import { writeDefinition } from "../../plugin/src/dynamic-tools/storage.js";
+import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
+import { writeDefinition } from "../../easyclaw/src/agents/tools/dynamic/storage.js";
 
 // Regression: the registered factory used to CAPTURE the definition at
 // registration time, so a tool_test verification stamp (written to disk +

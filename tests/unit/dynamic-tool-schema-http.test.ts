@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import type { DynamicToolDefinition } from "../../plugin/src/dynamic-tools/schema.js";
+import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
 import {
   extractTemplateTokens,
   referencedSecretNames,
   resolveFixedOrigin,
   validateDefinition,
-} from "../../plugin/src/dynamic-tools/schema.js";
+} from "../../easyclaw/src/agents/tools/dynamic/schema.js";
 
 /**
  * Author-time validation of an `impl.kind: "http"` dynamic tool.
