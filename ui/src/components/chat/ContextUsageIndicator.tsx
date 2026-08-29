@@ -40,7 +40,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { MessageSquarePlus } from "lucide-react";
+import { Lightbulb, MessageSquarePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { getSidebarChatControlsHandoff } from "@/lib/sidebar-navigation";
@@ -186,10 +186,19 @@ export function CompactConversationDialog({
               context fills up. Manually compacting now is only worthwhile if you want a clean break
               or you're about to switch to a smaller model.
             </span>
+            {/* Reads as one more paragraph, just labelled: the three above
+                explain what compaction costs, this is the thing to do about
+                it. */}
             <span className="block">
-              If this thread has taught you something worth keeping, ask the assistant to write it
-              up as a skill first, then start a new chat. The lesson outlives the conversation, and
-              the new chat begins with room to work.
+              <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-foreground">
+                <Lightbulb className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                Try this
+              </span>
+              <span className="mt-1 block">
+                If this thread has taught you something worth keeping, ask the assistant to write
+                it up as a skill first, then start a new chat. The lesson outlives the
+                conversation, and the new chat begins with room to work.
+              </span>
             </span>
             {usage ? (
               <span className="block pt-1">
