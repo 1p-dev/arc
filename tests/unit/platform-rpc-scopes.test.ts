@@ -27,14 +27,15 @@ import { listGatewayMethods } from "../../easyclaw/src/gateway/server-methods-li
 
 /** Every gateway RPC name in chunk 14's scope, with the scope it resolves to today. */
 const CHUNK_14_METHOD_SCOPES = {
-  // rpc/admin.ts -- unclassified today, so the WRITE default.
+  // rpc/admin.ts -- listed in WRITE_SCOPE since chunk 14 made them core
+  // handlers; the WRITE default is what they resolved to before.
   "gateway.restart": "operator.write",
   "agent-tags.list": "operator.write",
   "agent-tags.get": "operator.write",
   "agent-tags.set": "operator.write",
   "agent-tags.reorder": "operator.write",
   "agent-tags.bulk": "operator.write",
-  // rpc/surface.ts
+  // rpc/surface.ts -- listed in WRITE_SCOPE since chunk 14 made it a core handler.
   "surface.presence": "operator.write",
   // rpc/todo.ts
   "todo.get": "operator.write",
@@ -138,13 +139,6 @@ describe("chunk 14 gateway RPC scopes", () => {
     // core handler it MUST become classified, so this list only ever shrinks.
     const unclassified = METHOD_NAMES.filter((method) => !isGatewayMethodClassified(method));
     expect(unclassified).toEqual([
-      "gateway.restart",
-      "agent-tags.list",
-      "agent-tags.get",
-      "agent-tags.set",
-      "agent-tags.reorder",
-      "agent-tags.bulk",
-      "surface.presence",
       "todo.get",
       "health.ready",
       "onboarding.status",
@@ -158,15 +152,31 @@ describe("chunk 14 gateway RPC scopes", () => {
 });
 
 describe("chunk 14 methods in the gateway hello advertisement", () => {
-  // `listGatewayMethods()` is BASE_METHODS + the projects handler keys + channel
+  // `listGatewayMethods()` is BASE_METHODS + named handler-map keys + channel
   // methods -- NOT `coreGatewayHandlers`. A method that stops being registered
-  // by the plugin therefore leaves `features.methods` unless its handler map is
-  // spread into the list, which is what the `projectsHandlers` entry there is.
-  // Today none of the 28 is in the base list: they all arrive through the
-  // plugin's registration. This records that starting point.
-  it("has none of the 28 in the base list while the plugin still registers them", () => {
+  // by the plugin therefore leaves `features.methods` unless it is named there,
+  // which is what the `projectsHandlers` entry has always been for. Every name
+  // chunk 14 moves has to arrive in this list in the same commit, or the hello
+  // frame quietly loses it.
+  const MOVED_IN_CHUNK_14 = [
+    "gateway.restart",
+    "agent-tags.list",
+    "agent-tags.get",
+    "agent-tags.set",
+    "agent-tags.reorder",
+    "agent-tags.bulk",
+    "surface.presence",
+  ] as const;
+
+  it("advertises every method the chunk has moved to a core handler", () => {
     const advertised = new Set(listGatewayMethods());
-    const present = METHOD_NAMES.filter((method) => advertised.has(method));
+    expect(MOVED_IN_CHUNK_14.filter((method) => !advertised.has(method))).toEqual([]);
+  });
+
+  it("still leaves the ones the plugin registers to the plugin", () => {
+    const advertised = new Set(listGatewayMethods());
+    const moved = new Set<string>(MOVED_IN_CHUNK_14);
+    const present = METHOD_NAMES.filter((method) => !moved.has(method) && advertised.has(method));
     expect(present).toEqual([]);
   });
 });

@@ -300,6 +300,18 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "webhook.endpoint.revoke",
     "webhook.consumer.revoke",
     "webhook.list",
+    // Moved out of the plugin in plugin-migration chunk 14. They were
+    // plugin-registered, so they resolved to this same WRITE default; a core
+    // handler has to be classified by name (`method-scopes.test.ts` fails an
+    // unclassified `coreGatewayHandlers` key), and WRITE is the answer that
+    // keeps every existing operator client working exactly as before.
+    "gateway.restart",
+    "agent-tags.list",
+    "agent-tags.get",
+    "agent-tags.set",
+    "agent-tags.reorder",
+    "agent-tags.bulk",
+    "surface.presence",
     // The side-effecting half of the debug family. These already resolved to
     // WRITE via the unclassified default; classify them so the split within
     // `debug.*` is deliberate and cannot be widened by accident alongside the

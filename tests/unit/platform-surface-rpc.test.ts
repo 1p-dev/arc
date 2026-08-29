@@ -1,7 +1,8 @@
 /**
  * Chunk 14 (site admin / platform) pin: the `surface.presence` gateway method
- * at its RPC boundary, against the plugin implementation it has today
- * (`plugin/src/rpc/surface.ts`).
+ * at its RPC boundary. Written against the plugin implementation
+ * (`plugin/src/rpc/surface.ts`) and repointed, unchanged, at the core handler
+ * map it became (`easyclaw/src/gateway/server-methods/surface.ts`).
  *
  * `tests/unit/session-index.test.ts` already drives one case of this method --
  * the mark-read effect against a real chat-catalogue DB. What had no coverage
@@ -12,33 +13,36 @@
  * paths -- a mark-read that throws is warned and still answers ok, while a
  * registry that throws becomes `surface_presence_error`.
  *
- * The session-index seam is doubled with `importOriginal` plus one override, so
- * the rest of the seam stays real (the 01m/01p lesson: a blanket factory blanks
- * exports the module under test still needs).
+ * The index read and the domain-event publisher are doubled with
+ * `importOriginal` plus one override each, so everything else in those modules
+ * stays real (a blanket factory blanks exports the module under test needs).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const indexMocks = vi.hoisted(() => ({ sessionIndexMarkRead: vi.fn() }));
 const eventMocks = vi.hoisted(() => ({ emitSessionIndexRead: vi.fn() }));
 
-vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
+// The handler imports these two directly now, so the doubles name the modules
+// rather than the seams it used to reach them through (the 01m/01p lesson: a
+// double of a module the code no longer calls is inert, and the suite then
+// passes for the wrong reason). `importOriginal` keeps the rest real.
+vi.mock("../../easyclaw/src/chat-catalog/session-index.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   sessionIndexMarkRead: indexMocks.sessionIndexMarkRead,
 }));
 
-vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   emitSessionIndexRead: eventMocks.emitSessionIndexRead,
 }));
 
+import { surfaceHandlers } from "../../easyclaw/src/gateway/server-methods/surface.js";
 import {
   detachSurface,
   getActiveSurfaces,
   hasDynamicSurface,
   RPC_ATTACHABLE_SURFACES,
-} from "easy/plugin-sdk/easy-sessions";
-
-import { installSurfaceRpcs } from "../../plugin/src/rpc/surface.js";
+} from "../../easyclaw/src/sessions/surface-presence.js";
 
 type Response = { ok: boolean; payload: unknown; error: unknown };
 
@@ -52,20 +56,14 @@ function nextKey(): string {
   return `agent:main:pin:surface-${keySeq}`;
 }
 
+// The plugin registered this through api.registerGatewayMethod; it is a core
+// handler map now, so the install keeps the registration shape.
 function install() {
   methods = new Map();
   warnings = [];
-  installSurfaceRpcs({
-    registerGatewayMethod(name: string, handler: (request: unknown) => Promise<void>) {
-      methods.set(name, handler);
-    },
-    logger: {
-      warn: (message: string) => warnings.push(message),
-      info: () => {},
-      error: () => {},
-      debug: () => {},
-    },
-  } as never);
+  for (const [name, handler] of Object.entries(surfaceHandlers)) {
+    methods.set(name, handler as (request: unknown) => Promise<void>);
+  }
 }
 
 async function presence(params?: Record<string, unknown>): Promise<Response> {
@@ -75,6 +73,9 @@ async function presence(params?: Record<string, unknown>): Promise<Response> {
     respond: (ok: boolean, payload: unknown, error: unknown) => {
       response = { ok, payload, error };
     },
+    // `api.logger` on the plugin side; the gateway hands the plugin registry
+    // this exact logger, so the sink is unchanged.
+    context: { logGateway: { warn: (message: string) => warnings.push(message) } },
   } as never);
   if (!response) throw new Error("surface.presence did not respond");
   return response;

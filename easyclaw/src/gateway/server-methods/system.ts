@@ -1,3 +1,4 @@
+import { mutateConfigFile } from "../../config/mutate.js";
 import { resolveMainSessionKeyFromConfig } from "../../config/sessions.js";
 import {
   loadOrCreateDeviceIdentity,
@@ -22,6 +23,39 @@ export const systemHandlers: GatewayRequestHandlers = {
       },
       undefined,
     );
+  },
+  /**
+   * Force a full gateway restart by touching `env.vars` in openclaw.json: an
+   * env mutation matches no reload rule, so the config watcher falls through to
+   * a restart instead of a hot reload.
+   *
+   * The response is flushed BEFORE the write, and the write is deferred by
+   * 500 ms, because the process dies moments later -- a client that waited for
+   * the write would see a dropped socket rather than a success.
+   *
+   * Moved from the plugin in plugin-migration chunk 14 (`src/rpc/admin.ts`);
+   * the body is the plugin's, the method keeps its WRITE scope, and
+   * `api.logger.warn` became `context.logGateway.warn`, which is the same sink.
+   */
+  "gateway.restart": ({ respond, context }) => {
+    respond(true, { restarting: true });
+    // Touch config after response flushes to trigger the file-watcher restart
+    setTimeout(async () => {
+      try {
+        await mutateConfigFile(
+          (config) => {
+            // env.vars changes match no reload rule, so they trigger a full gateway restart
+            config.env ??= {};
+            config.env.vars ??= {};
+            config.env.vars.OPENCLAW_RESTART_AT = new Date().toISOString();
+            return true;
+          },
+          { label: "gateway-restart-touch" },
+        );
+      } catch (err) {
+        context.logGateway.warn(`gateway.restart: config touch failed: ${err}`);
+      }
+    }, 500);
   },
   "last-sentry": ({ respond }) => {
     respond(true, getLastSentryEvent(), undefined);

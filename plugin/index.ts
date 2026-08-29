@@ -29,7 +29,6 @@ import { registerWorkspaceMountActionRpcs } from "./src/rpc/workspace-mount-acti
 import { registerJobRpcs } from "./src/rpc/job.js";
 import { registerAgentManagementRpcs } from "./src/rpc/agent-management.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
-import { installSurfaceRpcs } from "./src/rpc/surface.js";
 import { installConversationModeRpcs } from "./src/rpc/conversation-mode.js";
 import { registerOnboardRpcs } from "./src/rpc/onboard.js";
 import { registerChatRpcs } from "./src/rpc/chat.js";
@@ -40,7 +39,6 @@ import { registerPromptConfigRpcs } from "./src/rpc/prompt-config.js";
 import { registerDebugRpcs } from "./src/rpc/debug.js";
 import { registerFoldRpcs } from "./src/rpc/fold.js";
 import { registerFlowdownUiRpcs } from "./src/rpc/flowdown-ui.js";
-import { registerAdminRpcs } from "./src/rpc/admin.js";
 import { registerSkillsRpcs } from "./src/rpc/skills.js";
 import { registerSearchAndEventsRpcs } from "./src/rpc/search-events.js";
 import { registerStatusRpcs } from "./src/rpc/status.js";
@@ -492,11 +490,6 @@ const teamOrchestration = {
     // Voice tunnel setup + every voice.* gateway method moved to src/rpc/voice.ts.
     installVoiceTunnelAndRpcs(api, stateDir);
 
-    // Dynamic surface viewers (web UI chat view, site-assist panel) report
-    // attach/refresh/detach here; feeds the standing [Active surfaces: ...]
-    // prompt line. See src/surface-presence.ts + planning/chat-surface/surface-presence.md.
-    installSurfaceRpcs(api);
-
     // Session-scoped interaction modes such as webchat speak-back.
     installConversationModeRpcs(api);
 
@@ -589,9 +582,6 @@ const teamOrchestration = {
     // Agent lifecycle, profiles, forge.commit, agent.delete, forge/flowEditor
     // session activation -- all moved to src/rpc/agent-management.ts.
     registerAgentManagementRpcs(api);
-
-    // gateway.restart + agent-tags.* moved to src/rpc/admin.ts.
-    registerAdminRpcs(api);
 
     // -----------------------------------------------------------------------
     // Prompt config RPC methods (+ system-prompt) moved to src/rpc/prompt-config.ts

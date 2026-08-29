@@ -1,6 +1,8 @@
 import { listChannelPlugins } from "../channels/plugins/index.js";
 import { GATEWAY_EVENT_UPDATE_AVAILABLE } from "./events.js";
+import { agentTagsHandlers } from "./server-methods/agent-tags.js";
 import { projectsHandlers } from "./server-methods/projects.js";
+import { surfaceHandlers } from "./server-methods/surface.js";
 
 const BASE_METHODS = [
   "health",
@@ -162,6 +164,10 @@ const BASE_METHODS = [
   "cron.resetAttempts",
   "webhook.create",
   "gateway.identity.get",
+  // Plugin-registered until plugin-migration chunk 14 moved it into
+  // `systemHandlers`; listed by name because the rest of that map is already
+  // listed by name and spreading it would newly advertise nothing.
+  "gateway.restart",
   "system-presence",
   "system-event",
   "send",
@@ -182,8 +188,20 @@ const BASE_METHODS = [
 
 export function listGatewayMethods(): string[] {
   const channelMethods = listChannelPlugins().flatMap((plugin) => plugin.gatewayMethods ?? []);
+  // Handler maps whose methods used to be plugin-registered are spread in by
+  // name. This list is what a client sees as `features.methods` in the hello
+  // frame, and it is NOT derived from `coreGatewayHandlers` -- so a method that
+  // moves out of the plugin silently disappears from it unless its map is
+  // named here. `projectsHandlers` set the precedent; `agentTagsHandlers` and
+  // `surfaceHandlers` joined it in plugin-migration chunk 14.
   return Array.from(
-    new Set([...BASE_METHODS, ...Object.keys(projectsHandlers), ...channelMethods]),
+    new Set([
+      ...BASE_METHODS,
+      ...Object.keys(projectsHandlers),
+      ...Object.keys(agentTagsHandlers),
+      ...Object.keys(surfaceHandlers),
+      ...channelMethods,
+    ]),
   );
 }
 

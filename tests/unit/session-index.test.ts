@@ -132,7 +132,7 @@ function registerSessionIndexRpcs(api: {
     api.registerGatewayMethod(name, handler);
   }
 }
-import { installSurfaceRpcs } from "../../plugin/src/rpc/surface.js";
+import { surfaceHandlers } from "../../easyclaw/src/gateway/server-methods/surface.js";
 import {
   sessionIndexBulkUpsert,
   sessionIndexCount,
@@ -755,17 +755,15 @@ describe("session unread state", () => {
     const sessionKey = "agent:main:aa:open";
     insertRow({ sessionKey, unread: true, unreadAgentCount: 4 });
     const methods = new Map<string, (request: any) => Promise<void>>();
-    installSurfaceRpcs({
-      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
-        methods.set(name, handler);
-      },
-      logger: { warn: vi.fn() },
-    } as any);
+    for (const [name, handler] of Object.entries(surfaceHandlers)) {
+      methods.set(name, handler as (request: any) => Promise<void>);
+    }
 
     let response: { ok: boolean; payload: any } | undefined;
     await methods.get("surface.presence")!({
       params: { sessionKey, surface: "webchat", instanceId: "viewer-open", event: "attach" },
       respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+      context: { logGateway: { warn: vi.fn() } },
     });
 
     expect(response).toMatchObject({ ok: true, payload: { ok: true } });

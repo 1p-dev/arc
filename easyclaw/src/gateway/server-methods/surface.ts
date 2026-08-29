@@ -1,5 +1,5 @@
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-
+import { emitSessionIndexRead } from "../../infra/domain-events/publishers.js";
+import { sessionIndexMarkRead } from "../../chat-catalog/session-index.js";
 import {
   attachSurface,
   detachSurface,
@@ -7,9 +7,8 @@ import {
   hasDynamicSurface,
   refreshSurface,
   RPC_ATTACHABLE_SURFACES,
-} from "easy/plugin-sdk/easy-sessions";
-import { emitSessionIndexRead } from "easy/plugin-sdk/easy-domain-events";
-import { sessionIndexMarkRead } from "easy/plugin-sdk/easy-session-index";
+} from "../../sessions/surface-presence.js";
+import type { GatewayRequestHandlers } from "./types.js";
 
 /**
  * `surface.presence` -- dynamic viewers report themselves on a session so the
@@ -25,9 +24,14 @@ import { sessionIndexMarkRead } from "easy/plugin-sdk/easy-session-index";
  * `detach` on close. Refresh silently re-registers after a gateway restart or
  * TTL sweep, so a missed detach (crashed tab) self-heals: the record expires
  * five minutes after the last refresh.
+ *
+ * Moved from the plugin in plugin-migration chunk 14; the body is the plugin's,
+ * the method keeps its WRITE scope (`method-scopes.ts`), and `api.logger.warn`
+ * became `context.logGateway.warn`, which is the same sink -- the gateway hands
+ * the plugin registry that exact logger.
  */
-export function installSurfaceRpcs(api: OpenClawPluginApi): void {
-  api.registerGatewayMethod("surface.presence", async ({ params, respond }: any) => {
+export const surfaceHandlers: GatewayRequestHandlers = {
+  "surface.presence": async ({ params, respond, context }) => {
     try {
       const sessionKey = typeof params?.sessionKey === "string" ? params.sessionKey.trim() : "";
       const surface = typeof params?.surface === "string" ? params.surface.trim() : "";
@@ -67,7 +71,7 @@ export function installSurfaceRpcs(api: OpenClawPluginApi): void {
         } catch (error) {
           // Presence is part of prompt context and must remain available if the
           // optional sidebar index is temporarily unavailable.
-          api.logger.warn(`surface.presence: mark-read failed: ${String(error)}`);
+          context.logGateway.warn(`surface.presence: mark-read failed: ${String(error)}`);
         }
       }
 
@@ -81,5 +85,5 @@ export function installSurfaceRpcs(api: OpenClawPluginApi): void {
         message: error instanceof Error ? error.message : String(error),
       });
     }
-  });
-}
+  },
+};

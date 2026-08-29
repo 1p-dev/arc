@@ -17,6 +17,7 @@ import { ErrorCodes, errorShape } from "./protocol/index.js";
 import { isRoleAuthorizedForMethod, parseGatewayRole } from "./role-policy.js";
 import { agentHandlers } from "./server-methods/agent.js";
 import { agentInstructionsHandlers } from "./server-methods/agent-instructions.js";
+import { agentTagsHandlers } from "./server-methods/agent-tags.js";
 import { agentsHandlers } from "./server-methods/agents.js";
 import { apiKeysHandlers } from "./server-methods/api-keys.js";
 import { browserHandlers } from "./server-methods/browser.js";
@@ -56,6 +57,7 @@ import { sessionMessagesOpenHandlers } from "./server-methods/session-messages-o
 import { sessionsHandlers } from "./server-methods/sessions.js";
 import { sidebarHandlers } from "./server-methods/sidebar.js";
 import { skillsHandlers } from "./server-methods/skills.js";
+import { surfaceHandlers } from "./server-methods/surface.js";
 import { systemResourcesHandlers } from "./server-methods/system-resources.js";
 import { systemHandlers } from "./server-methods/system.js";
 import { talkHandlers } from "./server-methods/talk.js";
@@ -156,6 +158,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...skillsHandlers,
   ...sessionMessagesOpenHandlers,
   ...sessionsHandlers,
+  ...surfaceHandlers,
   ...systemHandlers,
   ...systemResourcesHandlers,
   ...updateHandlers,
@@ -167,6 +170,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...usageHandlers,
   ...agentHandlers,
   ...agentsHandlers,
+  ...agentTagsHandlers,
   ...apiKeysHandlers,
   ...examplePromptsHandlers,
   ...browserHandlers,

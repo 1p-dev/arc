@@ -511,7 +511,10 @@ describe("production config writer boundary", () => {
 
   it("routes every former live plugin raw writer through the shared mutation boundary", async () => {
     for (const caller of [
-      "plugin/src/rpc/admin.ts",
+      // `gateway.restart`, formerly plugin/src/rpc/admin.ts, moved into the
+      // gateway's system handlers in plugin-migration chunk 14. The ratchet
+      // follows the code: this writer must still go through mutateConfigFile.
+      "easyclaw/src/gateway/server-methods/system.ts",
       "plugin/src/boot/init.ts",
       "plugin/src/dev-fake-provider/index.ts",
     ]) {

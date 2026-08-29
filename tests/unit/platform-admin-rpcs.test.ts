@@ -1,7 +1,10 @@
 /**
  * Chunk 14 (site admin / platform) pin: `gateway.restart` and the five
- * `agent-tags.*` gateway methods, at the RPC boundary, against the plugin
- * implementation they have today (`plugin/src/rpc/admin.ts`).
+ * `agent-tags.*` gateway methods, at the RPC boundary. Written against the
+ * plugin implementation (`plugin/src/rpc/admin.ts`) and repointed, unchanged,
+ * at the two core handler maps it became: `gateway.restart` joined
+ * `systemHandlers` beside the other `gateway.*` control verbs, and the tag
+ * methods became `server-methods/agent-tags.ts`.
  *
  * These six had no test of any kind. What is pinned is exactly what a client
  * sees: the response ORDER for the restart (the payload flushes before the
@@ -23,14 +26,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const configMocks = vi.hoisted(() => ({ mutateConfigFile: vi.fn() }));
 
-vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => ({
+// The handler imports the writer directly now, so the double names the module
+// rather than the seam it used to reach it through: a double of a module the
+// code no longer calls is inert, and the suite then passes for the wrong reason.
+vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   mutateConfigFile: configMocks.mutateConfigFile,
 }));
 
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-
-import { registerAdminRpcs } from "../../plugin/src/rpc/admin.js";
+import { agentTagsHandlers } from "../../easyclaw/src/gateway/server-methods/agent-tags.js";
+import { systemHandlers } from "../../easyclaw/src/gateway/server-methods/system.js";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easyclaw/src/easy-db/orchestration-store.js";
 
 type Response = { ok: boolean; payload: unknown };
 
@@ -38,20 +48,19 @@ let tmpDir: string;
 let methods: Map<string, (request: unknown) => Promise<void>>;
 let warnings: string[];
 
+// The plugin registered these six through api.registerGatewayMethod from one
+// file; they are two core handler maps now. `systemHandlers` carries other
+// methods this pin does not own, so only the moved name is taken from it.
 function install() {
   methods = new Map();
   warnings = [];
-  registerAdminRpcs({
-    registerGatewayMethod(name: string, handler: (request: unknown) => Promise<void>) {
-      methods.set(name, handler);
-    },
-    logger: {
-      warn: (message: string) => warnings.push(message),
-      info: () => {},
-      error: () => {},
-      debug: () => {},
-    },
-  } as never);
+  const moved = {
+    "gateway.restart": systemHandlers["gateway.restart"],
+    ...agentTagsHandlers,
+  };
+  for (const [name, handler] of Object.entries(moved)) {
+    methods.set(name, handler as (request: unknown) => Promise<void>);
+  }
 }
 
 async function call(method: string, params?: Record<string, unknown>): Promise<Response> {
@@ -61,6 +70,9 @@ async function call(method: string, params?: Record<string, unknown>): Promise<R
     respond: (ok: boolean, payload: unknown) => {
       response = { ok, payload };
     },
+    // `api.logger` on the plugin side; the gateway hands the plugin registry
+    // this exact logger, so the sink is unchanged.
+    context: { logGateway: { warn: (message: string) => warnings.push(message) } },
   } as never);
   if (!response) throw new Error(`${method} did not respond`);
   return response;
@@ -69,7 +81,7 @@ async function call(method: string, params?: Record<string, unknown>): Promise<R
 /** `listTags` only counts an agent that still has a workspace row. */
 function giveAgentAWorkspace(agentId: string) {
   const now = new Date().toISOString();
-  getDb()
+  getOrchestrationDb()
     .prepare(
       `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, createdAt, updatedAt, agentId)
        VALUES (?, ?, ?, '', '', 0, ?, ?, ?)`,
@@ -79,15 +91,15 @@ function giveAgentAWorkspace(agentId: string) {
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "platform-admin-rpc-"));
-  setDbPathForTests(nodePath.join(tmpDir, "orchestration.db"));
+  setOrchestrationDbPathForTests(nodePath.join(tmpDir, "orchestration.db"));
   configMocks.mutateConfigFile.mockReset().mockResolvedValue(undefined);
   install();
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   nodeFs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
