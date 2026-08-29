@@ -265,7 +265,7 @@ const TOOLSET_LIST: readonly Toolset[] = [
     id: "temp-session-recovery-74",
     label: "TEMP: Session recovery (#74)",
     description:
-      "TEMPORARY tools that wrap the new sessions.repoint / sessions.reload / sessions.cache_status gateway RPCs. Used by the v0.2.15 cleanup flow + heal-chat-history skill. Will be removed once the gateway tool's enum or a plugin RPC namespace replaces them. See plugin/src/tools/session-recovery.ts for the removal trigger.",
+      "TEMPORARY tools that wrap the new sessions.repoint / sessions.reload / sessions.cache_status gateway RPCs. Used by the v0.2.15 cleanup flow + heal-chat-history skill. Will be removed once the gateway tool's enum or a plugin RPC namespace replaces them.",
     tools: [
       "oc_sessions_repoint",
       "oc_sessions_reload",

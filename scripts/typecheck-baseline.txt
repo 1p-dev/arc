@@ -75,4 +75,4 @@ tc-searchidx=0
 # The rest is listed in agency-agent#574, which also replaces the citation this
 # note used to carry: #506 is about CI test collection and never covered this
 # work.
-tc-tests=52
+tc-tests=51

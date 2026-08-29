@@ -110,7 +110,7 @@ type NormalizedSearchSessionReference = {
  *
  * Search output deliberately no longer prints canonical session keys: a key is
  * a routing identity, and printing one into a worker's context hands it a
- * string it can mistake for a reply route (see plugin/src/chat-reference.ts).
+ * string it can mistake for a reply route (see sessions/chat-reference.ts).
  * Reading the legacy form stays supported because notes, memories and already
  * indexed content still contain it -- we stopped emitting routable keys, not
  * understanding them.

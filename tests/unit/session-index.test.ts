@@ -36,6 +36,32 @@ const sessionStoreMocks = vi.hoisted(() => ({
   mutate: vi.fn(async () => undefined),
   reconcileTitle: vi.fn(async () => ({ state: "unchanged", current: null })),
   refreshTitleCache: vi.fn(async () => true),
+  /**
+   * The partial-update path, with `updateSessionStoreEntry`'s semantics: an
+   * absent entry answers null WITHOUT calling back, a null patch leaves the
+   * entry as it was, and anything else merges and persists with
+   * `allowLoadStateShrink: true` -- so a field patched to `undefined` is
+   * dropped rather than merged back in (#650). A project change reaches it
+   * through `clearSessionSkillStateForProjectChange`; without it in this
+   * double the setProject RPCs threw instead of clearing.
+   */
+  update: vi.fn(async (
+    storePath: string,
+    sessionKey: string,
+    apply: (entry: Record<string, unknown>) => Promise<Record<string, unknown> | null>,
+  ) => {
+    const existing = sessionStoreMocks.get(storePath, sessionKey) as
+      | Record<string, unknown>
+      | undefined;
+    if (!existing) return null;
+    const patch = await apply(existing);
+    if (!patch) return existing;
+    const next: Record<string, unknown> = { ...existing, ...patch };
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === undefined) delete next[key];
+    }
+    return next;
+  }),
 }));
 
 vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
@@ -52,6 +78,7 @@ vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
     get: sessionStoreMocks.get,
     list: sessionStoreMocks.list,
     mutate: sessionStoreMocks.mutate,
+    update: sessionStoreMocks.update,
     reconcileTitle: sessionStoreMocks.reconcileTitle,
     refreshTitleCache: sessionStoreMocks.refreshTitleCache,
   },
