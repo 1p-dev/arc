@@ -26,7 +26,7 @@ vi.mock("easy/plugin-sdk/provider-auth", async () => {
   };
 });
 
-import { checkOnboardStatus } from "../../plugin/src/onboard-auth.js";
+import { checkOnboardStatus } from "../../easyclaw/src/agents/auth-profiles/onboard-status.js";
 
 // Issue #94: onboard.status read the raw openclaw.json only, so a provider whose
 // CONNECTION the gateway moved into providers.db (model-system v2) and the plugin

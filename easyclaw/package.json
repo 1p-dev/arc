@@ -317,6 +317,10 @@
       "types": "./dist/plugin-sdk/easy-model-tool-support.d.ts",
       "default": "./dist/plugin-sdk/easy-model-tool-support.js"
     },
+    "./plugin-sdk/easy-onboard-status": {
+      "types": "./dist/plugin-sdk/easy-onboard-status.d.ts",
+      "default": "./dist/plugin-sdk/easy-onboard-status.js"
+    },
     "./plugin-sdk/easy-operator-channel": {
       "types": "./dist/plugin-sdk/easy-operator-channel.d.ts",
       "default": "./dist/plugin-sdk/easy-operator-channel.js"

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountProfile, OnboardStatus } from "../../plugin/src/onboard-auth.js";
+import type { AccountProfile, OnboardStatus } from "../../easyclaw/src/agents/auth-profiles/onboard-status.js";
 
 const coreAuth = vi.hoisted(() => ({
   reconcileAuthProfileStoreReferences: vi.fn(() => false),

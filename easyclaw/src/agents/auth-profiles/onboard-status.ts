@@ -1,0 +1,616 @@
+/**
+ * `onboard.status`'s projection: what this install has been onboarded with.
+ *
+ * Reads the auth-profile stores across every agent dir, the provider rows in
+ * `providers.db`, the legacy provider env vars and the config's own provider
+ * blocks, and folds them into the one `OnboardStatus` the UI and the `models`
+ * and `whoami` tools render. It is a READ: nothing here writes.
+ *
+ * Moved out of `plugin/src/onboard-auth.ts` in plugin-migration chunk 11, unit
+ * 1. The closure is 19 declarations, and every one of the five helpers it uses
+ * was SHARED with the code that stays behind -- `loadAuthStore` alone had four
+ * other call sites -- so they come across whole and `onboard-auth.ts` reaches
+ * them back through the `easy/plugin-sdk/easy-onboard-status` seam until the
+ * rest of that file follows.
+ *
+ * The `onboard.status` RPC did NOT move with it. Its handler also calls
+ * `backfillAccountProfiles`, which reaches the provider account-fetch surface
+ * (the anthropic and xai HTTP calls, the codex JWT decode) -- that is unit 3,
+ * and the handler moves in the same commit as the code it calls rather than
+ * dragging it here (coordinator ruling, 2026-08-30).
+ */
+
+import * as fs from "node:fs";
+import { createRequire } from "node:module";
+import * as path from "node:path";
+import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
+import {
+  resolveEasyCanonicalAuthDir,
+  resolveEasyConfigPath as getConfigPath,
+  resolveEasyStateDir as getStateDir,
+} from "../../canon/paths.js";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { evaluateStoredCredentialEligibility } from "./credential-state.js";
+import { isAuthSingleStore } from "./symlinks.js";
+import type { AuthProfileCredential as CoreAuthProfileCredential } from "./types.js";
+
+/** The plugin reached this through the seam's zero-arg alias; keep the shape. */
+const getCanonicalAuthDir = (): string => resolveEasyCanonicalAuthDir();
+
+// node:sqlite is loaded via createRequire (not a static import) so esbuild
+// leaves it as a runtime require rather than trying to bundle a built-in --
+// the read of providers.db below is read-only.
+const nodeRequire = createRequire(import.meta.url);
+
+const AUTH_PROFILE_FILENAME = "auth-profiles.json";
+const AUTH_STORE_VERSION = 1;
+
+/**
+ * Parsed account identity attached to an OAuth provider profile.
+ *
+ * Collected server-side at sign-in (and re-collected on token refresh) from
+ * each provider's own profile surface -- never reconstructed in the browser,
+ * and crucially never carrying the access token. Stored alongside the
+ * credential in auth-profiles.json (keyed by the same profileId) so it is
+ * removed in lock-step when the provider is removed.
+ *
+ * The shape is normalised across providers; the *collection* differs per
+ * provider (Anthropic has an undocumented profile endpoint, ChatGPT encodes
+ * identity in the OAuth id_token JWT), which is why each has its own collector.
+ */
+export type AccountProfile = {
+  /** Provider the identity belongs to, e.g. "anthropic" or "openai-codex". */
+  provider: string;
+  /** OAuth profiles carry a real per-user identity; api_key ones do not. */
+  profileSource: "oauth" | "api_key";
+  email?: string;
+  name?: string;
+  /** Normalised plan key, e.g. "free" | "pro" | "max" | "plus" | "team". */
+  plan?: string;
+  /** Human label for the plan, e.g. "Pro", "Max", "Plus". */
+  planLabel?: string;
+  /** Organisation / workspace name where the provider exposes one. */
+  orgName?: string;
+  /** Provider rate-limit tier where exposed (Anthropic). */
+  rateTier?: string;
+  /** Stable provider-side account id (Anthropic uuid / ChatGPT workspace id). */
+  accountId?: string;
+  /** Provider-side user id, where OAuth exposes one (ChatGPT). */
+  userId?: string;
+  /** Provider-side account-membership id, where OAuth exposes one (ChatGPT). */
+  accountUserId?: string;
+  /** When the profile was last fetched (epoch ms). */
+  fetchedAt: number;
+  /**
+   * Public expiry of the OAuth credential used for this fetch. Vault-backed
+   * profiles expose expiry without exposing token material, so status can spot
+   * rotations cheaply and resolve the secret only when a refresh is needed.
+   */
+  credentialExpiresAt?: number;
+  /**
+   * Fingerprint (truncated sha256) of the access token this identity was
+   * parsed from. Legacy inline credentials compare it directly; vault-backed
+   * credentials use `credentialExpiresAt` as their cheap public rotation marker.
+   * Metadata writes still bind to the exact resolved token under the store lock.
+   */
+  tokenFingerprint?: string;
+  /**
+   * Raw, provider-specific profile fields (non-sensitive -- never tokens) kept
+   * verbatim so the UI can surface or reinterpret them without a gateway change.
+   * Shape differs per provider; the normalised fields above cover the common
+   * display path, `details` is the escape hatch for everything else.
+   */
+  details?: Record<string, unknown>;
+};
+
+export type AuthProfileStore = {
+  version: number;
+  profiles: Record<string, unknown>;
+  order?: Record<string, string[]>;
+  lastGood?: Record<string, string>;
+  usageStats?: Record<string, unknown>;
+  /** Operator removals, keyed by profileId. The gateway's external CLI sync
+   *  consults this so a removed credential is not resurrected from the host
+   *  CLI's login; a reconnect or a different CLI account clears the entry. */
+  externalCliRemoved?: Record<string, { accountId?: string; email?: string; removedAt: number }>;
+  /** Parsed account identities, keyed by profileId (e.g. "anthropic:default"). */
+  accounts?: Record<string, AccountProfile>;
+  /** Durable operator disable per profile (canon availability, ruling 19);
+   *  `until` absent = permanent until re-enabled. Written by the gateway's
+   *  providers.setAccountDisabled / clearAccountDisabled pair. */
+  operatorDisabled?: Record<string, { setAt: number; until?: number; note?: string }>;
+};
+
+/**
+ * Resolve the default agent dir from the state dir.
+ * Standard layout: <stateDir>/agents/default/agent
+ */
+function resolveDefaultAgentDir(stateDir: string): string {
+  return path.join(stateDir, "agents", "default", "agent");
+}
+
+/**
+ * Find all gateway config files across known directories.
+ *
+ * The config may live in stateDir (legacy/bare-metal) or ~/.openclaw/
+ * (Docker/K8s). Returns deduplicated paths to existing files only.
+ */
+export function findConfigFiles(stateDir: string): string[] {
+  const searchDirs = new Set<string>();
+  searchDirs.add(stateDir);
+  searchDirs.add(getStateDir());
+
+  const found: string[] = [];
+  for (const dir of searchDirs) {
+    for (const name of ["openclaw.json", "clawdbot.json"]) {
+      const p = path.join(dir, name);
+      if (fs.existsSync(p)) found.push(p);
+    }
+  }
+  return found;
+}
+
+/**
+ * List all agent dirs where auth-profiles.json should be written.
+ *
+ * The gateway resolves auth store paths using `agentDir` from the config
+ * (without an `/agent` suffix), while pi-ai uses `<agentDir>/agent`.
+ * We must write to BOTH locations so the gateway's runtime snapshot and
+ * pi-ai's on-demand reads both see the same data.
+ */
+export function listAgentDirs(stateDir: string): string[] {
+  const dirs = new Set<string>();
+
+  // Always include the default agent dir (pi-ai convention: with /agent)
+  dirs.add(resolveDefaultAgentDir(stateDir));
+
+  // Read config to find the agentDir the gateway actually uses per agent.
+  for (const configPath of findConfigFiles(stateDir)) {
+    try {
+      const config = composeAgentsIntoConfig(JSON.parse(fs.readFileSync(configPath, "utf-8")));
+      const agents: any[] = config?.agents?.list ?? [];
+      for (const agent of agents) {
+        if (agent.agentDir) {
+          // Config-specified dir (gateway reads auth-profiles.json here)
+          dirs.add(agent.agentDir);
+        }
+        // Also include the pi-ai convention: <agentDir>/agent or <root>/agents/<id>/agent
+        const piDir = agent.agentDir
+          ? path.join(agent.agentDir, "agent")
+          : agent.id
+            ? path.join(stateDir, "agents", agent.id, "agent")
+            : null;
+        if (piDir) dirs.add(piDir);
+      }
+    } catch {
+      // Config unreadable -- fall back to filesystem scan
+    }
+  }
+
+  // Filesystem scan as fallback (catches agents not yet in config)
+  const agentsRoot = path.join(stateDir, "agents");
+  try {
+    const entries = fs.readdirSync(agentsRoot, { withFileTypes: true });
+    for (const e of entries) {
+      if (!e.isDirectory() && !e.isSymbolicLink()) continue;
+      dirs.add(path.join(agentsRoot, e.name, "agent"));
+    }
+  } catch {
+    // agentsRoot doesn't exist yet
+  }
+
+  return [...dirs];
+}
+
+export function loadAuthStore(agentDir: string): AuthProfileStore {
+  const filePath = path.join(agentDir, AUTH_PROFILE_FILENAME);
+  try {
+    const raw = fs.readFileSync(filePath, "utf-8");
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && parsed.profiles) {
+      return parsed as AuthProfileStore;
+    }
+  } catch {
+    // File doesn't exist or is invalid -- start fresh.
+  }
+  return { version: AUTH_STORE_VERSION, profiles: {} };
+}
+
+/** Well-known LLM provider env vars the gateway recognises. Covers every legacy
+ *  env-path built-in (anthropic, openai, openrouter, google[GEMINI+GOOGLE], xai)
+ *  so each can surface a one-click MIGRATE to the modern store. */
+const LLM_ENV_VARS = [
+  "ANTHROPIC_API_KEY",
+  "OPENAI_API_KEY",
+  "OPENROUTER_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "XAI_API_KEY",
+];
+
+export type ProviderInfo = {
+  /** Unique identifier, e.g. "anthropic:default" or "env:OPENAI_API_KEY". */
+  id: string;
+  /** Provider name, e.g. "anthropic", "openai-codex", "openrouter". */
+  provider: string;
+  /** Where the credential comes from. */
+  source: "profile" | "env" | "config";
+  /** Credential type (profiles only). */
+  type?: string;
+  /** Masked key/token preview, e.g. "sk-ant-...3f2a". */
+  preview?: string;
+  /** Parsed account identity for OAuth profiles (email, plan, org). */
+  account?: AccountProfile;
+  /** Operator-defined name for this provider account. */
+  customName?: string;
+  /** Standing operator disable for this account (canon availability, ruling
+   *  19). `until` null = permanent ("until you re-enable"), else epoch ms.
+   *  Expiry is read-side: a stale timed entry may still appear here briefly;
+   *  the row should treat `until <= now` as not disabled. */
+  disabled?: { until: number | null; setAt: number; note?: string };
+  /** The operator switched this row's PROVIDER off (providers store
+   *  `enabled: false`; #488). Provider-level intent, broader than the
+   *  per-account `disabled` above: enforced at route compile and run-primary
+   *  admission alike, so a true here means no model of this provider can be
+   *  picked, pinned or auto-selected. Always present; computed gateway-side
+   *  through the canon derivation with alias normalisation, so consumers never
+   *  re-derive it. */
+  providerSwitchedOff: boolean;
+  /** Canonical provider id for dispatch + the providers store (e.g.
+   *  GEMINI_API_KEY -> "google"). Set on env-source rows so a migrated
+   *  auth-profile lines up with what dispatch actually consults. */
+  canonicalProvider?: string;
+  /** env rows only: where the key lives. "config" = openclaw.json env.vars
+   *  (config-removable, migrates hot); "process" = baked container/systemd env
+   *  (migratable to the store, but the env var itself is not config-removable). */
+  envSource?: "config" | "process";
+  /** env rows only: true when this legacy env credential can be migrated to the
+   *  store -- a real env value is present AND no auth-profile for the canonical
+   *  provider exists yet (false once already migrated). */
+  migratable?: boolean;
+};
+
+export type OnboardStatus = {
+  /** True if at least one LLM credential source exists (auth profile or env var). */
+  hasCredentials: boolean;
+  /** Which sources were found. */
+  sources: string[];
+  /** Structured info about each configured provider. */
+  providers: ProviderInfo[];
+  /** Per-provider account (auth-profile) failover order: provider id -> ordered
+   *  profile ids. The same order resolveAuthProfileOrder + the model-fallback
+   *  engine use, so the UI can show accounts in -- and persist -- fallback order. */
+  accountOrder?: Record<string, string[]>;
+  /** Per-provider LAST-GOOD account: provider id -> the profile id that most
+   *  recently served a request successfully (store.lastGood, written by the
+   *  engine after each run). This is the closest signal to "which account is
+   *  live": it is the account that actually answered last for that provider,
+   *  so whoami/providers_info use it to name + mark the current account instead
+   *  of guessing the first-listed one. Provider-scoped (not per-session), so on
+   *  a busy instance it reflects the latest run across sessions for that brand. */
+  lastGood?: Record<string, string>;
+};
+
+/** Mask a key/token for display: show first 6 + last 4 chars. */
+function formatKeyPreview(value: string): string {
+  if (value.length <= 12) return "***";
+  return `${value.slice(0, 6)}...${value.slice(-4)}`;
+}
+
+/** Map env var name to a provider name for display. */
+const ENV_VAR_PROVIDER: Record<string, string> = {
+  ANTHROPIC_API_KEY: "anthropic",
+  OPENAI_API_KEY: "openai",
+  OPENROUTER_API_KEY: "openrouter",
+  GEMINI_API_KEY: "gemini",
+  GOOGLE_API_KEY: "google",
+  XAI_API_KEY: "xai",
+};
+
+/** Map env var name to the CANONICAL provider id used by dispatch + the
+ *  providers store (KNOWN_PROVIDERS). GEMINI_API_KEY resolves to "google" (not
+ *  "gemini") so a migrated auth-profile is the one dispatch consults. */
+export const ENV_VAR_CANONICAL_PROVIDER: Record<string, string> = {
+  ANTHROPIC_API_KEY: "anthropic",
+  OPENAI_API_KEY: "openai",
+  OPENROUTER_API_KEY: "openrouter",
+  GEMINI_API_KEY: "google",
+  GOOGLE_API_KEY: "google",
+  XAI_API_KEY: "xai",
+};
+
+/**
+ * Enabled provider ids held in the providers store (`<state>/providers.db`).
+ *
+ * Model-system v2 moved provider CONNECTION out of `models.providers` and into
+ * this store. On a tenant the retired connection scrub cleaned, or a provider
+ * connected through the RPC (which writes the store only), the connection does
+ * not appear in the config at all, yet the gateway still serves it via the
+ * runtime overlay
+ * (easyclaw config/io.ts `applyProvidersOverlay`). onboard.status reads the raw
+ * config, so without folding the store in, a scrubbed-but-runnable provider
+ * (e.g. a keyless-local ollama) reads as "no credentials" and onboarding is
+ * wrongly re-triggered on a fully configured tenant (issue #94).
+ *
+ * Read-only, connection-only (the store never holds credentials), enabled rows
+ * only -- mirrors the overlay. Fail-open: any error (no db, no table, locked)
+ * yields an empty set, so onboarding falls back to the config/profile/env view.
+ */
+function readStoreProviderRows(stateDir: string): Array<{ id: string; enabled: boolean }> {
+  try {
+    const sqlite = nodeRequire("node:sqlite") as typeof import("node:sqlite");
+    const db = new sqlite.DatabaseSync(path.join(stateDir, "providers.db"), { readOnly: true });
+    try {
+      const rows = db.prepare(`SELECT id, enabled FROM providers`).all() as Array<{
+        id: string;
+        enabled: number;
+      }>;
+      return rows.map((r) => ({ id: r.id, enabled: r.enabled !== 0 }));
+    } finally {
+      db.close();
+    }
+  } catch {
+    return [];
+  }
+}
+
+function readEnabledStoreProviderIds(stateDir: string): string[] {
+  return readStoreProviderRows(stateDir)
+    .filter((row) => row.enabled)
+    .map((row) => row.id);
+}
+
+/**
+ * The operator-off provider set (#488), through the canon derivation with the
+ * gateway's alias-aware normaliser -- computed ONCE here so every row's
+ * `providerSwitchedOff` agrees with what route compile and run-primary
+ * admission enforce. Fail-open like the rows read: no store, no disables.
+ */
+function readOperatorDisabledProviders(stateDir: string): ReadonlySet<string> {
+  return resolveOperatorDisabledProviderIds(readStoreProviderRows(stateDir), normalizeProviderIdForAuth);
+}
+
+/**
+ * Check whether the gateway has any LLM credentials configured.
+ * Looks at three sources:
+ * 1. auth-profiles.json across all agent dirs (tokens, OAuth, API keys)
+ * 2. Well-known LLM env vars in the current process environment
+ * 3. models.providers in the gateway config + the providers store (the v2
+ *    connection home; see readEnabledStoreProviderIds) -- operator-configured
+ *    providers, whether they still live in the config or have been scrubbed
+ *    into the store.
+ */
+export function checkOnboardStatus(stateDir: string): OnboardStatus {
+  const sources: string[] = [];
+  const providers: ProviderInfo[] = [];
+  const seenProfileIds = new Set<string>();
+  // Per-provider account failover order (store.order), merged across agent dirs
+  // (first store with an entry wins; single-store has just one). Returned so the
+  // UI can render + persist accounts in the same order the fallback engine uses.
+  const accountOrder: Record<string, string[]> = {};
+  // Per-provider last-good account (store.lastGood), merged across agent dirs the
+  // same way as accountOrder (first store with an entry wins). This is the account
+  // that actually served the most recent successful request for the provider.
+  const lastGood: Record<string, string> = {};
+  // The provider arm of operator intent (#488), derived ONCE for every row.
+  const disabledProviders = readOperatorDisabledProviders(stateDir);
+
+  // 1. Check every provider auth profile. auth-profiles is the model-provider
+  // credential store, so a hard-coded provider allowlist goes stale whenever a
+  // bundled or operator-installed provider is added.
+
+  // Resolve auth dirs the SAME way the gateway's centralized handler does
+  // (easyclaw resolveAuthStorePath): under single-store (the system default)
+  // every agent resolves the ONE canonical store; otherwise read the per-agent
+  // state-dir copies. This mirrors handleOnboardAuthRemove below and is
+  // environment-correct without reconstructing assumptions: on k8s the canonical
+  // is HOME-relative and is the only authoritative copy (the state-dir paths are
+  // just symlink bridges), while on bare-metal the state-dir default usually IS
+  // the canonical. Reading only the state-dir paths missed the credential on a
+  // single-store tenant whose per-agent symlink bridge was absent, wrongly
+  // forcing onboarding (agency-agent#103).
+  const agentDirs = isAuthSingleStore() ? [getCanonicalAuthDir()] : listAgentDirs(stateDir);
+  for (const agentDir of agentDirs) {
+    const store = loadAuthStore(agentDir);
+    for (const [prov, ids] of Object.entries(store.order ?? {})) {
+      if (accountOrder[prov] || !Array.isArray(ids)) continue;
+      const seen = new Set<string>();
+      const liveIds = ids.filter((profileId) => {
+        if (typeof profileId !== "string" || !profileId) return false;
+        if (seen.has(profileId)) return false;
+        if (!store.profiles[profileId]) return false;
+        seen.add(profileId);
+        return true;
+      });
+      if (liveIds.length > 0) {
+        accountOrder[prov] = liveIds;
+      }
+    }
+    for (const [prov, profileId] of Object.entries(store.lastGood ?? {})) {
+      if (lastGood[prov] || typeof profileId !== "string" || !profileId) continue;
+      if (store.profiles[profileId]) {
+        lastGood[prov] = profileId;
+      }
+    }
+    for (const [profileId, cred] of Object.entries(store.profiles)) {
+      if (seenProfileIds.has(profileId)) continue;
+      const c = cred as Record<string, unknown>;
+      if (!c || typeof c !== "object") continue;
+      const provider = typeof c.provider === "string" ? c.provider.trim().toLowerCase() : "";
+      if (!provider) continue;
+      if (c.type !== "api_key" && c.type !== "token" && c.type !== "oauth") continue;
+
+      // Auth profiles may hold plaintext legacy material or a native vault
+      // reference. Use the gateway's same eligibility rule as dispatch so a
+      // migrated credential remains visible without reading its secret.
+      const eligibility = evaluateStoredCredentialEligibility({
+        credential: c as CoreAuthProfileCredential,
+      });
+      if (!eligibility.eligible) continue;
+
+      // Infrastructure-managed profiles authenticate dedicated gateway
+      // services such as Groq transcription. They are not operator-connected
+      // chat providers and must not satisfy or appear in provider onboarding.
+      const metadata =
+        c.metadata && typeof c.metadata === "object"
+          ? (c.metadata as Record<string, unknown>)
+          : undefined;
+      if (
+        typeof metadata?.vaultManaged === "string" &&
+        metadata.vaultManaged.startsWith("managed-infrastructure-")
+      ) {
+        continue;
+      }
+
+      let preview: string | undefined;
+      if (c.type === "api_key") {
+        preview = typeof c.key === "string" && c.key.trim() ? formatKeyPreview(c.key) : "Vault key";
+      } else if (c.type === "token") {
+        preview =
+          typeof c.token === "string" && c.token.trim() ? formatKeyPreview(c.token) : "Vault token";
+      } else {
+        preview = "OAuth token";
+      }
+
+      seenProfileIds.add(profileId);
+      sources.push(`profile:${profileId}`);
+      const operatorDisable = store.operatorDisabled?.[profileId];
+      providers.push({
+        id: profileId,
+        provider,
+        providerSwitchedOff: isProviderSwitchedOff(
+          provider,
+          disabledProviders,
+          normalizeProviderIdForAuth,
+        ),
+        source: "profile",
+        type: c.type,
+        preview,
+        account: store.accounts?.[profileId],
+        customName:
+          typeof metadata?.displayName === "string" && metadata.displayName.trim()
+            ? metadata.displayName.trim()
+            : undefined,
+        disabled: operatorDisable
+          ? {
+              until: operatorDisable.until ?? null,
+              setAt: operatorDisable.setAt,
+              ...(operatorDisable.note ? { note: operatorDisable.note } : {}),
+            }
+          : undefined,
+      });
+    }
+  }
+
+  // Read the gateway config ONCE here: env.vars (for the env-source split in
+  // step 2) and models.providers (step 3). A missing/unreadable config leaves
+  // both empty -- credentials may still come from profiles, env, or the store.
+  let configEnvVars: Record<string, unknown> = {};
+  let configProviders: Record<string, unknown> = {};
+  try {
+    const cfg = JSON.parse(fs.readFileSync(getConfigPath(), "utf-8")) as {
+      env?: { vars?: Record<string, unknown> };
+      models?: { providers?: Record<string, unknown> };
+    };
+    configEnvVars = cfg.env?.vars ?? {};
+    configProviders = cfg.models?.providers ?? {};
+  } catch {
+    // No readable config.
+  }
+
+  // Canonical providers already backed by an auth-profile (step 1). An env var
+  // for one of these is already migrated, so it must NOT offer MIGRATE again.
+  const providersWithProfile = new Set(
+    providers.filter((p) => p.source === "profile").map((p) => p.provider),
+  );
+
+  // 2. Check well-known env vars -- the LEGACY credential path. Each present
+  //    value is classified so the UI can offer a one-click MIGRATE to the store:
+  //    envSource = "config" (key is in openclaw.json env.vars -> removable, hot)
+  //    vs "process" (baked into the container/systemd env -> migratable to the
+  //    store, but the var itself cannot be removed from config). migratable is
+  //    false once an auth-profile for the canonical provider already exists.
+  //    Only a present VALUE emits a row, so a keyless curated catalogue id never
+  //    looks like a migratable env credential.
+  for (const envVar of LLM_ENV_VARS) {
+    const value = process.env[envVar]?.trim();
+    if (!value) continue;
+    const canonical = ENV_VAR_CANONICAL_PROVIDER[envVar] ?? envVar.toLowerCase();
+    sources.push(`env:${envVar}`);
+    providers.push({
+      id: `env:${envVar}`,
+      provider: ENV_VAR_PROVIDER[envVar] ?? envVar.toLowerCase(),
+      providerSwitchedOff: isProviderSwitchedOff(
+        canonical,
+        disabledProviders,
+        normalizeProviderIdForAuth,
+      ),
+      canonicalProvider: canonical,
+      source: "env",
+      preview: formatKeyPreview(value),
+      envSource: Object.prototype.hasOwnProperty.call(configEnvVars, envVar) ? "config" : "process",
+      migratable: !providersWithProfile.has(canonical),
+    });
+  }
+
+  // 3. Check config-level model providers (models.providers in openclaw.json).
+  // Operators configure providers (API key or secret/env ref) via the settings
+  // UI / config.patch -- these live in the CONFIG, not auth-profiles.json, and
+  // are what the gateway actually uses for inference. Without this, a fully
+  // configured tenant (e.g. running on OpenRouter) is wrongly reported as having
+  // no credentials, which falsely triggers the onboarding screen. Mirrors the
+  // merge ProvidersSection.loadProviders does in the UI (which calls itself a
+  // workaround for this exact gap).
+  // configProviders was read above (alongside env.vars) so step 2 and step 3
+  // share a single config read.
+
+  // Fold the providers store in (model-system v2 connection home): a connection
+  // that lives only in providers.db -- seeded and then scrubbed out of
+  // openclaw.json before the scrub was retired, or written straight to the store
+  // by providers.connect -- does not show in `configProviders`, yet the gateway still
+  // serves it via the runtime overlay. Config wins -- only add ids the config
+  // lacks -- mirroring applyProvidersOverlay. The store carries connection only
+  // (never a credential), so each overlaid entry is keyless and the curated-
+  // keyless skip below still applies: a scrubbed keyless ollama counts (it is
+  // non-curated and genuinely runnable), a keyless curated catalogue id does not.
+  for (const id of readEnabledStoreProviderIds(stateDir)) {
+    if (!Object.prototype.hasOwnProperty.call(configProviders, id)) {
+      configProviders[id] = {};
+    }
+  }
+
+  const seenProviders = new Set(providers.map((p) => p.provider));
+  // inject-curated-models writes models.providers.{anthropic,openai,openai-codex}
+  // (its PROVIDER_SPECS) with NO apiKey, purely so the curated default models
+  // stay dispatchable. Such a keyless entry is a CATALOGUE entry, not a usable
+  // credential on its own: it can only run if a matching auth profile / env var
+  // exists -- which sources #1 and #2 count, and when present seenProviders
+  // skips this entry below. A keyless curated entry with NO matching auth must
+  // NOT count, else a fresh install reports hasCredentials=true and the
+  // onboarding gate is wrongly suppressed (the user lands in a chat that can't
+  // run). We skip ONLY those curated ids -- operator-configured providers (own
+  // apiKey/ref) and keyless LOCAL providers (e.g. ollama, which is genuinely
+  // runnable without auth) still count, so we never hide a working setup.
+  const curatedProviderIds = new Set(["anthropic", "openai", "openai-codex"]);
+  for (const [id, entry] of Object.entries(configProviders)) {
+    if (!entry || typeof entry !== "object" || seenProviders.has(id)) continue;
+    const e = entry as { apiKey?: unknown; apiKeyRef?: unknown; secretRef?: unknown };
+    const hasInlineKey = typeof e.apiKey === "string" && e.apiKey.trim().length > 0;
+    const hasKeyRef =
+      (e.apiKey !== null && typeof e.apiKey === "object") || !!e.apiKeyRef || !!e.secretRef;
+    if (!hasInlineKey && !hasKeyRef && curatedProviderIds.has(id)) continue;
+    const preview = hasInlineKey ? formatKeyPreview(e.apiKey as string) : "configured";
+    sources.push(`config:${id}`);
+    providers.push({
+      id: `${id}:config`,
+      provider: id,
+      providerSwitchedOff: isProviderSwitchedOff(id, disabledProviders, normalizeProviderIdForAuth),
+      source: "config",
+      type: "api_key",
+      preview,
+    });
+  }
+
+  return { hasCredentials: sources.length > 0, sources, providers, accountOrder, lastGood };
+}

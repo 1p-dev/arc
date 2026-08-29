@@ -27,7 +27,7 @@
  * out of scope here on purpose.
  */
 
-import { checkOnboardStatus } from "../onboard-auth.js";
+import { checkOnboardStatus } from "easy/plugin-sdk/easy-onboard-status";
 import { getSessionContextUsage } from "easy/plugin-sdk/easy-session-index";
 
 import { getStateDir } from "easy/plugin-sdk/easy-paths";
