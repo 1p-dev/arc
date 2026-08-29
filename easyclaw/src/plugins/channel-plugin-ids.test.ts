@@ -102,3 +102,98 @@ describe("resolveGatewayStartupPluginIds", () => {
     ).toEqual(["discord", "custom-sidecar"]);
   });
 });
+
+describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
+  // Side chunk R3 moves the email channel from an image-owned load path (origin
+  // config) into dist/extensions (origin bundled). Its channel id is not one of
+  // the built-in chat channels, so it has no static setup catalogue entry: the
+  // Communications page lists it, and channels.email hot-reloads, only while
+  // the plugin is registered. These rows pin what a tenant sees at boot.
+  const allowListedConfig = {
+    plugins: {
+      allow: ["easy-models", "email", "team-orchestration"],
+      entries: { email: { enabled: true } },
+    },
+  } as OpenClawConfig;
+
+  function bundledEmailRegistry(extra: Record<string, unknown> = {}) {
+    return {
+      plugins: [
+        {
+          id: "email",
+          channels: ["email"],
+          origin: "bundled",
+          enabledByDefault: undefined,
+          ...extra,
+        },
+        {
+          id: "matrix",
+          channels: ["matrix"],
+          origin: "bundled",
+          enabledByDefault: undefined,
+        },
+      ],
+      diagnostics: [],
+    };
+  }
+
+  beforeEach(() => {
+    listPotentialConfiguredChannelIds.mockReset().mockReturnValue([]);
+    loadPluginManifestRegistry.mockReset().mockReturnValue(bundledEmailRegistry());
+  });
+
+  it("registers the bundled email channel at startup when it is configured", () => {
+    listPotentialConfiguredChannelIds.mockReturnValue(["email"]);
+
+    expect(
+      resolveGatewayStartupPluginIds({
+        config: allowListedConfig,
+        workspaceDir: "/tmp",
+        env: process.env,
+      }),
+    ).toEqual(["email"]);
+  });
+
+  it("keeps a bundled non-built-in channel lazy until configured when its manifest says nothing", () => {
+    // Pinned before R3's startup commit for the email row; stays true for every
+    // other bundled channel (matrix here) after it.
+    expect(
+      resolveGatewayStartupPluginIds({
+        config: {
+          plugins: { allow: ["easy-models", "email", "matrix", "team-orchestration"] },
+        } as OpenClawConfig,
+        workspaceDir: "/tmp",
+        env: process.env,
+      }),
+    ).toEqual([]);
+  });
+
+  it("does not register a bundled email channel that the operator disabled", () => {
+    listPotentialConfiguredChannelIds.mockReturnValue([]);
+
+    expect(
+      resolveGatewayStartupPluginIds({
+        config: {
+          plugins: {
+            allow: ["easy-models", "email", "team-orchestration"],
+            entries: { email: { enabled: false } },
+          },
+        } as OpenClawConfig,
+        workspaceDir: "/tmp",
+        env: process.env,
+      }),
+    ).toEqual([]);
+  });
+
+  it("does not register a bundled email channel that a denylist blocks", () => {
+    expect(
+      resolveGatewayStartupPluginIds({
+        config: {
+          plugins: { deny: ["email"], entries: { email: { enabled: true } } },
+        } as OpenClawConfig,
+        workspaceDir: "/tmp",
+        env: process.env,
+      }),
+    ).toEqual([]);
+  });
+});

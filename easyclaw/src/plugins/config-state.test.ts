@@ -227,6 +227,124 @@ describe("resolveEffectiveEnableState", () => {
   });
 });
 
+describe("resolveEffectiveEnableState for the bundled email channel", () => {
+  // The email channel ships as a bundled extension (side chunk R3). Its account
+  // schema rejects `channels.email.enabled`, so the bundled-channel rescue never
+  // applies to it: what enables it is plugins.allow (which the container reconcile
+  // completes) or plugins.entries.email.enabled, and what disables it is the
+  // denylist or plugins.entries.email.enabled=false. These rows pin the
+  // "a tenant can still switch it off" contract.
+  function resolveBundledEmailState(
+    config: Parameters<typeof normalizePluginsConfig>[0],
+    enabledByDefault?: boolean,
+  ) {
+    return resolveEffectiveEnableState({
+      id: "email",
+      origin: "bundled",
+      config: normalizePluginsConfig(config),
+      rootConfig: {
+        channels: {
+          email: {
+            accounts: {
+              support: {
+                address: "support@example.com",
+              },
+            },
+          },
+        },
+      },
+      enabledByDefault,
+    });
+  }
+
+  it("does not enable a bundled channel from the allowlist alone", () => {
+    // The allowlist is a gate, not a switch: a bundled plugin still needs its
+    // manifest default or an entries record. This is why the email manifest
+    // declares enabledByDefault and why the container reconcile seeds
+    // plugins.entries.email.enabled on the image that ships the extension.
+    expect(
+      resolveBundledEmailState({
+        enabled: true,
+        allow: ["easy-models", "email", "team-orchestration", "whatsapp"],
+      }),
+    ).toEqual({ enabled: false, reason: "bundled (disabled by default)" });
+  });
+
+  it("enables the bundled email channel from its manifest default when the allowlist names it", () => {
+    expect(
+      resolveBundledEmailState(
+        {
+          enabled: true,
+          allow: ["easy-models", "email", "team-orchestration", "whatsapp"],
+        },
+        true,
+      ),
+    ).toEqual({ enabled: true });
+  });
+
+  it("enables the bundled email channel from its manifest default with no allowlist", () => {
+    expect(resolveBundledEmailState({ enabled: true }, true)).toEqual({ enabled: true });
+  });
+
+  it("enables the bundled email channel from plugins.entries when no allowlist exists", () => {
+    expect(
+      resolveBundledEmailState({
+        enabled: true,
+        entries: { email: { enabled: true } },
+      }),
+    ).toEqual({ enabled: true });
+  });
+
+  it("keeps the bundled email channel off by default with no allowlist and no entry", () => {
+    expect(resolveBundledEmailState({ enabled: true })).toEqual({
+      enabled: false,
+      reason: "bundled (disabled by default)",
+    });
+  });
+
+  it("gates the bundled email channel out of a non-empty allowlist that omits it", () => {
+    // Unlike telegram, `channels.email.enabled` is not a schema key, so the
+    // configured-account root config above cannot rescue it: the reconcile's
+    // allowlist completion is what keeps it on.
+    expect(
+      resolveBundledEmailState(
+        {
+          enabled: true,
+          allow: ["easy-models", "team-orchestration"],
+        },
+        true,
+      ),
+    ).toEqual({ enabled: false, reason: "not in allowlist" });
+  });
+
+  it("lets plugins.entries.email.enabled=false switch the bundled email channel off", () => {
+    expect(
+      resolveBundledEmailState(
+        {
+          enabled: true,
+          allow: ["easy-models", "email", "team-orchestration"],
+          entries: { email: { enabled: false } },
+        },
+        true,
+      ),
+    ).toEqual({ enabled: false, reason: "disabled in config" });
+  });
+
+  it("lets the denylist switch the bundled email channel off", () => {
+    expect(
+      resolveBundledEmailState(
+        {
+          enabled: true,
+          allow: ["easy-models", "email", "team-orchestration"],
+          entries: { email: { enabled: true } },
+          deny: ["email"],
+        },
+        true,
+      ),
+    ).toEqual({ enabled: false, reason: "blocked by denylist" });
+  });
+});
+
 describe("resolveEnableState", () => {
   it("keeps the selected memory slot plugin enabled even when omitted from plugins.allow", () => {
     const state = resolveEnableState(
