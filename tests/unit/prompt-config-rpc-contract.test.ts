@@ -9,7 +9,7 @@ import {
   getLlmInputCache,
   setLlmInputCapture,
 } from "../../easyclaw/src/agents/prompt-config/capture.js";
-import { registerPromptConfigRpcs } from "../../plugin/src/rpc/prompt-config.js";
+import { registerPromptConfigRpcs } from "../../easyclaw/src/agents/prompt-config/rpc.js";
 
 /**
  * CHUNK 13 PIN -- the nine `prompt-config.*` gateway methods, the surface the
@@ -68,9 +68,9 @@ beforeEach(() => {
   );
 
   handlers = new Map();
-  registerPromptConfigRpcs({
-    registerGatewayMethod: (method: string, handler: Handler) => { handlers.set(method, handler); },
-  } as never);
+  // The gateway module takes the register callback itself; the plugin's thin
+  // registrar is what hands over `api.registerGatewayMethod`.
+  registerPromptConfigRpcs((method, handler) => { handlers.set(method, handler as Handler); });
   getLlmInputCache().clear();
 });
 
