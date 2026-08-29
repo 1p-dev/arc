@@ -243,7 +243,14 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // bridge; since 08e the directory-download archive, the large-upload
     // tracker, the mount-shadow refusal and the `workspace.list` filter; since
     // 08g the shared project-resource policy (`projects/resource-access.ts`),
-    // which has no imports at all and is the single module of the 38 -> 39.
+    // which has no imports at all and is the single module of the 38 -> 39;
+    // since 08h the rclone driver itself (`workspaces/sync.ts`).
+    // 39 -> 144 is that driver, and 105 of the 105 are the JOBS STORE it reads
+    // `getJob` from plus the orchestration store under it. Not new weight for
+    // the plugin: it reached the same two graphs through
+    // `easy/plugin-sdk/easy-jobs` (that row measures 135) and
+    // `easy-orchestration-db` (26) before the driver moved, and the driver
+    // itself is fetch and child-process work with no library behind it.
     // 38 = the file layer's 7 (the two file modules, the canon paths,
     // config-path and env-names, infra/home-dir, and the seam), the three
     // modules that arrived, the orchestration store's graph behind the baseline
@@ -264,7 +271,7 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // which erases.
     // Measured 2026-08-29 with the metafile method above; reaches no channel
     // extension.
-    { subpath: "easy-workspaces", modules: 39 },
+    { subpath: "easy-workspaces", modules: 144 },
     { subpath: "easy-paths", modules: 5 },
     { subpath: "easy-infra", modules: 7 },
     { subpath: "easy-platform", modules: 7 },

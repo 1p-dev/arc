@@ -12,7 +12,7 @@ import { workspaceMountAdd } from "../../plugin/src/tools/workspace-manager.js";
 import {
   resetWorkspaceRemoteSizeCacheForTests,
   workspaceGoogleDriveRemoteConnect,
-} from "../../plugin/src/tools/workspace-sync.js";
+} from "../../easyclaw/src/workspaces/sync.js";
 
 describe("workspace mount capacity guard", () => {
   let root: string;

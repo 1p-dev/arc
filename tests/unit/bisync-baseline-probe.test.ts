@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bisyncSessionName } from "../../easyclaw/src/workspaces/mounts.js";
-import { rcloneHasBisyncBaseline, workspaceSync, workspaceSyncMount } from "../../plugin/src/tools/workspace-sync.js";
+import { rcloneHasBisyncBaseline, workspaceSync, workspaceSyncMount } from "../../easyclaw/src/workspaces/sync.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { recordSyncBaseline } from "../../easyclaw/src/workspaces/sync-baselines.js";
 

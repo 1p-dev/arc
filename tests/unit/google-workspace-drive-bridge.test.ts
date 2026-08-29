@@ -22,7 +22,7 @@ import {
   workspaceRemoteSize,
   workspaceRemotesDisconnect,
   workspaceRemotesList,
-} from "../../plugin/src/tools/workspace-sync.js";
+} from "../../easyclaw/src/workspaces/sync.js";
 
 const DRIVE_USER_EMAIL = "drive-user@example.test"; // pii-ok -- reserved placeholder domain
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, getDb, markSyncBaselinesAuthoritative, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { recordSyncBaseline } from "../../easyclaw/src/workspaces/sync-baselines.js";
 import { pruneSyncOperations } from "easy/plugin-sdk/easy-domain-events";
-import { refreshSyncOperation, workspaceMountHasSuccessfulSync, workspaceSync } from "../../plugin/src/tools/workspace-sync.js";
+import { refreshSyncOperation, workspaceMountHasSuccessfulSync, workspaceSync } from "../../easyclaw/src/workspaces/sync.js";
 
 // #467 phase 2. `sync_baselines` is now THE answer to "has this pair
 // baselined?", and `sync_operations` is a log that may lose any row.

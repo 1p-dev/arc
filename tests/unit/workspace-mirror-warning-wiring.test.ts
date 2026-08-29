@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { workspaceMountList } from "../../plugin/src/tools/workspace-manager.js";
-import { workspaceSyncMount } from "../../plugin/src/tools/workspace-sync.js";
+import { workspaceSyncMount } from "../../easyclaw/src/workspaces/sync.js";
 
 // #492, the wiring half: the mount list is what every surface reads (the UI
 // panel, the workspace.mount.* RPCs and the agent's workspace_cloud_status), so

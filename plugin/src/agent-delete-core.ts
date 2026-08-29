@@ -213,7 +213,7 @@ export async function teardownAgentRegistration(params: {
   if (!db) {
     record("workspace_remotes", false, "plugin database unavailable after commit");
   } else try {
-    const { workspaceRemotesDisconnect } = await import("./tools/workspace-sync.js");
+    const { workspaceRemotesDisconnect } = await import("easy/plugin-sdk/easy-workspaces");
     const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
     for (const ws of wsRows) {
       const mountRows = db.prepare("SELECT remoteId FROM workspace_mount_points WHERE workspaceId = ?").all(ws.id) as Array<{ remoteId: string }>;

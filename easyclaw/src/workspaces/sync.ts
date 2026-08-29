@@ -1,19 +1,21 @@
 import { createHmac, randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
+import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { bisyncSessionName } from "./mounts.js";
+import { enqueueSync } from "./sync-queue.js";
 import {
-  bisyncSessionName,
-  enqueueSync,
   forgetSyncStateForRemote,
   hasSyncBaselineForMount,
   hasSyncBaselineForPair,
   recordSyncBaseline,
+} from "./sync-baselines.js";
+import {
   redactGoogleWorkspaceDriveSecrets,
   resolveGoogleWorkspaceDriveFs,
-} from "easy/plugin-sdk/easy-workspaces";
-import { getJob } from "easy/plugin-sdk/easy-jobs";
-import { OAUTH_PROVIDERS } from "easy/plugin-sdk/easy-orchestration";
+} from "./google-workspace-drive.js";
+import { getJob } from "../jobs/store/jobs.js";
+import { OAUTH_PROVIDERS } from "../orchestration/types.js";
 import type {
   OAuthProvider,
   OAuthSession,
@@ -23,8 +25,9 @@ import type {
   SyncOperation,
   SyncOperationStatus,
   WorkspaceRemote,
-} from "easy/plugin-sdk/easy-orchestration";
-import { truncateForModel } from "easy/plugin-sdk/easy-infra";
+} from "../orchestration/types.js";
+import { truncateForModel } from "../infra/truncate-for-model.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 type OAuthTokenResponse = {
   access_token: string;
@@ -1668,7 +1671,22 @@ type WorkspaceRemoteSizeCacheEntry = WorkspaceRemoteSize & { expiresAt: number }
 
 const WORKSPACE_REMOTE_SIZE_CACHE_TTL_MS = 30_000;
 const WORKSPACE_REMOTE_SIZE_CACHE_MAX = 256;
-const workspaceRemoteSizeCache = new Map<string, WorkspaceRemoteSizeCacheEntry>();
+/**
+ * The remote-size cache, held on the process rather than in module scope.
+ *
+ * Plugin code reaches this module through `easy/plugin-sdk/easy-workspaces`,
+ * which the plugin loader evaluates in its own graph, while the gateway's own
+ * callers import it directly. Two caches would mean two windows over the same
+ * 30-second TTL: the attach preflight and the sync path could read DIFFERENT
+ * sizes for one remote inside that window, and the capacity decision that gates
+ * an oversized mount would depend on which graph asked. It would also double
+ * the `about`/`size` calls a provider sees, which is what the cache exists to
+ * avoid.
+ */
+const workspaceRemoteSizeCache = resolveGlobalSingleton(
+  Symbol.for("easy.workspaces.remote-size-cache"),
+  () => new Map<string, WorkspaceRemoteSizeCacheEntry>(),
+);
 
 function normaliseRemoteSize(value: unknown): WorkspaceRemoteSize {
   const record = typeof value === "object" && value !== null

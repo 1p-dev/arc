@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRcloneTransferRequest } from "../../plugin/src/tools/workspace-sync.js";
+import { buildRcloneTransferRequest } from "../../easyclaw/src/workspaces/sync.js";
 import { classifySyncError, syncErrorNeedsResync } from "../../easyclaw/src/workspaces/mounts.js";
 
 // #557. rclone's bisync refuses to run when more than `--max-delete` percent of

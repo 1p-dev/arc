@@ -7,7 +7,7 @@ import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestr
 import {
   buildRcloneTransferRequest,
   refreshSyncOperation,
-} from "../../plugin/src/tools/workspace-sync.js";
+} from "../../easyclaw/src/workspaces/sync.js";
 
 /**
  * Guards the two ways a cloud sync can lie about what it did.

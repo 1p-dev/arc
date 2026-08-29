@@ -44,7 +44,7 @@ import {
   workspaceRemoteMkdir,
   workspaceRemoteSize,
   workspaceSyncMount,
-} from "./workspace-sync.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import { foldDetach } from "./fold-manager.js";
 import { isFoldConfigured } from "easy/plugin-sdk/easy-fold";
 import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";

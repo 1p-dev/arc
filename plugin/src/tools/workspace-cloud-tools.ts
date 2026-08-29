@@ -33,7 +33,7 @@ import {
   workspaceRemoteListDir,
   workspaceRemoteMkdir,
   workspaceRemotesList,
-} from "./workspace-sync.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import {
   WorkspaceCloudAttachInput,
   WorkspaceCloudBrowseInput,

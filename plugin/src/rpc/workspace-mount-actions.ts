@@ -1,7 +1,7 @@
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { workspaceSyncAll } from "../tools/workspace-manager.js";
 import { classifySyncError } from "easy/plugin-sdk/easy-workspaces";
-import { refreshSyncOperation, rcloneRc } from "../tools/workspace-sync.js";
+import { refreshSyncOperation, rcloneRc } from "easy/plugin-sdk/easy-workspaces";
 
 // Mount-level UI actions owned by the workspaces agent:
 //   workspace.mount.progress -- live transfer stats for a mount's running sync

@@ -8,8 +8,8 @@ import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration
  * THE record of whether a sync pair has a baseline. Two callers decide whether
  * the next bisync runs with `--resync`, and both answer from here:
  *
- *   - `firstBisync` (tools/workspace-sync.ts), keyed (jobId, remoteId, direction)
- *   - `workspaceMountHasSuccessfulSync` (tools/workspace-sync.ts), keyed mountId
+ *   - `firstBisync` (workspaces/sync.ts), keyed (jobId, remoteId, direction)
+ *   - `workspaceMountHasSuccessfulSync` (workspaces/sync.ts), keyed mountId
  *
  * They used to answer by probing whether an old row still EXISTED in the
  * `sync_operations` log, which made a disposable, high-churn log row

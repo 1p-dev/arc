@@ -19,7 +19,7 @@ import { withJobLock } from "./job-mutex.js";
 import { resolveJobOperatorSession } from "./job-operator-address.js";
 import { ensureJobWorkspace, makeCoordinationSessionKey, transcriptAgeMs } from "./coordination-context.js";
 import { buildJobResumePrompt } from "./job-prompt.js";
-import { pollRunningSyncOperations } from "./tools/workspace-sync.js";
+import { pollRunningSyncOperations } from "easy/plugin-sdk/easy-workspaces";
 import { createTaggedLogger, type TaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { resolveMaxResumeAttempts, resumeBudgetExhausted, classifyTerminal, clearOperatorAttention } from "./job-safety.js";
 import { chainCapacityHold, providerCapacityHold } from "./provider-capacity.js";
