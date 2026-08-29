@@ -172,7 +172,12 @@ function createKeyedAsyncLock() {
 // racing on the same file must wait for each other, not just two edits.
 const workspaceFileLock = createKeyedAsyncLock();
 
-async function withWorkspaceFileLocks<T>(
+/**
+ * Exported for the lock's own tests. NOT on the plugin-sdk seam: the lock is
+ * in-process, so a second holder in another module graph would be a second
+ * lock, and the parity test asserts this name never crosses.
+ */
+export async function withWorkspaceFileLocks<T>(
   keys: string[],
   fn: () => Promise<T>,
 ): Promise<T> {
@@ -188,7 +193,7 @@ async function withWorkspaceFileLocks<T>(
 // basePath into ref.uri and the access guard resolves slug/UUID aliases to one
 // localPath, so path.resolve collapses every basePath/path split that points
 // at the same physical file onto a single key.
-function lockKeyFor(ref: WorkspaceRef, relPath: string): string {
+export function lockKeyFor(ref: WorkspaceRef, relPath: string): string {
   return path.resolve(ref.uri, relPath);
 }
 
