@@ -9,14 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const testPaths = vi.hoisted(() => ({ home: "" }));
-
-vi.mock("node:os", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  homedir: () => testPaths.home,
-}));
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { parseSkillNames } from "../../plugin/src/runtime/skills-injection.js";
 import { resolveSkillWithContext } from "../../plugin/src/skill-resolution.js";
@@ -32,12 +25,28 @@ const NAMES = [
   "memory-style-wiki",
 ] as const;
 
+/**
+ * The config home is chosen by the canon resolver, and the canon reads
+ * `EASY_HOME`/`OPENCLAW_HOME` first, then `HOME`, then `USERPROFILE`, and only
+ * then `os.homedir()`. Mocking `node:os` therefore never bit here: the test
+ * process already has `HOME` set, so the resolver answered the real `~`, where
+ * no child skill had been written. Steer the home through the env pair the
+ * canon owns instead -- which is also rule 4 (one resolver, never
+ * `os.homedir()`).
+ */
+let home: string;
+let previousHome: string | undefined;
+
 beforeEach(() => {
-  testPaths.home = mkdtempSync(resolve(tmpdir(), "legacy-memory-style-skills-"));
+  home = mkdtempSync(resolve(tmpdir(), "legacy-memory-style-skills-"));
+  previousHome = process.env.EASY_HOME;
+  process.env.EASY_HOME = home;
 });
 
 afterEach(() => {
-  rmSync(testPaths.home, { recursive: true, force: true });
+  if (previousHome === undefined) delete process.env.EASY_HOME;
+  else process.env.EASY_HOME = previousHome;
+  rmSync(home, { recursive: true, force: true });
 });
 
 describe("legacy memory-style child skills", () => {
@@ -65,7 +74,7 @@ describe("legacy memory-style child skills", () => {
 
   it("resolves an installed hidden child by exact name", async () => {
     const name = "memory-style-wiki";
-    const childDir = resolve(testPaths.home, ".openclaw", "skill-data", name);
+    const childDir = resolve(home, ".openclaw", "skill-data", name);
     mkdirSync(childDir, { recursive: true });
     writeFileSync(
       resolve(childDir, "SKILL.md"),
