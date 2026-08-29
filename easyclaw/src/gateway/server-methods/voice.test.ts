@@ -51,7 +51,11 @@ describe("chat.mode as a core gateway method", () => {
   it("is in the core handler table and still announced to clients", () => {
     // Both halves matter: the handler has to be reachable, and the announced
     // list has to be the same one clients saw while the plugin registered it,
-    // or a UI capability check silently loses the mode control.
+    // or a UI capability check silently loses the mode control. Since
+    // `c533bdf72` the list DERIVES from the handler table, so the second
+    // assertion is now a consequence of the first rather than a separate
+    // registration -- it is kept because it is the property that matters, not
+    // the mechanism that provides it.
     expect(coreGatewayHandlers["chat.mode"]).toBe(voiceHandlers["chat.mode"]);
     expect(listGatewayMethods()).toContain("chat.mode");
   });

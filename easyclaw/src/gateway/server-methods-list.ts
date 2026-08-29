@@ -85,10 +85,6 @@ const BASE_METHODS = [
   "skills.install",
   "skills.update",
   "update.run",
-  // Session-scoped conversation modes (speak-back). Core since
-  // plugin-migration chunk 12; listed here so the announced method list is the
-  // same one clients saw while the plugin registered it.
-  "chat.mode",
   "voicewake.get",
   "voicewake.set",
   "secrets.reload",
