@@ -1,14 +1,14 @@
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import { getContextConnectionsService } from "../context-connections/default-service.js";
-import type { ContextConnectionsService } from "../context-connections/service.js";
+import type { ContextConnectionsService } from "easy/plugin-sdk/easy-context-sources";
 import {
   ContextConnectionsError,
   type ContextConnectionsBulkUpdateInput,
   type ContextConnectionsEntityProjectsInput,
   type ContextConnectionsInspectInput,
   type ContextConnectionsPreviewInput,
-} from "../context-connections/types.js";
+} from "easy/plugin-sdk/easy-context-sources";
 
 type ServiceProvider =
   | ContextConnectionsService

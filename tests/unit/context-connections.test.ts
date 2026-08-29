@@ -7,11 +7,11 @@ import {
   type ConnectionWorkspaceRecord,
   type ContextConnectionsService,
   type ContextConnectionsServiceDependencies,
-} from "../../plugin/src/context-connections/service.js";
+} from "../../easyclaw/src/context-connections/service.js";
 import {
   ContextConnectionsError,
   type ContextSourceResolution,
-} from "../../plugin/src/context-connections/types.js";
+} from "../../easyclaw/src/context-connections/types.js";
 import { registerContextConnectionsRpcs } from "../../plugin/src/rpc/context-connections.js";
 import { createContextConnectionsTool } from "../../plugin/src/tools/context-connections.js";
 import { TOOLS_ANY_ACTIVE } from "easy/plugin-sdk/tool-policy";

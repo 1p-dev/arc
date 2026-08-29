@@ -1,6 +1,6 @@
 import { getContextConnectionsService } from "../context-connections/default-service.js";
-import type { ContextConnectionsService } from "../context-connections/service.js";
-import { ContextConnectionsError } from "../context-connections/types.js";
+import type { ContextConnectionsService } from "easy/plugin-sdk/easy-context-sources";
+import { ContextConnectionsError } from "easy/plugin-sdk/easy-context-sources";
 
 type ServiceProvider =
   | ContextConnectionsService

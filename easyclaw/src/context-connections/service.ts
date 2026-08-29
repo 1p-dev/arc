@@ -1,6 +1,8 @@
 import { Buffer } from "node:buffer";
 
-import { resolveMemorySystemAccess } from "easy/plugin-sdk/easy-knowledge";
+import {
+  resolveMemorySystemAccess,
+} from "../knowledge/memory-system-access.js";
 
 import {
   CONTEXT_CONNECTION_ENTITY_KINDS,

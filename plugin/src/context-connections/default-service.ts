@@ -3,7 +3,7 @@ import {
   type ConnectionProjectLink,
   type ConnectionSourceRecord,
   type ContextConnectionsService,
-} from "./service.js";
+} from "easy/plugin-sdk/easy-context-sources";
 import { projectWorkspaceOwnershipById } from "easy/plugin-sdk/easy-projects-scope";
 
 let singleton: Promise<ContextConnectionsService> | undefined;
