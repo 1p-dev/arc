@@ -83,8 +83,10 @@ beforeAll(async () => {
   getLoadedTools = visibility.getLoadedTools;
   const promptConfig = await loadPluginModule("prompt-config.ts");
   getDefaultConfig = promptConfig.getDefaultConfig;
-  const groups = await loadPluginModule("agent-groups.ts");
-  resolveTools = groups.resolveTools;
+  // The group resolver is this directory's own module; the plugin's copy of
+  // the path was a re-export shim until chunk 05 deleted it.
+  const groups = await import("./agent-groups.js");
+  resolveTools = groups.resolveTools as unknown as typeof resolveTools;
   const allowlist = await loadPluginModule("agent-tool-allowlist.ts");
   clearAllowlistCache = allowlist.__clearAllowlistCache;
 });
