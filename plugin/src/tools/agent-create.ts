@@ -100,7 +100,7 @@ export async function deprovisionSandboxUser(agentId: string): Promise<void> {
 }
 
 import { bootstrapAgentWorkspace } from "easy/plugin-sdk/easy-agent-provisioning";
-import { avatarAssetsDir } from "../avatar-assets.js";
+import { resolveAvatarAssetsDir } from "easy/plugin-sdk/easy-paths";
 import { WORKER_PLUGIN_TOOLS } from "easy/plugin-sdk/easy-agent-provision";
 import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "easy/plugin-sdk/easy-workspaces";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
@@ -129,7 +129,7 @@ const DOMAIN_EMOJI: Record<string, string> = {
 
 async function copyAvatarToWorkspace(workspace: string, domain: string): Promise<boolean> {
   const assetFile = DOMAIN_AVATAR[domain] || "general.webp";
-  const src = path.join(avatarAssetsDir(), assetFile);
+  const src = path.join(resolveAvatarAssetsDir(), assetFile);
   const dest = path.join(workspace, AVATAR_FILENAME);
   try {
     await fs.access(dest);

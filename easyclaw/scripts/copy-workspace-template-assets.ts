@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const ASSET_DIR = path.join("assets", "workspace-templates");
+const AVATAR_ASSET_DIR = path.join("assets", "avatars");
 
 /**
  * The agent workspace templates. They live in `assets/workspace-templates/` so
@@ -27,6 +28,22 @@ export function getWorkspaceTemplateAssetRoots(root = projectRoot): {
   };
 }
 
+/**
+ * The bundled avatar assets: the per-agent avatars a core agent is provisioned
+ * with, and the spare-avatar pool under `avatars/pool/`. Staged by this step
+ * rather than a second one -- it is the same job on a second tree, and a build
+ * line grows a step only when it does something genuinely different.
+ */
+export function getAvatarAssetRoots(root = projectRoot): {
+  source: string;
+  destination: string;
+} {
+  return {
+    source: path.join(root, AVATAR_ASSET_DIR),
+    destination: path.join(root, "dist", AVATAR_ASSET_DIR),
+  };
+}
+
 export async function copyWorkspaceTemplateAssets(roots: {
   source: string;
   destination: string;
@@ -34,7 +51,7 @@ export async function copyWorkspaceTemplateAssets(roots: {
   const entries = await fs.readdir(roots.source, { withFileTypes: true, recursive: true });
   const files = entries.filter((entry) => entry.isFile());
   if (files.length === 0) {
-    throw new Error(`No workspace template assets found in ${roots.source}`);
+    throw new Error(`No assets found in ${roots.source}`);
   }
   await fs.rm(roots.destination, { recursive: true, force: true });
   await fs.cp(roots.source, roots.destination, { recursive: true });
@@ -42,8 +59,10 @@ export async function copyWorkspaceTemplateAssets(roots: {
 }
 
 async function main(): Promise<void> {
-  const copied = await copyWorkspaceTemplateAssets(getWorkspaceTemplateAssetRoots());
-  console.log(`[copy-workspace-template-assets] Copied ${copied} workspace template file(s).`);
+  const templates = await copyWorkspaceTemplateAssets(getWorkspaceTemplateAssetRoots());
+  console.log(`[copy-workspace-template-assets] Copied ${templates} workspace template file(s).`);
+  const avatars = await copyWorkspaceTemplateAssets(getAvatarAssetRoots());
+  console.log(`[copy-workspace-template-assets] Copied ${avatars} avatar asset file(s).`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

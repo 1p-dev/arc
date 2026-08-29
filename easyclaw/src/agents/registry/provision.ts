@@ -46,6 +46,7 @@ import {
   type ToolGroup,
 } from "../tools/policy/agent-groups.js";
 import { getAgentToolConfig } from "../tools/registry/agent-tool-config.js";
+import { resolveAvatarAssetsDir } from "../../canon/avatar-assets.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
 import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
@@ -56,14 +57,12 @@ import { writeAgentProfile } from "../agent-registry.js";
 export type ProvisionLogger = { info: (msg: string) => void; warn: (msg: string) => void };
 
 /**
- * What provisioning cannot resolve for itself.
- *
- * The avatar assets are bundled PLUGIN content -- `plugin/assets/avatars` --
- * and a gateway module has no business resolving a path relative to the plugin
- * directory. The plugin passes it in from `plugin/src/avatar-assets.ts`, which
- * is where the layout knowledge belongs and stays.
+ * What a caller may override. Nothing has to: the avatars are gateway assets
+ * now (`easyclaw/assets/avatars/`, located by `canon/avatar-assets.ts`), so
+ * provisioning resolves them itself and the parameter exists only so a test can
+ * point at a fixture directory.
  */
-export type ProvisionDeps = { avatarAssetsDir: string };
+export type ProvisionDeps = { avatarAssetsDir?: string };
 
 const AVATAR_FILENAME = "avatar.webp";
 const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
@@ -648,8 +647,9 @@ export const ensurePlannerAgents = ensureCoreAgents;
  */
 export async function ensureDebuggerAgent(
   log: ProvisionLogger,
-  deps: ProvisionDeps,
+  deps: ProvisionDeps = {},
 ): Promise<void> {
+  const avatarAssetsDir = deps.avatarAssetsDir ?? resolveAvatarAssetsDir();
   // Existence pre-check on a composed read; the registration itself happens
   // under the shared config lock below (#139), re-checked against the fresh
   // in-lock config, so it can neither clobber nor be clobbered by concurrent
@@ -702,7 +702,7 @@ export async function ensureDebuggerAgent(
   }
 
   // Copy a suitable avatar
-  await copyAvatarToWorkspace(workspace, "general.webp", log, deps.avatarAssetsDir);
+  await copyAvatarToWorkspace(workspace, "general.webp", log, avatarAssetsDir);
 
   try {
     const outcome = await mutateConfigFile(
@@ -730,8 +730,9 @@ export async function ensureDebuggerAgent(
 
 export async function ensureCoreAgents(
   log: ProvisionLogger,
-  deps: ProvisionDeps,
+  deps: ProvisionDeps = {},
 ): Promise<void> {
+  const avatarAssetsDir = deps.avatarAssetsDir ?? resolveAvatarAssetsDir();
   // Read config
   let raw: string;
   try {
@@ -795,7 +796,7 @@ export async function ensureCoreAgents(
           configChanged = true;
           log.info(`agent-provision: set identity.avatar on '${def.id}'`);
         }
-        await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log, deps.avatarAssetsDir);
+        await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log, avatarAssetsDir);
         continue;
       }
 
@@ -825,7 +826,7 @@ export async function ensureCoreAgents(
         } catch (err) {
           log.warn(`agent-provision: failed to enforce Engram prompt config: ${err}`);
         }
-        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log, deps.avatarAssetsDir);
+        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log, avatarAssetsDir);
         if (refreshed) log.info("agent-provision: refreshed 'engram' avatar");
         try {
           await persistCanonicalEngramProfile();
@@ -873,7 +874,7 @@ export async function ensureCoreAgents(
         log.info(`agent-provision: set identity.avatar on '${def.id}'`);
       }
       if (def.id === "flowdown-compiler") {
-        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log, deps.avatarAssetsDir);
+        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log, avatarAssetsDir);
         if (refreshed) log.info(`agent-provision: refreshed '${def.id}' avatar`);
         try {
           await ensureFlowdownCompilerPromptConfig(existingWorkspace, log);
@@ -885,10 +886,10 @@ export async function ensureCoreAgents(
         // the first deploy. Re-check on every boot so the asset catches up on
         // existing installs; `copyAvatarToWorkspaceOverwrite` compares the
         // bytes first, so a converged install writes nothing and says nothing.
-        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log, deps.avatarAssetsDir);
+        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log, avatarAssetsDir);
         if (refreshed) log.info(`agent-provision: refreshed '${def.id}' avatar`);
       } else {
-        await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log, deps.avatarAssetsDir);
+        await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log, avatarAssetsDir);
       }
       seedVoiceConfig(def, log);
       continue;
@@ -945,7 +946,7 @@ export async function ensureCoreAgents(
     }
 
     // Copy avatar into workspace
-    await copyAvatarToWorkspace(workspace, def.avatarAsset, log, deps.avatarAssetsDir);
+    await copyAvatarToWorkspace(workspace, def.avatarAsset, log, avatarAssetsDir);
     if (def.id === "flowdown-compiler") {
       try {
         await ensureFlowdownCompilerPromptConfig(workspace, log);

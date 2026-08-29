@@ -1,7 +1,6 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mutateConfigFile } from "easy/plugin-sdk/easy-config";
 import {
@@ -13,22 +12,6 @@ import {
 import { reconcileDevFakeConfig } from "../../easyclaw/src/dev-fake/index.js";
 import { ensureCoreAgents } from "../../easyclaw/src/agents/registry/provision.js";
 
-/**
- * The avatar assets are bundled PLUGIN content, and provisioning now takes the
- * directory as a dependency rather than resolving it relative to itself -- a
- * gateway module cannot resolve a path into the plugin. Point at the real
- * assets, which is what boot does.
- */
-const PROVISION_DEPS = {
-  avatarAssetsDir: path.join(
-    path.dirname(fileURLToPath(import.meta.url)),
-    "..",
-    "..",
-    "plugin",
-    "assets",
-    "avatars",
-  ),
-};
 
 
 /**
@@ -335,7 +318,7 @@ describe("dev-fake reconcile boot idempotency", () => {
     // agree. Before the fix the third step below rewrote the file for ever.
     process.env.OPENCLAW_AGENT_FILES = "off";
     await bootOnce();
-    await ensureCoreAgents(makeLogger(), PROVISION_DEPS);
+    await ensureCoreAgents(makeLogger());
 
     // The sweep resolved the four `coding` agents and left the four `minimal`
     // ones alone -- recorded, because it is what makes only half of them fight.
@@ -364,7 +347,7 @@ describe("dev-fake reconcile boot idempotency", () => {
     // ...and the sweep, run again behind it, also has nothing left to do. Both
     // halves of the boot are quiet, which is the claim mai's next boot proves.
     const sweepAgain = makeLogger();
-    await ensureCoreAgents(sweepAgain, PROVISION_DEPS);
+    await ensureCoreAgents(sweepAgain);
     const afterSweep = snapshot();
     expect(afterSweep.bytes).toBe(before.bytes);
     expect(afterSweep.mtimeMs).toBe(before.mtimeMs);

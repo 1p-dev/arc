@@ -28,7 +28,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { createHash } from "crypto";
-import { avatarPoolDir } from "../avatar-assets.js";
+import { resolveAvatarPoolDir } from "easy/plugin-sdk/easy-paths";
 import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
 import { getConfigPath, getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
 
@@ -55,7 +55,7 @@ let cachedIndex: AvatarPoolIndex | null = null;
 async function loadIndex(): Promise<AvatarPoolIndex> {
   if (cachedIndex) return cachedIndex;
   try {
-    const raw = await fs.readFile(path.join(avatarPoolDir(), "index.json"), "utf-8");
+    const raw = await fs.readFile(path.join(resolveAvatarPoolDir(), "index.json"), "utf-8");
     const parsed = JSON.parse(raw) as AvatarPoolIndex;
     cachedIndex = parsed && Array.isArray(parsed.avatars) ? parsed : { count: 0, avatars: [] };
   } catch {
@@ -71,7 +71,7 @@ let cachedPoolHashes: Map<string, string> | null = null;
 async function poolHashes(index: AvatarPoolIndex): Promise<Map<string, string>> {
   if (cachedPoolHashes) return cachedPoolHashes;
   const map = new Map<string, string>();
-  const dir = avatarPoolDir();
+  const dir = resolveAvatarPoolDir();
   for (const a of index.avatars) {
     try {
       const buf = await fs.readFile(path.join(dir, `${a.slug}.webp`));

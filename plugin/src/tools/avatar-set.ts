@@ -10,7 +10,7 @@ import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "easy/plug
 import * as fs from "fs/promises";
 import * as path from "path";
 import { getConfigPath, getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
-import { avatarPoolDir } from "../avatar-assets.js";
+import { resolveAvatarPoolDir } from "easy/plugin-sdk/easy-paths";
 import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
 
 const AVATAR_FILENAME = "avatar.webp";
@@ -73,7 +73,7 @@ function decodeDataUrl(dataUrl: string): Buffer | null {
 /** Read a spare-pool avatar image by slug. Returns null if absent or if the
  *  resolved path escapes the pool dir (guards against a malformed slug). */
 async function readPoolAvatar(slug: string): Promise<Buffer | null> {
-  const dir = path.resolve(avatarPoolDir());
+  const dir = path.resolve(resolveAvatarPoolDir());
   const filePath = path.resolve(dir, `${slug}.webp`);
   if (!filePath.startsWith(dir + path.sep)) return null;
   try {

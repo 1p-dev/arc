@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
  * Pre-build the avatar-pool runtime index at
- * `plugin/assets/avatar-pool/index.json`.
+ * `easyclaw/assets/avatars/pool/index.json`.
  *
  * Reads the enriched catalogue
  * (`planning/agent-template-catalogue/avatar-gender-pool.json`), keeps only
  * entries whose `<slug>.webp` is actually present in
- * `plugin/assets/avatar-pool/`, and writes a slim metadata index
+ * `easyclaw/assets/avatars/pool/`, and writes a slim metadata index
  * (`slug, name, gender, description, category`) -- NO image bytes.
  *
  * The `avatar_browse` tool reads this index at runtime; `avatar_set` resolves
@@ -35,7 +35,14 @@ const cataloguePath = path.join(
   "agent-template-catalogue",
   "avatar-gender-pool.json",
 );
-const poolDir = path.join(pluginRoot, "assets", "avatar-pool");
+// The avatar assets became GATEWAY assets on 2026-08-29 (chunk 13): the tree
+// is `easyclaw/assets/avatars/` with the pool nested at `avatars/pool/`, copied
+// into `easyclaw/dist/` by both build lines and located at runtime by
+// `easyclaw/src/canon/avatar-assets.ts`. This generator still lives in the
+// plugin because it reads the planning catalogue, but it writes where the
+// assets now are.
+const avatarAssetsDir = path.join(repoRoot, "easyclaw", "assets", "avatars");
+const poolDir = path.join(avatarAssetsDir, "pool");
 const outPath = path.join(poolDir, "index.json");
 
 let manifest;
@@ -62,7 +69,7 @@ if (existsSync(packsDir)) {
   }
 }
 
-// The legacy core-agent assets (plugin/assets/avatars/) are reserved too --
+// The legacy core-agent assets (easyclaw/assets/avatars/) are reserved too --
 // those faces belong to the provisioned core agents (general, coordinator,
 // coder, researcher, ...). The pool staging holds DIFFERENT-BYTE copies of
 // some of those exact faces (e.g. pool "general" == core general.webp
@@ -74,7 +81,7 @@ if (existsSync(packsDir)) {
 // copy the runtime guard can't hash-match). Reserved by name forever.
 const HISTORICAL_CORE_SLUGS = ["designer", "creative", "main"];
 
-const legacyDir = path.join(pluginRoot, "assets", "avatars");
+const legacyDir = avatarAssetsDir;
 const reservedSlugs = new Set(HISTORICAL_CORE_SLUGS);
 if (existsSync(legacyDir)) {
   for (const dir of [legacyDir, path.join(legacyDir, "legacy")]) {

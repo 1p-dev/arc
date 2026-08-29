@@ -174,9 +174,14 @@ describe("packaging: the image ships dist/ and nothing else", () => {
 
   it("refuses an empty source tree instead of shipping nothing", async () => {
     const root = tempRoot();
-    fs.mkdirSync(path.join(root, WORKSPACE_TEMPLATE_ASSET_DIR), { recursive: true });
-    await expect(
-      copyWorkspaceTemplateAssets(getWorkspaceTemplateAssetRoots(root)),
-    ).rejects.toThrow(/No workspace template assets/);
+    const source = path.join(root, WORKSPACE_TEMPLATE_ASSET_DIR);
+    fs.mkdirSync(source, { recursive: true });
+    // The message names the DIRECTORY rather than the kind of asset: chunk 13
+    // extended this step to stage the avatar tree as well, so "no workspace
+    // template assets" would be the wrong noun half the time. Which tree is
+    // empty is the useful half, and it is still asserted.
+    await expect(copyWorkspaceTemplateAssets(getWorkspaceTemplateAssetRoots(root))).rejects.toThrow(
+      new RegExp(`No assets found in ${source.replace(/[\\^$*+?.()|[\]{}]/g, "\\$&")}`),
+    );
   });
 });

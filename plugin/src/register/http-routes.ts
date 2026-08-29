@@ -12,7 +12,7 @@ import {
 import { readSiteSettings, toClientSettings } from "easy/plugin-sdk/easy-site-settings";
 import { createBrandingHttpHandler, readBrandingIndex } from "easy/plugin-sdk/easy-branding";
 import { handleWorkspaceOAuthCallback } from "easy/plugin-sdk/easy-workspaces";
-import { avatarAssetsDir, avatarPoolDir } from "../avatar-assets.js";
+import { resolveAvatarAssetsDir, resolveAvatarPoolDir } from "easy/plugin-sdk/easy-paths";
 import { getConfigHome, workspaceDir as resolveWorkspaceDir } from "easy/plugin-sdk/easy-paths";
 import {
   configureProjectAvatarStorage,
@@ -196,8 +196,8 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
           const profile = JSON.parse(await fs.readFile(profilePath, "utf-8"));
           const asset = typeof profile?.avatarAsset === "string" ? profile.avatarAsset.trim() : "";
           if (asset) {
-            const assetPath = nodePath.resolve(avatarAssetsDir(), asset);
-            const assetsRoot = nodePath.resolve(avatarAssetsDir());
+            const assetPath = nodePath.resolve(resolveAvatarAssetsDir(), asset);
+            const assetsRoot = nodePath.resolve(resolveAvatarAssetsDir());
             if (assetPath.startsWith(assetsRoot + nodePath.sep)) {
               try {
                 const { data, contentType } = await loadAgentAvatarHttpImage(assetPath);
@@ -308,7 +308,7 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
         return;
       }
       const slug = match[1] ?? "";
-      const poolRoot = nodePath.resolve(avatarPoolDir());
+      const poolRoot = nodePath.resolve(resolveAvatarPoolDir());
       const filePath = nodePath.resolve(poolRoot, `${slug}.webp`);
       if (!filePath.startsWith(poolRoot + nodePath.sep)) {
         res.writeHead(400, { "Content-Type": "text/plain" });
