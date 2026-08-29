@@ -47,7 +47,15 @@ apps/macos/.build-local/
 apps/macos/.swiftpm/
 apps/shared/MoltbotKit/.swiftpm/
 apps/shared/OpenClawKit/.swiftpm/
-Core/
+# Anchored to the Apple app trees this block is about. Unanchored, `Core/`
+# matched a `core/` directory ANYWHERE in the package -- and case-insensitively
+# on a checkout with core.ignorecase set, which is every Windows and WSL one.
+# Chunk 15 lost a whole new `src/jobs/core/` to it: git ignored the directory,
+# so the commit would have landed a plugin-sdk seam pointing at files that were
+# not in the tree. `apps/**/Core/` rather than one path because the block covers
+# three app trees (macos, ios, shared), and nothing named Core has ever been
+# tracked here, so there is no path to name.
+apps/**/Core/
 apps/ios/*.xcodeproj/
 apps/ios/*.xcworkspace/
 apps/ios/.swiftpm/
