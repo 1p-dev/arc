@@ -5,12 +5,14 @@
  * This client wraps the REST API exposed by a Fold instance.
  */
 
+import { readFileSync } from "node:fs";
 import {
   abortReasonError,
   getGate,
   gateWidthFromEnv,
   type GateRunOptions,
 } from "easy/plugin-sdk/easy-infra";
+import { getConfigPath } from "easy/plugin-sdk/easy-paths";
 import { resolveDefaultFoldEndpointCredential } from "../fold-endpoint-credentials.js";
 
 // ---------------------------------------------------------------------------
@@ -834,12 +836,10 @@ let _configCache: { url: string | null } | undefined;
 function readFoldConfigFromOpenclaw(): { url: string | null } {
   if (_configCache !== undefined) return _configCache;
   try {
-    // Lazy require so unit tests that stub `fs` don't break.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const fs = require("fs") as typeof import("fs");
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { getConfigPath } = require("easy/plugin-sdk/easy-paths") as typeof import("easy/plugin-sdk/easy-paths");
-    const raw = fs.readFileSync(getConfigPath(), "utf-8");
+    // The config path is resolved by the canon, never spelled out: k8s and bare
+    // metal put it in different places. Read once and cached below, so an
+    // operator's edit needs a restart.
+    const raw = readFileSync(getConfigPath(), "utf-8");
     const parsed = JSON.parse(raw) as { fold?: { url?: unknown } };
     const url = typeof parsed?.fold?.url === "string" && parsed.fold.url.trim() ? parsed.fold.url.trim() : null;
     _configCache = { url };
