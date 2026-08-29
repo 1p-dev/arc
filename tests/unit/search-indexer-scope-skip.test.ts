@@ -4,6 +4,8 @@ import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import type { DomainEvent, DomainEventSink } from "easy/plugin-sdk/easy-domain-events";
+
 // End-to-end cover for the skip wiring: the sink must post a workspace scope
 // when it changed, stay silent when it did not, and -- the part worth an
 // integration test -- must not remember a fingerprint whose post failed, or the
@@ -101,8 +103,26 @@ async function quiet(): Promise<void> {
   await sleep(150);
 }
 
-async function fire(sink: { handle: (event: unknown) => Promise<void> }): Promise<void> {
-  await sink.handle({ type: "workspace.files.updated", entityId: wsId, entityType: "workspace_files" });
+/**
+ * A complete DomainEvent, so the sink is driven through the signature it
+ * actually publishes. The handler reads type, entityId and payload only, but
+ * the type is the contract and a partial event hides a rename of the rest.
+ */
+function workspaceEvent(
+  type: DomainEvent["type"],
+  entityType: DomainEvent["entityType"],
+): DomainEvent {
+  return {
+    type,
+    entityType,
+    entityId: wsId,
+    scopeKey: `${entityType}:${wsId}`,
+    createdAt: new Date(1_700_000_000_000).toISOString(),
+  };
+}
+
+async function fire(sink: DomainEventSink): Promise<void> {
+  await sink.handle(workspaceEvent("workspace.files.updated", "workspace_files"));
 }
 
 beforeEach(() => {
@@ -182,7 +202,7 @@ describe("search indexer workspace scope skip", () => {
     await fire(sink);
     await waitFor(() => posts().length === 1, "first post");
 
-    await sink.handle({ type: "workspace.deleted", entityId: wsId, entityType: "workspace" } as never);
+    await sink.handle(workspaceEvent("workspace.deleted", "workspace"));
     await waitFor(() => posts().length === 2, "scope cleared on delete");
 
     // Same id, same contents: without clearing the remembered fingerprint the

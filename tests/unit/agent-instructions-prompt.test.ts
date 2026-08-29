@@ -117,12 +117,10 @@ vi.mock("easy/plugin-sdk/easy-sessions", () => ({
   refreshSurface: vi.fn(),
   detachSurface: vi.fn(),
   getActiveSurfaces: vi.fn(() => []),
-  hasDynamicSurface: vi.fn(() => false),
-  recordSurfaceChange: vi.fn(),
-  buildSurfaceContext: vi.fn(() => undefined),
-  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
-  buildSurfaceContext: () => "",
   hasDynamicSurface: () => false,
+  recordSurfaceChange: vi.fn(),
+  buildSurfaceContext: () => "",
+  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
 }));
 vi.mock("../../plugin/src/conversation-modes.js", () => ({
   buildConversationModeContext: () => "",

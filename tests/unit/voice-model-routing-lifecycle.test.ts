@@ -29,8 +29,6 @@ vi.mock("easy/plugin-sdk/easy-sessions", () => ({
   recordSurfaceChange: vi.fn(),
   buildSurfaceContext: vi.fn(() => undefined),
   RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
-  attachSurface: vi.fn(),
-  detachSurface: vi.fn(),
 }));
 
 import {

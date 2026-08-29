@@ -4,6 +4,8 @@ import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import type { DomainEvent, DomainEventSink } from "easy/plugin-sdk/easy-domain-events";
+
 // The per-file delta (#535). Before this, one changed file in a 2,350-file workspace
 // rebuilt, serialised and posted all 2,350 documents to /ingest/replace, whose
 // absence-is-deletion contract made a partial post impossible. The sink now keeps
@@ -157,12 +159,30 @@ async function quiet(): Promise<void> {
   await sleep(150);
 }
 
-async function fire(sink: { handle: (event: unknown) => Promise<void> }): Promise<void> {
-  await sink.handle({ type: "workspace.files.updated", entityId: wsId, entityType: "workspace_files" });
+/**
+ * A complete DomainEvent, so the sink is driven through the signature it
+ * actually publishes. The handler reads type, entityId and payload only, but
+ * the type is the contract and a partial event hides a rename of the rest.
+ */
+function workspaceEvent(
+  type: DomainEvent["type"],
+  entityType: DomainEvent["entityType"],
+): DomainEvent {
+  return {
+    type,
+    entityType,
+    entityId: wsId,
+    scopeKey: `${entityType}:${wsId}`,
+    createdAt: new Date(1_700_000_000_000).toISOString(),
+  };
+}
+
+async function fire(sink: DomainEventSink): Promise<void> {
+  await sink.handle(workspaceEvent("workspace.files.updated", "workspace_files"));
 }
 
 /** Drive the sink to its steady state: one whole-scope replace, then quiet. */
-async function settle(sink: { handle: (event: unknown) => Promise<void> }): Promise<void> {
+async function settle(sink: DomainEventSink): Promise<void> {
   await fire(sink);
   await waitFor(() => replaces().length === 1, "initial whole-scope replace");
   await fire(sink);
