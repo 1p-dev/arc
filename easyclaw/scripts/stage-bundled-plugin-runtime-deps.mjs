@@ -39,40 +39,41 @@ function shouldStageRuntimeDeps(packageJson) {
   return packageJson.openclaw?.bundle?.stageRuntimeDependencies === true;
 }
 
-function sanitizeBundledManifestForRuntimeInstall(pluginDir) {
+// The gateway under both of its names: `easy` (the package) and `openclaw` (its
+// name before the rename, accepted for one release; the pair's owner is
+// src/canon/env-names.ts, which this plain script cannot import). Every bundled
+// extension links the gateway as a workspace dependency, and npm knows neither
+// the `workspace:` protocol nor the peer range, so the link is stripped before
+// the runtime install. The rename of 2026-08-29 turned this from "strip
+// openclaw" into "strip both": a name-keyed strip that missed made npm fail on
+// `easy: workspace:*` in the image build.
+const GATEWAY_PACKAGE_NAMES = ["easy", "openclaw"];
+
+function withoutGatewayPackage(section) {
+  if (!section || !GATEWAY_PACKAGE_NAMES.some((name) => name in section)) {
+    return { next: section, changed: false };
+  }
+  const next = { ...section };
+  for (const name of GATEWAY_PACKAGE_NAMES) {
+    delete next[name];
+  }
+  return { next: Object.keys(next).length === 0 ? undefined : next, changed: true };
+}
+
+export function sanitizeBundledManifestForRuntimeInstall(pluginDir) {
   const manifestPath = path.join(pluginDir, "package.json");
   const packageJson = readJson(manifestPath);
   let changed = false;
 
-  if (packageJson.peerDependencies?.openclaw) {
-    const nextPeerDependencies = { ...packageJson.peerDependencies };
-    delete nextPeerDependencies.openclaw;
-    if (Object.keys(nextPeerDependencies).length === 0) {
-      delete packageJson.peerDependencies;
-    } else {
-      packageJson.peerDependencies = nextPeerDependencies;
+  for (const section of ["peerDependencies", "peerDependenciesMeta", "devDependencies"]) {
+    const result = withoutGatewayPackage(packageJson[section]);
+    if (!result.changed) {
+      continue;
     }
-    changed = true;
-  }
-
-  if (packageJson.peerDependenciesMeta?.openclaw) {
-    const nextPeerDependenciesMeta = { ...packageJson.peerDependenciesMeta };
-    delete nextPeerDependenciesMeta.openclaw;
-    if (Object.keys(nextPeerDependenciesMeta).length === 0) {
-      delete packageJson.peerDependenciesMeta;
+    if (result.next === undefined) {
+      delete packageJson[section];
     } else {
-      packageJson.peerDependenciesMeta = nextPeerDependenciesMeta;
-    }
-    changed = true;
-  }
-
-  if (packageJson.devDependencies?.openclaw) {
-    const nextDevDependencies = { ...packageJson.devDependencies };
-    delete nextDevDependencies.openclaw;
-    if (Object.keys(nextDevDependencies).length === 0) {
-      delete packageJson.devDependencies;
-    } else {
-      packageJson.devDependencies = nextDevDependencies;
+      packageJson[section] = result.next;
     }
     changed = true;
   }
