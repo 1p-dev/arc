@@ -132,6 +132,37 @@ describe("a status read must not write (ruling 1)", () => {
     expect(fs.existsSync(authPath)).toBe(false);
   });
 
+  it("reads through the gateway loader in canonical-no-external-sync mode (ruling 1)", () => {
+    // The byte-identity cases above cannot tell the two load modes apart: a
+    // temp fixture has no external CLI credentials, so the DEFAULT mode is a
+    // no-op there too. What distinguishes them only appears on a machine with
+    // a codex/claude CLI login -- rows the status read never asked for, and a
+    // sync that persists them.
+    //
+    // So the mode is asserted at the source, the same way the retired
+    // easy-models trust hook's discovery candidates are. Together with the
+    // byte pins this covers both halves: the mode is what is asked for, and
+    // not writing is what happens.
+    const source = fs.readFileSync(
+      path.resolve(
+        import.meta.dirname,
+        "..",
+        "..",
+        "easyclaw",
+        "src",
+        "agents",
+        "auth-profiles",
+        "onboard-status.ts",
+      ),
+      "utf-8",
+    );
+    expect(source).toContain("loadAuthProfileStoreForAgent(agentDir, {");
+    expect(source).toContain('mode: "canonical-no-external-sync"');
+    // And the raw reader it replaced is still exported, because the WRITERS in
+    // onboard-auth.ts (units 2-6) still use it. Ruling 1 governs the read.
+    expect(source).toContain("export function loadAuthStore");
+  });
+
   it("CONTROL: the same fixture IS writable, so the assertions above mean something", () => {
     writeAuthStore({ "anthropic:default": { type: "oauth", provider: "anthropic" } });
     const before = snapshotAuthStore();

@@ -32,6 +32,7 @@ import {
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
+import { loadAuthProfileStoreForAgent } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
 import type { AuthProfileCredential as CoreAuthProfileCredential } from "./types.js";
 
@@ -412,7 +413,21 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   // forcing onboarding (agency-agent#103).
   const agentDirs = isAuthSingleStore() ? [getCanonicalAuthDir()] : listAgentDirs(stateDir);
   for (const agentDir of agentDirs) {
-    const store = loadAuthStore(agentDir);
+    // RULING 1 (operator, 2026-08-30): the gateway's onboard handlers read
+    // through the gateway loader in `canonical-no-external-sync` mode. That
+    // mode is what makes this safe -- the DEFAULT mode syncs external CLI
+    // credentials, and a status READ must not write. Loads are disk-read-only
+    // either way (`persistOnMutation` is a flag a later LOCKED mutation acts
+    // on, and the cache write is in-memory), so what the mode buys is that no
+    // CLI row appears in a read that never asked for one.
+    //
+    // The raw reader it replaces had no validation and no reconcile -- the
+    // duplicated authority the canon audit lists as D. It stays exported for
+    // the WRITERS still in onboard-auth.ts, which are units 2-6 and not this
+    // ruling's business.
+    const store = loadAuthProfileStoreForAgent(agentDir, {
+      mode: "canonical-no-external-sync",
+    }) as AuthProfileStore;
     for (const [prov, ids] of Object.entries(store.order ?? {})) {
       if (accountOrder[prov] || !Array.isArray(ids)) continue;
       const seen = new Set<string>();

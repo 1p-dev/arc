@@ -922,7 +922,7 @@ function loadAuthProfileStoreForAgentDetailed(
   };
 }
 
-function loadAuthProfileStoreForAgent(
+export function loadAuthProfileStoreForAgent(
   agentDir?: string,
   options?: LoadAuthProfileStoreOptions,
 ): AuthProfileStore {
