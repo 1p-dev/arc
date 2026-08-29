@@ -586,7 +586,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
       // through sandbox_agent_edit, not this tool directly.
       if (context.agentId && relPath) {
         try {
-          const { isAgentSandboxed } = await import("../agent-sandbox.js");
+          const { isAgentSandboxed } = await import("openclaw/plugin-sdk/easy-agents");
           if (isAgentSandboxed(context.agentId) && isProtectedSandboxPath(relPath)) {
             return err(
               "protected_path",
@@ -793,7 +793,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
       // either.
       if (context.agentId) {
         try {
-          const { isAgentSandboxed } = await import("../agent-sandbox.js");
+          const { isAgentSandboxed } = await import("openclaw/plugin-sdk/easy-agents");
           if (isAgentSandboxed(context.agentId) && isProtectedSandboxPath(relPath)) {
             return err(
               "protected_path",

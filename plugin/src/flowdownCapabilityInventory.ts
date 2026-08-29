@@ -1,9 +1,8 @@
 import { checkCapabilities } from "../../flowdown/lib/capabilities.js";
 import type { ParsedFlow } from "../../flowdown/lib/types.js";
 
-import { getAgentProfile } from "./agent-registry.js";
+import { getAgentProfile, isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
 import { readAgentToolAllowlist } from "./agent-tool-allowlist.js";
-import { isAgentSandboxed } from "./agent-sandbox.js";
 import { listFlows } from "./flowList.js";
 import { listFlowProviders, type FlowProvider } from "./flowProviderRegistry.js";
 import { resolveSkillWithContext } from "./skill-resolution.js";

@@ -24,7 +24,12 @@ import { resolveRoleHint } from "../role-resolvers.js";
 import { resolveSkillVisibility } from "../skills-visibility.js";
 import { resolveSkillWithContext } from "../skill-resolution.js";
 import { gatherToolVisibilityTurnInputs, resolveToolVisibility } from "../tools-visibility.js";
-import { isAgentSandboxed } from "../agent-sandbox.js";
+import {
+  getPreloadSkills,
+  isAgentSandboxed,
+  recordPromptBuildPhase,
+  turnTimingEnabled,
+} from "openclaw/plugin-sdk/easy-agents";
 import { readAgentEntryFile } from "openclaw/plugin-sdk/easy-config";
 import { buildHintedToolsSection, buildToolsetsSection } from "../tools-prompt-builder.js";
 import {
@@ -47,7 +52,6 @@ import {
   renderLargeUploadSection,
 } from "../large-upload-tracker.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../runtime/promptHook.js";
-import { getPreloadSkills } from "../agent-registry.js";
 import { getLatestUserText, hasSiteContextMarker } from "../prompt-helpers.js";
 import { buildMainUpdateDirective } from "openclaw/plugin-sdk/update-gate";
 import { resolveShippedUpdatesDir } from "../updates.js";
@@ -66,11 +70,7 @@ import {
   isActiveJob,
   readPlanFile,
 } from "../coordination-context.js";
-import { buildSandboxStatusLine } from "../sandbox.js";
-import {
-  recordPromptBuildPhase,
-  turnTimingEnabled,
-} from "openclaw/plugin-sdk/easy-agents";
+import { buildSandboxStatusLine } from "openclaw/plugin-sdk/easy-job-sandbox";
 import { readFileCached } from "openclaw/plugin-sdk/easy-infra";
 import { readCachedDiskSafeguardStatus } from "../disk-safeguard-seam.js";
 import {

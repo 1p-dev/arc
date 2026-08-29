@@ -18,7 +18,7 @@ import {
 } from "../../plugin/src/registry.js";
 import { claimTaskInternal } from "../../plugin/src/tools/task-claim.js";
 import { createTaskSpawnWorkerTool } from "../../plugin/src/tools/task-spawn-worker.js";
-import type { AgentProfile } from "../../plugin/src/agent-registry.js";
+import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
 import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 
 const PROJECT_AGENT = "project-agent";

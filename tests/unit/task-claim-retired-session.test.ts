@@ -34,7 +34,7 @@ import {
   markWorkerTerminal,
   recordWorkerSpawn,
 } from "../../plugin/src/worker-ledger.js";
-import type { AgentProfile } from "../../plugin/src/agent-registry.js";
+import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
 import type { FlowdownCompileDispatch } from "../../plugin/src/flowdownCompileDispatchRegistry.js";
 import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 

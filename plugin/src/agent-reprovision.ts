@@ -15,7 +15,7 @@
  * becomes dispatchable live -- no restart, no new session.
  */
 import { applyDynamicTools, resolveTools, sameResolvedConfig } from "./agent-groups.js";
-import { isActiveSandboxMode, isAgentSandboxed } from "./agent-sandbox.js";
+import { isActiveSandboxMode, isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
 import { mutateConfigFile, SKIP_WRITE } from "openclaw/plugin-sdk/easy-config";
 import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
 

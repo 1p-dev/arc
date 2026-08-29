@@ -8,8 +8,7 @@ import type { ParsedFlow, LintResult } from "../../../flowdown/lib/types.js";
 import { formatJSON } from "../../../flowdown/lib/format.js";
 import { buildPass2SystemPrompt, parsePass2Response } from "../../../flowdown/lib/pass2.js";
 import { workspaceGet } from "./workspace-manager.js";
-import { getAllAgentProfiles } from "../agent-registry.js";
-import { isAgentSandboxed } from "../agent-sandbox.js";
+import { getAllAgentProfiles, isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
 import { listProjectSkills } from "openclaw/plugin-sdk/projects";
 import {
   resolveActiveProjectId,

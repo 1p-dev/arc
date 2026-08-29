@@ -1,8 +1,8 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import type { Job, Run, Task, WorkspaceRef } from "openclaw/plugin-sdk/easy-orchestration";
-import { buildExecWrapper } from "./sandbox.js";
-import { buildAgentSelectionBlock } from "./agent-registry.js";
+import { buildExecWrapper } from "openclaw/plugin-sdk/easy-job-sandbox";
+import { buildAgentSelectionBlock } from "openclaw/plugin-sdk/easy-agents";
 import { resolveJobProjectScope } from "./job-project-scope.js";
 import { truncateForModel } from "./truncate-for-model.js";
 

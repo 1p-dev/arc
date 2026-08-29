@@ -1,6 +1,5 @@
 import type { AccessJson } from "./memory-systems.js";
-import { isAgentSandboxed } from "./agent-sandbox.js";
-
+import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
 export type MemorySystemScopePolicy = {
   /** The shared Memory Space is connected to the active project. */
   projectLinked: boolean;

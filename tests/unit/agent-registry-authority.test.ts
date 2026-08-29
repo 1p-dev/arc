@@ -2,12 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
 import {
-  profilesForRegisteredAgents,
-  getAllAgentProfiles,
   getAgentProfile,
-  type AgentProfile,
-} from "../../plugin/src/agent-registry.js";
+  getAllAgentProfiles,
+  profilesForRegisteredAgents,
+} from "../../easyclaw/src/agents/registry/profiles.js";
 import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
 
 function profile(agentId: string): AgentProfile {

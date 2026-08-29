@@ -13,7 +13,7 @@ import {
   getVaultService,
   setVaultRuntimeOptionsForTests,
 } from "../../easyclaw/src/vault/runtime.js";
-import { invalidateSandboxCache } from "../../plugin/src/agent-sandbox.js";
+import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
 import { getEffectiveToolsConfig } from "../../plugin/src/prompt-config.js";
 import { recordPluginTool } from "../../plugin/src/tool-registry.js";
 import { createOcVaultManageTool } from "../../plugin/src/tools/oc-vault-manage.js";

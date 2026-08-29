@@ -21,7 +21,7 @@ import {
   isRetainedAgentToolPolicy,
   resolveAgentTools,
 } from "../agent-provision.js";
-import { isActiveSandboxMode } from "../agent-sandbox.js";
+import { isActiveSandboxMode } from "openclaw/plugin-sdk/easy-agents";
 import type { AgentRole } from "../agent-workspace-bootstrap.js";
 
 import {

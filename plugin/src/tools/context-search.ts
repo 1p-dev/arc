@@ -34,7 +34,11 @@ import {
 import { searchSkills, type SearchableSkill } from "../skills-sync.js";
 import { formatSearchableSkillLocation } from "../skill-output.js";
 import { toChatReference } from "../chat-reference.js";
-import { resolveAgentSkillRole } from "../agent-role.js";
+import {
+  type AgentProfile,
+  getAllAgentProfiles,
+  resolveAgentSkillRole,
+} from "openclaw/plugin-sdk/easy-agents";
 import { arePromptCataloguesHidden, resolveEffectiveHintedSkills } from "../prompt-config.js";
 import { searchTools } from "../tool-registry.js";
 import { searchToolsets } from "../toolsets.js";
@@ -48,10 +52,6 @@ import {
   listForgeTemplatesByCategory,
   renderTemplateSection,
 } from "../forge-templates.js";
-import {
-  getAllAgentProfiles,
-  type AgentProfile,
-} from "../agent-registry.js";
 import { getAgentWorkspaceIdSync, workspaceGetDefault } from "./workspace-manager.js";
 import {
   type FoldSearchResult,
@@ -1750,7 +1750,7 @@ async function searchAgentsProvider(
   projectScope?: ProjectContextSearchScope,
 ): Promise<UnifiedResult[]> {
   const { tokenise, SYNONYMS, scoreAgent } = await import("../forge-templates.js");
-  const { isAgentSandboxed } = await import("../agent-sandbox.js");
+  const { isAgentSandboxed } = await import("openclaw/plugin-sdk/easy-agents");
   const { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } = await import("openclaw/plugin-sdk/easy-agents");
   const profiles = getAllAgentProfiles();
   if (profiles.length === 0) return [];

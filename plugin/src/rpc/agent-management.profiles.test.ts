@@ -30,21 +30,6 @@ vi.mock("openclaw/plugin-sdk/easy-config", () => ({
   SKIP_WRITE: Symbol("skip-config-write"),
 }));
 
-vi.mock("../agent-registry.js", () => ({
-  getAllAgentProfiles: () =>
-    [...AGENTS, "unregistered"].map((id) => ({
-      agentId: id,
-      name: id.toUpperCase(),
-      domain: "general",
-      role: "worker",
-      capabilities: ["one", "two"],
-      strengths: `${id} strengths`,
-      antiPatterns: ["none"],
-      preloadSkills: [`${id}-preload`],
-    })),
-  getAgentProfile: vi.fn(),
-}));
-
 // Siblings registered by the same module; not under test here.
 vi.mock("../tools/agent-tools-rpc.js", () => ({ registerAgentToolsRpc: () => {} }));
 vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
@@ -57,9 +42,24 @@ vi.mock("openclaw/plugin-sdk/easy-domain-events", async (importOriginal) => ({
 vi.mock("../session-index.js", () => ({ sessionIndexGet: vi.fn(), sessionIndexSetKind: vi.fn() }));
 vi.mock("../session-title-authority.js", () => ({ seedAuthoritativeSessionTitle: vi.fn() }));
 vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
+  // importOriginal plus overrides: the seam now carries the profile surface as
+  // well as the persistence helpers, and a factory naming only what this file
+  // stubs would blank the rest for every other importer in the graph.
   ...(await importOriginal<Record<string, unknown>>()),
   persistAgentProfile: vi.fn(),
   persistPreloadSkills: vi.fn(),
+  getAllAgentProfiles: () =>
+    [...AGENTS, "unregistered"].map((id) => ({
+      agentId: id,
+      name: id.toUpperCase(),
+      domain: "general",
+      role: "worker",
+      capabilities: ["one", "two"],
+      strengths: `${id} strengths`,
+      antiPatterns: ["none"],
+      preloadSkills: [`${id}-preload`],
+    })),
+  getAgentProfile: vi.fn(),
 }));
 vi.mock("openclaw/plugin-sdk/easy-session-files", () => ({
   parseAgentIdFromKey: vi.fn(),

@@ -92,12 +92,15 @@ export function ttlForAgent(agentId: string | null | undefined): number {
   if (!agentId) return DEFAULT_TTL_MS;
   if (agentId === "main") return OWNER_TTL_MS;
   try {
-    // Lazy require to avoid pulling agent-ownership into vault's public API.
-    // Any agent recorded as an owner of another agent is trusted with the
-    // longer TTL (they'll be setting up channel/tool bindings on the
-    // agents they own).
+    // Lazy require, kept lazy on purpose: the catch below is the fail-open
+    // path for "the ownership module is not loaded yet", and a static import
+    // would make it unreachable. Any agent recorded as an owner of another
+    // agent is trusted with the longer TTL (they'll be setting up
+    // channel/tool bindings on the agents they own).
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { getAllAgentOwners } = require("./agent-ownership.js");
+    const { getAllAgentOwners } = require(
+      "openclaw/plugin-sdk/easy-agents",
+    ) as typeof import("openclaw/plugin-sdk/easy-agents");
     const owners: Record<string, string> = getAllAgentOwners();
     if (Object.values(owners).includes(agentId)) return OWNER_TTL_MS;
   } catch {

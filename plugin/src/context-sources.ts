@@ -40,7 +40,7 @@ import {
   listProjectsForEntity,
   projectMembershipSet,
 } from "openclaw/plugin-sdk/projects";
-import { isAgentSandboxed } from "./agent-sandbox.js";
+import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
 import { listSharesForAgent } from "./sandbox-workspaces.js";
 import {
   resolveMemorySystemAccess,

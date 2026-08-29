@@ -33,7 +33,7 @@ import { composeAgentsIntoConfig, readAgentEntryFile } from "openclaw/plugin-sdk
 import { getConfigPath, statePath } from "openclaw/plugin-sdk/easy-paths";
 import { isCoreAgentId } from "../agent-provision.js";
 import { partitionBindingsForDeletedAgent } from "openclaw/plugin-sdk/config-runtime";
-import { isAgentSandboxed } from "../agent-sandbox.js";
+import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
 import { listMemorySystems } from "../memory-systems.js";
 import { teardownAgentRegistration } from "../agent-delete-core.js";
 import { emitAgentsUpdated } from "openclaw/plugin-sdk/easy-domain-events";

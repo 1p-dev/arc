@@ -19,7 +19,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { resolveAgentSkillRole } from "./agent-role.js";
+import { resolveAgentSkillRole } from "openclaw/plugin-sdk/easy-agents";
 import { configHomePath, getCustomSkillsDir } from "openclaw/plugin-sdk/easy-paths";
 import {
   PASSTHROUGH_AGENT_ID,

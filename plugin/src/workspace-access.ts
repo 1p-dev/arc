@@ -27,13 +27,12 @@ import {
   projectWorkspaceOwnershipById,
 } from "openclaw/plugin-sdk/easy-projects-scope";
 import { getAgentTags } from "openclaw/plugin-sdk/easy-projects-scope";
-import { isAgentSandboxed } from "./agent-sandbox.js";
 import {
   ENGRAM_AGENT_ID,
+  isAgentSandboxed,
   isRequiredSystemAgentId,
   isSystemAgentTag,
 } from "openclaw/plugin-sdk/easy-agents";
-
 export type WorkspaceAccessRequirement = "use" | "manage";
 
 /**

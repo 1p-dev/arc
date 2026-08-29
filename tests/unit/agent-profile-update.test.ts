@@ -38,7 +38,7 @@ afterAll(async () => {
 });
 
 async function setup() {
-  const { getAgentProfile } = await import("../../plugin/src/agent-registry.js");
+  const { getAgentProfile } = await import("../../easyclaw/src/agents/registry/profiles.js");
   const { clearAgentProfileCache } = await import(
     "../../easyclaw/src/agents/agent-registry.js"
   );

@@ -11,11 +11,9 @@ vi.mock("../../plugin/src/agent-workspace.js", () => ({
   resolveAgentWorkspaceDir: editMocks.resolveWorkspace,
 }));
 
-vi.mock("../../plugin/src/agent-ownership.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-agents")>()),
   assertOwnerOrThrow: () => undefined,
-}));
-
-vi.mock("../../plugin/src/agent-sandbox.js", () => ({
   isAgentSandboxed: () => true,
 }));
 

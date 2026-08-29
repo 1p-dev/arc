@@ -23,7 +23,8 @@ vi.mock("../../plugin/src/prompt-config.js", () => ({
     name === "AGENTS.md" ? state.agentsFileEnabled : true,
 }));
 vi.mock("../../plugin/src/role-resolvers.js", () => ({ resolveRoleHint: () => "general" }));
-vi.mock("../../plugin/src/agent-sandbox.js", () => ({
+vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-agents")>()),
   isAgentSandboxed: () => state.sandboxed,
 }));
 

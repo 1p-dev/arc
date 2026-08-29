@@ -88,9 +88,6 @@ vi.mock("../../plugin/src/skill-resolution.js", () => ({
 vi.mock("../../plugin/src/tools-visibility.js", () => ({
   resolveToolVisibility: () => ({ forceLoaded: [], hinted: [], discoverable: [] }),
 }));
-vi.mock("../../plugin/src/agent-sandbox.js", () => ({
-  isAgentSandboxed: () => state.sandboxed,
-}));
 vi.mock("openclaw/plugin-sdk/easy-config", () => ({ readAgentEntryFile: () => undefined }));
 vi.mock("../../plugin/src/tools-prompt-builder.js", () => ({
   buildHintedToolsSection: () => "",
@@ -149,7 +146,6 @@ vi.mock("../../plugin/src/large-upload-tracker.js", () => ({
 vi.mock("../../plugin/src/runtime/promptHook.js", () => ({
   renderPendingAsksSection: () => "",
 }));
-vi.mock("../../plugin/src/agent-registry.js", () => ({ getPreloadSkills: () => [] }));
 vi.mock("openclaw/plugin-sdk/update-gate", () => ({ buildMainUpdateDirective: async () => "" }));
 vi.mock("openclaw/plugin-sdk/easy-platform", () => ({ getBuildInfo: () => ({ version: "test" }) }));
 vi.mock("../../plugin/src/component-versions.js", () => ({
@@ -176,11 +172,16 @@ vi.mock("../../plugin/src/coordination-context.js", () => ({
   isActiveJob: () => false,
   readPlanFile: async () => "",
 }));
-vi.mock("../../plugin/src/sandbox.js", () => ({ buildSandboxStatusLine: () => "" }));
+vi.mock("openclaw/plugin-sdk/easy-job-sandbox", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-job-sandbox")>()),
+  buildSandboxStatusLine: () => "",
+}));
 vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
   ...(await importOriginal<typeof import("openclaw/plugin-sdk/easy-agents")>()),
   recordPromptBuildPhase: () => undefined,
   turnTimingEnabled: () => false,
+  isAgentSandboxed: () => state.sandboxed,
+  getPreloadSkills: () => [],
 }));
 
 import { installPromptBuilderHook } from "../../plugin/src/hooks/prompt-builder.js";

@@ -16,7 +16,7 @@ import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
 import * as fs from "fs/promises";
 import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
 
-import { assertOwnerOrThrow } from "../agent-ownership.js";
+import { assertOwnerOrThrow } from "openclaw/plugin-sdk/easy-agents";
 import { workspaceGet } from "./workspace-manager.js";
 import {
   insertShare,

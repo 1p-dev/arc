@@ -10,7 +10,7 @@ import { statSync } from "node:fs";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import * as path from "path";
 import { getStateDir, statePath } from "openclaw/plugin-sdk/easy-paths";
-import { buildSandboxConstraints } from "./sandbox.js";
+import { buildSandboxConstraints } from "openclaw/plugin-sdk/easy-job-sandbox";
 import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
 export { deriveRunStatus } from "./job-safety.js";
 import { saveJob } from "./registry.js";

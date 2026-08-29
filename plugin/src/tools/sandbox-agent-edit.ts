@@ -14,10 +14,13 @@
  */
 import * as fs from "fs/promises";
 import * as path from "path";
-import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
+import {
+  assertOwnerOrThrow,
+  ENGRAM_AGENT_ID,
+  isAgentSandboxed,
+} from "openclaw/plugin-sdk/easy-agents";
 import { resolveAgentWorkspaceDir } from "../agent-workspace.js";
 
-import { assertOwnerOrThrow } from "../agent-ownership.js";
 import { setAgentToolConfig, deleteAgentToolConfig } from "../agent-tool-config.js";
 import { isKnownGroup } from "../agent-groups.js";
 import {
@@ -27,8 +30,6 @@ import {
   listSharesForAgent,
 } from "../sandbox-workspaces.js";
 import { workspaceGet } from "./workspace-manager.js";
-import { isAgentSandboxed } from "../agent-sandbox.js";
-
 type Edits = {
   group?: string;
   alsoAllow?: string[];

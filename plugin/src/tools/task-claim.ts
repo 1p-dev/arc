@@ -1,7 +1,7 @@
 import * as fs from "fs/promises";
 import { TaskClaimInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, getTask, recordTaskSession, upsertJobTeamMember, listTasks, claimTaskConditional, updateTaskFields } from "../registry.js";
-import { getAgentProfile } from "../agent-registry.js";
+import { getAgentProfile } from "openclaw/plugin-sdk/easy-agents";
 import { validateJobAgentMembership } from "../job-project-scope.js";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { governorCheck } from "../resource-governor.js";

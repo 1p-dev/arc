@@ -10,7 +10,7 @@ import {
   isBootstrapFileEnabled,
 } from "../prompt-config.js";
 import { resolveRoleHint } from "../role-resolvers.js";
-import { isAgentSandboxed } from "../agent-sandbox.js";
+import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
 import { rendersInstructionHierarchy } from "../instruction-files.js";
 
 /**

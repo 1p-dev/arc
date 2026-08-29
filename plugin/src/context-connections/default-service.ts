@@ -200,7 +200,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async listAgents() {
-      const { getAllAgentProfiles } = await import("../agent-registry.js");
+      const { getAllAgentProfiles } = await import("openclaw/plugin-sdk/easy-agents");
       return getAllAgentProfiles().map((profile) => ({
         id: profile.agentId,
         name: profile.name,
@@ -209,7 +209,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async isAgentSandboxed(agentId) {
-      const { isAgentSandboxed } = await import("../agent-sandbox.js");
+      const { isAgentSandboxed } = await import("openclaw/plugin-sdk/easy-agents");
       return isAgentSandboxed(agentId);
     },
 

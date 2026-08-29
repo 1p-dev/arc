@@ -40,7 +40,7 @@ import { createHash } from "node:crypto";
 import * as path from "path";
 import { existsSync, lstatSync, realpathSync, statSync } from "fs";
 import { clearFailures } from "../turn-failures.js";
-import { isAgentSandboxed } from "../agent-sandbox.js";
+import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
 import {
   appendProjectSkillNote,
   appendProjectSkillOverlayNote,

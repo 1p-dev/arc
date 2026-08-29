@@ -29,7 +29,7 @@ import {
 import { aliasTargetRejectionReason } from "../dynamic-tools/alias-targets.js";
 import { referencedSecretNames, validateDefinition } from "../dynamic-tools/schema.js";
 import type { DynamicToolDefinition } from "../dynamic-tools/schema.js";
-import { isAgentSandboxed } from "../agent-sandbox.js";
+import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
 import { reprovisionSandboxTargets } from "../agent-reprovision.js";
 import * as fs from "fs";
 import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";

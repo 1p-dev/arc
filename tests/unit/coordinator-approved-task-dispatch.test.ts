@@ -47,7 +47,7 @@ import { createTaskApprovePlanTool } from "../../plugin/src/tools/task-approve-p
 import { createTaskRejectPlanTool } from "../../plugin/src/tools/task-reject-plan.js";
 import { createTaskSubmitPlanTool } from "../../plugin/src/tools/task-submit-plan.js";
 import { planLifecycleRejection } from "../../plugin/src/tools/task-plan-routing.js";
-import type { AgentProfile } from "../../plugin/src/agent-registry.js";
+import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
 import type { TaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import type { Job, Run, Task } from "openclaw/plugin-sdk/easy-orchestration";
 

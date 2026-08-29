@@ -66,7 +66,7 @@ export function createAgentProfileUpdateTool() {
         return err("protected_system_agent", "Engram's system profile is fixed.");
       }
 
-      const { getAgentProfile } = await import("../agent-registry.js");
+      const { getAgentProfile } = await import("openclaw/plugin-sdk/easy-agents");
       const { clearAgentProfileCache } = await import("openclaw/plugin-sdk/agent-runtime");
       const { persistAgentProfile } = await import("openclaw/plugin-sdk/easy-agents");
       const existing = getAgentProfile(agentId);

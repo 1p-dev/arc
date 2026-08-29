@@ -9,8 +9,12 @@ import {
   mutateConfigFile,
   SKIP_WRITE,
 } from "openclaw/plugin-sdk/easy-config";
-import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
-
+import {
+  ENGRAM_AGENT_ID,
+  persistAgentProfile,
+  persistPreloadSkills,
+  setAgentOwner,
+} from "openclaw/plugin-sdk/easy-agents";
 const execFile = promisify(execFileCb);
 
 const SANDBOX_AGENT_CLI = "/usr/local/bin/sandbox-agent";
@@ -99,8 +103,6 @@ import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
 import { avatarAssetsDir, WORKER_PLUGIN_TOOLS } from "../agent-provision.js";
 import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "./workspace-manager.js";
 import { getDb } from "openclaw/plugin-sdk/easy-orchestration-db";
-import { persistPreloadSkills, persistAgentProfile } from "openclaw/plugin-sdk/easy-agents";
-import { setAgentOwner } from "../agent-ownership.js";
 import { deleteLinksForEntity } from "openclaw/plugin-sdk/projects";
 import { ensureProjectEntityLinked } from "openclaw/plugin-sdk/easy-projects-scope";
 import { resolveCreationProjectIds } from "./project-context.js";

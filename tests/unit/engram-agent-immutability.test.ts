@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { resolveTools } from "../../plugin/src/agent-groups.js";
 import { canonicaliseEngramAgentEntry } from "../../plugin/src/agent-provision.js";
-import { getAgentProfile } from "../../plugin/src/agent-registry.js";
+import { getAgentProfile } from "../../easyclaw/src/agents/registry/profiles.js";
 import { getStateDir } from "openclaw/plugin-sdk/easy-paths";
 import { setAgentToolConfig } from "../../plugin/src/agent-tool-config.js";
 import { teardownAgentRegistration } from "../../plugin/src/agent-delete-core.js";

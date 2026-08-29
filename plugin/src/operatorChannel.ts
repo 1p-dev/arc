@@ -14,7 +14,7 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { getAgentProfile } from "./agent-registry.js";
+import { getAgentProfile } from "openclaw/plugin-sdk/easy-agents";
 import { getDb, sqlParams } from "openclaw/plugin-sdk/easy-orchestration-db";
 import type { OperatorChannelReturnAdapter } from "./operatorChannels/contract.js";
 

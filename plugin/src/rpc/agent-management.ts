@@ -59,7 +59,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     const gate = (globalThis as any).__aaStartupGate as { profilesReady?: Promise<void> } | undefined;
     if (gate?.profilesReady) await gate.profilesReady;
     const detail = readAgentsProfilesDetailFlag(params);
-    const { getAllAgentProfiles } = await import("../agent-registry.js");
+    const { getAllAgentProfiles } = await import("openclaw/plugin-sdk/easy-agents");
     let profiles = getAllAgentProfiles();
 
     // openclaw.json is the registration authority: only registered agents are
@@ -133,7 +133,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       return;
     }
 
-    const { getAgentProfile } = await import("../agent-registry.js");
+    const { getAgentProfile } = await import("openclaw/plugin-sdk/easy-agents");
     const { clearAgentProfileCache } = await import("openclaw/plugin-sdk/agent-runtime");
     const { persistAgentProfile, persistPreloadSkills } = await import("openclaw/plugin-sdk/easy-agents");
     const existing = getAgentProfile(agentId);
@@ -248,7 +248,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
   // a lock overlay. Cheap (mtime-cached read of openclaw.json).
   api.registerGatewayMethod("agent.sandbox.list", ({ respond }: any) => {
     try {
-      const { listSandboxedAgents } = require("../agent-sandbox.js");
+      const { listSandboxedAgents } = require("openclaw/plugin-sdk/easy-agents");
       respond(true, { sandboxed: listSandboxedAgents() });
     } catch (err) {
       respond(false, { error: "sandbox_list_failed", message: String(err) });

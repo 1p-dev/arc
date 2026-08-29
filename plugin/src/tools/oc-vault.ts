@@ -23,7 +23,7 @@ import {
   type VaultProjectIdResolver,
   type VaultToolContext,
 } from "../vault-access.js";
-import { getAgentProfile } from "../agent-registry.js";
+import { getAgentProfile } from "openclaw/plugin-sdk/easy-agents";
 import { getProject } from "openclaw/plugin-sdk/projects";
 import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-broker-control.js";
 import {

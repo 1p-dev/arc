@@ -25,6 +25,7 @@ vi.mock("openclaw/plugin-sdk/easy-agents", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   persistAgentProfile: vi.fn(async () => {}),
   persistPreloadSkills: vi.fn(async () => {}),
+  setAgentOwner: vi.fn(async () => {}),
 }));
 vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
   workspaceFindByLocalPath: vi.fn(async () => null),
@@ -32,9 +33,6 @@ vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
 }));
 vi.mock("openclaw/plugin-sdk/easy-orchestration-db", () => ({
   getDb: () => ({ prepare: () => ({ run: vi.fn() }) }),
-}));
-vi.mock("../../plugin/src/agent-ownership.js", () => ({
-  setAgentOwner: vi.fn(async () => {}),
 }));
 vi.mock("openclaw/plugin-sdk/projects", async (importOriginal) => ({
   ...(await importOriginal<typeof import("openclaw/plugin-sdk/projects")>()),

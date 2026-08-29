@@ -38,12 +38,13 @@ import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolC
 import { getAgentToolConfig } from "./agent-tool-config.js";
 import { getTaggedLogger } from "openclaw/plugin-sdk/easy-infra";
 import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
-import { isActiveSandboxMode } from "./agent-sandbox.js";
-import { BUILTIN_PROFILES, type AgentProfile } from "./agent-registry.js";
-import { ENGRAM_AGENT_ID } from "openclaw/plugin-sdk/easy-agents";
-import { persistAgentProfile } from "openclaw/plugin-sdk/easy-agents";
-
-
+import {
+  type AgentProfile,
+  BUILTIN_PROFILES,
+  ENGRAM_AGENT_ID,
+  isActiveSandboxMode,
+  persistAgentProfile,
+} from "openclaw/plugin-sdk/easy-agents";
 const AVATAR_FILENAME = "avatar.webp";
 const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
 const TOOLS_LOAD_NAME = "tools_load";
@@ -915,7 +916,7 @@ export async function ensureCoreAgents(
   // not been set yet. Kernel + notebook skills load via the tiered force-load
   // path (see defaultSandboxConfig); no native-injection migration is needed.
   {
-    const { setAgentOwner, getAgentOwner } = await import("./agent-ownership.js");
+    const { setAgentOwner, getAgentOwner } = await import("openclaw/plugin-sdk/easy-agents");
     for (const agent of config.agents.list) {
       if (!agent.id || !agent.sandbox) continue;
       // Record owner.

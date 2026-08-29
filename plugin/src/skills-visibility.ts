@@ -126,7 +126,7 @@ export async function resolveSkillVisibility(
   // nano-agent-security) and see no hints.
   let isSandbox = false;
   try {
-    const { isAgentSandboxed } = await import("./agent-sandbox.js");
+    const { isAgentSandboxed } = await import("openclaw/plugin-sdk/easy-agents");
     isSandbox = isAgentSandboxed(agentId);
   } catch { /* fall through */ }
   const effective = getEffectiveSkillsConfig(config, agentId, isSandbox);
