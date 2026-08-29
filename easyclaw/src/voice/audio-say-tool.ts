@@ -15,17 +15,18 @@
  * (prompt the operator for a key, save it via voice_setup, retry).
  */
 
-import * as path from "path";
-import { writeWorkspaceFileFromBuffer } from "easy/plugin-sdk/easy-workspaces";
-import { ensureDefaultWorkspace, getAgentWorkspaceIdSync } from "easy/plugin-sdk/easy-workspaces";
-import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
-import { listVoiceCredentials, resolveVoiceCredentials } from "easy/plugin-sdk/easy-voice";
-import { getAgentVoiceConfig } from "easy/plugin-sdk/easy-voice";
-import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
+import * as path from "node:path";
+
+import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
+import type { WorkspaceRef } from "../orchestration/types.js";
 import {
   requireWorkspaceAccess,
   type WorkspaceCallerContext,
-} from "easy/plugin-sdk/easy-workspaces";
+} from "../workspaces/access.js";
+import { writeWorkspaceFileFromBuffer } from "../workspaces/files.js";
+import { ensureDefaultWorkspace, getAgentWorkspaceIdSync } from "../workspaces/manager.js";
+import { getAgentVoiceConfig } from "./config.js";
+import { listVoiceCredentials, resolveVoiceCredentials } from "./credentials.js";
 
 type SupportedProvider = "elevenlabs" | "openai";
 const SUPPORTED: SupportedProvider[] = ["elevenlabs", "openai"];

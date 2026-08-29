@@ -62,7 +62,7 @@ import { createAvatarSetTool } from "./tools/avatar-set.js";
 import { createAvatarBrowseTool } from "./tools/avatar-browse.js";
 import { createOnboardingCompleteTool } from "./tools/onboarding-complete.js";
 import { createVoiceCredentialSaveTool } from "easy/plugin-sdk/easy-voice";
-import { createAudioSayTool } from "./tools/audio-say.js";
+import { createAudioSayTool } from "easy/plugin-sdk/easy-voice";
 import { createServeFileTool } from "./tools/serve-file.js";
 import { createHostSiteTool } from "./tools/host-site.js";
 import { createWhatsAppConnectTool } from "./tools/whatsapp-connect.js";

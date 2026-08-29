@@ -1,0 +1,363 @@
+/**
+ * The coverage the `audio_say` move owes: the tool had none.
+ *
+ * Everything here is agent-visible or operator-visible. The error codes are a
+ * contract the tool's own description tells the agent to react to
+ * (`no_credential` -> collect a key with `user_prompt`, save it through
+ * `voice_setup`, retry), and the `audioTag` and `compact` fields are what the
+ * web UI renders at the tool call's position.
+ *
+ * Doubled at the modules the tool imports, not at a seam: it is gateway code
+ * now and reaches workspaces, domain events and the voice modules directly.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { ws, files, manager, events, config, credentials } = vi.hoisted(() => ({
+  ws: { requireWorkspaceAccess: vi.fn() },
+  files: { writeWorkspaceFileFromBuffer: vi.fn() },
+  manager: { ensureDefaultWorkspace: vi.fn(), getAgentWorkspaceIdSync: vi.fn() },
+  events: { emitWorkspaceFilesUpdated: vi.fn() },
+  config: { getAgentVoiceConfig: vi.fn() },
+  credentials: { listVoiceCredentials: vi.fn(), resolveVoiceCredentials: vi.fn() },
+}));
+
+vi.mock("../workspaces/access.js", () => ws);
+vi.mock("../workspaces/files.js", () => files);
+vi.mock("../workspaces/manager.js", () => manager);
+vi.mock("../infra/domain-events/publishers.js", () => events);
+vi.mock("./config.js", () => config);
+vi.mock("./credentials.js", () => credentials);
+
+const { createAudioSayTool } = await import("./audio-say-tool.js");
+
+type Result = { content: Array<{ type: string; text: string }> };
+
+async function run(
+  params: Record<string, unknown>,
+  context: Record<string, unknown> = { agentId: "main" },
+): Promise<Record<string, unknown>> {
+  const result = (await createAudioSayTool(context).execute("audio-test", params)) as Result;
+  return JSON.parse(result.content[0]!.text) as Record<string, unknown>;
+}
+
+function stubFetch(body = Buffer.alloc(2048, 7), init: ResponseInit = { status: 200 }) {
+  const fetchMock = vi.fn(async (_url: string, _opts?: RequestInit) => new Response(body, init));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+beforeEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+  manager.getAgentWorkspaceIdSync.mockReturnValue("ws-agent");
+  ws.requireWorkspaceAccess.mockResolvedValue({
+    workspace: { id: "ws-agent", localPath: "/workspaces/main" },
+  });
+  files.writeWorkspaceFileFromBuffer.mockResolvedValue({
+    path: "audio/clip.mp3",
+    size: 2048,
+    modifiedAt: "2026-08-29T00:00:00.000Z",
+  });
+  credentials.listVoiceCredentials.mockReturnValue([
+    { credentialId: "voice:elevenlabs:default", provider: "elevenlabs" },
+  ]);
+  credentials.resolveVoiceCredentials.mockResolvedValue({ ttsApiKey: "provider-key" });
+  config.getAgentVoiceConfig.mockReturnValue(null);
+});
+
+describe("what audio_say refuses before it spends anything", () => {
+  it("requires text, and caps it", async () => {
+    const fetchMock = stubFetch();
+    expect(await run({ text: "   " })).toMatchObject({ error: "missing_text" });
+    expect(await run({ text: "x".repeat(4001) })).toMatchObject({ error: "text_too_long" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("authorises the write target BEFORE making a billable TTS request", async () => {
+    const fetchMock = stubFetch();
+    ws.requireWorkspaceAccess.mockRejectedValue(new Error("not your workspace"));
+
+    expect(await run({ text: "hello", workspaceId: "ws-someone-else" })).toEqual({
+      error: "workspace_access_denied",
+      message: "not your workspace",
+    });
+    // The order is the point: an explicit unrelated Workspace must fail without
+    // generating audio first, or a denied call still costs the operator money.
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(files.writeWorkspaceFileFromBuffer).not.toHaveBeenCalled();
+  });
+
+  it("tells the agent how to recover when no credential is configured", async () => {
+    const fetchMock = stubFetch();
+    credentials.listVoiceCredentials.mockReturnValue([]);
+    const result = await run({ text: "hello" });
+    // The tool's own description instructs the agent to act on this payload, so
+    // the shape is a contract and not just a message.
+    expect(result).toMatchObject({
+      error: "no_credential",
+      supportedProviders: ["elevenlabs", "openai"],
+      recommended: "elevenlabs",
+      keyUrls: {
+        elevenlabs: "https://elevenlabs.io/app/settings/api-keys",
+        openai: "https://platform.openai.com/api-keys",
+      },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("treats a credential for an unsupported provider as no credential at all", async () => {
+    credentials.listVoiceCredentials.mockReturnValue([{ provider: "deepgram" }]);
+    // Pinned as it IS, not as the code suggests. The supported-provider filter
+    // runs first, so an unsupported-only credential set empties the list and
+    // takes the `no_credential` branch with its recovery instructions -- which
+    // is the more useful answer anyway.
+    expect(await run({ text: "hello" })).toMatchObject({ error: "no_credential" });
+  });
+
+  it("cannot reach no_supported_provider, and that is worth knowing", async () => {
+    // `no_supported_provider` is unreachable: the branch above returns whenever
+    // the filtered list is empty, and when it is non-empty `pickProvider`'s
+    // final `available[0]` always answers. Recorded rather than deleted --
+    // removing a live error code is a separate decision from moving the file.
+    const source = await import("node:fs").then((fs) =>
+      fs.readFileSync(new URL("./audio-say-tool.ts", import.meta.url), "utf8"),
+    );
+    expect(source).toContain("no_supported_provider");
+    credentials.listVoiceCredentials.mockReturnValue([
+      { provider: "deepgram" },
+      { provider: "openai" },
+    ]);
+    // A mixed set picks the supported one rather than failing.
+    stubFetch();
+    expect(await run({ text: "hello", provider: "deepgram" })).toMatchObject({
+      provider: "openai",
+    });
+  });
+
+  it("reports a credential that will not resolve, and one that resolves empty", async () => {
+    credentials.resolveVoiceCredentials.mockRejectedValueOnce(new Error("vault says no"));
+    expect(await run({ text: "hello" })).toEqual({
+      error: "credential_resolve_failed",
+      message: "vault says no",
+    });
+    credentials.resolveVoiceCredentials.mockResolvedValueOnce({});
+    expect(await run({ text: "hello" })).toMatchObject({ error: "no_credential" });
+  });
+});
+
+describe("which provider, voice and model it picks", () => {
+  beforeEach(() => {
+    credentials.listVoiceCredentials.mockReturnValue([
+      { provider: "elevenlabs" },
+      { provider: "openai" },
+    ]);
+  });
+
+  it("prefers the explicit argument, then the agent's config, then what is configured", async () => {
+    stubFetch();
+    config.getAgentVoiceConfig.mockReturnValue({ ttsProvider: "openai" });
+    expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({
+      provider: "elevenlabs",
+    });
+    expect(await run({ text: "hi" })).toMatchObject({ provider: "openai" });
+    config.getAgentVoiceConfig.mockReturnValue(null);
+    // First AVAILABLE, in credential order, not an alphabetical or hardcoded one.
+    expect(await run({ text: "hi" })).toMatchObject({ provider: "elevenlabs" });
+  });
+
+  it("ignores an explicit provider that has no credential", async () => {
+    stubFetch();
+    credentials.listVoiceCredentials.mockReturnValue([{ provider: "openai" }]);
+    expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({
+      provider: "openai",
+    });
+  });
+
+  it("falls back to the provider's house voice and model", async () => {
+    stubFetch();
+    expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({
+      voiceId: "21m00Tcm4TlvDq8ikWAM",
+      model: "eleven_turbo_v2_5",
+    });
+    expect(await run({ text: "hi", provider: "openai" })).toMatchObject({
+      voiceId: "alloy",
+      model: "gpt-4o-mini-tts",
+    });
+  });
+
+  it("uses the agent's stored voice only when it belongs to the chosen provider", async () => {
+    stubFetch();
+    config.getAgentVoiceConfig.mockReturnValue({
+      ttsProvider: "elevenlabs",
+      ttsVoiceId: "rachel-custom",
+      ttsModel: "eleven_custom",
+    });
+    expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({
+      voiceId: "rachel-custom",
+      model: "eleven_custom",
+    });
+    // An ElevenLabs voice id is meaningless to OpenAI, so the house default
+    // wins rather than a cross-provider value being sent.
+    expect(await run({ text: "hi", provider: "openai" })).toMatchObject({
+      voiceId: "alloy",
+      model: "gpt-4o-mini-tts",
+    });
+  });
+
+  it("lets an explicit voice and model beat everything", async () => {
+    stubFetch();
+    config.getAgentVoiceConfig.mockReturnValue({
+      ttsProvider: "elevenlabs",
+      ttsVoiceId: "stored",
+      ttsModel: "stored-model",
+    });
+    expect(
+      await run({ text: "hi", provider: "elevenlabs", voiceId: "explicit", model: "explicit-model" }),
+    ).toMatchObject({ voiceId: "explicit", model: "explicit-model" });
+  });
+});
+
+describe("the provider requests", () => {
+  it("calls ElevenLabs with the voice in the path and the key in its own header", async () => {
+    const fetchMock = stubFetch();
+    await run({ text: "hello there", provider: "elevenlabs", voiceId: "v-1" });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe(
+      "https://api.elevenlabs.io/v1/text-to-speech/v-1?output_format=mp3_44100_128",
+    );
+    const headers = init!.headers as Record<string, string>;
+    expect(headers["xi-api-key"]).toBe("provider-key");
+    expect(headers.Authorization).toBeUndefined();
+    expect(JSON.parse(String(init!.body))).toEqual({
+      text: "hello there",
+      model_id: "eleven_turbo_v2_5",
+    });
+  });
+
+  it("calls OpenAI with a bearer token and asks for mp3", async () => {
+    const fetchMock = stubFetch();
+    credentials.listVoiceCredentials.mockReturnValue([{ provider: "openai" }]);
+    await run({ text: "hello there", voiceId: "nova" });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe("https://api.openai.com/v1/audio/speech");
+    const headers = init!.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer provider-key");
+    expect(JSON.parse(String(init!.body))).toEqual({
+      model: "gpt-4o-mini-tts",
+      voice: "nova",
+      input: "hello there",
+      response_format: "mp3",
+    });
+  });
+
+  it("honours a credential's base URL override", async () => {
+    const fetchMock = stubFetch();
+    credentials.resolveVoiceCredentials.mockResolvedValue({
+      ttsApiKey: "k",
+      ttsBaseUrl: "https://proxy.internal/",
+    });
+    await run({ text: "hi", provider: "elevenlabs", voiceId: "v" });
+    expect(String(fetchMock.mock.calls[0]![0])).toMatch(/^https:\/\/proxy\.internal\/v1\//);
+  });
+
+  it("surfaces the provider's own message on a failure", async () => {
+    stubFetch(Buffer.from(JSON.stringify({ detail: { message: "voice not found" } })), {
+      status: 404,
+      statusText: "Not Found",
+    });
+    expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({
+      error: "tts_failed",
+      message: "ElevenLabs TTS failed: voice not found",
+      provider: "elevenlabs",
+    });
+    expect(files.writeWorkspaceFileFromBuffer).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the status line when the error body is not JSON", async () => {
+    stubFetch(Buffer.from("<html>gateway timeout</html>"), {
+      status: 504,
+      statusText: "Gateway Timeout",
+    });
+    expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({
+      message: "ElevenLabs TTS failed: 504 Gateway Timeout",
+    });
+  });
+});
+
+describe("what it writes and what the UI is told", () => {
+  it("names the clip by timestamp and slug, under audio/", async () => {
+    stubFetch();
+    await run({ text: "Hello, World! -- testing" });
+    const relPath = files.writeWorkspaceFileFromBuffer.mock.calls[0]![1] as string;
+    expect(relPath).toMatch(/^audio\/\d{8}\d{6}-hello-world-testing\.mp3$/);
+  });
+
+  it("takes an explicit filename and does not double the extension", async () => {
+    stubFetch();
+    await run({ text: "hi", filename: "greeting.MP3" });
+    expect(files.writeWorkspaceFileFromBuffer.mock.calls[0]![1]).toBe("audio/greeting.mp3");
+  });
+
+  it("announces the write on the domain-event bus", async () => {
+    stubFetch();
+    await run({ text: "hi" });
+    expect(events.emitWorkspaceFilesUpdated).toHaveBeenCalledWith("ws-agent", {
+      action: "write",
+      path: expect.stringMatching(/^audio\/.*\.mp3$/),
+    });
+  });
+
+  it("reports a failed write rather than claiming a player", async () => {
+    stubFetch();
+    files.writeWorkspaceFileFromBuffer.mockRejectedValue(new Error("disk full"));
+    expect(await run({ text: "hi" })).toEqual({ error: "write_failed", message: "disk full" });
+    expect(events.emitWorkspaceFilesUpdated).not.toHaveBeenCalled();
+  });
+
+  it("marks a short clip compact and opts it into autoplay", async () => {
+    stubFetch();
+    files.writeWorkspaceFileFromBuffer.mockResolvedValue({
+      path: "audio/short.mp3",
+      size: 32_000,
+      modifiedAt: "2026-08-29T00:00:00.000Z",
+    });
+    const result = await run({ text: "hi" });
+    expect(result).toMatchObject({ compact: true, approxSeconds: 2 });
+    // These exact attributes are what the web UI keys its compact player and
+    // its autoplay gate on.
+    expect(result.audioTag).toBe(
+      `<audio controls data-compact="1" data-autoplay="1" src="${result.workspaceUrl}"></audio>`,
+    );
+  });
+
+  it("gives a long clip the full player and no autoplay", async () => {
+    stubFetch();
+    files.writeWorkspaceFileFromBuffer.mockResolvedValue({
+      path: "audio/long.mp3",
+      size: 1024 * 1024 + 1,
+      modifiedAt: "2026-08-29T00:00:00.000Z",
+    });
+    const result = await run({ text: "hi" });
+    expect(result).toMatchObject({ compact: false });
+    expect(result.audioTag).toBe(`<audio controls src="${result.workspaceUrl}"></audio>`);
+  });
+
+  it("addresses the clip by workspace URL, and links it by basename", async () => {
+    stubFetch();
+    const result = await run({ text: "hi", filename: "greeting" });
+    expect(result.workspaceUrl).toBe("workspace://ws-agent/audio/greeting.mp3");
+    expect(result.workspaceLink).toBe("[greeting.mp3](workspace://ws-agent/audio/greeting.mp3)");
+  });
+
+  it("falls back to the default workspace when the agent has none", async () => {
+    stubFetch();
+    manager.getAgentWorkspaceIdSync.mockReturnValue(null);
+    manager.ensureDefaultWorkspace.mockResolvedValue({ id: "ws-default" });
+    ws.requireWorkspaceAccess.mockResolvedValue({
+      workspace: { id: "ws-default", localPath: "/workspaces/default" },
+    });
+    const result = await run({ text: "hi" });
+    expect(manager.ensureDefaultWorkspace).toHaveBeenCalled();
+    expect(result.workspaceId).toBe("ws-default");
+  });
+});
