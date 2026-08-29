@@ -140,15 +140,60 @@ export function applyDevFakeMutations(config: OpenClawConfig, enabled: boolean):
 }
 
 /**
+ * JSON with every object's keys in sorted order, so two configs that differ
+ * only in the ORDER their keys were written compare equal.
+ *
+ * `applyDevFakeMutations` decides "changed" by `JSON.stringify` against a
+ * freshly built literal, which is order-SENSITIVE: it answers true for a
+ * provider block whose content is already exactly right but whose keys reached
+ * the file in another order (any write that passes the whole config through the
+ * zod schema emits schema order, not ours). openclaw.json is a JSON document,
+ * so key order carries no meaning and rewriting the operator's config to change
+ * it is the defect, not the repair.
+ */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, val: unknown) => {
+    if (val === null || typeof val !== "object" || Array.isArray(val)) return val;
+    const source = val as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(source).sort()) sorted[key] = source[key];
+    return sorted;
+  });
+}
+
+/** Key paths at which two values differ, deepest-named, order-insensitive. */
+function changedConfigPaths(before: unknown, after: unknown, at = "$", out: string[] = []): string[] {
+  if (canonicalJson(before) === canonicalJson(after)) return out;
+  const bothPlain = (v: unknown): v is Record<string, unknown> =>
+    typeof v === "object" && v !== null && !Array.isArray(v);
+  if (bothPlain(before) && bothPlain(after)) {
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      changedConfigPaths(before[key], after[key], `${at}.${key}`, out);
+    }
+    return out;
+  }
+  out.push(at);
+  return out;
+}
+
+/**
  * Reconcile the easy-dev-fake provider + dev-fake-* agents in openclaw.json.
  *
  * mutateConfigFile supplies the fresh composed roster under the shared lock.
  * The explicit revive/delete ids keep agent.json and tombstones in the same
  * transaction as the root provider and agents-list mutation.
+ *
+ * The write gate is a canonical comparison of the whole config before and
+ * after the mutation, not `applyDevFakeMutations`'s boolean: the boolean is
+ * true for a difference of key order alone, and this reconcile was the only
+ * `Config overwrite:` line on every mai boot because of it (deploys #23-#25).
+ * The paths that actually differ go into the log line, so an unexpected write
+ * says which key moved instead of leaving the next reader to guess.
  */
-async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): Promise<void> {
+export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): Promise<void> {
   const agentFileDeleteIds: string[] = [];
   const agentFileReviveIds = enabled ? DEV_FAKE_MODELS.map(devFakeAgentId) : [];
+  let changedPaths: string[] = [];
   try {
     const outcome = await mutateConfigFile(
       (freshConfig) => {
@@ -158,8 +203,21 @@ async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): Promise
             .map((entry) => String(entry?.id ?? ""))
             .filter(isDevFakeAgentId),
         );
+        const before = structuredClone(config);
+        // Both gates, in this order, and neither is redundant. The boolean
+        // still decides first because `applyDevFakeMutations` scaffolds empty
+        // `models.providers` / `agents.list` containers before it looks at
+        // anything, so a config that needs no work is not byte-identical after
+        // the call -- with the flag off, the canonical diff alone would write
+        // `agents: { list: [] }` into a config that has no agents block.
+        // The canonical diff then removes the false positives the boolean
+        // reports: it is order-insensitive, so a block that is already right
+        // in another key order stops being a reason to rewrite the file. The
+        // pair can only ever turn a write into a skip, never the reverse.
         const changed = applyDevFakeMutations(config, enabled);
         if (!changed) return SKIP_WRITE;
+        changedPaths = changedConfigPaths(before, config);
+        if (changedPaths.length === 0) return SKIP_WRITE;
 
         const afterIds = new Set(
           (config.agents?.list ?? [])
@@ -180,10 +238,11 @@ async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): Promise
       },
     );
     if (outcome === SKIP_WRITE) return;
+    const why = ` [changed: ${changedPaths.join(", ")}]`;
     logger.info(
       enabled
-        ? `[dev-fake] registered provider ${DEV_FAKE_PROVIDER_ID} + ${DEV_FAKE_MODELS.length} agents (${DEV_FAKE_MODELS.map(devFakeAgentId).join(", ")})`
-        : `[dev-fake] removed provider + dev-fake agents (flag off)`,
+        ? `[dev-fake] registered provider ${DEV_FAKE_PROVIDER_ID} + ${DEV_FAKE_MODELS.length} agents (${DEV_FAKE_MODELS.map(devFakeAgentId).join(", ")})${why}`
+        : `[dev-fake] removed provider + dev-fake agents (flag off)${why}`,
     );
   } catch (err) {
     if ((err as { persisted?: unknown } | null)?.persisted === true) {

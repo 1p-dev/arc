@@ -29,8 +29,15 @@ import { ensureCoreAgents } from "../../plugin/src/agent-provision.js";
  * rather than "nothing ran":
  *
  *  - `reconcileDevFakeProvider` -- env-gated dev fixture (EASY_DEV_FAKE_PROVIDER,
- *    deleted below). With it off it only removes dev-fake entries, and this
- *    fixture has none.
+ *    deleted below). With the flag off it only removes dev-fake entries, and
+ *    this fixture has none, so it declines. That is ALL this file says about
+ *    it. It is not an inert writer: with the flag ON -- which is mai, and no
+ *    tenant -- it is a live config writer, and it was the only
+ *    `writer=dev-fake-provider-reconcile` overwrite on every mai boot across
+ *    deploys #23-#25 because its change gate was key-order sensitive. The
+ *    enabled path, both agent-files modes and the key-order case are pinned in
+ *    `dev-fake-boot-idempotency.test.ts`; read that before concluding anything
+ *    about this writer from the line above.
  *  - `cleanupLegacyModelKeys` -- gated on the routing store's `migratedFrom`
  *    marker, and there is no routing.db in a throwaway state dir. Its keys
  *    (`agents.defaults.model`, `agents.list[].model`) are deliberately absent
