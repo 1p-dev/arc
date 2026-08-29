@@ -229,6 +229,10 @@
       "types": "./dist/plugin-sdk/easy-fold.d.ts",
       "default": "./dist/plugin-sdk/easy-fold.js"
     },
+    "./plugin-sdk/easy-forge-templates": {
+      "types": "./dist/plugin-sdk/easy-forge-templates.d.ts",
+      "default": "./dist/plugin-sdk/easy-forge-templates.js"
+    },
     "./plugin-sdk/easy-gateway": {
       "types": "./dist/plugin-sdk/easy-gateway.d.ts",
       "default": "./dist/plugin-sdk/easy-gateway.js"

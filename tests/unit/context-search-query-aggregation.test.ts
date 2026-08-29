@@ -42,8 +42,8 @@ vi.mock("../../plugin/src/skills-sync.js", async (importOriginal) => ({
   searchSkills: mocks.searchSkills,
 }));
 
-vi.mock("../../plugin/src/forge-templates.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../plugin/src/forge-templates.js")>()),
+vi.mock("../../easyclaw/src/agents/forge/template-search.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/forge/template-search.js")>()),
   searchForgeTemplates: mocks.searchForgeTemplates,
 }));
 

@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { scoreAgent, tokenise } from "../../plugin/src/forge-templates.js";
+import { scoreAgent, tokenise } from "../../easyclaw/src/agents/forge/template-search.js";
 import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
 
 const NO_SYNONYMS: Record<string, string[]> = {};

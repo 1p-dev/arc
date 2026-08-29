@@ -10,7 +10,7 @@ import {
   tokenise,
   scoreTemplate,
   matchesToken,
-} from "../../plugin/src/forge-templates.js";
+} from "../../easyclaw/src/agents/forge/template-search.js";
 import type { AgentTemplate } from "../../easyclaw/src/agents/template-registry.js";
 
 function makeTemplate(overrides: Partial<AgentTemplate>): AgentTemplate {

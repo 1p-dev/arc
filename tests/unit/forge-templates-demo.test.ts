@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { tokenise, scoreTemplate } from "../../plugin/src/forge-templates.js";
+import { tokenise, scoreTemplate } from "../../easyclaw/src/agents/forge/template-search.js";
 import type { AgentTemplateSummary } from "../../easyclaw/src/agents/template-registry.js";
 
 const templates: AgentTemplateSummary[] = [

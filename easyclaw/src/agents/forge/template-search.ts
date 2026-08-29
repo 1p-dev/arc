@@ -17,12 +17,17 @@
  * section (description, strengths, capabilities, will-nots, skills) that
  * context_search's verbose mode returns for each hit. This used to be the
  * per-entry renderer of the retired build-time CATALOGUE.md.
+ *
+ * Moved out of `plugin/src/forge-templates.ts` by chunk 13, once chunk 08 had
+ * moved `template-registry.ts`: gateway code reaches the registry directly
+ * rather than through the `easy-templates` seam. Plugin code reaches this
+ * module through `easy/plugin-sdk/easy-forge-templates`.
  */
 
 import {
   listTemplatesLite,
   type ForgeTemplateLite,
-} from "easy/plugin-sdk/easy-templates";
+} from "../template-registry.js";
 
 // ---------------------------------------------------------------------------
 // Types

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { SYNONYMS, buildIdf, scoreTemplate } from "../../plugin/src/forge-templates.js";
+import { SYNONYMS, buildIdf, scoreTemplate } from "../../easyclaw/src/agents/forge/template-search.js";
 import type { ForgeTemplateLite } from "easy/plugin-sdk/easy-templates";
 
 /**

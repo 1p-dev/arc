@@ -59,7 +59,7 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
     try {
       const query = typeof params?.query === "string" ? params.query : "website builder";
       const limit = typeof params?.limit === "number" ? params.limit : 8;
-      const { searchForgeTemplates } = await import("../forge-templates.js");
+      const { searchForgeTemplates } = await import("easy/plugin-sdk/easy-forge-templates");
       const results = await searchForgeTemplates(query, limit);
       respond(true, {
         query,

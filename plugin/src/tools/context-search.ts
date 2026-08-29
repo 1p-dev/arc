@@ -51,7 +51,7 @@ import {
   searchForgeTemplates,
   listForgeTemplatesByCategory,
   renderTemplateSection,
-} from "../forge-templates.js";
+} from "easy/plugin-sdk/easy-forge-templates";
 import { getAgentWorkspaceIdSync, workspaceGetDefault } from "easy/plugin-sdk/easy-workspaces";
 import {
   type FoldSearchResult,
@@ -1749,7 +1749,7 @@ async function searchAgentsProvider(
   limit: number,
   projectScope?: ProjectContextSearchScope,
 ): Promise<UnifiedResult[]> {
-  const { tokenise, SYNONYMS, scoreAgent } = await import("../forge-templates.js");
+  const { tokenise, SYNONYMS, scoreAgent } = await import("easy/plugin-sdk/easy-forge-templates");
   const { isAgentSandboxed } = await import("easy/plugin-sdk/easy-agents");
   const { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } = await import("easy/plugin-sdk/easy-agents");
   const profiles = getAllAgentProfiles();

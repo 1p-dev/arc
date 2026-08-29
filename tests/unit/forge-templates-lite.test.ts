@@ -27,7 +27,7 @@ import {
   searchForgeTemplates,
   renderTemplateSection,
   listForgeTemplatesByCategory,
-} from "../../plugin/src/forge-templates.js";
+} from "../../easyclaw/src/agents/forge/template-search.js";
 
 const AVATAR = `data:image/webp;base64,${"A".repeat(2000)}`;
 
