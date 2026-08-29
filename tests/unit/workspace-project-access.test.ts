@@ -104,8 +104,17 @@ async function createWorkspace(input: {
   return workspace;
 }
 
-function payload<T = Record<string, unknown>>(result: { content: Array<{ text: string }> }): T {
-  return JSON.parse(result.content[0]!.text) as T;
+// A tool result's blocks are a union: `jsonToolResultWithBlocks` widens the
+// array to `unknown[]` so an image can travel beside the JSON. The first block
+// being the text one is a contract, not a type, so it is checked here rather
+// than asserted away -- a tool that answers with something else is a real
+// failure, and this names it instead of throwing on `undefined.text`.
+function payload<T = Record<string, unknown>>(result: { content: readonly unknown[] }): T {
+  const first = result.content[0];
+  if (typeof (first as { text?: unknown } | undefined)?.text !== "string") {
+    throw new Error(`expected a leading text block, got ${JSON.stringify(first)}`);
+  }
+  return JSON.parse((first as { text: string }).text) as T;
 }
 
 function insertJob(input: {
@@ -456,7 +465,7 @@ describe("Workspace project access", () => {
       access: { scope: "owner", use: true, manage: true },
     });
     const listed = payload<Array<{ id: string; kind: string; projects: unknown[] }>>(
-      await createWorkspaceListTool(context).execute("call", {}),
+      await createWorkspaceListTool(context).execute(),
     );
     expect(listed.find((workspace) => workspace.id === owned.id)).toMatchObject({
       kind: "agent",
@@ -624,7 +633,7 @@ describe("Workspace project access", () => {
         isDefaultWorkspace: boolean;
       }>;
     }>>(
-      await createWorkspaceListTool(context).execute("call", {}),
+      await createWorkspaceListTool(context).execute(),
     );
     expect(listed.map((workspace) => workspace.id)).toEqual(
       expect.arrayContaining([readable.id, writable.id]),

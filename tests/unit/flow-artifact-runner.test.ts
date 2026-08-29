@@ -30,6 +30,20 @@ let tmpDir: string;
 let tmpDb: string;
 let previousAppDataRoot: string | undefined;
 
+/**
+ * `FlowEvent.payload` is the raw JSON blob column and is typed `unknown` at the
+ * source, which is honest: the shape depends on the event kind. Read fields
+ * through this rather than casting the event, so a payload that is not an
+ * object fails here by name instead of somewhere downstream as `undefined`.
+ */
+function payloadOf(event: { payload: unknown } | undefined): Record<string, unknown> {
+  const payload = event?.payload;
+  if (payload === null || typeof payload !== "object") {
+    throw new Error(`flow event payload is not an object: ${JSON.stringify(payload)}`);
+  }
+  return payload as Record<string, unknown>;
+}
+
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-artifact-runner-"));
   tmpDb = nodePath.join(tmpDir, "test.db");
@@ -500,7 +514,7 @@ describe("flow artifact runner", () => {
       await waitFor(() => getRun(runId)?.status === "completed");
       const output = listEvents({ runId })
         .filter((event) => event.kind === "artifact_stdout")
-        .map((event) => String(event.payload.text ?? ""))
+        .map((event) => String(payloadOf(event).text ?? ""))
         .join("");
       expect(output).toContain("{}");
       expect(output).not.toContain("must-not-leak");
@@ -545,7 +559,7 @@ describe("flow artifact runner", () => {
       await waitFor(() => getRun(runId)?.status === "completed");
       const output = listEvents({ runId })
         .filter((event) => event.kind === "artifact_stdout")
-        .map((event) => String(event.payload.text ?? ""))
+        .map((event) => String(payloadOf(event).text ?? ""))
         .join("");
       expect(output).toContain(
         JSON.stringify({ legacy: "legacy-flow-value", gateway: false, declaredControl: false }),
@@ -595,7 +609,7 @@ describe("flow artifact runner", () => {
     await waitFor(() => getRun(runId)?.status === "completed");
     const output = listEvents({ runId })
       .filter((event) => event.kind === "artifact_stdout")
-      .map((event) => String(event.payload.text ?? ""))
+      .map((event) => String(payloadOf(event).text ?? ""))
       .join("");
     expect(output).toContain(JSON.stringify({ vaultBindings: null }));
   });
@@ -846,8 +860,8 @@ describe("flow artifact runner", () => {
       .find((event) => event.kind === "artifact_started");
     const secondStarted = listEvents({ runId: second.id })
       .find((event) => event.kind === "artifact_started");
-    const firstDir = String(firstStarted?.payload.appDataDir);
-    const secondDir = String(secondStarted?.payload.appDataDir);
+    const firstDir = String(payloadOf(firstStarted).appDataDir);
+    const secondDir = String(payloadOf(secondStarted).appDataDir);
     expect(firstDir).toBe(nodePath.join(
       process.env.FLOWDOWN_APP_DATA_ROOT!,
       "ws_test",
@@ -939,7 +953,10 @@ describe("flow artifact runner", () => {
     });
     const stdoutText = events
       .filter((event) => event.kind === "artifact_stdout")
-      .map((event) => (typeof event.payload.text === "string" ? event.payload.text : ""))
+      .map((event) => {
+        const text = payloadOf(event).text;
+        return typeof text === "string" ? text : "";
+      })
       .join("");
     expect(stdoutText).toContain("cli-status 0");
   });
@@ -995,7 +1012,10 @@ describe("flow artifact runner", () => {
       expect(nodeFs.statSync(cliPath).mode & 0o111).toBe(0o111);
       const stdoutText = events
         .filter((event) => event.kind === "artifact_stdout")
-        .map((event) => (typeof event.payload.text === "string" ? event.payload.text : ""))
+        .map((event) => {
+          const text = payloadOf(event).text;
+          return typeof text === "string" ? text : "";
+        })
         .join("");
       expect(stdoutText).toContain("direct-cli-status 0");
     } finally {

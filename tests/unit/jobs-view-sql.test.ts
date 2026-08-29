@@ -175,7 +175,9 @@ async function seedAllStates(): Promise<void> {
   // active + pendingReview → needs_input
   await put(job("needs-pending", {
     status: "active", updatedAt: FRESH, createdAt: createdAt(),
-    orchestrator: { pendingReview: { summary: "Approve plan?" } },
+    orchestrator: {
+      pendingReview: { summary: "Approve plan?", questions: ["Approve plan?"], requestedAt: FRESH },
+    },
   }));
   // completed but needsOperatorAt → needs_input (authoritative across status)
   await put(job("needs-operator-completed", {
@@ -201,12 +203,16 @@ async function seedAllStates(): Promise<void> {
   // archived even with a stale pendingReview → archived only (needs_input excludes archived)
   await put(job("archived-with-pending", {
     status: "archived", updatedAt: FRESH, createdAt: createdAt(),
-    orchestrator: { pendingReview: { summary: "stranded" } },
+    orchestrator: {
+      pendingReview: { summary: "stranded", questions: ["stranded"], requestedAt: STALE },
+    },
   }));
   // completed with an unanswered pendingReview → needs_input (stranded question)
   await put(job("completed-pending", {
     status: "completed", updatedAt: FRESH, createdAt: createdAt(),
-    orchestrator: { pendingReview: { summary: "Need a decision" } },
+    orchestrator: {
+      pendingReview: { summary: "Need a decision", questions: ["Need a decision"], requestedAt: FRESH },
+    },
   }));
 }
 

@@ -14,11 +14,15 @@ import {
   formatCredentialDegradationAlert,
   handleCredentialDegradation,
 } from "../../plugin/src/credential-degradation-watcher.js";
+import type { CredentialDegradationEvent } from "easy/plugin-sdk/vault";
 
 const api = { logger: { warn: vi.fn() } } as never;
 
-const event = {
-  reason: "startup" as const,
+// Typed as the event the watcher is actually handed, so the fixture's warning
+// codes are checked against `SecretResolverWarningCode` rather than widened to
+// `string` by inference.
+const event: CredentialDegradationEvent = {
+  reason: "startup",
   atMs: 123,
   consumers: [
     {

@@ -4,8 +4,15 @@ import { VaultAccessDeniedError } from "../../easyclaw/src/vault/service.js";
 import { MAIN_EXTRA_TOOLS } from "easy/plugin-sdk/tool-policy";
 import { searchTools } from "easy/plugin-sdk/easy-tool-registry";
 
-function output(result: { content: Array<{ text: string }> }) {
-  return JSON.parse(result.content[0]!.text) as Record<string, unknown>;
+// `AgentToolResult` blocks are `TextContent | ImageContent`, so the leading
+// block is the text one by contract, not by type. Checked rather than asserted:
+// a result that leads with an image is a real failure, and this says so.
+function output(result: { content: readonly unknown[] }) {
+  const first = result.content[0];
+  if (typeof (first as { text?: unknown } | undefined)?.text !== "string") {
+    throw new Error(`expected a leading text block, got ${JSON.stringify(first)}`);
+  }
+  return JSON.parse((first as { text: string }).text) as Record<string, unknown>;
 }
 
 function runtime() {

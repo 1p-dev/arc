@@ -60,6 +60,17 @@ function textPayload(result: { content: Array<{ text: string }> }): Record<strin
   return JSON.parse(result.content[0]!.text) as Record<string, any>;
 }
 
+// `details` rides only on the tool's error arm, so reading it off the result
+// union is the test assuming the call failed. Narrowed here instead: this says
+// "an error result was expected" and fails with the successful payload in hand.
+function errorDetails(result: { content: unknown; details?: unknown }): Record<string, unknown> {
+  const details = result.details;
+  if (details === null || typeof details !== "object") {
+    throw new Error(`expected an error result carrying details, got ${JSON.stringify(result)}`);
+  }
+  return details as Record<string, unknown>;
+}
+
 async function runQuery(result: RecentLinesResult, params: Record<string, unknown> = {}) {
   const readRecentLines = vi.fn(async () => result);
   const tool = createLogsQueryTool({ readRecentLines, now: () => NOW });
@@ -167,7 +178,7 @@ describe("logs_query", () => {
       until: "1d",
     });
 
-    expect(response.details).toMatchObject({
+    expect(errorDetails(response)).toMatchObject({
       status: "error",
       error: "invalid_time_range",
     });
@@ -243,11 +254,11 @@ describe("logs_query", () => {
 
     const { response, payload } = await runQuery(unavailable, { level: "warn" });
 
-    expect(response.details).toMatchObject({
+    expect(errorDetails(response)).toMatchObject({
       status: "error",
       error: "logs_unavailable",
     });
-    expect(payload).toEqual(response.details);
+    expect(payload).toEqual(errorDetails(response));
   });
 
   it("reports incomplete results when the bounded source scan truncates or has read errors", async () => {
