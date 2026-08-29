@@ -212,6 +212,11 @@ describe("setAgentToolConfig", () => {
     });
     loadToolConfigCache();
     const before = readBytes();
+    // Backdate the file: identical bytes alone would not tell a skipped write
+    // from a rewrite of the same content, and only the second touches mtime.
+    const pinned = new Date(Date.now() - 60_000);
+    fs.utimesSync(statePath, pinned, pinned);
+    const beforeMtime = fs.statSync(statePath).mtimeMs;
 
     // Unsorted and duplicated on the way in: the comparison is against the
     // normalised entry the store would write, not against the caller's lists.
@@ -222,13 +227,15 @@ describe("setAgentToolConfig", () => {
     });
 
     expect(readBytes()).toBe(before);
+    expect(fs.statSync(statePath).mtimeMs).toBe(beforeMtime);
     expect(stored).toEqual({ group: "worker", alsoAllow: ["a", "b"], deny: ["z"], updatedAt: 1000 });
     expect(getAgentToolConfig("a")).toEqual(stored);
 
-    // Control: the same fixture accepts a write, so the unchanged bytes above
-    // mean "no write", not "cannot write".
+    // Control: the same fixture accepts a write, so the unchanged bytes and
+    // mtime above mean "no write", not "cannot write".
     await setAgentToolConfig("control", { group: "worker" });
     expect(readBytes()).not.toBe(before);
+    expect(fs.statSync(statePath).mtimeMs).not.toBe(beforeMtime);
   });
 
   it("rewrites and re-stamps when the group, the allows or the denies differ", async () => {
