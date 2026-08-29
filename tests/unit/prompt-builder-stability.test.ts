@@ -177,7 +177,7 @@ vi.mock("easy/plugin-sdk/easy-jobs", () => ({
   updateRun: async () => undefined,
 }));
 
-vi.mock("../../plugin/src/job-prompt.js", () => ({
+vi.mock("easy/plugin-sdk/easy-jobs-core", () => ({
   buildJobSystemPrompt: async () => "",
 }));
 

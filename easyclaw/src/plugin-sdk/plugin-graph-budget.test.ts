@@ -365,15 +365,19 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // and worker reads on waking.
     // Its own row rather than a widening of `easy-jobs`, and the reason is the
     // size of it: the STORE's graph is 136 modules, while this one reaches the
-    // session store (transcript resolution), the sandbox constraint builder and
-    // the Workspace file layer, and lands at 3,636 -- the same order as
-    // `easy-skills` (3,585) and `easy-session-index` (3,980), all of which reach
-    // the config graph and the plugin runtime through it. Folding the two
+    // session store (transcript resolution), the sandbox constraint builder,
+    // the Workspace file layer and the agent registry the coordinator's
+    // Available Agents block is built from. It lands at 3,640 -- the same order
+    // as `easy-skills` (3,585) and `easy-session-index` (3,980), all of which
+    // reach the config graph and the plugin runtime through it. Folding the two
     // together would have hidden the store's 136 inside this number and tied
     // the store seam's retirement to this one's.
+    // The prompt builders are the last +4 (3,636 -> 3,640): the agent registry's
+    // profiles and the package-root resolver the template assets are read
+    // through. Everything else they touch was already here.
     // Measured 2026-08-29 with the metafile method above; reaches no channel
     // extension.
-    { subpath: "easy-jobs-core", modules: 3636 },
+    { subpath: "easy-jobs-core", modules: 3640 },
   ];
 
 describe("migration seam import graph budget", () => {

@@ -1,25 +1,24 @@
-// Characterisation pins for job-prompt (chunk 15 series 2).
+// The coordinator's first-turn and resume prompts.
 //
 // These two builders produce the first thing a coordinator ever reads and the
 // first thing it reads on every resume. Prompt bytes are a frozen contract, so
 // what is pinned here is the STRUCTURE and every conditional branch: which
 // template is loaded, which placeholders are interpolated, which blocks appear
 // and in what order, and where the clipping falls. The templates themselves
-// (plugin/prompts/*.md) are pinned by their opening lines, so a move of the
-// asset that changed a byte would show up here.
+// (assets/jobs/*.md) are pinned by their opening lines, so an edit to an asset
+// that changed a byte would show up here.
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { createProject, linkEntity } from "easy/plugin-sdk/projects";
-import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  buildJobResumePrompt,
-  buildJobSystemPrompt,
-  formatTaskWorkspaceRefs,
-} from "../../plugin/src/job-prompt.js";
+  closeOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import type { Job, Run, Task } from "../../orchestration/types.js";
+import { createProject, linkEntity } from "../../projects/store.js";
+import { buildJobResumePrompt, buildJobSystemPrompt, formatTaskWorkspaceRefs } from "./prompt.js";
 
 const T = "2026-08-01T00:00:00.000Z";
 
@@ -27,14 +26,14 @@ let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "jobs-core-prompt-"));
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
   const project = createProject({ name: "Acme" });
   linkEntity("job", "job-1", project.id);
 });
 
 afterEach(() => {
-  closeDb();
-  setDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -50,7 +49,9 @@ function job(over: Partial<Job> = {}): Job {
     status: "active",
     createdAt: T,
     updatedAt: T,
-    workspaces: [{ provider: "local", uri: "/w", path: "jobs/x", workspaceId: "ws-1", label: "Main" }],
+    workspaces: [
+      { provider: "local", uri: "/w", path: "jobs/x", workspaceId: "ws-1", label: "Main" },
+    ],
     team: {
       coordinator: { agentId: "coord", role: "lead", mode: "normal" },
       members: [],
@@ -90,7 +91,10 @@ function task(over: Partial<Task> = {}): Task {
   };
 }
 
-function teamWith(config: Partial<Job["team"]["config"]>, members: Job["team"]["members"] = []): Job["team"] {
+function teamWith(
+  config: Partial<Job["team"]["config"]>,
+  members: Job["team"]["members"] = [],
+): Job["team"] {
   return {
     coordinator: { agentId: "coord", role: "lead", mode: "normal" },
     members,
@@ -216,7 +220,9 @@ describe("buildJobSystemPrompt", () => {
   });
 
   it("adds the consultation block only when planning is required", async () => {
-    expect(await buildJobSystemPrompt(job(), run(), "s")).not.toContain("## Operator Consultation Required");
+    expect(await buildJobSystemPrompt(job(), run(), "s")).not.toContain(
+      "## Operator Consultation Required",
+    );
     const text = await buildJobSystemPrompt(
       job({ team: teamWith({ requirePlanning: true }) }),
       run(),
@@ -284,9 +290,9 @@ describe("buildJobSystemPrompt", () => {
 describe("buildJobResumePrompt", () => {
   it("loads the resume template, prefixes it and interpolates the job title", async () => {
     const text = await buildJobResumePrompt(job(), []);
-    expect(text.startsWith('[Subagent Context] You are resuming coordination of job: "Ship the thing".')).toBe(
-      true,
-    );
+    expect(
+      text.startsWith('[Subagent Context] You are resuming coordination of job: "Ship the thing".'),
+    ).toBe(true);
     expect(text).not.toContain("{{jobTitle}}");
     expect(text.endsWith("\nJob ID: job-1")).toBe(true);
   });
@@ -294,7 +300,12 @@ describe("buildJobResumePrompt", () => {
   it("surfaces the resume reason, which is where an operator's answer arrives", async () => {
     // Without this the coordinator resumes blind, sees no answer and
     // re-escalates the same question (invoice-chaser 0e9b0a28).
-    const text = await buildJobResumePrompt(job(), [], undefined, "The operator said: use haiku form");
+    const text = await buildJobResumePrompt(
+      job(),
+      [],
+      undefined,
+      "The operator said: use haiku form",
+    );
     expect(text).toContain("## Why you're being resumed");
     expect(text).toContain("The operator said: use haiku form");
   });
@@ -338,7 +349,9 @@ describe("buildJobResumePrompt", () => {
   it("always tells the coordinator to prefer resuming a worker over spawning one", async () => {
     const text = await buildJobResumePrompt(job(), []);
     expect(text).toContain("worker_list({ jobId, runId, includeTerminal: true })");
-    expect(text).toContain("Prefer resuming an existing worker session over spawning a replacement.");
+    expect(text).toContain(
+      "Prefer resuming an existing worker session over spawning a replacement.",
+    );
   });
 
   it("names a previous session when there was one, and warns off session_digest", async () => {

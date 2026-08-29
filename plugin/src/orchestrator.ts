@@ -18,6 +18,7 @@ import {
 import { withJobLock } from "./job-mutex.js";
 import { resolveJobOperatorSession } from "./job-operator-address.js";
 import {
+  buildJobResumePrompt,
   classifyTerminal,
   clearOperatorAttention,
   ensureJobWorkspace,
@@ -26,7 +27,6 @@ import {
   resumeBudgetExhausted,
   transcriptAgeMs,
 } from "easy/plugin-sdk/easy-jobs-core";
-import { buildJobResumePrompt } from "./job-prompt.js";
 import { pollRunningSyncOperations } from "easy/plugin-sdk/easy-workspaces";
 import { createTaggedLogger, type TaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { chainCapacityHold, providerCapacityHold } from "./provider-capacity.js";

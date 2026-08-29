@@ -60,9 +60,9 @@ import { buildComponentVersionsSection } from "../component-versions.js";
 import { buildSystemPathPromptSections } from "../system-paths-prompt.js";
 import { isCoordinatorAgent, isOrchestrationAgent } from "easy/plugin-sdk/easy-tool-registry";
 import { listJobs, listRuns, listTasks, saveJob, updateRun } from "easy/plugin-sdk/easy-jobs";
-import { buildJobSystemPrompt } from "../job-prompt.js";
 import {
   buildCoordinatorContext,
+  buildJobSystemPrompt,
   buildTaskWorkerContext,
   ensureJobWorkspace,
   ensureJobWorkspaceSelection,

@@ -31,6 +31,7 @@ import {
 } from "easy/plugin-sdk/easy-jobs";
 import {
   backfillRunSessionKeys,
+  buildJobResumePrompt,
   clearOperatorAttention,
   deriveRunStatus,
   ensureJobWorkspace,
@@ -43,7 +44,6 @@ import {
 import { withJobLock } from "../job-mutex.js";
 import { resumeJob } from "../orchestrator.js";
 import { createTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { buildJobResumePrompt } from "../job-prompt.js";
 import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
 import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
 import {

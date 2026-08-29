@@ -120,7 +120,7 @@ describe("every #639 site still routes through the helper", () => {
     { file: "easyclaw/src/workspaces/mounts.ts", caps: [140] },
     { file: "plugin/src/tools/oc-vault.ts", caps: [299] },
     { file: "easyclaw/src/workspaces/sync.ts", caps: [600] },
-    { file: "plugin/src/job-prompt.ts", caps: [600, 200] },
+    { file: "easyclaw/src/jobs/model/prompt.ts", caps: [600, 200] },
     { file: "easyclaw/src/jobs/model/coordination-context.ts", caps: [800] },
   ];
 
