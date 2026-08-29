@@ -31,6 +31,24 @@ describe("alias target allowlist", () => {
     }
   });
 
+  it("says why in words the author can act on, and names no source path", () => {
+    // The reason reaches the authoring agent as `unaliasable_target`, so it is
+    // a contract, not a log line. It names the CONSTANT, because that is what
+    // an author needs; it must not name a file, which goes stale the next time
+    // the code moves -- as it did, silently, when this module moved into the
+    // gateway.
+    const reason = aliasTargetRejectionReason("some_future_tool")!;
+    expect(reason).toBe(
+      "'some_future_tool' is not on the alias-target allowlist (ALIAS_TARGET_ALLOWLIST); widening it is an explicit operator decision",
+    );
+    for (const name of ["read", "exec", "whoami", "some_future_tool", "sandbox_x", ""]) {
+      const message = aliasTargetRejectionReason(name) ?? "";
+      expect(message, `${name} reason must not carry a source path`).not.toMatch(
+        /(^|[\s(])(plugin|easyclaw|src)\/|\.ts\b/,
+      );
+    }
+  });
+
   it("accepts the allowlisted targets", () => {
     for (const name of ALIAS_TARGET_ALLOWLIST) {
       expect(aliasTargetRejectionReason(name), `${name} is allowlisted`).toBeNull();

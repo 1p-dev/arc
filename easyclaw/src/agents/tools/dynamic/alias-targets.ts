@@ -120,7 +120,12 @@ export function aliasTargetRejectionReason(target: string): string | null {
   if (NEVER_ALIASABLE.has(target)) return `'${target}' is never aliasable (exec/vault/admin-class tool)`;
   if (isOwnerOnlyTool(target)) return `'${target}' is owner-only and never aliasable`;
   if (!ALIAS_TARGET_ALLOWLIST.has(target)) {
-    return `'${target}' is not on the alias-target allowlist (ALIAS_TARGET_ALLOWLIST in easyclaw/src/agents/tools/dynamic/alias-targets.ts); widening it is an explicit operator decision`;
+    // Agent-visible text: no code path. It named one before, and the move
+    // rewrote it as a source path, which is a boundary change nobody asked
+    // for. The constant's NAME is what an author needs; where it lives is the
+    // operator's problem, and a path in agent-facing text goes stale on the
+    // next move (skill-first-principles). Pinned by `alias-target-allowlist`.
+    return `'${target}' is not on the alias-target allowlist (ALIAS_TARGET_ALLOWLIST); widening it is an explicit operator decision`;
   }
   return null;
 }
