@@ -1,0 +1,178 @@
+/**
+ * The precedence chain, colocated with the resolver it covers. Row B4 of
+ * .local/plugin-migration/10-skills/TESTS.md: the jail legs had no direct test
+ * while the module lived in the plugin -- they were only ever exercised through
+ * the visibility resolver above them.
+ *
+ * Directories come from `EASY_HOME` through the canon, never a literal, so the
+ * two config-home spellings and the k8s / bare-metal layouts stay decided in one
+ * place. The catalog and the projects store are mocked at their own modules,
+ * which is what this file imports.
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const stubs = vi.hoisted(() => ({
+  workspaceHits: new Map<string, string>(),
+  sessionProject: undefined as string | undefined,
+  role: null as string | null,
+}));
+
+vi.mock("./catalog/wiring.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  catalogResolve: async () => null,
+  catalogWorkspaceSkillFileByDir: async (workspaceDir: string, name: string) =>
+    stubs.workspaceHits.get(`${workspaceDir}::${name}`) ?? null,
+}));
+
+vi.mock("../../projects/store.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getSessionProjectId: () => stubs.sessionProject,
+}));
+
+vi.mock("./agent-skill-role.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveAgentSkillRole: () => stubs.role,
+}));
+
+import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
+import { PASSTHROUGH_AGENT_ID } from "../../projects/store.js";
+import { resolveActiveProjectId, resolveSkillWithContext, resolveWorkspaceSkill } from "./resolution.js";
+
+let home: string;
+let previousHome: string | undefined;
+let workspace: string;
+
+function place(dir: string, name: string, marker: string): string {
+  mkdirSync(join(dir, name), { recursive: true });
+  const file = join(dir, name, "SKILL.md");
+  writeFileSync(file, marker, "utf8");
+  return file;
+}
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "skill-resolution-"));
+  previousHome = process.env.EASY_HOME;
+  process.env.EASY_HOME = home;
+  mkdirSync(join(home, ".openclaw"), { recursive: true });
+  workspace = join(home, "workspace");
+  mkdirSync(join(workspace, "skills"), { recursive: true });
+  stubs.workspaceHits = new Map();
+  stubs.sessionProject = undefined;
+  stubs.role = null;
+});
+
+afterEach(() => {
+  if (previousHome === undefined) delete process.env.EASY_HOME;
+  else process.env.EASY_HOME = previousHome;
+  rmSync(home, { recursive: true, force: true });
+});
+
+describe("the precedence chain", () => {
+  it("walks role, then custom, then global, then child", async () => {
+    stubs.role = "main";
+    place(easyConfigHomePath("skills-main"), "role-only", "ROLE");
+    place(resolveEasyCustomSkillsDir(), "custom-only", "CUSTOM");
+    place(easyConfigHomePath("skills"), "global-only", "GLOBAL");
+    place(easyConfigHomePath("skill-data"), "child-only", "CHILD");
+
+    for (const [name, content, source] of [
+      ["role-only", "ROLE", "global/main"],
+      ["custom-only", "CUSTOM", "custom"],
+      ["global-only", "GLOBAL", "global"],
+      ["child-only", "CHILD", "child"],
+    ] as const) {
+      await expect(resolveSkillWithContext(name, { agentId: "a" })).resolves.toMatchObject({
+        content,
+        source,
+      });
+    }
+    await expect(resolveSkillWithContext("nowhere", { agentId: "a" })).resolves.toBeNull();
+  });
+
+  it("prefers the stronger rung when a name exists on several", async () => {
+    stubs.role = "main";
+    place(easyConfigHomePath("skills-main"), "everywhere", "ROLE");
+    place(resolveEasyCustomSkillsDir(), "everywhere", "CUSTOM");
+    place(easyConfigHomePath("skills"), "everywhere", "GLOBAL");
+
+    await expect(resolveSkillWithContext("everywhere", { agentId: "a" })).resolves.toMatchObject({
+      content: "ROLE",
+    });
+  });
+
+  it("puts the agent's own workspace ahead of every shared rung", async () => {
+    const file = place(join(workspace, "skills"), "shadowed", "WORKSPACE");
+    stubs.workspaceHits.set(`${workspace}::shadowed`, file);
+    place(easyConfigHomePath("skills"), "shadowed", "GLOBAL");
+
+    await expect(
+      resolveSkillWithContext("shadowed", { agentId: "a", workspaceDir: workspace }),
+    ).resolves.toMatchObject({ content: "WORKSPACE", source: "workspace" });
+  });
+});
+
+describe("the jail", () => {
+  it("stops a sandboxed context at the workspace leg", async () => {
+    stubs.role = "main";
+    place(easyConfigHomePath("skills-main"), "role-skill", "ROLE");
+    place(easyConfigHomePath("skills"), "global-skill", "GLOBAL");
+    place(easyConfigHomePath("skill-data"), "child-skill", "CHILD");
+
+    for (const name of ["role-skill", "global-skill", "child-skill"]) {
+      await expect(
+        resolveSkillWithContext(name, { agentId: "a", sandbox: true, workspaceDir: workspace }),
+      ).resolves.toBeNull();
+    }
+
+    // Control: the same context DOES resolve a body inside the jail, so the
+    // nulls above are the boundary and not a broken fixture.
+    const file = place(join(workspace, "skills"), "own", "OWN");
+    stubs.workspaceHits.set(`${workspace}::own`, file);
+    await expect(
+      resolveSkillWithContext("own", { agentId: "a", sandbox: true, workspaceDir: workspace }),
+    ).resolves.toMatchObject({ content: "OWN", source: "workspace" });
+  });
+
+  it("stops the passthrough agent at the workspace leg too", async () => {
+    place(easyConfigHomePath("skills"), "global-skill", "GLOBAL");
+    await expect(
+      resolveSkillWithContext("global-skill", { agentId: PASSTHROUGH_AGENT_ID }),
+    ).resolves.toBeNull();
+    // Control: any other agent id reaches it.
+    await expect(
+      resolveSkillWithContext("global-skill", { agentId: "ordinary" }),
+    ).resolves.toMatchObject({ source: "global" });
+  });
+
+  it("resolves nothing at all for a jailed agent with no workspace", async () => {
+    place(easyConfigHomePath("skills"), "global-skill", "GLOBAL");
+    await expect(
+      resolveSkillWithContext("global-skill", { agentId: "a", sandbox: true }),
+    ).resolves.toBeNull();
+  });
+
+  it("gives a jailed or passthrough context no active project", () => {
+    stubs.sessionProject = "proj-1";
+    expect(resolveActiveProjectId({ sessionKey: "s", agentId: "a" })).toBe("proj-1");
+    expect(resolveActiveProjectId({ sessionKey: "s", agentId: "a", sandbox: true })).toBeUndefined();
+    expect(
+      resolveActiveProjectId({ sessionKey: "s", agentId: PASSTHROUGH_AGENT_ID }),
+    ).toBeUndefined();
+  });
+
+  it("resolveWorkspaceSkill answers only from the workspace", async () => {
+    place(easyConfigHomePath("skills"), "global-skill", "GLOBAL");
+    await expect(resolveWorkspaceSkill("global-skill", workspace)).resolves.toBeNull();
+    await expect(resolveWorkspaceSkill("anything", undefined)).resolves.toBeNull();
+
+    const file = place(join(workspace, "skills"), "own", "OWN");
+    stubs.workspaceHits.set(`${workspace}::own`, file);
+    await expect(resolveWorkspaceSkill("own", workspace)).resolves.toMatchObject({
+      content: "OWN",
+      source: "workspace",
+    });
+  });
+});
