@@ -9,6 +9,19 @@ const coreAuth = vi.hoisted(() => ({
 }));
 const configRuntime = vi.hoisted(() => ({
   loadConfig: vi.fn(() => ({})),
+  // The recorder for "the handler wrote the live config", and the thing the
+  // fail-closed cases assert was never called.
+  //
+  // It used to be a double of `writeConfigFile` on
+  // `openclaw/plugin-sdk/config-runtime`, which onboard-auth.ts does not import
+  // at all: its config writes go through `mutateConfigFile` on
+  // `openclaw/plugin-sdk/easy-config` (-> src/config/mutate.ts, which takes the
+  // writer straight from src/config/io.ts). So the double sat outside the code
+  // path entirely -- the two cases that expect a rewritten config failed, and
+  // the two `not.toHaveBeenCalled` assertions passed without measuring
+  // anything. Third suite bitten by that leftover of 01p's write-path move
+  // (after 01m and agent-delete). The easy-config double below calls this on
+  // every real write, so all four assertions are about the handler again.
   writeConfigFile: vi.fn(),
 }));
 
@@ -34,9 +47,39 @@ vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
   };
 });
 vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => ({
+  // `loadConfig` only: this seam is not onboard-auth's write path, and a double
+  // of its writer here is inert (see the note on configRuntime above).
   ...(await importOriginal<typeof import("openclaw/plugin-sdk/config-runtime")>()),
-  ...configRuntime,
+  loadConfig: configRuntime.loadConfig,
 }));
+// The write path the handler actually uses. `importOriginal` keeps the rest of
+// the seam real (SKIP_WRITE above all, which the mutators return); the one
+// override replaces the gateway's config transaction -- lease, schema
+// validation, agent-file staging, backup ring -- with a read-modify-write over
+// the fixture file, because this suite is about auth-store integrity and which
+// config references survive, not about the transaction. `writeConfigFile` is
+// called with the mutated config exactly when the real helper would persist.
+vi.mock("openclaw/plugin-sdk/easy-config", async (importOriginal) => {
+  const original = await importOriginal<typeof import("openclaw/plugin-sdk/easy-config")>();
+  return {
+    ...original,
+    mutateConfigFile: async (mutator: (config: Record<string, any>) => unknown) => {
+      // `node:fs` inside the factory, not the file's own import: mock factories
+      // are hoisted above it.
+      const nodeFs = await import("node:fs");
+      const config = JSON.parse(nodeFs.readFileSync(paths.configPath, "utf-8")) as Record<
+        string,
+        any
+      >;
+      const outcome = await mutator(config);
+      if (outcome === original.SKIP_WRITE) {
+        return outcome;
+      }
+      await configRuntime.writeConfigFile(config);
+      return outcome;
+    },
+  };
+});
 vi.mock("openclaw/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
