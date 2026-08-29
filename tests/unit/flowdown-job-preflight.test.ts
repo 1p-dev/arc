@@ -66,7 +66,7 @@ import { createTaskSpawnWorkerTool } from "../../plugin/src/tools/task-spawn-wor
 import {
   createWorkspaceEditFileTool,
   createWorkspaceWriteFileTool,
-} from "../../plugin/src/tools/workspace-files.js";
+} from "../../easyclaw/src/workspaces/tools.js";
 import {
   getWorkerRunBySession,
   markWorkerTerminal,

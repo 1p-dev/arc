@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lockKeyFor, withWorkspaceFileLocks } from "../../plugin/src/tools/workspace-files.js";
+import { lockKeyFor, withWorkspaceFileLocks } from "../../easyclaw/src/workspaces/tools.js";
 import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 
 /**

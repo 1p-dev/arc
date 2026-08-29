@@ -20,7 +20,7 @@ import {
   createWorkspaceCloudMkdirTool,
   createWorkspaceCloudStatusTool,
 } from "../../plugin/src/tools/workspace-cloud-tools.js";
-import { createWorkspaceWriteFileTool } from "../../plugin/src/tools/workspace-files.js";
+import { createWorkspaceWriteFileTool } from "../../easyclaw/src/workspaces/tools.js";
 import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
 import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
 

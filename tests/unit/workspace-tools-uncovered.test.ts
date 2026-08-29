@@ -13,7 +13,7 @@ import {
   createWorkspaceSearchTool,
   createWorkspaceShowTool,
   createWorkspaceUpdateTool,
-} from "../../plugin/src/tools/workspace-files.js";
+} from "../../easyclaw/src/workspaces/tools.js";
 import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
 
 /**

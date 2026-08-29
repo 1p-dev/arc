@@ -4,7 +4,7 @@ import { createFilesSearchTool } from "../../plugin/src/tools/files-search.js";
 import {
   createPanelCommandTool,
   createPreviewUrlTool,
-} from "../../plugin/src/tools/workspace-files.js";
+} from "../../easyclaw/src/workspaces/tools.js";
 import { toolErrorResult } from "easy/plugin-sdk/easy-tool-registry";
 
 function textPayload(result: { content: Array<{ text: string }> }) {

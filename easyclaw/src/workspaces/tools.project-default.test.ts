@@ -4,6 +4,12 @@ import * as path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
+ * Moved with the module in chunk 08 series 08r. Both doubles below were
+ * rewritten with it: they named the plugin-sdk seams, which the module no
+ * longer imports now that it is gateway code, and a double of a module the
+ * code does not call is inert -- the suite would then pass or fail for the
+ * wrong reason. `requested` is what proves the access double is still live.
+ *
  * #615, second half: `workspace_write_file` refused without a `workspaceId`,
  * so an agent in a project session had to name a workspace to write at all --
  * and the one it names is the one it knows, its own. It now defaults through
@@ -17,7 +23,7 @@ const SESSION = "agent:main:session-with-project";
 const requested: string[] = [];
 let workspaceRoot = "";
 
-vi.mock("easy/plugin-sdk/runtime", async (importOriginal) => ({
+vi.mock("../agents/session-project-workspace.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveSessionProjectWorkspace: (sessionKey: string) =>
     sessionKey === SESSION
@@ -29,7 +35,7 @@ vi.mock("easy/plugin-sdk/runtime", async (importOriginal) => ({
       : null,
 }));
 
-vi.mock("easy/plugin-sdk/easy-workspaces", async (importOriginal) => ({
+vi.mock("./access.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   requireWorkspaceFileAccess: async (workspaceId: string) => {
     requested.push(workspaceId);
@@ -42,7 +48,7 @@ vi.mock("easy/plugin-sdk/easy-workspaces", async (importOriginal) => ({
 }));
 
 const { createWorkspaceEditFileTool, createWorkspaceWriteFileTool } = await import(
-  "./workspace-files.js"
+  "./tools.js"
 );
 
 describe("workspace_write_file project default", () => {

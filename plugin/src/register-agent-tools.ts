@@ -161,7 +161,7 @@ import {
   createPreviewUrlTool,
   createPanelCommandTool,
   createWorkspaceUpdateTool,
-} from "./tools/workspace-files.js";
+} from "easy/plugin-sdk/easy-workspaces";
 import {
   createWorkspaceCloudStatusTool,
   createWorkspaceCloudConnectTool,

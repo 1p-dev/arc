@@ -1,34 +1,18 @@
 import * as fs from "fs/promises";
-import { resolveSessionProjectWorkspace } from "easy/plugin-sdk/runtime";
 import { lstatSync, realpathSync } from "fs";
 import * as path from "path";
-import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
+
+import { resolveSessionProjectWorkspace } from "../agents/session-project-workspace.js";
+import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
+import { getFlowdownCompileDispatch } from "../flowdown/compile-dispatch-registry.js";
+import { getJob, getJobIdForSession, updatePlanTimestampForWorkspace } from "../jobs/store/jobs.js";
+import { listProjectsForEntity } from "../projects/store.js";
+import type { WorkspaceRef } from "../orchestration/types.js";
 import {
-  ensureDefaultWorkspace,
-  workspaceDelete,
-  workspaceMountList,
-  workspaceUpdate,
-} from "easy/plugin-sdk/easy-workspaces";
-import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
-import {
-  deleteWorkspaceFile,
-  listWorkspaceDirectory,
-  moveWorkspaceFile,
-  readWorkspaceFileBounded,
-  searchWorkspace,
-  writeWorkspaceFileFromPath,
-  writeWorkspaceFileFromText,
-  WORKSPACE_TOOL_INLINE_BYTE_LIMIT,
-  mountShadowConflict,
-} from "easy/plugin-sdk/easy-workspaces";
-import {
-  buildToolPayloadWarning,
-  classifyToolPayload,
-  clearFullRewrites,
-  formatPayloadBytes as formatBytes,
-  recordFullRewrite,
-} from "easy/plugin-sdk/tool-payload-bounds";
-import { buildFileToolContent, isTextMime } from "easy/plugin-sdk/tool-file-content";
+  jsonToolResult as ok,
+  jsonToolResultWithBlocks as okWithBlocks,
+  toolErrorResult as err,
+} from "../agents/tools/registry/tool-result.js";
 import {
   PanelCommandInput,
   PreviewUrlInput,
@@ -41,10 +25,15 @@ import {
   WorkspaceSearchInput,
   WorkspaceShowInput,
   WorkspaceWriteFileInput,
-} from "easy/plugin-sdk/easy-tool-registry";
-import { getJob, getJobIdForSession, updatePlanTimestampForWorkspace } from "easy/plugin-sdk/easy-jobs";
-import { getFlowdownCompileDispatch } from "easy/plugin-sdk/easy-flowdown";
-import { listProjectsForEntity } from "easy/plugin-sdk/projects";
+} from "../agents/tools/registry/tool-schemas.js";
+import {
+  buildToolPayloadWarning,
+  classifyToolPayload,
+  clearFullRewrites,
+  formatPayloadBytes as formatBytes,
+  recordFullRewrite,
+} from "../plugin-sdk/tool-payload-bounds.js";
+import { buildFileToolContent, isTextMime } from "../plugin-sdk/tool-file-content.js";
 import {
   listAccessibleWorkspaces,
   isPathWithinWorkspace,
@@ -54,12 +43,25 @@ import {
   resolveWorkspaceCallerProjectId,
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
-} from "easy/plugin-sdk/easy-workspaces";
+} from "./access.js";
 import {
-  jsonToolResult as ok,
-  jsonToolResultWithBlocks as okWithBlocks,
-  toolErrorResult as err,
-} from "easy/plugin-sdk/easy-tool-registry";
+  deleteWorkspaceFile,
+  listWorkspaceDirectory,
+  moveWorkspaceFile,
+  readWorkspaceFileBounded,
+  searchWorkspace,
+  writeWorkspaceFileFromPath,
+  writeWorkspaceFileFromText,
+  WORKSPACE_TOOL_INLINE_BYTE_LIMIT,
+} from "./files.js";
+import {
+  ensureDefaultWorkspace,
+  workspaceDelete,
+  workspaceMountList,
+  workspaceUpdate,
+} from "./manager.js";
+import { mountShadowConflict } from "./mount-shadow.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -168,9 +170,22 @@ function createKeyedAsyncLock() {
   };
 }
 
-// Shared by workspace_edit_file and workspace_write_file: a write and an edit
-// racing on the same file must wait for each other, not just two edits.
-const workspaceFileLock = createKeyedAsyncLock();
+/**
+ * Shared by workspace_edit_file and workspace_write_file: a write and an edit
+ * racing on the same file must wait for each other, not just two edits.
+ *
+ * Held on the process rather than in module scope. The plugin reaches these
+ * tools through `easy/plugin-sdk/easy-workspaces`, which the plugin loader
+ * evaluates in its own module graph, so a module-scoped map would be two maps:
+ * two callers would each take "the" lock, both read the same bytes, and the
+ * second write would discard the first. Nothing throws when that happens -- the
+ * file is simply missing an edit -- which is why it is a symbol on the shared
+ * singleton rather than a comment asking people to be careful.
+ */
+const workspaceFileLock = resolveGlobalSingleton(
+  Symbol.for("easy.workspaces.file-lock"),
+  () => createKeyedAsyncLock(),
+);
 
 /**
  * Exported for the lock's own tests. NOT on the plugin-sdk seam: the lock is
@@ -591,7 +606,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
       // through sandbox_agent_edit, not this tool directly.
       if (context.agentId && relPath) {
         try {
-          const { isAgentSandboxed } = await import("easy/plugin-sdk/easy-agents");
+          const { isAgentSandboxed } = await import("../agents/sandbox/sandboxed-agents.js");
           if (isAgentSandboxed(context.agentId) && isProtectedSandboxPath(relPath)) {
             return err(
               "protected_path",
@@ -798,7 +813,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
       // either.
       if (context.agentId) {
         try {
-          const { isAgentSandboxed } = await import("easy/plugin-sdk/easy-agents");
+          const { isAgentSandboxed } = await import("../agents/sandbox/sandboxed-agents.js");
           if (isAgentSandboxed(context.agentId) && isProtectedSandboxPath(relPath)) {
             return err(
               "protected_path",
@@ -1355,7 +1370,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
         // ids (e.g. "website-builder" when no such pack exists) get caught
         // with a useful error instead of silently opening a blank preview.
         try {
-          const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
+          const { getTemplate } = await import("../agents/template-registry.js");
           const tmpl = await getTemplate(templateId);
           if (!tmpl) {
             return err(
@@ -1394,7 +1409,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
         // so the gallery still filters on the valid ones.
         if (hasTemplateIds) {
           try {
-            const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
+            const { getTemplate } = await import("../agents/template-registry.js");
             const ids = params.templateIds as string[];
             const invalid: string[] = [];
             for (const id of ids) {

@@ -1111,7 +1111,7 @@ export const PanelCommandInput = {
   properties: {
     command: {
       type: "string",
-      // KEEP IN SYNC with the PANEL_COMMANDS Set in plugin/src/tools/workspace-files.ts.
+      // KEEP IN SYNC with the PANEL_COMMANDS Set in easyclaw/src/workspaces/tools.ts.
       // This enum is the AJV gate -- a command missing here fails validation
       // before the handler runs, no matter what the Set contains.
       enum: [
