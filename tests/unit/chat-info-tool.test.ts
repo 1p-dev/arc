@@ -12,7 +12,8 @@ vi.mock("easy/plugin-sdk/session-transcript", () => ({
   getSessionTranscriptStats: mocks.getSessionTranscriptStats,
 }));
 
-vi.mock("../../plugin/src/session-index.js", () => ({
+vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   sessionIndexGet: mocks.sessionIndexGet,
 }));
 
@@ -28,6 +29,17 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.resolveSessionFile.mockResolvedValue("/state/agents/main/sessions/session-1.jsonl");
 });
+
+// The tool builds its payload through a helper typed Record<string, unknown>,
+// so the result type keeps only `status`. Reading a field back is a check, not
+// a property access, and this says which field was missing when it fails.
+function stringField(result: unknown, key: string): string {
+  const value = (result as Record<string, unknown>)[key];
+  if (typeof value !== "string") {
+    throw new Error(`expected a string ${key}, got ${JSON.stringify(value)}`);
+  }
+  return value;
+}
 
 describe("chat_info", () => {
   it("combines point-read identity, catalogue metadata, and transcript statistics", async () => {
@@ -101,7 +113,7 @@ describe("chat_info", () => {
       updatedAt: "2026-08-13T11:00:00.000Z",
       lastTextAt: "2026-08-13T09:59:00.000Z",
     });
-    expect(result.note).not.toContain("site-context");
+    expect(stringField(result, "note")).not.toContain("site-context");
   });
 
   it("still returns the chat identity when optional indexes are unavailable", async () => {

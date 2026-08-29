@@ -108,7 +108,7 @@ describe("conversation TODO service", () => {
       service.edit(key, [{ id: "a", text: "Stale", status: "completed" }], {
         expectedRevision: 3,
       }),
-    ).rejects.toMatchObject<TodoRevisionConflictError>({ current });
+    ).rejects.toMatchObject({ current } satisfies Partial<TodoRevisionConflictError>);
   });
 
   // #611. Two edits on mai passed mistyped item ids together with

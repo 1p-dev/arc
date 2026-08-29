@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import type { TaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { checkJob, resumeJob } from "../../plugin/src/orchestrator.js";
+import { checkJob, resumeJob, type SubagentRun } from "../../plugin/src/orchestrator.js";
 import {
   getJob,
   insertTask,
@@ -233,7 +233,9 @@ describe("orchestrator state reconciliation", () => {
     expect(stored?.orchestrator?.needsResume).toBe(true);
     expect(stored?.orchestrator?.needsResumeReason).toContain("Approved. Proceed with the build.");
 
-    const subagentRun = vi.fn(async () => ({ runId: "approval-resume" }));
+    // Typed as the SubagentRun it stands in for, so the recorded call carries
+    // the params this case reads back.
+    const subagentRun = vi.fn<SubagentRun>(async () => ({ runId: "approval-resume" }));
     await resumeJob(stored!, subagentRun, makeLogger());
 
     expect(subagentRun).toHaveBeenCalledTimes(1);

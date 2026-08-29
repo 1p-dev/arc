@@ -47,6 +47,16 @@ function body(name: string): string {
   return `---\nname: ${name}\ndescription: Test skill.\n---\n\n# ${name}\n`;
 }
 
+// The skills tools answer through a Record<string, unknown> payload helper, so
+// the result type carries only `status`; the rows are read back with a check.
+function resultsOf(result: unknown): Array<{ name: string }> {
+  const results = (result as { results?: unknown }).results;
+  if (!Array.isArray(results)) {
+    throw new Error(`expected a results list, got ${JSON.stringify(result)}`);
+  }
+  return results as Array<{ name: string }>;
+}
+
 describe("project skill RPCs and tools", () => {
   it("pages metadata, previews through project scope, and mutates visibility/trash", async () => {
     const project = createProject({ name: "RPC project" });
@@ -153,7 +163,7 @@ describe("project skill RPCs and tools", () => {
 
     const search = await createSkillsSearchTool(undefined, "main", sessionKey)
       .execute("search", { query: "agent created" });
-    const result = search.results.find((item: { name: string }) => item.name === "agent-created");
+    const result = resultsOf(search).find((item) => item.name === "agent-created");
     expect(result).toMatchObject({
       source: "project",
       projectId: project.id,

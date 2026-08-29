@@ -123,7 +123,6 @@ describe("applyTransition", () => {
         { kind: "run_started", triggeredBy: "test" },
         { kind: "step_dispatched", step: "First", attemptNo: 1, dispatchId: "d_abc123def456" },
       ],
-      followUp: { kind: "dispatch" },
     };
 
     const updated = await applyTransition(run.id, () => plan);

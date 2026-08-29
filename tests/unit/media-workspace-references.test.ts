@@ -11,9 +11,12 @@ import {
 function createDeps(): WorkspaceMediaReferenceDeps {
   let sequence = 0;
   return {
+    // A WorkspaceMediaFile is { fileName, sourcePath }: the reader resolves a
+    // path for `stage` to copy (media-workspace-references.ts:161, 171), it does
+    // not hand back bytes, so the double now answers with the same shape.
     read: vi.fn(async (reference) => ({
       fileName: reference.fileName,
-      content: Buffer.from(reference.relativePath),
+      sourcePath: `/workspaces/project-files/${reference.relativePath}`,
     })),
     stage: vi.fn(async (file) => `/tmp/easy/staged-${++sequence}-${file.fileName}`),
     remove: vi.fn(async () => {}),
@@ -85,7 +88,7 @@ describe("workspace media references", () => {
   it("returns a structured policy error and removes an earlier staged file on denial", async () => {
     const deps = createDeps();
     vi.mocked(deps.read)
-      .mockResolvedValueOnce({ fileName: "first.png", content: Buffer.from("first") })
+      .mockResolvedValueOnce({ fileName: "first.png", sourcePath: "/workspaces/project-files/first.png" })
       .mockRejectedValueOnce(new Error("workspace_not_found_or_inaccessible"));
 
     const result = await rewriteMediaWorkspaceReferences(

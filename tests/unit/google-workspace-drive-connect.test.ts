@@ -7,9 +7,16 @@ import {
 const DRIVE_USER_EMAIL = "drive-user@example.test"; // pii-ok -- reserved placeholder domain
 import { buildGoogleDriveSetupSessionKey } from "../../plugin/src/google-workspace-drive.js";
 
-function dependencies(status: string) {
+// The dependency contract is not exported, but it is the second parameter of
+// the function under test, so the doubles can be typed from it instead of
+// answering `never` and refusing every per-test override.
+type DriveDeps = Parameters<typeof connectGoogleDriveForWorkspace>[1];
+type DriveReadinessResult = Awaited<ReturnType<DriveDeps["readiness"]>>;
+type DriveDeliveryResult = Awaited<ReturnType<DriveDeps["deliver"]>>;
+
+function dependencies(status: DriveReadinessResult["status"]) {
   return {
-    readiness: vi.fn(async () => ({ status }) as never),
+    readiness: vi.fn(async (): Promise<DriveReadinessResult> => ({ status })),
     rcloneStatus: vi.fn(async () => ({ running: true })),
     connectRemote: vi.fn(() => ({
       id: "remote-1",
@@ -19,7 +26,7 @@ function dependencies(status: string) {
     })),
     ensureSession: vi.fn(async () => undefined),
     assignInitialSessionProject: vi.fn(),
-    deliver: vi.fn(async () => ({ status: "queued" as const })),
+    deliver: vi.fn(async (): Promise<DriveDeliveryResult> => ({ status: "queued" })),
   };
 }
 

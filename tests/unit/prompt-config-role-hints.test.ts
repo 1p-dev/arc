@@ -7,6 +7,7 @@ import {
   getCacheSharedSkillNames,
   getDefaultForceLoadedSkills,
   getDefaultHintedSkills,
+  getDefaultConfig,
   getEffectiveSkillsConfig,
   getEffectiveToolsConfig,
   inferPromptConfigRoleHint,
@@ -125,11 +126,13 @@ describe("prompt-config role inference", () => {
   });
 
   it("adds the TODO skill and tool to existing persisted overrides", () => {
+    // A whole persisted config with the overrides on top, rather than the three
+    // keys the function happens to read: a PromptConfig is what it is handed.
     const config = {
-      version: 2 as const,
+      ...getDefaultConfig("main"),
       skills: { forceLoaded: ["sandbox-agent-core"], hinted: [] },
       tools: { forceLoaded: ["read"], hinted: [] },
-    } as Parameters<typeof getEffectiveSkillsConfig>[0];
+    };
     expect(getEffectiveSkillsConfig(config, "support-bot", true).forceLoaded).toContain("nano-todo");
     expect(getEffectiveSkillsConfig(config, "support-bot", true).forceLoaded).toContain("nano-hosting");
     expect(getEffectiveSkillsConfig(config, "main", false).forceLoaded).toContain("nano-hosting");
@@ -168,13 +171,13 @@ describe("prompt-config role inference", () => {
 
   it("filters retired router names from persisted prompt overrides", () => {
     const config = {
-      version: 2 as const,
+      ...getDefaultConfig("main"),
       skills: {
         forceLoaded: ["context-search", "work-router"],
         hinted: ["context-search", "work-router", "agent-memory"],
       },
       tools: { forceLoaded: [], hinted: [] },
-    } as Parameters<typeof getEffectiveSkillsConfig>[0];
+    };
 
     const effective = getEffectiveSkillsConfig(config, "main", false);
     expect(effective.forceLoaded).not.toContain("context-search");

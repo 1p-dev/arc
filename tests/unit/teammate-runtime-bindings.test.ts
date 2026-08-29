@@ -9,6 +9,10 @@ describe("teammate runtime bindings", () => {
     const send = vi.fn(async () => ({
       status: "accepted" as const,
       runId: "run-1",
+      // A RuntimeSend result carries the delivery identifiers too; without them
+      // the double was a reply no caller can be handed.
+      replyId: "reply-1",
+      deliveryId: "delivery-1",
       threadId: "thread-1",
     }));
     const post = vi.fn(async () => ({ postId: "post-1", threadId: "thread-1" }));

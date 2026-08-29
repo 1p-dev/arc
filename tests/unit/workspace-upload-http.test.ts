@@ -131,7 +131,9 @@ const MODIFIED_AT = "2026-08-01T12:00:00.000Z";
 class CaptureResponse {
   statusCode = 0;
   headers: Record<string, unknown> = {};
-  body = Buffer.alloc(0);
+  // `Buffer.alloc` is Buffer<ArrayBuffer>; the parameter of `end` is a plain
+  // Buffer (ArrayBufferLike), so the field has to be the wider one.
+  body: Buffer = Buffer.alloc(0);
 
   writeHead(statusCode: number, headers?: Record<string, unknown>) {
     this.statusCode = statusCode;

@@ -88,7 +88,10 @@ describe("the sandbox jail floor", () => {
   it("does not silently inherit a new SUPPORT_TOOLS entry", () => {
     // The regression in one assertion: adding to SUPPORT_TOOLS must not widen
     // the jail. Anything in both lists is there because both name it.
-    const inherited = SUPPORT_TOOLS.filter((tool) => !SANDBOX_BUILTINS.includes(tool));
+    // SANDBOX_BUILTINS is a literal-typed list, so membership is asked of it as
+    // a list of names; the assertion is the set difference either way.
+    const builtins: readonly string[] = SANDBOX_BUILTINS;
+    const inherited = SUPPORT_TOOLS.filter((tool) => !builtins.includes(tool));
     expect(inherited).toContain("save_memory");
     expect(inherited).toContain("serve_file");
   });

@@ -267,6 +267,17 @@ describe("jailReadAccess (audience-aware grant checks)", () => {
       threshold_minutes: 60,
       sleep_enabled: true,
       last_sleep_at: null,
+      // The rest of the registry row: jailReadAccess reads only audience and
+      // access_json, but a partial row is not a row the registry ever returns.
+      memory_id: "mem_kb",
+      binding_version: 1,
+      last_sleep_started_at: null,
+      sleep_run_id: null,
+      sleep_pending_snapshot: [],
+      sleep_fault_at: null,
+      sleep_fault_reason: null,
+      space_kind: "shared",
+      owner_agent_id: null,
     };
   }
 

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
 
 const providerAuth = vi.hoisted(() => ({
   isAuthSingleStoreEnabled: vi.fn(),
@@ -28,7 +29,9 @@ import { __testing } from "../../plugin/src/auth-health.js";
 
 describe("auth health OAuth delegation", () => {
   let stateDir: string;
-  let killSpy: ReturnType<typeof vi.spyOn>;
+  // `ReturnType<typeof vi.spyOn>` drops the generics and resolves to the
+  // constraint, which no concrete spy satisfies; name the spied function.
+  let killSpy: MockInstance<typeof process.kill>;
   const previousEnv = {
     OPENCLAW_STATE_DIR: process.env.OPENCLAW_STATE_DIR,
     OPENCLAW_AUTH_SINGLE_STORE: process.env.OPENCLAW_AUTH_SINGLE_STORE,
@@ -96,7 +99,7 @@ describe("auth health OAuth delegation", () => {
       type: "oauth" as const,
       provider: "anthropic",
       expires: Date.now() + 60_000,
-      oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+      oauthRef: { source: "vault" as const, provider: "easy" as const, id: "oauth-item" },
     };
 
     expect(__testing.isOAuthCredential(credential)).toBe(true);

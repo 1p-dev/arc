@@ -135,7 +135,9 @@ const TOKEN = "vault-capture-test-token"; // secret-scan-ok: test fixture
 class CaptureResponse {
   statusCode = 0;
   headers: Record<string, unknown> = {};
-  body = Buffer.alloc(0);
+  // `Buffer.alloc` is Buffer<ArrayBuffer>; the parameter of `end` is a plain
+  // Buffer (ArrayBufferLike), so the field has to be the wider one.
+  body: Buffer = Buffer.alloc(0);
 
   setHeader(name: string, value: unknown) {
     this.headers[name] = value;

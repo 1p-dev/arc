@@ -117,6 +117,17 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
+// `ok()` in memory-system-manage builds its payload from a Record<string,
+// unknown>, so the result type keeps only `status`: the list has to be read back
+// with a check, which also names the failure when the tool answers with an error.
+function systemsOf(result: unknown): Array<Record<string, unknown>> {
+  const systems = (result as { systems?: unknown }).systems;
+  if (!Array.isArray(systems)) {
+    throw new Error(`expected a systems list, got ${JSON.stringify(result)}`);
+  }
+  return systems as Array<Record<string, unknown>>;
+}
+
 describe("global Memory access RPCs", () => {
   it("lists bulk global state and enforces confirmation and shared-only scope", async () => {
     const handlers = new Map<string, (input: any) => Promise<void>>();
@@ -208,7 +219,8 @@ describe("global Memory access RPCs", () => {
 
     const agentList = await createMemorySystemListTool().execute();
     expect(agentList).toMatchObject({ status: "ok", count: 2 });
-    expect(agentList.systems).toEqual(
+    const listedSystems = systemsOf(agentList);
+    expect(listedSystems).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           slug: "shared",
@@ -218,11 +230,7 @@ describe("global Memory access RPCs", () => {
         }),
       ]),
     );
-    expect(
-      (agentList.systems as Array<Record<string, unknown>>).every(
-        (system) => !("system_root" in system),
-      ),
-    ).toBe(true);
+    expect(listedSystems.every((system) => !("system_root" in system))).toBe(true);
 
     await expect(createMemorySystemGetTool().execute("call", { slug: "shared" })).resolves.toMatchObject({
       status: "ok",

@@ -34,6 +34,10 @@ describe("Vault integration reference sources", () => {
     const references = await source.listReferences({
       id: "item-1",
       projectId: "project-1",
+      // Every stored item carries them; the reference sources read the aliases,
+      // but a partial item is not one the vault ever hands out.
+      accessMode: "owner-managed",
+      creator: { principalType: "operator", principalId: "operator", projectId: "project-1" },
       status: "active",
       currentVersion: 1,
       materialFingerprint: "opaque-fingerprint",

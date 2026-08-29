@@ -18,6 +18,7 @@ import { getEffectiveToolsConfig } from "../../plugin/src/prompt-config.js";
 import { recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
 import { createOcVaultManageTool } from "../../plugin/src/tools/oc-vault-manage.js";
 import { createOcVaultTool } from "../../plugin/src/tools/oc-vault.js";
+import type { askOperator } from "../../plugin/src/operatorChannel.js";
 import { resolveToolVisibility } from "../../plugin/src/tools-visibility.js";
 import { createVaultAgentContext, createVaultOperatorContext } from "../../plugin/src/vault-access.js";
 import { vaultClear, vaultInvalidate, vaultResolve, vaultStore } from "../../plugin/src/vault.js";
@@ -410,7 +411,9 @@ describe("secure vault agent tools", () => {
     expect(itemPage.nextCursor).toBeUndefined();
     expect(JSON.stringify(itemPage)).not.toContain(secret);
 
-    const notifyOperator = vi.fn(async () => ({
+    // Declares the ask it is handed, so `mock.calls[n][0]` is that input rather
+    // than an element of the empty tuple a zero-arity mock records.
+    const notifyOperator = vi.fn(async (_ask: Parameters<typeof askOperator>[0]) => ({
       requestId: "vault-request-1",
       token: "request-token", // secret-scan-ok
       deduplicated: false,

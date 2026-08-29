@@ -28,7 +28,9 @@ const WEBP = Buffer.from("RIFF\x04\x00\x00\x00WEBP", "binary");
 class CaptureResponse {
   statusCode = 0;
   headers: Record<string, unknown> = {};
-  body = Buffer.alloc(0);
+  // `Buffer.alloc` is Buffer<ArrayBuffer>; the parameter of `end` is a plain
+  // Buffer (ArrayBufferLike), so the field has to be the wider one.
+  body: Buffer = Buffer.alloc(0);
 
   writeHead(statusCode: number, headers?: Record<string, unknown>) {
     this.statusCode = statusCode;

@@ -141,6 +141,17 @@ function makeApi() {
   };
 }
 
+// `FlowEvent.payload` is the raw JSON blob column, typed `unknown` at the source
+// because the shape depends on the event kind: read fields through this so a
+// payload that is not an object fails here by name.
+function payloadOf(event: { payload: unknown }): Record<string, unknown> {
+  const payload = event.payload;
+  if (payload === null || typeof payload !== "object") {
+    throw new Error(`flow event payload is not an object: ${JSON.stringify(payload)}`);
+  }
+  return payload as Record<string, unknown>;
+}
+
 describe("flow trigger runtime", () => {
   it("derives trigger subscriptions from readable Trigger prose", async () => {
     writeFlow("trigger-readable", [
@@ -522,7 +533,7 @@ describe("flow trigger runtime", () => {
     await waitFor(() => getRun(fired.runId!)?.status === "completed");
     const output = listEvents({ runId: fired.runId! })
       .filter((event) => event.kind === "artifact_stdout")
-      .map((event) => String(event.payload.text ?? ""))
+      .map((event) => String(payloadOf(event).text ?? ""))
       .join("");
     expect(output).toContain("accepted-v1");
     expect(output).not.toContain("rejected-v2");

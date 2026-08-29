@@ -26,7 +26,12 @@ import * as nodeOs from "node:os";
 // binding lookup is deterministic. vi.hoisted lets the mock factory
 // access a top-level variable we can reassign per test.
 const bindingMock = vi.hoisted(() => ({
-  resolveConversationBindingRecord: vi.fn(() => null as unknown),
+  // Declares the conversation ref the resolver is called with, so a per-test
+  // implementation can read it instead of taking an implicit any.
+  resolveConversationBindingRecord: vi.fn(
+    (_conversation: { channel?: string; accountId?: string; conversationId?: string }) =>
+      null as unknown,
+  ),
 }));
 
 vi.mock("easy/plugin-sdk/conversation-runtime", () => ({
@@ -229,7 +234,7 @@ describe("targetResolver — kind: 'operator'", () => {
     });
     // Only the email row will be checked because urgency=normal filters out telegram.
     bindingMock.resolveConversationBindingRecord.mockImplementation((ref) => {
-      if ((ref as { channel?: string }).channel === "email") return activeBinding("agent:main:email:frank");
+      if (ref.channel === "email") return activeBinding("agent:main:email:frank");
       return null;
     });
 

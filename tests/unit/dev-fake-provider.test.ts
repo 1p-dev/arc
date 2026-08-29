@@ -848,8 +848,9 @@ describe("dev-fake-provider HTTP server", () => {
       } as any,
       apiKey: DEV_FAKE_API_KEY, // secret-scan-ok -- loopback fixture placeholder
       signal: new AbortController().signal,
-      reserveTokens: 8_192,
-      maxChunkTokens: 4_000,
+      // `reserveTokens` and `maxChunkTokens` are not parameters of
+      // summarizeInStagesV2 and never were: the sizing it does comes from
+      // contextWindow and parts.
       contextWindow: 64_000,
       expectedNonce: nonce,
       instructionBlocks: ["Preserve exact identifiers."],

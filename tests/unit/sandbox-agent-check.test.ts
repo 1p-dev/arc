@@ -147,7 +147,9 @@ function runSandboxCli(
     ].join("\n"),
     action === "check" ? "cmd_check sandbox-test" : "cmd_repair sandbox-test",
   ].join("\n");
-  const env = {
+  // Typed as the environment it is: an object literal spread of process.env
+  // does not carry its index signature, so the optional keys below vanish.
+  const env: NodeJS.ProcessEnv = {
     ...process.env,
     GATEWAY_USER: "gateway",
     OPENCLAW_CONFIG_PATH: bashPath(configPath),

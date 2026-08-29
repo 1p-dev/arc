@@ -51,7 +51,7 @@ tc-searchidx=0
 #   * `useDefineForClassFields: false`, which easyclaw sets, so a class field
 #     that redeclares a base property was 7 TS2612.
 #
-# What the number measures now: 81 real type errors in files under tests/, and
+# What the number measures now: 40 real type errors in files under tests/, and
 # 12 raised in ../plugin, ../easyclaw and ../flowdown. Removing that last 12
 # would need project references; it is no longer worth it at this size.
 #
@@ -75,4 +75,4 @@ tc-searchidx=0
 # The rest is listed in agency-agent#574, which also replaces the citation this
 # note used to carry: #506 is about CI test collection and never covered this
 # work.
-tc-tests=93
+tc-tests=52

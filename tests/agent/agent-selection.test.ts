@@ -128,7 +128,7 @@ function getClaimedAgentIds(trace: Trace): string[] {
   const agentIds: string[] = [];
   for (const t of allTraces) {
     for (const event of t.events) {
-      if (event.type === "tool_use" && event.toolName === "task_claim" && event.toolArgs) {
+      if (event.type === "tool_call" && event.toolName === "task_claim" && event.toolArgs) {
         const agentId = event.toolArgs.agentId as string | undefined;
         if (agentId) agentIds.push(agentId);
       }
@@ -143,7 +143,7 @@ function getClaimedAgentIds(trace: Trace): string[] {
 function getSpawnedAgentIds(trace: Trace): string[] {
   const agentIds: string[] = [];
   for (const event of trace.events) {
-    if (event.type === "tool_use" && event.toolName === "sessions_spawn" && event.toolArgs) {
+    if (event.type === "tool_call" && event.toolName === "sessions_spawn" && event.toolArgs) {
       const agentId = event.toolArgs.agentId as string | undefined;
       if (agentId) agentIds.push(agentId);
     }

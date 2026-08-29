@@ -25,7 +25,7 @@ export async function getOrCreateSharedSmokeWorkspace(
   );
   const existingId = existing?.id ?? existing?.workspaceId;
   if (existingId) {
-    return { workspaceId: existingId, name: existing.name ?? name };
+    return { workspaceId: existingId, name: existing?.name ?? name };
   }
 
   const created = await client.invokeTool<{

@@ -116,14 +116,17 @@ When a new GitHub notification email arrives in the main inbox.
 Process the input.
 `;
 
-const CHANNEL_INGRESS: FlowdownIngressExpectation[] = [{
+// Held as the channel arm, not the whole union: the cases below spread it and
+// override `channel` or `senderIds`, which the webhook arm does not have.
+const CHANNEL_INGRESS_ENTRY = {
   id: "github-mail",
   kind: "channel",
   channel: "email",
   accountId: "primary",
   senderIds: ["notifications@example.test"], // pii-ok: reserved synthetic test domain.
   messageType: "text",
-}];
+} as const satisfies FlowdownIngressExpectation;
+const CHANNEL_INGRESS: FlowdownIngressExpectation[] = [CHANNEL_INGRESS_ENTRY];
 
 let directory: string;
 let previousWorkspaceBase: string | undefined;
@@ -627,7 +630,7 @@ Process the submission.
       });
       expect(flowdownIngressContractCoversProfile(profile, CHANNEL_INGRESS)).toBe(false);
       expect(flowdownIngressContractCoversProfile(profile, [{
-        ...CHANNEL_INGRESS[0],
+        ...CHANNEL_INGRESS_ENTRY,
         channel: "mattermost",
       }])).toBe(true);
     },
@@ -667,7 +670,7 @@ Do it.
 `, "FLOW.md");
     const profile = classifyFlowdownIngress(wildcardTriggerFlow);
     const wildcardEntry: FlowdownIngressExpectation[] = [{
-      ...CHANNEL_INGRESS[0],
+      ...CHANNEL_INGRESS_ENTRY,
       senderIds: ["*"],
     }];
 

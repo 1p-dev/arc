@@ -760,7 +760,9 @@ describe("Memory Space provider", () => {
       // classifier keys off the leading token, so one throw site exercises them
       // all without pretending to know where each is raised.
       mocks.nestedRootsError = new Error(token);
-      const error = await provider.getSnapshot({ slug: mocks.row.slug }).then(
+      // getSnapshot's type admits a synchronous arm, so the result is settled
+      // before the rejection is read rather than assumed to be a promise.
+      const error = await Promise.resolve(provider.getSnapshot({ slug: mocks.row.slug })).then(
         () => null,
         (thrown: unknown) => thrown,
       );

@@ -70,6 +70,9 @@ describe("plugin tool result contracts", () => {
   it("marks files_search string errors in details without changing their text", async () => {
     const result = await createFilesSearchTool("agent-1").execute("search-1", {});
 
+    // The tool's return type still has a bare-string arm; this case is about the
+    // structured one, so say which arm rather than read through the union.
+    if (typeof result === "string") throw new Error(`expected a structured result, got ${result}`);
     expect(result.content[0]?.text).toBe("files_search: error | keywords required");
     expect(result.details).toEqual({
       status: "error",
