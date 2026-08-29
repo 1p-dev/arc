@@ -192,6 +192,57 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     });
   });
 
+  it("RECORDS what an ORDINARY agent carrying an unknown key does to every later boot", async () => {
+    // The same shape one level up. The sweep strips keys outside
+    // ALLOWED_AGENT_KEYS "to prevent .strict() validation failures", sets
+    // configChanged, and logs the strip -- but the write-back copies only
+    // `tools` and `identity`, so the key survives on disk exactly as Engram's
+    // does. `notAKey` is not in the agent schema, which is the whole point:
+    // this is the leak the strip exists to clean, arriving through
+    // site_admin update_agent or another unguarded writer.
+    await ensureCoreAgents(makeLogger());
+    const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    config.agents.list.push({
+      id: "ada",
+      name: "Ada",
+      workspace: path.join(stateDir, "workspaces", "ada"),
+      notAKey: "left behind by an unguarded writer",
+    });
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
+
+    const first = makeLogger();
+    await ensureCoreAgents(first);
+    const before = backdate();
+    const second = makeLogger();
+    await ensureCoreAgents(second);
+    const after = snapshot();
+
+    expect({
+      firstStripped: first.lines.some((l) => l.includes("stripped unknown key 'notAKey'")),
+      secondStripped: second.lines.some((l) => l.includes("stripped unknown key 'notAKey'")),
+      secondRewrote: after.mtimeMs !== before.mtimeMs,
+      keyStillOnDisk: JSON.parse(after.bytes).agents.list.some(
+        (a: { id: string; notAKey?: string }) => a.id === "ada" && a.notAKey !== undefined,
+      ),
+      // The write is attempted -- `configChanged` is set by the strip -- and
+      // then REFUSED, because the key the strip removed from the stale
+      // snapshot is still on the fresh config the schema validates.
+      writeFailed: second.lines.some((l) =>
+        l.includes("agent-provision: failed to write openclaw.json"),
+      ),
+      wroteSuccessfully: second.lines.some((l) =>
+        l.includes("agent-provision: updated openclaw.json with core agents"),
+      ),
+    }).toEqual({
+      firstStripped: true,
+      secondStripped: true,
+      secondRewrote: false,
+      keyStillOnDisk: true,
+      writeFailed: true,
+      wroteSuccessfully: false,
+    });
+  });
+
   it("CONTROL: the same comparison notices a real write to this fixture", async () => {
     // Without this, every assertion above could pass on a fixture the config
     // schema refuses, where no writer could have written anything and the
