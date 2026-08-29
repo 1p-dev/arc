@@ -3,7 +3,7 @@ import {
   getFoldRuntimeService,
   sanitiseFoldRuntimeError,
   type FoldRuntimeService,
-} from "../fold-runtime/service.js";
+} from "easy/plugin-sdk/easy-fold";
 
 type ServiceProvider =
   | FoldRuntimeService

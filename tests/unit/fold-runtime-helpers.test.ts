@@ -6,8 +6,8 @@ import {
   emptyFoldUsageTotals,
   mapFoldRuntimeWithConcurrency,
   sanitiseFoldRuntimeError,
-} from "../../plugin/src/fold-runtime/service.js";
-import { classifyFoldError } from "../../plugin/src/fold-runtime/resolve-candidate.js";
+} from "../../easyclaw/src/knowledge/fold-runtime/service.js";
+import { classifyFoldError } from "../../easyclaw/src/knowledge/fold-runtime/resolve-candidate.js";
 
 /**
  * The Fold runtime's pure helpers, pinned before they move.

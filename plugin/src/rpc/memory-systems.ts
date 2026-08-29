@@ -4,7 +4,7 @@ import {
   FoldRuntimeServiceError,
   getFoldRuntimeService,
   sanitiseFoldRuntimeError,
-} from "../fold-runtime/service.js";
+} from "easy/plugin-sdk/easy-fold";
 import { FoldReindexActionError } from "easy/plugin-sdk/easy-fold";
 import {
   countInboxFiles,

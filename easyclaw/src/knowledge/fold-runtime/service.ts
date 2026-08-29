@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 import {
   getClientForSource,
@@ -7,16 +8,34 @@ import {
   sourceFoldProjectId,
   syncSources,
   type ContextSource,
-} from "easy/plugin-sdk/easy-context-sources";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { getFoldBaseUrl, FoldApiError, type FoldClient, type FoldProject, type FoldProjectHealthResponse, type FoldProjectPauseDetails, type FoldProjectTokenUsageDay, type FoldProjectTokenUsageRange, type FoldProjectTokenUsageTotals } from "easy/plugin-sdk/easy-fold";
-import { listMemorySystems, type MemorySystemRow } from "easy/plugin-sdk/easy-knowledge";
+} from "../../context-sources/service.js";
+import {
+  getOrchestrationDb as getDb,
+} from "../../easy-db/orchestration-store.js";
+import {
+  FoldApiError,
+  getFoldBaseUrl,
+  type FoldClient,
+  type FoldProject,
+  type FoldProjectHealthResponse,
+  type FoldProjectPauseDetails,
+  type FoldProjectTokenUsageDay,
+  type FoldProjectTokenUsageRange,
+  type FoldProjectTokenUsageTotals,
+} from "../fold-client.js";
+import {
+  listMemorySystems,
+  type MemorySystemRow,
+} from "../memory-systems.js";
 import {
   listProjects as listEasyProjects,
   listProjectsForEntity,
   type Project as EasyProject,
-} from "easy/plugin-sdk/projects";
-import { reindexFoldProject, type FoldReindexActionResult } from "easy/plugin-sdk/easy-fold";
+} from "../../projects/store.js";
+import {
+  reindexFoldProject,
+  type FoldReindexActionResult,
+} from "./reindex.js";
 import { resolveCandidateProject, type FoldRuntimeReason } from "./resolve-candidate.js";
 
 const INVENTORY_CACHE_MS = 5_000;
@@ -584,7 +603,7 @@ export class FoldRuntimeService {
     for (const easyProject of easyProjects) {
       let sourceIds: string[] = [];
       try {
-        const { getProjectSourceIds } = await import("easy/plugin-sdk/easy-context-sources");
+        const { getProjectSourceIds } = await import("../../context-sources/service.js");
         sourceIds = getProjectSourceIds(easyProject.id);
       } catch {
         sourceIds = [];
@@ -997,9 +1016,23 @@ export class FoldRuntimeService {
   }
 }
 
-let singleton: FoldRuntimeService | null = null;
+/**
+ * One runtime service per process, not one per module scope.
+ *
+ * Plugin code reaches this module through `easy/plugin-sdk/easy-fold`,
+ * which the plugin loader evaluates in its own graph, while the gateway's own
+ * callers import it directly. The service holds the per-endpoint Fold clients
+ * it has built and the candidate resolution behind them, so two of it would
+ * mean two sets of clients against the same containers and two answers to
+ * "which project is this binding on" -- and the fan-out bound that protects a
+ * container with a fifth of a CPU would apply to each set separately.
+ */
+const state = resolveGlobalSingleton<{ service: FoldRuntimeService | null }>(
+  Symbol.for("easy.knowledge.fold-runtime.service"),
+  () => ({ service: null }),
+);
 
 export function getFoldRuntimeService(): FoldRuntimeService {
-  singleton ??= new FoldRuntimeService();
-  return singleton;
+  state.service ??= new FoldRuntimeService();
+  return state.service;
 }
