@@ -4053,6 +4053,42 @@
       "entrypoint": "memory-spaces",
       "exports": [
         {
+          "declaration": "export function canonicalMemorySpaceRoot(systemRoot: string): string;",
+          "exportName": "canonicalMemorySpaceRoot",
+          "kind": "function",
+          "source": {
+            "line": 97,
+            "path": "src/memory-spaces/baseline.ts"
+          }
+        },
+        {
+          "declaration": "export function maintainMemorySpaceBaseline(row: MemorySystemRow, expectedIdentity?: MemorySpaceBaselineExpectedIdentity | undefined): Promise<MemorySpaceBaselineMaintenanceResult>;",
+          "exportName": "maintainMemorySpaceBaseline",
+          "kind": "function",
+          "source": {
+            "line": 431,
+            "path": "src/memory-spaces/baseline.ts"
+          }
+        },
+        {
+          "declaration": "export function memorySpaceRootFingerprint(systemRoot: string): string;",
+          "exportName": "memorySpaceRootFingerprint",
+          "kind": "function",
+          "source": {
+            "line": 103,
+            "path": "src/memory-spaces/baseline.ts"
+          }
+        },
+        {
+          "declaration": "export const MEMORY_SPACE_BASELINE_LOCK_PATHS: readonly [\"system\", \"memory\", \"memory/inbox\", \"memory/library\", \"engram\", \"engram/inbox\", \"engram/library\", \"inbox\", \"library\"];",
+          "exportName": "MEMORY_SPACE_BASELINE_LOCK_PATHS",
+          "kind": "const",
+          "source": {
+            "line": 65,
+            "path": "src/memory-spaces/baseline.ts"
+          }
+        },
+        {
           "declaration": "export const MEMORY_SPACE_BASELINE_VERSION: 1;",
           "exportName": "MEMORY_SPACE_BASELINE_VERSION",
           "kind": "const",
