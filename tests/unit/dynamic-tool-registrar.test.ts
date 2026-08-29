@@ -12,7 +12,7 @@ import {
   registerOne,
   snapshotCatalogue,
   unregisterOne,
-} from "../../plugin/src/dynamic-tools/registrar.js";
+} from "../../easyclaw/src/agents/tools/dynamic/registrar.js";
 import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
 import { retireDefinition, writeDefinition } from "../../easyclaw/src/agents/tools/dynamic/storage.js";
 

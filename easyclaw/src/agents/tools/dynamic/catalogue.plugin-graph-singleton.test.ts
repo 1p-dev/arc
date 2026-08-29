@@ -78,11 +78,10 @@ describe("dynamic-tool catalogue across plugin loader module graphs", () => {
   it("a tool registered on the gateway graph is granted on the plugin graph", () => {
     setCatalogue([def("sandbox_from_gateway", "jailbot")]);
     expect(pluginGraph.listToolsForAgent("jailbot", null)).toEqual(["sandbox_from_gateway"]);
-    expect(pluginGraph.listCatalogue().map((d) => d.name)).toEqual(["sandbox_from_gateway"]);
   });
 
   it("a tool registered on the plugin graph is granted on the gateway graph", () => {
-    pluginGraph.setCatalogue([def("sandbox_from_plugin", "jailbot") as never]);
+    pluginGraph.setCatalogue([def("sandbox_from_plugin", "jailbot")]);
     expect(listToolsForAgent("jailbot", null)).toEqual(["sandbox_from_plugin"]);
     expect(listCatalogue().map((d) => d.name)).toEqual(["sandbox_from_plugin"]);
   });

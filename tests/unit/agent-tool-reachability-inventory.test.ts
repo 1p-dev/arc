@@ -20,7 +20,7 @@ const STATIC_REGISTRATION_FILES = [
   "plugin/index.ts",
 ] as const;
 
-const DYNAMIC_REGISTRATION_FILES = ["plugin/src/dynamic-tools/registrar.ts"] as const;
+const DYNAMIC_REGISTRATION_FILES = ["easyclaw/src/agents/tools/dynamic/registrar.ts"] as const;
 
 const ROLE_GROUPS = [
   "main",
@@ -117,6 +117,18 @@ function collectImportBindings(sourceFile: ts.SourceFile): Map<string, ImportBin
 }
 
 function resolveSourceModule(fromFile: string, moduleSpecifier: string): string | undefined {
+  // A migration seam is a real source file, not an external package: the
+  // plugin reaches a tool the gateway now owns through
+  // `openclaw/plugin-sdk/<subpath>`, which is `easyclaw/src/plugin-sdk/<subpath>.ts`.
+  // Resolving it keeps this inventory deriving tool names from the factory's
+  // own source. The alternative -- an EXTERNAL_FACTORY_NAMES entry per tool --
+  // would restate the names the guard exists to read, so a rename inside the
+  // factory would stop being caught.
+  const seam = /^openclaw\/plugin-sdk\/([\w-]+)$/.exec(moduleSpecifier);
+  if (seam) {
+    const seamFile = path.join(repoRoot, "easyclaw", "src", "plugin-sdk", `${seam[1]}.ts`);
+    return fs.existsSync(seamFile) ? seamFile : undefined;
+  }
   if (!moduleSpecifier.startsWith(".")) return undefined;
   const unresolved = path.resolve(path.dirname(fromFile), moduleSpecifier);
   const candidates = [
@@ -126,6 +138,25 @@ function resolveSourceModule(fromFile: string, moduleSpecifier: string): string 
     path.join(unresolved, "index.ts"),
   ];
   return candidates.find((candidate) => fs.existsSync(candidate));
+}
+
+/**
+ * Where a module re-exports `name` from, if it does. A seam module is nothing
+ * but `export { ... } from "./real/module.js"` lines, so following one is what
+ * turns a seam import into the factory's actual source.
+ */
+function reexportSource(sourceFile: ts.SourceFile, name: string): string | undefined {
+  for (const statement of sourceFile.statements) {
+    if (!ts.isExportDeclaration(statement)) continue;
+    if (!statement.moduleSpecifier || !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+    const clause = statement.exportClause;
+    if (!clause || !ts.isNamedExports(clause)) continue;
+    for (const element of clause.elements) {
+      if (element.name.text !== name) continue;
+      return resolveSourceModule(sourceFile.fileName, statement.moduleSpecifier.text);
+    }
+  }
+  return undefined;
 }
 
 function topLevelInitializers(sourceFile: ts.SourceFile): Map<string, ts.Expression> {
@@ -179,10 +210,20 @@ function findFactoryNode(sourceFile: ts.SourceFile, factoryName: string): ts.Nod
   return undefined;
 }
 
-function staticToolNamesFromFactory(modulePath: string, factoryName: string): string[] {
+function staticToolNamesFromFactory(
+  modulePath: string,
+  factoryName: string,
+  seen: ReadonlySet<string> = new Set(),
+): string[] {
   const sourceFile = parseSource(modulePath);
   const factory = findFactoryNode(sourceFile, factoryName);
   if (!factory) {
+    // Not declared here: follow the re-export one hop. This is the seam case,
+    // and it is bounded -- a module already visited is a cycle, not a chain.
+    const nextModule = seen.has(modulePath) ? undefined : reexportSource(sourceFile, factoryName);
+    if (nextModule) {
+      return staticToolNamesFromFactory(nextModule, factoryName, new Set([...seen, modulePath]));
+    }
     throw new Error(
       `Static tool factory ${factoryName} was not found in ${path.relative(repoRoot, modulePath)}`,
     );
@@ -283,8 +324,16 @@ function staticRegisteredPluginToolNames(): Set<string> {
   return names;
 }
 
+/**
+ * Where an `api.registerTool(` call site can legitimately live. It was
+ * `plugin/` alone while every registration was the plugin's; the dynamic-tool
+ * registrar is a gateway module now, so its home is a root too. The point of
+ * the scan is to catch a registration site nobody added to the two inventories
+ * above, so a root has to be added whenever registration moves -- not the file.
+ */
+const REGISTRATION_SCAN_ROOTS = ["plugin", "easyclaw/src/agents/tools/dynamic"] as const;
+
 function registrationSourceFiles(): string[] {
-  const pluginRoot = path.join(repoRoot, "plugin");
   const candidates: string[] = [];
   const visitDirectory = (directory: string): void => {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -297,7 +346,7 @@ function registrationSourceFiles(): string[] {
       }
     }
   };
-  visitDirectory(pluginRoot);
+  for (const root of REGISTRATION_SCAN_ROOTS) visitDirectory(path.join(repoRoot, root));
 
   return candidates
     .filter((filePath) => {

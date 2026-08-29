@@ -23,6 +23,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { resolveEasyConfigPath } from "../../../canon/paths.js";
 import {
   TOOLS_CHANNEL_ADMIN,
   TOOLS_CODING,
@@ -31,9 +32,8 @@ import {
   TOOLS_OC_GATEWAY_OPS,
   TOOLS_PROVISIONING,
   TOOLS_SANDBOX_ADMIN,
-} from "openclaw/plugin-sdk/tool-policy";
-import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
-import { isOwnerOnlyTool } from "openclaw/plugin-sdk/easy-tool-registry";
+} from "../policy/agent-tool-groups.js";
+import { isOwnerOnlyTool } from "../registry/catalog.js";
 
 /**
  * Tools that may be wrapped by an alias, v1. Admission criteria -- ALL must
@@ -120,7 +120,7 @@ export function aliasTargetRejectionReason(target: string): string | null {
   if (NEVER_ALIASABLE.has(target)) return `'${target}' is never aliasable (exec/vault/admin-class tool)`;
   if (isOwnerOnlyTool(target)) return `'${target}' is owner-only and never aliasable`;
   if (!ALIAS_TARGET_ALLOWLIST.has(target)) {
-    return `'${target}' is not on the alias-target allowlist (ALIAS_TARGET_ALLOWLIST in plugin/src/dynamic-tools/alias-targets.ts); widening it is an explicit operator decision`;
+    return `'${target}' is not on the alias-target allowlist (ALIAS_TARGET_ALLOWLIST in easyclaw/src/agents/tools/dynamic/alias-targets.ts); widening it is an explicit operator decision`;
   }
   return null;
 }
@@ -138,7 +138,7 @@ function resolveGatewayToken(): string | undefined {
   if (env) return env;
   if (_cachedConfigToken === undefined) {
     try {
-      const parsed = JSON.parse(readFileSync(getConfigPath(), "utf-8")) as {
+      const parsed = JSON.parse(readFileSync(resolveEasyConfigPath(), "utf-8")) as {
         gateway?: { auth?: { token?: unknown } };
       };
       const t = parsed?.gateway?.auth?.token;

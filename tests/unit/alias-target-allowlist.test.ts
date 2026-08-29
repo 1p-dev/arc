@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ALIAS_TARGET_ALLOWLIST,
   aliasTargetRejectionReason,
-} from "../../plugin/src/dynamic-tools/alias-targets.js";
+} from "../../easyclaw/src/agents/tools/dynamic/alias-targets.js";
 
 /**
  * An alias runs OWNER-side through the gateway loopback and returns its result

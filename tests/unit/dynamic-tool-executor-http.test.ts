@@ -31,7 +31,7 @@ vi.mock("../../easyclaw/src/agents/tools/dynamic/secret-store.js", async (import
 }));
 
 const { executeDynamicTool, previewResolvedRequest } = await import(
-  "../../plugin/src/dynamic-tools/executor.js"
+  "../../easyclaw/src/agents/tools/dynamic/executor.js"
 );
 
 let dir: string;

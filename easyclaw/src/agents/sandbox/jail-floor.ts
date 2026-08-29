@@ -36,7 +36,7 @@ export const JAIL_FLOOR: ReadonlySet<string> = new Set([
  * Whether a name is inside the jail's ceiling at all, before any per-agent
  * allow/deny is consulted. Operator-authored custom tools are covered by the
  * `sandbox_` prefix, which the authoring path already enforces
- * (`sandbox_prefix_required` in plugin/src/tools/tool-create.ts) -- that prefix
+ * (`sandbox_prefix_required` in agents/tools/dynamic/tool-create.ts) -- that prefix
  * IS the boundary for dynamic tools, so honouring it here does not widen
  * anything the author had not already been forced to declare.
  */

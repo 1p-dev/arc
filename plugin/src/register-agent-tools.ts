@@ -143,7 +143,7 @@ import {
   createToolSecretDeleteTool,
   createToolReachableTool,
   createToolSandboxMigrateTool,
-} from "./tools/tool-create.js";
+} from "openclaw/plugin-sdk/easy-dynamic-tools";
 import { createJobWorkspaceRepairTool } from "./tools/job-workspace-repair.js";
 import { createWorkspaceCreateTool } from "./tools/workspace-create.js";
 import { ensureAgentWorkspaces } from "./tools/workspace-manager.js";

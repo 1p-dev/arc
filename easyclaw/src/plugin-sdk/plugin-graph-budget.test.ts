@@ -182,21 +182,21 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // global-singleton helper. Measured 2026-08-29 with the metafile method
     // above; reaches no channel extension.
     { subpath: "easy-tool-registry", modules: 18 },
-    // Chunk 06's dynamic-tool foundations: the definition schema, storage, the
-    // in-memory catalogue, the vault-backed secret slots and the live sandbox
-    // re-provisioning. 3,494, and the weight is one module: `secret-store.ts`
-    // measures 3,484 on its own because the vault runtime reaches the
-    // auth-profile and provider-catalog graph, and `reprovision.ts` measures
-    // 3,490 for the config/mutate and sandboxed-agents side, which overlaps it
-    // almost entirely. The three cheap ones are schema 1, catalogue 2,
-    // storage 6. Nothing here is new cost: the plugin's own secret store
-    // reached the same graph through `openclaw/plugin-sdk/vault`, a subpath
-    // this table never measured. Splitting the seam would not help -- both
-    // heavy modules are bound by `tools/tool-create.ts` -- and the row sits
-    // alongside easy-agents (3,493) and easy-config (3,487) for the same
-    // reason. It reaches no channel extension, which is the line that matters.
-    // Measured 2026-08-29 with the metafile method above.
-    { subpath: "easy-dynamic-tools", modules: 3494 },
+    // Chunk 06's dynamic tools, whole: the schema, storage, the catalogue, the
+    // vault-backed secret slots, the executor, the registrar, reprovisioning
+    // and the ten authoring tools. 3,512, and the weight was there before the
+    // move: `secret-store.ts` is 3,484 on its own because the vault runtime
+    // reaches the auth-profile and provider-catalog graph, and the plugin's own
+    // secret store already reached it through `openclaw/plugin-sdk/vault`, a
+    // subpath this table never measured. The four modules that arrived in
+    // series 3 cost 18 between them (alias-targets is 8 on its own; the
+    // executor, registrar and tool-create add the orchestration store, the
+    // sandbox reachability predicate and the policy groups, all of which the
+    // vault graph mostly already carried). The row sits alongside easy-agents
+    // (3,493) and easy-config (3,487) for the same reason. It reaches no
+    // channel extension, which is the line that matters. Measured 2026-08-29
+    // with the metafile method above.
+    { subpath: "easy-dynamic-tools", modules: 3512 },
     { subpath: "easy-routing", modules: 4 },
     // The domain event bus, its publishers, its store and the maintenance
     // pass. 31 = the store seam's 26 plus the four event modules and the

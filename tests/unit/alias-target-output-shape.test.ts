@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { ALIAS_TARGET_ALLOWLIST } from "../../plugin/src/dynamic-tools/alias-targets.js";
+import { ALIAS_TARGET_ALLOWLIST } from "../../easyclaw/src/agents/tools/dynamic/alias-targets.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(repoRoot, rel), "utf8");

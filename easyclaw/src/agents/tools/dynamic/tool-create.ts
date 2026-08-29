@@ -10,34 +10,25 @@
  * only register/list/delete by name.
  */
 
-import {
-  registerOne,
-  snapshotCatalogue,
-  unregisterOne,
-} from "../dynamic-tools/registrar.js";
-import {
-  executeDynamicTool,
-  previewResolvedRequest,
-} from "../dynamic-tools/executor.js";
-import { aliasTargetRejectionReason } from "../dynamic-tools/alias-targets.js";
-import type { DynamicToolDefinition } from "openclaw/plugin-sdk/easy-dynamic-tools";
+import * as fs from "fs";
+import { resolveEasyConfigPath } from "../../../canon/paths.js";
+import { composeAgentsIntoConfig } from "../../../config/mutate.js";
+import type { OpenClawConfig } from "../../../config/types.js";
+import { isToolReachableBySandboxAgent } from "../../sandbox/reachability.js";
+import { isAgentSandboxed } from "../../sandbox/sandboxed-agents.js";
+import { aliasTargetRejectionReason } from "./alias-targets.js";
+import { executeDynamicTool, previewResolvedRequest } from "./executor.js";
+import { registerOne, snapshotCatalogue, unregisterOne } from "./registrar.js";
+import { reprovisionSandboxTargets } from "./reprovision.js";
+import type { DynamicToolDefinition } from "./schema.js";
+import { referencedSecretNames, validateDefinition } from "./schema.js";
 import {
   deleteSecret,
   hasSecret,
   listSecretNames,
-  readDefinition,
-  referencedSecretNames,
-  reprovisionSandboxTargets,
-  retireDefinition,
   setSecretFromVaultRef,
-  validateDefinition,
-  writeDefinition,
-} from "openclaw/plugin-sdk/easy-dynamic-tools";
-import { isAgentSandboxed } from "openclaw/plugin-sdk/easy-agents";
-import * as fs from "fs";
-import { composeAgentsIntoConfig } from "openclaw/plugin-sdk/easy-config";
-import { getConfigPath } from "openclaw/plugin-sdk/easy-paths";
-import { isToolReachableBySandboxAgent } from "openclaw/plugin-sdk/sandbox";
+} from "./secret-store.js";
+import { readDefinition, retireDefinition, writeDefinition } from "./storage.js";
 
 const OWNER_AGENT = "main";
 
@@ -105,10 +96,20 @@ function aliasTargetCheck(def: DynamicToolDefinition) {
   return err("unaliasable_target", `alias target rejected: ${reason}`);
 }
 
-/** Load + compose openclaw.json into the shape the sandbox predicate reads. */
-function loadComposedConfig(): unknown {
+/**
+ * Load + compose the config file into the shape the sandbox predicate reads.
+ *
+ * Returns `undefined` on any read or parse failure, exactly as before: the
+ * predicate treats an absent config as "not jailed", so a `tool_reachable`
+ * call on an unreadable config reports reachable rather than throwing. The
+ * return type is named now only because the gateway's predicate is typed,
+ * where the plugin-sdk declaration took `unknown`.
+ */
+function loadComposedConfig(): OpenClawConfig | undefined {
   try {
-    return composeAgentsIntoConfig(JSON.parse(fs.readFileSync(getConfigPath(), "utf-8")));
+    return composeAgentsIntoConfig(
+      JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as OpenClawConfig,
+    );
   } catch {
     return undefined;
   }

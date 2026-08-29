@@ -4,8 +4,8 @@ import {
   ALIAS_TARGET_ALLOWLIST,
   aliasTargetRejectionReason,
   isAliasableTarget,
-} from "../../plugin/src/dynamic-tools/alias-targets.js";
-import { previewResolvedRequest } from "../../plugin/src/dynamic-tools/executor.js";
+} from "../../easyclaw/src/agents/tools/dynamic/alias-targets.js";
+import { previewResolvedRequest } from "../../easyclaw/src/agents/tools/dynamic/executor.js";
 import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
 import { buildAliasArgs, validateDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
 

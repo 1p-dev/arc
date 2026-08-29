@@ -17,7 +17,7 @@ import {
   createToolSecretSetTool,
   createToolTestTool,
   createToolUpdateTool,
-} from "../../plugin/src/tools/tool-create.js";
+} from "../../easyclaw/src/agents/tools/dynamic/tool-create.js";
 
 /**
  * The main-only clamp on dynamic-tool authoring.

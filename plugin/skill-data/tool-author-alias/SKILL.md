@@ -68,8 +68,7 @@ as every dynamic tool.
 
 # The target allowlist
 
-Only tools on `ALIAS_TARGET_ALLOWLIST`
-(`plugin/src/dynamic-tools/alias-targets.ts`) can be wrapped. **v1 is
+Only tools on `ALIAS_TARGET_ALLOWLIST` can be wrapped. **v1 is
 deliberately tiny** -- two instance-global read tools:
 
 - `env_info` -- non-secret instance facts (public URL, domain, build).

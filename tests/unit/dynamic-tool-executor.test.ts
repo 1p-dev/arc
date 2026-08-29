@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { applyInputDefaults } from "../../plugin/src/dynamic-tools/executor.js";
+import { applyInputDefaults } from "../../easyclaw/src/agents/tools/dynamic/executor.js";
 
 // A booking-style tool schema: `start` required; `attendee_email` and
 // `description` optional WITH a default of "" (the pattern the tool-author
