@@ -3,6 +3,7 @@ import { GATEWAY_EVENT_UPDATE_AVAILABLE } from "./events.js";
 import { agentTagsHandlers } from "./server-methods/agent-tags.js";
 import { projectsHandlers } from "./server-methods/projects.js";
 import { surfaceHandlers } from "./server-methods/surface.js";
+import { todoHandlers } from "./server-methods/todo.js";
 
 const BASE_METHODS = [
   "health",
@@ -200,6 +201,7 @@ export function listGatewayMethods(): string[] {
       ...Object.keys(projectsHandlers),
       ...Object.keys(agentTagsHandlers),
       ...Object.keys(surfaceHandlers),
+      ...Object.keys(todoHandlers),
       ...channelMethods,
     ]),
   );

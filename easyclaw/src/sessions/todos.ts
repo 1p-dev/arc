@@ -1,10 +1,18 @@
+/**
+ * Conversation-scoped TODO list: the ordered checklist one session carries in
+ * its session-store row, read by the `todo` agent tool, the `todo.get` gateway
+ * method behind the web card, and the channel renderers.
+ *
+ * Moved out of the plugin in plugin-migration chunk 14. The only change to the
+ * bodies is the store path: the plugin restated it literally as
+ * `<stateDir>/agents/<agentId>/sessions/sessions.json`, and it now goes through
+ * `resolveStorePath`, the one resolver every other reader of that file uses
+ * (the same collapse chunk 09 made for `session-skill-state.ts`).
+ */
 import { randomUUID } from "node:crypto";
-import * as nodePath from "node:path";
 
-import { SessionStore } from "easy/plugin-sdk/config-runtime";
-
-import { getStateDir } from "easy/plugin-sdk/easy-paths";
-import { parseAgentIdFromKey } from "easy/plugin-sdk/easy-session-files";
+import { resolveStorePath, SessionStore } from "../config/sessions.js";
+import { parseAgentIdFromKey } from "./session-files.js";
 
 export const TODO_STATUSES = ["pending", "in_progress", "completed", "failed"] as const;
 export type TodoStatus = (typeof TODO_STATUSES)[number];
@@ -198,7 +206,7 @@ export function renderConversationTodosMarkdown(items: readonly ConversationTodo
 
 function defaultStorePath(sessionKey: string, agentId?: string): string {
   const resolvedAgentId = agentId?.trim() || parseAgentIdFromKey(sessionKey) || "main";
-  return nodePath.join(getStateDir(), "agents", resolvedAgentId, "sessions", "sessions.json");
+  return resolveStorePath(undefined, { agentId: resolvedAgentId });
 }
 
 export function createTodoService(

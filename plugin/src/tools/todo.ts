@@ -6,7 +6,7 @@ import {
   todoResult,
   todoService,
   type ConversationTodoEditItem,
-} from "../todos.js";
+} from "easy/plugin-sdk/easy-todos";
 
 export function createTodoTool(
   registrationCtx?: { sessionKey?: string; agentId?: string },

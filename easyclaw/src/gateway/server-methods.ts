@@ -61,6 +61,7 @@ import { surfaceHandlers } from "./server-methods/surface.js";
 import { systemResourcesHandlers } from "./server-methods/system-resources.js";
 import { systemHandlers } from "./server-methods/system.js";
 import { talkHandlers } from "./server-methods/talk.js";
+import { todoHandlers } from "./server-methods/todo.js";
 import { toolsCatalogHandlers } from "./server-methods/tools-catalog.js";
 import { trashHandlers } from "./server-methods/trash.js";
 import { ttsHandlers } from "./server-methods/tts.js";
@@ -152,6 +153,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...configHandlers,
   ...wizardHandlers,
   ...talkHandlers,
+  ...todoHandlers,
   ...toolsCatalogHandlers,
   ...ttsHandlers,
   ...uiPrefsHandlers,

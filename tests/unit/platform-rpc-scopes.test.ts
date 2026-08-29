@@ -37,7 +37,7 @@ const CHUNK_14_METHOD_SCOPES = {
   "agent-tags.bulk": "operator.write",
   // rpc/surface.ts -- listed in WRITE_SCOPE since chunk 14 made it a core handler.
   "surface.presence": "operator.write",
-  // rpc/todo.ts
+  // rpc/todo.ts -- listed in WRITE_SCOPE since chunk 14 made it a core handler.
   "todo.get": "operator.write",
   // rpc/debug.ts -- the ONLY chunk-14 family already classified by name, and
   // deliberately split: the reads answer a question, the three below write a
@@ -139,7 +139,6 @@ describe("chunk 14 gateway RPC scopes", () => {
     // core handler it MUST become classified, so this list only ever shrinks.
     const unclassified = METHOD_NAMES.filter((method) => !isGatewayMethodClassified(method));
     expect(unclassified).toEqual([
-      "todo.get",
       "health.ready",
       "onboarding.status",
       "onboarding.kickoff",
@@ -166,6 +165,7 @@ describe("chunk 14 methods in the gateway hello advertisement", () => {
     "agent-tags.reorder",
     "agent-tags.bulk",
     "surface.presence",
+    "todo.get",
   ] as const;
 
   it("advertises every method the chunk has moved to a core handler", () => {

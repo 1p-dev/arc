@@ -424,6 +424,13 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // floor -- and each pulls its own small graph. No IO beyond the workspace
     // file the caller names, no store, no channel extension.
     { subpath: "easy-prompt-config", modules: 6 },
+    // Conversation TODOs (`sessions/todos.ts`) plus the session store it reads
+    // and writes: `config/sessions.js` and everything the store pulls in to
+    // resolve a path and hold a row. Nothing in the todos module itself is
+    // heavy -- the graph is the session store's, the same one `easy-sessions`
+    // (3,547) and `easy-session-files` (3,540) already carry. No channel
+    // extension. One consumer: `plugin/src/tools/todo.ts` (chunk 22).
+    { subpath: "easy-todos", modules: 3540 },
   ];
 
 describe("migration seam import graph budget", () => {

@@ -757,6 +757,10 @@
       "types": "./dist/plugin-sdk/easy-prompt-config.d.ts",
       "default": "./dist/plugin-sdk/easy-prompt-config.js"
     },
+    "./plugin-sdk/easy-todos": {
+      "types": "./dist/plugin-sdk/easy-todos.d.ts",
+      "default": "./dist/plugin-sdk/easy-todos.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

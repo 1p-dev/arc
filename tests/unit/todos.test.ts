@@ -5,7 +5,7 @@ import {
   createTodoService,
   renderConversationTodosMarkdown,
   type TodoSessionStore,
-} from "../../plugin/src/todos.js";
+} from "../../easyclaw/src/sessions/todos.js";
 import { createTodoTool } from "../../plugin/src/tools/todo.js";
 
 function createFakeStore(seed: Record<string, Record<string, unknown>> = {}) {
