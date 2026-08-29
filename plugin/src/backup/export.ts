@@ -33,7 +33,7 @@ import {
   type ExportRecord,
 } from "./registry.js";
 import { sha256Buffer, ZipPartWriter } from "./zip-stream.js";
-import { readProjectAvatarImage } from "../project-avatars.js";
+import { readProjectAvatarImage } from "easy/plugin-sdk/easy-project-avatars";
 
 export interface StartExportOptions {
   selection: Selection;

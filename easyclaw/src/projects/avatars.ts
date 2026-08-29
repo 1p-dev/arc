@@ -2,14 +2,13 @@ import { randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   getProject,
   updateProject,
   type Project,
   type ProjectAvatar,
-} from "easy/plugin-sdk/projects";
+} from "./store.js";
 
 const PROJECT_AVATAR_DIRNAME = "project-avatars";
 const PROJECT_ICON_CACHE_DIRNAME = "project-icon-cache";
@@ -52,10 +51,19 @@ const POPULAR_ICON_REFS = [
 ] as const;
 
 type ProjectAvatarStorage = { stateDir: string | null };
-const globals = globalThis as typeof globalThis & {
-  __easyProjectAvatarStorage?: ProjectAvatarStorage;
-};
-const storage = globals.__easyProjectAvatarStorage ??= { stateDir: null };
+/**
+ * ONE storage handle across BOTH module graphs. The plugin loader evaluates
+ * this module a second time in its own graph, and boot configures the state
+ * dir exactly once -- through whichever copy `plugin/index.ts` reaches. A
+ * per-graph handle leaves the other copy with `stateDir: null`, and every
+ * avatar path built through it throws `project_avatar_storage_unconfigured`.
+ * Held by Symbol.for so both graphs resolve the same object; proved by
+ * `avatars.plugin-graph-singleton.test.ts`.
+ */
+const storage = resolveGlobalSingleton<ProjectAvatarStorage>(
+  Symbol.for("easy.projects.avatar-storage"),
+  () => ({ stateDir: null }),
+);
 
 export type ProjectIconSearchResult = {
   name: string;
@@ -347,7 +355,8 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
  * over HTTP and lazy-loaded by normal <img> requests.
  */
 export async function handleProjectAvatarHttpRequest(
-  api: OpenClawPluginApi,
+  /** The plugin passes its `api`, whose `logger` is the only part used. */
+  api: { logger: { warn: (message: string) => void } },
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<boolean> {
@@ -432,9 +441,24 @@ export async function handleProjectAvatarHttpRequest(
   return true;
 }
 
-export function registerProjectAvatarRpcs(api: OpenClawPluginApi, stateDir: string): void {
+/**
+ * How a handler is registered. The plugin passes `api.registerGatewayMethod`.
+ * `respond` carries the third error argument this group's handlers use.
+ */
+export type RegisterProjectAvatarMethod = (
+  method: string,
+  handler: (ctx: {
+    params: any;
+    respond: (ok: boolean, body?: unknown, error?: { code: string; message: string }) => void;
+  }) => unknown,
+) => void;
+
+export function registerProjectAvatarRpcs(
+  register: RegisterProjectAvatarMethod,
+  stateDir: string,
+): void {
   configureProjectAvatarStorage(stateDir);
-  api.registerGatewayMethod("project.avatar.set", async ({ params, respond }: any) => {
+  register("project.avatar.set", async ({ params, respond }: any) => {
     try {
       const avatar = params?.avatar as ProjectAvatar | undefined;
       if (!avatar || avatar.kind === "image") throw new Error("invalid_project_avatar");
@@ -450,7 +474,7 @@ export function registerProjectAvatarRpcs(api: OpenClawPluginApi, stateDir: stri
       });
     }
   });
-  api.registerGatewayMethod("project.avatar.icons.search", async ({ params, respond }: any) => {
+  register("project.avatar.icons.search", async ({ params, respond }: any) => {
     try {
       const icons = await searchProjectIcons(
         typeof params?.query === "string" ? params.query : "",

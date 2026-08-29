@@ -54,7 +54,7 @@ import {
   canonicalProjectWorkspacePath,
   ensureProjectDefaultWorkspace,
 } from "../project-setup.js";
-import { installImportedProjectAvatar } from "../project-avatars.js";
+import { installImportedProjectAvatar } from "easy/plugin-sdk/easy-project-avatars";
 import { durableFoldProjectId, PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
 import { splitFlowId } from "./pack.js";
 import {

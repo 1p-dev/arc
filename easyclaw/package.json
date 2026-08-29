@@ -341,6 +341,10 @@
       "types": "./dist/plugin-sdk/easy-platform.d.ts",
       "default": "./dist/plugin-sdk/easy-platform.js"
     },
+    "./plugin-sdk/easy-project-avatars": {
+      "types": "./dist/plugin-sdk/easy-project-avatars.d.ts",
+      "default": "./dist/plugin-sdk/easy-project-avatars.js"
+    },
     "./plugin-sdk/easy-projects-scope": {
       "types": "./dist/plugin-sdk/easy-projects-scope.d.ts",
       "default": "./dist/plugin-sdk/easy-projects-scope.js"

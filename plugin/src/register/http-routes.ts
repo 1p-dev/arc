@@ -17,7 +17,7 @@ import { getConfigHome, workspaceDir as resolveWorkspaceDir } from "easy/plugin-
 import {
   configureProjectAvatarStorage,
   handleProjectAvatarHttpRequest,
-} from "../project-avatars.js";
+} from "easy/plugin-sdk/easy-project-avatars";
 import { registerEasyAdminCompatibilityRoute } from "easy/plugin-sdk/easy-hosting";
 import { loadAgentAvatarHttpImage, type AgentAvatarHttpImage } from "../agent-avatar-image.js";
 

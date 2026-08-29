@@ -54,7 +54,7 @@ import { flowArchiveSegment } from "../../plugin/src/backup/pack.js";
 import {
   configureProjectAvatarStorage,
   installProjectAvatarImage,
-} from "../../plugin/src/project-avatars.js";
+} from "../../easyclaw/src/projects/avatars.js";
 
 const PROJECT_WEBP = Buffer.from("RIFF\x04\x00\x00\x00WEBP", "binary");
 

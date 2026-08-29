@@ -21,7 +21,7 @@ import {
   projectAvatarImagePath,
   searchProjectIcons,
   setProjectAvatar,
-} from "../../plugin/src/project-avatars.js";
+} from "../../easyclaw/src/projects/avatars.js";
 
 const WEBP = Buffer.from("RIFF\x04\x00\x00\x00WEBP", "binary");
 
