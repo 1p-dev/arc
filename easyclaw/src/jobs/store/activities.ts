@@ -15,11 +15,17 @@ import { rowToActivity, sql } from "./rows.js";
 
 export async function listActivities(jobId: string, _base?: string): Promise<TaskActivity[]> {
   const db = getOrchestrationDb();
-  const rows = db.prepare("SELECT * FROM activities WHERE jobId = ? ORDER BY timestamp ASC").all(jobId) as Record<string, unknown>[];
+  const rows = db
+    .prepare("SELECT * FROM activities WHERE jobId = ? ORDER BY timestamp ASC")
+    .all(jobId) as Record<string, unknown>[];
   return rows.map(rowToActivity);
 }
 
-export async function appendActivity(jobId: string, activity: TaskActivity, _base?: string): Promise<void> {
+export async function appendActivity(
+  jobId: string,
+  activity: TaskActivity,
+  _base?: string,
+): Promise<void> {
   const db = getOrchestrationDb();
   db.prepare(
     `INSERT INTO activities (id, jobId, taskId, kind, agent, message, timestamp, sessionKey)

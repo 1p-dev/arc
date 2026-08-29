@@ -8,7 +8,10 @@ import {
   closeOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../easy-db/orchestration-store.js";
-import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
+import {
+  buildPluginLoaderAliasMap,
+  buildPluginLoaderJitiOptions,
+} from "../../plugins/sdk-alias.js";
 import { getJob, saveJob } from "./jobs.js";
 import { insertTask, listTasks } from "./tasks.js";
 
@@ -136,7 +139,8 @@ describe("the jobs store across plugin loader module graphs", () => {
     // claim -- the row it reads is the row the plugin graph wrote.
     const [task] = await listTasks("j1");
     expect(task.status).toBe("claimed");
-    expect(await pluginGraph.claimTaskConditional("j1", "t1", { assignedTo: "other", claimedAt: T }))
-      .toBe(false);
+    expect(
+      await pluginGraph.claimTaskConditional("j1", "t1", { assignedTo: "other", claimedAt: T }),
+    ).toBe(false);
   });
 });

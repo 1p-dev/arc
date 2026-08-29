@@ -9,9 +9,9 @@
 // Not repeated here: the atomic task primitives (tests/unit/task-store-atomic)
 // and the SQL-vs-JS view oracle (tests/unit/jobs-view-sql).
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -35,8 +35,8 @@ import {
   upsertJobTeamMember,
 } from "./jobs.js";
 import { insertRun } from "./runs.js";
-import { insertTask } from "./tasks.js";
 import { dropTempStore, makeTempStoreDir, mkJob, mkRun, mkTask, T0 } from "./store-test-support.js";
+import { insertTask } from "./tasks.js";
 
 let tmpDir: string;
 let seen: DomainEvent[];
@@ -109,7 +109,10 @@ describe("row shape: what comes back out of the jobs table", () => {
     await saveJob(mkJob("j1"));
     getOrchestrationDb()
       .prepare("UPDATE jobs SET team = ? WHERE id = ?")
-      .run(JSON.stringify({ coordinator: { agentId: "c", role: "coordinator", mode: "normal" } }), "j1");
+      .run(
+        JSON.stringify({ coordinator: { agentId: "c", role: "coordinator", mode: "normal" } }),
+        "j1",
+      );
 
     const job = await getJob("j1");
     expect(job!.team.members).toEqual([]);
@@ -160,7 +163,7 @@ describe("listJobs and the derived counts", () => {
       runsDone: 1,
       runsFailed: 1,
     });
-    expect(byId.get("j1")!.agents!.sort()).toEqual(["worker-a", "worker-b"]);
+    expect(byId.get("j1")!.agents!.toSorted()).toEqual(["worker-a", "worker-b"]);
     expect(byId.get("j2")!.counts!.tasks).toBe(1);
     expect(byId.get("j2")!.counts!.runs).toBe(0);
   });
@@ -260,7 +263,11 @@ describe("listJobsPaged", () => {
       }),
     );
     await saveJob(
-      mkJob("d", { title: "Delta", description: "mentions alpha", updatedAt: "2026-08-02T00:00:00.000Z" }),
+      mkJob("d", {
+        title: "Delta",
+        description: "mentions alpha",
+        updatedAt: "2026-08-02T00:00:00.000Z",
+      }),
     );
   });
 
@@ -277,7 +284,7 @@ describe("listJobsPaged", () => {
   });
 
   it("searches title, slug, shortDescription and description", async () => {
-    expect((await listJobsPaged({ search: "alpha" })).jobs.map((j) => j.id).sort()).toEqual([
+    expect((await listJobsPaged({ search: "alpha" })).jobs.map((j) => j.id).toSorted()).toEqual([
       "a",
       "c",
       "d",
@@ -307,8 +314,18 @@ describe("getJobIdForSession", () => {
   it("resolves a coordinator session through the runs table, newest run first", async () => {
     await saveJob(mkJob("j1"));
     await saveJob(mkJob("j2"));
-    await insertRun(mkRun("r1", "j1", { createdAt: "2026-08-01T00:00:00.000Z", coordinatorSessionKey: "agent:c:1" }));
-    await insertRun(mkRun("r2", "j2", { createdAt: "2026-08-02T00:00:00.000Z", coordinatorSessionKey: "agent:c:1" }));
+    await insertRun(
+      mkRun("r1", "j1", {
+        createdAt: "2026-08-01T00:00:00.000Z",
+        coordinatorSessionKey: "agent:c:1",
+      }),
+    );
+    await insertRun(
+      mkRun("r2", "j2", {
+        createdAt: "2026-08-02T00:00:00.000Z",
+        coordinatorSessionKey: "agent:c:1",
+      }),
+    );
 
     expect(getJobIdForSession("agent:c:1")).toBe("j2");
   });
@@ -365,7 +382,11 @@ describe("upsertJobTeamMember", () => {
     await saveJob(mkJob("j1", { title: "keep me" }));
     seen.length = 0;
 
-    const added = upsertJobTeamMember("j1", { agentId: "w1", role: "worker" }, "2026-08-09T00:00:00.000Z");
+    const added = upsertJobTeamMember(
+      "j1",
+      { agentId: "w1", role: "worker" },
+      "2026-08-09T00:00:00.000Z",
+    );
 
     expect(added).toBe(true);
     const job = await getJob("j1");
@@ -393,16 +414,24 @@ describe("upsertJobTeamMember", () => {
   });
 
   it("refuses an unknown job, rolls back, and publishes nothing", () => {
-    expect(() => upsertJobTeamMember("nope", { agentId: "w1", role: "worker" })).toThrow(/not found/);
+    expect(() => upsertJobTeamMember("nope", { agentId: "w1", role: "worker" })).toThrow(
+      /not found/,
+    );
     expect(types()).toEqual([]);
   });
 });
 
 describe("updatePlanTimestampForWorkspace", () => {
   it("stamps only the active job whose first workspace matches both uri and basePath", async () => {
-    await saveJob(mkJob("match", { workspaces: [{ provider: "local", uri: "/w", path: "jobs/a" }] }));
-    await saveJob(mkJob("other-path", { workspaces: [{ provider: "local", uri: "/w", path: "jobs/b" }] }));
-    await saveJob(mkJob("other-uri", { workspaces: [{ provider: "local", uri: "/x", path: "jobs/a" }] }));
+    await saveJob(
+      mkJob("match", { workspaces: [{ provider: "local", uri: "/w", path: "jobs/a" }] }),
+    );
+    await saveJob(
+      mkJob("other-path", { workspaces: [{ provider: "local", uri: "/w", path: "jobs/b" }] }),
+    );
+    await saveJob(
+      mkJob("other-uri", { workspaces: [{ provider: "local", uri: "/x", path: "jobs/a" }] }),
+    );
     await saveJob(
       mkJob("done", {
         status: "completed",
@@ -473,7 +502,10 @@ describe("clearJobs", () => {
 });
 
 describe("deleteJob", () => {
-  async function seedJob(id: string, workspaces: Array<Record<string, unknown>> = []): Promise<void> {
+  async function seedJob(
+    id: string,
+    workspaces: Array<Record<string, unknown>> = [],
+  ): Promise<void> {
     await saveJob(mkJob(id, { workspaces: workspaces as never }));
     await insertRun(mkRun(`${id}-r1`, id));
     await insertTask(id, mkTask(`${id}-t1`, id));
@@ -494,7 +526,7 @@ describe("deleteJob", () => {
   function counts(id: string): Record<string, number> {
     const db = getOrchestrationDb();
     const one = (sql: string): number =>
-      ((db.prepare(sql).get(id) as { c: number } | undefined)?.c ?? 0);
+      (db.prepare(sql).get(id) as { c: number } | undefined)?.c ?? 0;
     return {
       jobs: one("SELECT COUNT(*) AS c FROM jobs WHERE id = ?"),
       runs: one("SELECT COUNT(*) AS c FROM runs WHERE jobId = ?"),
@@ -513,8 +545,22 @@ describe("deleteJob", () => {
     const result = await deleteJob("j1");
 
     expect(result.deleted).toBe(true);
-    expect(counts("j1")).toEqual({ jobs: 0, runs: 0, tasks: 0, messages: 0, activities: 0, workers: 0 });
-    expect(counts("j2")).toEqual({ jobs: 1, runs: 1, tasks: 1, messages: 1, activities: 1, workers: 1 });
+    expect(counts("j1")).toEqual({
+      jobs: 0,
+      runs: 0,
+      tasks: 0,
+      messages: 0,
+      activities: 0,
+      workers: 0,
+    });
+    expect(counts("j2")).toEqual({
+      jobs: 1,
+      runs: 1,
+      tasks: 1,
+      messages: 1,
+      activities: 1,
+      workers: 1,
+    });
     expect(types()).toEqual(["job.deleted"]);
   });
 
@@ -555,7 +601,9 @@ describe("deleteJob", () => {
 
     const result = await deleteJob("j1");
 
-    expect(result.workspaces).toEqual([{ path: nodePath.join(uri, "jobs", "gone"), state: "absent" }]);
+    expect(result.workspaces).toEqual([
+      { path: nodePath.join(uri, "jobs", "gone"), state: "absent" },
+    ]);
   });
 
   it("ignores a non-local workspace and one with no path", async () => {
@@ -592,7 +640,10 @@ describe("deleteRun", () => {
     db.prepare(
       `INSERT INTO activities (id, jobId, taskId, kind, agent, timestamp) VALUES (?, ?, ?, ?, ?, ?)`,
     ).run("a2", "j1", "t2", "log", "coord", T0);
-    for (const [id, runId] of [["w1", "r1"], ["w2", "r2"]] as const) {
+    for (const [id, runId] of [
+      ["w1", "r1"],
+      ["w2", "r2"],
+    ] as const) {
       db.prepare(
         `INSERT INTO job_worker_runs (id, jobId, runId, taskId, agentId, workerSessionKey, spawnedAt, status)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -608,8 +659,12 @@ describe("deleteRun", () => {
     const db = getOrchestrationDb();
     expect(db.prepare("SELECT id FROM runs WHERE jobId = 'j1'").all()).toEqual([{ id: "r2" }]);
     expect(db.prepare("SELECT id FROM tasks WHERE jobId = 'j1'").all()).toEqual([{ id: "t2" }]);
-    expect(db.prepare("SELECT id FROM activities WHERE jobId = 'j1'").all()).toEqual([{ id: "a2" }]);
-    expect(db.prepare("SELECT id FROM job_worker_runs WHERE jobId = 'j1'").all()).toEqual([{ id: "w2" }]);
+    expect(db.prepare("SELECT id FROM activities WHERE jobId = 'j1'").all()).toEqual([
+      { id: "a2" },
+    ]);
+    expect(db.prepare("SELECT id FROM job_worker_runs WHERE jobId = 'j1'").all()).toEqual([
+      { id: "w2" },
+    ]);
   });
 
   it("drops the run id from the job's denormalised runs array and bumps updatedAt", async () => {

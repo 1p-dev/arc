@@ -20,7 +20,9 @@ import { rowToTask, sql } from "./rows.js";
 
 export async function listTasks(jobId: string, _base?: string): Promise<Task[]> {
   const db = getOrchestrationDb();
-  const rows = db.prepare("SELECT * FROM tasks WHERE jobId = ? ORDER BY createdAt ASC").all(jobId) as Record<string, unknown>[];
+  const rows = db
+    .prepare("SELECT * FROM tasks WHERE jobId = ? ORDER BY createdAt ASC")
+    .all(jobId) as Record<string, unknown>[];
   return rows.map(rowToTask);
 }
 
@@ -37,25 +39,29 @@ export interface ListTasksByAgentResult {
   limit: number;
 }
 
-export async function listTasksByAgent(params: ListTasksByAgentParams): Promise<ListTasksByAgentResult> {
+export async function listTasksByAgent(
+  params: ListTasksByAgentParams,
+): Promise<ListTasksByAgentResult> {
   const db = getOrchestrationDb();
   const { agentId, offset = 0, limit = 20 } = params;
 
-  const countRow = db.prepare(
-    "SELECT COUNT(*) as cnt FROM tasks WHERE assignedTo = ?",
-  ).get(agentId) as Record<string, unknown>;
+  const countRow = db
+    .prepare("SELECT COUNT(*) as cnt FROM tasks WHERE assignedTo = ?")
+    .get(agentId) as Record<string, unknown>;
   const total = (countRow.cnt as number) ?? 0;
 
-  const rows = db.prepare(
-    "SELECT * FROM tasks WHERE assignedTo = ? ORDER BY createdAt DESC LIMIT ? OFFSET ?",
-  ).all(agentId, limit, offset) as Record<string, unknown>[];
+  const rows = db
+    .prepare("SELECT * FROM tasks WHERE assignedTo = ? ORDER BY createdAt DESC LIMIT ? OFFSET ?")
+    .all(agentId, limit, offset) as Record<string, unknown>[];
 
   return { tasks: rows.map(rowToTask), total, offset, limit };
 }
 
 export async function getTask(taskId: string, jobId: string, _base?: string): Promise<Task | null> {
   const db = getOrchestrationDb();
-  const row = db.prepare("SELECT * FROM tasks WHERE id = ? AND jobId = ?").get(taskId, jobId) as Record<string, unknown> | undefined;
+  const row = db.prepare("SELECT * FROM tasks WHERE id = ? AND jobId = ?").get(taskId, jobId) as
+    | Record<string, unknown>
+    | undefined;
   return row ? rowToTask(row) : null;
 }
 
@@ -66,7 +72,14 @@ export async function getTask(taskId: string, jobId: string, _base?: string): Pr
  * external imports, LLM-driven calls that bypassed task_complete, ...).
  */
 const VALID_TASK_STATUSES = new Set([
-  "pending", "approved", "claimed", "planning", "done", "failed", "dropped", "cancelled",
+  "pending",
+  "approved",
+  "claimed",
+  "planning",
+  "done",
+  "failed",
+  "dropped",
+  "cancelled",
 ]);
 
 /**
@@ -81,12 +94,18 @@ const VALID_TASK_STATUSES = new Set([
  * it up; we don't silently drop the row.
  */
 function coerceTaskStatus(status: string, taskId: string): Task["status"] {
-  if (VALID_TASK_STATUSES.has(status)) return status as Task["status"];
+  if (VALID_TASK_STATUSES.has(status)) {
+    return status as Task["status"];
+  }
   if (status === "completed") {
-    console.warn(`[team-orchestration] task ${taskId} arrived with status="completed"; coercing to "done". Find and fix the writer.`);
+    console.warn(
+      `[team-orchestration] task ${taskId} arrived with status="completed"; coercing to "done". Find and fix the writer.`,
+    );
     return "done";
   }
-  console.error(`[team-orchestration] task ${taskId} arrived with invalid status="${status}"; coercing to "pending".`);
+  console.error(
+    `[team-orchestration] task ${taskId} arrived with invalid status="${status}"; coercing to "pending".`,
+  );
   return "pending";
 }
 
@@ -104,7 +123,9 @@ export async function saveTasks(jobId: string, tasks: Task[], _base?: string): P
 
     for (const t of tasks) {
       const safeStatus = coerceTaskStatus(t.status, t.id);
-      if (safeStatus !== t.status) t.status = safeStatus;
+      if (safeStatus !== t.status) {
+        t.status = safeStatus;
+      }
       stmt.run(
         sql(t.id),
         sql(t.jobId || jobId),
@@ -158,9 +179,21 @@ export async function saveTasks(jobId: string, tasks: Task[], _base?: string): P
  * stringified; scalars go through `sql()` (undefined -> NULL); `status` is
  * coerced to a valid value by the caller. */
 const TASK_PATCH_COLUMNS = new Set<keyof Task>([
-  "runId", "title", "description", "status", "assignedTo", "dependsOn",
-  "claimedAt", "completedAt", "result", "plan", "planApprovedBy",
-  "sessionKey", "workspaceIndexes", "artifacts", "recoveryAttempts",
+  "runId",
+  "title",
+  "description",
+  "status",
+  "assignedTo",
+  "dependsOn",
+  "claimedAt",
+  "completedAt",
+  "result",
+  "plan",
+  "planApprovedBy",
+  "sessionKey",
+  "workspaceIndexes",
+  "artifacts",
+  "recoveryAttempts",
 ]);
 const TASK_JSON_COLUMNS = new Set<keyof Task>(["dependsOn", "workspaceIndexes", "artifacts"]);
 
@@ -180,9 +213,13 @@ export async function updateTaskFields(
   const assignments: string[] = [];
   const values: import("node:sqlite").SQLInputValue[] = [];
   for (const key of Object.keys(patch) as (keyof Task)[]) {
-    if (!TASK_PATCH_COLUMNS.has(key)) continue;
+    if (!TASK_PATCH_COLUMNS.has(key)) {
+      continue;
+    }
     let raw = patch[key];
-    if (key === "status" && typeof raw === "string") raw = coerceTaskStatus(raw, taskId);
+    if (key === "status" && typeof raw === "string") {
+      raw = coerceTaskStatus(raw, taskId);
+    }
     assignments.push(`${key} = ?`);
     if (TASK_JSON_COLUMNS.has(key)) {
       values.push(JSON.stringify(raw ?? []));
@@ -192,12 +229,16 @@ export async function updateTaskFields(
       values.push(sql(raw));
     }
   }
-  if (assignments.length === 0) return getTask(taskId, jobId);
+  if (assignments.length === 0) {
+    return getTask(taskId, jobId);
+  }
   values.push(taskId, jobId);
-  const info = db.prepare(
-    `UPDATE tasks SET ${assignments.join(", ")} WHERE id = ? AND jobId = ?`,
-  ).run(...values);
-  if (Number(info.changes) > 0) emitTasksUpdated(jobId);
+  const info = db
+    .prepare(`UPDATE tasks SET ${assignments.join(", ")} WHERE id = ? AND jobId = ?`)
+    .run(...values);
+  if (Number(info.changes) > 0) {
+    emitTasksUpdated(jobId);
+  }
   return getTask(taskId, jobId);
 }
 
@@ -215,12 +256,16 @@ export async function claimTaskConditional(
   fields: { assignedTo: string; sessionKey?: string; claimedAt: string },
 ): Promise<boolean> {
   const db = getOrchestrationDb();
-  const info = db.prepare(
-    `UPDATE tasks SET status = 'claimed', assignedTo = ?, sessionKey = ?, claimedAt = ?
+  const info = db
+    .prepare(
+      `UPDATE tasks SET status = 'claimed', assignedTo = ?, sessionKey = ?, claimedAt = ?
      WHERE id = ? AND jobId = ? AND status IN ('pending', 'approved')`,
-  ).run(sql(fields.assignedTo), sql(fields.sessionKey), sql(fields.claimedAt), taskId, jobId);
+    )
+    .run(sql(fields.assignedTo), sql(fields.sessionKey), sql(fields.claimedAt), taskId, jobId);
   const won = Number(info.changes) > 0;
-  if (won) emitTasksUpdated(jobId);
+  if (won) {
+    emitTasksUpdated(jobId);
+  }
   return won;
 }
 

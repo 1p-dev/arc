@@ -5,8 +5,8 @@
 // narrow appendJobRunId/deleteRun operations may touch. Both facts are load
 // bearing and neither had a test.
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodePath from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -146,7 +146,9 @@ describe("saveRuns -- the bulk write", () => {
 
 describe("updateRun", () => {
   beforeEach(async () => {
-    await insertRun(mkRun("r1", JOB, { status: "active", summary: "before", plan: "p", tasks: ["t1"] }));
+    await insertRun(
+      mkRun("r1", JOB, { status: "active", summary: "before", plan: "p", tasks: ["t1"] }),
+    );
     seen.length = 0;
   });
 

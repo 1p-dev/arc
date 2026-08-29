@@ -7,8 +7,8 @@
 // bulk write's transaction, the claim's NEGATIVE cases -- the statuses and the
 // wrong job id it must refuse -- and which mutation publishes an event.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodePath from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -17,6 +17,7 @@ import {
 import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
 import type { DomainEvent } from "../../infra/domain-events/types.js";
 import type { Task } from "../../orchestration/types.js";
+import { dropTempStore, makeTempStoreDir, mkTask, T0 } from "./store-test-support.js";
 import {
   claimTaskConditional,
   getTask,
@@ -26,7 +27,6 @@ import {
   saveTasks,
   updateTaskFields,
 } from "./tasks.js";
-import { dropTempStore, makeTempStoreDir, mkTask, T0 } from "./store-test-support.js";
 
 const JOB = "job-tasks";
 
@@ -116,15 +116,24 @@ describe("task read shapes", () => {
     // The column is NOT NULL, but SQLite's affinity leaves a non-numeric
     // string as TEXT, which is exactly what a bad writer would leave behind.
     await insertTask(JOB, mkTask("t1", JOB));
-    getOrchestrationDb().prepare("UPDATE tasks SET recoveryAttempts = 'many' WHERE id = 't1'").run();
+    getOrchestrationDb()
+      .prepare("UPDATE tasks SET recoveryAttempts = 'many' WHERE id = 't1'")
+      .run();
     expect((await getTask("t1", JOB))!.recoveryAttempts).toBe(0);
   });
 });
 
 describe("listTasksByAgent", () => {
   beforeEach(async () => {
-    for (const [id, day] of [["t1", "01"], ["t2", "02"], ["t3", "03"]] as const) {
-      await insertTask(JOB, mkTask(id, JOB, { assignedTo: "worker-a", createdAt: `2026-08-${day}T00:00:00.000Z` }));
+    for (const [id, day] of [
+      ["t1", "01"],
+      ["t2", "02"],
+      ["t3", "03"],
+    ] as const) {
+      await insertTask(
+        JOB,
+        mkTask(id, JOB, { assignedTo: "worker-a", createdAt: `2026-08-${day}T00:00:00.000Z` }),
+      );
     }
     await insertTask(JOB, mkTask("t4", JOB, { assignedTo: "worker-b" }));
   });
@@ -228,9 +237,7 @@ describe("saveTasks -- the bulk write", () => {
     seen.length = 0;
 
     // A duplicate primary key inside the batch: the second insert throws.
-    await expect(
-      saveTasks(JOB, [mkTask("dup", JOB), mkTask("dup", JOB)]),
-    ).rejects.toThrow();
+    await expect(saveTasks(JOB, [mkTask("dup", JOB), mkTask("dup", JOB)])).rejects.toThrow();
 
     expect((await listTasks(JOB)).map((t) => t.id)).toEqual(["keep"]);
     expect(types()).toEqual([]);
@@ -302,7 +309,11 @@ describe("updateTaskFields", () => {
 });
 
 describe("claimTaskConditional -- the negatives", () => {
-  const claim = { assignedTo: "worker", sessionKey: "agent:w:1", claimedAt: "2026-08-05T00:00:00.000Z" };
+  const claim = {
+    assignedTo: "worker",
+    sessionKey: "agent:w:1",
+    claimedAt: "2026-08-05T00:00:00.000Z",
+  };
 
   it.each(["claimed", "planning", "done", "failed", "dropped", "cancelled"] as const)(
     "refuses a task already in status %s, and leaves it untouched",
@@ -349,9 +360,9 @@ describe("claimTaskConditional -- the negatives", () => {
 
   it("accepts a claim with no session key, storing it as absent", async () => {
     await insertTask(JOB, mkTask("t1", JOB));
-    expect(
-      await claimTaskConditional(JOB, "t1", { assignedTo: "worker", claimedAt: T0 }),
-    ).toBe(true);
+    expect(await claimTaskConditional(JOB, "t1", { assignedTo: "worker", claimedAt: T0 })).toBe(
+      true,
+    );
     expect((await getTask("t1", JOB))!.sessionKey).toBeUndefined();
   });
 });

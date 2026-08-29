@@ -60,7 +60,9 @@ export function recordTaskSession(input: {
   agentId?: string | null;
   message?: string;
 }): void {
-  if (!input.sessionKey) return;
+  if (!input.sessionKey) {
+    return;
+  }
   const db = getOrchestrationDb();
   const id = randomUUID();
   const recordedAt = new Date().toISOString();
@@ -69,8 +71,11 @@ export function recordTaskSession(input: {
   let agentId = input.agentId ?? undefined;
   if (!agentId) {
     const m = input.sessionKey.match(/^agent:([^:]+)/);
-    if (m) agentId = m[1];
-    else if (!input.sessionKey.includes(":")) agentId = input.sessionKey;
+    if (m) {
+      agentId = m[1];
+    } else if (!input.sessionKey.includes(":")) {
+      agentId = input.sessionKey;
+    }
   }
   // node:sqlite rejects `undefined` (only string/number/null/bigint/Buffer
   // are bindable) -- it throws "Provided value cannot be bound to SQLite
@@ -80,16 +85,18 @@ export function recordTaskSession(input: {
   db.prepare(
     `INSERT INTO task_sessions (id, jobId, taskId, sessionKey, agentId, role, recordedAt, message)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(...sqlParams(
-    id,
-    input.jobId,
-    input.taskId,
-    input.sessionKey,
-    agentId ?? null,
-    input.role,
-    recordedAt,
-    input.message ?? null,
-  ));
+  ).run(
+    ...sqlParams(
+      id,
+      input.jobId,
+      input.taskId,
+      input.sessionKey,
+      agentId ?? null,
+      input.role,
+      recordedAt,
+      input.message ?? null,
+    ),
+  );
 }
 
 /**
@@ -100,12 +107,12 @@ export function recordTaskSession(input: {
  * directly (single SELECT, no JOIN through `task_sessions`).
  */
 export function findClaimedTasksForSession(sessionKey: string): Task[] {
-  if (!sessionKey) return [];
+  if (!sessionKey) {
+    return [];
+  }
   const db = getOrchestrationDb();
   const rows = db
-    .prepare(
-      `SELECT * FROM tasks WHERE sessionKey = ? AND status = 'claimed'`,
-    )
+    .prepare(`SELECT * FROM tasks WHERE sessionKey = ? AND status = 'claimed'`)
     .all(...sqlParams(sessionKey)) as Record<string, unknown>[];
   return rows.map(rowToTask);
 }
@@ -113,10 +120,12 @@ export function findClaimedTasksForSession(sessionKey: string): Task[] {
 /** Read the full session timeline for a task, oldest first. */
 export function listTaskSessions(taskId: string): TaskSessionRow[] {
   const db = getOrchestrationDb();
-  const rows = db.prepare(
-    `SELECT id, jobId, taskId, sessionKey, agentId, role, recordedAt, message
+  const rows = db
+    .prepare(
+      `SELECT id, jobId, taskId, sessionKey, agentId, role, recordedAt, message
        FROM task_sessions WHERE taskId = ? ORDER BY recordedAt ASC`,
-  ).all(...sqlParams(taskId)) as Array<Record<string, unknown>>;
+    )
+    .all(...sqlParams(taskId)) as Array<Record<string, unknown>>;
   return rows.map((r) => ({
     id: r.id as string,
     jobId: r.jobId as string,
@@ -163,19 +172,24 @@ export async function listJobSessions(jobId: string, runId: string): Promise<Job
   const db = getOrchestrationDb();
   const tasks = (await listTasks(jobId)).filter((t) => t.runId === runId);
   const taskById = new Map(tasks.map((t) => [t.id, t]));
-  if (tasks.length === 0 && !runId) return [];
+  if (tasks.length === 0 && !runId) {
+    return [];
+  }
 
   // Worker rows. Join through tasks to filter by runId; task_sessions
   // itself doesn't carry runId so we do the filter in TS after grouping.
   const taskIds = new Set(tasks.map((t) => t.id));
-  const sessionRows = taskIds.size === 0
-    ? []
-    : db.prepare(
-        `SELECT sessionKey, agentId, taskId, MAX(recordedAt) AS lastActiveAt
+  const sessionRows =
+    taskIds.size === 0
+      ? []
+      : (db
+          .prepare(
+            `SELECT sessionKey, agentId, taskId, MAX(recordedAt) AS lastActiveAt
            FROM task_sessions
           WHERE jobId = ?
           GROUP BY sessionKey, taskId`,
-      ).all(...sqlParams(jobId)) as Array<Record<string, unknown>>;
+          )
+          .all(...sqlParams(jobId)) as Array<Record<string, unknown>>);
 
   const out: JobSessionRow[] = [];
 
@@ -195,12 +209,20 @@ export async function listJobSessions(jobId: string, runId: string): Promise<Job
 
   for (const r of sessionRows) {
     const taskId = (r.taskId as string) || undefined;
-    if (!taskId || !taskIds.has(taskId)) continue;
+    if (!taskId || !taskIds.has(taskId)) {
+      continue;
+    }
     const sessionKey = r.sessionKey as string;
     const agentId = (r.agentId as string) || "unknown";
     const lastActiveAt = (r.lastActiveAt as string) || undefined;
-    if (out.some((existing) => existing.sessionKey === sessionKey && existing.taskId === taskId)) continue;
-    if (out.some((existing) => existing.sessionKey === sessionKey && existing.kind === "coordinator")) continue;
+    if (out.some((existing) => existing.sessionKey === sessionKey && existing.taskId === taskId)) {
+      continue;
+    }
+    if (
+      out.some((existing) => existing.sessionKey === sessionKey && existing.kind === "coordinator")
+    ) {
+      continue;
+    }
     const task = taskById.get(taskId);
     out.push({
       sessionKey,

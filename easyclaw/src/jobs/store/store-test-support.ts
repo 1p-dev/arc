@@ -8,13 +8,7 @@
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import type {
-  Job,
-  MailboxMessage,
-  Run,
-  Task,
-  TaskActivity,
-} from "../../orchestration/types.js";
+import type { Job, MailboxMessage, Run, Task, TaskActivity } from "../../orchestration/types.js";
 
 export const T0 = "2026-08-01T00:00:00.000Z";
 
@@ -69,7 +63,11 @@ export function mkRun(id: string, jobId: string, over: Partial<Run> = {}): Run {
   };
 }
 
-export function mkMessage(id: string, jobId: string, over: Partial<MailboxMessage> = {}): MailboxMessage {
+export function mkMessage(
+  id: string,
+  jobId: string,
+  over: Partial<MailboxMessage> = {},
+): MailboxMessage {
   return {
     id,
     jobId,
@@ -81,7 +79,12 @@ export function mkMessage(id: string, jobId: string, over: Partial<MailboxMessag
   };
 }
 
-export function mkActivity(id: string, jobId: string, taskId: string, over: Partial<TaskActivity> = {}): TaskActivity {
+export function mkActivity(
+  id: string,
+  jobId: string,
+  taskId: string,
+  over: Partial<TaskActivity> = {},
+): TaskActivity {
   return {
     id,
     jobId,
@@ -99,7 +102,9 @@ export function makeTempStoreDir(prefix: string): string {
 }
 
 export function dropTempStore(dir: string | undefined): void {
-  if (!dir) return;
+  if (!dir) {
+    return;
+  }
   try {
     nodeFs.rmSync(dir, { recursive: true, force: true });
   } catch {

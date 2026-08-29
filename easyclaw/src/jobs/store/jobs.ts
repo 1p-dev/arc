@@ -19,8 +19,8 @@ import {
   emitRunsUpdated,
   emitTasksUpdated,
 } from "../../infra/domain-events/publishers.js";
-import { deleteLinksForEntity, projectMembershipSet } from "../../projects/store.js";
 import type { Job, JobSummary, TeamMember } from "../../orchestration/types.js";
+import { deleteLinksForEntity, projectMembershipSet } from "../../projects/store.js";
 import { normaliseJobTeam, rowToJob, sql } from "./rows.js";
 
 // ---------------------------------------------------------------------------
@@ -29,7 +29,10 @@ import { normaliseJobTeam, rowToJob, sql } from "./rows.js";
 
 export async function listJobs(_base?: string): Promise<Job[]> {
   const db = getOrchestrationDb();
-  const rows = db.prepare("SELECT * FROM jobs ORDER BY updatedAt DESC").all() as Record<string, unknown>[];
+  const rows = db.prepare("SELECT * FROM jobs ORDER BY updatedAt DESC").all() as Record<
+    string,
+    unknown
+  >[];
   const jobs = rows.map(rowToJob);
   attachJobCounts(db, jobs);
   return jobs;
@@ -81,28 +84,40 @@ export function toJobSummary(job: Job): JobSummary {
 }
 
 function attachJobCounts(db: ReturnType<typeof getOrchestrationDb>, jobs: Job[]): void {
-  if (jobs.length === 0) return;
+  if (jobs.length === 0) {
+    return;
+  }
   const ids = jobs.map((j) => j.id);
   const placeholders = ids.map(() => "?").join(",");
 
   const taskRows = db
-    .prepare(`SELECT jobId, status, COUNT(*) as cnt FROM tasks WHERE jobId IN (${placeholders}) GROUP BY jobId, status`)
+    .prepare(
+      `SELECT jobId, status, COUNT(*) as cnt FROM tasks WHERE jobId IN (${placeholders}) GROUP BY jobId, status`,
+    )
     .all(...ids) as Array<{ jobId: string; status: string; cnt: number }>;
 
   const runRows = db
-    .prepare(`SELECT jobId, status, COUNT(*) as cnt FROM runs WHERE jobId IN (${placeholders}) GROUP BY jobId, status`)
+    .prepare(
+      `SELECT jobId, status, COUNT(*) as cnt FROM runs WHERE jobId IN (${placeholders}) GROUP BY jobId, status`,
+    )
     .all(...ids) as Array<{ jobId: string; status: string; cnt: number }>;
 
   const agentRows = db
-    .prepare(`SELECT DISTINCT jobId, assignedTo FROM tasks WHERE jobId IN (${placeholders}) AND assignedTo IS NOT NULL`)
+    .prepare(
+      `SELECT DISTINCT jobId, assignedTo FROM tasks WHERE jobId IN (${placeholders}) AND assignedTo IS NOT NULL`,
+    )
     .all(...ids) as Array<{ jobId: string; assignedTo: string }>;
 
   const taskMap = new Map<string, { total: number; done: number; failed: number }>();
   for (const r of taskRows) {
     const entry = taskMap.get(r.jobId) ?? { total: 0, done: 0, failed: 0 };
     entry.total += r.cnt;
-    if (r.status === "done") entry.done += r.cnt;
-    if (r.status === "failed") entry.failed += r.cnt;
+    if (r.status === "done") {
+      entry.done += r.cnt;
+    }
+    if (r.status === "failed") {
+      entry.failed += r.cnt;
+    }
     taskMap.set(r.jobId, entry);
   }
 
@@ -110,16 +125,24 @@ function attachJobCounts(db: ReturnType<typeof getOrchestrationDb>, jobs: Job[])
   for (const r of runRows) {
     const entry = runMap.get(r.jobId) ?? { total: 0, active: 0, done: 0, failed: 0 };
     entry.total += r.cnt;
-    if (r.status === "active") entry.active += r.cnt;
-    if (r.status === "done") entry.done += r.cnt;
-    if (r.status === "failed") entry.failed += r.cnt;
+    if (r.status === "active") {
+      entry.active += r.cnt;
+    }
+    if (r.status === "done") {
+      entry.done += r.cnt;
+    }
+    if (r.status === "failed") {
+      entry.failed += r.cnt;
+    }
     runMap.set(r.jobId, entry);
   }
 
   const agentMap = new Map<string, string[]>();
   const SKIP_AGENTS = new Set(["coordinator", "unknown"]);
   for (const r of agentRows) {
-    if (SKIP_AGENTS.has(r.assignedTo)) continue;
+    if (SKIP_AGENTS.has(r.assignedTo)) {
+      continue;
+    }
     const entry = agentMap.get(r.jobId) ?? [];
     entry.push(r.assignedTo);
     agentMap.set(r.jobId, entry);
@@ -168,25 +191,31 @@ export async function listJobsPaged(params?: ListJobsParams): Promise<ListJobsRe
     bindings.push(status);
   }
   if (search) {
-    conditions.push("(title LIKE ? OR slug LIKE ? OR shortDescription LIKE ? OR description LIKE ?)");
+    conditions.push(
+      "(title LIKE ? OR slug LIKE ? OR shortDescription LIKE ? OR description LIKE ?)",
+    );
     const pattern = `%${search}%`;
     bindings.push(pattern, pattern, pattern, pattern);
   }
   if (projectId) {
     const jobIds = [...projectMembershipSet(projectId, "job")];
-    if (jobIds.length === 0) return { jobs: [], total: 0, offset, limit };
+    if (jobIds.length === 0) {
+      return { jobs: [], total: 0, offset, limit };
+    }
     conditions.push(`jobs.id IN (${jobIds.map(() => "?").join(", ")})`);
     bindings.push(...jobIds);
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
-  const countRow = db.prepare(`SELECT COUNT(*) as cnt FROM jobs ${where}`).get(...sqlParams(...bindings)) as Record<string, unknown>;
+  const countRow = db
+    .prepare(`SELECT COUNT(*) as cnt FROM jobs ${where}`)
+    .get(...sqlParams(...bindings)) as Record<string, unknown>;
   const total = (countRow.cnt as number) ?? 0;
 
-  const rows = db.prepare(
-    `SELECT * FROM jobs ${where} ORDER BY updatedAt DESC LIMIT ? OFFSET ?`,
-  ).all(...sqlParams(...bindings, limit, offset)) as Record<string, unknown>[];
+  const rows = db
+    .prepare(`SELECT * FROM jobs ${where} ORDER BY updatedAt DESC LIMIT ? OFFSET ?`)
+    .all(...sqlParams(...bindings, limit, offset)) as Record<string, unknown>[];
 
   const jobs = rows.map(rowToJob);
   attachJobCounts(db, jobs);
@@ -195,7 +224,9 @@ export async function listJobsPaged(params?: ListJobsParams): Promise<ListJobsRe
 
 export async function getJob(jobId: string, _base?: string): Promise<Job | null> {
   const db = getOrchestrationDb();
-  const row = db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId) as Record<string, unknown> | undefined;
+  const row = db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId) as
+    | Record<string, unknown>
+    | undefined;
   return row ? rowToJob(row) : null;
 }
 
@@ -208,13 +239,19 @@ export async function getJob(jobId: string, _base?: string): Promise<Job | null>
  */
 export function getJobIdForSession(sessionKeyValue: string): string | null {
   const sessionKey = sessionKeyValue.trim();
-  if (!sessionKey) return null;
+  if (!sessionKey) {
+    return null;
+  }
   const db = getOrchestrationDb();
 
   const coordinator = db
-    .prepare("SELECT jobId FROM runs WHERE coordinatorSessionKey = ? ORDER BY createdAt DESC LIMIT 1")
+    .prepare(
+      "SELECT jobId FROM runs WHERE coordinatorSessionKey = ? ORDER BY createdAt DESC LIMIT 1",
+    )
     .get(...sqlParams(sessionKey)) as { jobId: string } | undefined;
-  if (coordinator?.jobId) return coordinator.jobId;
+  if (coordinator?.jobId) {
+    return coordinator.jobId;
+  }
 
   const worker = db
     .prepare(
@@ -224,7 +261,9 @@ export function getJobIdForSession(sessionKeyValue: string): string | null {
         LIMIT 1`,
     )
     .get(...sqlParams(sessionKey)) as { jobId: string } | undefined;
-  if (worker?.jobId) return worker.jobId;
+  if (worker?.jobId) {
+    return worker.jobId;
+  }
   return null;
 }
 
@@ -303,11 +342,15 @@ export function upsertJobTeamMember(
     const row = db.prepare("SELECT team FROM jobs WHERE id = ?").get(jobId) as
       | { team: string }
       | undefined;
-    if (!row) throw new Error(`Job ${jobId} not found.`);
+    if (!row) {
+      throw new Error(`Job ${jobId} not found.`);
+    }
 
     const team = normaliseJobTeam(JSON.parse(row.team || "{}"));
     const exists = team.members.some((candidate) => candidate.agentId === member.agentId);
-    if (!exists) team.members.push(member);
+    if (!exists) {
+      team.members.push(member);
+    }
     added = !exists;
 
     db.prepare("UPDATE jobs SET team = ?, updatedAt = ? WHERE id = ?").run(
@@ -334,29 +377,40 @@ export function upsertJobTeamMember(
  * disambiguates per-job. `basePath = ""` matches workspace-root writes
  * (jobs with no `path` field).
  */
-export async function updatePlanTimestampForWorkspace(uri: string, basePath: string): Promise<void> {
+export async function updatePlanTimestampForWorkspace(
+  uri: string,
+  basePath: string,
+): Promise<void> {
   const db = getOrchestrationDb();
   const now = new Date().toISOString();
   // Filter candidates by URI (still indexed-friendly via LIKE), then
   // disambiguate on the path field in JS.
   const jsonUri = uri.replace(/\\/g, "\\\\");
-  const candidates = db.prepare(
-    `SELECT id, workspaces FROM jobs WHERE status = 'active' AND workspaces LIKE ?`,
-  ).all(`%"uri":"${jsonUri}"%`) as Array<{ id: string; workspaces: string }>;
-  if (candidates.length === 0) return;
+  const candidates = db
+    .prepare(`SELECT id, workspaces FROM jobs WHERE status = 'active' AND workspaces LIKE ?`)
+    .all(`%"uri":"${jsonUri}"%`) as Array<{ id: string; workspaces: string }>;
+  if (candidates.length === 0) {
+    return;
+  }
 
   const matching: string[] = [];
   for (const row of candidates) {
     try {
       const ws = JSON.parse(row.workspaces || "[]");
       const w0 = ws[0];
-      if (!w0 || w0.uri !== uri) continue;
-      if ((w0.path ?? "") === basePath) matching.push(row.id);
+      if (!w0 || w0.uri !== uri) {
+        continue;
+      }
+      if ((w0.path ?? "") === basePath) {
+        matching.push(row.id);
+      }
     } catch {
       continue;
     }
   }
-  if (matching.length === 0) return;
+  if (matching.length === 0) {
+    return;
+  }
 
   const update = db.prepare(`UPDATE jobs SET planUpdatedAt = ? WHERE id = ?`);
   for (const id of matching) {
@@ -378,7 +432,9 @@ export async function clearJobs(_base?: string): Promise<ClearJobsResult> {
   db.exec("BEGIN");
   try {
     const jobIds = db.prepare("SELECT id FROM jobs").all() as Array<{ id: string }>;
-    for (const { id } of jobIds) deleteLinksForEntity("job", id);
+    for (const { id } of jobIds) {
+      deleteLinksForEntity("job", id);
+    }
     const jobsResult = db.prepare("DELETE FROM jobs").run() as { changes?: number };
     const runsResult = db.prepare("DELETE FROM runs").run() as { changes?: number };
     const tasksResult = db.prepare("DELETE FROM tasks").run() as { changes?: number };
@@ -419,7 +475,9 @@ async function settleJobWorkspaces(
 ): Promise<WorkspaceOutcome[]> {
   const outcomes: WorkspaceOutcome[] = [];
   for (const workspace of workspaces ?? []) {
-    if (workspace.provider !== "local" || !workspace.uri || !workspace.path) continue;
+    if (workspace.provider !== "local" || !workspace.uri || !workspace.path) {
+      continue;
+    }
     const directory = path.join(workspace.uri, workspace.path);
     try {
       const entries = await fs.readdir(directory);
@@ -429,9 +487,13 @@ async function settleJobWorkspaces(
       } else {
         outcomes.push({ path: directory, state: "kept", reason: "not empty" });
       }
-    } catch (err: any) {
-      if (err?.code === "ENOENT") outcomes.push({ path: directory, state: "absent" });
-      else outcomes.push({ path: directory, state: "unknown", error: err?.message ?? String(err) });
+    } catch (error) {
+      const err = error as { code?: string; message?: string } | undefined;
+      if (err?.code === "ENOENT") {
+        outcomes.push({ path: directory, state: "absent" });
+      } else {
+        outcomes.push({ path: directory, state: "unknown", error: err?.message ?? String(error) });
+      }
     }
   }
   return outcomes;
@@ -470,7 +532,9 @@ export async function deleteJob(
   let committed = false;
   db.exec("BEGIN");
   try {
-    db.prepare("DELETE FROM activities WHERE taskId IN (SELECT id FROM tasks WHERE jobId = ?)").run(jobId);
+    db.prepare("DELETE FROM activities WHERE taskId IN (SELECT id FROM tasks WHERE jobId = ?)").run(
+      jobId,
+    );
     db.prepare("DELETE FROM messages WHERE jobId = ?").run(jobId);
     db.prepare("DELETE FROM flow_compile_dispatches WHERE jobId = ?").run(jobId);
     db.prepare("DELETE FROM tasks WHERE jobId = ?").run(jobId);
@@ -490,7 +554,9 @@ export async function deleteJob(
     db.exec("ROLLBACK");
     throw err;
   }
-  if (!committed) return { deleted: false };
+  if (!committed) {
+    return { deleted: false };
+  }
   emitJobDeleted(jobId);
   // The disk is touched only after the rows are actually gone, and OUTSIDE the
   // try/catch above: a filesystem failure here must not reach a ROLLBACK for a
@@ -522,13 +588,21 @@ export async function deleteRun(jobId: string, runId: string): Promise<{ deleted
     // second route by which orphaned ledger rows accumulated -- closing only
     // the job path would have left the count growing.
     db.prepare("DELETE FROM job_worker_runs WHERE jobId = ? AND runId = ?").run(jobId, runId);
-    const result = db.prepare("DELETE FROM runs WHERE id = ? AND jobId = ?").run(runId, jobId) as { changes?: number };
+    const result = db.prepare("DELETE FROM runs WHERE id = ? AND jobId = ?").run(runId, jobId) as {
+      changes?: number;
+    };
 
     // Drop the run id from the job's denormalised runs array.
-    const row = db.prepare("SELECT runs FROM jobs WHERE id = ?").get(jobId) as { runs?: string } | undefined;
+    const row = db.prepare("SELECT runs FROM jobs WHERE id = ?").get(jobId) as
+      | { runs?: string }
+      | undefined;
     if (row?.runs) {
       let runIds: string[] = [];
-      try { runIds = JSON.parse(row.runs) as string[]; } catch { runIds = []; }
+      try {
+        runIds = JSON.parse(row.runs) as string[];
+      } catch {
+        runIds = [];
+      }
       const filtered = runIds.filter((id) => id !== runId);
       if (filtered.length !== runIds.length) {
         db.prepare("UPDATE jobs SET runs = ?, updatedAt = ? WHERE id = ?").run(

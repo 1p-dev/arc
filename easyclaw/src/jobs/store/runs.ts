@@ -17,7 +17,9 @@ import { rowToRun, sql } from "./rows.js";
 
 export async function listRuns(jobId: string, _base?: string): Promise<Run[]> {
   const db = getOrchestrationDb();
-  const rows = db.prepare('SELECT * FROM runs WHERE jobId = ? ORDER BY "order" ASC, createdAt ASC').all(jobId) as Record<string, unknown>[];
+  const rows = db
+    .prepare('SELECT * FROM runs WHERE jobId = ? ORDER BY "order" ASC, createdAt ASC')
+    .all(jobId) as Record<string, unknown>[];
   return rows.map(rowToRun);
 }
 
@@ -114,13 +116,19 @@ export async function updateRun(
     values.push(JSON.stringify(fields.tasks));
   }
 
-  if (sets.length === 0) return;
+  if (sets.length === 0) {
+    return;
+  }
   values.push(runId);
   db.prepare(`UPDATE runs SET ${sets.join(", ")} WHERE id = ?`).run(...values);
 
   // Emit for the job that owns this run
-  const row = db.prepare("SELECT jobId FROM runs WHERE id = ?").get(runId) as Record<string, unknown> | undefined;
-  if (row) emitRunsUpdated(row.jobId as string);
+  const row = db.prepare("SELECT jobId FROM runs WHERE id = ?").get(runId) as
+    | Record<string, unknown>
+    | undefined;
+  if (row) {
+    emitRunsUpdated(row.jobId as string);
+  }
 }
 
 /**
@@ -130,9 +138,9 @@ export async function updateRun(
 export async function appendJobRunId(jobId: string, runId: string): Promise<void> {
   const db = getOrchestrationDb();
   // json_each check prevents duplicate entries
-  const row = db.prepare(
-    "SELECT 1 FROM jobs, json_each(jobs.runs) WHERE jobs.id = ? AND json_each.value = ?",
-  ).get(jobId, runId) as Record<string, unknown> | undefined;
+  const row = db
+    .prepare("SELECT 1 FROM jobs, json_each(jobs.runs) WHERE jobs.id = ? AND json_each.value = ?")
+    .get(jobId, runId) as Record<string, unknown> | undefined;
 
   if (!row) {
     db.prepare(

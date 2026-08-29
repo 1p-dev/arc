@@ -16,7 +16,9 @@ import { rowToMessage, sql } from "./rows.js";
 
 export async function listMessages(jobId: string, _base?: string): Promise<MailboxMessage[]> {
   const db = getOrchestrationDb();
-  const rows = db.prepare("SELECT * FROM messages WHERE jobId = ? ORDER BY sentAt ASC").all(jobId) as Record<string, unknown>[];
+  const rows = db
+    .prepare("SELECT * FROM messages WHERE jobId = ? ORDER BY sentAt ASC")
+    .all(jobId) as Record<string, unknown>[];
   return rows.map(rowToMessage);
 }
 
@@ -49,7 +51,9 @@ export async function markMessagesRead(
   messageIds: string[],
   agentId: string,
 ): Promise<void> {
-  if (messageIds.length === 0) return;
+  if (messageIds.length === 0) {
+    return;
+  }
   const db = getOrchestrationDb();
   const statement = db.prepare(
     `UPDATE messages
@@ -73,7 +77,11 @@ export async function markMessagesRead(
   emitMailboxUpdated(jobId);
 }
 
-export async function saveMessages(jobId: string, msgs: MailboxMessage[], _base?: string): Promise<void> {
+export async function saveMessages(
+  jobId: string,
+  msgs: MailboxMessage[],
+  _base?: string,
+): Promise<void> {
   const db = getOrchestrationDb();
   db.exec("BEGIN");
   try {

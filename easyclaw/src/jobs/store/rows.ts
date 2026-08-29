@@ -66,14 +66,16 @@ function rowToJob(row: Record<string, unknown>): Job {
  * without each caller having to repeat the guard.
  */
 function normaliseJobTeam(raw: unknown): JobTeam {
-  const base = (raw && typeof raw === "object") ? (raw as Record<string, unknown>) : {};
-  const members = Array.isArray(base.members) ? base.members as TeamMember[] : [];
-  const config = (base.config && typeof base.config === "object")
-    ? base.config as JobTeam["config"]
-    : { planApproval: false };
-  const coordinator: JobTeam["coordinator"] = (base.coordinator && typeof base.coordinator === "object")
-    ? base.coordinator as JobTeam["coordinator"]
-    : { agentId: "", role: "coordinator", mode: "normal" };
+  const base = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const members = Array.isArray(base.members) ? (base.members as TeamMember[]) : [];
+  const config =
+    base.config && typeof base.config === "object"
+      ? (base.config as JobTeam["config"])
+      : { planApproval: false };
+  const coordinator: JobTeam["coordinator"] =
+    base.coordinator && typeof base.coordinator === "object"
+      ? (base.coordinator as JobTeam["coordinator"])
+      : { agentId: "", role: "coordinator", mode: "normal" };
   return { coordinator, members, config };
 }
 

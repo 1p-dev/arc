@@ -7,8 +7,8 @@
 // fields to null (node:sqlite refuses to bind `undefined`, which broke every
 // claim until it was fixed).
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodePath from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -16,6 +16,7 @@ import {
 } from "../../easy-db/orchestration-store.js";
 import { saveJob } from "./jobs.js";
 import { insertRun } from "./runs.js";
+import { dropTempStore, makeTempStoreDir, mkJob, mkRun, mkTask } from "./store-test-support.js";
 import {
   findClaimedTasksForSession,
   listJobSessions,
@@ -23,7 +24,6 @@ import {
   recordTaskSession,
 } from "./task-sessions.js";
 import { insertTask } from "./tasks.js";
-import { dropTempStore, makeTempStoreDir, mkJob, mkRun, mkTask } from "./store-test-support.js";
 
 const JOB = "job-sessions";
 
@@ -83,7 +83,12 @@ describe("recordTaskSession", () => {
 
     const rows = rawSessions();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ jobId: JOB, taskId: "t1", sessionKey: "agent:w:1", role: "claim" });
+    expect(rows[0]).toMatchObject({
+      jobId: JOB,
+      taskId: "t1",
+      sessionKey: "agent:w:1",
+      role: "claim",
+    });
     expect(rows[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     const stamped = Date.parse(rows[0].recordedAt as string);
     expect(stamped).toBeGreaterThanOrEqual(before - 1);
@@ -155,7 +160,13 @@ describe("listTaskSessions", () => {
     seedSession({ agentId: "", message: "", sessionKey: "agent:w:1" });
 
     const [row] = listTaskSessions("t1");
-    expect(row).toMatchObject({ id: "s1", jobId: JOB, taskId: "t1", sessionKey: "agent:w:1", role: "claim" });
+    expect(row).toMatchObject({
+      id: "s1",
+      jobId: JOB,
+      taskId: "t1",
+      sessionKey: "agent:w:1",
+      role: "claim",
+    });
     expect(row.agentId).toBeUndefined();
     expect(row.message).toBeUndefined();
   });
@@ -169,17 +180,30 @@ describe("findClaimedTasksForSession", () => {
   it("returns only the tasks that session is still holding", async () => {
     await insertTask(JOB, mkTask("held", JOB, { status: "claimed", sessionKey: "agent:w:1" }));
     await insertTask(JOB, mkTask("finished", JOB, { status: "done", sessionKey: "agent:w:1" }));
-    await insertTask(JOB, mkTask("someone-else", JOB, { status: "claimed", sessionKey: "agent:w:2" }));
+    await insertTask(
+      JOB,
+      mkTask("someone-else", JOB, { status: "claimed", sessionKey: "agent:w:2" }),
+    );
     await insertTask(JOB, mkTask("unclaimed", JOB, { status: "pending" }));
 
     expect(findClaimedTasksForSession("agent:w:1").map((t) => t.id)).toEqual(["held"]);
   });
 
   it("crosses job boundaries -- the session key is the identity, not the job", async () => {
-    await insertTask("job-a", mkTask("a1", "job-a", { status: "claimed", sessionKey: "agent:w:1" }));
-    await insertTask("job-b", mkTask("b1", "job-b", { status: "claimed", sessionKey: "agent:w:1" }));
+    await insertTask(
+      "job-a",
+      mkTask("a1", "job-a", { status: "claimed", sessionKey: "agent:w:1" }),
+    );
+    await insertTask(
+      "job-b",
+      mkTask("b1", "job-b", { status: "claimed", sessionKey: "agent:w:1" }),
+    );
 
-    expect(findClaimedTasksForSession("agent:w:1").map((t) => t.id).sort()).toEqual(["a1", "b1"]);
+    expect(
+      findClaimedTasksForSession("agent:w:1")
+        .map((t) => t.id)
+        .toSorted(),
+    ).toEqual(["a1", "b1"]);
   });
 
   it("answers empty for a blank key and for a key nobody holds", async () => {
@@ -201,12 +225,21 @@ describe("listJobSessions", () => {
       }),
     );
     await insertRun(
-      mkRun("r1", JOB, { createdAt: "2026-08-01T00:00:00.000Z", coordinatorSessionKey: "agent:coord-agent:1" }),
+      mkRun("r1", JOB, {
+        createdAt: "2026-08-01T00:00:00.000Z",
+        coordinatorSessionKey: "agent:coord-agent:1",
+      }),
     );
     await insertRun(
-      mkRun("r2", JOB, { createdAt: "2026-08-02T00:00:00.000Z", coordinatorSessionKey: "agent:coord-agent:2" }),
+      mkRun("r2", JOB, {
+        createdAt: "2026-08-02T00:00:00.000Z",
+        coordinatorSessionKey: "agent:coord-agent:2",
+      }),
     );
-    await insertTask(JOB, mkTask("t1", JOB, { runId: "r1", title: "Run one task", status: "done" }));
+    await insertTask(
+      JOB,
+      mkTask("t1", JOB, { runId: "r1", title: "Run one task", status: "done" }),
+    );
     await insertTask(JOB, mkTask("t2", JOB, { runId: "r2", title: "Run two task" }));
   });
 
@@ -222,8 +255,20 @@ describe("listJobSessions", () => {
   });
 
   it("lists only the worker sessions on that run's tasks, with the task title and status", async () => {
-    seedSession({ id: "s1", taskId: "t1", sessionKey: "agent:w1:1", agentId: "w1", recordedAt: "2026-08-05T00:00:00.000Z" });
-    seedSession({ id: "s2", taskId: "t2", sessionKey: "agent:w2:1", agentId: "w2", recordedAt: "2026-08-06T00:00:00.000Z" });
+    seedSession({
+      id: "s1",
+      taskId: "t1",
+      sessionKey: "agent:w1:1",
+      agentId: "w1",
+      recordedAt: "2026-08-05T00:00:00.000Z",
+    });
+    seedSession({
+      id: "s2",
+      taskId: "t2",
+      sessionKey: "agent:w2:1",
+      agentId: "w2",
+      recordedAt: "2026-08-06T00:00:00.000Z",
+    });
 
     const rows = await listJobSessions(JOB, "r1");
     const workers = rows.filter((r) => r.kind === "worker");
@@ -239,9 +284,30 @@ describe("listJobSessions", () => {
   });
 
   it("collapses a session's several roles on one task into one row, at its latest stamp", async () => {
-    seedSession({ id: "s1", taskId: "t1", sessionKey: "agent:w1:1", agentId: "w1", role: "claim", recordedAt: "2026-08-05T00:00:00.000Z" });
-    seedSession({ id: "s2", taskId: "t1", sessionKey: "agent:w1:1", agentId: "w1", role: "link", recordedAt: "2026-08-06T00:00:00.000Z" });
-    seedSession({ id: "s3", taskId: "t1", sessionKey: "agent:w1:1", agentId: "w1", role: "complete", recordedAt: "2026-08-07T00:00:00.000Z" });
+    seedSession({
+      id: "s1",
+      taskId: "t1",
+      sessionKey: "agent:w1:1",
+      agentId: "w1",
+      role: "claim",
+      recordedAt: "2026-08-05T00:00:00.000Z",
+    });
+    seedSession({
+      id: "s2",
+      taskId: "t1",
+      sessionKey: "agent:w1:1",
+      agentId: "w1",
+      role: "link",
+      recordedAt: "2026-08-06T00:00:00.000Z",
+    });
+    seedSession({
+      id: "s3",
+      taskId: "t1",
+      sessionKey: "agent:w1:1",
+      agentId: "w1",
+      role: "complete",
+      recordedAt: "2026-08-07T00:00:00.000Z",
+    });
 
     const workers = (await listJobSessions(JOB, "r1")).filter((r) => r.kind === "worker");
     expect(workers).toHaveLength(1);
@@ -254,11 +320,16 @@ describe("listJobSessions", () => {
     seedSession({ id: "s2", taskId: "t1b", sessionKey: "agent:w1:1", agentId: "w1" });
 
     const workers = (await listJobSessions(JOB, "r1")).filter((r) => r.kind === "worker");
-    expect(workers.map((r) => r.taskId).sort()).toEqual(["t1", "t1b"]);
+    expect(workers.map((r) => r.taskId).toSorted()).toEqual(["t1", "t1b"]);
   });
 
   it("does not repeat the coordinator as a worker when it also claimed a task", async () => {
-    seedSession({ id: "s1", taskId: "t1", sessionKey: "agent:coord-agent:1", agentId: "coord-agent" });
+    seedSession({
+      id: "s1",
+      taskId: "t1",
+      sessionKey: "agent:coord-agent:1",
+      agentId: "coord-agent",
+    });
 
     const rows = await listJobSessions(JOB, "r1");
     expect(rows.filter((r) => r.sessionKey === "agent:coord-agent:1")).toHaveLength(1);
