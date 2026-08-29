@@ -6,7 +6,7 @@
 // calls this when a flow_run_waits row matches an event.
 
 import { resumeArtifactRun as runnerResume } from "../flowArtifactRunner.js";
-import type { EventMatcher, FlowEvent } from "./types.js";
+import { type EventMatcher, type FlowEvent } from "easy/plugin-sdk/easy-flowdown";
 
 export interface ResumeArtifactRunParams {
   runId: string;

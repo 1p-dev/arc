@@ -36,7 +36,7 @@ import {
   updateContactList,
 } from "./contacts.js";
 import { listFlowProvidersByManagedBy } from "../flowProviderRegistry.js";
-import type { ContactKind } from "./types.js";
+import { type ContactKind } from "easy/plugin-sdk/easy-flowdown";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 
 // EasyClaw's gateway-method `respond` is (success: boolean, data: object).

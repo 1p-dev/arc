@@ -35,7 +35,7 @@ vi.mock("../../plugin/src/runtime/pendingAsks.js", () => ({
   markTimedOut: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/runtime/eventBus.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/runtime/event-bus.js", () => ({
   publishEvent: mocks.publishEvent,
 }));
 
@@ -51,7 +51,7 @@ vi.mock("../../plugin/src/flowRegistry.js", () => ({
   getRun: mocks.getRun,
 }));
 
-vi.mock("../../plugin/src/runtime/runWaits.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/runtime/run-waits.js", () => ({
   listOpenWaits: vi.fn(() => mocks.state.waitReady
     ? [{
         waitId: "fixture-wait",

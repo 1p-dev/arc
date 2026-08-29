@@ -42,7 +42,7 @@ import {
   updateContact,
   updateContactList,
 } from "./contacts.js";
-import type { ContactKind } from "./types.js";
+import { type ContactKind } from "easy/plugin-sdk/easy-flowdown";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 
 type ToolResult =

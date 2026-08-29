@@ -43,7 +43,7 @@ import { resolveNextIndex, escalationFor } from "../../../flowdown/lib/stepper.j
 import { workspaceFindByLocalPath, workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import { getRun } from "../flowRegistry.js";
 import { listAsks, markCompleted } from "../runtime/pendingAsks.js";
-import { publishEvent } from "../runtime/eventBus.js";
+import { publishEvent } from "easy/plugin-sdk/easy-flowdown";
 import {
   requireWorkspaceAccess,
   type WorkspaceCallerContext,

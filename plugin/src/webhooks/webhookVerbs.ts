@@ -29,7 +29,7 @@ import { registerRuntimeMethod } from "../runtime/registerRuntimeMethod.js";
 import { listActiveWebhooks, registerWebhook, revokeWebhook } from "./webhook.js";
 import { getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
 import { listSubscriptions, unregisterSubscription } from "./subscriptions.js";
-import { getPublicBaseUrl, getRuntimeCapabilities } from "../runtime/capabilities.js";
+import { getPublicBaseUrl, getRuntimeCapabilities } from "easy/plugin-sdk/easy-flowdown";
 
 export function registerWebhookVerbs(api: OpenClawPluginApi): void {
   registerRuntimeMethod(api, "webhook.register", async (params) => {

@@ -59,11 +59,11 @@ import { installFlowRuntimeCredentialExecutor } from "./src/flow-runtime-credent
 import { registerFlowTriggerGateway } from "./src/flowTriggerRuntime.js";
 import { registerFlowProviderGateway } from "./src/flowProviderRuntime.js";
 import { startFlowCronScheduler } from "./src/flowCronScheduler.js";
-import { bindEventBus as bindEventBusV4 } from "./src/runtime/eventBus.js";
 import {
+  bindEventBus as bindEventBusV4,
   getRuntimeCapabilities as getRuntimeCapabilitiesV4,
   listFeatureStatuses as listFeatureStatusesV4,
-} from "./src/runtime/capabilities.js";
+} from "easy/plugin-sdk/easy-flowdown";
 import { registerWebhookVerbs } from "./src/webhooks/webhookVerbs.js";
 import { registerWebhookIngressRoute } from "./src/webhooks/webhookIngress.js";
 import { startDispatcher as startDispatcherV4 } from "./src/runtime/dispatcher.js";

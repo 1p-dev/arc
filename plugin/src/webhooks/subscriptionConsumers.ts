@@ -22,7 +22,7 @@
 // pattern when channel-message dispatch is extended later.
 
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import { publishEvent } from "../runtime/eventBus.js";
+import { publishEvent } from "easy/plugin-sdk/easy-flowdown";
 
 export type Consumer =
   | { kind: "callback"; id: string }

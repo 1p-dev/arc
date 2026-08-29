@@ -18,7 +18,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { getRunByCode, getRunKey } from "../flowRegistry.js";
 import { listAsks, markCompleted } from "./pendingAsks.js";
-import { publishEvent } from "./eventBus.js";
+import { publishEvent } from "easy/plugin-sdk/easy-flowdown";
 
 type ToolResult =
   | { status: "ok"; [k: string]: unknown }

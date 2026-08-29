@@ -19,7 +19,7 @@ import {
   listContactRefs,
 } from "./contacts.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
-import type { ContactKind } from "./types.js";
+import { type ContactKind } from "easy/plugin-sdk/easy-flowdown";
 
 export function registerContactsVerbs(api: OpenClawPluginApi): void {
   registerRuntimeMethod(api, "flow.runtime.contacts.find", async (params) => {

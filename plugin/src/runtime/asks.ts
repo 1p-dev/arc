@@ -18,9 +18,8 @@ import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import type { FlowShape } from "../../../flowdown/lib/types.js";
 import { randomUUID } from "node:crypto";
 import { createAsk, listAsks as listPendingAsks, markCompleted, markFailed, markTimedOut } from "./pendingAsks.js";
-import { publishEvent } from "./eventBus.js";
+import { type PendingAskStatus, publishEvent } from "easy/plugin-sdk/easy-flowdown";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
-import type { PendingAskStatus } from "./types.js";
 import { parseSkillNames } from "./skills-injection.js";
 import {
   FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
@@ -637,7 +636,7 @@ async function deliverAcceptanceAskFlowFixture(params: {
 }): Promise<void> {
   const [{ getRun }, { listOpenWaits }] = await Promise.all([
     import("../flowRegistry.js"),
-    import("./runWaits.js"),
+    import("easy/plugin-sdk/easy-flowdown"),
   ]);
   const started = Date.now();
   while (Date.now() - started < ACCEPTANCE_FIXTURE_DELIVERY_TIMEOUT_MS) {

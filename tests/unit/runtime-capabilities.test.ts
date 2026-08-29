@@ -15,7 +15,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const configState = vi.hoisted(() => ({ hooksEnabled: true }));
 
-vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => ({
+// Aimed at the module capabilities.ts actually imports. It used to name the
+// `config-runtime` seam, which the gateway module no longer goes through: left
+// as it was, this double would be inert and every case below would read the
+// developer's own config again -- the exact failure the header describes.
+vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadConfig: () => ({ hooks: { enabled: configState.hooksEnabled } }),
 }));
@@ -23,7 +27,7 @@ import {
   getRuntimeCapabilities,
   getPublicBaseUrl,
   listFeatureStatuses,
-} from "../../plugin/src/runtime/capabilities.js";
+} from "../../easyclaw/src/flowdown/runtime/capabilities.js";
 
 const ENV_KEY = "OPENCLAW_PUBLIC_URL";
 

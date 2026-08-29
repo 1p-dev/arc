@@ -18,7 +18,7 @@ import {
   setFlowArtifactRuntimeDependenciesForTests,
   startArtifactRun,
 } from "../../plugin/src/flowArtifactRunner.js";
-import { createWait, markMatched, getWait } from "../../plugin/src/runtime/runWaits.js";
+import { createWait, markMatched, getWait } from "../../easyclaw/src/flowdown/runtime/run-waits.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import {
   removeFlowBuildArtifactDirectory,

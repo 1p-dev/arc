@@ -12,7 +12,9 @@
 // and the dispatcher never woke on ask.completed / timer.fired /
 // ask.timeout events. The shared EventEmitter (`getInternalBus()`)
 // is process-local and safe because every v4 module runs in the
-// same plugin process.
+// same process: the gateway and the plugin loader are two module
+// graphs inside one process, and the emitter is held on a global
+// slot so both of them resolve the same one.
 //
 // External providers (channel plugins, webhook receivers, pollers)
 // still emit via EasyClaw hooks (api.on("message_received", ...)
@@ -20,33 +22,46 @@
 
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import type { OpenClawPluginApi } from "../../plugins/types.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { FlowEvent } from "./types.js";
 
-let _api: OpenClawPluginApi | null = null;
-
 /**
- * Shared in-process bus for v4 internal events. Stashed on globalThis
- * so plugin double-evaluation (EasyClaw evaluates the plugin entry
- * multiple times during boot — see engram/concepts/problems/openclaw-
- * plugin-double-evaluation.md) doesn't end up with two competing
- * EventEmitter instances where the dispatcher subscribes to one and
- * publishEvent emits on the other.
+ * Shared in-process state for the v4 internal bus: the emitter, and the api
+ * whose logger reports a failed publish.
+ *
+ * Held on a global slot rather than at module scope because this module is
+ * evaluated TWICE -- once in the gateway's graph, once in the plugin loader's,
+ * which reaches it through `easy/plugin-sdk/easy-flowdown`. Two emitters means
+ * the dispatcher subscribes to one while publishEvent emits on the other, so a
+ * suspended run waits forever with nothing in the log; two api slots means the
+ * publish failure is warned into the graph nobody is reading.
+ *
+ * The emitter was already stashed on globalThis under a string key for the
+ * same reason one level down: EasyClaw evaluates the plugin entry more than
+ * once during boot (engram/concepts/problems/openclaw-plugin-double-
+ * evaluation.md). The symbol key is that trick, collision-proof, and it now
+ * carries the bound api with the emitter instead of leaving it at module scope
+ * where the two graphs would each keep their own.
  */
-const BUS_KEY = "__runtimeV4InternalBus";
-export function getInternalBus(): EventEmitter {
-  const g = globalThis as { [k: string]: unknown };
-  let bus = g[BUS_KEY] as EventEmitter | undefined;
-  if (!bus) {
-    bus = new EventEmitter();
+type InternalBusState = { bus: EventEmitter; api: OpenClawPluginApi | null };
+
+const INTERNAL_BUS_KEY = Symbol.for("easy.flowdown.runtime.internal-bus");
+
+function busState(): InternalBusState {
+  return resolveGlobalSingleton<InternalBusState>(INTERNAL_BUS_KEY, () => {
+    const bus = new EventEmitter();
     bus.setMaxListeners(50);
-    g[BUS_KEY] = bus;
-  }
-  return bus;
+    return { bus, api: null };
+  });
+}
+
+export function getInternalBus(): EventEmitter {
+  return busState().bus;
 }
 
 export function bindEventBus(api: OpenClawPluginApi): void {
-  _api = api;
+  busState().api = api;
 }
 
 /**
@@ -75,7 +90,7 @@ export function publishEvent(input: {
   try {
     getInternalBus().emit("runtime_v4.event", { event });
   } catch (err) {
-    _api?.logger?.warn?.(`[runtime eventBus] publish failed: ${(err as Error).message}`);
+    busState().api?.logger?.warn?.(`[runtime eventBus] publish failed: ${(err as Error).message}`);
   }
   return event;
 }

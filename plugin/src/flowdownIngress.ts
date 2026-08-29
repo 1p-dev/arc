@@ -1,6 +1,9 @@
 import { analyseTriggerText } from "../../flowdown/lib/triggerInference.js";
 import type { ParsedFlow } from "../../flowdown/lib/types.js";
-import { isWildcardSenderSet, type FlowdownIngressExpectation } from "./flowdownIngressContract.js";
+import {
+  type FlowdownIngressExpectation,
+  isWildcardSenderSet,
+} from "easy/plugin-sdk/easy-flowdown";
 
 const EXTERNAL_TRIGGER_TYPES = new Set(["event", "webhook", "poller"]);
 

@@ -19,7 +19,7 @@
 
 import { randomBytes } from "node:crypto";
 import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
-import { getPublicBaseUrl } from "../runtime/capabilities.js";
+import { getPublicBaseUrl } from "easy/plugin-sdk/easy-flowdown";
 
 const WEBHOOK_PATH_PREFIX = "/webhooks/";
 const NAME_BYTES = 16; // → 22 chars base64url (no padding)

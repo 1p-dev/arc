@@ -17,7 +17,7 @@
  * resolves its public URL / version.
  */
 
-import { getPublicBaseUrl } from "../runtime/capabilities.js";
+import { getPublicBaseUrl } from "easy/plugin-sdk/easy-flowdown";
 import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
 
 function ok(data: Record<string, unknown>) {

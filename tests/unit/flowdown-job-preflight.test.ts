@@ -26,7 +26,7 @@ import {
 import {
   digestFlowdownIngressContract,
   type FlowdownIngressExpectation,
-} from "../../plugin/src/flowdownIngressContract.js";
+} from "../../easyclaw/src/flowdown/ingress/contract.js";
 import {
   classifyFlowdownCompileComplexity,
   inspectFlowdownOperatorPreflight,

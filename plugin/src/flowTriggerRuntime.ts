@@ -16,15 +16,15 @@ import {
 } from "./flowTriggerRegistry.js";
 import {
   digestFlowdownIngressContract,
+  type FlowdownIngressExpectation,
   isWildcardSenderSet,
   parseFlowdownIngressContract,
-  type FlowdownIngressExpectation,
-} from "./flowdownIngressContract.js";
+  publishEvent,
+} from "easy/plugin-sdk/easy-flowdown";
 import { verifyIssuedFlowActivationReadinessReport } from "./flowReadinessRegistry.js";
 import { webhookSubscriptionCoveredByIngressExpectation } from "./flowWebhookScope.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { releaseConversationLock } from "easy/plugin-sdk/easy-operator-channel";
-import { publishEvent } from "./runtime/eventBus.js";
 import { findChannelByAddress } from "./runtime/contacts.js";
 import { checkFlowExecutionProjectBinding } from "./flowExecutionProject.js";
 

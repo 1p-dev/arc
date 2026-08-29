@@ -12,7 +12,19 @@
 
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { resumeArtifactRun } from "./resumeRunner.js";
-import { listOpenWaits, markMatched, markTimedOut, findDueWakes } from "./runWaits.js";
+import {
+  type EventMatcher,
+  findDueWakes,
+  findWinningChildMatcher,
+  type FlowEvent,
+  type FlowRunWait,
+  getInternalBus,
+  listOpenWaits,
+  markMatched,
+  markTimedOut,
+  matchEvent,
+  publishEvent,
+} from "easy/plugin-sdk/easy-flowdown";
 import {
   findDueTimeouts as findDueAskTimeouts,
   findOpenAskAwaitingInboundFrom,
@@ -23,11 +35,8 @@ import {
 } from "./pendingAsks.js";
 import { resolveConversationBindingRecord } from "easy/plugin-sdk/conversation-runtime";
 import { findChannelByAddress } from "./contacts.js";
-import { publishEvent, getInternalBus } from "./eventBus.js";
-import { matchEvent, findWinningChildMatcher } from "./matcher.js";
 import { callAgent } from "../flowRuntimeGateway.js";
 import { findExpiredWebhooks, revokeWebhook } from "../webhooks/webhook.js";
-import type { EventMatcher, FlowEvent, FlowRunWait } from "./types.js";
 
 let _api: OpenClawPluginApi | null = null;
 let _sweepTimer: NodeJS.Timeout | null = null;

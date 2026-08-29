@@ -22,7 +22,7 @@ import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import { createRun, applyTransition, getRun, listEvents } from "../../plugin/src/flowRegistry.js";
-import { createWait, markMatched, listOpenWaits } from "../../plugin/src/runtime/runWaits.js";
+import { createWait, markMatched, listOpenWaits } from "../../easyclaw/src/flowdown/runtime/run-waits.js";
 import { settleArtifactExit0 } from "../../plugin/src/flowArtifactRunner.js";
 
 let tmpDb: string;

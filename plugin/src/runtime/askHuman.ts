@@ -31,7 +31,7 @@ import { claimConversationForRun } from "easy/plugin-sdk/easy-operator-channel";
 import { getRun, appendRuntimeEvent } from "../flowRegistry.js";
 import { DEFAULT_CONTACTS_WORKSPACE_ID } from "./contacts.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
-import type { AskHumanTarget } from "./types.js";
+import { type AskHumanTarget } from "easy/plugin-sdk/easy-flowdown";
 import { parseSkillNames } from "./skills-injection.js";
 
 type GatewayHandler = (args: {

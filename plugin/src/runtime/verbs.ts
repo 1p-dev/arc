@@ -36,10 +36,9 @@
 
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { appendRuntimeEvent, newId } from "../flowRegistry.js";
-import { createWait } from "./runWaits.js";
+import { createWait, type EventMatcher } from "easy/plugin-sdk/easy-flowdown";
 import { getState, setState, deleteState } from "./runState.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
-import type { EventMatcher } from "./types.js";
 
 export function registerCoreVerbs(api: OpenClawPluginApi): void {
   // -------------------------------------------------------------------

@@ -93,7 +93,7 @@ import {
   saveRunResult,
 } from "./flowRegistry.js";
 import { openFlowRuntimeAgentSession } from "./flowRuntimeAgentSession.js";
-import { publishEvent } from "./runtime/eventBus.js";
+import { listOpenWaits, publishEvent } from "easy/plugin-sdk/easy-flowdown";
 import {
   DEFAULT_PROJECT_ID,
   flowProjectEntityId,
@@ -128,7 +128,6 @@ import {
   type AcceptanceSmokeRunResult,
 } from "./runtime/flowBuildAcceptance.js";
 import { commitAcceptedFlowBuild } from "./runtime/flowBuildCommit.js";
-import { listOpenWaits } from "./runtime/runWaits.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;

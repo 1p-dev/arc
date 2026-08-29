@@ -52,7 +52,7 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   shouldFallbackToLoopbackSubagent: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/runtime/runWaits.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/runtime/run-waits.js", () => ({
   listOpenWaits: mocks.listOpenWaits,
 }));
 

@@ -14,10 +14,10 @@ import {
 } from "../flowdownIngress.js";
 import {
   digestFlowdownIngressContract,
+  type FlowdownIngressExpectation,
   FlowdownIngressInputSchema,
   parseFlowdownIngressContract,
-  type FlowdownIngressExpectation,
-} from "../flowdownIngressContract.js";
+} from "easy/plugin-sdk/easy-flowdown";
 import { verifyIssuedFlowReadinessReport } from "../flowReadinessRegistry.js";
 import { issueFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistry.js";
 import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";

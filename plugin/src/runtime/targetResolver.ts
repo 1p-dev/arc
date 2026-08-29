@@ -30,12 +30,12 @@ import type {
 } from "easy/plugin-sdk/conversation-runtime";
 import { resolveConversationBindingRecord } from "easy/plugin-sdk/conversation-runtime";
 import { getContact, getPrimaryContact } from "./contacts.js";
-import type {
-  AskHumanTarget,
-  Contact,
-  ContactChannel,
-  ResolvedTarget,
-} from "./types.js";
+import {
+  type AskHumanTarget,
+  type Contact,
+  type ContactChannel,
+  type ResolvedTarget,
+} from "easy/plugin-sdk/easy-flowdown";
 
 // ---------------------------------------------------------------------------
 // Public result type

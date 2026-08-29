@@ -26,7 +26,13 @@ import { randomUUID } from "node:crypto";
 import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
 import { deleteLinksForEntity } from "easy/plugin-sdk/projects";
 import { ensureProjectEntityLinked } from "easy/plugin-sdk/easy-projects-scope";
-import type { Contact, ContactChannel, ContactKind, ContactList, ContactRef } from "./types.js";
+import {
+  type Contact,
+  type ContactChannel,
+  type ContactKind,
+  type ContactList,
+  type ContactRef,
+} from "easy/plugin-sdk/easy-flowdown";
 
 /**
  * v1 single-tenant workspace identifier.

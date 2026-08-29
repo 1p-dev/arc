@@ -25,7 +25,7 @@ import {
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
 } from "../../plugin/src/flowBuildArtifacts.js";
-import { digestFlowdownIngressContract } from "../../plugin/src/flowdownIngressContract.js";
+import { digestFlowdownIngressContract } from "../../easyclaw/src/flowdown/ingress/contract.js";
 import {
   deriveIssuedFlowReadinessReportId,
   saveIssuedFlowReadinessReport,

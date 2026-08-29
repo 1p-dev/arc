@@ -12,8 +12,8 @@
  * through the runtime; nothing pinned `markOrphaned`, `findDueWakes`, the
  * `listOpenWaits` limit clamp, or the `awakeAt` derivation directly.
  *
- * Written against `plugin/src/runtime/runWaits.ts` where it sits, before the
- * module moves to `easyclaw/src/flowdown/runtime/run-waits.ts`.
+ * The subject is `easyclaw/src/flowdown/runtime/run-waits.ts`; plugin modules
+ * reach it through the `easy/plugin-sdk/easy-flowdown` seam.
  */
 
 import * as nodeFs from "node:fs";
@@ -31,8 +31,8 @@ import {
   markMatched,
   markOrphaned,
   markTimedOut,
-} from "../../plugin/src/runtime/runWaits.js";
-import type { EventMatcher } from "../../plugin/src/runtime/types.js";
+} from "../../easyclaw/src/flowdown/runtime/run-waits.js";
+import type { EventMatcher } from "../../easyclaw/src/flowdown/runtime/types.js";
 
 let tmpDb: string;
 

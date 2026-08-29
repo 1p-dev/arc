@@ -10,13 +10,13 @@ import {
   type IssuedFlowReadinessReport,
 } from "../flowReadinessRegistry.js";
 import {
+  type ChannelIngressExpectation,
   digestFlowdownIngressContract,
+  type FlowdownIngressExpectation as IngressExpectation,
   FlowdownIngressInputSchema,
   parseFlowdownIngressContract,
-  type ChannelIngressExpectation,
-  type FlowdownIngressExpectation as IngressExpectation,
   type WebhookIngressExpectation,
-} from "../flowdownIngressContract.js";
+} from "easy/plugin-sdk/easy-flowdown";
 import { reconcileChannelProvidersOnce } from "../channelProviderReconciler.js";
 import { getFlowProvider, type FlowProvider } from "../flowProviderRegistry.js";
 import {
@@ -50,7 +50,7 @@ import { listRuns as listFlowRuns } from "../flowRegistry.js";
 export type {
   ChannelIngressExpectation,
   WebhookIngressExpectation,
-} from "../flowdownIngressContract.js";
+} from "easy/plugin-sdk/easy-flowdown";
 
 type ChannelDeliveryExpectation = {
   id: string;

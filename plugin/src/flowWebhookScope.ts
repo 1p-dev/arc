@@ -1,4 +1,4 @@
-import type { WebhookIngressExpectation } from "./flowdownIngressContract.js";
+import { type WebhookIngressExpectation } from "easy/plugin-sdk/easy-flowdown";
 import type { FlowTriggerSubscription } from "./flowTriggerRegistry.js";
 
 export function webhookSubscriptionName(subscription: FlowTriggerSubscription): string | null {

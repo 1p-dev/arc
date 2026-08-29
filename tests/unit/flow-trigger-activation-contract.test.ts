@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { flowTriggerSubscriptionCoveredByIngressContract } from "../../plugin/src/flowTriggerRuntime.js";
-import { parseFlowdownIngressContract } from "../../plugin/src/flowdownIngressContract.js";
+import { parseFlowdownIngressContract } from "../../easyclaw/src/flowdown/ingress/contract.js";
 import type { FlowTriggerSubscription } from "../../plugin/src/flowTriggerRegistry.js";
 
 describe("Flowdown trigger activation contract coverage", () => {
