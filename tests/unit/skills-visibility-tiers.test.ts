@@ -13,7 +13,8 @@
  * pure-function test cannot see.
  *
  * What is deliberately real, not stubbed:
- *  - `plugin/src/prompt-config.ts`. The role force/hint defaults, the nano
+ *  - `easyclaw/src/agents/prompt-config/config.ts`. The role force/hint
+ *    defaults, the nano
  *    baseline, the sandbox kernel set and the retired-name strips are the
  *    policy the caller resolves, and they are pure functions of the agent id.
  *    The cases below build their `effective` input by calling it for real, so
@@ -137,7 +138,7 @@ import {
   ROLE_FORCE_DEFAULTS,
   getEffectiveSkillsConfig,
   type PromptConfig,
-} from "../../plugin/src/prompt-config.js";
+} from "../../easyclaw/src/agents/prompt-config/config.js";
 import { resolveSkillVisibility } from "../../plugin/src/skills-visibility.js";
 import { VOICE_SKILL } from "../../plugin/src/voice-sessions.js";
 

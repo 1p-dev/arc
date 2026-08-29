@@ -9,7 +9,7 @@ import {
   TOOLS_DISCOVERY_KERNEL,
   TOOLS_JAILED_KERNEL,
   type PromptConfig,
-} from "../../plugin/src/prompt-config.js";
+} from "../../easyclaw/src/agents/prompt-config/config.js";
 
 // Minimal defs -- only the fields the catalogue's targeting reads.
 function def(name: string, extra: Partial<DynamicToolDefinition>): DynamicToolDefinition {

@@ -9,7 +9,7 @@
 
 import { searchTools, getTool, listTools, type ToolEntry } from "easy/plugin-sdk/easy-tool-registry";
 import { searchToolsets } from "easy/plugin-sdk/easy-tool-registry";
-import { getEffectiveToolsConfig, readPromptConfig, getDefaultConfig, inferPromptConfigRoleHint, type PromptConfig } from "../prompt-config.js";
+import { getEffectiveToolsConfig, readPromptConfig, getDefaultConfig, inferPromptConfigRoleHint, type PromptConfig } from "easy/plugin-sdk/easy-prompt-config";
 import { getLoadedTools } from "easy/plugin-sdk/easy-tool-visibility";
 import { readAgentToolAllowlist, policyDeniedRemedy } from "easy/plugin-sdk/easy-tool-visibility";
 

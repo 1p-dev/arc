@@ -19,7 +19,7 @@ import {
   isBootstrapFileEnabled,
   shouldSuppressBasePrompt,
   getCustomBasePrompt,
-} from "../prompt-config.js";
+} from "easy/plugin-sdk/easy-prompt-config";
 import { resolveRoleHint } from "../role-resolvers.js";
 import { resolveSkillVisibility } from "../skills-visibility.js";
 import { resolveSkillWithContext } from "easy/plugin-sdk/easy-skills";

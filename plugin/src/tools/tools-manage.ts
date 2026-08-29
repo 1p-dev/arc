@@ -28,7 +28,7 @@ import {
   readPromptConfig,
   writePromptConfig,
   type PromptConfig,
-} from "../prompt-config.js";
+} from "easy/plugin-sdk/easy-prompt-config";
 import { getTool } from "easy/plugin-sdk/easy-tool-registry";
 import { expandToolset, getToolset, listToolsets } from "easy/plugin-sdk/easy-tool-registry";
 import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";

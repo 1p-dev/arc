@@ -189,7 +189,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
       getDefaultConfig,
       inferPromptConfigRoleHint,
       buildForgedSkillsConfig,
-    } = await import("../prompt-config.js");
+    } = await import("easy/plugin-sdk/easy-prompt-config");
     const existing = await readPromptConfig(workspaceDir);
     const promptRoleHint = inferPromptConfigRoleHint({
       agentId: draft.sourceTemplateId ?? draftId ?? newAgentId,

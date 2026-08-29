@@ -20,8 +20,8 @@ import {
   type ResolvedToolVisibility,
   type ToolVisibilityTurnInputs,
 } from "easy/plugin-sdk/tool-policy";
-import { getEffectiveToolsConfig } from "./prompt-config.js";
-import type { PromptConfig } from "./prompt-config.js";
+import { getEffectiveToolsConfig } from "easy/plugin-sdk/easy-prompt-config";
+import type { PromptConfig } from "easy/plugin-sdk/easy-prompt-config";
 import { listTools } from "easy/plugin-sdk/easy-tool-registry";
 import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "./conversation-modes.js";
 import {

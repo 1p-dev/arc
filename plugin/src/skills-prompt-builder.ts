@@ -13,7 +13,7 @@
  */
 
 import * as nodePath from "node:path";
-import { arePromptCataloguesHidden, getCacheSharedSkillNames } from "./prompt-config.js";
+import { arePromptCataloguesHidden, getCacheSharedSkillNames } from "easy/plugin-sdk/easy-prompt-config";
 import type { ResolvedSkillVisibility } from "./skills-visibility.js";
 
 /**

@@ -25,7 +25,7 @@ import {
   writePromptConfig,
   writePromptConfigIfMissing,
   type PromptConfig,
-} from "../../plugin/src/prompt-config.js";
+} from "../../easyclaw/src/agents/prompt-config/config.js";
 
 /**
  * CHUNK 13 PIN -- the prompt-config STORE half: the on-disk file, the boot
@@ -160,7 +160,7 @@ describe("the boot strip migrations are idempotent and surgical", () => {
     await seed({ forceLoaded: [deprecatedSkill, "keep-me"], hinted: [] });
     const first = await stripDeprecatedForceLoadedFromConfig(workspace);
     expect(first).toEqual({ changed: true, removed: [deprecatedSkill] });
-    expect((await readPromptConfig(workspace))?.skills.forceLoaded).toEqual(["keep-me"]);
+    expect((await readPromptConfig(workspace))?.skills?.forceLoaded).toEqual(["keep-me"]);
     const bytes = fileBytes();
     expect(await stripDeprecatedForceLoadedFromConfig(workspace)).toEqual({
       changed: false,
@@ -177,12 +177,12 @@ describe("the boot strip migrations are idempotent and surgical", () => {
       changed: true,
       removed: [retiredHint],
     });
-    expect((await readPromptConfig(workspace))?.skills.hinted).toEqual([workerOnlyHint, "keep-me"]);
+    expect((await readPromptConfig(workspace))?.skills?.hinted).toEqual([workerOnlyHint, "keep-me"]);
     expect(await stripDeprecatedHintedFromConfig(workspace, true)).toEqual({
       changed: true,
       removed: [workerOnlyHint],
     });
-    expect((await readPromptConfig(workspace))?.skills.hinted).toEqual(["keep-me"]);
+    expect((await readPromptConfig(workspace))?.skills?.hinted).toEqual(["keep-me"]);
     const bytes = fileBytes();
     expect(await stripDeprecatedHintedFromConfig(workspace, true)).toEqual({
       changed: false,
@@ -236,14 +236,14 @@ describe("the 5s read cache", () => {
       ...getDefaultConfig("worker"),
       skills: { forceLoaded: ["first"], hinted: [] },
     });
-    expect((await getPromptConfigCached(workspace)).skills.forceLoaded).toEqual(["first"]);
+    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["first"]);
 
     // Behind the cache's back, so only a real disk read can see it.
     writeRaw({ ...getDefaultConfig("worker"), skills: { forceLoaded: ["second"], hinted: [] } });
     vi.advanceTimersByTime(4_999);
-    expect((await getPromptConfigCached(workspace)).skills.forceLoaded).toEqual(["first"]);
+    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["first"]);
     vi.advanceTimersByTime(2);
-    expect((await getPromptConfigCached(workspace)).skills.forceLoaded).toEqual(["second"]);
+    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["second"]);
   });
 
   it("is invalidated by a write through writePromptConfig", async () => {
@@ -251,26 +251,26 @@ describe("the 5s read cache", () => {
       ...getDefaultConfig("worker"),
       skills: { forceLoaded: ["first"], hinted: [] },
     });
-    expect((await getPromptConfigCached(workspace)).skills.forceLoaded).toEqual(["first"]);
+    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["first"]);
     await writePromptConfig(workspace, {
       ...getDefaultConfig("worker"),
       skills: { forceLoaded: ["second"], hinted: [] },
     });
-    expect((await getPromptConfigCached(workspace)).skills.forceLoaded).toEqual(["second"]);
+    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["second"]);
   });
 
   it("is invalidated explicitly, per workspace and wholesale", async () => {
     writeRaw({ ...getDefaultConfig("worker"), skills: { forceLoaded: ["first"], hinted: [] } });
-    expect((await getPromptConfigCached(workspace)).skills.forceLoaded).toEqual(["first"]);
+    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["first"]);
     writeRaw({ ...getDefaultConfig("worker"), skills: { forceLoaded: ["second"], hinted: [] } });
-    expect((await getPromptConfigCached(workspace)).skills.forceLoaded).toEqual(["first"]);
+    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["first"]);
     invalidatePromptConfigCache(workspace);
-    expect((await getPromptConfigCached(workspace)).skills.forceLoaded).toEqual(["second"]);
+    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["second"]);
 
     writeRaw({ ...getDefaultConfig("worker"), skills: { forceLoaded: ["third"], hinted: [] } });
-    expect((await getPromptConfigCached(workspace)).skills.forceLoaded).toEqual(["second"]);
+    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["second"]);
     clearPromptConfigCache();
-    expect((await getPromptConfigCached(workspace)).skills.forceLoaded).toEqual(["third"]);
+    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["third"]);
   });
 
   it("falls back to the role default when nothing is on disk, and caches THAT", async () => {
@@ -279,8 +279,8 @@ describe("the 5s read cache", () => {
     );
     // The default is cached, so a file appearing inside the TTL is not seen.
     writeRaw({ ...getDefaultConfig("worker"), skills: { forceLoaded: ["late"], hinted: [] } });
-    expect((await getPromptConfigCached(workspace, "coordinator")).skills.forceLoaded).toEqual(
-      getDefaultConfig("coordinator").skills.forceLoaded,
+    expect((await getPromptConfigCached(workspace, "coordinator")).skills?.forceLoaded).toEqual(
+      getDefaultConfig("coordinator").skills?.forceLoaded,
     );
   });
 });

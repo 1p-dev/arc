@@ -16,7 +16,7 @@ import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
 import { resolveSkillWithContext } from "../../easyclaw/src/agents/skills/resolution.js";
 import { searchSkills } from "../../plugin/src/skills-sync.js";
 import { resolveSkillVisibility } from "../../plugin/src/skills-visibility.js";
-import type { PromptConfig } from "../../plugin/src/prompt-config.js";
+import type { PromptConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
 
 let directory: string;
 let previousStateDir: string | undefined;

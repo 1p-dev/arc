@@ -7,8 +7,11 @@
  * `easy/plugin-sdk/easy-skills`). This file gathers the four things the gateway
  * cannot reach for itself and passes them in:
  *
- *   - the agent's resolved skills policy, from `prompt-config.ts`, which stays
- *     in the plugin until the operator rules on where that policy should live;
+ *   - the agent's resolved skills policy, from prompt-config, which chunk 13
+ *     moved to `easyclaw/src/agents/prompt-config/config.ts` and this file now
+ *     reaches through `easy/plugin-sdk/easy-prompt-config`. Both halves of the
+ *     decision are gateway-owned again, so nothing but this gathering step has
+ *     to stay in the plugin;
  *   - whether the agent is jailed;
  *   - the names a live mode force-loads this turn, from the voice-call and
  *     speak-back registries;
@@ -19,8 +22,8 @@
  * change.
  */
 
-import type { PromptConfig } from "./prompt-config.js";
-import { getEffectiveSkillsConfig } from "./prompt-config.js";
+import type { PromptConfig } from "easy/plugin-sdk/easy-prompt-config";
+import { getEffectiveSkillsConfig } from "easy/plugin-sdk/easy-prompt-config";
 import {
   discoverProjectSkills,
   discoverWorkspaceSkills,

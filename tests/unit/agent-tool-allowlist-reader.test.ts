@@ -27,7 +27,7 @@ import {
 import {
   getDefaultForceLoadedTools,
   TOOLS_DISCOVERY_KERNEL,
-} from "../../plugin/src/prompt-config.js";
+} from "../../easyclaw/src/agents/prompt-config/config.js";
 import {
   ensureOrdinaryAgentRuntimeTools,
   isRetainedAgentToolPolicy,

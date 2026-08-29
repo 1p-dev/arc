@@ -9,7 +9,7 @@ import {
 } from "easy/plugin-sdk/tool-policy";
 import { resolveTools } from "easy/plugin-sdk/tool-policy";
 import { TOOLS_ANY_ACTIVE } from "easy/plugin-sdk/tool-policy";
-import { getEffectiveToolsConfig, type PromptConfig } from "../../plugin/src/prompt-config.js";
+import { getEffectiveToolsConfig, type PromptConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
 import { getTool } from "easy/plugin-sdk/easy-tool-registry";
 
 const EMPTY_CONFIG: PromptConfig = {

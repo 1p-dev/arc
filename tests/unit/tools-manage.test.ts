@@ -9,7 +9,7 @@ import {
   getEffectiveToolsConfig,
   readPromptConfig,
   writePromptConfig,
-} from "../../plugin/src/prompt-config.js";
+} from "../../easyclaw/src/agents/prompt-config/config.js";
 import { createToolsManageTool } from "../../plugin/src/tools/tools-manage.js";
 import { getTool, listToolsets, recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
 

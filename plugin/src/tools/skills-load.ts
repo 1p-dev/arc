@@ -8,7 +8,7 @@
  */
 
 import { createSkillsLoadTool as createWithDeps } from "easy/plugin-sdk/easy-skills";
-import { resolveEffectiveHintedSkills } from "../prompt-config.js";
+import { resolveEffectiveHintedSkills } from "easy/plugin-sdk/easy-prompt-config";
 import { limitSkillNoteForLoad, readSkillNoteSources } from "../skill-notes.js";
 import { bundledRoots } from "../skills-sync.js";
 

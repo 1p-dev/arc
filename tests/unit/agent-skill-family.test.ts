@@ -56,7 +56,7 @@ describe("agent skill family", () => {
     expect(builder).not.toContain('"create-agent"');
 
     const promptConfig = readFileSync(
-      path.join(repoRoot, "plugin", "src", "prompt-config.ts"), "utf8");
+      path.join(repoRoot, "easyclaw", "src", "agents", "prompt-config", "config.ts"), "utf8");
     expect(promptConfig).toContain('main: ["agent-router"');
   });
 

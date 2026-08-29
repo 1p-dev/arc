@@ -14,7 +14,7 @@ import {
   getEffectiveSkillsConfig,
   getEffectiveToolsConfig,
   type PromptConfig,
-} from "../../plugin/src/prompt-config.js";
+} from "../../easyclaw/src/agents/prompt-config/config.js";
 
 const EMPTY_CONFIG: PromptConfig = {
   version: 2,

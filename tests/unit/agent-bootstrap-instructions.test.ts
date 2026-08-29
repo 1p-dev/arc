@@ -14,7 +14,11 @@ import { describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ sandboxed: false, agentsFileEnabled: true }));
 
-vi.mock("../../plugin/src/prompt-config.js", () => ({
+vi.mock("../../easyclaw/src/agents/prompt-config/config.js", async (importOriginal) => ({
+  // Spread the real module: the `easy/plugin-sdk/easy-prompt-config` seam
+  // re-exports thirty-odd names from here, so a bare-object factory blanks
+  // the seam for every other importer and the module fails to evaluate.
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/prompt-config/config.js")>()),
   STANDARD_BOOTSTRAP_FILES: ["AGENTS.md", "ROLE.md", "USER.md"],
   FORCE_DISABLED_FILES: ["SOUL.md"],
   getPromptConfigCached: async () => ({ plugin: {} }),

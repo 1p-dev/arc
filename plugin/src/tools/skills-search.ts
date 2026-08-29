@@ -8,7 +8,7 @@
  */
 
 import { createSkillsSearchTool as createWithPolicy } from "easy/plugin-sdk/easy-skills";
-import { resolveEffectiveHintedSkills } from "../prompt-config.js";
+import { resolveEffectiveHintedSkills } from "easy/plugin-sdk/easy-prompt-config";
 
 export function createSkillsSearchTool(
   workspaceDir?: string,

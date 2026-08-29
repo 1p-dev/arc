@@ -753,6 +753,10 @@
       "types": "./dist/plugin-sdk/easy-context-sources.d.ts",
       "default": "./dist/plugin-sdk/easy-context-sources.js"
     },
+    "./plugin-sdk/easy-prompt-config": {
+      "types": "./dist/plugin-sdk/easy-prompt-config.d.ts",
+      "default": "./dist/plugin-sdk/easy-prompt-config.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

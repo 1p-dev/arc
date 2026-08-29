@@ -391,7 +391,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       // defaults loaded lazily by the prompt-config layer.
       if (sandbox) {
         try {
-          const { getDefaultConfig, writePromptConfigIfMissing } = await import("../prompt-config.js");
+          const { getDefaultConfig, writePromptConfigIfMissing } = await import("easy/plugin-sdk/easy-prompt-config");
           await writePromptConfigIfMissing(workspace, getDefaultConfig("sandbox"));
         } catch {
           // Non-fatal -- the role default still applies at read time.

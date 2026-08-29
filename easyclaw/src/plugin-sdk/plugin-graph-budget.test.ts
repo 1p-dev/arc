@@ -416,6 +416,14 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // chunk's own `easy-fold`. Measured by scripts/add-seam.mjs with the
     // metafile method above; reaches no channel extension.
     { subpath: "easy-context-sources", modules: 3613 },
+    // Per-agent prompt configuration (agents/prompt-config/config.ts): the
+    // skills and tools tier resolvers, the role defaults, the shipped default
+    // configs, prompt-config.json and its 5s read cache. Six modules because
+    // the resolver reads two data surfaces it does not own -- the dynamic-tool
+    // catalogue (for a sandboxed agent's own `sandbox_` tools) and the jail
+    // floor -- and each pulls its own small graph. No IO beyond the workspace
+    // file the caller names, no store, no channel extension.
+    { subpath: "easy-prompt-config", modules: 6 },
   ];
 
 describe("migration seam import graph budget", () => {

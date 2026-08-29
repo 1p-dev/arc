@@ -15,7 +15,7 @@ import {
   getEffectiveToolsConfig,
   resolveEffectiveHintedSkills,
   type PromptConfig,
-} from "../../plugin/src/prompt-config.js";
+} from "../../easyclaw/src/agents/prompt-config/config.js";
 
 /**
  * CHUNK 13 PIN -- prompt-config PRECEDENCE, the rules that decide what an agent

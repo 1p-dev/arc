@@ -15,7 +15,7 @@ import {
   getDefaultConfig,
   getEffectiveToolsConfig,
   inferPromptConfigRoleHint,
-} from "../../plugin/src/prompt-config.js";
+} from "../../easyclaw/src/agents/prompt-config/config.js";
 import { createToolsSearchTool } from "../../plugin/src/tools/tools-search.js";
 
 /**

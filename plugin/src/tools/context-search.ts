@@ -39,7 +39,7 @@ import {
   getAllAgentProfiles,
   resolveAgentSkillRole,
 } from "easy/plugin-sdk/easy-agents";
-import { arePromptCataloguesHidden, resolveEffectiveHintedSkills } from "../prompt-config.js";
+import { arePromptCataloguesHidden, resolveEffectiveHintedSkills } from "easy/plugin-sdk/easy-prompt-config";
 import { searchTools } from "easy/plugin-sdk/easy-tool-registry";
 import { searchToolsets } from "easy/plugin-sdk/easy-tool-registry";
 import { searchFlows, type SearchableFlow } from "../flowSearch.js";

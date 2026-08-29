@@ -14,7 +14,7 @@ import {
   readAgentToolAllowlistSync,
   readAgentToolPolicySync,
 } from "easy/plugin-sdk/easy-tool-visibility";
-import { getDefaultConfig } from "../../plugin/src/prompt-config.js";
+import { getDefaultConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
 import { recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
 import {
   requiresOperatorNotifyTool,

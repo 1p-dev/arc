@@ -20,7 +20,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { workspaceStatePath } from "easy/plugin-sdk/easy-paths";
-import { type AgentRoleHint, buildSmartDefault, writePromptConfigIfMissing } from "./prompt-config.js";
+import { type AgentRoleHint, buildSmartDefault, writePromptConfigIfMissing } from "easy/plugin-sdk/easy-prompt-config";
 
 // ---------------------------------------------------------------------------
 // Helpers

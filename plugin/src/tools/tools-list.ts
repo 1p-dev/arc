@@ -22,7 +22,7 @@ import {
   inferPromptConfigRoleHint,
   readPromptConfig,
   type PromptConfig,
-} from "../prompt-config.js";
+} from "easy/plugin-sdk/easy-prompt-config";
 import { getLoadedTools } from "easy/plugin-sdk/easy-tool-visibility";
 import { listToolsets } from "easy/plugin-sdk/easy-tool-registry";
 

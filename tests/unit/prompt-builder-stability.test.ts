@@ -47,7 +47,11 @@ vi.mock("easy/plugin-sdk/easy-paths", () => ({
   configHomePath: (...parts: string[]) => ["/oc-home", ...parts].join("/"),
 }));
 
-vi.mock("../../plugin/src/prompt-config.js", () => ({
+vi.mock("../../easyclaw/src/agents/prompt-config/config.js", async (importOriginal) => ({
+  // Spread the real module: the `easy/plugin-sdk/easy-prompt-config` seam
+  // re-exports thirty-odd names from here, so a bare-object factory blanks
+  // the seam for every other importer and the module fails to evaluate.
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/prompt-config/config.js")>()),
   STANDARD_BOOTSTRAP_FILES: [],
   FORCE_DISABLED_FILES: [],
   getPromptConfigCached: promptMocks.getPromptConfig,

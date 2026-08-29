@@ -1,5 +1,5 @@
 /**
- * Per-agent prompt configuration system.
+ * Per-agent prompt configuration.
  *
  * Controls what gets injected into each agent's LLM prompt:
  * - Base system prompt mode (full / minimal / none / custom)
@@ -9,13 +9,22 @@
  * - Custom prepend/append text
  *
  * Config is stored as prompt-config.json in each agent's workspace root.
- * All logic is plugin-side -- no EasyClaw core modifications.
+ *
+ * This is the LAST word before the system prompt is assembled, so its output
+ * is prompt-visible content: `getEffectiveSkillsConfig` and
+ * `getEffectiveToolsConfig` decide the exact lists a turn is built from.
+ * Behaviour is pinned by `tests/unit/prompt-config-precedence.test.ts`
+ * (relations plus byte-exact lists for the shipped roles) and
+ * `tests/unit/prompt-config-store.test.ts` (the file, the boot strips, the
+ * cache). Moved out of `plugin/src/prompt-config.ts` by chunk 13; plugin code
+ * reaches it through `easy/plugin-sdk/easy-prompt-config`.
  */
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { listToolsForAgent } from "easy/plugin-sdk/easy-dynamic-tools";
-import { SANDBOX_BUILTINS } from "easy/plugin-sdk/tool-policy";
+import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
+import { SANDBOX_BUILTINS } from "../tools/policy/agent-groups-access.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1423,7 +1432,19 @@ interface CacheEntry {
   expiry: number;
 }
 
-const configCache = new Map<string, CacheEntry>();
+/**
+ * ONE cache per process, not one per module graph.
+ *
+ * The plugin loader builds a second graph over this module (it reaches it
+ * through the `easy/plugin-sdk/easy-prompt-config` seam), so a module-scoped
+ * `new Map()` would be two Maps: a write through one would leave the other
+ * serving a stale config for up to the TTL, and an explicit invalidation would
+ * clear only half. Proved in `config.plugin-graph-singleton.test.ts`.
+ */
+const configCache = resolveGlobalSingleton(
+  Symbol.for("easy.prompt-config.read-cache.v1"),
+  () => new Map<string, CacheEntry>(),
+);
 
 /** Read config with caching. Falls back to role default if no file exists. */
 export async function getPromptConfigCached(

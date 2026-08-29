@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { resolveTools } from "easy/plugin-sdk/tool-policy";
-import { getDefaultForceLoadedTools } from "../../plugin/src/prompt-config.js";
+import { getDefaultForceLoadedTools } from "../../easyclaw/src/agents/prompt-config/config.js";
 
 describe("oc_context_usage dispatchability", () => {
   it("keeps the tool loadable for every ordinary active role policy", () => {
