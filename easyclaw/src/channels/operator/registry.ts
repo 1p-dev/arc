@@ -232,7 +232,7 @@ export function registerOperatorSourceCallback(
 /**
  * Register a return-path adapter for a specific channel. The adapter
  * owns provider-native Reply and conversation matching for its platform.
- * See `operatorChannels/contract.ts` for the interface.
+ * See `adapters/contract.ts` for the interface.
  *
  * Registering twice for the same channel id replaces the earlier
  * adapter -- last registration wins. That is what lets plugin/index.ts
