@@ -41,7 +41,6 @@ import { registerFlowdownUiRpcs } from "./src/rpc/flowdown-ui.js";
 import { registerSkillsRpcs } from "./src/rpc/skills.js";
 import { registerSearchAndEventsRpcs } from "./src/rpc/search-events.js";
 import { registerStatusRpcs } from "./src/rpc/status.js";
-import { registerObserveRpcs } from "./src/rpc/observe.js";
 import {
   registerProjectAvatarRpcs,
   removeProjectAvatarImage,
@@ -604,10 +603,6 @@ const teamOrchestration = {
     // chat.* gateway methods (appendMessage / fork / deleteMessage / rewind)
     // moved to src/rpc/chat.ts.
     registerChatRpcs(api);
-
-    // observe.* — trace viewer surface over the prompt-capture data already
-    // written to disk by hooks/llm-capture.ts. Powers the /observe UI page.
-    registerObserveRpcs(api);
 
     // backup.* — selective export/import. MUST be synchronous (here, not in a
     // deferred bootRun) so the handlers land in the registry before the gateway

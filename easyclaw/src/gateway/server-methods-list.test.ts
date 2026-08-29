@@ -129,6 +129,8 @@ const ADVERTISED = [
   "node.pending.enqueue",
   "node.pending.pull",
   "node.rename",
+  "observe.session.get",
+  "observe.sessions.list",
   "poll",
   "project.create",
   "project.delete",

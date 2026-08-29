@@ -318,6 +318,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "agent-tags.bulk",
     "surface.presence",
     "todo.get",
+    "observe.sessions.list",
+    "observe.session.get",
     // The side-effecting half of the debug family. These already resolved to
     // WRITE via the unclassified default; classify them so the split within
     // `debug.*` is deliberate and cannot be widened by accident alongside the

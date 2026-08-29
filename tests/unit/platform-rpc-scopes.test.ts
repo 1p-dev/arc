@@ -59,7 +59,7 @@ const CHUNK_14_METHOD_SCOPES = {
   "update.clear": "operator.admin",
   "update.skip": "operator.admin",
   "update.dev.preview": "operator.admin",
-  // rpc/observe.ts
+  // rpc/observe.ts -- listed in WRITE_SCOPE since chunk 14 made them core handlers.
   "observe.sessions.list": "operator.write",
   "observe.session.get": "operator.write",
   // site-settings.ts
@@ -142,8 +142,6 @@ describe("chunk 14 gateway RPC scopes", () => {
       "health.ready",
       "onboarding.status",
       "onboarding.kickoff",
-      "observe.sessions.list",
-      "observe.session.get",
       "site.settings.get",
       "site.settings.set",
     ]);
@@ -165,6 +163,8 @@ describe("chunk 14 methods in the gateway hello advertisement", () => {
     "agent-tags.bulk",
     "surface.presence",
     "todo.get",
+    "observe.sessions.list",
+    "observe.session.get",
   ] as const;
 
   it("advertises every method the chunk has moved to a core handler", () => {

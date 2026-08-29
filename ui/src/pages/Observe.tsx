@@ -24,7 +24,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
  *
  *   • Trace    — reads existing prompt-capture data (one JSON file per
  *                captured turn, written by hooks/llm-capture.ts) via the
- *                observe.* gateway RPCs (plugin/src/rpc/observe.ts).
+ *                observe.* gateway RPCs (easyclaw/src/gateway/server-methods/observe.ts).
  *   • Sessions — the full raw-transcript viewer over every real gateway
  *                session (debug.session.* RPCs). Shared with /debug/sessions
  *                via components/sessions/raw-sessions.tsx. Every message with

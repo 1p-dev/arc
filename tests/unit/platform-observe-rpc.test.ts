@@ -1,6 +1,7 @@
 /**
- * Chunk 14 pin: the `observe.*` gateway methods at their RPC boundary, against
- * the plugin implementation they have today (`plugin/src/rpc/observe.ts`).
+ * Chunk 14 pin: the `observe.*` gateway methods at their RPC boundary. Written
+ * against the plugin implementation (`plugin/src/rpc/observe.ts`) and repointed,
+ * unchanged, at the core handler map it became.
  *
  * `tests/unit/observe-workspaces.test.ts` covers workspace DISCOVERY -- custom
  * paths, shared workspaces, per-agent attribution. What had no coverage is the
@@ -14,23 +15,27 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const workspaceMocks = vi.hoisted(() => ({ list: vi.fn(), resolve: vi.fn() }));
-const pathMocks = vi.hoisted(() => ({ getWorkspacesDir: vi.fn() }));
+const pathMocks = vi.hoisted(() => ({ resolveEasyWorkspacesDir: vi.fn() }));
 
 vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
   listConfiguredAgentWorkspaces: workspaceMocks.list,
   resolveAgentWorkspaceDir: workspaceMocks.resolve,
 }));
 
-// The double names the module the code IMPORTS. `getWorkspacesDir` is a const
-// arrow in the seam, not a re-export, so it captures `resolveEasyWorkspacesDir`
-// at load and a double of `canon/paths.js` never reaches it -- an inert mock
-// that leaves the fallback case silently exercising the real filesystem.
-vi.mock("easy/plugin-sdk/easy-paths", async (importOriginal) => ({
+// The double names the module the code IMPORTS -- the canon resolver itself.
+// Written first against the plugin, which reached the workspaces root through
+// `easy/plugin-sdk/easy-paths`. That seam exposes `getWorkspacesDir` as a const
+// arrow rather than a re-export, so it captures the resolver at load and a
+// double of `canon/paths.js` was inert against it. The moved handler calls the
+// resolver directly, so the double follows it: left on the old seam it would
+// now be the inert one, and the fallback case below would pass for the wrong
+// reason against the real filesystem.
+vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  getWorkspacesDir: pathMocks.getWorkspacesDir,
+  resolveEasyWorkspacesDir: pathMocks.resolveEasyWorkspacesDir,
 }));
 
-import { registerObserveRpcs } from "../../plugin/src/rpc/observe.js";
+import { observeHandlers } from "../../easyclaw/src/gateway/server-methods/observe.js";
 
 type RpcHandler = (req: { params?: Record<string, unknown>; respond: Function }) => Promise<void>;
 
@@ -74,13 +79,13 @@ beforeEach(() => {
   fs.mkdirSync(workspace, { recursive: true });
   workspaceMocks.list.mockReset().mockResolvedValue([{ agentId: "main", workspaceDir: workspace }]);
   workspaceMocks.resolve.mockReset().mockResolvedValue(workspace);
-  pathMocks.getWorkspacesDir.mockReset().mockReturnValue(path.join(root, "workspaces"));
+  pathMocks.resolveEasyWorkspacesDir.mockReset().mockReturnValue(path.join(root, "workspaces"));
   handlers = {};
-  registerObserveRpcs({
-    registerGatewayMethod: (name: string, handler: RpcHandler) => {
-      handlers[name] = handler;
-    },
-  } as never);
+  // The plugin registered these through api.registerGatewayMethod; they are a
+  // core handler map now, so the install keeps the registration shape.
+  for (const [name, handler] of Object.entries(observeHandlers)) {
+    handlers[name] = handler as RpcHandler;
+  }
 });
 
 afterEach(() => {
@@ -181,7 +186,7 @@ describe("observe.sessions.list", () => {
 
   it("reports a scan failure with its stable code", async () => {
     workspaceMocks.list.mockRejectedValue(new Error("roster unreadable"));
-    pathMocks.getWorkspacesDir.mockImplementation(() => {
+    pathMocks.resolveEasyWorkspacesDir.mockImplementation(() => {
       throw new Error("roster unreadable");
     });
     const response = await call("observe.sessions.list");

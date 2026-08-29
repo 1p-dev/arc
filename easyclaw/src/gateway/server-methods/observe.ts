@@ -1,13 +1,17 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
-import { CAPTURES_DIRNAME, CAPTURE_FILENAME, type CapturedLlmInput } from "easy/plugin-sdk/easy-prompt-capture";
+import {
+  CAPTURES_DIRNAME,
+  CAPTURE_FILENAME,
+  type CapturedLlmInput,
+} from "../../agents/prompt-config/capture.js";
 import {
   listConfiguredAgentWorkspaces,
   resolveAgentWorkspaceDir,
-} from "easy/plugin-sdk/easy-agent-workspace";
-import { getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
+} from "../../agents/registry/agent-workspace.js";
+import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import type { GatewayRequestHandlers } from "./types.js";
 
 /**
  * observe.* — trace viewer surface over our existing prompt-capture data.
@@ -29,6 +33,14 @@ import { getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
  * scanned once, and the session key attributes each capture to its agent.
  * Directory enumeration remains only as a recovery fallback when the
  * registration roster cannot be read.
+ *
+ * Moved from the plugin in plugin-migration chunk 14 (`src/rpc/observe.ts`);
+ * the bodies are the plugin's, and both methods keep their WRITE scope
+ * (`method-scopes.ts`). The capture constants, the workspace roster and the
+ * workspaces root are direct imports now -- the plugin reached them through
+ * `easy-prompt-capture`, `easy-agent-workspace` and `easy-paths`. The last of
+ * those exposed `getWorkspacesDir`, a const arrow wrapping
+ * `resolveEasyWorkspacesDir`; the canon resolver is called directly here.
  */
 
 interface SessionSummary {
@@ -84,7 +96,7 @@ async function listAgentWorkspaces(): Promise<Array<{ agentId: string; workspace
   const configured = await listConfiguredAgentWorkspaces();
   if (configured.length > 0) return configured;
 
-  const workspacesRoot = getWorkspacesDir();
+  const workspacesRoot = resolveEasyWorkspacesDir();
   try {
     const entries = await fs.readdir(workspacesRoot, { withFileTypes: true });
     return entries
@@ -131,8 +143,8 @@ async function scanAgentSessions(
   return summaries;
 }
 
-export function registerObserveRpcs(api: OpenClawPluginApi): void {
-  api.registerGatewayMethod("observe.sessions.list", async ({ params, respond }: any) => {
+export const observeHandlers: GatewayRequestHandlers = {
+  "observe.sessions.list": async ({ params, respond }) => {
     try {
       const { limit = 50, offset = 0, agentId: filterAgent } = (params ?? {}) as {
         limit?: number;
@@ -166,9 +178,9 @@ export function registerObserveRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { error: "observe_list_failed", message: err?.message ?? String(err) });
     }
-  });
+  },
 
-  api.registerGatewayMethod("observe.session.get", async ({ params, respond }: any) => {
+  "observe.session.get": async ({ params, respond }) => {
     try {
       const { agentId, fileHash } = (params ?? {}) as { agentId?: string; fileHash?: string };
       if (!agentId || !fileHash) {
@@ -189,5 +201,5 @@ export function registerObserveRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { error: "observe_get_failed", message: err?.message ?? String(err) });
     }
-  });
-}
+  },
+};
