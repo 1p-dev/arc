@@ -178,14 +178,18 @@ export function CompactConversationDialog({
               hitting the limit.
             </span>
             <span className="block">
-              But it isn't free. The summary <em>is</em> the new memory of everything before this
-              point. Fine detail in older messages may be paraphrased or dropped, and the assistant
-              cannot re-read the originals afterwards.
+              But it isn't free. The summary <em>is</em> the working memory of everything before
+              this point, so fine detail in older messages may be paraphrased or dropped.
             </span>
             <span className="block">
               Automatic compaction is active on this thread -- it will trigger on its own as the
               context fills up. Manually compacting now is only worthwhile if you want a clean break
               or you're about to switch to a smaller model.
+            </span>
+            <span className="block">
+              If this thread has taught you something worth keeping, ask the assistant to write it
+              up as a skill first, then start a new chat. The lesson outlives the conversation, and
+              the new chat begins with room to work.
             </span>
             {usage ? (
               <span className="block pt-1">
