@@ -39,7 +39,7 @@ import {
   replacePathWithSymlink,
   runOneTimeFilesystemRecovery,
   writeJsonFileAtomic,
-} from "../shared/filesystem-migrations.mjs";
+} from "easy/plugin-sdk/easy-filesystem-migrations";
 
 const HOME = process.env.HOME || "/home/node";
 const CONFIG_DIR = path.join(HOME, ".openclaw");

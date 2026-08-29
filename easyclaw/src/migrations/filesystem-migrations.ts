@@ -1,45 +1,75 @@
+/**
+ * One-time filesystem migrations: auth-store centralisation and merge, atomic
+ * JSON and file publication, directory-to-symlink migration, and the
+ * marker-gated recovery sweep.
+ *
+ * Moved here from `plugin/shared/filesystem-migrations.mjs` in plugin-migration
+ * chunk 11 (2026-08-29), beside the migration runner, on the coordinator's
+ * ruling. It is NOT a registered `EasyMigration`: `registry.ts` lists those
+ * explicitly and this module is a library the callers below drive directly.
+ *
+ * Callers: `config/` and the boot path through the
+ * `easy/plugin-sdk/easy-filesystem-migrations` seam -- `plugin/src/auth-
+ * profiles-link.ts` (chunk 11), `plugin/src/operator-channel-store.ts`
+ * (chunk 16) and `plugin/scripts/docker-setup.mjs`, the container pre-flight
+ * script, which runs as a plain node script before the gateway starts and
+ * resolves the seam through the image's `node_modules/easy -> /app` symlink.
+ *
+ * THE CONVERSION IS ANNOTATION-ONLY. Every function body is the `.mjs`'s,
+ * unchanged: reversing the annotations reproduces that file byte for byte
+ * (checked at the move). Internals are therefore typed as loosely as the
+ * JavaScript was -- `any` on helper parameters, `Record<string, any>` on the
+ * accumulators it indexed by computed key -- because a tighter type here would
+ * be a rewrite of semantics on a boot-critical path that publishes credentials
+ * and replaces directories with symlinks. The EXPORTED contract is precise:
+ * those signatures are adopted verbatim from the hand-written mirror the
+ * plugin shipped with (`filesystem-migrations.d.mts`), which was the only view
+ * any caller ever had of this module. Tightening the internals is separate
+ * work with its own tests, not part of a move.
+ */
+
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-function isPlainObject(value) {
+function isPlainObject(value: any) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function clone(value) {
+function clone(value: any) {
   return structuredClone(value);
 }
 
-function stableValue(value) {
+function stableValue(value: any): any {
   if (Array.isArray(value)) return value.map(stableValue);
   if (!isPlainObject(value)) return value;
   return Object.fromEntries(
     Object.keys(value)
       .sort()
-      .map((key) => [key, stableValue(value[key])]),
+      .map((key): [string, any] => [key, stableValue(value[key])]),
   );
 }
 
-function stableJson(value) {
+function stableJson(value: any) {
   return JSON.stringify(stableValue(value));
 }
 
-function sameValue(left, right) {
+function sameValue(left: any, right: any) {
   return stableJson(left) === stableJson(right);
 }
 
-function assertAuthStore(value, filePath = "auth store") {
+function assertAuthStore(value: any, filePath = "auth store") {
   if (!isPlainObject(value) || !isPlainObject(value.profiles)) {
     throw new Error(`${filePath} is not a valid auth profile store`);
   }
   return value;
 }
 
-function readAuthStore(filePath) {
+function readAuthStore(filePath: any) {
   let parsed;
   try {
     parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
-  } catch (error) {
+  } catch (error: any) {
     throw new Error(
       `cannot read ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
     );
@@ -47,7 +77,7 @@ function readAuthStore(filePath) {
   return assertAuthStore(parsed, filePath);
 }
 
-function collisionProfileId(profileId, credential, profiles) {
+function collisionProfileId(profileId: any, credential: any, profiles: any) {
   const base = `${profileId}:recovered`;
   let candidate = base;
   let suffix = 2;
@@ -58,17 +88,17 @@ function collisionProfileId(profileId, credential, profiles) {
   return candidate;
 }
 
-function credentialExpires(credential) {
+function credentialExpires(credential: any) {
   return credential?.type === "oauth" && typeof credential.expires === "number"
     ? credential.expires
     : Number.NEGATIVE_INFINITY;
 }
 
-function appendUnique(values, value) {
+function appendUnique(values: any, value: any) {
   if (!values.includes(value)) values.push(value);
 }
 
-function mergeObjectMissing(target, source) {
+function mergeObjectMissing(target: any, source: any) {
   for (const [key, value] of Object.entries(source)) {
     if (!(key in target)) {
       target[key] = clone(value);
@@ -78,7 +108,7 @@ function mergeObjectMissing(target, source) {
   }
 }
 
-function mergeProfileMetadataEntry(target, profileId, value) {
+function mergeProfileMetadataEntry(target: any, profileId: any, value: any) {
   if (!Object.prototype.hasOwnProperty.call(target, profileId)) {
     target[profileId] = clone(value);
     return true;
@@ -89,7 +119,7 @@ function mergeProfileMetadataEntry(target, profileId, value) {
   return before !== stableJson(target[profileId]);
 }
 
-function moveProfileMetadataEntry(store, key, profileId, recoveredId) {
+function moveProfileMetadataEntry(store: any, key: any, profileId: any, recoveredId: any) {
   const metadata = store[key];
   if (!isPlainObject(metadata) || !Object.prototype.hasOwnProperty.call(metadata, profileId)) {
     return false;
@@ -99,13 +129,13 @@ function moveProfileMetadataEntry(store, key, profileId, recoveredId) {
   return changed || profileId !== recoveredId;
 }
 
-function credentialProvider(credential) {
+function credentialProvider(credential: any) {
   if (!isPlainObject(credential) || typeof credential.provider !== "string") return undefined;
   const provider = credential.provider.trim();
   return provider || undefined;
 }
 
-function setReconciledMetadata(store, key, value) {
+function setReconciledMetadata(store: any, key: any, value: any) {
   if (Object.keys(value).length > 0) {
     store[key] = value;
   } else {
@@ -113,13 +143,13 @@ function setReconciledMetadata(store, key, value) {
   }
 }
 
-function externalCliRemovedProfileIds(store) {
+function externalCliRemovedProfileIds(store: any) {
   return new Set(
     isPlainObject(store.externalCliRemoved) ? Object.keys(store.externalCliRemoved) : [],
   );
 }
 
-function removeTombstonedProfileReferences(store, tombstonedProfileIds) {
+function removeTombstonedProfileReferences(store: any, tombstonedProfileIds: any) {
   if (tombstonedProfileIds.size === 0) return false;
   const before = stableJson(store);
   for (const profileId of tombstonedProfileIds) {
@@ -160,13 +190,13 @@ function removeTombstonedProfileReferences(store, tombstonedProfileIds) {
 }
 
 /** Remove tombstoned profiles and references to credentials absent from the final store. */
-function reconcileAuthProfileStoreMetadata(storeInput) {
+function reconcileAuthProfileStoreMetadata(storeInput: any) {
   const store = clone(assertAuthStore(storeInput));
   removeTombstonedProfileReferences(store, externalCliRemovedProfileIds(store));
   const profiles = store.profiles;
-  const hasProfile = (profileId) => Object.prototype.hasOwnProperty.call(profiles, profileId);
+  const hasProfile = (profileId: any) => Object.prototype.hasOwnProperty.call(profiles, profileId);
 
-  const order = {};
+  const order: Record<string, any> = {};
   const orderedProfiles = new Set();
   if (isPlainObject(store.order)) {
     for (const [storedProvider, profileIds] of Object.entries(store.order)) {
@@ -189,7 +219,7 @@ function reconcileAuthProfileStoreMetadata(storeInput) {
   }
   setReconciledMetadata(store, "order", order);
 
-  const lastGood = {};
+  const lastGood: Record<string, any> = {};
   if (isPlainObject(store.lastGood)) {
     for (const [storedProvider, profileId] of Object.entries(store.lastGood)) {
       if (typeof profileId !== "string" || !hasProfile(profileId)) continue;
@@ -201,7 +231,7 @@ function reconcileAuthProfileStoreMetadata(storeInput) {
   setReconciledMetadata(store, "lastGood", lastGood);
 
   for (const key of ["usageStats", "accounts"]) {
-    const metadata = {};
+    const metadata: Record<string, any> = {};
     if (isPlainObject(store[key])) {
       for (const [profileId, value] of Object.entries(store[key])) {
         if (hasProfile(profileId)) metadata[profileId] = clone(value);
@@ -223,11 +253,46 @@ function reconcileAuthProfileStoreMetadata(storeInput) {
  * stable id because it is the best available freshness signal. A removal
  * tombstone in either store suppresses that exact profile and its metadata.
  */
-export function mergeAuthProfileStores(canonicalInput, sourceInput) {
+/**
+ * The exported contract, adopted verbatim from the hand-written type mirror
+ * this module shipped with as `plugin/shared/filesystem-migrations.d.mts`.
+ * That file was the plugin's only view of these functions, so it -- not a
+ * fresh reading of the bodies -- is the honest source for these signatures.
+ * Internals stay loosely typed on purpose: see the module header.
+ */
+export type AuthStoreMigrationCollision = {
+  profileId: string;
+  recoveredId: string;
+  selected: "canonical" | "source";
+};
+
+export type FilesystemRecoveryStats = {
+  recovered: number;
+  retained: number;
+  skippedLinks: number;
+  failed: number;
+};
+
+export type FilesystemRecoveryEntry = {
+  kind: "file" | "tree" | "sqlite";
+  source: string;
+  target: string;
+  label: string;
+};
+
+export function mergeAuthProfileStores(
+  canonicalInput: Record<string, unknown> & { profiles: Record<string, unknown> },
+  sourceInput: Record<string, unknown> & { profiles: Record<string, unknown> },
+): {
+  store: Record<string, unknown> & { profiles: Record<string, unknown> };
+  changed: boolean;
+  collisions: AuthStoreMigrationCollision[];
+  supersededTombstones: string[];
+} {
   const canonical = clone(assertAuthStore(canonicalInput));
   const source = assertAuthStore(sourceInput);
   const profileIdMap = new Map();
-  const collisions = [];
+  const collisions: AuthStoreMigrationCollision[] = [];
   let changed = false;
 
   const mergedVersion = Math.max(
@@ -251,7 +316,7 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
     : undefined;
   const supersededTombstones = [];
   if (sourceTombstones) {
-    const carriedTombstones = {};
+    const carriedTombstones: Record<string, any> = {};
     for (const [profileId, tombstone] of Object.entries(sourceTombstones)) {
       if (canonical.profiles[profileId]) {
         if (!Object.hasOwn(canonical.externalCliRemoved ?? {}, profileId)) {
@@ -456,7 +521,7 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
   return { store: canonical, changed, collisions, supersededTombstones };
 }
 
-export function writeJsonFileAtomic(filePath, value) {
+export function writeJsonFileAtomic(filePath: string, value: unknown): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
   const tempPath = path.join(
     path.dirname(filePath),
@@ -490,7 +555,9 @@ export function writeJsonFileAtomic(filePath, value) {
 }
 
 /** Ensure the canonical path is a validated regular file, never a symlink. */
-export function normaliseCanonicalAuthProfileStore(canonicalPath) {
+export function normaliseCanonicalAuthProfileStore(
+  canonicalPath: string,
+): { status: "created" | "materialised" | "validated" } {
   const stat = lstatOrNull(canonicalPath);
   if (!stat) {
     writeJsonFileAtomic(canonicalPath, { version: 1, profiles: {} });
@@ -500,7 +567,7 @@ export function normaliseCanonicalAuthProfileStore(canonicalPath) {
     let store;
     try {
       store = readAuthStore(canonicalPath);
-    } catch (error) {
+    } catch (error: any) {
       try {
         fs.realpathSync(canonicalPath);
       } catch {
@@ -517,7 +584,9 @@ export function normaliseCanonicalAuthProfileStore(canonicalPath) {
 }
 
 /** Reconcile keyed metadata once every candidate auth store has been merged. */
-export function reconcileCanonicalAuthProfileStore(canonicalPath) {
+export function reconcileCanonicalAuthProfileStore(
+  canonicalPath: string,
+): { status: "unchanged" | "reconciled" } {
   const canonical = readAuthStore(canonicalPath);
   const reconciled = reconcileAuthProfileStoreMetadata(canonical);
   if (!reconciled.changed) return { status: "unchanged" };
@@ -530,16 +599,16 @@ export function reconcileCanonicalAuthProfileStore(canonicalPath) {
   return { status: "reconciled" };
 }
 
-function lstatOrNull(filePath) {
+function lstatOrNull(filePath: any) {
   try {
     return fs.lstatSync(filePath);
-  } catch (error) {
+  } catch (error: any) {
     if (error?.code === "ENOENT") return null;
     throw error;
   }
 }
 
-function pathsResolveTogether(left, right) {
+function pathsResolveTogether(left: any, right: any) {
   try {
     return fs.realpathSync(left) === fs.realpathSync(right);
   } catch {
@@ -547,7 +616,7 @@ function pathsResolveTogether(left, right) {
   }
 }
 
-function replaceWithSymlink(linkPath, targetPath) {
+function replaceWithSymlink(linkPath: any, targetPath: any) {
   fs.mkdirSync(path.dirname(linkPath), { recursive: true, mode: 0o700 });
   const nonce = `${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
   const stagedLink = path.join(path.dirname(linkPath), `.${path.basename(linkPath)}.${nonce}.link`);
@@ -570,7 +639,7 @@ function replaceWithSymlink(linkPath, targetPath) {
       throw new Error(`symlink verification failed for ${linkPath}`);
     }
     if (backedUp) fs.rmSync(backupPath, { recursive: true, force: true });
-  } catch (error) {
+  } catch (error: any) {
     try {
       fs.rmSync(stagedLink, { force: true });
     } catch {}
@@ -589,12 +658,19 @@ function replaceWithSymlink(linkPath, targetPath) {
 }
 
 /** Replace an already-reconciled path with a verified symlink, with rollback. */
-export function replacePathWithSymlink(linkPath, targetPath) {
+export function replacePathWithSymlink(linkPath: string, targetPath: string): void {
   replaceWithSymlink(linkPath, targetPath);
 }
 
 /** Merge one auth file into the canonical store, verify it, then symlink it. */
-export function centraliseAuthProfileFile(sourcePath, canonicalPath) {
+export function centraliseAuthProfileFile(
+  sourcePath: string,
+  canonicalPath: string,
+): {
+  status: "canonical" | "already-linked" | "linked" | "relinked" | "merged-and-linked";
+  collisions: AuthStoreMigrationCollision[];
+  supersededTombstones: string[];
+} {
   if (path.resolve(sourcePath) === path.resolve(canonicalPath)) {
     return { status: "canonical", collisions: [], supersededTombstones: [] };
   }
@@ -636,7 +712,7 @@ export function centraliseAuthProfileFile(sourcePath, canonicalPath) {
   };
 }
 
-function scanDirectoryMerge(sourceRoot, targetRoot, relativePath, operations) {
+function scanDirectoryMerge(sourceRoot: any, targetRoot: any, relativePath: any, operations: any) {
   const sourceDir = path.join(sourceRoot, relativePath);
   const targetDir = path.join(targetRoot, relativePath);
   const targetStat = lstatOrNull(targetDir);
@@ -675,9 +751,9 @@ function scanDirectoryMerge(sourceRoot, targetRoot, relativePath, operations) {
   }
 }
 
-function applyDirectoryMerge(operations) {
+function applyDirectoryMerge(operations: any) {
   for (const operation of operations.directories.sort(
-    (a, b) => a.target.length - b.target.length,
+    (a: any, b: any) => a.target.length - b.target.length,
   )) {
     fs.mkdirSync(operation.target, {
       recursive: true,
@@ -700,7 +776,13 @@ function applyDirectoryMerge(operations) {
  * Merge a real CLI home into its durable target. Any collision leaves the
  * source directory in place; replacement occurs only after every file verifies.
  */
-export function migrateDirectoryToSymlink(sourcePath, targetPath) {
+export function migrateDirectoryToSymlink(
+  sourcePath: string,
+  targetPath: string,
+): {
+  status: "absent" | "already-linked" | "linked" | "relinked" | "merged-and-linked";
+  copiedFiles?: number;
+} {
   const sourceStat = lstatOrNull(sourcePath);
   const targetStat = lstatOrNull(targetPath);
   if (!sourceStat && !targetStat) return { status: "absent" };
@@ -749,14 +831,14 @@ function newRecoveryStats() {
   return { recovered: 0, retained: 0, skippedLinks: 0, failed: 0 };
 }
 
-function addRecoveryStats(total, next) {
+function addRecoveryStats(total: any, next: any) {
   total.recovered += next.recovered;
   total.retained += next.retained;
   total.skippedLinks += next.skippedLinks;
   total.failed += next.failed;
 }
 
-function filesEqualByChunks(left, right) {
+function filesEqualByChunks(left: any, right: any) {
   const leftStat = fs.statSync(left);
   const rightStat = fs.statSync(right);
   if (leftStat.size !== rightStat.size) return false;
@@ -786,12 +868,12 @@ function filesEqualByChunks(left, right) {
   }
 }
 
-function fsyncFile(filePath) {
+function fsyncFile(filePath: any) {
   const fd = fs.openSync(filePath, "r");
   try {
     try {
       fs.fsyncSync(fd);
-    } catch (error) {
+    } catch (error: any) {
       // Windows does not permit fsync on the read-only descriptor used here.
       // Production publication is Linux-only and must fail closed if fsync
       // cannot establish durability.
@@ -802,7 +884,7 @@ function fsyncFile(filePath) {
   }
 }
 
-function fsyncDirectory(directoryPath) {
+function fsyncDirectory(directoryPath: any) {
   try {
     const fd = fs.openSync(directoryPath, "r");
     try {
@@ -821,7 +903,7 @@ function fsyncDirectory(directoryPath) {
  * an entry that appeared concurrently. The hard link is an atomic no-clobber
  * publication because the temporary file lives in the target directory.
  */
-function copyRegularFileAtomicMissingOnly(source, target, sourceStat) {
+function copyRegularFileAtomicMissingOnly(source: any, target: any, sourceStat: any) {
   const targetDirectory = path.dirname(target);
   fs.mkdirSync(targetDirectory, { recursive: true, mode: 0o700 });
   const tempPath = path.join(
@@ -839,7 +921,7 @@ function copyRegularFileAtomicMissingOnly(source, target, sourceStat) {
     if (!filesEqualByChunks(source, target)) throw new Error("published copy verification failed");
     fsyncDirectory(targetDirectory);
     return "recovered";
-  } catch (error) {
+  } catch (error: any) {
     if (error?.code === "EEXIST" && !published) return "retained";
     if (published) {
       // Publication is the commit point. A later verify/fsync failure cannot
@@ -847,7 +929,7 @@ function copyRegularFileAtomicMissingOnly(source, target, sourceStat) {
       // have replaced it, and check-then-unlink would delete that winner.
       // Retain whichever complete inode is published and report the durable
       // side effect so callers can fail without attempting destructive retry.
-      const publishedError = new Error(
+      const publishedError: any = new Error(
         "Missing-only file publication completed but durability verification failed.",
         { cause: error },
       );
@@ -864,7 +946,10 @@ function copyRegularFileAtomicMissingOnly(source, target, sourceStat) {
 }
 
 /** Copy one regular file with verified, durable, no-clobber publication. */
-export function copyFileAtomicMissingOnly(source, target) {
+export function copyFileAtomicMissingOnly(
+  source: string,
+  target: string,
+): "recovered" | "retained" {
   const sourceStat = fs.lstatSync(source);
   if (!sourceStat.isFile() || sourceStat.isSymbolicLink()) {
     throw new Error(`${source} is not a regular file`);
@@ -872,11 +957,11 @@ export function copyFileAtomicMissingOnly(source, target) {
   return copyRegularFileAtomicMissingOnly(source, target, sourceStat);
 }
 
-function recoverMissingFile(source, target, stats) {
+function recoverMissingFile(source: any, target: any, stats: any) {
   let sourceStat;
   try {
     sourceStat = fs.lstatSync(source);
-  } catch (error) {
+  } catch (error: any) {
     if (error?.code !== "ENOENT") stats.failed += 1;
     return;
   }
@@ -905,11 +990,11 @@ function recoverMissingFile(source, target, stats) {
   }
 }
 
-function recoverMissingTree(source, target, stats) {
+function recoverMissingTree(source: any, target: any, stats: any) {
   let sourceStat;
   try {
     sourceStat = fs.lstatSync(source);
-  } catch (error) {
+  } catch (error: any) {
     if (error?.code !== "ENOENT") stats.failed += 1;
     return;
   }
@@ -947,7 +1032,7 @@ function recoverMissingTree(source, target, stats) {
   let entries;
   try {
     entries = fs.readdirSync(source, { withFileTypes: true });
-  } catch (error) {
+  } catch (error: any) {
     if (error?.code !== "ENOENT") stats.failed += 1;
     return;
   }
@@ -964,7 +1049,7 @@ function recoverMissingTree(source, target, stats) {
   }
 }
 
-function inspectSqliteFamily(basePath, stats, source) {
+function inspectSqliteFamily(basePath: any, stats: any, source: any) {
   const members = [];
   for (const suffix of ["", "-wal", "-shm"]) {
     const memberPath = `${basePath}${suffix}`;
@@ -979,7 +1064,7 @@ function inspectSqliteFamily(basePath, stats, source) {
         return { safe: false, members: [] };
       }
       members.push({ path: memberPath, suffix, stat });
-    } catch (error) {
+    } catch (error: any) {
       if (error?.code !== "ENOENT") {
         stats.failed += 1;
         return { safe: false, members: [] };
@@ -994,7 +1079,7 @@ function inspectSqliteFamily(basePath, stats, source) {
  * published atomically at three paths, so preserving the source is safer than
  * exposing a partial database after a process or machine failure.
  */
-function recoverMissingSqliteFamily(source, target, stats) {
+function recoverMissingSqliteFamily(source: any, target: any, stats: any) {
   const sourceFamily = inspectSqliteFamily(source, stats, true);
   if (!sourceFamily.safe || sourceFamily.members.length === 0) return;
   if (!sourceFamily.members.some((member) => member.suffix === "")) {
@@ -1022,9 +1107,12 @@ function recoverMissingSqliteFamily(source, target, stats) {
  * do not stop later entries, allowing callers to implement a fail-open one-time
  * sweep and write their completion marker after the attempt.
  */
-export function recoverMissingFilesystemEntries(entries) {
+export function recoverMissingFilesystemEntries(entries: FilesystemRecoveryEntry[]): {
+  total: FilesystemRecoveryStats;
+  labels: Record<string, FilesystemRecoveryStats>;
+} {
   const total = newRecoveryStats();
-  const labels = {};
+  const labels: Record<string, any> = {};
   for (const entry of entries) {
     const stats = labels[entry.label] ?? newRecoveryStats();
     labels[entry.label] = stats;
@@ -1046,7 +1134,19 @@ export function runOneTimeFilesystemRecovery({
   entries,
   preflightFailures = [],
   completedAt = new Date().toISOString(),
-}) {
+}: {
+  markerPath: string;
+  entries: FilesystemRecoveryEntry[];
+  preflightFailures?: string[];
+  completedAt?: string;
+}):
+  | { status: "already-complete" }
+  | {
+      status: "completed";
+      markerWritten: boolean;
+      total: FilesystemRecoveryStats;
+      labels: Record<string, FilesystemRecoveryStats>;
+    } {
   if (fs.existsSync(markerPath)) return { status: "already-complete" };
 
   let result;

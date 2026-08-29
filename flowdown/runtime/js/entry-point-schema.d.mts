@@ -2,7 +2,7 @@
  * Types for the shared Entry Point rule (#584). The implementation is plain
  * `.mjs` because the artifact runtime is executed by node and cannot import
  * TypeScript; this declaration is what lets the plugin and the UI consume the
- * same file with types, the way `plugin/shared/filesystem-migrations.d.mts`
+ * same file with types, the way `plugin/shared/filesystem-migrations.d.mts` did
  * does for its module.
  */
 

@@ -593,10 +593,15 @@ describe("production config writer boundary", () => {
 
   it("allows only the reviewed missing-only helper at Docker's two canonical publication sites", async () => {
     const dockerSetup = await readRepoSource("plugin/scripts/docker-setup.mjs");
-    const helper = await readRepoSource("plugin/shared/filesystem-migrations.mjs");
+    // The helper moved to the gateway in plugin-migration chunk 11
+    // (`easyclaw/src/migrations/filesystem-migrations.ts`); docker-setup, which
+    // is the container pre-flight script and not part of the plugin bundle,
+    // reaches it by bare specifier through the image's `node_modules/easy`
+    // symlink. A pin by path follows the file it pins.
+    const helper = await readRepoSource("easyclaw/src/migrations/filesystem-migrations.ts");
 
     expect(dockerSetup).toMatch(
-      /import\s*\{[\s\S]*?copyFileAtomicMissingOnly[\s\S]*?\}\s*from\s*"\.\.\/shared\/filesystem-migrations\.mjs"/u,
+      /import\s*\{[\s\S]*?copyFileAtomicMissingOnly[\s\S]*?\}\s*from\s*"easy\/plugin-sdk\/easy-filesystem-migrations"/u,
     );
     expect(
       findRawCanonicalConfigWrites(dockerSetup, {

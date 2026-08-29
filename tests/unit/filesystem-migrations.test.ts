@@ -46,7 +46,7 @@ import {
   recoverMissingFilesystemEntries,
   replacePathWithSymlink,
   runOneTimeFilesystemRecovery,
-} from "../../plugin/shared/filesystem-migrations.mjs";
+} from "../../easyclaw/src/migrations/filesystem-migrations.js";
 
 const temporaryRoots: string[] = [];
 
@@ -280,7 +280,9 @@ describe("auth profile store migration", () => {
         "utf8",
       );
 
-      // The boot sequence, in the order auth-profiles-link.ts runs it.
+      // The boot sequence, in the order auth-profiles-link.ts runs it
+      // (`plugin/src/auth-profiles-link.ts`, which reaches these through the
+      // easy-filesystem-migrations seam since chunk 11 moved the module here).
       centraliseAuthProfileFile(sourcePath, canonicalPath);
       reconcileCanonicalAuthProfileStore(canonicalPath);
 

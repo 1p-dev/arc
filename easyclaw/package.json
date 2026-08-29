@@ -225,6 +225,10 @@
       "types": "./dist/plugin-sdk/easy-dynamic-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-dynamic-tools.js"
     },
+    "./plugin-sdk/easy-filesystem-migrations": {
+      "types": "./dist/plugin-sdk/easy-filesystem-migrations.d.ts",
+      "default": "./dist/plugin-sdk/easy-filesystem-migrations.js"
+    },
     "./plugin-sdk/easy-fold": {
       "types": "./dist/plugin-sdk/easy-fold.d.ts",
       "default": "./dist/plugin-sdk/easy-fold.js"

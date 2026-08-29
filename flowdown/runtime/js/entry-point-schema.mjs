@@ -23,7 +23,8 @@
 // This module is plain `.mjs` on purpose. The artifact runtime is executed by
 // node directly and cannot import TypeScript, so JS is the only form all three
 // consumers can share. The plugin imports it through the accompanying `.d.mts`,
-// the same way `plugin/shared/filesystem-migrations.mjs` is consumed.
+// the same way `plugin/shared/filesystem-migrations.mjs` was consumed before
+// chunk 11 moved it to `easyclaw/src/migrations/filesystem-migrations.ts`.
 //
 // ── WHAT AN EDIT HERE DOES AND DOES NOT REACH ──────────────────────────────
 // The RPC picks this up immediately: it imports the live module, and it gates

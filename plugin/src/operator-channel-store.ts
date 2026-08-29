@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { writeJsonFileAtomic } from "../shared/filesystem-migrations.mjs";
+import { writeJsonFileAtomic } from "easy/plugin-sdk/easy-filesystem-migrations";
 import { configHomePath, statePath } from "easy/plugin-sdk/easy-paths";
 
 export type OperatorChannelConfigDocument = {

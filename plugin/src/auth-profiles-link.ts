@@ -28,7 +28,7 @@ import {
   centraliseAuthProfileFile,
   normaliseCanonicalAuthProfileStore,
   reconcileCanonicalAuthProfileStore,
-} from "../shared/filesystem-migrations.mjs";
+} from "easy/plugin-sdk/easy-filesystem-migrations";
 import { configHomePath, getCanonicalAuthDir, statePath } from "easy/plugin-sdk/easy-paths";
 
 const AUTH_PROFILE_FILENAME = "auth-profiles.json";
