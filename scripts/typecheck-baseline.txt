@@ -16,7 +16,7 @@ tc-easyclaw=0
 tc-ui=0
 tc-plugin=0
 tc-searchidx=0
-# tests/ is 516, and the number is NOT 516 type errors in the tests.
+# tests/ is 244, and the number is NOT 244 type errors in the tests.
 #
 # Measured 2026-08-22, after closing the module-resolution gap this lane used to
 # measure. It was 3,459 at the gate that day and 2,449 when first baselined; the
@@ -34,11 +34,26 @@ tc-searchidx=0
 # the declared lib did not) and `allowImportingTsExtensions` (easyclaw compiles
 # its own sources with it, and this lane follows imports into them).
 #
-# What the number measures now: 225 real type errors in files under tests/, and
-# 291 raised in ../plugin, ../easyclaw and ../flowdown -- sources this lane
-# typechecks under ITS options while those packages are clean under their own.
-# That second half is the residual form of the same problem and would need
-# project references to remove.
+# The residual half of that gap was closed on 2026-08-29 (521 -> 244) by three
+# more option alignments, all in tests/tsconfig.json and none of them a
+# suppression:
+#
+#   * `paths` gained an entry for the BARE `openclaw/plugin-sdk`. `*` does not
+#     match the empty segment, so the bare specifier still fell through to an
+#     ambient shim in tests/types/ whose `OpenClawPluginApi` was
+#     `[key: string]: unknown`. Every `api.registerGatewayMethod(...)` in the
+#     plugin sources this lane reaches was TS18046 -- 227 of the 521. The shim
+#     is deleted; the lane now checks that code against the SDK type it is
+#     actually handed.
+#   * `lib` gained DOM and DOM.Iterable, which easyclaw declares and this lane
+#     did not, so `document`, `Element`, `RequestInfo` and `BodyInit` in the
+#     browser tooling and fetch wrappers were 33 TS2304/TS2584.
+#   * `useDefineForClassFields: false`, which easyclaw sets, so a class field
+#     that redeclares a base property was 7 TS2612.
+#
+# What the number measures now: 232 real type errors in files under tests/, and
+# 12 raised in ../plugin, ../easyclaw and ../flowdown. Removing that last 12
+# would need project references; it is no longer worth it at this size.
 #
 # 154 of the original 379 went in one pass, and only two were drift worth
 # knowing about. 87 came from ONE helper idiom repeated in four flow test files
@@ -53,4 +68,4 @@ tc-searchidx=0
 # The rest is listed in agency-agent#574, which also replaces the citation this
 # note used to carry: #506 is about CI test collection and never covered this
 # work.
-tc-tests=513
+tc-tests=244
