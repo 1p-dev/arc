@@ -16,10 +16,32 @@
  * of the dist chunk stays a synchronous CJS require of a built file, which is
  * what the warm-up is measuring.
  *
- * The catalogue is loaded by probing the shipped dist directory rather than by
- * importing the gateway's own `loadModelCatalog`. Collapsing that is chunk 11's
- * tighten (recorded in its PLAN), not this move: it changes what is being
- * warmed on a boot hot path.
+ * Chunk 11 collapsed the catalogue load (2026-08-29). It was a `readdirSync` of
+ * the shipped dist directory for a file named `model-catalog.runtime*` followed
+ * by a CommonJS `require()` of that built chunk; it is now an `await import` of
+ * `../agents/model-catalog.runtime.js` -- the same specifier the request path
+ * uses. What that buys, and what it does not:
+ *
+ *  - It warms the module instance the request path will actually get. The old
+ *    form warmed whatever sat in `dist/`, which is the same artefact only when
+ *    the process is itself running from that dist. In a source-alias runtime it
+ *    compiled and evaluated a second copy that nothing would ever call.
+ *  - The measurement stays honest. The warm-up's cost is ~80% module
+ *    EVALUATION and ~20% compilation (measured 2026-06-14), and evaluation is
+ *    exactly what is now shared with the request path instead of duplicated.
+ *  - The jiti-cache diff still means what it meant: `snapshotJitiCache` /
+ *    `diffJitiCache` watch the cache directories, not the loader, and the
+ *    2026-07 blockage is still read off `compiledDuringWarmup`.
+ *  - `dist-path.ts` and `createRequire` therefore do NOT go, which the hand-in
+ *    expected them to. `resolveOpenClawDistDir` has a second caller: it supplies
+ *    `snapshotJitiCache` with the `<dist>/../node_modules/.cache/jiti`
+ *    candidate, which is the k8s shape where the cache lives in the image layer
+ *    rather than in /tmp. Package RESOLUTION stays; module LOADING moved.
+ *  - One failure mode is gone rather than hidden: "model-catalog.runtime chunk
+ *    not found in dist/" cannot happen when the module system resolves the
+ *    specifier. A missing dist directory now degrades the jiti DIAGNOSTIC and
+ *    no longer fails readiness, which is the correct direction for a boot-
+ *    critical fail-open path.
  */
 
 import { createRequire } from "node:module";
@@ -31,10 +53,13 @@ import type { OpenClawPluginApi } from "../plugins/types.js";
 import { resolveOpenClawDistDir } from "./dist-path.js";
 
 /**
- * A CommonJS resolver for this ES module. `require.main` does not exist on it,
- * so the process entry point -- the fallback the resolver takes when no package
- * name resolves -- comes from `process.argv[1]`, which is what `require.main
- * ?.filename` answered in the plugin's CJS bundle.
+ * A CommonJS resolver for this ES module, kept for `resolve` ALONE -- the
+ * catalogue is no longer `require`d. `import.meta.resolve` would answer a URL
+ * and this needs a path, and the package lookup is the one piece of the dist
+ * probe the jiti instrument still depends on. `require.main` does not exist on
+ * a `createRequire`d require, so the process entry point -- the fallback taken
+ * when no package name resolves -- comes from `process.argv[1]`, which is what
+ * `require.main?.filename` answered in the plugin's CJS bundle.
  */
 const cjsRequire = createRequire(import.meta.url);
 
@@ -197,19 +222,25 @@ export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
     const cpu0 = process.cpuUsage();
     const rss0 = process.memoryUsage().rss;
     try {
+      // Only the jiti instrument needs this now: it supplies the
+      // `<dist>/../node_modules/.cache/jiti` candidate. It cannot throw
+      // (`resolveOpenClawDistDir` falls back rather than failing), and a wrong
+      // answer costs a diagnostic candidate, not readiness.
       const distDir = resolveOpenClawDistDir(cjsRequire.resolve, process.argv[1]);
       const cacheBefore = snapshotJitiCache(distDir);
       api.logger.info(
         `[warm-up] loading model catalog (jiti cache: ${cacheBefore.files.size} files in ${cacheBefore.dirs.join(", ") || "no cache dir yet"})...`,
       );
-      const chunk = fsSync
-        .readdirSync(distDir)
-        .find((f: string) => f.startsWith("model-catalog.runtime"));
-      if (!chunk) {
-        throw new Error("model-catalog.runtime chunk not found in dist/");
-      }
-
-      const { loadModelCatalog } = cjsRequire(nodePath.join(distDir, chunk));
+      // The SAME specifier the request path uses (`agents/routing/router.ts`,
+      // `auto-reply/reply/model-selection.ts`, `agents/providers/discovery-
+      // cache.ts` all `await import` this module), so the warm-up evaluates the
+      // module instance those callers will get rather than a second copy
+      // reached by absolute path. `model-catalog.runtime.ts` exists as a real
+      // lazy chunk boundary -- its wrappers are executable precisely so the
+      // bundler cannot collapse it into `model-catalog`, which other entry
+      // points import eagerly -- so this stays a dynamic import and the
+      // catalogue stays off the boot graph.
+      const { loadModelCatalog } = await import("../agents/model-catalog.runtime.js");
       await loadModelCatalog();
 
       const elapsed = Date.now() - t0;
