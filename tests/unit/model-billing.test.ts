@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSubscriptionServed } from "../../plugin/src/tools/model-billing.js";
+import { isSubscriptionServed } from "../../easyclaw/src/agents/tools/model-billing.js";
 
 describe("model billing provider aliases", () => {
   it.each(["kimi", "kimi-code", "kimi-coding"])(

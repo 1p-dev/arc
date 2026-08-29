@@ -95,21 +95,30 @@ vi.mock("easy/plugin-sdk/easy-paths", () => ({
   getStateDir: () => "/tmp/state",
 }));
 
-vi.mock("../../plugin/src/tools/model-billing.js", () => ({
+/**
+ * The model/provider/routing tool helpers moved to the gateway in chunk 11 and
+ * the tools reach them through one seam, so the per-module mocks below became
+ * one. `importOriginal` keeps every name this file does not stub REAL -- an
+ * enumerated factory would blank the rest and the suite would pass on stubs it
+ * never wrote.
+ *
+ * `readRoutingUnavailableModels` is stubbed here rather than through the
+ * loopback mock: it lives behind the seam now and imports the gateway's
+ * loopback client directly, so the `easy/plugin-sdk/easy-gateway` mock in this
+ * file no longer intercepts it. Left unstubbed it would open a real connection
+ * -- the inert-mock trap, one level down.
+ */
+vi.mock("easy/plugin-sdk/easy-model-tool-support", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   isSubscriptionServed: (pid: string) => pid === "anthropic",
+  getResolvedSessionEffort: async () => null,
+  resolveProviderDisplay: (provider: string) => ({ name: provider, vendor: null }),
+  readRoutingUnavailableModels: async () => [],
 }));
 
 vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getSessionContextUsage: async () => null,
-}));
-
-vi.mock("../../plugin/src/tools/session-effort.js", () => ({
-  getResolvedSessionEffort: async () => null,
-}));
-
-vi.mock("../../plugin/src/provider-display.js", () => ({
-  resolveProviderDisplay: (provider: string) => ({ name: provider, vendor: null }),
 }));
 
 import { createModelsTool } from "../../plugin/src/tools/models.js";

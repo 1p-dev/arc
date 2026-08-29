@@ -20,7 +20,7 @@
  */
 
 import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
-import { isSubscriptionServed } from "./model-billing.js";
+import { isSubscriptionServed } from "easy/plugin-sdk/easy-model-tool-support";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

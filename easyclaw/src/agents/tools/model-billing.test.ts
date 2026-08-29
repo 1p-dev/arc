@@ -2,8 +2,23 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveAuthStorePathForDisplay } from "easy/plugin-sdk/agent-runtime";
+import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
 import { isSubscriptionServed } from "./model-billing.js";
+
+/**
+ * The auth-store PATH is stubbed so each case can point at its own fixture.
+ *
+ * In the plugin this suite got that for free: it imported the path helper
+ * through `easy/plugin-sdk/agent-runtime`, and the plugin harness aliases every
+ * seam subpath to a `vi.fn()` mock. In the gateway the module is real, so the
+ * mock has to be stated -- otherwise `vi.mocked(...)` throws and, worse, a
+ * version that merely stopped throwing would read the DEVELOPER'S OWN auth
+ * store. Only the path is stubbed; the reading and the classification are the
+ * real ones.
+ */
+vi.mock("../auth-profiles/paths.js", () => ({
+  resolveAuthStorePathForDisplay: vi.fn(),
+}));
 
 /**
  * #524 (Zendesk 2381): a customer's active Claude Max 20x account, connected

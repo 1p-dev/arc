@@ -49,7 +49,8 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
     }),
 }));
 
-vi.mock("../../plugin/src/tools/model-billing.js", () => ({
+vi.mock("easy/plugin-sdk/easy-model-tool-support", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   isSubscriptionServed: () => true,
 }));
 

@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Characterisation pins for the two smallest model modules in chunk 11, both of
- * which had NO test of their own: `tools/model-routing-status.ts` (the routing
+ * which had NO test of their own: `agents/tools/model-routing-status.ts` (the routing
  * key spelling and the availability vocabulary the `models` and `providers`
- * tools both read) and `tools/session-effort.ts`.
+ * tools both read) and `agents/tools/session-effort.ts`. Both are gateway
+ * modules since chunk 11; this suite moved with them in specifier only.
  *
  * They matter more than their size. `modelRoutingKey` is a second spelling of
  * `easyclaw/src/agents/model-key.ts`'s `modelKey`, which exists as a zero-import
@@ -20,15 +21,17 @@ let chatActivity: Record<string, unknown> | null = null;
 let routingGet: Record<string, unknown> = {};
 let requestThrows: Error | null = null;
 
-vi.mock("easy/plugin-sdk/easy-gateway", () => ({
-  // Full surface: the seam carries the loopback client AND the subagent
-  // backends, so a factory naming only what this file stubs would blank the
-  // rest for every other importer in the graph.
+/**
+ * The modules moved to the gateway in chunk 11, so they import the loopback
+ * client DIRECTLY instead of through `easy/plugin-sdk/easy-gateway`. Mocking
+ * the seam here would be inert -- the suite would pass while every case ran
+ * against a real connection attempt -- so the mock follows the import.
+ */
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+  // Enumerated rather than spread over `importOriginal`: the real client's
+  // graph reaches the session tools and fails at import here.
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
-  createPluginSubagentBackend: vi.fn(),
-  shouldFallbackToLoopbackSubagent: vi.fn(() => false),
-  createLoopbackGatewaySubagentBackend: vi.fn(),
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
     fn({
       request: async (method: string, params: Record<string, unknown>) => {
@@ -47,8 +50,10 @@ const {
   indexRoutingUnavailable,
   modelRoutingKey,
   readRoutingUnavailableModels,
-} = await import("../../plugin/src/tools/model-routing-status.js");
-const { getResolvedSessionEffort } = await import("../../plugin/src/tools/session-effort.js");
+} = await import("../../easyclaw/src/agents/tools/model-routing-status.js");
+const { getResolvedSessionEffort } = await import(
+  "../../easyclaw/src/agents/tools/session-effort.js"
+);
 
 beforeEach(() => {
   requests.length = 0;

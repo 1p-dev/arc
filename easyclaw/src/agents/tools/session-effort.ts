@@ -1,4 +1,4 @@
-import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
+import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 
 export interface ResolvedSessionEffort {
   thinkingLevel: string;

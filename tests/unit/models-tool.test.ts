@@ -4,17 +4,19 @@ const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
 let configSnapshot: Record<string, unknown>;
 let routingUnavailable: Array<{ modelKey: string; reason: string }>;
 
-vi.mock("easy/plugin-sdk/easy-gateway", () => ({
-  // Full surface: this seam carries both the loopback client and the subagent
-  // backends, so a factory naming only what this file stubs would blank the
-  // rest for every other importer in the graph. Entries below override these.
-  connectGatewayClient: vi.fn(),
-  LoopbackGatewayClient: class {},
-  createPluginSubagentBackend: vi.fn(),
-  shouldFallbackToLoopbackSubagent: vi.fn(() => false),
-  createLoopbackGatewaySubagentBackend: vi.fn(),
-  withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
-    fn({
+/**
+ * ONE fake gateway behind TWO modules.
+ *
+ * The tool is still a plugin file and reaches the loopback client through
+ * `easy/plugin-sdk/easy-gateway`; its helpers moved to the gateway in chunk 11
+ * and import `gateway/loopback/client.js` DIRECTLY. Mocking only the seam would
+ * leave `chat.activity` and `routing.get` -- the calls the helpers make -- going
+ * to a real connection while this file believed it had stubbed the gateway.
+ * Both specifiers resolve to the one request router below, which is exactly the
+ * topology this suite had before the move.
+ */
+const withFakeGateway = async (fn: (client: unknown) => Promise<unknown>) =>
+  fn({
       request: async (method: string, params: Record<string, unknown>) => {
         requests.push({ method, params });
         if (method === "sessions.patch") {
@@ -79,7 +81,29 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
         if (method === "config.patch") return { ok: true };
         return {};
       },
-    }),
+    });
+
+vi.mock("easy/plugin-sdk/easy-gateway", () => ({
+  // Full surface: this seam carries both the loopback client and the subagent
+  // backends, so a factory naming only what this file stubs would blank the
+  // rest for every other importer in the graph.
+  connectGatewayClient: vi.fn(),
+  LoopbackGatewayClient: class {},
+  createPluginSubagentBackend: vi.fn(),
+  shouldFallbackToLoopbackSubagent: vi.fn(() => false),
+  createLoopbackGatewaySubagentBackend: vi.fn(),
+  // Lazy: `vi.mock` factories are hoisted above the const below, so naming
+  // it directly here throws 'Cannot access before initialization'.
+  withLoopbackGateway: (fn: (client: unknown) => Promise<unknown>) => withFakeGateway(fn),
+}));
+
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+  // Enumerated, not `importOriginal`: the real module's graph reaches the
+  // session tools and fails at import inside this suite. Three exports, all of
+  // them stubbed, so nothing in the graph gets an undefined binding.
+  withLoopbackGateway: (fn: (client: unknown) => Promise<unknown>) => withFakeGateway(fn),
+  connectGatewayClient: vi.fn(),
+  LoopbackGatewayClient: class {},
 }));
 
 vi.mock("../../plugin/src/onboard-auth.js", () => ({
@@ -93,13 +117,12 @@ vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
     effective: 10_000,
   }),
 }));
-vi.mock("../../plugin/src/provider-display.js", () => ({
+vi.mock("easy/plugin-sdk/easy-model-tool-support", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   resolveProviderDisplay: (provider: string) => ({ name: provider }),
-}));
-vi.mock("easy/plugin-sdk/easy-paths", () => ({ getStateDir: () => "state" }));
-vi.mock("../../plugin/src/tools/model-billing.js", () => ({
   isSubscriptionServed: () => false,
 }));
+vi.mock("easy/plugin-sdk/easy-paths", () => ({ getStateDir: () => "state" }));
 
 import { createModelsTool } from "../../plugin/src/tools/models.js";
 

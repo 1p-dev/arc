@@ -29,19 +29,21 @@
 
 import { checkOnboardStatus } from "../onboard-auth.js";
 import { getSessionContextUsage } from "easy/plugin-sdk/easy-session-index";
-import { resolveProviderDisplay } from "../provider-display.js";
+
 import { getStateDir } from "easy/plugin-sdk/easy-paths";
 import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
-import { isSubscriptionServed } from "./model-billing.js";
+
 import {
   automaticRoutingStatus,
+  getResolvedSessionEffort,
   indexRoutingUnavailable,
+  isSubscriptionServed,
   modelRoutingKey,
   readRoutingUnavailableModels,
+  resolveProviderDisplay,
   type RoutingUnavailableModel,
   type RoutingUnavailableReason,
-} from "./model-routing-status.js";
-import { getResolvedSessionEffort } from "./session-effort.js";
+} from "easy/plugin-sdk/easy-model-tool-support";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

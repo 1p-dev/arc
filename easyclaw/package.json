@@ -281,6 +281,10 @@
       "types": "./dist/plugin-sdk/easy-model-routing-check.d.ts",
       "default": "./dist/plugin-sdk/easy-model-routing-check.js"
     },
+    "./plugin-sdk/easy-model-tool-support": {
+      "types": "./dist/plugin-sdk/easy-model-tool-support.d.ts",
+      "default": "./dist/plugin-sdk/easy-model-tool-support.js"
+    },
     "./plugin-sdk/easy-operator-channel": {
       "types": "./dist/plugin-sdk/easy-operator-channel.d.ts",
       "default": "./dist/plugin-sdk/easy-operator-channel.js"

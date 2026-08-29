@@ -10,7 +10,7 @@ import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
 import {
   modelRoutingKey,
   type RoutingUnavailableModel,
-} from "./model-routing-status.js";
+} from "easy/plugin-sdk/easy-model-tool-support";
 
 const NativeVaultRefSchema = {
   type: "object",

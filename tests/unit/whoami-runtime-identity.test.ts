@@ -1,17 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getSessionContextUsageMock, getResolvedSessionEffortMock } = vi.hoisted(() => ({
-  getSessionContextUsageMock: vi.fn(),
-  getResolvedSessionEffortMock: vi.fn(),
-}));
+const { getSessionContextUsageMock, getResolvedSessionEffortMock, ROUTING_UNAVAILABLE } =
+  vi.hoisted(() => ({
+    getSessionContextUsageMock: vi.fn(),
+    getResolvedSessionEffortMock: vi.fn(),
+    ROUTING_UNAVAILABLE: [
+      { modelKey: "openai-codex/gpt-5.6-terra", reason: "operator_ignored" as const },
+    ],
+  }));
 
 vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getSessionContextUsage: getSessionContextUsageMock,
 }));
 
-vi.mock("../../plugin/src/tools/session-effort.js", () => ({
+vi.mock("easy/plugin-sdk/easy-model-tool-support", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   getResolvedSessionEffort: getResolvedSessionEffortMock,
+  resolveProviderDisplay: () => ({ name: "ChatGPT", vendor: "OpenAI" }),
+  // The same rows this file's loopback mock serves for `routing.get`. The
+  // reader lives behind the seam now and imports the gateway's loopback client
+  // directly, so that mock no longer intercepts it -- and an empty stub here
+  // would silently turn every "skipped" expectation into "eligible".
+  readRoutingUnavailableModels: async () => ROUTING_UNAVAILABLE,
 }));
 
 vi.mock("../../plugin/src/onboard-auth.js", () => ({
@@ -21,10 +32,6 @@ vi.mock("../../plugin/src/onboard-auth.js", () => ({
 
 vi.mock("easy/plugin-sdk/easy-paths", () => ({
   getStateDir: () => "<state-dir>",
-}));
-
-vi.mock("../../plugin/src/provider-display.js", () => ({
-  resolveProviderDisplay: () => ({ name: "ChatGPT", vendor: "OpenAI" }),
 }));
 
 vi.mock("easy/plugin-sdk/easy-gateway", () => ({
@@ -39,16 +46,7 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
     fn({
       request: async (method: string) =>
-        method === "routing.get"
-          ? {
-              unavailable: [
-                {
-                  modelKey: "openai-codex/gpt-5.6-terra",
-                  reason: "operator_ignored",
-                },
-              ],
-            }
-          : {},
+        method === "routing.get" ? { unavailable: ROUTING_UNAVAILABLE } : {},
     }),
 }));
 

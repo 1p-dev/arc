@@ -22,14 +22,14 @@ import {
   type ProviderInfo,
 } from "../onboard-auth.js";
 import { getSessionContextUsage } from "easy/plugin-sdk/easy-session-index";
-import { resolveProviderDisplay } from "../provider-display.js";
 import { getStateDir } from "easy/plugin-sdk/easy-paths";
 import {
   automaticRoutingStatus,
   findRoutingUnavailable,
+  getResolvedSessionEffort,
   readRoutingUnavailableModels,
-} from "./model-routing-status.js";
-import { getResolvedSessionEffort } from "./session-effort.js";
+  resolveProviderDisplay,
+} from "easy/plugin-sdk/easy-model-tool-support";
 
 const NOOP_LOG = { info: () => {}, warn: () => {}, error: () => {} };
 
