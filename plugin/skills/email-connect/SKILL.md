@@ -123,7 +123,7 @@ Notes for you (don't narrate):
 
 The `password` field's response includes a `persisted.password.secretRef` you drop into the `pass` slots below. Build the account config and apply:
 
-**What a `pass` slot accepts.** A vault `secretRef` (`{source, provider, id}`) is the shape to write, and the gateway resolves it before the channel reads its config. The older `{type: "env"|"file"|"exec"}` refs still work for accounts configured that way, so leave them alone unless you are deliberately moving an account onto the vault. The channel lives in the `services/email-channel` package and not in the gateway source, which is worth knowing before you go looking: searching the gateway tree for the password schema finds nothing and reads as "vault is unsupported here", which is wrong.
+**What a `pass` slot accepts.** A vault `secretRef` (`{source, provider, id}`) is the shape to write, and the gateway resolves it before the channel reads its config. The older `{type: "env"|"file"|"exec"}` refs still work for accounts configured that way, so leave them alone unless you are deliberately moving an account onto the vault. The channel is the gateway's bundled `email` extension (`easyclaw/extensions/email`), and its account schema, `pass` slots included, is that extension's `src/config-schema.ts`.
 
 ```
 gateway({ action: "config.patch", raw: JSON.stringify({
