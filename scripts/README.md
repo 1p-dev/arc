@@ -34,3 +34,4 @@ Live watcher that auto-converts sessions as they are written. Requires `inotify-
 - Sessions are read from `~/.openclaw/agents/main/sessions` by default.
 - Output goes to `memory/sessions/` relative to the workspace root.
 - Requires `jq` for JSON parsing.
+- Lane worktrees for the plugin migration: `./lane-worktree.sh <lane> create|status|merge|remove`; the script header is its documentation.
