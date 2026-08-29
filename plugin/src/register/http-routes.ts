@@ -6,7 +6,7 @@ import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { jobsHttpHandler } from "../http-handler.js";
 import { serveFileHttpHandler } from "../tools/serve-file.js";
 import { initHostSite, reconcileHostApps } from "../tools/host-site.js";
-import { readSiteSettings, toClientSettings } from "../site-settings.js";
+import { readSiteSettings, toClientSettings } from "easy/plugin-sdk/easy-site-settings";
 import { createBrandingHttpHandler, readBrandingIndex } from "easy/plugin-sdk/easy-branding";
 import { handleWorkspaceOAuthCallback } from "easy/plugin-sdk/easy-workspaces";
 import { avatarAssetsDir, avatarPoolDir } from "../agent-provision.js";

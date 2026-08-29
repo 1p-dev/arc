@@ -228,6 +228,8 @@ const ADVERTISED = [
   "sessions.usage.timeseries",
   "set-sentry",
   "sidebar.chats.list",
+  "site.settings.get",
+  "site.settings.set",
   "skills.bins",
   "skills.install",
   "skills.status",

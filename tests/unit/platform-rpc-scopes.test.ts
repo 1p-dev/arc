@@ -62,7 +62,7 @@ const CHUNK_14_METHOD_SCOPES = {
   // rpc/observe.ts -- listed in WRITE_SCOPE since chunk 14 made them core handlers.
   "observe.sessions.list": "operator.write",
   "observe.session.get": "operator.write",
-  // site-settings.ts
+  // site-settings.ts -- listed in WRITE_SCOPE since chunk 14 made them core handlers.
   "site.settings.get": "operator.write",
   "site.settings.set": "operator.write",
 } as const satisfies Record<string, "operator.read" | "operator.write" | "operator.admin">;
@@ -142,8 +142,6 @@ describe("chunk 14 gateway RPC scopes", () => {
       "health.ready",
       "onboarding.status",
       "onboarding.kickoff",
-      "site.settings.get",
-      "site.settings.set",
     ]);
   });
 });
@@ -165,6 +163,8 @@ describe("chunk 14 methods in the gateway hello advertisement", () => {
     "todo.get",
     "observe.sessions.list",
     "observe.session.get",
+    "site.settings.get",
+    "site.settings.set",
   ] as const;
 
   it("advertises every method the chunk has moved to a core handler", () => {

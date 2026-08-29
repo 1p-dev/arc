@@ -1,6 +1,11 @@
 import * as fs from "fs/promises";
 import * as path from "path";
-import { materialiseBranding, brandSourceFromSettings, readBrandingIndex, type BrandingIndex } from "easy/plugin-sdk/easy-branding";
+import {
+  materialiseBranding,
+  readBrandingIndex,
+  type BrandingIndex,
+} from "../branding/materialise.js";
+import { brandSourceFromSettings } from "../branding/source.js";
 
 const DEFAULT_SITE_SETTINGS: SiteSettings = {
   siteName: "Easy",
@@ -81,11 +86,6 @@ export interface SiteSettings {
 type StoredSiteSettings = SiteSettings & {
   /** Persisted internally; never exposed through site.settings or settings.json. */
   siteLogoFormatVersion?: number;
-};
-
-type GatewayApi = {
-  registerGatewayMethod: (method: string, handler: (ctx: any) => any) => void;
-  logger?: { warn?: (message: string) => void };
 };
 
 function pluginStatePath(stateDir: string): string {
@@ -400,34 +400,8 @@ export function toClientSettings(
   return out;
 }
 
-export function registerSiteSettingsRpc(api: GatewayApi, stateDir: string): void {
-  api.registerGatewayMethod("site.settings.get", async ({ respond }: any) => {
-    try {
-      const settings = await readSiteSettings(stateDir);
-      respond(true, { settings: toClientSettings(settings, await readBrandingIndex(stateDir)) });
-    } catch (error) {
-      respond(false, undefined, {
-        code: "site_settings_get_failed",
-        message: error instanceof Error ? error.message : String(error),
-      });
-    }
-  });
-
-  api.registerGatewayMethod("site.settings.set", async ({ params, respond }: any) => {
-    try {
-      const next = await writeSiteSettings(stateDir, params?.settings ?? params ?? {});
-      const settings = toClientSettings(next, await readBrandingIndex(stateDir));
-      respond(true, { settings });
-    } catch (error) {
-      respond(false, undefined, {
-        code: "site_settings_set_failed",
-        message: error instanceof Error ? error.message : String(error),
-      });
-    }
-  });
-}
 
 // Branding asset serving (logo/favicon/manifest/og) lives in ./branding/.
 // Site settings remain the source of truth; writeSiteSettings materialises the
 // hosted assets from the new brand on every change (see above), and the boot
-// reconcile in plugin/index.ts regenerates them if the dir is missing or stale.
+// reconcile regenerates them if the dir is missing or stale.

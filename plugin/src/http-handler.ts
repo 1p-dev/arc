@@ -45,7 +45,7 @@ import {
 } from "./user-prompt-vault.js";
 import { createOcVaultManageTool } from "./tools/oc-vault-manage.js";
 import { resolveDefaultAgentId, type VaultToolContext } from "./vault-access.js";
-import { readSiteSettings } from "./site-settings.js";
+import { readSiteSettings } from "easy/plugin-sdk/easy-site-settings";
 import { readBrandingIndex } from "easy/plugin-sdk/easy-branding";
 import {
   buildWorkspaceFileEtag,

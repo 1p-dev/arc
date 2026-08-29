@@ -141,7 +141,6 @@ import {
   registerAllOnBoot as registerDynamicToolsOnBoot,
 } from "easy/plugin-sdk/easy-dynamic-tools";
 import { registerEasyVaultReferenceSources } from "./src/vault-reference-sources.js";
-import { registerSiteSettingsRpc } from "./src/site-settings.js";
 import { registerAgentUsageRpc } from "./src/rpc/agent-usage.js";
 import { onProjectsChanged } from "easy/plugin-sdk/projects";
 import {
@@ -487,7 +486,6 @@ const teamOrchestration = {
     // Voice tunnel setup + every voice.* gateway method moved to src/rpc/voice.ts.
     installVoiceTunnelAndRpcs(api, stateDir);
 
-    registerSiteSettingsRpc(api, stateDir);
 
     // Cross-device agent usage tracking (ranks the agent selector + quick-switch
     // row). Recorded from the UI's chat-start path. See src/rpc/agent-usage.ts.
@@ -509,7 +507,7 @@ const teamOrchestration = {
       void (async () => {
         try {
           const { reconcileBranding, brandSourceFromSettings } = await import("easy/plugin-sdk/easy-branding");
-          const { readSiteSettings } = await import("./src/site-settings.js");
+          const { readSiteSettings } = await import("easy/plugin-sdk/easy-site-settings");
           const result = await bootRun("branding:reconcile", async () => reconcileBranding(stateDir, brandSourceFromSettings(await readSiteSettings(stateDir))));
           if (result.regenerated) console.log("[branding] reconciled hosted assets on boot");
         } catch (err) {

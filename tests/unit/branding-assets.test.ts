@@ -61,7 +61,7 @@ import {
   readSiteSettings,
   toClientSettings,
   writeSiteSettings,
-} from "../../plugin/src/site-settings.js";
+} from "../../easyclaw/src/platform/site-settings.js";
 import { reconcileBranding } from "../../easyclaw/src/branding/reconcile.js";
 import {
   ICONS,

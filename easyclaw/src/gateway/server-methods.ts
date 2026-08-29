@@ -57,6 +57,7 @@ import { sessionIndexHandlers } from "./server-methods/session-index.js";
 import { sessionMessagesOpenHandlers } from "./server-methods/session-messages-open.js";
 import { sessionsHandlers } from "./server-methods/sessions.js";
 import { sidebarHandlers } from "./server-methods/sidebar.js";
+import { siteSettingsHandlers } from "./server-methods/site-settings.js";
 import { skillsHandlers } from "./server-methods/skills.js";
 import { surfaceHandlers } from "./server-methods/surface.js";
 import { systemResourcesHandlers } from "./server-methods/system-resources.js";
@@ -161,6 +162,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...toolsCatalogHandlers,
   ...ttsHandlers,
   ...uiPrefsHandlers,
+  ...siteSettingsHandlers,
   ...skillsHandlers,
   ...sessionMessagesOpenHandlers,
   ...sessionsHandlers,

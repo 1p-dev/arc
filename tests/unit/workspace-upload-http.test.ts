@@ -83,7 +83,7 @@ vi.mock("../../plugin/src/vault-access.js", () => ({
   resolveDefaultAgentId: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/site-settings.js", () => ({
+vi.mock("easy/plugin-sdk/easy-site-settings", () => ({
   readSiteSettings: vi.fn(),
 }));
 
