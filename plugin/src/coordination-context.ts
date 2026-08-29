@@ -16,7 +16,7 @@ export { deriveRunStatus } from "./job-safety.js";
 import { saveJob } from "./registry.js";
 import { initLocalWorkspace } from "./workspace.js";
 import type { Job, Run, Task, WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
-import { truncateForModel } from "./truncate-for-model.js";
+import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
 export function workspaceErrorMessage(error: unknown): string {
   if (!(error instanceof Error)) return "workspace_operation_failed";

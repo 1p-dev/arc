@@ -50,7 +50,7 @@ import {
 import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "easy/plugin-sdk/projects";
 import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
 import { projectWorkspaceOwnershipById } from "easy/plugin-sdk/easy-projects-scope";
-import { truncateForModel } from "./truncate-for-model.js";
+import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
 // ---------------------------------------------------------------------------
 // Types

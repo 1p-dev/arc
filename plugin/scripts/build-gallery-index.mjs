@@ -72,6 +72,22 @@ const stubEasyPathsPlugin = {
   },
 };
 
+// The truncation helper is the gateway's since chunk 07 stage two, reached
+// through `easy/plugin-sdk/easy-infra`. Unlike the path canon above it CANNOT
+// be stubbed: `buildTemplateSearchText` runs it over knowledge-file content, so
+// the bytes of the index this script writes depend on the real implementation.
+// Resolve the seam at the gateway's own module instead; esbuild bundles the one
+// leaf it needs and tree-shakes the rest of the seam.
+const easyInfraSrc = path.join(pluginRoot, "..", "easyclaw", "src", "plugin-sdk", "easy-infra.ts");
+const realEasyInfraPlugin = {
+  name: "real-easy-infra-at-build-time",
+  setup(build) {
+    build.onResolve({ filter: /^(?:easy|openclaw)\/plugin-sdk\/easy-infra$/ }, () => ({
+      path: easyInfraSrc,
+    }));
+  },
+};
+
 await esbuild.build({
   entryPoints: [registrySrc],
   bundle: true,
@@ -87,7 +103,7 @@ await esbuild.build({
     "child_process", "node:crypto", "node:fs", "node:fs/promises", "node:os",
     "node:path", "node:url", "process", "node:process",
   ],
-  plugins: [stubEasyPathsPlugin],
+  plugins: [stubEasyPathsPlugin, realEasyInfraPlugin],
   logLevel: "warning",
 });
 

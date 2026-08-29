@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { truncateForModel } from "../../plugin/src/truncate-for-model.js";
+import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 import { getRecentFailures, recordToolFailure } from "../../plugin/src/turn-failures.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -127,7 +127,11 @@ describe("every #639 site still routes through the helper", () => {
   for (const site of sites) {
     it(`${site.file} imports the helper and keeps its caps out of raw slices`, () => {
       const source = fs.readFileSync(path.join(repoRoot, site.file), "utf8");
-      expect(source).toContain("truncate-for-model.js");
+      // The helper is the gateway's since chunk 07 stage two, so a plugin site
+      // reaches it through the easy-infra seam and a gateway site imports the
+      // module directly. Either import counts; a raw slice does not.
+      expect(source).toMatch(/from "(?:easy\/plugin-sdk\/easy-infra|[^"]*truncate-for-model\.js)"/);
+      expect(source).toContain("truncateForModel(");
       for (const cap of site.caps) {
         expect(source).toContain(String(cap));
         // The exact shape the sweep found: a literal-length slice on prose.

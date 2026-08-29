@@ -4,7 +4,7 @@ import type { Job, Run, Task, WorkspaceRef } from "easy/plugin-sdk/easy-orchestr
 import { buildExecWrapper } from "easy/plugin-sdk/easy-job-sandbox";
 import { buildAgentSelectionBlock } from "easy/plugin-sdk/easy-agents";
 import { resolveJobProjectScope } from "./job-project-scope.js";
-import { truncateForModel } from "./truncate-for-model.js";
+import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
 // ---------------------------------------------------------------------------
 // Prompt template loader

@@ -26,7 +26,7 @@ import type {
   SyncOperationStatus,
   WorkspaceRemote,
 } from "easy/plugin-sdk/easy-orchestration";
-import { truncateForModel } from "../truncate-for-model.js";
+import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
 type OAuthTokenResponse = {
   access_token: string;

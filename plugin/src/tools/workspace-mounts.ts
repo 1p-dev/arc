@@ -6,7 +6,7 @@
 // at RUNTIME -- the type-only import below is erased and adds no dependency).
 
 import type { MountMirrorWarning, SyncDirection, SyncOperationStatus } from "easy/plugin-sdk/easy-orchestration";
-import { truncateForModel } from "../truncate-for-model.js";
+import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
 // ---------------------------------------------------------------------------
 // Sync-error classification -- raw rclone output is operator/debug material;

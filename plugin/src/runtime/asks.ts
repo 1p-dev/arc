@@ -41,7 +41,7 @@ import {
 import { startArtifactRun } from "../flowArtifactRunner.js";
 import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
 import { callAgent, validateJsonSchema } from "../flowRuntimeGateway.js";
-import { truncateForModel } from "../truncate-for-model.js";
+import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;

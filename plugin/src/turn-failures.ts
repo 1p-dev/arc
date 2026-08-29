@@ -17,7 +17,7 @@
  */
 
 import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "./agent-tool-allowlist.js";
-import { truncateForModel } from "./truncate-for-model.js";
+import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
 interface FailureRecord {
   toolName: string;

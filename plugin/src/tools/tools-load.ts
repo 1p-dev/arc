@@ -27,7 +27,7 @@ import { getToolset, listToolsets } from "easy/plugin-sdk/easy-tool-registry";
 import { readAgentToolAllowlist, policyDeniedRemedy } from "../agent-tool-allowlist.js";
 import { toolHardExclusion } from "easy/plugin-sdk/tool-policy";
 import type { PluginRuntime } from "easy/plugin-sdk";
-import { truncateForModel } from "../truncate-for-model.js";
+import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

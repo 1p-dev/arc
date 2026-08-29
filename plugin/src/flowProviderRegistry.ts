@@ -5,7 +5,7 @@ import type { SQLInputValue } from "node:sqlite";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { newId } from "./flowRegistry.js";
 import { workspaceList } from "./tools/workspace-manager.js";
-import { truncateForModel } from "./truncate-for-model.js";
+import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
 export type FlowProviderKind = "cron" | "poller" | "webhook" | "listener" | "channel-message";
 export type FlowProviderState = "draft" | "active" | "disabled";

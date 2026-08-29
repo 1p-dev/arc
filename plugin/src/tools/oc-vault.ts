@@ -41,7 +41,7 @@ import {
   type SavedUserPromptVaultCredential,
 } from "../user-prompt-vault.js";
 import { askOperator } from "../operatorChannel.js";
-import { truncateForModel } from "../truncate-for-model.js";
+import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
 const VAULT_USE_HELP = {
   skill: "vault-router",

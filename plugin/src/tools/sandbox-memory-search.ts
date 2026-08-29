@@ -50,7 +50,7 @@ import {
 import { resolveFoldEndpointCredential } from "../fold-endpoint-credentials.js";
 import { listSharesForAgent, getShare } from "../sandbox-workspaces.js";
 import { workspaceGet } from "./workspace-manager.js";
-import { truncateForModel } from "../truncate-for-model.js";
+import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
 // ── Limits ───────────────────────────────────────────────────────────
 
