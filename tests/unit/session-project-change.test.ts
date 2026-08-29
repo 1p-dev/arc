@@ -7,9 +7,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   entries: new Map<string, Record<string, unknown>>(),
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "project-change-notice" })),
-  mutate: vi.fn(async (_path: string, sessionKey: string, callback: (entry: Record<string, unknown> | undefined) => unknown) => {
-    const next = await callback(mocks.entries.get(sessionKey));
-    if (next) mocks.entries.set(sessionKey, next as Record<string, unknown>);
+  // The store's partial-update path as the real one behaves: absent entry
+  // answers null without calling back, a null patch leaves the entry alone,
+  // and a field patched to undefined is dropped on write.
+  update: vi.fn(async (_path: string, sessionKey: string, callback: (entry: Record<string, unknown>) => Promise<Record<string, unknown> | null>) => {
+    const existing = mocks.entries.get(sessionKey);
+    if (!existing) return null;
+    const patch = await callback(existing);
+    if (!patch) return existing;
+    const next: Record<string, unknown> = { ...existing, ...patch };
+    for (const key of Object.keys(next)) {
+      if (next[key] === undefined) delete next[key];
+    }
+    mocks.entries.set(sessionKey, next);
     return next;
   }),
 }));
@@ -21,7 +31,7 @@ vi.mock("../../easyclaw/src/gateway/system-entry.js", () => ({
 vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   SessionStore: {
-    mutate: mocks.mutate,
+    update: mocks.update,
   },
 }));
 
@@ -43,7 +53,7 @@ beforeEach(() => {
   setDbPathForTests(join(directory, "orchestration.db"));
   mocks.entries.clear();
   mocks.appendSystemEntry.mockClear();
-  mocks.mutate.mockClear();
+  mocks.update.mockClear();
 });
 
 afterEach(() => {

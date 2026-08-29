@@ -1,4 +1,5 @@
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
+import type { SessionEntry } from "../config/sessions/types.js";
 
 /** The agent's session store, by the one resolver every reader of it uses. */
 function storePathForAgent(agentId: string): string {
@@ -72,22 +73,27 @@ export async function clearSessionSkillStateForProjectChange(
   };
   if (!agentId || !sessionKey) return result;
 
-  await SessionStore.mutate(storePathForAgent(agentId), sessionKey, (existing) => {
-    if (!existing) return undefined;
+  // The partial-update path is the store's intentional-shrink path: it
+  // persists with allowLoadStateShrink, so the clobber guard does not merge
+  // the live load state back in. Through the full-value path (mutate) it did,
+  // and the chat kept its old project's skills loaded while this reported
+  // changed: true (#650). A field patched to undefined is dropped on write.
+  await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {
     const record = existing as Record<string, unknown>;
     const loadedSkills = Array.isArray(record.loadedSkills)
       ? record.loadedSkills.filter((value): value is string => typeof value === "string")
       : [];
     const hadSkillsSnapshot = "skillsSnapshot" in record;
-    if (loadedSkills.length === 0 && !hadSkillsSnapshot) return undefined;
+    if (loadedSkills.length === 0 && !hadSkillsSnapshot) return null;
 
     result.changed = true;
     result.loadedSkills = loadedSkills;
     result.hadSkillsSnapshot = hadSkillsSnapshot;
-    const next: Record<string, unknown> = { ...record, updatedAt: Date.now() };
-    delete next.loadedSkills;
-    delete next.skillsSnapshot;
-    return next as never;
+    return {
+      loadedSkills: undefined,
+      skillsSnapshot: undefined,
+      updatedAt: Date.now(),
+    } as unknown as Partial<SessionEntry>;
   });
   return result;
 }

@@ -97,14 +97,10 @@ describe("clearSessionSkillStateForProjectChange", () => {
     expect(await clearSessionSkillStateForProjectChange(AGENT_ID, sessionKey)).toEqual(nothing);
   });
 
-  it("reports the cleared names, but the store's load-state guard puts the skills and the snapshot back", async () => {
-    // Pinned as it IS, not as intended: the clear goes through
-    // SessionStore.mutate, which persists WITHOUT allowLoadStateShrink, so the
-    // store's clobber guard sees loadedSkills shrinking, merges the live load
-    // state (names and snapshot) back into the write and warns. The persisted
-    // entry keeps both; the caller is told changed:true regardless. Recorded
-    // as a defect in the chunk LOG; the fix is a behaviour change that lands
-    // in its own commit and flips this case.
+  it("clears the loaded names and the native snapshot in the store and returns what it removed", async () => {
+    // Through the store's intentional-shrink path (#650): the clobber guard
+    // that protects a run-end write from dropping a mid-run tools_load does
+    // not merge the live load state back into this write.
     await seed(sessionKey, { loadedSkills: ["a", 7, "b"], skillsSnapshot: { hash: "x" } });
     expect(await clearSessionSkillStateForProjectChange(AGENT_ID, sessionKey)).toEqual({
       changed: true,
@@ -113,9 +109,10 @@ describe("clearSessionSkillStateForProjectChange", () => {
     });
     const entry = SessionStore.get(storePath(), sessionKey) as Record<string, unknown> | undefined;
     expect(entry).toBeDefined();
-    expect(entry?.loadedSkills).toEqual(["a", 7, "b"]);
-    expect(entry?.skillsSnapshot).toEqual({ hash: "x" });
+    expect(entry).not.toHaveProperty("loadedSkills");
+    expect(entry).not.toHaveProperty("skillsSnapshot");
     expect(entry?.sessionId).toBe(`sid-${sessionKey}`);
+    expect(getLoadedSkills(AGENT_ID, sessionKey)).toEqual([]);
   });
 
   it("treats a snapshot without loaded skills as a change too", async () => {
