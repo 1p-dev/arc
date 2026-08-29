@@ -1,0 +1,244 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mutateConfigFile } from "openclaw/plugin-sdk/easy-config";
+import { cleanupLegacyModelKeys } from "../../plugin/src/cleanup-legacy-model-keys.js";
+import { reconcileDevFakeProvider } from "../../plugin/src/dev-fake-provider/index.js";
+import { ensureEasyModelsTrust } from "../../plugin/src/ensure-easy-models-trust.js";
+import { checkAndFixModelRouting } from "../../plugin/src/model-routing-check.js";
+
+/**
+ * The POSITIVE pin for "the gateway does not rewrite an operator's config".
+ *
+ * Two boot scrubs used to edit `openclaw.json` on every start: the curated-model
+ * scrub (which deleted the old injector's `models[]` rows and mirrored the
+ * cloud-ollama key into a credentials file) and the provider-connection scrub
+ * with its credential migration, which moved an inline credential into the auth
+ * store and then removed the whole block. Both were deleted on 2026-08-29.
+ *
+ * Their absence was proved only by the boundary test that lists which plugin
+ * files may write config, which is a statement about SOURCE. This is the
+ * statement about BEHAVIOUR: a config carrying all three shapes those scrubs
+ * existed to remove goes through the boot chain and comes out with the same
+ * bytes and the same mtime.
+ *
+ * The boot chain still has four config writers, and each is named here with the
+ * gate that makes it a no-op, so this test says "nothing wrote" rather than
+ * "nothing ran":
+ *
+ *  - `reconcileDevFakeProvider` -- env-gated dev fixture (EASY_DEV_FAKE_PROVIDER,
+ *    deleted below). With it off it only removes dev-fake entries, and this
+ *    fixture has none.
+ *  - `cleanupLegacyModelKeys` -- gated on the routing store's `migratedFrom`
+ *    marker, and there is no routing.db in a throwaway state dir. Its keys
+ *    (`agents.defaults.model`, `agents.list[].model`) are deliberately absent
+ *    from the fixture: it is the one boot writer that still removes config keys
+ *    and the design says it keeps doing so, so this test must not accidentally
+ *    pin it as inert.
+ *  - `ensureEasyModelsTrust` -- appends `plugins.allow` / `plugins.entries`, and
+ *    skips entirely when the easy-models extension is not installed beside it.
+ *  - `checkAndFixModelRouting` -- rewrites stale curated pins; the fixture pins
+ *    no models at all, so it finds no edits.
+ *
+ * A fifth writer appearing in the chain does not fail this test by itself, which
+ * is what `config-writer-boundary.test.ts` is for. What fails here is any of
+ * them touching a key the retired scrubs used to take.
+ */
+
+// Shaped like a row the retired injector wrote, and schema-valid (`name` is
+// required on a model entry) so a write would be accepted if one were attempted.
+const CURATED_ROW = {
+  id: "claude-opus-4-8",
+  name: "Claude Opus 4.8",
+  api: "anthropic-messages",
+  contextWindow: 200_000,
+};
+const CLOUD_OLLAMA_KEY = "cloud-ollama-key-fixture-not-a-real-value";
+const INLINE_CREDENTIAL = "acme-key-fixture-not-a-real-value";
+
+/** All three shapes in one file: injector rows, the cloud-ollama key, and an
+ *  inline provider credential (a top-level one and an auth header, since the
+ *  retired `stripCredentialFields` took both). */
+const FIXTURE = {
+  models: {
+    providers: {
+      // `baseUrl`, `api` and `models` are not decoration: the config schema
+      // requires all three on a provider block (and `id` + `name` on a model
+      // row), and `mutateConfigFile` validates before it writes.
+      // Without them every writer below would be REFUSED rather than declining,
+      // and the assertions would pass for a reason that has nothing to do with
+      // the retired scrubs. The CONTROL case is what caught that.
+      anthropic: {
+        baseUrl: "https://api.anthropic.com",
+        api: "anthropic-messages",
+        models: [CURATED_ROW],
+      },
+      "cloud-ollama": {
+        baseUrl: "https://ollama.com",
+        api: "ollama",
+        apiKey: CLOUD_OLLAMA_KEY,
+        models: [],
+      },
+      acme: {
+        baseUrl: "https://api.acme.test/v1",
+        api: "openai-completions",
+        apiKey: INLINE_CREDENTIAL,
+        headers: { Authorization: `Bearer ${INLINE_CREDENTIAL}` },
+        models: [],
+      },
+    },
+  },
+};
+
+/** Backdated so a rewrite of byte-identical content still moves the mtime. */
+const FIXED_MTIME = new Date("2026-01-01T00:00:00.000Z");
+
+interface Snapshot {
+  bytes: string;
+  mtimeMs: number;
+}
+
+let tmpDir: string;
+let stateDir: string;
+let configPath: string;
+const savedEnv = new Map<string, string | undefined>();
+
+function writeFixture(): Snapshot {
+  fs.writeFileSync(configPath, `${JSON.stringify(FIXTURE, null, 2)}\n`, "utf-8");
+  fs.utimesSync(configPath, FIXED_MTIME, FIXED_MTIME);
+  return snapshot();
+}
+
+function snapshot(): Snapshot {
+  return {
+    bytes: fs.readFileSync(configPath, "utf-8"),
+    mtimeMs: fs.statSync(configPath).mtimeMs,
+  };
+}
+
+function makeLogger() {
+  const lines: string[] = [];
+  return { lines, info: (m: string) => lines.push(m), warn: (m: string) => lines.push(m) };
+}
+
+/** The boot chain's config writers, in boot order (plugin/src/boot/init.ts).
+ *  Errors are captured rather than thrown for the same reason boot captures
+ *  them -- and asserted on, so a step that blew up cannot read as a no-op. */
+async function runBootConfigWriters(): Promise<{
+  errors: Record<string, unknown>;
+  results: Record<string, unknown>;
+}> {
+  const logger = makeLogger();
+  const errors: Record<string, unknown> = {};
+  const results: Record<string, unknown> = {};
+  for (const [name, run] of [
+    ["dev-fake-provider", () => reconcileDevFakeProvider(logger)],
+    ["cleanup-legacy-model-keys", () => cleanupLegacyModelKeys({ logger })],
+    ["easy-models-trust", () => ensureEasyModelsTrust({ logger })],
+    ["model-routing-check", () => checkAndFixModelRouting({ stateDir, logger, apply: true })],
+  ] as const) {
+    try {
+      results[name] = await run();
+    } catch (err) {
+      errors[name] = err;
+    }
+  }
+  return { errors, results };
+}
+
+beforeEach(() => {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "boot-config-untouched-"));
+  stateDir = path.join(tmpDir, "state");
+  fs.mkdirSync(stateDir, { recursive: true });
+  configPath = path.join(stateDir, "openclaw.json");
+  for (const key of [
+    "OPENCLAW_CONFIG_PATH",
+    "OPENCLAW_STATE_DIR",
+    "EASY_DEV_FAKE_PROVIDER",
+    "HOME",
+    "USERPROFILE",
+  ]) {
+    savedEnv.set(key, process.env[key]);
+  }
+  process.env.OPENCLAW_CONFIG_PATH = configPath;
+  process.env.OPENCLAW_STATE_DIR = stateDir;
+  process.env.HOME = tmpDir;
+  process.env.USERPROFILE = tmpDir;
+  delete process.env.EASY_DEV_FAKE_PROVIDER;
+});
+
+afterEach(() => {
+  for (const [key, value] of savedEnv) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  savedEnv.clear();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+describe("the boot chain does not rewrite openclaw.json", () => {
+  it("leaves injector rows, the cloud-ollama key and an inline credential exactly as written", async () => {
+    const before = writeFixture();
+    const { errors } = await runBootConfigWriters();
+
+    // A writer that threw did not write either, and would make the assertions
+    // below pass for a reason that has nothing to do with the retired scrubs.
+    expect(Object.keys(errors)).toEqual([]);
+
+    const after = snapshot();
+    expect(after.bytes).toBe(before.bytes);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+
+    // Named, so a future reader knows which keys this file is protecting and
+    // not merely that two strings matched.
+    const config = JSON.parse(after.bytes);
+    expect(config.models.providers.anthropic.models).toEqual([CURATED_ROW]);
+    expect(config.models.providers["cloud-ollama"].apiKey).toBe(CLOUD_OLLAMA_KEY);
+    expect(config.models.providers.acme.apiKey).toBe(INLINE_CREDENTIAL);
+    expect(config.models.providers.acme.headers.Authorization).toBe(
+      `Bearer ${INLINE_CREDENTIAL}`,
+    );
+  });
+
+  it("writes no pre-scrub config snapshot beside the config", async () => {
+    // Both retired scrubs kept a bounded ring of `openclaw.pre-scrub.*` /
+    // `openclaw.pre-conn-scrub.*` copies under `config-backups`, so their
+    // absence is a second, independent signal that neither pass ran.
+    writeFixture();
+    await runBootConfigWriters();
+    const backups = path.join(stateDir, "config-backups");
+    const entries = fs.existsSync(backups) ? fs.readdirSync(backups) : [];
+    expect(entries.filter((name) => /pre-(conn-)?scrub/.test(name))).toEqual([]);
+  });
+
+  it("each remaining boot writer skipped on its own gate, not on an error", async () => {
+    writeFixture();
+    const { results } = await runBootConfigWriters();
+    // The reasons are the point: "nothing wrote" is only worth something if
+    // each writer reached its own decision to write nothing.
+    expect(results["cleanup-legacy-model-keys"]).toEqual({
+      changed: false,
+      reason: expect.stringContaining("routing store not migrated"),
+    });
+    expect(results["easy-models-trust"]).toMatchObject({ changed: false });
+    expect(results["model-routing-check"]).toMatchObject({ edits: [] });
+  });
+
+  it("CONTROL: the same comparison notices a write of one key", async () => {
+    // Without this the test above could pass on a harness that cannot see a
+    // change at all -- an mtime that never moves, a path nothing writes to, or
+    // a fixture the config schema refuses so that nothing could have been
+    // written anyway. It caught the third of those on the first run.
+    const before = writeFixture();
+    await mutateConfigFile((config: Record<string, unknown>) => {
+      const models = config.models as { providers: Record<string, unknown> };
+      delete models.providers.acme;
+      return true;
+    });
+    const after = snapshot();
+    expect(after.bytes).not.toBe(before.bytes);
+    expect(after.mtimeMs).not.toBe(before.mtimeMs);
+    expect(JSON.parse(after.bytes).models.providers.acme).toBeUndefined();
+  });
+});
