@@ -1,0 +1,815 @@
+/**
+ * Characterisation of the session_index.* and trash.* gateway methods at the
+ * RPC boundary: parameter validation, the error codes and messages a client
+ * sees, the wire shape of each payload and the domain events each method
+ * publishes. Written against the plugin registration so the same suite can
+ * run against the gateway handlers after the move (plugin-migration chunk 09).
+ *
+ * The main session-index suite drives the trash move / restore / purge / list
+ * paths in depth; this file covers the eighteen methods it does not drive and
+ * the validation branches of the ones it does.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as nodeFs from "node:fs";
+import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
+import {
+  getChatCatalogDb,
+  type CaptureChatTrashProofParams,
+  type ChatTrashLineageStatus,
+  type ChatTrashProofSnapshotV1,
+} from "easy/plugin-sdk/chat-catalog";
+
+const events = vi.hoisted(() => ({
+  emitSessionIndexUpdated: vi.fn(),
+  emitSessionIndexRead: vi.fn(),
+  emitSessionIndexReadScope: vi.fn(),
+}));
+
+vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+  // importOriginal plus overrides: the seam carries the whole bus, the
+  // publishers and the store, and a factory naming only what this file stubs
+  // would blank the rest for every other importer in the graph.
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...events,
+}));
+
+vi.mock("easy/plugin-sdk/system-entry", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
+}));
+
+const sessionStoreMocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  list: vi.fn(() => []),
+  mutate: vi.fn(async () => undefined),
+  reconcileTitle: vi.fn(async () => ({ state: "unchanged", current: null })),
+  refreshTitleCache: vi.fn(async () => true),
+  setTitle: vi.fn(async () => ({ state: "changed", current: null })),
+}));
+
+vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  loadConfig: () => ({}),
+  resolveStorePath: (_store: string | undefined, options: { agentId: string }) =>
+    `C:/test-state/agents/${options.agentId}/sessions/sessions.json`,
+  SessionStore: sessionStoreMocks,
+}));
+
+const sessionFiles = vi.hoisted(() => ({
+  loadSessionMeta: vi.fn(async () => null as Record<string, unknown> | null),
+}));
+
+vi.mock("easy/plugin-sdk/easy-session-files", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...sessionFiles,
+}));
+
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { createProject, DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { registerSessionIndexRpcs } from "../../plugin/src/rpc/session-index.js";
+import { sessionIndexGet, sessionIndexList } from "../../plugin/src/session-index.js";
+import {
+  setTrashProofCaptureForTests,
+  trashChatCount,
+  trashChatMoveTree,
+  type AuthoritativeChatTrashGroupMember,
+} from "../../plugin/src/trash-index.js";
+
+type Response = { ok: boolean; payload: any };
+type Handler = (request: { params: unknown; respond: (ok: boolean, payload: unknown) => void }) => Promise<void>;
+
+let tmpDir: string;
+let authoritativeGroupMembers: AuthoritativeChatTrashGroupMember[] | null = null;
+
+function loadTestTrashGroup(rootKey: string) {
+  const members = authoritativeGroupMembers;
+  if (members) return { rootKey, activeKey: rootKey, members };
+  const row = getChatCatalogDb()
+    .prepare("SELECT sessionId, agentId FROM session_index WHERE sessionKey = ?")
+    .get(rootKey) as { sessionId: string; agentId: string } | undefined;
+  return row
+    ? {
+        rootKey,
+        activeKey: rootKey,
+        members: [{ key: rootKey, sessionId: row.sessionId, agentId: row.agentId, childKeys: [] }],
+      }
+    : null;
+}
+
+function testTrashProof(
+  params: CaptureChatTrashProofParams,
+  lineageStatus: ChatTrashLineageStatus = "complete",
+): ChatTrashProofSnapshotV1 {
+  const transcriptPath = nodePath.join(tmpDir, `${params.currentSessionId}.jsonl`);
+  return {
+    version: 1,
+    capturedAt: "2026-07-18T00:00:00.000Z",
+    sessionKey: params.sessionKey,
+    agentId: params.agentId,
+    currentSessionId: params.currentSessionId,
+    parent:
+      params.parentKey && params.parentRelation
+        ? { key: params.parentKey, relation: params.parentRelation }
+        : null,
+    generationIds: [params.currentSessionId],
+    generations: [
+      {
+        sessionId: params.currentSessionId,
+        candidatePaths: [transcriptPath],
+        headerTimestamp: "2026-07-18T00:00:00.000Z",
+        headerTimestampMs: Date.parse("2026-07-18T00:00:00.000Z"),
+        variants: [
+          {
+            path: transcriptPath,
+            kind: "live",
+            archiveTimestampMs: null,
+            size: 1,
+            mtimeMs: Date.parse("2026-07-18T00:00:00.000Z"),
+            header: {
+              id: params.currentSessionId,
+              timestamp: "2026-07-18T00:00:00.000Z",
+              timestampMs: Date.parse("2026-07-18T00:00:00.000Z"),
+              parentSession: null,
+            },
+          },
+        ],
+      },
+    ],
+    lineageStatus,
+    missing: [],
+    probeErrors: [],
+    issues: [],
+  };
+}
+
+function insertRow(params: {
+  sessionKey: string;
+  sessionId?: string;
+  agentId?: string;
+  title?: string;
+  firstText?: string;
+  lastText?: string;
+  messageCount?: number;
+  projectId?: string;
+  unread?: boolean;
+  model?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  updatedAt?: string;
+}) {
+  const ts = params.updatedAt ?? "2026-05-01T00:00:00.000Z";
+  getChatCatalogDb()
+    .prepare(
+      `INSERT INTO session_index
+         (sessionKey, sessionId, agentId, projectId, title, firstText, lastText, messageCount,
+          unread, unreadAgentCount, model, inputTokens, outputTokens, totalTokens,
+          createdAt, updatedAt, lastTextAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      params.sessionKey,
+      params.sessionId ?? `sid-${params.sessionKey.replace(/[^a-z0-9]+/gi, "-")}`,
+      params.agentId ?? "main",
+      params.projectId ?? DEFAULT_PROJECT_ID,
+      params.title ?? null,
+      params.firstText ?? null,
+      params.lastText ?? null,
+      params.messageCount ?? 1,
+      params.unread ? 1 : 0,
+      params.unread ? 1 : 0,
+      params.model ?? null,
+      params.inputTokens ?? 0,
+      params.outputTokens ?? 0,
+      (params.inputTokens ?? 0) + (params.outputTokens ?? 0),
+      ts,
+      ts,
+      ts,
+    );
+}
+
+function install(): Map<string, Handler> {
+  const methods = new Map<string, Handler>();
+  registerSessionIndexRpcs({
+    runtime: {
+      subagent: {
+        getSessionGroup: ({ sessionKey }: { sessionKey: string }) => loadTestTrashGroup(sessionKey),
+      },
+    },
+    registerGatewayMethod(name: string, handler: Handler) {
+      methods.set(name, handler);
+    },
+  } as any);
+  return methods;
+}
+
+async function call(methods: Map<string, Handler>, name: string, params: unknown): Promise<Response> {
+  const handler = methods.get(name);
+  if (!handler) throw new Error(`method not registered: ${name}`);
+  let response: Response | undefined;
+  await handler({
+    params,
+    respond: (ok, payload) => {
+      response = { ok, payload };
+    },
+  });
+  if (!response) throw new Error(`${name} did not respond`);
+  return response;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  sessionStoreMocks.get.mockReset();
+  sessionStoreMocks.list.mockReset().mockReturnValue([]);
+  sessionStoreMocks.refreshTitleCache.mockReset().mockResolvedValue(true);
+  sessionStoreMocks.reconcileTitle.mockReset().mockResolvedValue({ state: "unchanged", current: null });
+  sessionFiles.loadSessionMeta.mockReset().mockResolvedValue(null);
+  tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "session-index-rpc-"));
+  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setTrashProofCaptureForTests((params) => testTrashProof(params));
+  authoritativeGroupMembers = null;
+});
+
+afterEach(() => {
+  setTrashProofCaptureForTests(null);
+  closeDb();
+  setDbPathForTests(null);
+  try {
+    nodeFs.rmSync(tmpDir, { recursive: true, force: true });
+  } catch {
+    // best effort
+  }
+});
+
+describe("registration", () => {
+  it("registers every session_index.* and trash.* method name the UI calls", () => {
+    const names = [...install().keys()].sort();
+    expect(names).toEqual(
+      [
+        "session_index.archive",
+        "session_index.archiveMany",
+        "session_index.assignInitial",
+        "session_index.context_usage",
+        "session_index.counts",
+        "session_index.delete",
+        "session_index.get",
+        "session_index.list",
+        "session_index.markRead",
+        "session_index.mark_all_read",
+        "session_index.pin",
+        "session_index.purge",
+        "session_index.reconcile",
+        "session_index.reindex",
+        "session_index.restore",
+        "session_index.search",
+        "session_index.setCurrentPreview",
+        "session_index.setProject",
+        "session_index.setProjects",
+        "session_index.stats",
+        "session_index.unarchive",
+        "session_index.unpin",
+        "session_index.usage",
+        "trash.cleanupAbsent",
+        "trash.count",
+        "trash.list",
+        "trash.move",
+        "trash.purge",
+        "trash.restore",
+        "trash.subtree",
+      ].sort(),
+    );
+  });
+});
+
+describe("pin, unpin, archive", () => {
+  it("pins with a label, publishes the change and rejects a missing key", async () => {
+    const methods = install();
+    const sessionKey = "agent:main:aa:pin-me";
+    insertRow({ sessionKey });
+
+    expect(await call(methods, "session_index.pin", {})).toEqual({
+      ok: false,
+      payload: { error: "missing sessionKey" },
+    });
+    expect(await call(methods, "session_index.pin", { sessionKey, label: "Keep" })).toEqual({
+      ok: true,
+      payload: { ok: true },
+    });
+    expect(sessionIndexGet(sessionKey)).toMatchObject({ isPinned: true, pinLabel: "Keep" });
+    expect(events.emitSessionIndexUpdated).toHaveBeenCalledWith(sessionKey, { action: "pin" });
+
+    expect(await call(methods, "session_index.unpin", { sessionKey })).toEqual({
+      ok: true,
+      payload: { ok: true },
+    });
+    expect(sessionIndexGet(sessionKey)).toMatchObject({ isPinned: false, pinLabel: null });
+    expect(events.emitSessionIndexUpdated).toHaveBeenLastCalledWith(sessionKey, { action: "unpin" });
+    expect(await call(methods, "session_index.unpin", {})).toEqual({
+      ok: false,
+      payload: { error: "missing sessionKey" },
+    });
+  });
+
+  it("archives and unarchives one chat with the isArchived flag on the event", async () => {
+    const methods = install();
+    const sessionKey = "agent:main:aa:archive-me";
+    insertRow({ sessionKey });
+
+    expect(await call(methods, "session_index.archive", { sessionKey })).toEqual({
+      ok: true,
+      payload: { ok: true },
+    });
+    expect(sessionIndexGet(sessionKey)?.isArchived).toBe(true);
+    expect(events.emitSessionIndexUpdated).toHaveBeenLastCalledWith(sessionKey, {
+      action: "archive",
+      isArchived: true,
+    });
+
+    expect(await call(methods, "session_index.unarchive", { sessionKey })).toEqual({
+      ok: true,
+      payload: { ok: true },
+    });
+    expect(sessionIndexGet(sessionKey)?.isArchived).toBe(false);
+    expect(events.emitSessionIndexUpdated).toHaveBeenLastCalledWith(sessionKey, {
+      action: "unarchive",
+      isArchived: false,
+    });
+    for (const name of ["session_index.archive", "session_index.unarchive"]) {
+      expect(await call(methods, name, {})).toEqual({
+        ok: false,
+        payload: { error: "missing sessionKey" },
+      });
+    }
+  });
+
+  it("archiveMany requires keys, caps the batch at 500 and dedupes the rest", async () => {
+    const methods = install();
+    expect(await call(methods, "session_index.archiveMany", { sessionKeys: [] })).toEqual({
+      ok: false,
+      payload: { error: "session_keys_required" },
+    });
+    expect(
+      await call(methods, "session_index.archiveMany", {
+        sessionKeys: Array.from({ length: 501 }, (_, i) => `agent:main:aa:bulk-${i}`),
+      }),
+    ).toEqual({ ok: false, payload: { error: "too_many_session_keys", max: 500 } });
+
+    insertRow({ sessionKey: "agent:main:aa:bulk-a" });
+    const response = await call(methods, "session_index.archiveMany", {
+      sessionKeys: ["agent:main:aa:bulk-a", " agent:main:aa:bulk-a ", 42, "agent:main:aa:bulk-b"],
+    });
+    expect(response).toEqual({
+      ok: true,
+      payload: { ok: true, sessionKeys: ["agent:main:aa:bulk-a", "agent:main:aa:bulk-b"] },
+    });
+    expect(events.emitSessionIndexUpdated).toHaveBeenCalledWith("*", {
+      action: "archive_bulk",
+      isArchived: true,
+      sessionKeys: ["agent:main:aa:bulk-a", "agent:main:aa:bulk-b"],
+    });
+    // A key with no row is upserted so the archive sticks when the chat lands.
+    expect(sessionIndexGet("agent:main:aa:bulk-b")?.isArchived).toBe(true);
+  });
+});
+
+describe("project assignment", () => {
+  it("setProjects caps the batch and assignInitial refuses a started chat elsewhere", async () => {
+    const methods = install();
+    const project = createProject({ name: "Assign scope" });
+    expect(
+      await call(methods, "session_index.setProjects", {
+        sessionKeys: Array.from({ length: 501 }, (_, i) => `agent:main:aa:many-${i}`),
+        projectId: project.id,
+      }),
+    ).toEqual({ ok: false, payload: { error: "too_many_session_keys", max: 500 } });
+    expect(
+      await call(methods, "session_index.setProjects", { sessionKeys: ["agent:main:aa:x"] }),
+    ).toEqual({ ok: false, payload: { error: "project_id_required" } });
+
+    const started = "agent:main:aa:started";
+    insertRow({ sessionKey: started, messageCount: 3 });
+    expect(
+      await call(methods, "session_index.assignInitial", { sessionKey: started, projectId: project.id }),
+    ).toEqual({
+      ok: false,
+      payload: {
+        error: "session_already_started_use_set_project",
+        message: "session_already_started_use_set_project",
+      },
+    });
+    expect(await call(methods, "session_index.assignInitial", { sessionKey: "", projectId: "x" })).toEqual({
+      ok: false,
+      payload: { error: "session_key_required" },
+    });
+    expect(await call(methods, "session_index.assignInitial", { sessionKey: "k", projectId: " " })).toEqual({
+      ok: false,
+      payload: { error: "project_id_required" },
+    });
+  });
+});
+
+describe("legacy delete and purge verbs", () => {
+  it("refuse with the verified-trash guidance and never touch the row", async () => {
+    const methods = install();
+    const sessionKey = "agent:main:aa:legacy-delete";
+    insertRow({ sessionKey });
+    expect(await call(methods, "session_index.delete", { sessionKey })).toEqual({
+      ok: false,
+      payload: {
+        error: "verified_trash_move_required",
+        message:
+          "session_index.delete cannot prove linked child chats. Use trash.move with the complete gateway session group.",
+      },
+    });
+    expect(await call(methods, "session_index.purge", { sessionKey })).toEqual({
+      ok: false,
+      payload: {
+        error: "verified_trash_purge_required",
+        message:
+          "Permanent deletion must verify the gateway session, transcript files and linked chats before calling trash.purge.",
+      },
+    });
+    expect(await call(methods, "session_index.delete", {})).toEqual({
+      ok: false,
+      payload: { error: "missing sessionKey" },
+    });
+    expect(sessionIndexGet(sessionKey)).not.toBeNull();
+  });
+
+  it("restore reports restored:false for an untrashed chat and publishes nothing", async () => {
+    const methods = install();
+    const sessionKey = "agent:main:aa:not-trashed";
+    insertRow({ sessionKey });
+    expect(await call(methods, "session_index.restore", { sessionKey })).toEqual({
+      ok: true,
+      payload: { ok: true, restored: false },
+    });
+    expect(events.emitSessionIndexUpdated).not.toHaveBeenCalled();
+    expect(sessionStoreMocks.refreshTitleCache).not.toHaveBeenCalled();
+    expect(await call(methods, "session_index.restore", {})).toEqual({
+      ok: false,
+      payload: { error: "missing sessionKey" },
+    });
+  });
+});
+
+describe("trash.cleanupAbsent and trash.subtree", () => {
+  it("validates the type, the key and the verified set before touching the catalogue", async () => {
+    const methods = install();
+    expect(await call(methods, "trash.cleanupAbsent", { type: "bookmark", key: "x" })).toEqual({
+      ok: false,
+      payload: { error: "unsupported_trash_type", message: "unsupported_trash_type" },
+    });
+    expect(await call(methods, "trash.cleanupAbsent", { type: "chat", key: "  " })).toEqual({
+      ok: false,
+      payload: { error: "missing key" },
+    });
+    const sessionKey = "agent:main:aa:absent-mismatch";
+    insertRow({ sessionKey });
+    expect(
+      await call(methods, "trash.cleanupAbsent", {
+        type: "chat",
+        key: sessionKey,
+        items: [{ key: sessionKey }],
+        verifiedSessionKeys: [],
+      }),
+    ).toEqual({
+      ok: false,
+      payload: {
+        error: "trash_chat_absent_verified_keys_mismatch",
+        message: "trash_chat_absent_verified_keys_mismatch",
+      },
+    });
+    expect(sessionIndexGet(sessionKey)).not.toBeNull();
+  });
+
+  it("removes a verified absent tree from the catalogue and tells search to drop it", async () => {
+    const methods = install();
+    const sessionKey = "agent:main:aa:absent-gone";
+    insertRow({ sessionKey, sessionId: "sid-absent-gone" });
+    setTrashProofCaptureForTests((params) => testTrashProof(params, "current_absent"));
+    sessionStoreMocks.get.mockReturnValue(undefined);
+
+    const response = await call(methods, "trash.cleanupAbsent", {
+      type: "chat",
+      key: sessionKey,
+      items: [{ key: sessionKey, sessionId: "sid-absent-gone" }],
+      verifiedSessionKeys: [sessionKey],
+    });
+    expect(response).toEqual({
+      ok: true,
+      payload: { ok: true, cleaned: true, sessionKeys: [sessionKey] },
+    });
+    expect(events.emitSessionIndexUpdated).toHaveBeenCalledWith("*", {
+      action: "trash_bulk",
+      trashType: "chat",
+      sessionKeys: [sessionKey],
+      searchDeleteSessionKeys: [sessionKey],
+    });
+    expect(sessionIndexGet(sessionKey)).toBeNull();
+    expect(trashChatCount()).toBe(0);
+  });
+
+  it("subtree returns the trashed tree in deletion order and requires a key", async () => {
+    const methods = install();
+    const rootKey = "agent:main:aa:subtree-root";
+    const childKey = "agent:worker:subagent:subtree-child";
+    insertRow({ sessionKey: rootKey, sessionId: "sid-subtree-root" });
+    insertRow({ sessionKey: childKey, sessionId: "sid-subtree-child", agentId: "worker" });
+    authoritativeGroupMembers = [
+      { key: rootKey, sessionId: "sid-subtree-root", agentId: "main", childKeys: [childKey] },
+      {
+        key: childKey,
+        sessionId: "sid-subtree-child",
+        agentId: "worker",
+        parentKey: rootKey,
+        parentRelation: "spawnedBy",
+        childKeys: [],
+      },
+    ];
+    trashChatMoveTree(
+      rootKey,
+      [
+        { key: rootKey, sessionId: "sid-subtree-root" },
+        {
+          key: childKey,
+          sessionId: "sid-subtree-child",
+          agentId: "worker",
+          parentKey: rootKey,
+          parentRelation: "spawnedBy",
+        },
+      ],
+      loadTestTrashGroup,
+    );
+
+    expect(await call(methods, "trash.subtree", { type: "chat" })).toEqual({
+      ok: false,
+      payload: { error: "missing key" },
+    });
+    const response = await call(methods, "trash.subtree", { type: "chat", key: rootKey });
+    expect(response.ok).toBe(true);
+    expect(response.payload.items.map((item: { key: string }) => item.key)).toEqual([rootKey, childKey]);
+    expect(response.payload.items[1]).toMatchObject({
+      parentKey: rootKey,
+      parentRelation: "spawnedBy",
+      generationIds: ["sid-subtree-child"],
+      lineageStatus: "complete",
+    });
+  });
+});
+
+describe("read state", () => {
+  it("markRead publishes only when something changed", async () => {
+    const methods = install();
+    const sessionKey = "agent:main:aa:unread";
+    insertRow({ sessionKey, unread: true });
+    expect(await call(methods, "session_index.markRead", { sessionKey: ` ${sessionKey} ` })).toEqual({
+      ok: true,
+      payload: { ok: true, changed: true },
+    });
+    expect(events.emitSessionIndexRead).toHaveBeenCalledWith(sessionKey);
+    expect(await call(methods, "session_index.markRead", { sessionKey })).toEqual({
+      ok: true,
+      payload: { ok: true, changed: false },
+    });
+    expect(events.emitSessionIndexRead).toHaveBeenCalledTimes(1);
+    expect(await call(methods, "session_index.markRead", { sessionKey: "" })).toEqual({
+      ok: false,
+      payload: { error: "missing sessionKey" },
+    });
+  });
+
+  it("mark_all_read counts without writing on dryRun and publishes the scope when it writes", async () => {
+    const methods = install();
+    const project = createProject({ name: "Read scope" });
+    insertRow({ sessionKey: "agent:main:aa:unread-1", unread: true, projectId: project.id });
+    insertRow({ sessionKey: "agent:main:aa:unread-2", unread: true });
+    insertRow({ sessionKey: "agent:other:aa:unread-3", agentId: "other", unread: true, projectId: project.id });
+    // The row's projectId column is the mirror the scope filters on.
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET projectId = ? WHERE sessionKey IN (?, ?)")
+      .run(project.id, "agent:main:aa:unread-1", "agent:other:aa:unread-3");
+
+    expect(
+      await call(methods, "session_index.mark_all_read", { projectId: project.id, dryRun: true }),
+    ).toEqual({ ok: true, payload: { count: 2 } });
+    expect(sessionIndexList({ unread: true })).toHaveLength(3);
+    expect(events.emitSessionIndexReadScope).not.toHaveBeenCalled();
+
+    expect(
+      await call(methods, "session_index.mark_all_read", { projectId: project.id, agentId: "main" }),
+    ).toEqual({ ok: true, payload: { count: 1 } });
+    expect(events.emitSessionIndexReadScope).toHaveBeenCalledWith({
+      projectId: project.id,
+      agentId: "main",
+      count: 1,
+    });
+    expect(sessionIndexList({ unread: true }).map((row) => row.sessionKey).sort()).toEqual([
+      "agent:main:aa:unread-2",
+      "agent:other:aa:unread-3",
+    ]);
+  });
+
+  it("setCurrentPreview stores a targeted bag verbatim and clears anything else", async () => {
+    const methods = install();
+    const sessionKey = "agent:main:aa:preview";
+    insertRow({ sessionKey });
+    expect(await call(methods, "session_index.setCurrentPreview", { preview: {} })).toEqual({
+      ok: false,
+      payload: { error: "missing sessionKey" },
+    });
+    const preview = { kind: "url", url: "https://example.test/a", mode: "wide", workspaceId: "ws-1" };
+    expect(await call(methods, "session_index.setCurrentPreview", { sessionKey, preview })).toEqual({
+      ok: true,
+      payload: { ok: true },
+    });
+    expect(JSON.parse(sessionIndexGet(sessionKey)!.currentPreview!)).toEqual(preview);
+    await call(methods, "session_index.setCurrentPreview", { sessionKey, preview: { kind: "forge" } });
+    expect(JSON.parse(sessionIndexGet(sessionKey)!.currentPreview!)).toEqual({ kind: "forge" });
+    await call(methods, "session_index.setCurrentPreview", { sessionKey, preview: { mode: "wide" } });
+    expect(sessionIndexGet(sessionKey)!.currentPreview).toBeNull();
+    // The preview is on-load state, not live state: no refresh hint.
+    expect(events.emitSessionIndexUpdated).not.toHaveBeenCalled();
+  });
+});
+
+describe("queries", () => {
+  it("list trims rows for the wire, projects micro rows and skips the count on request", async () => {
+    const methods = install();
+    const longText = "x".repeat(120);
+    insertRow({
+      sessionKey: "agent:main:aa:wire",
+      title: "Wire",
+      firstText: "first line",
+      lastText: longText,
+      model: "m1",
+    });
+    insertRow({ sessionKey: "agent:main:aa:quiet", messageCount: 0 });
+
+    const full = await call(methods, "session_index.list", { agentId: "main" });
+    expect(full.ok).toBe(true);
+    expect(full.payload.total).toBe(2);
+    const wire = full.payload.sessions.find((row: { sessionKey: string }) => row.sessionKey === "agent:main:aa:wire");
+    expect(wire).not.toHaveProperty("firstText");
+    expect(wire.lastText).toBe(`${"x".repeat(75)}…`);
+    expect(wire.lastText.length).toBe(76);
+
+    const micro = await call(methods, "session_index.list", { micro: true, includeTotal: false, minMessages: 1 });
+    expect(micro.payload).not.toHaveProperty("total");
+    expect(micro.payload.sessions).toHaveLength(1);
+    expect(Object.keys(micro.payload.sessions[0]).sort()).toEqual(
+      ["agentId", "isPinned", "lastTextAt", "projectId", "sessionKey", "title", "unread", "unreadAgentCount", "updatedAt"].sort(),
+    );
+    expect(micro.payload.sessions[0]).not.toHaveProperty("kind");
+
+    const exact = await call(methods, "session_index.list", { sessionKeys: ["agent:main:aa:quiet"] });
+    expect(exact.payload.sessions.map((row: { sessionKey: string }) => row.sessionKey)).toEqual([
+      "agent:main:aa:quiet",
+    ]);
+    expect(exact.payload.total).toBe(1);
+  });
+
+  it("get and counts answer from the row and leave unknown keys out", async () => {
+    const methods = install();
+    insertRow({ sessionKey: "agent:main:aa:known", messageCount: 7, title: "Known" });
+    expect(await call(methods, "session_index.get", {})).toEqual({
+      ok: false,
+      payload: { error: "missing sessionKey" },
+    });
+    const got = await call(methods, "session_index.get", { sessionKey: "agent:main:aa:known" });
+    expect(got.ok).toBe(true);
+    expect(got.payload.session).toMatchObject({ sessionKey: "agent:main:aa:known", title: "Known", messageCount: 7 });
+    expect(await call(methods, "session_index.get", { sessionKey: "agent:main:aa:nope" })).toEqual({
+      ok: true,
+      payload: { session: null },
+    });
+    expect(
+      await call(methods, "session_index.counts", {
+        sessionKeys: ["agent:main:aa:known", "agent:main:aa:nope", 5],
+      }),
+    ).toEqual({ ok: true, payload: { counts: { "agent:main:aa:known": 7 } } });
+    expect(await call(methods, "session_index.counts", {})).toEqual({ ok: true, payload: { counts: {} } });
+  });
+
+  it("search matches title and previews, drops firstText from the wire and needs a query", async () => {
+    const methods = install();
+    insertRow({ sessionKey: "agent:main:aa:s1", title: "Quarterly numbers", firstText: "hidden" });
+    insertRow({ sessionKey: "agent:main:aa:s2", lastText: "the numbers look fine" });
+    insertRow({ sessionKey: "agent:main:aa:s3", title: "Unrelated" });
+    expect(await call(methods, "session_index.search", { query: "  " })).toEqual({
+      ok: false,
+      payload: { error: "missing query" },
+    });
+    const response = await call(methods, "session_index.search", { query: "numbers", order: "asc", orderBy: "createdAt" });
+    expect(response.ok).toBe(true);
+    expect(response.payload.sessions.map((row: { sessionKey: string }) => row.sessionKey)).toEqual([
+      "agent:main:aa:s1",
+      "agent:main:aa:s2",
+    ]);
+    expect(response.payload.sessions[0]).not.toHaveProperty("firstText");
+  });
+
+  it("stats and usage report the active population", async () => {
+    const methods = install();
+    insertRow({ sessionKey: "agent:main:aa:u1", model: "opus", inputTokens: 100, outputTokens: 10, updatedAt: new Date().toISOString() });
+    insertRow({ sessionKey: "agent:bay:aa:u2", agentId: "bay", model: "haiku", inputTokens: 5, outputTokens: 1, updatedAt: new Date().toISOString() });
+    const stats = await call(methods, "session_index.stats", {});
+    expect(stats).toEqual({
+      ok: true,
+      payload: expect.objectContaining({
+        total: 2,
+        active: 2,
+        deleted: 0,
+        pinned: 0,
+        totalInputTokens: 105,
+        totalOutputTokens: 11,
+        totalTokens: 116,
+        byAgent: { main: 1, bay: 1 },
+      }),
+    });
+    const usage = await call(methods, "session_index.usage", {});
+    expect(usage.ok).toBe(true);
+    expect(usage.payload.windowHours).toBe(5);
+    expect(usage.payload.total).toEqual({ inputTokens: 105, outputTokens: 11, totalTokens: 116 });
+    expect(usage.payload.byModel.map((row: { model: string }) => row.model)).toEqual(["opus", "haiku"]);
+    expect((await call(methods, "session_index.usage", { windowHours: 24 })).payload.windowHours).toBe(24);
+  });
+
+  it("reindex requires sessions, copies only saved titles and publishes the rebuild", async () => {
+    const methods = install();
+    expect(await call(methods, "session_index.reindex", { sessions: [] })).toEqual({
+      ok: false,
+      payload: { error: "No sessions provided. The UI should pass sessions from sessions.list." },
+    });
+    const response = await call(methods, "session_index.reindex", {
+      sessions: [
+        { key: "agent:main:aa:r1", sessionId: "sid-r1", title: "Kept", titleSource: "user", updatedAt: 1_700_000_000_000, messageCount: 4 },
+        { key: "agent:main:aa:r2", sessionId: "sid-r2", title: "Derived", titleSource: "display", lastMessagePreview: "preview" },
+        { key: "agent:main:aa:r3", sessionId: "" },
+      ],
+    });
+    expect(response.ok).toBe(true);
+    expect(response.payload).toMatchObject({ ok: true, processed: 2, created: 2, updated: 0, stats: expect.objectContaining({ total: 2 }) });
+    expect(events.emitSessionIndexUpdated).toHaveBeenCalledWith("*", {
+      action: "reindex",
+      processed: 2,
+      created: 2,
+      updated: 0,
+    });
+    expect(sessionIndexGet("agent:main:aa:r1")).toMatchObject({
+      title: "Kept",
+      titleSource: "user",
+      messageCount: 4,
+      updatedAt: new Date(1_700_000_000_000).toISOString(),
+    });
+    expect(sessionIndexGet("agent:main:aa:r2")).toMatchObject({ title: "Derived", titleSource: null, lastText: "preview" });
+    expect(sessionIndexGet("agent:main:aa:r3")).toBeNull();
+  });
+
+  it("context_usage needs a key, reports not_found for an unknown chat and answers for a known one", async () => {
+    const methods = install();
+    expect(await call(methods, "session_index.context_usage", {})).toEqual({
+      ok: false,
+      payload: { error: "sessionKey is required" },
+    });
+    expect(await call(methods, "session_index.context_usage", { sessionKey: "agent:main:aa:nope" })).toEqual({
+      ok: false,
+      payload: { error: "not_found", message: "no session_index row for this sessionKey" },
+    });
+    insertRow({ sessionKey: "agent:main:aa:usage", inputTokens: 120 });
+    const response = await call(methods, "session_index.context_usage", { sessionKey: " agent:main:aa:usage " });
+    expect(response.ok).toBe(true);
+    expect(response.payload).toMatchObject({
+      sessionKey: "agent:main:aa:usage",
+      inputTokens: 120,
+      effective: 120,
+      source: "cumulative",
+      bucket: "unknown",
+    });
+  });
+
+  it("reconcile requires the agent and the live key set and publishes only when it deleted", async () => {
+    const methods = install();
+    expect(await call(methods, "session_index.reconcile", { agentId: "main" })).toEqual({
+      ok: false,
+      payload: { error: "agentId and liveKeys[] are required" },
+    });
+    insertRow({ sessionKey: "agent:main:aa:live", sessionId: "sid-live" });
+    insertRow({ sessionKey: "agent:main:aa:stale", sessionId: "sid-stale" });
+    setTrashProofCaptureForTests((params) => testTrashProof(params, "current_absent"));
+    sessionStoreMocks.get.mockReturnValue(undefined);
+
+    expect(
+      await call(methods, "session_index.reconcile", { agentId: "main", liveKeys: ["agent:main:aa:live", "agent:main:aa:stale"] }),
+    ).toEqual({ ok: true, payload: { ok: true, deleted: 0 } });
+    expect(events.emitSessionIndexUpdated).not.toHaveBeenCalled();
+
+    expect(await call(methods, "session_index.reconcile", { agentId: "main", liveKeys: ["agent:main:aa:live"] })).toEqual({
+      ok: true,
+      payload: { ok: true, deleted: 1 },
+    });
+    expect(events.emitSessionIndexUpdated).toHaveBeenCalledWith("*", { action: "reconcile", agentId: "main", deleted: 1 });
+    expect(sessionIndexGet("agent:main:aa:stale")).toBeNull();
+    expect(sessionIndexGet("agent:main:aa:live")).not.toBeNull();
+  });
+});

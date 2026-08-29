@@ -1,0 +1,74 @@
+/**
+ * The reaper's start guard (plugin-migration chunk 09). The plugin's register
+ * runs twice per boot, so the guard has to hold across a second evaluation of
+ * the module, not only across a second call into the same one: the state
+ * that keeps a tenant to ONE hourly sweep lives outside the module.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as nodeFs from "node:fs";
+import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
+
+vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => ({
+  // importOriginal plus one override: the reaper's default dependencies read
+  // the config for the session store location; a test must never read the
+  // developer's config file.
+  ...(await importOriginal<Record<string, unknown>>()),
+  loadConfig: () => ({}),
+}));
+
+import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+
+const STARTED_FLAG = "__reaperStarted";
+
+let tmpDir: string;
+let previousStateDir: string | undefined;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "passthrough-reaper-start-"));
+  previousStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_STATE_DIR = tmpDir;
+  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  delete (globalThis as Record<string, unknown>)[STARTED_FLAG];
+});
+
+afterEach(() => {
+  delete (globalThis as Record<string, unknown>)[STARTED_FLAG];
+  vi.useRealTimers();
+  vi.resetModules();
+  closeDb();
+  setDbPathForTests(null);
+  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = previousStateDir;
+  nodeFs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+async function loadReaper() {
+  return import("../../plugin/src/passthrough-reaper.js");
+}
+
+describe("startPassthroughReaper", () => {
+  it("starts once, announces the retention and interval, and ignores a second call", async () => {
+    const log = { info: vi.fn(), warn: vi.fn() };
+    const reaper = await loadReaper();
+    reaper.startPassthroughReaper(log);
+    reaper.startPassthroughReaper(log);
+    await vi.runOnlyPendingTimersAsync();
+
+    const starts = log.info.mock.calls.filter(([line]) => String(line).includes("[passthrough-reaper] starting"));
+    expect(starts).toEqual([["[passthrough-reaper] starting (retention 72h, interval 60m)"]]);
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it("keeps the guard across a second evaluation of the module", async () => {
+    const log = { info: vi.fn(), warn: vi.fn() };
+    (await loadReaper()).startPassthroughReaper(log);
+    vi.resetModules();
+    (await loadReaper()).startPassthroughReaper(log);
+    await vi.runOnlyPendingTimersAsync();
+
+    const starts = log.info.mock.calls.filter(([line]) => String(line).includes("[passthrough-reaper] starting"));
+    expect(starts).toHaveLength(1);
+  });
+});

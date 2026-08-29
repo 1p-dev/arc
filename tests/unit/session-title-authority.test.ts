@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   reconcileTitle: vi.fn(),
   setTitle: vi.fn(),
+  refreshTitleCache: vi.fn(),
 }));
 
 vi.mock("easy/plugin-sdk/config-runtime", () => ({
@@ -14,11 +15,16 @@ vi.mock("easy/plugin-sdk/config-runtime", () => ({
     mutate: mocks.mutate,
     reconcileTitle: mocks.reconcileTitle,
     setTitle: mocks.setTitle,
-    refreshTitleCache: vi.fn(),
+    refreshTitleCache: mocks.refreshTitleCache,
   },
 }));
 
-import { seedAuthoritativeSessionTitle } from "../../plugin/src/session-title-authority.js";
+import {
+  reconcileAuthoritativeSessionTitle,
+  refreshAuthoritativeSessionTitleCache,
+  seedAuthoritativeSessionTitle,
+  setAuthoritativeSessionTitle,
+} from "../../plugin/src/session-title-authority.js";
 
 const SESSION_KEY = "agent:main:aa:pristine";
 const STORE_PATH = "C:/test-state/agents/main/sessions/sessions.json";
@@ -27,6 +33,35 @@ beforeEach(() => {
   mocks.mutate.mockReset();
   mocks.reconcileTitle.mockReset();
   mocks.setTitle.mockReset();
+  mocks.refreshTitleCache.mockReset();
+});
+
+describe("store path resolution", () => {
+  it("takes the agent from the key, prefers an explicit agent, and falls back to main", async () => {
+    mocks.setTitle.mockResolvedValue({ state: "unchanged", current: null });
+    mocks.reconcileTitle.mockResolvedValue({ state: "unchanged", current: null });
+    mocks.refreshTitleCache.mockResolvedValue(true);
+
+    await setAuthoritativeSessionTitle({ sessionKey: "agent:bay:aa:one", title: "T", source: "user" });
+    expect(mocks.setTitle).toHaveBeenLastCalledWith(
+      "C:/test-state/agents/bay/sessions/sessions.json",
+      "agent:bay:aa:one",
+      "T",
+      "user",
+    );
+
+    await reconcileAuthoritativeSessionTitle("agent:bay:aa:one", " ops ");
+    expect(mocks.reconcileTitle).toHaveBeenLastCalledWith(
+      "C:/test-state/agents/ops/sessions/sessions.json",
+      "agent:bay:aa:one",
+    );
+
+    await expect(refreshAuthoritativeSessionTitleCache("telegram:123")).resolves.toBe(true);
+    expect(mocks.refreshTitleCache).toHaveBeenLastCalledWith(
+      "C:/test-state/agents/main/sessions/sessions.json",
+      "telegram:123",
+    );
+  });
 });
 
 describe("authoritative pristine title seeds", () => {
