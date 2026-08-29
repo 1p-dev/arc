@@ -25,22 +25,36 @@ import { isRetainedAgentToolPolicy, resolveAgentTools } from "../../plugin/src/a
 import { registerAgentToolsRpc } from "../../plugin/src/tools/agent-tools-rpc.js";
 
 /**
- * Chunk 07 stage two characterisation of the verify-10 finding (2026-08-29):
- * an agent that carries BOTH a stored operator override (plugin-state.json)
- * and a hand-authored `profile: "minimal"` policy in its registration file.
- * Today the two inputs are reconciled differently by each path, and this
- * suite pins that as it is; the decision on one owner is written in the
- * chunk LOG and stopped for the coordinator, because either answer changes
- * what an agent on mai sees (its RPC report or its boot rewrite).
+ * Chunk 07 stage two: the precedence between a stored operator override
+ * (plugin-state.json) and a hand-authored `profile: "minimal"` policy in the
+ * agent's registration file, pinned exactly as it stands (coordinator ruling,
+ * 2026-08-29, after the verify-10 finding).
  *
- *  - the boot sweep asks `isRetainedAgentToolPolicy` WITHOUT the store, so
- *    the file's minimal shape survives boot;
- *  - `agent.tools.get` reports the STORED group's resolution as soon as a
- *    stored entry exists (the file's shape is ignored);
- *  - any `agent.tools.set`, a no-op included, reconciles the file to the
- *    stored resolution;
- *  - `clear` deletes the store and reconciles from the role default, which
- *    does not restore the file's shape either.
+ * THE RULE, in one line: a stored override wins wherever one exists; a
+ * retained hand-authored file is authoritative wherever none does.
+ *
+ * With a stored entry (first block):
+ *  - the boot sweep asks `isRetainedAgentToolPolicy` WITHOUT the store, so the
+ *    file's minimal shape survives boot;
+ *  - `agent.tools.get` reports the STORED group's resolution (the file's shape
+ *    is reported as `current`, not as the answer);
+ *  - `agent.tools.set` reconciles the file to the stored resolution. That is a
+ *    real change to the file's content and stays allowed: since the no-op
+ *    tighten, a set that would change NOTHING writes nothing at all (the store
+ *    compares, the reconcile returns SKIP_WRITE), so a write here means the
+ *    resolution genuinely differs from what the file holds;
+ *  - `clear` deletes the store and reconciles from the role default, which does
+ *    not restore the file's shape either.
+ *
+ * Without one (second block): the file is the authority. The sweep keeps it,
+ * `agent.tools.get` answers from it, and a set that would replace it is
+ * REFUSED unless the caller confirms -- the confirmation being the operator
+ * saying "yes, replace my hand-authored policy", which is the only thing that
+ * turns the file into a group's.
+ *
+ * "One owner" is achieved by the store being the only WRITE path and the file
+ * being derived from it; a refusal on top of that would be an operator-facing
+ * behaviour change and needs its own ruling (PLAN).
  *
  * Real store in a temp state dir; the config write is doubled so the mutated
  * entry can be inspected.
@@ -154,6 +168,76 @@ describe("a stored override beside a hand-authored minimal file", () => {
     expect(response.ok).toBe(true);
     expect(response.payload).toMatchObject({ cleared: true });
     expect(getAgentToolConfig(AGENT)).toBeNull();
+    expect(state.mutations).toBe(1);
+    expect(state.entry.tools.profile).not.toBe("minimal");
+    expect(sameResolvedConfig(state.entry.tools, resolveTools("worker"))).toBe(true);
+  });
+});
+
+/** The paired negative: the same agent file, with nothing stored for it. */
+function withoutStoredOverride(): void {
+  fs.writeFileSync(
+    path.join(directory, "plugin-state.json"),
+    `${JSON.stringify({ toolConfigVersion: 13, toolConfig: {} })}\n`,
+  );
+  loadToolConfigCache();
+}
+
+describe("a hand-authored minimal file with no stored override", () => {
+  beforeEach(withoutStoredOverride);
+
+  it("is the authority: nothing is stored, the sweep keeps it, the resolver is not consulted for it", () => {
+    expect(getAgentToolConfig(AGENT)).toBeNull();
+    expect(isRetainedAgentToolPolicy(MINIMAL, AGENT, false)).toBe(true);
+    // The sweep's target for a retained policy is the file itself, so the
+    // rewrite it would otherwise do is skipped (sameResolvedConfig agrees).
+    expect(sameResolvedConfig(MINIMAL, MINIMAL)).toBe(true);
+    // The role default it would otherwise resolve to is a different policy --
+    // this is what the retention guard is protecting the file from.
+    expect(sameResolvedConfig(resolveAgentTools(AGENT, "worker", false, false), MINIMAL)).toBe(
+      false,
+    );
+  });
+
+  it("agent.tools.get answers from the file, as agent-config with no group", async () => {
+    const response = await call("agent.tools.get", { agentId: AGENT });
+    expect(response.ok).toBe(true);
+    expect(response.payload).toMatchObject({
+      stored: false,
+      policySource: "agent-config",
+      group: null,
+      current: MINIMAL,
+    });
+    expect(response.payload.resolved.profile).toBe("minimal");
+  });
+
+  it("refuses a set that would replace the file until the caller confirms, and writes nothing", async () => {
+    const refused = await call("agent.tools.set", { agentId: AGENT, group: "worker" });
+    expect(refused).toEqual({
+      ok: false,
+      payload: expect.objectContaining({ error: "agent_policy_replacement_requires_confirmation" }),
+    });
+    expect(state.mutations).toBe(0);
+    expect(state.entry.tools).toEqual(MINIMAL);
+    expect(getAgentToolConfig(AGENT)).toBeNull();
+  });
+
+  it("clear is an idempotent no-op that leaves the file alone", async () => {
+    const response = await call("agent.tools.set", { agentId: AGENT, clear: true });
+    expect(response.ok).toBe(true);
+    expect(response.payload).toMatchObject({ cleared: false, unchanged: true });
+    expect(state.mutations).toBe(0);
+    expect(state.entry.tools).toEqual(MINIMAL);
+  });
+
+  it("a CONFIRMED replacement is allowed: it stores the group and the file becomes derived", async () => {
+    const response = await call("agent.tools.set", {
+      agentId: AGENT,
+      group: "worker",
+      replaceAgentPolicy: true,
+    });
+    expect(response.ok).toBe(true);
+    expect(getAgentToolConfig(AGENT)).toMatchObject({ group: "worker" });
     expect(state.mutations).toBe(1);
     expect(state.entry.tools.profile).not.toBe("minimal");
     expect(sameResolvedConfig(state.entry.tools, resolveTools("worker"))).toBe(true);
