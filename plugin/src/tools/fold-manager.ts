@@ -174,7 +174,7 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
   const client = await getFoldClient();
   if (!client) return null;
 
-  const { getMemorySystem, registerMemorySystem, foldIndexedRoot } = await import("../memory-systems.js");
+  const { getMemorySystem, registerMemorySystem, foldIndexedRoot } = await import("easy/plugin-sdk/easy-knowledge");
   const row = getMemorySystem(slug);
   if (!row) return null;
 
@@ -472,7 +472,7 @@ export async function ensureMemorySystemIndexed(
   const client = await getFoldClient();
   if (!client || !isFoldConfigured()) return { status: "unbound", memory_count: null, source_files: 0 };
 
-  const { getMemorySystem, foldIndexedRoot } = await import("../memory-systems.js");
+  const { getMemorySystem, foldIndexedRoot } = await import("easy/plugin-sdk/easy-knowledge");
   const row = getMemorySystem(slug);
   const projectRef = row?.fold_project_id || row?.fold_project;
   if (!row || !projectRef) return { status: "unbound", memory_count: null, source_files: 0 };
@@ -570,7 +570,7 @@ export interface MemorySystemFoldStatus {
  * repair is `memory_systems.attach_fold` (verify-and-heal + index verify).
  */
 export async function getMemorySystemFoldStatus(slug: string): Promise<MemorySystemFoldStatus | null> {
-  const { getMemorySystem, foldIndexedRoot } = await import("../memory-systems.js");
+  const { getMemorySystem, foldIndexedRoot } = await import("easy/plugin-sdk/easy-knowledge");
   const row = getMemorySystem(slug);
   if (!row) return null;
 
@@ -681,7 +681,7 @@ export async function relocateFoldForMemorySystem(params: {
   const client = await getFoldClient();
   if (!client) throw new Error("fold_not_configured");
 
-  const { getMemorySystem, registerMemorySystem, foldIndexedRoot } = await import("../memory-systems.js");
+  const { getMemorySystem, registerMemorySystem, foldIndexedRoot } = await import("easy/plugin-sdk/easy-knowledge");
   const row = getMemorySystem(params.slug);
   if (!row) throw new Error("memory_system_not_found");
   const projectId = row.fold_project_id ?? row.fold_project;
@@ -876,7 +876,7 @@ export async function foldNotifyChangesForMemorySystem(
   const client = await getFoldClient();
   if (!client) return null;
 
-  const { getMemorySystem } = await import("../memory-systems.js");
+  const { getMemorySystem } = await import("easy/plugin-sdk/easy-knowledge");
   const row = getMemorySystem(slug);
   const projectRef = row?.fold_project_id || row?.fold_project;
   if (!projectRef) return null;

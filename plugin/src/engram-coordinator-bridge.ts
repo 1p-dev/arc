@@ -12,7 +12,7 @@ import {
   readSettings,
   writeSettings,
   type MemorySystemSettings,
-} from "./memory-systems.js";
+} from "easy/plugin-sdk/easy-knowledge";
 
 type EngramCoordinatorClient = Pick<
   PluginRuntime["engram"],

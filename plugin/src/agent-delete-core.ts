@@ -251,7 +251,7 @@ export async function teardownAgentRegistration(params: {
     // faults its Space on every Engram scan (issue #342). Ownership covers
     // agent-primary Spaces; containment covers shared Spaces registered inside
     // the agent's workspace, which carry no owner and would otherwise survive.
-    const { listMemorySystems, deleteMemorySystem } = await import("./memory-systems.js");
+    const { listMemorySystems, deleteMemorySystem } = await import("easy/plugin-sdk/easy-knowledge");
     const { deleteCoordinatedMemory } = await import("./engram-coordinator-bridge.js");
     const orphaned = listMemorySystems().filter((row) => {
       if (row.owner_agent_id === agentId) return true;

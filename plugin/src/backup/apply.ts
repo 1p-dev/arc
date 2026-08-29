@@ -58,7 +58,7 @@ import {
   getMemorySystem,
   readSettings,
   registerMemorySystem,
-} from "../memory-systems.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import { getContactList } from "../runtime/contacts.js";
 import {
   getScheduledTaskAdapter,

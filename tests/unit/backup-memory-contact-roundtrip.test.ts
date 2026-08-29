@@ -27,7 +27,7 @@ import {
   getMemorySystem,
   registerMemorySystem,
   writeSettings,
-} from "../../plugin/src/memory-systems.js";
+} from "../../easyclaw/src/knowledge/memory-systems.js";
 import {
   addChannel,
   createContact,

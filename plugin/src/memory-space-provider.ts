@@ -25,7 +25,7 @@ import {
   resolveZones,
   type MemorySystemRow,
   type PendingWork,
-} from "./memory-systems.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import {
   MEMORY_SPACE_BASELINE_LOCK_PATHS,
   canonicalMemorySpaceRoot,

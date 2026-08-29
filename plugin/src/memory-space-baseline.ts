@@ -11,7 +11,7 @@ import {
   readSettingsForSleep,
   resolveNestedMemorySystemRoots,
   type MemorySystemRow,
-} from "./memory-systems.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 import { createWorkspaceDirectory } from "easy/plugin-sdk/easy-workspaces";
 

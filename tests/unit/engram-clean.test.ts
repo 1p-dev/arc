@@ -8,7 +8,7 @@ import {
 import {
   NEW_ENGRAM_SPACE_WRITE_MARKER,
   writeContractRequiresEngramCleanup as pluginRequiresCleanup,
-} from "../../plugin/src/memory-system-scaffold.js";
+} from "../../easyclaw/src/knowledge/memory-system-scaffold.js";
 
 describe("Engram cleanup instructions", () => {
   const basePrompt = readFileSync(

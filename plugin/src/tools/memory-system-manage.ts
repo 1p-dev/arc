@@ -28,7 +28,7 @@ import {
   updateAccessJson,
   type AccessJson,
   type MemorySystemSettings,
-} from "../memory-systems.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import {
   deleteCoordinatedMemory,
   readCoordinatedMemoryState,

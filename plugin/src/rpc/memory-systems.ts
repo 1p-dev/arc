@@ -21,7 +21,7 @@ import {
   updateAccessJson,
   type AccessJson,
   type MemorySystemSettings,
-} from "../memory-systems.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import {
   deleteCoordinatedMemory,
   readCoordinatedMemoryState,
@@ -315,7 +315,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     const { slug, trash } = (params ?? {}) as { slug?: string; trash?: boolean };
     if (!slug) { respond(false, { error: "missing slug" }); return; }
     try {
-      const { getMemorySystem } = await import("../memory-systems.js");
+      const { getMemorySystem } = await import("easy/plugin-sdk/easy-knowledge");
       const row = getMemorySystem(slug);
       if (!row) { respond(false, { message: `memory system not found: ${slug}` }); return; }
       // Coordinator row first, before anything on disk moves: a failure here

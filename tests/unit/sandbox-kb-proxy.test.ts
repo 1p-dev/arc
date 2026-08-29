@@ -27,7 +27,7 @@ import {
   readFileWindow,
   resolveFileUnderRoot,
 } from "../../plugin/src/tools/sandbox-memory-search.js";
-import type { MemorySystemRow } from "../../plugin/src/memory-systems.js";
+import type { MemorySystemRow } from "../../easyclaw/src/knowledge/memory-systems.js";
 
 let base: string;
 let root: string;

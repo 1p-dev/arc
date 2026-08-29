@@ -11,8 +11,8 @@ import {
   globalMemorySystemScopePolicies,
   memorySystemScopePoliciesFromConnections,
 } from "../../plugin/src/memory-system-access-store.js";
-import type { AccessJson } from "../../plugin/src/memory-systems.js";
-import type { MemorySystemRow } from "../../plugin/src/memory-systems.js";
+import type { AccessJson } from "../../easyclaw/src/knowledge/memory-systems.js";
+import type { MemorySystemRow } from "../../easyclaw/src/knowledge/memory-systems.js";
 import { accessCheck } from "../../plugin/src/tools/save-memory.js";
 import { jailReadAccess } from "../../plugin/src/tools/sandbox-memory-search.js";
 

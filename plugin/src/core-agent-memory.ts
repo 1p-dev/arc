@@ -27,7 +27,7 @@ import {
   newMemorySpaceSummary,
   newMemorySpaceWriteContract,
   newMemorySpaceZones,
-} from "./memory-system-scaffold.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import {
   getMemorySystem,
   purposeFromReadme,
@@ -37,7 +37,7 @@ import {
   DEFAULT_SETTINGS,
   type AccessJson,
   type MemorySystemSettings,
-} from "./memory-systems.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import { getWorkspacesDir, workspaceDir } from "easy/plugin-sdk/easy-paths";
 import {
   getAgentWorkspacePathSync,

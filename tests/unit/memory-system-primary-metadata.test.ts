@@ -76,7 +76,7 @@ describe("primary-agent Memory Space metadata", () => {
       readSettings,
       registerMemorySystem,
       writeSettings,
-    } = await import("../../plugin/src/memory-systems.js");
+    } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const db = getDb();
 
     const alphaWorkspace = path.join(stateDir, "agent-alpha");
@@ -175,7 +175,7 @@ describe("primary-agent Memory Space metadata", () => {
 
   it("marks only the first owner-agent memory as primary during creation", async () => {
     const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
-    const { getMemorySystem, readSettings } = await import("../../plugin/src/memory-systems.js");
+    const { getMemorySystem, readSettings } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const { getGlobalMemoryConnection, listProjectsForEntity } = await import("easy/plugin-sdk/projects");
     const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
 

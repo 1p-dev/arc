@@ -31,26 +31,29 @@ import {
   writeFileSync,
 } from "fs";
 import { join, basename, dirname, isAbsolute, relative, resolve, sep } from "path";
-import { getFoldSource } from "easy/plugin-sdk/context-sources";
+import { getFoldSource } from "../context-sources/store.js";
 import {
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
   MEMORY_SPACE_SLUG_RE,
-} from "easy/plugin-sdk/memory-spaces";
+} from "../memory-spaces/provider.js";
 import {
-  getDb,
+  getOrchestrationDb as getDb,
+  sqlParams,
+} from "../easy-db/orchestration-store.js";
+import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
-  sqlParams,
-} from "easy/plugin-sdk/easy-orchestration-db";
+} from "../easy-db/orchestration-schema.js";
 import {
   MEMORY_SPACE_RECALL_READ_GUIDANCE,
   newMemorySpaceRecallIndex,
   writeContractRequiresEngramCleanup,
 } from "./memory-system-scaffold.js";
-import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "easy/plugin-sdk/projects";
-import { corePrimaryAgentForMemorySlug } from "easy/plugin-sdk/easy-knowledge";
-import { projectWorkspaceOwnershipById } from "easy/plugin-sdk/easy-projects-scope";
-import { truncateForModel } from "easy/plugin-sdk/easy-infra";
+import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js";
+import { deleteLinksForEntity } from "../projects/store.js";
+import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
+import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
+import { truncateForModel } from "../infra/truncate-for-model.js";
 
 // ---------------------------------------------------------------------------
 // Types

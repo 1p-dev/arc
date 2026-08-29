@@ -20,7 +20,7 @@ vi.mock("../../plugin/src/engram-coordinator-bridge.js", () => ({
   writeCoordinatedMemorySettings: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/memory-systems.js", () => ({
+vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
   countInboxFiles: mocks.countInboxFiles,
   deleteMemorySystem: mocks.deleteMemorySystem,
   getMemorySystem: mocks.getMemorySystem,

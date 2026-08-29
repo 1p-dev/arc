@@ -141,7 +141,7 @@ export async function runFoldBindingHealSweep(opts: {
   const client = await getFoldClient();
   if (!client) return skipped("fold_not_configured");
 
-  const { listMemorySystems, foldIndexedRoot } = await import("./memory-systems.js");
+  const { listMemorySystems, foldIndexedRoot } = await import("easy/plugin-sdk/easy-knowledge");
   const { attachFoldToMemorySystem, ensureMemorySystemIndexed, toFoldPath } = await import("./tools/fold-manager.js");
 
   const result: HealSweepResult = { ran: true, healed: [], failed: [], orphansDeleted: [], orphansReported: [], workspaceBindingsCleared: [] };
@@ -335,7 +335,7 @@ export async function runFoldNoChunksHeal(opts: {
   const client = await getFoldClient();
   if (!client) return skipped("fold_not_configured");
 
-  const { listMemorySystems } = await import("./memory-systems.js");
+  const { listMemorySystems } = await import("easy/plugin-sdk/easy-knowledge");
   const refs: Array<{ ref: string; projectRef: string }> = [];
   for (const row of listMemorySystems()) {
     const projectRef = row.fold_project_id || row.fold_project;
@@ -435,7 +435,7 @@ export async function runFoldEmptyIndexProbe(opts?: { logger?: Log }): Promise<E
   const client = await getFoldClient();
   if (!client) return result;
 
-  const { listMemorySystems } = await import("./memory-systems.js");
+  const { listMemorySystems } = await import("easy/plugin-sdk/easy-knowledge");
   const { ensureMemorySystemIndexed, countFilesUnder } = await import("./tools/fold-manager.js");
 
   for (const row of listMemorySystems()) {

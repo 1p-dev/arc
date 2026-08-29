@@ -38,7 +38,7 @@ import {
   MEMORY_SYSTEM_SLUG_RE,
   type AccessJson,
   type MemorySystemSettings,
-} from "../memory-systems.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import {
   NEW_ENGRAM_SPACE_WRITE_MARKER,
   ensureNewMemorySpaceDirectories,
@@ -50,7 +50,7 @@ import {
   repairedMemorySpaceReadContract,
   repairedMemorySpaceWriteContract,
   writeContractRequiresEngramCleanup,
-} from "../memory-system-scaffold.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import { emitMemorySystemsUpdated } from "easy/plugin-sdk/easy-domain-events";
 import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "./workspace-manager.js";
 import { deleteGlobalMemoryConnection, deleteLinksForEntity } from "easy/plugin-sdk/projects";

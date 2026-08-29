@@ -63,8 +63,8 @@ import {
   listMemorySystems,
   memorySystemInboxPath,
   type MemorySystemRow,
-} from "../memory-systems.js";
-import { writeContractRequiresEngramCleanup } from "../memory-system-scaffold.js";
+} from "easy/plugin-sdk/easy-knowledge";
+import { writeContractRequiresEngramCleanup } from "easy/plugin-sdk/easy-knowledge";
 import { resolveMemorySystemAccess } from "../memory-system-access.js";
 import {
   memorySystemScopePolicy,

@@ -34,7 +34,7 @@ import {
   type FoldProject,
 } from "easy/plugin-sdk/easy-fold";
 import { resolveFoldEndpointCredential } from "easy/plugin-sdk/easy-fold";
-import { foldIndexedRoot, listMemorySystems } from "./memory-systems.js";
+import { foldIndexedRoot, listMemorySystems } from "easy/plugin-sdk/easy-knowledge";
 import {
   DEFAULT_PROJECT_ID,
   listProjectsForEntity,

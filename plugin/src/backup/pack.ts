@@ -27,7 +27,7 @@ import { getFlowProvider, listFlowProviders } from "../flowProviderRegistry.js";
 import {
   getMemorySystem,
   listMemorySystems,
-} from "../memory-systems.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import { listContactLists } from "../runtime/contacts.js";
 import { getScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {

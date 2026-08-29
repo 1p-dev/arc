@@ -41,7 +41,7 @@ import {
   getMemorySystem,
   inboxPath,
   type MemorySystemRow,
-} from "../memory-systems.js";
+} from "easy/plugin-sdk/easy-knowledge";
 import {
   FoldClient,
   getFoldClient,

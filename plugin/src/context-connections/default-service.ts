@@ -215,7 +215,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
 
     async listMemories() {
       const [{ listMemorySystems }, { listSources, resolveMemorySystemFoldSourceId }] = await Promise.all([
-        import("../memory-systems.js"),
+        import("easy/plugin-sdk/easy-knowledge"),
         import("../context-sources.js"),
       ]);
       const sources = listSources();

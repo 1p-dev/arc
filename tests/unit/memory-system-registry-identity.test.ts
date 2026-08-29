@@ -74,7 +74,7 @@ function createDirectoryAlias(target: string, alias: string): boolean {
 
 describe("memory-system registry identity", () => {
   it("rejects unsafe slugs at the central registry boundary", async () => {
-    const { registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const workspacePath = path.join(stateDir, "workspace-unsafe");
     const systemRoot = path.join(workspacePath, "memory");
     seedContracts(systemRoot);
@@ -89,7 +89,7 @@ describe("memory-system registry identity", () => {
   });
 
   it("creates one UUID and preserves it and its version on an ordinary re-register", async () => {
-    const { registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const workspacePath = path.join(stateDir, "workspace-a");
     const systemRoot = path.join(workspacePath, "memory");
     seedContracts(systemRoot);
@@ -112,7 +112,7 @@ describe("memory-system registry identity", () => {
   });
 
   it("increments the binding version once for each path-binding change", async () => {
-    const { registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const workspaceA = path.join(stateDir, "workspace-a");
     const rootA = path.join(workspaceA, "memory");
     seedContracts(rootA);
@@ -152,7 +152,7 @@ describe("memory-system registry identity", () => {
   });
 
   it("assigns a new identity after deletion and recreation", async () => {
-    const { deleteMemorySystem, registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const { deleteMemorySystem, registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const workspacePath = path.join(stateDir, "workspace");
     const systemRoot = path.join(workspacePath, "memory");
     seedContracts(systemRoot);
@@ -179,7 +179,7 @@ describe("memory-system registry identity", () => {
   }) => {
     const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
     const { getMemorySystem, registerMemorySystem } = await import(
-      "../../plugin/src/memory-systems.js"
+      "../../easyclaw/src/knowledge/memory-systems.js"
     );
     const { createMemorySpaceProvider } = await import(
       "../../plugin/src/memory-space-provider.js"
@@ -239,7 +239,7 @@ describe("memory-system registry identity", () => {
   it("freezes every physically nested Memory Space and detects alias retargeting", async ({
     skip,
   }) => {
-    const { registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const { createMemorySpaceProvider } = await import(
       "../../plugin/src/memory-space-provider.js"
     );

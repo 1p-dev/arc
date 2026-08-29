@@ -8,7 +8,7 @@ import { join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import yauzl from "yauzl";
 import { dataDir, getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { getMemorySystem } from "../memory-systems.js";
+import { getMemorySystem } from "easy/plugin-sdk/easy-knowledge";
 import type { CollisionResolution } from "./apply.js";
 import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";

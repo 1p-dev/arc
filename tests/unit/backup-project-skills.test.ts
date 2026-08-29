@@ -47,7 +47,7 @@ import { resolveSelection } from "../../plugin/src/backup/deps.js";
 import {
   registerMemorySystem,
   writeSettings,
-} from "../../plugin/src/memory-systems.js";
+} from "../../easyclaw/src/knowledge/memory-systems.js";
 import { startExport } from "../../plugin/src/backup/export.js";
 // The record type is the registry's; export.js imports it without re-exporting.
 import type { ExportRecord } from "../../plugin/src/backup/registry.js";

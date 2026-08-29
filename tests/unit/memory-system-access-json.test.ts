@@ -10,7 +10,7 @@ import {
   contractFilesPresent,
   isLegacyEngramCandidate,
   parseAccessJson,
-} from "../../plugin/src/memory-systems.js";
+} from "../../easyclaw/src/knowledge/memory-systems.js";
 
 /**
  * The Memory Space ACL document and the layout that decides which copy of it is

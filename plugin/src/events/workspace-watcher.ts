@@ -106,7 +106,7 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
     if (msRefreshing) return;
     if (!force && Date.now() - msLoadedAt < MS_CACHE_TTL_MS) return;
     msRefreshing = true;
-    import("../memory-systems.js")
+    import("easy/plugin-sdk/easy-knowledge")
       .then((mod) => {
         msEntries = mod.listMemorySystems().map((r) => ({
           slug: r.slug,

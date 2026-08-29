@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   reindexProject: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/memory-systems.js", () => ({
+vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
   getMemorySystem: mocks.getMemorySystem,
 }));
 

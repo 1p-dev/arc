@@ -112,7 +112,7 @@ async function listUnmanagedResources(kind?: string, limit = 25, query?: string)
 async function resourceNames(includeWorkspaces: boolean): Promise<Map<string, string>> {
   const names = new Map<string, string>();
   const [{ listMemorySystems }, workspaces] = await Promise.all([
-    import("../memory-systems.js"),
+    import("easy/plugin-sdk/easy-knowledge"),
     includeWorkspaces
       ? import("./workspace-manager.js").then(({ workspaceList }) => workspaceList())
       : Promise.resolve([]),

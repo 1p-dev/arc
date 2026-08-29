@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("easy/plugin-sdk/engram", () => ({}));
 
-vi.mock("../../plugin/src/memory-systems.js", () => ({
+vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
   applySettingsToRow: mocks.applySettings,
   getMemorySystem: vi.fn((slug: string) => slug === "main-memory"
     ? { slug, system_root: "Z:/memory/main" }

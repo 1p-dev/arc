@@ -1,7 +1,7 @@
 import * as nodePath from "node:path";
 
 import { readFileCached } from "easy/plugin-sdk/easy-infra";
-import { getPrimaryAgentMemorySystem, type MemorySystemRow } from "./memory-systems.js";
+import { getPrimaryAgentMemorySystem, type MemorySystemRow } from "easy/plugin-sdk/easy-knowledge";
 
 export const PRIMARY_MEMORY_READ_NOTE =
   "This is a copy of the READ.md from your primary memory system. " +

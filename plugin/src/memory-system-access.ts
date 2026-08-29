@@ -1,4 +1,4 @@
-import type { AccessJson } from "./memory-systems.js";
+import type { AccessJson } from "easy/plugin-sdk/easy-knowledge";
 import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 export type MemorySystemScopePolicy = {
   /** The shared Memory Space is connected to the active project. */

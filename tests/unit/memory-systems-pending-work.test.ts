@@ -4,9 +4,9 @@ import * as path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { NEW_ENGRAM_SPACE_WRITE_MARKER } from "../../plugin/src/memory-system-scaffold.js";
+import { NEW_ENGRAM_SPACE_WRITE_MARKER } from "../../easyclaw/src/knowledge/memory-system-scaffold.js";
 import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../../easyclaw/src/memory-spaces/provider.js";
-import type { MemorySystemRow } from "../../plugin/src/memory-systems.js";
+import type { MemorySystemRow } from "../../easyclaw/src/knowledge/memory-systems.js";
 import {
   __testing,
   memorySystemPendingWork,
@@ -16,7 +16,7 @@ import {
   readSettings,
   readSettingsForSleep,
   zonePolicyForPath,
-} from "../../plugin/src/memory-systems.js";
+} from "../../easyclaw/src/knowledge/memory-systems.js";
 
 const roots: string[] = [];
 

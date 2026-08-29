@@ -25,7 +25,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../plugin/src/memory-systems.js", () => ({
+vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
   listMemorySystems: vi.fn(() => {
     mocks.rowReadCount += 1;
     return mocks.rowsForRead?.(mocks.rowReadCount) ?? mocks.rows;
@@ -38,7 +38,7 @@ import {
   maintainMemorySpaceBaseline,
   memorySpaceRootFingerprint,
 } from "../../plugin/src/memory-space-baseline.js";
-import type { MemorySystemRow } from "../../plugin/src/memory-systems.js";
+import type { MemorySystemRow } from "../../easyclaw/src/knowledge/memory-systems.js";
 
 const roots: string[] = [];
 

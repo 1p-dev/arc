@@ -26,8 +26,8 @@ const getMemorySystem = vi.fn((slug: string) => ({
   system_root: `/workspaces/memory-systems/memories/${slug}`,
 }));
 
-vi.mock("../memory-systems.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../memory-systems.js")>()),
+vi.mock("easy/plugin-sdk/easy-knowledge", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-knowledge")>()),
   getMemorySystem,
   deleteMemorySystem,
 }));

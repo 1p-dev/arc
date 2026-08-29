@@ -356,13 +356,6 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // imports nothing but types. Measured by scripts/add-seam.mjs with the
     // metafile method above; reaches no channel extension.
     { subpath: "easy-fold", modules: 3490 },
-    // Chunk 08's knowledge leaves: the core agents' primary Memory Space
-    // identities and the effective context-source resolver. 3 = those two plus
-    // the seam. Both are pure policy over values the caller already holds --
-    // no store, no filesystem, no client -- which is why they move before the
-    // modules that use them. Measured by scripts/add-seam.mjs with the metafile
-    // method above; reaches no channel extension.
-    { subpath: "easy-knowledge", modules: 3 },
     // Chunk 15's job core (`src/jobs/model/`): the Project boundary a job's agent selection is
     // scoped by, the resume-limit and dirty-completion predicates, the living
     // plan's outstanding stages, and the coordination context every coordinator
@@ -382,6 +375,23 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // Measured 2026-08-29 with the metafile method above; reaches no channel
     // extension.
     { subpath: "easy-jobs-core", modules: 3640 },
+    // Chunk 08's knowledge layer: the core agents' primary Memory Space
+    // identities, the effective context-source resolver and, since 08i, the
+    // Memory Space registry with its scaffold.
+    // The first two are pure policy over values the caller already holds and
+    // measured 3 with the seam. 3 -> 135 is the registry: it is a DB-backed
+    // store, so it brings the orchestration store and its migrator (the
+    // easy-orchestration-db row's 26), the projects store behind the two delete
+    // paths and the workspace-ownership read (the easy-projects-scope row
+    // measures that graph at 129, and it is nearly all of this), the context
+    // sources store behind the Fold-binding read, and the memory-spaces
+    // provider. Not new weight for the plugin: `memory-systems.ts` imported
+    // `easy/plugin-sdk/easy-orchestration-db`, `projects`,
+    // `easy-projects-scope` and `context-sources` before it moved, so every one
+    // of these modules was already in the graph of every plugin file that
+    // touched a Memory Space. Measured by scripts/add-seam.mjs with the
+    // metafile method above; reaches no channel extension.
+    { subpath: "easy-knowledge", modules: 135 },
   ];
 
 describe("migration seam import graph budget", () => {

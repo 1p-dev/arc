@@ -34,7 +34,7 @@ import { getConfigPath, statePath } from "easy/plugin-sdk/easy-paths";
 import { isCoreAgentId } from "../agent-provision.js";
 import { partitionBindingsForDeletedAgent } from "easy/plugin-sdk/config-runtime";
 import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
-import { listMemorySystems } from "../memory-systems.js";
+import { listMemorySystems } from "easy/plugin-sdk/easy-knowledge";
 import { teardownAgentRegistration } from "../agent-delete-core.js";
 import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
 

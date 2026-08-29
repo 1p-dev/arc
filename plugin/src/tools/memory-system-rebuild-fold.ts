@@ -1,4 +1,4 @@
-import { getMemorySystem } from "../memory-systems.js";
+import { getMemorySystem } from "easy/plugin-sdk/easy-knowledge";
 import {
   FoldReindexActionError,
   reindexFoldProject,

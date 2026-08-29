@@ -174,7 +174,7 @@ async function seedFailedDeleteFixture(id: string) {
     path.join(memoryRoot, "system", "access.json"),
     JSON.stringify({ audience: "internal", owners: [], agents: { "*": { r: true, w: true } } }),
   );
-  const { registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
+  const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
   registerMemorySystem({
     slug: `${id}-engram`,
     workspace_path: workspace,
@@ -401,7 +401,7 @@ describe("agent_delete confirm lock", () => {
     ["central write failure", Object.assign(new Error("replace failed"), { code: "EIO" })],
   ])("keeps every registration and teardown surface unchanged on %s", async (_label, failure) => {
     const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
-    const { getMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const { getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const id = failure.code === "EIO" ? "scratch-write-fail" : "scratch-conflict";
     const fixture = await seedFailedDeleteFixture(id);
     configRuntime.writeError = failure;
@@ -462,7 +462,7 @@ describe("agent_delete confirm lock", () => {
 
   it("continues independent post-commit cleanup when the plugin database cannot open", async () => {
     const { teardownAgentRegistration } = await import("../../plugin/src/agent-delete-core.js");
-    const { getMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const { getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const id = "scratch-db-unavailable";
     const fixture = await seedFailedDeleteFixture(id);
     const pluginStatePath = path.join(
@@ -600,7 +600,7 @@ describe("agent_delete confirm lock", () => {
   it("unregisters Memory Spaces owned by or living inside the deleted agent's workspace", async () => {
     const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
     const { registerMemorySystem, getMemorySystem } =
-      await import("../../plugin/src/memory-systems.js");
+      await import("../../easyclaw/src/knowledge/memory-systems.js");
     writeAgentFile("scratch-mem");
     const ws = path.join(stateDir, "ws", "scratch-mem");
     const owned = path.join(ws, "fold");

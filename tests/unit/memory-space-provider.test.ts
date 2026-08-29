@@ -62,7 +62,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../plugin/src/memory-systems.js", () => ({
+vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
   getMemorySystem: vi.fn((slug: string) => (slug === mocks.row.slug ? mocks.row : null)),
   listMemorySystems: vi.fn(() => [mocks.row]),
   memorySystemInboxPath: vi.fn(() =>
@@ -740,9 +740,14 @@ describe("Memory Space provider", () => {
   ]);
 
   it("classifies every machine code the Memory Space path can throw, or explicitly does not", async () => {
-    const sources = ["memory-systems.ts", "memory-space-provider.ts"].map((file) =>
-      readFileSync(join(import.meta.dirname, "..", "..", "plugin", "src", file), "utf8"),
-    );
+    // Repo-relative, one entry per file: the registry is the gateway's since
+    // chunk 08 moved it, while the provider is still in the plugin. A shared
+    // "plugin/src" root here would read a file that no longer exists and this
+    // suite would fail for the wrong reason.
+    const sources = [
+      "easyclaw/src/knowledge/memory-systems.ts",
+      "plugin/src/memory-space-provider.ts",
+    ].map((file) => readFileSync(join(import.meta.dirname, "..", "..", file), "utf8"));
     // `throw new Error("token")` / `throw new Error(`token:${detail}`)`. Machine
     // codes are snake_case with no spaces; prose messages are ignored.
     const tokens = new Set<string>();
