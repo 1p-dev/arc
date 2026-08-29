@@ -1176,9 +1176,13 @@ describe("service registry recovery (docker-setup historical sweep)", () => {
       entries: sweepEntries(configDir, stateDir),
     });
 
-    expect(result.total.recovered).toBe(1);
-    expect(result.total.retained).toBe(1);
-    expect(result.total.failed).toBe(0);
+    // Asserted through the discriminant, the way the blocked-target case above
+    // does it: `total` exists only on the "completed" arm, and reading it off
+    // the union was the test assuming the sweep ran rather than proving it.
+    expect(result).toMatchObject({
+      status: "completed",
+      total: { recovered: 1, retained: 1, failed: 0 },
+    });
     // The registry lands in the State directory byte-for-byte...
     expect(fs.readFileSync(path.join(stateDir, "services.json"), "utf8")).toBe(registry);
     // ...the newer state-owned operator.json is NOT overwritten by the older HOME copy...

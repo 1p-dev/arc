@@ -11,9 +11,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 process.env.FLOWDOWN_TEST_MODE = "1"; // useState in-memory, shared across start+resume calls
 
 import { parseFlow } from "../../flowdown/lib/parser.js";
-// @ts-expect-error — vendored .mjs, no type declarations
 import { main } from "../../plugin/flow-backbones/conductor/artifact.mjs";
-// @ts-expect-error — vendored .mjs
 import { resetStateTestStore } from "../../flowdown/runtime/js/lib/state.mjs";
 
 function parseSteps(stepsMd: string) {

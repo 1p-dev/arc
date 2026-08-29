@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { validateInputAgainstSchema } from "../../plugin/src/runtime/flowRunsTool.js";
-// @ts-expect-error -- plain .mjs runtime module, typed by its sibling .d.mts
 import { validateEntryPointInput } from "../../flowdown/runtime/js/helpers.mjs";
 import { checkEntryPointInput } from "../../flowdown/runtime/js/entry-point-schema.mjs";
 

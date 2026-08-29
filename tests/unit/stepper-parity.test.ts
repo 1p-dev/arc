@@ -10,7 +10,6 @@ import { describe, it, expect } from "vitest";
 import { parseFlow } from "../../flowdown/lib/parser.js";
 import { buildBranchMap as gwBuildBranchMap } from "../../flowdown/lib/stateMachine.js";
 import { resolveNextIndex as gwResolveNextIndex, escalationFor as gwEscalationFor } from "../../flowdown/lib/stepper.js";
-// @ts-expect-error — vendored JS module, no type declarations.
 import { buildBranchMap as vBuildBranchMap, resolveNextIndex as vResolveNextIndex, escalationFor as vEscalationFor } from "../../flowdown/runtime/js/lib/stepper.mjs";
 import type { ParsedFlow } from "../../flowdown/lib/types.js";
 

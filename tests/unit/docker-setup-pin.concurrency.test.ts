@@ -60,7 +60,6 @@ describe("pinBundledPlugins config boundary", () => {
     });
 
     await pinBundledPlugins({
-      configFile,
       bundledRoots: [bundledRoot],
       discoveryRoots: [discoveryRoot],
     });

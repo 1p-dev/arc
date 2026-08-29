@@ -35,7 +35,7 @@ function writePlugin(dir: string, id: string, commit?: string) {
 }
 
 function run() {
-  pinBundledPlugins({ configFile, bundledRoots, discoveryRoots: [discoveryRoot] });
+  pinBundledPlugins({ bundledRoots, discoveryRoots: [discoveryRoot] });
 }
 
 beforeEach(() => {

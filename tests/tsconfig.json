@@ -21,6 +21,7 @@
     // imports straight into them. Without it, `.ts`-suffixed imports that are
     // legal in their own package are reported here as errors about ours.
     "allowImportingTsExtensions": true,
+    "allowJs": true,
     // Same reason: easyclaw sets this false, and class fields that redeclare a
     // base property are legal under it. Left at the default, the lane raised
     // TS2612 against sources that are clean in their own package.

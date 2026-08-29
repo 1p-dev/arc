@@ -51,9 +51,16 @@ tc-searchidx=0
 #   * `useDefineForClassFields: false`, which easyclaw sets, so a class field
 #     that redeclares a base property was 7 TS2612.
 #
-# What the number measures now: 189 real type errors in files under tests/, and
+# What the number measures now: 167 real type errors in files under tests/, and
 # 12 raised in ../plugin, ../easyclaw and ../flowdown. Removing that last 12
 # would need project references; it is no longer worth it at this size.
+#
+# `allowJs` joined the option list for the same reason as the three above: the
+# suites import vendored .mjs modules that live in this repo (docker-setup,
+# pin-bundled-plugins, the flowdown runtime helpers), and without it tsc refused
+# to read them, so 19 imports were TS7016 and four carried a blanket
+# @ts-expect-error. With it the compiler types those modules from their own
+# source and the suppressions are gone.
 #
 # 154 of the original 379 went in one pass, and only two were drift worth
 # knowing about. 87 came from ONE helper idiom repeated in four flow test files
@@ -68,4 +75,4 @@ tc-searchidx=0
 # The rest is listed in agency-agent#574, which also replaces the citation this
 # note used to carry: #506 is about CI test collection and never covered this
 # work.
-tc-tests=201
+tc-tests=179
