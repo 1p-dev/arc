@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * code path, and the session store is stubbed to hold no loaded tools.
  */
 
-vi.mock("../../plugin/src/conversation-modes.js", () => ({
+vi.mock("easy/plugin-sdk/easy-voice", () => ({
   shouldUseSpeakBackMode: () => false,
   SPEAK_BACK_TOOL: "audio_say",
 }));

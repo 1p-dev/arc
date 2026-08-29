@@ -1,8 +1,8 @@
 /**
- * Characterisation pins for the voice call registry (chunk 12-voice).
+ * Characterisation pins for the voice call registry.
  *
- * Written against `plugin/src/voice-sessions.ts` BEFORE it moves into the
- * gateway, so the move can be proved behaviour-preserving. What the existing
+ * Written against `plugin/src/voice-sessions.ts` before chunk 12 moved it here,
+ * so the move could be proved behaviour-preserving. What the tests-lane
  * `voice-ended-marker` and `voice-model-routing-lifecycle` suites already pin
  * -- the ended-marker retry, the stale-marker guard, the locator conjunction,
  * the attempt-token rules, the preparation lease, the prime-runtime candidate
@@ -23,34 +23,33 @@ const {
   beginVoiceRoutingSession,
   endVoiceRoutingSession,
 } = vi.hoisted(() => ({
-  appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true, messageId: "m1" })),
+  appendSystemEntryInSessionLane: vi.fn(
+    async (): Promise<{ ok: boolean; messageId?: string; error?: string }> => ({
+      ok: true,
+      messageId: "m1",
+    }),
+  ),
   attachSurface: vi.fn(),
   detachSurface: vi.fn(),
   beginVoiceRoutingSession: vi.fn(),
   endVoiceRoutingSession: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/routing", () => ({
+// The three collaborators this module binds, doubled at the modules it imports
+// -- not at a seam. A double aimed one level off is inert and the suite then
+// passes for the wrong reason.
+vi.mock("../agents/routing/voice-session.js", () => ({
   beginVoiceRoutingSession,
   endVoiceRoutingSession,
 }));
 
-vi.mock("easy/plugin-sdk/system-entry", () => ({
+vi.mock("../gateway/system-entry.js", () => ({
   appendSystemEntryInSessionLane,
 }));
 
-// A bare factory, not importOriginal: the real seam reaches the gateway's
-// system-entry writer and through it the channel extensions, which this lane
-// cannot resolve. Every export is named with an inert default.
-vi.mock("easy/plugin-sdk/easy-sessions", () => ({
+vi.mock("../sessions/surface-presence.js", () => ({
   attachSurface,
-  refreshSurface: vi.fn(),
   detachSurface,
-  getActiveSurfaces: vi.fn(() => []),
-  hasDynamicSurface: vi.fn(() => false),
-  recordSurfaceChange: vi.fn(),
-  buildSurfaceContext: vi.fn(() => undefined),
-  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
 }));
 
 import {
@@ -64,7 +63,7 @@ import {
   startVoiceSession,
   touchVoiceSession,
   VOICE_SKILL,
-} from "../../plugin/src/voice-sessions.js";
+} from "./sessions.js";
 
 let seq = 0;
 /** Unique per case: the registry is process-global. */

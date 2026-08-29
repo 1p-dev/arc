@@ -29,8 +29,12 @@ import {
   discoverWorkspaceSkills,
   getSearchIndex,
 } from "./skills-sync.js";
-import { hasActiveVoiceCall, VOICE_SKILL } from "./voice-sessions.js";
-import { shouldUseSpeakBackMode, SPEAK_BACK_SKILL } from "./conversation-modes.js";
+import {
+  hasActiveVoiceCall,
+  shouldUseSpeakBackMode,
+  SPEAK_BACK_SKILL,
+  VOICE_SKILL,
+} from "easy/plugin-sdk/easy-voice";
 import {
   resolveSkillVisibilityFromInputs,
   type PromptSkillScope,

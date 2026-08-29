@@ -30,7 +30,7 @@ import {
   recordVoiceCallEnded,
   primeVoiceCall,
   startVoiceSession,
-} from "./voice-sessions.js";
+} from "easy/plugin-sdk/easy-voice";
 import { setAgentVoiceConfig, getVoiceBotPublicUrl } from "./voice-config.js";
 import { isPowerPointPath, renderPowerPointPreviewPdf } from "./pptx-preview.js";
 import { ttlForAgent, vaultInvalidate, vaultStore } from "./vault.js";

@@ -21,7 +21,7 @@ import { extractGatewayChannelFromSessionKey } from "../routing/session-key-chan
  *    failure in the dynamic layer can leave the model blind.
  * 2. Transition entries on the system-entry rail (recordSurfaceChange) for
  *    changes that alter the formatting contract mid-conversation. Voice's
- *    call-started/ended entries ride this writer (voice-sessions.ts).
+ *    call-started/ended entries ride this writer (voice/sessions.ts).
  *
  * Cache discipline (established by voice): the skill body for a surface is
  * never injected into the base prompt mid-session -- that would mutate the
@@ -76,7 +76,7 @@ type AttachInput = Omit<SurfaceAttachment, "attachedAt" | "refreshedAt">;
  * that add no new formatting contract -- extra web tabs, transient opens --
  * where transcript entries would just be spam.
  *
- * Voice is deliberately NOT entry-worthy here: voice-sessions.ts owns its
+ * Voice is deliberately NOT entry-worthy here: voice/sessions.ts owns its
  * typed start-prime and lane-serialised end entries, including per-call
  * idempotency.
  */

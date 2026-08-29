@@ -8,7 +8,7 @@ import {
   getVoiceSession,
   recordVoiceCallEnded,
   primeVoiceCall,
-} from "./voice-sessions.js";
+} from "easy/plugin-sdk/easy-voice";
 import { resolveVoiceCredentials } from "./voice-credentials.js";
 import { setAgentVoiceConfig } from "./voice-config.js";
 
@@ -390,7 +390,7 @@ export class VoiceTunnelClient {
     }
 
     if (action === "end") {
-      const { endVoiceSession: endSession } = await import("./voice-sessions.js");
+      const { endVoiceSession: endSession } = await import("easy/plugin-sdk/easy-voice");
       const session = endSession({
         sessionKey: body?.sessionKey,
         callId: body?.callId,

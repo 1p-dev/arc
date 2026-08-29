@@ -1,11 +1,19 @@
-import { randomUUID } from "crypto";
-import {
-  beginVoiceRoutingSession,
-  endVoiceRoutingSession,
-} from "easy/plugin-sdk/routing";
-import { appendSystemEntryInSessionLane } from "easy/plugin-sdk/system-entry";
+/**
+ * The live voice call registry: who is on a call right now, on which chat, with
+ * which speech stack, and the markers that open and close the call in the
+ * transcript.
+ *
+ * This is NOT `agents/routing/voice-session.ts`. That module holds the routing
+ * takeover state for a call (the model a caller picked mid-call, with a 24 h
+ * TTL) and is driven from here; it cannot answer "is a call live on this chat",
+ * which is what the prompt builder asks every turn.
+ */
+import { randomUUID } from "node:crypto";
 
-import { attachSurface, detachSurface } from "easy/plugin-sdk/easy-sessions";
+import { beginVoiceRoutingSession, endVoiceRoutingSession } from "../agents/routing/voice-session.js";
+import { appendSystemEntryInSessionLane } from "../gateway/system-entry.js";
+import { attachSurface, detachSurface } from "../sessions/surface-presence.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 /** The skill that carries the spoken-reply rules. While a call is live it is
  *  force-loaded into the prompt every turn -- derived from the active-call
@@ -73,13 +81,14 @@ export type VoiceSessionLookup = {
 const VOICE_MARKER = ":voice:";
 const DEFAULT_TRANSPORT = "pipecat";
 
-// EasyClaw evaluates plugin modules more than once (hook context vs gateway
-// context), so module-local state is invisible across contexts: the
-// voice.session.start RPC would register a session in one map instance while
-// the before_prompt_build / before_model_resolve hooks read another, empty
-// one — no voice context and no channel-voice skill.
-// Anchor the registry on globalThis (same pattern as auto-bump-pending and
-// worker-inflight-tracker) so every evaluation shares one instance.
+// The plugin loader builds a second module graph over `easy/plugin-sdk/*`, so a
+// module reachable from both it and the gateway is evaluated twice and
+// module-local state is invisible across the two: the voice.session.start RPC
+// would register a session in one map instance while the before_prompt_build /
+// before_model_resolve hooks read another, empty one -- no voice context and no
+// channel-voice skill. Anchoring the registry on one process-global slot is
+// what makes both evaluations share one instance. Proved by
+// `plugin-graph-singleton.test.ts` beside this file, in both directions.
 type VoiceSessionState = {
   sessionsBySessionKey: Map<string, VoiceSessionRecord>;
   sessionKeyByCallId: Map<string, string>;
@@ -92,16 +101,16 @@ type VoiceSessionState = {
   endedMarkerRetries: Map<string, Array<ReturnType<typeof setTimeout>>>;
 };
 
-const _gv = globalThis as Record<string, unknown>;
-const partialVoiceState =
-  (_gv.__g1_voiceSessionState as Partial<VoiceSessionState> | undefined) ?? {};
-partialVoiceState.sessionsBySessionKey ??= new Map<string, VoiceSessionRecord>();
-partialVoiceState.sessionKeyByCallId ??= new Map<string, string>();
-partialVoiceState.primeRuns ??= [];
-partialVoiceState.preparationLeases ??= new Map();
-partialVoiceState.endedMarkerRetries ??= new Map();
-const voiceState = partialVoiceState as VoiceSessionState;
-_gv.__g1_voiceSessionState = voiceState;
+const voiceState = resolveGlobalSingleton<VoiceSessionState>(
+  Symbol.for("easy.voice.session-state"),
+  () => ({
+    sessionsBySessionKey: new Map<string, VoiceSessionRecord>(),
+    sessionKeyByCallId: new Map<string, string>(),
+    primeRuns: [],
+    preparationLeases: new Map(),
+    endedMarkerRetries: new Map(),
+  }),
+);
 
 const sessionsBySessionKey = voiceState.sessionsBySessionKey;
 const sessionKeyByCallId = voiceState.sessionKeyByCallId;

@@ -27,7 +27,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 let speakBackEnabled = false;
-vi.mock("../../plugin/src/conversation-modes.js", () => ({
+vi.mock("easy/plugin-sdk/easy-voice", () => ({
   // The real tool name, so the pinned order is the production order.
   shouldUseSpeakBackMode: () => speakBackEnabled,
   SPEAK_BACK_TOOL: "audio_say",

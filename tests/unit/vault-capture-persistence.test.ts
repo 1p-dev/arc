@@ -54,7 +54,7 @@ vi.mock("../../plugin/src/tools/voice-credential-save.js", () => ({
   linkVoiceCredentialRef: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/voice-sessions.js", () => ({
+vi.mock("easy/plugin-sdk/easy-voice", () => ({
   endVoiceSession: vi.fn(),
   getVoiceSession: vi.fn(),
   recordVoiceCallEnded: vi.fn(),

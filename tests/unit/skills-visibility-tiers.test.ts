@@ -115,13 +115,12 @@ vi.mock("../../plugin/src/skills-sync.js", async (importOriginal) => ({
   discoverProjectSkills: async () => stubs.projectSkills,
 }));
 
-vi.mock("../../plugin/src/voice-sessions.js", async (importOriginal) => ({
+// The call registry and the speak-back mode are one specifier since chunk 12
+// moved both behind `easy-voice`. Two vi.mock calls on one specifier would
+// leave only the second: this is ONE double with both overrides.
+vi.mock("easy/plugin-sdk/easy-voice", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   hasActiveVoiceCall: () => stubs.voiceActive,
-}));
-
-vi.mock("../../plugin/src/conversation-modes.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
   shouldUseSpeakBackMode: () => stubs.speakBack,
 }));
 
@@ -131,7 +130,7 @@ import {
   resolveSkillVisibilityFromInputs,
   type SkillVisibilityInputs,
 } from "../../easyclaw/src/agents/skills/visibility.js";
-import { SPEAK_BACK_SKILL } from "../../plugin/src/conversation-modes.js";
+import { SPEAK_BACK_SKILL, VOICE_SKILL } from "easy/plugin-sdk/easy-voice";
 import {
   DEPRECATED_FORCE_LOADED_SKILLS,
   RETIRED_HINTED_SKILLS,
@@ -140,7 +139,6 @@ import {
   type PromptConfig,
 } from "../../easyclaw/src/agents/prompt-config/config.js";
 import { resolveSkillVisibility } from "../../plugin/src/skills-visibility.js";
-import { VOICE_SKILL } from "../../plugin/src/voice-sessions.js";
 
 /** An agent id whose role defaults are empty on BOTH tiers, so a merge test
  *  shows the merge and nothing else. `engram` is that id today. */

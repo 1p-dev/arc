@@ -27,19 +27,19 @@ const { appendSystemEntry, entries, hasActiveVoiceCall, SessionStore } = vi.hois
   };
 });
 
-vi.mock("easy/plugin-sdk/config-runtime", () => ({ SessionStore }));
-vi.mock("easy/plugin-sdk/system-entry", () => ({ appendSystemEntry }));
-vi.mock("easy/plugin-sdk/easy-paths", () => ({
-  getStateDir: () => "/state",
-}));
-vi.mock("../../plugin/src/voice-sessions.js", () => ({ hasActiveVoiceCall }));
+// Doubled at the modules `conversation-modes.ts` imports, not at a seam: chunk
+// 12 moved this code into the gateway, so a double aimed at
+// `easy/plugin-sdk/*` would be inert and the suite would pass regardless.
+vi.mock("../config/sessions.js", () => ({ SessionStore }));
+vi.mock("../gateway/system-entry.js", () => ({ appendSystemEntry }));
+vi.mock("./sessions.js", () => ({ hasActiveVoiceCall }));
 
 import {
   buildConversationModeContext,
   getSpeakBackMode,
   setSpeakBackMode,
   shouldUseSpeakBackMode,
-} from "../../plugin/src/conversation-modes.js";
+} from "./conversation-modes.js";
 
 describe("conversation Speak back mode", () => {
   beforeEach(() => {

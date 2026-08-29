@@ -1,11 +1,17 @@
-import { randomUUID } from "crypto";
-import * as path from "path";
+/**
+ * Speak back: the session-scoped conversation mode that makes the agent voice
+ * every webchat reply through `audio_say` before writing it.
+ *
+ * Live voice takes precedence over it, so this module depends on the call
+ * registry beside it rather than the other way round.
+ */
+import { randomUUID } from "node:crypto";
 
-import { SessionStore } from "easy/plugin-sdk/config-runtime";
-import { appendSystemEntry, type AppendSystemEntryResult } from "easy/plugin-sdk/system-entry";
-
-import { getStateDir } from "easy/plugin-sdk/easy-paths";
-import { hasActiveVoiceCall } from "./voice-sessions.js";
+import { easyStatePath } from "../canon/paths.js";
+import { SessionStore } from "../config/sessions.js";
+import { appendSystemEntry, type AppendSystemEntryResult } from "../gateway/system-entry.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { hasActiveVoiceCall } from "./sessions.js";
 
 export const SPEAK_BACK_MODE = "speak-back" as const;
 export const SPEAK_BACK_SKILL = "audio-respond";
@@ -24,13 +30,14 @@ type ConversationModeState = {
   speakBackBySession: Map<string, ActiveModeRecord>;
 };
 
-const globalState = globalThis as Record<string, unknown>;
-const modeState: ConversationModeState = (globalState.__g1_conversationModeState as
-  | ConversationModeState
-  | undefined) ?? {
-  speakBackBySession: new Map<string, ActiveModeRecord>(),
-};
-globalState.__g1_conversationModeState = modeState;
+// One slot per process, for the same reason as the call registry beside it: the
+// plugin loader evaluates this module a second time in its own graph, and the
+// pending record has to be the same one whichever evaluation the RPC and the
+// prompt builder land in. See `plugin-graph-singleton.test.ts`.
+const modeState = resolveGlobalSingleton<ConversationModeState>(
+  Symbol.for("easy.voice.conversation-mode-state"),
+  () => ({ speakBackBySession: new Map<string, ActiveModeRecord>() }),
+);
 
 const ENABLE_RETRY_DELAYS_MS = [1_000, 3_000, 10_000] as const;
 
@@ -41,7 +48,7 @@ function cleanString(value: unknown): string | undefined {
 }
 
 function storePathForAgent(agentId: string): string {
-  return path.join(getStateDir(), "agents", agentId, "sessions", "sessions.json");
+  return easyStatePath("agents", agentId, "sessions", "sessions.json");
 }
 
 function getPersistedSpeakBack(agentId: string, sessionKey: string): boolean | undefined {

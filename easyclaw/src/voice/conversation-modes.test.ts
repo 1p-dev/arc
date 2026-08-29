@@ -1,8 +1,8 @@
 /**
- * Characterisation pins for the speak-back conversation mode (chunk 12-voice).
+ * Characterisation pins for the speak-back conversation mode.
  *
- * Written against `plugin/src/conversation-modes.ts` BEFORE it moves into the
- * gateway. `conversation-modes.test.ts` already pins the enable/disable round
+ * Written against `plugin/src/conversation-modes.ts` before chunk 12 moved it
+ * here. The tests-lane `conversation-modes` suite pins the enable/disable round
  * trip, the live-voice precedence and the new-chat bridge; this file pins what
  * nothing covered and what a move could silently change: the three
  * prompt-visible texts byte for byte, the tool and skill names the mode
@@ -10,7 +10,7 @@
  * the "already in that state" path that must NOT write a second entry, and the
  * per-agent store path the mode reads and writes.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { appendSystemEntry, entries, hasActiveVoiceCall, SessionStore } = vi.hoisted(() => {
   const entries = new Map<string, Record<string, unknown>>();
@@ -39,10 +39,25 @@ const { appendSystemEntry, entries, hasActiveVoiceCall, SessionStore } = vi.hois
   };
 });
 
-vi.mock("easy/plugin-sdk/config-runtime", () => ({ SessionStore }));
-vi.mock("easy/plugin-sdk/system-entry", () => ({ appendSystemEntry }));
-vi.mock("easy/plugin-sdk/easy-paths", () => ({ getStateDir: () => "/state" }));
-vi.mock("../../plugin/src/voice-sessions.js", () => ({ hasActiveVoiceCall }));
+// Doubled at the modules this one imports, not at a seam: a double aimed one
+// level off is inert, and the suite then passes for the wrong reason.
+vi.mock("../config/sessions.js", () => ({ SessionStore }));
+vi.mock("../gateway/system-entry.js", () => ({ appendSystemEntry }));
+vi.mock("./sessions.js", () => ({ hasActiveVoiceCall }));
+
+// The store path is resolved through the canon, which reads the environment.
+// Overriding it here keeps the path assertion deterministic AND proves the
+// canon is on the path: a hardcoded state directory would ignore this.
+const STATE_DIR = "/state-under-test";
+let previousStateDir: string | undefined;
+beforeAll(() => {
+  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  process.env.OPENCLAW_STATE_DIR = STATE_DIR;
+});
+afterAll(() => {
+  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+});
 
 import {
   buildConversationModeContext,
@@ -53,7 +68,7 @@ import {
   SPEAK_BACK_MODE,
   SPEAK_BACK_SKILL,
   SPEAK_BACK_TOOL,
-} from "../../plugin/src/conversation-modes.js";
+} from "./conversation-modes.js";
 
 let seq = 0;
 function uniqueKey(label: string): string {
@@ -85,7 +100,7 @@ describe("speak-back mode contract", () => {
     entries.set(sessionKey, { sessionId: "s" });
     isSpeakBackModeActive("support", sessionKey);
     expect(SessionStore.get).toHaveBeenCalledWith(
-      "/state/agents/support/sessions/sessions.json",
+      `${STATE_DIR}/agents/support/sessions/sessions.json`,
       sessionKey,
     );
   });

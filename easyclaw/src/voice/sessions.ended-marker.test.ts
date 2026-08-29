@@ -7,28 +7,21 @@ const { appendSystemEntryInSessionLane, beginVoiceRoutingSession, endVoiceRoutin
     endVoiceRoutingSession: vi.fn(),
   }));
 
-vi.mock("easy/plugin-sdk/routing", () => ({
+// Doubled at the modules `sessions.ts` imports, not at a seam: chunk 12 moved
+// this code into the gateway, so a double aimed at `easy/plugin-sdk/*` would
+// be inert and the suite would pass for the wrong reason.
+vi.mock("../agents/routing/voice-session.js", () => ({
   beginVoiceRoutingSession,
   endVoiceRoutingSession,
 }));
 
-vi.mock("easy/plugin-sdk/system-entry", () => ({
+vi.mock("../gateway/system-entry.js", () => ({
   appendSystemEntryInSessionLane,
 }));
 
-vi.mock("easy/plugin-sdk/easy-sessions", () => ({
-  // A bare factory, not importOriginal: this seam's real module reaches the
-  // gateway's system-entry writer and, through it, the channel extensions,
-  // which the plugin test lane cannot resolve. So every export is named here
-  // with an inert default and the cases below override what they need.
+vi.mock("../sessions/surface-presence.js", () => ({
   attachSurface: vi.fn(),
-  refreshSurface: vi.fn(),
   detachSurface: vi.fn(),
-  getActiveSurfaces: vi.fn(() => []),
-  hasDynamicSurface: vi.fn(() => false),
-  recordSurfaceChange: vi.fn(),
-  buildSurfaceContext: vi.fn(() => undefined),
-  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
 }));
 
 import {
@@ -41,7 +34,7 @@ import {
   primeVoiceCall,
   recordVoiceCallEnded,
   startVoiceSession,
-} from "../../plugin/src/voice-sessions.js";
+} from "./sessions.js";
 
 describe("voice call ended marker", () => {
   beforeEach(() => {

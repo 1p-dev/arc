@@ -42,7 +42,7 @@ import {
   resolveGatewayChannelForPrompt,
 } from "easy/plugin-sdk/easy-routing";
 import { buildSurfaceContext, hasDynamicSurface } from "easy/plugin-sdk/easy-sessions";
-import { buildConversationModeContext } from "../conversation-modes.js";
+import { buildConversationModeContext } from "easy/plugin-sdk/easy-voice";
 import { buildForgeSessionDirective, isForgeSession } from "../forge-directive.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../flow-editor-directive.js";
 import { consumeNotFoundWarning } from "easy/plugin-sdk/easy-tool-visibility";

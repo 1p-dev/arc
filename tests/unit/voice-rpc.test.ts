@@ -49,7 +49,7 @@ vi.mock("../../plugin/src/voice-config.js", () => ({
   getVoiceBotPublicUrl,
   hasVoiceBotUrl,
 }));
-vi.mock("../../plugin/src/voice-sessions.js", () => ({
+vi.mock("easy/plugin-sdk/easy-voice", () => ({
   armVoiceSessionPreparationLease,
   configureVoicePrimeRuntime,
   endVoiceSession: vi.fn(),

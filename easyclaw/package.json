@@ -761,6 +761,10 @@
       "types": "./dist/plugin-sdk/easy-todos.d.ts",
       "default": "./dist/plugin-sdk/easy-todos.js"
     },
+    "./plugin-sdk/easy-voice": {
+      "types": "./dist/plugin-sdk/easy-voice.d.ts",
+      "default": "./dist/plugin-sdk/easy-voice.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

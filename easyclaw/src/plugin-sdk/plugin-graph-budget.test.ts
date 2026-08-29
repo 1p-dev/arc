@@ -431,6 +431,14 @@ const SEAM_BUDGETS: Array<{ subpath: string; modules: number; reachesChannelExte
     // (3,547) and `easy-session-files` (3,540) already carry. No channel
     // extension. One consumer: `plugin/src/tools/todo.ts` (chunk 22).
     { subpath: "easy-todos", modules: 3540 },
+    // The live voice call registry and the speak-back mode (`src/voice/`). Two
+    // small modules; the count is what they reach through the transcript
+    // writer (`gateway/system-entry.ts`), the session store
+    // (`config/sessions.ts`) and surface presence, which between them pull in
+    // the config, sessions and agent-runtime layers. Measured by add-seam with
+    // the metafile method above, which also proved the graph reaches no
+    // channel extension.
+    { subpath: "easy-voice", modules: 3552 },
   ];
 
 describe("migration seam import graph budget", () => {

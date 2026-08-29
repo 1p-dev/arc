@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../plugin/src/conversation-modes.js", () => ({
+vi.mock("easy/plugin-sdk/easy-voice", () => ({
   shouldUseSpeakBackMode: () => false,
   SPEAK_BACK_TOOL: "audio_say",
 }));

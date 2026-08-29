@@ -126,7 +126,7 @@ vi.mock("easy/plugin-sdk/easy-sessions", () => ({
   buildSurfaceContext: () => "",
   RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
 }));
-vi.mock("../../plugin/src/conversation-modes.js", () => ({
+vi.mock("easy/plugin-sdk/easy-voice", () => ({
   buildConversationModeContext: () => "",
 }));
 vi.mock("../../plugin/src/forge-directive.js", () => ({
