@@ -50,23 +50,11 @@ import {
   listProjectsForEntity,
 } from "easy/plugin-sdk/projects";
 
-export interface FlowArtifactSpec {
-  command: string;
-  args?: string[];
-  cwd?: string;
-  env?: Record<string, string>;
-  /** Server-computed content seal for promoted accepted snapshots. */
-  integrityHash?: string;
-  /** Version 2 seals executable intent independently of host filesystem modes. */
-  integrityVersion?: 2;
-  /** Canonical POSIX paths, relative to cwd, that must remain executable. */
-  executableFiles?: string[];
-  /**
-   * Internal-only config staged for an acceptance run. It is deliberately not
-   * part of the flow_build tool schema and is honoured only in smoke mode.
-   */
-  acceptanceConfigPath?: string;
-}
+// The artifact spec is a persisted shape (the `flow_builds.artifact` column),
+// so it lives beside the build record now. Re-exported here because the call
+// sites and every artifact test name it through this module.
+import type { FlowArtifactSpec } from "./flowBuildArtifactSpec.js";
+export type { FlowArtifactSpec };
 
 export interface FlowVaultBindingDefinition {
   name: string;

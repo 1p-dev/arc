@@ -5,8 +5,16 @@ import type { SQLInputValue } from "node:sqlite";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { type AcceptanceSmokeResult, newId } from "easy/plugin-sdk/easy-flowdown";
 import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../../easyclaw/src/flowdown/lib/types.js";
-import type { FlowArtifactSpec } from "./flowArtifactRunner.js";
-import { removeFlowBuildArtifactDirectory } from "./flowBuildArtifacts.js";
+import type { FlowArtifactSpec } from "./flowBuildArtifactSpec.js";
+
+// Artifact cleanup lives in flowBuildArtifactCleanup.ts -- the same rows, but
+// it deletes directories, and that filesystem edge is what keeps it in the
+// plugin while the registry moves. Re-exported so no caller had to change.
+export {
+  cleanupFlowBuildArtifacts,
+  type CleanupFlowBuildArtifactsParams,
+  type CleanupFlowBuildArtifactsResult,
+} from "./flowBuildArtifactCleanup.js";
 
 export type FlowBuildStatus = "built" | "failed";
 
@@ -89,39 +97,15 @@ export interface ListFlowBuildsParams {
   artifactAvailable?: boolean;
 }
 
-export interface CleanupFlowBuildArtifactsParams {
-  buildsRoot: string;
-  now?: Date;
-  failedOlderThanMs?: number;
-  unreferencedOlderThanMs?: number;
-  keepLatestPerFlow?: number;
-  dryRun?: boolean;
-}
-
-export interface CleanupFlowBuildArtifactsResult {
-  cleaned: Array<{
-    buildId: string;
-    workspaceId: string;
-    flowName: string;
-    artifactDir: string;
-    reason: "failed_expired" | "unreferenced_expired";
-  }>;
-  orphanCompileDirsCleaned: string[];
-  skipped: Array<{
-    buildId: string;
-    reason: string;
-  }>;
-}
-
 function sql(value: unknown): SQLInputValue {
   return (value === undefined ? null : value) as SQLInputValue;
 }
 
-function nowIso(): string {
+export function nowIso(): string {
   return new Date().toISOString();
 }
 
-function rowToBuild(row: Record<string, unknown>): FlowBuild {
+export function rowToFlowBuild(row: Record<string, unknown>): FlowBuild {
   return {
     id: row.id as string,
     workspaceId: row.workspaceId as string,
@@ -280,7 +264,7 @@ export function getFlowBuild(buildId: string): FlowBuild | null {
   const row = db
     .prepare("SELECT * FROM flow_builds WHERE id = ?")
     .get(buildId) as Record<string, unknown> | undefined;
-  return row ? rowToBuild(row) : null;
+  return row ? rowToFlowBuild(row) : null;
 }
 
 export function getLatestSuccessfulFlowBuild(params: {
@@ -296,7 +280,7 @@ export function getLatestSuccessfulFlowBuild(params: {
        LIMIT 1`,
     )
     .get(params.workspaceId, params.flowName) as Record<string, unknown> | undefined;
-  return row ? rowToBuild(row) : null;
+  return row ? rowToFlowBuild(row) : null;
 }
 
 export function listFlowBuilds(params: ListFlowBuildsParams = {}): FlowBuild[] {
@@ -325,104 +309,7 @@ export function listFlowBuilds(params: ListFlowBuildsParams = {}): FlowBuild[] {
   const rows = db
     .prepare(`SELECT * FROM flow_builds ${where} ORDER BY COALESCE(acceptedRevision, 0) DESC, createdAt DESC, id DESC LIMIT ${limit} OFFSET ${offset}`)
     .all(...args) as Record<string, unknown>[];
-  return rows.map(rowToBuild);
-}
-
-export function cleanupFlowBuildArtifacts(params: CleanupFlowBuildArtifactsParams): CleanupFlowBuildArtifactsResult {
-  const now = params.now ?? new Date();
-  const failedOlderThanMs = params.failedOlderThanMs ?? 14 * 24 * 60 * 60 * 1000;
-  const unreferencedOlderThanMs = params.unreferencedOlderThanMs ?? 90 * 24 * 60 * 60 * 1000;
-  const keepLatestPerFlow = Math.max(1, params.keepLatestPerFlow ?? 10);
-  const buildsRoot = nodePath.resolve(params.buildsRoot);
-  const db = getDb();
-  const allBuilds = (db
-    .prepare(
-      `SELECT * FROM flow_builds
-       ORDER BY workspaceId, flowName, COALESCE(acceptedRevision, 0) DESC, createdAt DESC, id DESC`,
-    )
-    .all() as Record<string, unknown>[])
-    .map(rowToBuild);
-  const builds = allBuilds.filter((build) => build.artifactAvailable);
-  const knownArtifactDirs = new Set(
-    allBuilds
-      .map(getArtifactDirectory)
-      .filter((dir): dir is string => typeof dir === "string"),
-  );
-
-  const referenced = new Set(
-    (db
-      .prepare("SELECT DISTINCT buildId FROM flow_runs WHERE buildId IS NOT NULL AND buildId != ''")
-      .all() as Array<{ buildId: string }>)
-      .map((row) => row.buildId),
-  );
-
-  const retainedByFlow = new Map<string, Set<string>>();
-  for (const build of builds.filter((build) => build.status === "built")) {
-    const key = `${build.workspaceId}\u0000${build.flowName}`;
-    let retained = retainedByFlow.get(key);
-    if (!retained) {
-      retained = new Set<string>();
-      retainedByFlow.set(key, retained);
-    }
-    if (retained.size < keepLatestPerFlow) retained.add(build.id);
-  }
-
-  const result: CleanupFlowBuildArtifactsResult = { cleaned: [], orphanCompileDirsCleaned: [], skipped: [] };
-  for (const build of builds) {
-    if (referenced.has(build.id)) {
-      result.skipped.push({ buildId: build.id, reason: "referenced_by_run" });
-      continue;
-    }
-    const retained = retainedByFlow.get(`${build.workspaceId}\u0000${build.flowName}`);
-    if (build.status === "built" && retained?.has(build.id)) {
-      result.skipped.push({ buildId: build.id, reason: "retained_latest_build" });
-      continue;
-    }
-
-    const ageMs = now.getTime() - Date.parse(build.acceptedAt ?? build.createdAt);
-    const reason = build.status === "failed" ? "failed_expired" : "unreferenced_expired";
-    const threshold = build.status === "failed" ? failedOlderThanMs : unreferencedOlderThanMs;
-    if (!Number.isFinite(ageMs) || ageMs < threshold) {
-      result.skipped.push({ buildId: build.id, reason: "not_old_enough" });
-      continue;
-    }
-
-    const artifactDir = getArtifactDirectory(build);
-    if (!artifactDir) {
-      result.skipped.push({ buildId: build.id, reason: "artifact_directory_unknown" });
-      continue;
-    }
-    if (!isPathInside(buildsRoot, artifactDir)) {
-      result.skipped.push({ buildId: build.id, reason: "artifact_directory_outside_builds_root" });
-      continue;
-    }
-
-    if (!params.dryRun) {
-      removeFlowBuildArtifactDirectory(artifactDir);
-      markFlowBuildArtifactCleaned(build.id, now.toISOString());
-    }
-    result.cleaned.push({
-      buildId: build.id,
-      workspaceId: build.workspaceId,
-      flowName: build.flowName,
-      artifactDir,
-      reason,
-    });
-  }
-
-  for (const orphanDir of findExpiredOrphanCompileDirs({
-    buildsRoot,
-    now,
-    olderThanMs: failedOlderThanMs,
-    knownArtifactDirs,
-  })) {
-    if (!params.dryRun) {
-      removeFlowBuildArtifactDirectory(orphanDir);
-    }
-    result.orphanCompileDirsCleaned.push(orphanDir);
-  }
-
-  return result;
+  return rows.map(rowToFlowBuild);
 }
 
 export function markFlowBuildArtifactCleaned(buildId: string, cleanedAt = nowIso()): void {
@@ -517,7 +404,7 @@ function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpe
   };
 }
 
-function getArtifactDirectory(build: FlowBuild): string | null {
+export function flowBuildArtifactDirectory(build: FlowBuild): string | null {
   if (typeof build.artifact.cwd === "string" && build.artifact.cwd.trim()) {
     return nodePath.resolve(build.artifact.cwd);
   }
@@ -526,7 +413,7 @@ function getArtifactDirectory(build: FlowBuild): string | null {
   return nodePath.dirname(executableArg);
 }
 
-function findExpiredOrphanCompileDirs(params: {
+export function findExpiredOrphanCompileDirs(params: {
   buildsRoot: string;
   now: Date;
   olderThanMs: number;
@@ -565,7 +452,7 @@ function readCompileStateIfPresent(statePath: string): { status?: string; update
   }
 }
 
-function isPathInside(parent: string, child: string): boolean {
+export function isPathInside(parent: string, child: string): boolean {
   const relative = nodePath.relative(parent, child);
   return relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative));
 }
