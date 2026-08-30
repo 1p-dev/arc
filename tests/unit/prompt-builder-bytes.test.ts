@@ -1537,10 +1537,16 @@ describe("the per-turn read set", () => {
       `${ASSISTANT_WS}/notes/EXTRA.md`,
     ]);
     // The only direct read a context turn may make is the platform version's
-    // package.json probe (component versions); never the config file.
+    // package.json probe (component versions), and only the process's first
+    // turn makes it (chunk 22, F4); never the config file.
     for (const read of state.fsReadSync) {
       expect(read.endsWith("package.json"), read).toBe(true);
     }
+    expect(state.fsReadAsync).toEqual([]);
+
+    state.fsReadSync = [];
+    await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(state.fsReadSync).toEqual([]);
     expect(state.fsReadAsync).toEqual([]);
   });
 

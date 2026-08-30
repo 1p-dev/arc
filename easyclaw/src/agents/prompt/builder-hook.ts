@@ -65,6 +65,15 @@ const getStateDir = resolveEasyStateDir;
 const getBuildInfo = getEasyBuildInfo;
 const resolveShippedUpdatesDir = resolveEasyShippedUpdatesDir;
 
+// The shipped-updates directory is a fact of the install layout, fixed for the
+// life of the process; resolving it walks the package roots (three package.json
+// reads), so it is resolved once and not on every main turn (chunk 22, F4).
+let shippedUpdatesDirMemo: string | undefined;
+function shippedUpdatesDirOnce(): string {
+  shippedUpdatesDirMemo ??= resolveShippedUpdatesDir();
+  return shippedUpdatesDirMemo;
+}
+
 
 /**
  * Register the `before_prompt_build` hook on the EasyClaw plugin API.
@@ -220,7 +229,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         updateGateDirective = await buildMainUpdateDirective({
           mainWorkspace: mainWs,
           currentVersion,
-          shippedUpdatesDir: resolveShippedUpdatesDir(),
+          shippedUpdatesDir: shippedUpdatesDirOnce(),
           sessionKey,
         });
       } catch {

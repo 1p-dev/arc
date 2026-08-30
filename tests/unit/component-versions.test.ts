@@ -155,6 +155,24 @@ describe("the ## Component versions block", () => {
     }
   });
 
+  it("resolves the platform version once per process and answers later calls from the slot ([BEHAVIOUR] F4)", async () => {
+    const slot = resolveGlobalSingleton<{ platformVersion: string | undefined }>(
+      Symbol.for("easy.platform.component-versions"),
+      () => ({ platformVersion: undefined }),
+    );
+    slot.platformVersion = undefined;
+    const first = getComponentVersions().gateway;
+    expect(first).toBeTruthy();
+    expect(slot.platformVersion).toBe(first);
+    // The second call reads the slot, not the disk: a value planted there is
+    // what it answers.
+    slot.platformVersion = "7.7.7";
+    expect(getComponentVersions().gateway).toBe("7.7.7");
+    expect(buildComponentVersionsSection()).toContain("- Gateway: v7.7.7");
+    slot.platformVersion = undefined;
+    expect(getComponentVersions().gateway).toBe(first);
+  });
+
   it("a second boot pass in one process (the plugin's register() runs more than once) is a no-op and never throws", async () => {
     vi.useFakeTimers();
     try {

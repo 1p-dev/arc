@@ -77,11 +77,13 @@ type ComponentVersionsState = {
   foldVersion: string | undefined;
   searchVersion: string | undefined;
   refreshTimer: NodeJS.Timeout | null;
+  /** The platform version, resolved once per process (chunk 22, F4). */
+  platformVersion: string | undefined;
 };
 
 const state = resolveGlobalSingleton<ComponentVersionsState>(
   Symbol.for("easy.platform.component-versions"),
-  () => ({ foldVersion: undefined, searchVersion: undefined, refreshTimer: null }),
+  () => ({ foldVersion: undefined, searchVersion: undefined, refreshTimer: null, platformVersion: undefined }),
 );
 
 /**
@@ -165,8 +167,17 @@ function readOpenclawPackageVersion(): string | undefined {
  * The gateway package.json is read first; the gateway's own build identity
  * (`getBuildInfo()`, the same stamped package.json) is the fallback. A pure
  * local run with nothing stamped reports the `0.0.0` sentinel.
+ *
+ * Resolved once per process: the file cannot change under a running gateway
+ * (a deploy restarts it), and until chunk 22 this probe read package.json on
+ * every context turn of every agent (F4).
  */
 function resolvePlatformVersion(): string {
+  if (state.platformVersion === undefined) state.platformVersion = computePlatformVersion();
+  return state.platformVersion;
+}
+
+function computePlatformVersion(): string {
   const candidates = [readOpenclawPackageVersion(), getBuildInfo().version];
   for (const v of candidates) {
     if (isReleaseTag(v)) return v;
