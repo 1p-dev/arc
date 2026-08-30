@@ -1,13 +1,11 @@
-import {
-  recheckAuthSingleStoreEnabled,
-  withAuthProfileStorePathLocks,
-} from "easy/plugin-sdk/provider-auth";
+import { withAuthProfileStorePathLocks } from "./auth-profile-store-path-lock.js";
+import { recheckAuthSingleStoreEnabled } from "./paths.js";
 import {
   discoverAuthProfileStorePaths,
   ensureAuthProfileSymlinks,
   isAuthSingleStoreConfigured,
   migrateAuthProfilesToSingleStore,
-} from "easy/plugin-sdk/easy-agent-provisioning";
+} from "./symlinks.js";
 
 type Logger = {
   info(msg: string): void;

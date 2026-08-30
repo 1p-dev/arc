@@ -1,15 +1,17 @@
 /**
- * First tests through the plugin harness (planning/plugin-test-harness.md).
+ * auth-health's numeric rules -- proactive refresh threshold, 10-minute retry
+ * cooldown -- and its candidate selection.
  *
- * auth-health ships a `__testing` export that nothing could ever import: the
- * sdk specifiers it depends on resolve only inside a running gateway, so its
- * numeric rules -- proactive refresh threshold, 10-minute retry cooldown --
- * were pinned by a comment and live journal reads. These tests import the
- * real module through the harness alias and mock the host boundary only.
+ * These were written against the plugin harness, whose alias resolved the
+ * `easy/plugin-sdk/*` specifiers this module used to import. Chunk 11b moved
+ * the module into the gateway, where it imports `provider-refresh.ts` directly,
+ * so the harness alias is gone and the one host boundary is doubled explicitly.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { refreshProviderOAuthProfile } from "easy/plugin-sdk/provider-oauth-refresh";
+import { refreshProviderOAuthProfile } from "./provider-refresh.js";
 import { __testing } from "./auth-health.js";
+
+vi.mock("./provider-refresh.js", () => ({ refreshProviderOAuthProfile: vi.fn() }));
 
 const silentLog = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never;
 const HOUR = 60 * 60 * 1000;

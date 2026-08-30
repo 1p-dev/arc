@@ -11,17 +11,18 @@
  * Runs as a background interval inside the plugin process.
  */
 
-import * as fs from "fs";
-import * as path from "path";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { coerceSecretRef } from "../../config/types.secrets.js";
 import {
-  coerceSecretRef,
-  evaluateStoredCredentialEligibility,
-  loadAuthProfileStore,
-  type AuthProfileCredential,
-} from "easy/plugin-sdk/provider-auth";
-import { refreshProviderOAuthProfile } from "easy/plugin-sdk/provider-oauth-refresh";
-import { isAuthSingleStore } from "easy/plugin-sdk/easy-agent-provisioning";
-import { getCanonicalAuthDir, getStateDir } from "easy/plugin-sdk/easy-paths";
+  resolveEasyCanonicalAuthDir as getCanonicalAuthDir,
+  resolveEasyStateDir as getStateDir,
+} from "../../canon/paths.js";
+import { evaluateStoredCredentialEligibility } from "./credential-state.js";
+import { refreshProviderOAuthProfile } from "./provider-refresh.js";
+import { loadAuthProfileStore } from "./store.js";
+import { isAuthSingleStore } from "./symlinks.js";
+import type { AuthProfileCredential } from "./types.js";
 
 // ---------------------------------------------------------------------------
 // Constants
