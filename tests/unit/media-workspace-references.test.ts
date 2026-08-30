@@ -163,4 +163,141 @@ describe("workspace media references", () => {
     await after?.({ toolName: "pdf", params: adjusted.params });
     expect(deps.remove).toHaveBeenCalledWith("/tmp/easy/staged-1-report.pdf");
   });
+
+  // --- pins added by plugin-migration chunk 23 before the module moved: the
+  // parser's refusals and shape, the pass-through rules, reference dedupe, the
+  // multi-field rewrite, and the hook installer's own branches. Run unchanged
+  // after the move.
+
+  it("refuses references that could leave the Workspace or name no file", () => {
+    for (const value of [
+      "workspace://ws/../secret.png",
+      "workspace://ws/dir/../../secret.png",
+      "workspace://ws/dir\\secret.png",
+      "workspace://ws/",
+      "workspace://ws",
+      "workspace://ws/./secret.png",
+      "workspace://ws/a%00b.png",
+      "workspace://ws%2Fother/secret.png",
+      "http://example.com/secret.png",
+      "",
+    ]) {
+      expect(() => parseWorkspaceMediaReference(value), value).toThrow("Invalid workspace media reference.");
+    }
+  });
+
+  it("omits basePath for a file at the Workspace root and keeps it for a nested one", () => {
+    expect(parseWorkspaceMediaReference("workspace://ws/deck.png")).toEqual({
+      workspaceIdOrSlug: "ws",
+      relativePath: "deck.png",
+      fileName: "deck.png",
+    });
+    expect(parseWorkspaceMediaReference("  workspace://ws/dir/sub/deck.png?preview=1#frag ")).toEqual({
+      workspaceIdOrSlug: "ws",
+      relativePath: "dir/sub/deck.png",
+      basePath: "dir/sub",
+      fileName: "deck.png",
+    });
+  });
+
+  it("passes a tool it does not know and a media tool with no Workspace link untouched", async () => {
+    const deps = createDeps();
+    await expect(
+      rewriteMediaWorkspaceReferences("web_fetch", { url: "workspace://ws/a.png" }, {}, deps),
+    ).resolves.toEqual({ outcome: "pass" });
+    await expect(
+      rewriteMediaWorkspaceReferences("image", { image: "https://example.com/a.png", images: [] }, {}, deps),
+    ).resolves.toEqual({ outcome: "pass" });
+    expect(deps.read).not.toHaveBeenCalled();
+    expect(deps.stage).not.toHaveBeenCalled();
+  });
+
+  it("reads and stages one reference once however many fields carry it", async () => {
+    const deps = createDeps();
+    const result = await rewriteMediaWorkspaceReferences(
+      "pdf",
+      { pdf: "workspace://ws/report.pdf", pdfs: ["workspace://ws/report.pdf", "workspace://ws/report.pdf"] },
+      {},
+      deps,
+    );
+    expect(result.outcome).toBe("ready");
+    if (result.outcome !== "ready") return;
+    expect(deps.read).toHaveBeenCalledTimes(1);
+    expect(deps.stage).toHaveBeenCalledTimes(1);
+    expect(result.stagedPaths).toHaveLength(1);
+    const staged = result.stagedPaths[0];
+    expect(result.params).toEqual({ pdf: staged, pdfs: [staged, staged] });
+  });
+
+  it("rewrites the single and the list field together and keeps ordinary values in place", async () => {
+    const deps = createDeps();
+    const result = await rewriteMediaWorkspaceReferences(
+      "oc_image",
+      { image: "workspace://ws/a.png", images: ["https://example.com/b.png", "workspace://ws/c.png", 7] },
+      {},
+      deps,
+    );
+    expect(result.outcome).toBe("ready");
+    if (result.outcome !== "ready") return;
+    expect(result.stagedPaths).toHaveLength(2);
+    expect(result.params.image).toBe(result.stagedPaths[0]);
+    expect(result.params.images).toEqual(["https://example.com/b.png", result.stagedPaths[1], 7]);
+  });
+
+  it("blocks an invalid reference before touching the Workspace", async () => {
+    const deps = createDeps();
+    const result = await rewriteMediaWorkspaceReferences("image", { image: "workspace://ws/../x.png" }, {}, deps);
+    expect(result.outcome).toBe("blocked");
+    if (result.outcome !== "blocked") return;
+    expect(JSON.parse(result.blockReason)).toEqual({
+      status: "error",
+      code: "workspace_media_reference_invalid",
+      error: "Invalid workspace media reference.",
+      errorContext: {
+        kind: "unsupported",
+        remedy: "Use the workspace:// link returned by a Workspace tool.",
+        retriable: false,
+      },
+    });
+    expect(deps.read).not.toHaveBeenCalled();
+  });
+
+  it("installs hooks that ignore non-object params, block on refusal and only clean what they staged", async () => {
+    const deps = createDeps();
+    const handlers = new Map<string, (event: any, context: any) => any>();
+    const warn = vi.fn();
+    registerMediaWorkspaceReferenceHooks(
+      { on: (event, handler) => handlers.set(event, handler), logger: { warn } },
+      deps,
+    );
+    expect([...handlers.keys()].toSorted()).toEqual(["after_tool_call", "before_tool_call"]);
+    const before = handlers.get("before_tool_call")!;
+    const after = handlers.get("after_tool_call")!;
+
+    expect(await before({ params: "not-an-object" }, { toolName: "image" })).toBeUndefined();
+    expect(await before({ params: ["x"] }, { toolName: "image" })).toBeUndefined();
+
+    const blocked = await before({ params: { image: "workspace://ws/../x.png" } }, { toolName: "image" });
+    expect(blocked.block).toBe(true);
+    expect(JSON.parse(blocked.blockReason).code).toBe("workspace_media_reference_invalid");
+
+    const ready = await before({ params: { image: "workspace://ws/a.png" } }, { toolName: "image" });
+    const staged = ready.params.image as string;
+    expect(staged).toMatch(/^\/tmp\/easy\/staged-/);
+
+    // A value the hook never staged is left alone; the staged one is removed once.
+    await after({ toolName: "image", params: { image: "/somewhere/else.png" } });
+    expect(deps.remove).not.toHaveBeenCalled();
+    await after({ toolName: "image", params: { image: staged } });
+    expect(deps.remove).toHaveBeenCalledTimes(1);
+    expect(deps.remove).toHaveBeenCalledWith(staged);
+    await after({ toolName: "image", params: { image: staged } });
+    expect(deps.remove).toHaveBeenCalledTimes(1);
+
+    // A failing cleanup is warned about, never thrown.
+    const again = await before({ params: { image: "workspace://ws/b.png" } }, { toolName: "image" });
+    vi.mocked(deps.remove).mockRejectedValueOnce(new Error("EBUSY"));
+    await expect(after({ toolName: "image", params: { image: again.params.image } })).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("temp cleanup failed: Error: EBUSY"));
+  });
 });
