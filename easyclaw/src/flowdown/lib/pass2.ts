@@ -3,6 +3,7 @@ import path from "node:path";
 import url from "node:url";
 import { RULES, RULE_MAP } from "./rules.js";
 import type { ParsedFlow, LintResult, LintOptions } from "./types.js";
+import { pass2LintSkillCandidates } from "../runtime/shipped-paths.js";
 
 // The system prompt for pass 2 lives in the `flowdown-lint` skill at
 // plugin/skill-data/flowdown-lint/SKILL.md. The body of that file (with
@@ -45,19 +46,11 @@ function moduleDirectory(): string {
 }
 
 export function resolvePass2SkillCandidates(baseDir = moduleDirectory()): string[] {
-  return [
-    path.resolve(baseDir, "../skill-data/flowdown-lint/SKILL.md"),
-    // The library sits at easyclaw/src/flowdown/lib in a checkout, so the
-    // plugin's skill-data is four levels up. (It was two when the library
-    // lived at the repository root; that entry stays below for the bundled
-    // layouts whose depth did not change.)
-    path.resolve(baseDir, "../../../../plugin/skill-data/flowdown-lint/SKILL.md"),
-    path.resolve(baseDir, "../../plugin/skill-data/flowdown-lint/SKILL.md"),
-    path.resolve(baseDir, "../../../skill-data/flowdown-lint/SKILL.md"),
-    path.resolve(baseDir, "../../skill-data/flowdown-lint/SKILL.md"),
-    path.resolve(baseDir, "../../skills/flowdown-lint/SKILL.md"),
-    path.resolve(baseDir, "../../../skills/flowdown-lint/SKILL.md"),
-  ];
+  return pass2LintSkillCandidates({
+    moduleDir: baseDir,
+    home: process.env.HOME ?? "",
+    cwd: process.cwd(),
+  });
 }
 
 function buildMisconfigPrompt(triedPaths: string[]): string {

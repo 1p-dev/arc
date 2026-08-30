@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,6 +18,7 @@ import {
   parsePass2Response,
   resolvePass2SkillCandidates,
 } from "../../easyclaw/src/flowdown/lib/pass2.js";
+import { pass2LintSkillCandidates } from "../../easyclaw/src/flowdown/runtime/shipped-paths.js";
 
 const SOURCE = `# Flow: semantic-lint-test
 
@@ -184,6 +185,39 @@ describe("Flowdown semantic lint", () => {
       severity: "warn",
       data: { semanticStatus: "incomplete" },
     });
+  });
+
+  /**
+   * mai, and the reason pass-2 lint was dead there. The compiler library moved
+   * into the gateway package, so `__dirname` became `.../openclaw/dist/plugin-sdk`
+   * and no module-relative rung reached the skill installed under the
+   * operator's home. Every lint answered "cannot complete semantic lint because
+   * 'flowdown-lint' is missing" (verify-66 D2). The home rung is the answer
+   * there, so it is pinned from an anchor that has no skill-data near it.
+   */
+  it("finds the lint skill under the operator's home when nothing sits near the module", () => {
+    const home = join(directory, "operator-home");
+    const installed = join(
+      home,
+      ".openclaw",
+      "extensions",
+      "team-orchestration",
+      "skill-data",
+      "flowdown-lint",
+      "SKILL.md",
+    );
+
+    const candidates = pass2LintSkillCandidates({
+      moduleDir: join(directory, "openclaw", "dist", "plugin-sdk"),
+      home,
+      cwd: join(directory, "elsewhere"),
+    });
+
+    expect(candidates).toContain(installed);
+    // ...and it is the answer, not merely present: nothing nearer exists.
+    mkdirSync(dirname(installed), { recursive: true });
+    writeFileSync(installed, "---\nname: flowdown-lint\n---\n\nrules\n");
+    expect(candidates.find((c) => existsSync(c))).toBe(installed);
   });
 
   it("finds the canonical lint skill beside a deployed CommonJS plugin bundle", () => {

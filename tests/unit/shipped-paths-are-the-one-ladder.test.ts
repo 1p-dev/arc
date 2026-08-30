@@ -21,12 +21,15 @@ const REPO_ROOT = nodeUrl.fileURLToPath(new URL("../../", import.meta.url));
 const LADDER_HOME = "easyclaw/src/flowdown/runtime/shipped-paths.ts";
 
 /**
- * `lib/pass2.ts` already takes its anchor as a parameter
- * (`resolvePass2SkillCandidates(baseDir = moduleDirectory())`), which is the
- * same discipline reached a different way: its ladder is callable with any
- * anchor, so it is pinnable. It is listed rather than rewritten.
+ * There are no exemptions, and there was one until 2026-08-30. `lib/pass2.ts`
+ * was let through on the grounds that it took its anchor as a parameter, which
+ * is the same discipline reached another way. It was not: taking a parameter
+ * made the ladder TESTABLE, not tested, and under that exemption it went dead
+ * on mai for every semantic lint while this guard stayed green. Parameterised
+ * is not pinned. If a file needs to be listed here again, pin its rungs first
+ * and say which incident the exemption is worth.
  */
-const ALREADY_PARAMETERISED = new Set(["easyclaw/src/flowdown/lib/pass2.ts"]);
+const ALREADY_PARAMETERISED = new Set<string>();
 
 function sourceFiles(): string[] {
   const roots = ["plugin/src", "easyclaw/src/flowdown"];
@@ -99,7 +102,7 @@ describe("the shipped-asset path ladders", () => {
     expect(moduleRelativeRungs(fabricated)).toBeGreaterThan(1);
   });
 
-  it("finds the ladder home itself, so the exemption is not a dead name", () => {
+  it("finds the ladder home itself, so the walk really reaches it", () => {
     expect(sourceFiles()).toContain(LADDER_HOME);
     const home = nodeFs.readFileSync(nodePath.join(REPO_ROOT, LADDER_HOME), "utf8");
     expect(moduleRelativeRungs(home)).toBeGreaterThan(1);

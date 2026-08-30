@@ -133,3 +133,48 @@ export function flowBackboneRootCandidates(
     nodePath.resolve(cwd, "flow-backbones"),
   ];
 }
+
+/**
+ * The pass-2 semantic-lint SKILL.md, whose body IS the lint's rule set.
+ *
+ * This ladder was module-relative only until 2026-08-30, and it went dead on
+ * mai when the compiler library moved into the gateway package: `__dirname`
+ * became `.../openclaw/dist/plugin-sdk`, no rung reached
+ * `~/.openclaw/extensions/team-orchestration/skill-data/`, and every lint
+ * answered "cannot complete semantic lint because 'flowdown-lint' is missing".
+ * It was invisible because it is the one ladder the guard exempted, on the
+ * grounds that it took its anchor as a parameter -- which made it TESTABLE and
+ * not tested, a distinction the exemption quietly erased.
+ *
+ * The module-relative rungs are unchanged and still first, so every layout that
+ * resolved before resolves the same way. What is added is the pair the other
+ * three ladders have had all along: the image root and the operator's home.
+ */
+export function pass2LintSkillCandidates(context: ShippedPathContext): string[] {
+  const { moduleDir, home, cwd } = context;
+  const SKILL = ["skill-data", "flowdown-lint", "SKILL.md"];
+  return [
+    ...(moduleDir
+      ? [
+          nodePath.resolve(moduleDir, "..", ...SKILL),
+          // The library sits at easyclaw/src/flowdown/lib in a checkout, so the
+          // plugin's skill-data is four levels up. (It was two when the library
+          // lived at the repository root; that entry stays below for the
+          // bundled layouts whose depth did not change.)
+          nodePath.resolve(moduleDir, "..", "..", "..", "..", "plugin", ...SKILL),
+          nodePath.resolve(moduleDir, "..", "..", "plugin", ...SKILL),
+          nodePath.resolve(moduleDir, "..", "..", "..", ...SKILL),
+          nodePath.resolve(moduleDir, "..", "..", ...SKILL),
+          nodePath.resolve(moduleDir, "..", "..", "skills", "flowdown-lint", "SKILL.md"),
+          nodePath.resolve(moduleDir, "..", "..", "..", "skills", "flowdown-lint", "SKILL.md"),
+        ]
+      : []),
+    // The container layout.
+    nodePath.resolve("/app", "team-orchestration", ...SKILL),
+    // The bare-metal layout. This is the rung mai needs, and the one whose
+    // absence made every semantic lint fail there.
+    nodePath.resolve(home, ".openclaw", "extensions", "team-orchestration", ...SKILL),
+    nodePath.resolve(cwd, "plugin", ...SKILL),
+    nodePath.resolve(cwd, ...SKILL),
+  ];
+}
