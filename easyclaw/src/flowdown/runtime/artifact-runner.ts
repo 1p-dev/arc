@@ -89,6 +89,14 @@ interface ActiveArtifact {
   child: ChildProcessWithoutNullStreams;
   stopping: boolean;
   cleanup: () => Promise<void>;
+  /**
+   * How this run was launched. A stop has to reach the process where it
+   * actually is: for an isolated run that is a process on the runtime host,
+   * not the local ssh client this object holds.
+   */
+  isolation?: RuntimeIsolation;
+  /** Where the remote process wrote its pid, for an isolated run. */
+  remotePidFile?: string;
 }
 
 type RuntimeIsolation =
@@ -127,6 +135,12 @@ type FlowArtifactRuntimeDependencies = {
    * artifact locally, instead of claiming to be a platform it is not.
    */
   spawnArtifactProcess: typeof spawnWithIsolation;
+  /**
+   * Stop an isolated run's process where it actually lives. Overridable for
+   * the same reason the spawn is: a test drives the real isolation decision
+   * without a runtime host to ssh to.
+   */
+  stopIsolatedArtifact: typeof stopIsolatedArtifactProcess;
 };
 
 let runtimeDependencyOverrides: Partial<FlowArtifactRuntimeDependencies> | undefined;
@@ -147,6 +161,8 @@ function runtimeDependencies(): FlowArtifactRuntimeDependencies {
     getService: runtimeDependencyOverrides?.getService ?? getVaultService,
     broker: runtimeDependencyOverrides?.broker,
     spawnArtifactProcess: runtimeDependencyOverrides?.spawnArtifactProcess ?? spawnWithIsolation,
+    stopIsolatedArtifact:
+      runtimeDependencyOverrides?.stopIsolatedArtifact ?? stopIsolatedArtifactProcess,
   };
 }
 
@@ -692,11 +708,21 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
+/**
+ * The command sshd runs for an isolated artifact.
+ *
+ * When `pidFile` is given the shell records its OWN pid there before `exec`,
+ * and `exec` replaces that shell -- so the recorded pid IS the artifact's. That
+ * is the only handle a stop has on the remote process: `ssh -T` allocates no
+ * tty, so sshd never signals the command when the client goes away, and killing
+ * the local client leaves the artifact running (verify-58).
+ */
 function remoteArtifactCommand(params: {
   command: string;
   args: string[];
   cwd: string;
   env: Record<string, string>;
+  pidFile?: string;
 }): string {
   const assignments = Object.entries(params.env)
     .sort(([left], [right]) => left.localeCompare(right))
@@ -706,6 +732,9 @@ function remoteArtifactCommand(params: {
     "--",
     shellQuote(params.cwd),
     "&&",
+    ...(params.pidFile
+      ? ["printf", "'%s\\n'", '"$$"', ">", shellQuote(params.pidFile), "&&"]
+      : []),
     "exec",
     "/usr/bin/env",
     "-i",
@@ -714,6 +743,62 @@ function remoteArtifactCommand(params: {
     shellQuote(params.command),
     ...params.args.map(shellQuote),
   ].join(" ");
+}
+
+/**
+ * The script a stop runs on the runtime host, as the run's own principal.
+ *
+ * Signals the process GROUP first (an artifact that spawned children leaves
+ * them behind otherwise), then the process, then waits for it to actually go
+ * before escalating. Exits non-zero while the process is still alive, so the
+ * caller can record that the stop was not confirmed rather than assume it.
+ */
+export function buildRemoteArtifactStopScript(params: {
+  pidFile: string;
+  graceMs?: number;
+}): string {
+  const file = shellQuote(params.pidFile);
+  const tries = Math.max(1, Math.round((params.graceMs ?? 5_000) / 250));
+  return [
+    `pid=$(cat ${file} 2>/dev/null || true)`,
+    `if [ -z "$pid" ]; then exit 0; fi`,
+    `kill -TERM -"$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true`,
+    `i=0`,
+    `while [ $i -lt ${tries} ]; do`,
+    `  if ! kill -0 "$pid" 2>/dev/null; then rm -f ${file}; exit 0; fi`,
+    `  i=$((i+1)); sleep 0.25`,
+    `done`,
+    `kill -KILL -"$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true`,
+    `if kill -0 "$pid" 2>/dev/null; then exit 1; fi`,
+    `rm -f ${file}; exit 0`,
+  ].join("\n");
+}
+
+/**
+ * Reach the remote process as the run's own principal and stop it. Resolves
+ * true when the host confirmed the process is gone.
+ */
+function stopIsolatedArtifactProcess(params: {
+  isolation: RuntimeIsolation;
+  pidFile: string;
+}): Promise<boolean> {
+  const isolation = params.isolation;
+  if (isolation.mode !== "isolated") return Promise.resolve(true);
+  const script = buildRemoteArtifactStopScript({ pidFile: params.pidFile });
+  return new Promise<boolean>((resolve) => {
+    const child = spawn("ssh", runtimeSshArgs(isolation.principal, script), {
+      env: {
+        PATH: DEFAULT_FLOW_PATH,
+        HOME: homedir(),
+        LANG: "C.UTF-8",
+        LC_ALL: "C.UTF-8",
+      },
+      windowsHide: true,
+    });
+    child.stdin.end();
+    child.on("error", () => resolve(false));
+    child.on("close", (code) => resolve(code === 0));
+  });
 }
 
 function runtimeSshArgs(principal: IsolatedAgentRuntimePrincipal, command: string): string[] {
@@ -754,6 +839,8 @@ function spawnWithIsolation(params: {
   args: string[];
   cwd: string;
   env: Record<string, string>;
+  /** Where the remote shell records its pid, so a stop can reach it. */
+  pidFile?: string;
 }): ChildProcessWithoutNullStreams {
   if (params.isolation.mode === "direct") {
     return spawn(params.command, params.args, {
@@ -1412,6 +1499,10 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
     triggerSmoke ? artifact.env?.[FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV] : undefined,
   );
   nodeFs.mkdirSync(appDataDir, { recursive: true });
+  // The runtime principal already has this directory as an additional
+  // workspace, so it is somewhere the remote shell can write and a stop can
+  // read back through the same principal.
+  const remotePidFile = nodePath.join(appDataDir, `artifact-${run.id}.pid`);
   const triggerConfigPath = resolveArtifactConfigPath({
     artifact,
     workspaceId: run.workspaceId,
@@ -1470,6 +1561,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
       args: artifact.args ?? [],
       cwd,
       env: environment,
+      pidFile: remotePidFile,
     });
   } catch (cause) {
     await vaultInvocation?.cleanup();
@@ -1487,7 +1579,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
 
   let cleanupPromise: Promise<void> | undefined;
   const cleanup = () => (cleanupPromise ??= vaultInvocation!.cleanup());
-  const active: ActiveArtifact = { child, stopping: false, cleanup };
+  const active: ActiveArtifact = { child, stopping: false, cleanup, isolation, remotePidFile };
   activeArtifacts.set(run.id, active);
 
   appendRuntimeEvent(run.id, "artifact_started", {
@@ -1760,6 +1852,10 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     resumeSmoke ? artifact.env?.[FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV] : undefined,
   );
   nodeFs.mkdirSync(appDataDir, { recursive: true });
+  // The runtime principal already has this directory as an additional
+  // workspace, so it is somewhere the remote shell can write and a stop can
+  // read back through the same principal.
+  const remotePidFile = nodePath.join(appDataDir, `artifact-${run.id}.pid`);
   const resumeConfigPath = resolveArtifactConfigPath({
     artifact,
     workspaceId: run.workspaceId,
@@ -1832,6 +1928,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
         configPath: resumeConfigPath,
         vaultDescriptors: vaultInvocation.descriptors,
       }),
+      pidFile: remotePidFile,
     });
   } catch (cause) {
     await vaultInvocation?.cleanup();
@@ -1849,7 +1946,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
 
   let cleanupPromise: Promise<void> | undefined;
   const cleanup = () => (cleanupPromise ??= vaultInvocation!.cleanup());
-  const active: ActiveArtifact = { child, stopping: false, cleanup };
+  const active: ActiveArtifact = { child, stopping: false, cleanup, isolation, remotePidFile };
   activeArtifacts.set(run.id, active);
 
   appendRuntimeEvent(run.id, "artifact_resumed", {
@@ -1926,6 +2023,24 @@ export async function stopArtifactRun(
     activeArtifacts.delete(runId);
   }
 
+  // An isolated artifact is NOT the process this object holds -- that is the
+  // local ssh client. `ssh -T` allocates no tty, so sshd never signals the
+  // remote command when the client dies: killing the client left the artifact
+  // running with the run row already reading `stopped` (verify-58). So the
+  // remote process is signalled where it lives, through the run's own
+  // principal, and the outcome is recorded rather than assumed.
+  let remoteStopConfirmed: boolean | null = null;
+  if (active?.isolation?.mode === "isolated" && active.remotePidFile) {
+    try {
+      remoteStopConfirmed = await runtimeDependencies().stopIsolatedArtifact({
+        isolation: active.isolation,
+        pidFile: active.remotePidFile,
+      });
+    } catch {
+      remoteStopConfirmed = false;
+    }
+  }
+
   const stopped = await finishRun(
     runId,
     "stopped",
@@ -1933,6 +2048,9 @@ export async function stopArtifactRun(
     {
       reason,
       hadActiveProcess: Boolean(active),
+      // null when the run was not isolated, so "no remote process to confirm"
+      // is distinguishable from "the host did not confirm it went".
+      remoteStopConfirmed,
     },
     reason,
   );
