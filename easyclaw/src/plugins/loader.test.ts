@@ -1393,42 +1393,44 @@ module.exports = {
         };
       },
     },
-    {
-      name: "does not reuse cached registries across gateway subagent binding modes",
-      setup: () => {
-        useNoBundledPlugins();
-        const plugin = writePlugin({
-          id: "cache-gateway-bindable",
-          filename: "cache-gateway-bindable.cjs",
-          body: `module.exports = { id: "cache-gateway-bindable", register() {} };`,
-        });
-
-        const options = {
-          workspaceDir: plugin.dir,
-          config: {
-            plugins: {
-              allow: ["cache-gateway-bindable"],
-              load: {
-                paths: [plugin.file],
-              },
-            },
-          },
-        };
-
-        return {
-          loadFirst: () => loadOpenClawPlugins(options),
-          loadVariant: () =>
-            loadOpenClawPlugins({
-              ...options,
-              runtimeOptions: {
-                allowGatewaySubagentBinding: true,
-              },
-            }),
-        };
-      },
-    },
   ])("$name", ({ setup }) => {
     expectCacheMissThenHit(setup());
+  });
+
+  it("[BEHAVIOUR] serves every gateway binding mode from ONE registration, not one per mode", () => {
+    // The binding flags have been no-ops since the plugin runtime became
+    // late-binding for every caller (plugins/runtime/index.ts), but the cache
+    // key still partitioned on them, so the gateway's boot pass and every
+    // caller with a different flag set ran register() again for every plugin:
+    // four passes per boot on mai (operator ruling 2026-08-30: register once).
+    useNoBundledPlugins();
+    const plugin = writePlugin({
+      id: "cache-gateway-bindable",
+      filename: "cache-gateway-bindable.cjs",
+      body: `module.exports = { id: "cache-gateway-bindable", register() {} };`,
+    });
+    const options = {
+      workspaceDir: plugin.dir,
+      config: {
+        plugins: {
+          allow: ["cache-gateway-bindable"],
+          load: {
+            paths: [plugin.file],
+          },
+        },
+      },
+    };
+
+    const first = loadOpenClawPlugins(options);
+    const bindable = loadOpenClawPlugins({
+      ...options,
+      runtimeOptions: {
+        allowGatewaySubagentBinding: true,
+        allowGatewaySessionInputBinding: true,
+        allowGatewayConnectionsBinding: true,
+      },
+    });
+    expect(bindable).toBe(first);
   });
 
   it("evicts least recently used registries when the loader cache exceeds its cap", () => {

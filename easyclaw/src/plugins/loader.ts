@@ -6,7 +6,7 @@ import type { ChannelPlugin } from "../channels/plugins/types.js";
 import { isChannelConfigured } from "../config/channel-configured.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
-import type { GatewayRequestHandler } from "../gateway/server-methods/types.js";
+import type { GatewayRequestHandler, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isGatewayProcess } from "../infra/gateway-process-context.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -30,7 +30,12 @@ import { initializeGlobalHookRunner } from "./hook-runner-global.js";
 import { clearPluginInteractiveHandlers } from "./interactive.js";
 import { loadPluginManifestRegistry } from "./manifest-registry.js";
 import { isPathInside, safeStatSync } from "./path-safety.js";
-import { createPluginRegistry, type PluginRecord, type PluginRegistry } from "./registry.js";
+import {
+  createEmptyPluginRegistry,
+  createPluginRegistry,
+  type PluginRecord,
+  type PluginRegistry,
+} from "./registry.js";
 import { resolvePluginCacheInputs } from "./roots.js";
 import { setActivePluginRegistry } from "./runtime.js";
 import type { CreatePluginRuntimeOptions } from "./runtime/index.js";
@@ -108,18 +113,81 @@ export class PluginLoadFailureError extends Error {
   }
 }
 
-type CachedPluginState = {
-  registry: PluginRegistry;
+/**
+ * One REGISTRATION per plugin per process (operator ruling, 2026-08-30).
+ *
+ * A generation is the full registry for one set of discovery inputs -- the
+ * workspace, the plugins config and installs, the env the roots resolve
+ * against, and the two channel-mode flags -- built by discovering every
+ * candidate and calling each plugin's `register()` exactly once. Every caller
+ * then reads a VIEW of it: `onlyPluginIds` is a filter over the generation,
+ * an activating caller installs the hook runner from the view, a
+ * provider-snapshot caller reads the same providers without activating. The
+ * runtime binding flags never partition anything: the plugin runtime has been
+ * late-binding to the gateway for every caller since the flags became no-ops
+ * (`plugins/runtime/index.ts`), so a registration made for one caller serves
+ * all of them.
+ *
+ * Before this, the cache key also carried the caller's plugin-id scope and the
+ * three binding flags, so the gateway boot, the model-catalogue snapshot, the
+ * web-search snapshot and the last full wiring each ran `register()` for every
+ * plugin: four passes per boot on mai, four `inbound_claim` hooks, and a
+ * process-wide slot that threw on the second pass took the gateway down
+ * (deploy 63). Every `globalThis.__*` one-shot guard in the plugin's boot
+ * existed for those passes.
+ *
+ * `globalsInstalled` says whether the build published the process-wide side
+ * effects of registration (commands, interactive handlers, the memory prompt
+ * section). A generation first built by a NON-activating caller suppresses
+ * them, exactly as a snapshot load always has; the first activating caller
+ * then rebuilds once with them installed. On the gateway the boot pass is the
+ * first load, so that rebuild never happens there.
+ */
+type PluginGeneration = {
+  key: string;
+  /** Candidate roots already processed (registered, disabled, overridden or failed). */
+  processedRoots: Set<string>;
+  /** Candidate order for these inputs, so a view lists plugins as one load would. */
+  candidateIndex: Map<string, number>;
+  /**
+   * The one registry every plugin of this generation registers into, so the
+   * cross-plugin rules (a gateway method or an HTTP route already taken, a
+   * duplicate plugin id) run at registration exactly as they always did; a
+   * view is a filter over it by plugin id. Created by the first build with
+   * that build's logger, runtime and core handlers.
+   */
+  registry: PluginRegistry | null;
+  createApi: ReturnType<typeof createPluginRegistry>["createApi"] | null;
+  seenIds: Map<string, PluginRecord["origin"]>;
+  selectedMemoryPluginId: string | null;
+  memorySlotMatched: boolean;
+  /** True once an unscoped build has processed every candidate. */
+  complete: boolean;
   memoryPromptBuilder: ReturnType<typeof getMemoryPromptSectionBuilder>;
+  globalsInstalled: boolean;
+  views: Map<string, PluginRegistry>;
 };
+
+function createGeneration(key: string, globalsInstalled: boolean): PluginGeneration {
+  return {
+    key,
+    processedRoots: new Set(),
+    candidateIndex: new Map(),
+    registry: null,
+    createApi: null,
+    seenIds: new Map(),
+    selectedMemoryPluginId: null,
+    memorySlotMatched: false,
+    complete: false,
+    memoryPromptBuilder: undefined,
+    globalsInstalled,
+    views: new Map(),
+  };
+}
 
 const MAX_PLUGIN_REGISTRY_CACHE_ENTRIES = 128;
 let pluginRegistryCacheEntryCap = MAX_PLUGIN_REGISTRY_CACHE_ENTRIES;
-const registryCache = new Map<string, CachedPluginState>();
-// Read-only provider-enumeration snapshots, keyed by the same plugin-set cache key as
-// `registryCache`. Kept separate so a non-activating snapshot can never be returned to
-// an activating caller (which would leave commands unregistered). See `cacheProviderSnapshot`.
-const providerSnapshotCache = new Map<string, PluginRegistry>();
+const generationCache = new Map<string, PluginGeneration>();
 const openAllowlistWarningCache = new Set<string>();
 const LAZY_RUNTIME_REFLECTION_KEYS = [
   "version",
@@ -140,8 +208,7 @@ const LAZY_RUNTIME_REFLECTION_KEYS = [
 ] as const satisfies readonly (keyof PluginRuntime)[];
 
 export function clearPluginLoaderCache(): void {
-  registryCache.clear();
-  providerSnapshotCache.clear();
+  generationCache.clear();
   openAllowlistWarningCache.clear();
   clearMemoryPromptSection();
 }
@@ -177,70 +244,38 @@ export const __testing = {
   },
 };
 
-function getCachedPluginRegistry(cacheKey: string): CachedPluginState | undefined {
-  const cached = registryCache.get(cacheKey);
+function getCachedGeneration(key: string): PluginGeneration | undefined {
+  const cached = generationCache.get(key);
   if (!cached) {
     return undefined;
   }
-  // Refresh insertion order so frequently reused registries survive eviction.
-  registryCache.delete(cacheKey);
-  registryCache.set(cacheKey, cached);
+  generationCache.delete(key);
+  generationCache.set(key, cached);
   return cached;
 }
 
-function setCachedPluginRegistry(cacheKey: string, state: CachedPluginState): void {
-  if (registryCache.has(cacheKey)) {
-    registryCache.delete(cacheKey);
+function setCachedGeneration(key: string, generation: PluginGeneration): void {
+  if (generationCache.has(key)) {
+    generationCache.delete(key);
   }
-  registryCache.set(cacheKey, state);
-  while (registryCache.size > pluginRegistryCacheEntryCap) {
-    const oldestKey = registryCache.keys().next().value;
+  generationCache.set(key, generation);
+  while (generationCache.size > pluginRegistryCacheEntryCap) {
+    const oldestKey = generationCache.keys().next().value;
     if (!oldestKey) {
       break;
     }
-    registryCache.delete(oldestKey);
-  }
-}
-
-function getCachedProviderSnapshot(cacheKey: string): PluginRegistry | undefined {
-  const cached = providerSnapshotCache.get(cacheKey);
-  if (!cached) {
-    return undefined;
-  }
-  // Refresh insertion order so frequently reused snapshots survive eviction.
-  providerSnapshotCache.delete(cacheKey);
-  providerSnapshotCache.set(cacheKey, cached);
-  return cached;
-}
-
-function setCachedProviderSnapshot(cacheKey: string, registry: PluginRegistry): void {
-  if (providerSnapshotCache.has(cacheKey)) {
-    providerSnapshotCache.delete(cacheKey);
-  }
-  providerSnapshotCache.set(cacheKey, registry);
-  while (providerSnapshotCache.size > pluginRegistryCacheEntryCap) {
-    const oldestKey = providerSnapshotCache.keys().next().value;
-    if (!oldestKey) {
-      break;
-    }
-    providerSnapshotCache.delete(oldestKey);
+    generationCache.delete(oldestKey);
   }
 }
 
 function buildCacheKey(params: {
-  workspaceDir?: string;
   plugins: NormalizedPluginsConfig;
   installs?: Record<string, PluginInstallRecord>;
   env: NodeJS.ProcessEnv;
-  onlyPluginIds?: string[];
   includeSetupOnlyChannelPlugins?: boolean;
   preferSetupRuntimeForChannelPlugins?: boolean;
-  runtimeSubagentMode?: "default" | "explicit" | "gateway-bindable";
-  runtimeSessionInputMode?: "default" | "explicit" | "gateway-bindable";
-  runtimeConnectionsMode?: "default" | "explicit" | "gateway-bindable";
 }): string {
   const { roots, loadPaths } = resolvePluginCacheInputs({
-    workspaceDir: params.workspaceDir,
     loadPaths: params.plugins.loadPaths,
     env: params.env,
   });
@@ -260,7 +295,6 @@ function buildCacheKey(params: {
       },
     ]),
   );
-  const scopeKey = JSON.stringify(params.onlyPluginIds ?? []);
   const setupOnlyKey = params.includeSetupOnlyChannelPlugins === true ? "setup-only" : "runtime";
   const startupChannelMode =
     params.preferSetupRuntimeForChannelPlugins === true ? "prefer-setup" : "full";
@@ -268,7 +302,7 @@ function buildCacheKey(params: {
     ...params.plugins,
     installs,
     loadPaths,
-  })}::${scopeKey}::${setupOnlyKey}::${startupChannelMode}::${params.runtimeSubagentMode ?? "default"}::${params.runtimeSessionInputMode ?? "default"}::${params.runtimeConnectionsMode ?? "default"}`;
+  })}::${setupOnlyKey}::${startupChannelMode}`;
 }
 
 function normalizeScopedPluginIds(ids?: string[]): string[] | undefined {
@@ -744,96 +778,56 @@ function activatePluginRegistry(registry: PluginRegistry, cacheKey: string): voi
   initializeGlobalHookRunner(registry);
 }
 
-export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegistry {
-  // Snapshot (non-activating) loads must disable the cache to avoid storing a registry
-  // whose commands were never globally registered.
-  if (options.activate === false && options.cache !== false) {
-    throw new Error(
-      "loadOpenClawPlugins: activate:false requires cache:false to prevent command registry divergence",
-    );
-  }
+type RegistryBuild = {
+  /** The generation key the allow-list warning cache and the active-registry key are scoped by. */
+  cacheKey: string;
+  /**
+   * Publish the process-wide side effects of registration (commands,
+   * interactive handlers, the memory prompt section) and trace the boot. False
+   * for a non-activating first build, which must leave a running gateway's
+   * command table intact.
+   */
+  installGlobals: boolean;
+  /** Register only these plugins now; the others stay unprocessed until a caller asks for them. */
+  scopedIds?: string[];
+  /** Where the registrations land. */
+  generation: PluginGeneration;
+  /** The discovery the generation key was derived from, so it is walked once per call. */
+  discovery: ReturnType<typeof discoverOpenClawPlugins>;
+  manifestRegistry: ReturnType<typeof loadPluginManifestRegistry>;
+};
+
+/**
+ * Discover every candidate for these inputs and register each plugin the
+ * generation has not processed yet -- once, into its own registry slice. A
+ * scoped call registers only the plugins it names (a utility process never
+ * imports the bundle it did not ask for); an unscoped call completes the
+ * generation. The caching, scoping and activation decisions are the
+ * orchestrator's (`loadOpenClawPlugins`); this function only registers.
+ */
+function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): void {
+  const generation = build.generation;
   const env = options.env ?? process.env;
-  // Test env: default-disable plugins unless explicitly configured.
-  // This keeps unit/gateway suites fast and avoids loading heavyweight plugin deps by accident.
   const cfg = applyTestPluginDefaults(options.config ?? {}, env);
   const logger = options.logger ?? defaultLogger();
   const validateOnly = options.mode === "validate";
   const normalized = normalizePluginsConfig(cfg.plugins);
-  const onlyPluginIds = normalizeScopedPluginIds(options.onlyPluginIds);
+  const onlyPluginIds = normalizeScopedPluginIds(build.scopedIds);
   const onlyPluginIdSet = onlyPluginIds ? new Set(onlyPluginIds) : null;
+  const firstBuild = generation.registry === null;
   const includeSetupOnlyChannelPlugins = options.includeSetupOnlyChannelPlugins === true;
   const preferSetupRuntimeForChannelPlugins = options.preferSetupRuntimeForChannelPlugins === true;
-  const shouldActivate = options.activate !== false;
-  // NOTE: `activate` is intentionally excluded from the cache key. All non-activating
-  // (snapshot) callers pass `cache: false` via loadOnboardingPluginRegistry(), so they
-  // never read from or write to the cache. Including `activate` here would be misleading
-  // — it would imply mixed-activate caching is supported, when in practice it is not.
-  const cacheKey = buildCacheKey({
-    workspaceDir: options.workspaceDir,
-    plugins: normalized,
-    installs: cfg.plugins?.installs,
-    env,
-    onlyPluginIds,
-    includeSetupOnlyChannelPlugins,
-    preferSetupRuntimeForChannelPlugins,
-    runtimeSubagentMode:
-      options.runtimeOptions?.allowGatewaySubagentBinding === true
-        ? "gateway-bindable"
-        : options.runtimeOptions?.subagent
-          ? "explicit"
-          : "default",
-    runtimeSessionInputMode:
-      options.runtimeOptions?.allowGatewaySessionInputBinding === true
-        ? "gateway-bindable"
-        : options.runtimeOptions?.sessionInput
-          ? "explicit"
-          : "default",
-    runtimeConnectionsMode:
-      options.runtimeOptions?.allowGatewayConnectionsBinding === true
-        ? "gateway-bindable"
-        : options.runtimeOptions?.connections
-          ? "explicit"
-          : "default",
-  });
-  const cacheEnabled = options.cache !== false;
-  if (cacheEnabled) {
-    const cached = getCachedPluginRegistry(cacheKey);
-    if (cached) {
-      restoreMemoryPromptSection(cached.memoryPromptBuilder);
-      if (shouldActivate) {
-        activatePluginRegistry(cached.registry, cacheKey);
-      }
-      return cached.registry;
-    }
-  }
+  const shouldActivate = build.installGlobals;
+  const cacheKey = build.cacheKey;
 
-  // Read-only provider-enumeration snapshots (suppression + model discovery) run on the
-  // per-turn hot path. They are non-activating, so they cannot use `registryCache`; without
-  // a cache they re-run the full register() loop every call (~180ms for ~45 plugins, which
-  // blocks the event loop). Serve them from a dedicated snapshot cache instead. Snapshot
-  // loads do not mutate process-global prompt state (per-plugin save/restore below), so a
-  // cache hit that skips the loop is behaviourally equivalent.
-  const useProviderSnapshotCache = options.cacheProviderSnapshot === true && !shouldActivate;
-  if (useProviderSnapshotCache) {
-    const cachedSnapshot = getCachedProviderSnapshot(cacheKey);
-    if (cachedSnapshot) {
-      return cachedSnapshot;
-    }
-  }
-
-  // Clear previously registered plugin state before reloading.
-  // Skip for non-activating (snapshot) loads to avoid wiping commands from other plugins.
+  // Clear previously registered process-wide state before publishing a new
+  // set. Skipped for a non-activating build so a running gateway's commands
+  // stay intact.
   if (shouldActivate) {
     clearPluginCommands();
     clearPluginInteractiveHandlers();
     clearMemoryPromptSection();
   }
-
-  // Lazy: avoid creating the Jiti loader when all plugins are disabled (common in unit tests).
-  // [G1 patch] Persist Jiti loaders across loadOpenClawPlugins calls via globalThis.
-  // Without this, each call creates fresh Jiti instances that recompile all plugin
-  // TypeScript from scratch (vertex-sdk alone takes 26-112s). With persistence,
-  // only the first call pays the compilation cost.
   const jitiLoaders: Map<string, ReturnType<typeof createJiti>> = ((
     globalThis as Record<string, unknown>
   ).__jitiLoaderCache ??= new Map()) as Map<string, ReturnType<typeof createJiti>>;
@@ -958,28 +952,23 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
     },
   });
 
-  const { registry, createApi } = createPluginRegistry({
-    logger,
-    runtime,
-    coreGatewayHandlers: options.coreGatewayHandlers as Record<string, GatewayRequestHandler>,
-    suppressGlobalCommands: !shouldActivate,
-  });
+  if (!generation.registry || !generation.createApi) {
+    const created = createPluginRegistry({
+      logger,
+      runtime,
+      coreGatewayHandlers: options.coreGatewayHandlers as Record<string, GatewayRequestHandler>,
+      suppressGlobalCommands: !shouldActivate,
+    });
+    generation.registry = created.registry;
+    generation.createApi = created.createApi;
+  }
+  const registry = generation.registry;
+  const createApi = generation.createApi;
 
-  const discovery = discoverOpenClawPlugins({
-    workspaceDir: options.workspaceDir,
-    extraPaths: normalized.loadPaths,
-    cache: options.cache,
-    env,
-  });
-  const manifestRegistry = loadPluginManifestRegistry({
-    config: cfg,
-    workspaceDir: options.workspaceDir,
-    cache: options.cache,
-    env,
-    candidates: discovery.candidates,
-    diagnostics: discovery.diagnostics,
-  });
-  pushDiagnostics(registry.diagnostics, manifestRegistry.diagnostics);
+  const { discovery, manifestRegistry } = build;
+  if (firstBuild) {
+    pushDiagnostics(registry.diagnostics, manifestRegistry.diagnostics);
+  }
   warnWhenAllowlistIsOpen({
     logger,
     pluginsEnabled: normalized.enabled,
@@ -1014,10 +1003,13 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
     });
   });
 
-  const seenIds = new Map<string, PluginRecord["origin"]>();
+  if (generation.candidateIndex.size === 0) {
+    orderedCandidates.forEach((candidate, index) => {
+      generation.candidateIndex.set(candidate.rootDir, index);
+    });
+  }
+  const seenIds = generation.seenIds;
   const memorySlot = normalized.slots.memory;
-  let selectedMemoryPluginId: string | null = null;
-  let memorySlotMatched = false;
 
   // [boot trace] Per-plugin load/register timing — emit only for the real
   // activating gateway boot (skip snapshot/validate/test loads, which are quiet
@@ -1033,11 +1025,17 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
       continue;
     }
     const pluginId = manifestRecord.id;
+    // A root this generation has processed, whatever the outcome, is never
+    // touched again: that is the one-registration rule.
+    if (generation.processedRoots.has(candidate.rootDir)) {
+      continue;
+    }
     // Filter again at import time as a final guard. The earlier manifest filter keeps
     // warnings scoped; this one prevents loading/registering anything outside the scope.
     if (onlyPluginIdSet && !onlyPluginIdSet.has(pluginId)) {
       continue;
     }
+    generation.processedRoots.add(candidate.rootDir);
     const existingOrigin = seenIds.get(pluginId);
     if (existingOrigin) {
       const record = createPluginRecord({
@@ -1202,7 +1200,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
         id: record.id,
         kind: "memory",
         slot: memorySlot,
-        selectedId: selectedMemoryPluginId,
+        selectedId: generation.selectedMemoryPluginId,
       });
       if (!earlyMemoryDecision.enabled) {
         record.enabled = false;
@@ -1344,7 +1342,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
     record.kind = definition?.kind ?? record.kind;
 
     if (record.kind === "memory" && memorySlot === record.id) {
-      memorySlotMatched = true;
+      generation.memorySlotMatched = true;
     }
 
     if (registrationMode === "full") {
@@ -1352,7 +1350,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
         id: record.id,
         kind: record.kind,
         slot: memorySlot,
-        selectedId: selectedMemoryPluginId,
+        selectedId: generation.selectedMemoryPluginId,
       });
 
       if (!memoryDecision.enabled) {
@@ -1365,7 +1363,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
       }
 
       if (memoryDecision.selected && record.kind === "memory") {
-        selectedMemoryPluginId = record.id;
+        generation.selectedMemoryPluginId = record.id;
       }
     }
 
@@ -1446,7 +1444,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
 
   // Scoped snapshot loads may intentionally omit the configured memory plugin, so only
   // emit the missing-memory diagnostic for full registry loads.
-  if (!onlyPluginIdSet && typeof memorySlot === "string" && !memorySlotMatched) {
+  if (!onlyPluginIdSet && typeof memorySlot === "string" && !generation.memorySlotMatched) {
     registry.diagnostics.push({
       level: "warn",
       message: `memory slot plugin not found or not marked as memory: ${memorySlot}`,
@@ -1460,21 +1458,219 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
     env,
   });
 
-  maybeThrowOnPluginLoadError(registry, options.throwOnLoadError);
+  if (!onlyPluginIdSet) {
+    generation.complete = true;
+  }
+}
 
-  if (cacheEnabled) {
-    setCachedPluginRegistry(cacheKey, {
-      registry,
-      memoryPromptBuilder: getMemoryPromptSectionBuilder(),
+/**
+ * The view of a generation one caller sees: the plugins it asked for and
+ * nothing else, with the registration ENTRIES shared (the same tool
+ * factories, hook handlers, routes and method handlers, so a hook runner or
+ * a tool list built from any view is the one built from the generation), and
+ * the core-method refusal applied for a caller that owns core handlers.
+ */
+function buildRegistryView(
+  generation: PluginGeneration,
+  params: { onlyPluginIds?: string[]; coreGatewayHandlers?: Record<string, GatewayRequestHandler> },
+): PluginRegistry {
+  const full = generation.registry ?? createEmptyPluginRegistry();
+  const scope = params.onlyPluginIds ? new Set(params.onlyPluginIds) : null;
+  const keep = (pluginId: string | undefined) =>
+    !scope || (pluginId !== undefined && scope.has(pluginId));
+  const order = (record: PluginRecord) =>
+    generation.candidateIndex.get(record.rootDir ?? "") ?? Number.MAX_SAFE_INTEGER;
+  const plugins = full.plugins
+    .filter((record) => keep(record.id))
+    .toSorted((left, right) => order(left) - order(right));
+  const coreMethods = new Set(Object.keys(params.coreGatewayHandlers ?? {}));
+  const diagnostics = full.diagnostics.filter(
+    (diagnostic) => diagnostic.pluginId === undefined || keep(diagnostic.pluginId),
+  );
+  const gatewayHandlers: GatewayRequestHandlers = {};
+  for (const record of plugins) {
+    for (const method of record.gatewayMethods) {
+      // A caller that owns core handlers the registration never saw (a
+      // generation a snapshot built first) gets the same refusal, by name.
+      if (coreMethods.has(method)) {
+        diagnostics.push({
+          level: "error",
+          pluginId: record.id,
+          source: record.source,
+          message: `gateway method already registered: ${method}`,
+        });
+        continue;
+      }
+      const handler = full.gatewayHandlers[method];
+      if (handler) {
+        gatewayHandlers[method] = handler;
+      }
+    }
+  }
+  return {
+    ...full,
+    plugins,
+    tools: full.tools.filter((entry) => keep(entry.pluginId)),
+    hooks: full.hooks.filter((entry) => keep(entry.pluginId)),
+    typedHooks: full.typedHooks.filter((entry) => keep(entry.pluginId)),
+    channels: full.channels.filter((entry) => keep(entry.pluginId)),
+    channelSetups: full.channelSetups.filter((entry) => keep(entry.pluginId)),
+    providers: full.providers.filter((entry) => keep(entry.pluginId)),
+    speechProviders: full.speechProviders.filter((entry) => keep(entry.pluginId)),
+    mediaUnderstandingProviders: full.mediaUnderstandingProviders.filter((entry) =>
+      keep(entry.pluginId),
+    ),
+    imageGenerationProviders: full.imageGenerationProviders.filter((entry) =>
+      keep(entry.pluginId),
+    ),
+    webSearchProviders: full.webSearchProviders.filter((entry) => keep(entry.pluginId)),
+    gatewayHandlers,
+    httpRoutes: full.httpRoutes.filter((entry) => keep(entry.pluginId)),
+    cliRegistrars: full.cliRegistrars.filter((entry) => keep(entry.pluginId)),
+    services: full.services.filter((entry) => keep(entry.pluginId)),
+    commands: full.commands.filter((entry) => keep(entry.pluginId)),
+    conversationBindingResolvedHandlers: full.conversationBindingResolvedHandlers.filter((entry) =>
+      keep(entry.pluginId),
+    ),
+    diagnostics,
+  };
+}
+
+/**
+ * Discover once, and key the generation on WHAT WAS FOUND plus what decides
+ * how it registers: the candidate set (root, origin, source, workspace), the
+ * normalised plugins config (enable state, hook policy, per-plugin config),
+ * the install records and the two channel-mode flags. Two callers whose inputs
+ * differ only in a workspace that holds no plugins of its own, or in a binding
+ * flag, or in a scope, resolve to the same generation -- which is what makes
+ * "once per process" hold across agents and turns, not only across the boot's
+ * four passes.
+ */
+function discoverForGeneration(options: PluginLoadOptions, cfg: OpenClawConfig, env: NodeJS.ProcessEnv) {
+  const normalized = normalizePluginsConfig(cfg.plugins);
+  const discovery = discoverOpenClawPlugins({
+    workspaceDir: options.workspaceDir,
+    extraPaths: normalized.loadPaths,
+    cache: options.cache,
+    env,
+  });
+  const manifestRegistry = loadPluginManifestRegistry({
+    config: cfg,
+    workspaceDir: options.workspaceDir,
+    cache: options.cache,
+    env,
+    candidates: discovery.candidates,
+    diagnostics: discovery.diagnostics,
+  });
+  const candidateSet = discovery.candidates
+    .map(
+      (candidate) =>
+        `${candidate.rootDir}|${candidate.origin}|${candidate.source}|${candidate.workspaceDir ?? ""}`,
+    )
+    .toSorted()
+    .join(",");
+  const generationKey = `${buildCacheKey({
+    plugins: normalized,
+    installs: cfg.plugins?.installs,
+    env,
+    includeSetupOnlyChannelPlugins: options.includeSetupOnlyChannelPlugins === true,
+    preferSetupRuntimeForChannelPlugins: options.preferSetupRuntimeForChannelPlugins === true,
+  })}::set=${candidateSet}`;
+  return { discovery, manifestRegistry, generationKey };
+}
+
+function hasExplicitRuntime(options: PluginLoadOptions): boolean {
+  const runtime = options.runtimeOptions;
+  return Boolean(runtime?.subagent || runtime?.sessionInput || runtime?.connections);
+}
+
+export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegistry {
+  // Snapshot (non-activating) loads must disable the cache to avoid storing a registry
+  // whose commands were never globally registered.
+  if (options.activate === false && options.cache !== false) {
+    throw new Error(
+      "loadOpenClawPlugins: activate:false requires cache:false to prevent command registry divergence",
+    );
+  }
+  const env = options.env ?? process.env;
+  const cfg = applyTestPluginDefaults(options.config ?? {}, env);
+  const validateOnly = options.mode === "validate";
+  const onlyPluginIds = normalizeScopedPluginIds(options.onlyPluginIds);
+  const shouldActivate = options.activate !== false;
+  const { discovery, manifestRegistry, generationKey } = discoverForGeneration(options, cfg, env);
+  const coreGatewayHandlers = options.coreGatewayHandlers as
+    | Record<string, GatewayRequestHandler>
+    | undefined;
+
+  // A validation pass registers nothing, and an explicit runtime (tests hand
+  // one in) is a different api surface: both register into a private,
+  // uncached generation exactly as they always did.
+  if (validateOnly || hasExplicitRuntime(options)) {
+    const installGlobals = shouldActivate && !validateOnly;
+    const generation = createGeneration(generationKey, installGlobals);
+    registerCandidates(options, {
+      cacheKey: generationKey,
+      installGlobals,
+      scopedIds: onlyPluginIds,
+      generation,
+      discovery,
+      manifestRegistry,
     });
+    const registry = buildRegistryView(generation, { onlyPluginIds, coreGatewayHandlers });
+    maybeThrowOnPluginLoadError(registry, options.throwOnLoadError);
+    if (installGlobals) {
+      activatePluginRegistry(registry, `${generationKey}::private`);
+    }
+    return registry;
   }
-  if (useProviderSnapshotCache) {
-    setCachedProviderSnapshot(cacheKey, registry);
+
+  let generation = getCachedGeneration(generationKey);
+  // An activating caller with `cache: false` asks for fresh discovery (a plugin
+  // installed since the last build); an activating caller against a generation
+  // a snapshot built rebuilds it, with the globals installed this time.
+  if (
+    !generation ||
+    (shouldActivate && (options.cache === false || !generation.globalsInstalled))
+  ) {
+    generation = createGeneration(generationKey, shouldActivate);
+    setCachedGeneration(generationKey, generation);
   }
+  const known = new Set((generation.registry?.plugins ?? []).map((record) => record.id));
+  const missing = onlyPluginIds
+    ? onlyPluginIds.some((id) => !known.has(id))
+    : !generation.complete;
+  if (missing) {
+    registerCandidates(options, {
+      cacheKey: generationKey,
+      installGlobals: generation.globalsInstalled,
+      scopedIds: onlyPluginIds,
+      generation,
+      discovery,
+      manifestRegistry,
+    });
+    generation.memoryPromptBuilder = getMemoryPromptSectionBuilder();
+    generation.views.clear();
+  }
+
+  const viewKey = `${generationKey}::scope=${onlyPluginIds?.join(",") ?? "*"}::core=${
+    coreGatewayHandlers ? "1" : "0"
+  }`;
+  let view = generation.views.get(viewKey);
+  if (!view) {
+    view = buildRegistryView(generation, { onlyPluginIds, coreGatewayHandlers });
+    // A non-activating caller that opted out of every cache gets a fresh view
+    // object each time, as it got a fresh registry before; nothing was
+    // re-registered to make it.
+    if (options.cache !== false || options.cacheProviderSnapshot === true) {
+      generation.views.set(viewKey, view);
+    }
+  }
+  maybeThrowOnPluginLoadError(view, options.throwOnLoadError);
   if (shouldActivate) {
-    activatePluginRegistry(registry, cacheKey);
+    restoreMemoryPromptSection(generation.memoryPromptBuilder);
+    activatePluginRegistry(view, viewKey);
   }
-  return registry;
+  return view;
 }
 
 function safeRealpathOrResolve(value: string): string {
