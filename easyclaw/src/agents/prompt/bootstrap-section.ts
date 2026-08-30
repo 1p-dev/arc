@@ -1,0 +1,69 @@
+/**
+ * The bootstrap-files block of the context phase: the enabled standard and
+ * custom workspace files under `## <filename>` headings, read through the
+ * stat cache. Split out of builder-hook.ts (plugin-migration chunk 22, the
+ * large-file ruling), bodies verbatim by line range.
+ */
+import * as nodePath from "path";
+import { readFileCached } from "../../infra/file-cache.js";
+import {
+  FORCE_DISABLED_FILES,
+  STANDARD_BOOTSTRAP_FILES,
+  getEnabledCustomFiles,
+  isBootstrapFileEnabled,
+  type PromptConfig,
+} from "../prompt-config/config.js";
+
+// --- Bootstrap files (rendered ourselves under custom mode) ----------
+// Read each enabled bootstrap file from the workspace and concatenate
+// them with simple `## <filename>` headers. No `# Project Context`
+// wrapper, no `## Workspace Files (injected)` preamble. Force-disabled
+// files (SOUL.md / IDENTITY.md / TOOLS.md) are skipped regardless of
+// config, matching the legacy bootstrap-strip patches.
+// Strip HTML comments + the leading H1-that-matches-filename so we can
+// detect "content-empty" files (templates that are only dev comments).
+function hasMeaningfulContent(filename: string, raw: string): boolean {
+  const noComments = raw.replace(/<!--[\s\S]*?-->/g, "");
+  const baseName = filename.replace(/\.md$/i, "");
+  const noTitleH1 = noComments.replace(new RegExp(`^#\\s+${baseName}\\b.*$`, "mi"), "");
+  return noTitleH1.trim().length > 0;
+}
+
+export async function buildBootstrapBlock(params: {
+  promptConfig: PromptConfig;
+  workspaceDir: string;
+  rendersHierarchy: boolean;
+}): Promise<string> {
+  const { promptConfig, workspaceDir, rendersHierarchy } = params;
+  const parts: string[] = [];
+  // STANDARD = ALWAYS_LOADED (BOOTSTRAP.md, for onboarding) + TOGGLEABLE
+  // (AGENTS.md, ROLE.md, USER.md, etc.). isBootstrapFileEnabled returns
+  // true unconditionally for ALWAYS_LOADED so the user can't disable them.
+  // Reads go through the stat-validated file cache: edits still apply on
+  // the very next turn (mtime check per read), missing files skip as
+  // before (readFileCached returns null).
+  for (const filename of STANDARD_BOOTSTRAP_FILES) {
+    if ((FORCE_DISABLED_FILES as readonly string[]).includes(filename)) continue;
+    // AGENTS.md is the third persistent instruction scope. For agents that
+    // get the hierarchy it is rendered by the instruction section below,
+    // right after the site and project files, so all three keep their
+    // locked order under their own scope headings; rendering it here too
+    // would inject it twice. Sandbox and engram agents skip the hierarchy
+    // and keep their own AGENTS.md here, which is all they ever see.
+    if (filename === "AGENTS.md" && rendersHierarchy) continue;
+    if (!isBootstrapFileEnabled(promptConfig, filename)) continue;
+    const content = await readFileCached(nodePath.join(workspaceDir, filename));
+    const trimmed = content?.trim();
+    if (trimmed && hasMeaningfulContent(filename, trimmed)) {
+      parts.push(`## ${filename}\n\n${trimmed}`);
+    }
+  }
+  for (const custom of getEnabledCustomFiles(promptConfig)) {
+    const content = await readFileCached(nodePath.join(workspaceDir, custom));
+    const trimmed = content?.trim();
+    if (trimmed && hasMeaningfulContent(nodePath.basename(custom), trimmed)) {
+      parts.push(`## ${custom}\n\n${trimmed}`);
+    }
+  }
+  return parts.join("\n\n");
+}
