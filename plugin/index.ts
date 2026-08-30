@@ -10,7 +10,6 @@ import { runBootSequence } from "./src/boot/init.js";
 import { setGlobalPluginLogger } from "easy/plugin-sdk/easy-infra";
 import { registerAgentTools } from "./src/register-agent-tools.js";
 import { workspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
-import { registerTraceCommand } from "./src/register/trace-command.js";
 import { registerHttpRoutes } from "./src/register/http-routes.js";
 
 // Hooks
@@ -170,11 +169,8 @@ const teamOrchestration = {
 
     bootTimeSync("register:agent-tools", () => registerAgentTools(api));
 
-    // --- /trace hidden command ---
-    // Creates the debugger agent on demand and tells the user how to use it.
-    // Note: "debug" is a reserved EasyClaw built-in command, so we use "trace".
-    // /trace command moved to src/register/trace-command.ts.
-    registerTraceCommand(api);
+    // The /trace command is the gateway's own core command
+    // (easyclaw/src/agents/registry/trace-command-install.ts, chunk 23).
 
     // HTTP routes moved to src/register/http-routes.ts.
     bootTimeSync("register:http-routes", () => registerHttpRoutes(api, stateDir));

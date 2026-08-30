@@ -30,6 +30,7 @@
  * for the `hooks` CLI listing. The bootstrap filter no longer appears there.
  */
 
+import { registerPluginCommand } from "./command-registration.js";
 import {
   registerInternalHook,
   unregisterInternalHook,
@@ -37,7 +38,11 @@ import {
 } from "../hooks/internal-hooks.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import type { OpenClawPluginApi, PluginHookRegistration } from "./types.js";
+import type {
+  OpenClawPluginApi,
+  OpenClawPluginCommandDefinition,
+  PluginHookRegistration,
+} from "./types.js";
 
 /** The plugin id core registrations carry; never a loaded plugin's. */
 export const CORE_HOOK_PLUGIN_ID = "easy-core";
@@ -50,6 +55,9 @@ type LegacyRegistration = { events: string[]; handler: InternalHookHandler; name
 type CoreRegistrationsState = {
   config: OpenClawPluginApi["config"] | undefined;
   installers: CoreHookInstaller[];
+  /** Commands the gateway registers itself; replayed after every activating
+   *  build, because each one clears the process-wide command table. */
+  commands: OpenClawPluginCommandDefinition[];
   typed: PluginHookRegistration[] | null;
   legacy: LegacyRegistration[] | null;
   /** How many installers the cached registrations were built from. */
@@ -63,6 +71,7 @@ const state = resolveGlobalSingleton<CoreRegistrationsState>(
   () => ({
     config: undefined,
     installers: [],
+    commands: [],
     typed: null,
     legacy: null,
     builtFrom: 0,
@@ -176,4 +185,37 @@ export function resetCoreRegistrationsForTests(): void {
   state.legacy = null;
   state.builtFrom = 0;
   state.registeredLegacy = [];
+}
+
+/**
+ * Commands the gateway registers ITSELF (plugin-migration chunk 23, ruling
+ * R1). Same inversion as the hooks above: the definition module registers
+ * itself from a gateway-only import, nothing here names it, and the loader
+ * replays the list through `installCoreCommands()` after every activating
+ * build -- core AFTER the registry entries, so during a migration window a
+ * plugin-registered copy of the same name wins exactly as it did before the
+ * cutover.
+ */
+export function registerCoreCommand(command: OpenClawPluginCommandDefinition): void {
+  if (!state.commands.some((existing) => existing.name === command.name)) {
+    state.commands.push(command);
+  }
+  installCoreCommands();
+}
+
+export function installCoreCommands(): void {
+  for (const command of state.commands) {
+    const result = registerPluginCommand(CORE_HOOK_PLUGIN_ID, command);
+    if (!result.ok && !result.error?.includes(CORE_HOOK_PLUGIN_ID)) {
+      // A plugin-registered copy of the name is still live: it wins, exactly
+      // as before the cutover. The replay after ITS retirement installs ours.
+      createSubsystemLogger("plugins").debug?.(
+        `core command ${command.name} deferred: ${result.error}`,
+      );
+    }
+  }
+}
+
+export function clearCoreCommandsForTest(): void {
+  state.commands = [];
 }

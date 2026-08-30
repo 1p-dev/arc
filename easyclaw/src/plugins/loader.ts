@@ -18,6 +18,7 @@ import {
 import { resolveUserPath } from "../utils.js";
 import { inspectBundleMcpRuntimeSupport } from "./bundle-mcp.js";
 import { clearPluginCommands } from "./command-registry-state.js";
+import { installCoreCommands } from "./core-registrations.js";
 import {
   applyTestPluginDefaults,
   normalizePluginsConfig,
@@ -780,6 +781,9 @@ function activatePluginRegistry(
 ): void {
   setActivePluginRegistry(registry, cacheKey);
   initializeGlobalHookRunner(registry, config);
+  // The gateway's own commands, appended AFTER the registry's (ruling R1):
+  // every activating build cleared the table, so every activation replays.
+  installCoreCommands();
 }
 
 type RegistryBuild = {

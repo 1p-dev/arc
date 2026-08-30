@@ -1,48 +1,56 @@
 /**
- * What is left of the plugin's voice registrar: the two things only a plugin
- * can supply.
+ * The gateway's voice runtime install (`easyclaw/src/voice/gateway-install.ts`,
+ * moved from the plugin's registrar by plugin-migration chunk 23).
  *
- * The thirteen `voice.*` handlers are core now and their contract is pinned
+ * The thirteen `voice.*` handlers are core and their contract is pinned
  * beside them in `easyclaw/src/gateway/server-methods/voice.rpc.test.ts`. This
- * file covers the invisible prime RUNNER, which needs `api.runtime.subagent`,
- * and the tunnel's boot call. The runner's three outcomes are the ones a caller
- * sees as "the call would not start", so each carries its own message.
+ * file covers the invisible prime RUNNER, which reads the gateway subagent
+ * slot through its getter now, and the tunnel call. The runner's three
+ * outcomes are the ones a caller sees as "the call would not start", so each
+ * carries its own message.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { configureVoicePrimeRuntime, ensureVoiceTunnel } = vi.hoisted(() => ({
+const { configureVoicePrimeRuntime, ensureVoiceTunnel, subagentHolder } = vi.hoisted(() => ({
   configureVoicePrimeRuntime: vi.fn(),
   ensureVoiceTunnel: vi.fn(),
+  subagentHolder: { current: undefined as unknown },
 }));
 
-vi.mock("easy/plugin-sdk/easy-voice", () => ({
+vi.mock("../../easyclaw/src/voice/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   configureVoicePrimeRuntime,
+}));
+vi.mock("../../easyclaw/src/voice/tunnel-runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   ensureVoiceTunnel,
 }));
+vi.mock("../../easyclaw/src/plugins/runtime/index.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getGatewaySubagentRuntime: () => subagentHolder.current,
+}));
 
-import { installVoiceTunnelAndRpcs } from "../../plugin/src/rpc/voice.js";
+import { installGatewayVoiceRuntime } from "../../easyclaw/src/voice/gateway-install.js";
 
 const logger = { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() };
 
 function install(waitResult: Record<string, unknown> = { status: "ok" }) {
   const run = vi.fn().mockResolvedValue({ runId: "voice-prime-run" });
   const waitForRun = vi.fn().mockResolvedValue(waitResult);
-  installVoiceTunnelAndRpcs({
-    logger,
-    runtime: { subagent: { run, waitForRun } },
-  } as never);
+  subagentHolder.current = { run, waitForRun };
+  installGatewayVoiceRuntime(logger);
   const runPrime = configureVoicePrimeRuntime.mock.calls[0]?.[0];
   if (!runPrime) throw new Error("voice prime runtime was not configured");
   return { run, waitForRun, runPrime };
 }
 
-describe("the plugin's voice registrar", () => {
+describe("the gateway voice runtime install", () => {
   beforeEach(() => {
     configureVoicePrimeRuntime.mockReset();
     ensureVoiceTunnel.mockReset();
   });
 
-  it("brings the tunnel up with the plugin's logger, at plugin boot", () => {
+  it("brings the tunnel up with the caller's logger", () => {
     install();
     // The boot log's `[voice-tunnel] client created ...` line comes from this
     // logger, which is why the logger is passed rather than resolved.

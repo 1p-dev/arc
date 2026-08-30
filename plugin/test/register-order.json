@@ -121,8 +121,7 @@
     "job.run",
     "job.taskAdd",
     "job.usage",
-    "job.healthCheck",
-    "workspace.googleDrive.connect"
+    "job.healthCheck"
   ],
   "hooks": [
     "before_tool_call",
@@ -156,8 +155,6 @@
     "<seam-mocked service>",
     "<seam-mocked service>"
   ],
-  "commands": [
-    "trace"
-  ],
+  "commands": [],
   "toolFactories": 192
 }
