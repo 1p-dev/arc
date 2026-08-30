@@ -47,13 +47,41 @@ describe("canvas node commands", () => {
     }
   });
 
-  it("offers the A2UI verbs on every canvas-capable platform", () => {
+  it("offers the A2UI verbs on no platform at all", () => {
     for (const node of CANVAS_PLATFORMS) {
       const allow = resolveNodeCommandAllowlist({}, node);
       for (const verb of CANVAS_A2UI_VERBS) {
-        expect([node.platform, verb, allow.has(verb)]).toEqual([node.platform, verb, true]);
+        expect([node.platform, verb, allow.has(verb)]).toEqual([node.platform, verb, false]);
       }
     }
+  });
+
+  it("refuses an A2UI verb a shipped app still declares, by name", () => {
+    for (const node of CANVAS_PLATFORMS) {
+      const allow = resolveNodeCommandAllowlist({}, node);
+      for (const verb of CANVAS_A2UI_VERBS) {
+        // Same refusal as the invented verb above: not allowlisted, decided
+        // before the node's declaration. The handler renders it as
+        // `node command not allowed: "<verb>" is not in the allowlist for
+        // platform "<platform>"` (pinned in server.roles-allowlist-update.test.ts).
+        expect(refusalFor(verb, allow)).toEqual({
+          ok: false,
+          reason: "command not allowlisted",
+        });
+      }
+      // The control: the host verbs in the same declaration still pass, so the
+      // refusal is about the verb and not about the node.
+      expect(refusalFor("canvas.present", allow)).toEqual({ ok: true });
+    }
+  });
+
+  it("still lets an operator re-offer a retired verb explicitly", () => {
+    const allow = resolveNodeCommandAllowlist(
+      { gateway: { nodes: { allowCommands: ["canvas.a2ui.reset"] } } },
+      CANVAS_PLATFORMS[0],
+    );
+    expect(allow.has("canvas.a2ui.reset")).toBe(true);
+    expect(allow.has("canvas.a2ui.push")).toBe(false);
   });
 
   it("lets a declared canvas verb through, and refuses one nobody offers", () => {

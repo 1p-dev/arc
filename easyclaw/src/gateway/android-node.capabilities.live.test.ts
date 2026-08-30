@@ -106,20 +106,28 @@ const COMMAND_PROFILES: Record<string, CommandProfile> = {
       expect(readString(obj.base64)).not.toBeNull();
     },
   },
+  // Retired with the Canvas A2UI bundle on 2026-08-30. The app on the device
+  // may still implement these; the gateway no longer offers them, so the live
+  // expectation is the allowlist refusal, not a render. INVALID_REQUEST carries
+  // `node command not allowed: "<command>" is not in the allowlist for platform
+  // "<platform>"`, pinned in server.roles-allowlist-update.test.ts.
   "canvas.a2ui.push": {
     buildParams: () => ({ jsonl: '{"beginRendering":{}}\n' }),
     timeoutMs: 30_000,
-    outcome: "success",
+    outcome: "error",
+    allowedErrorCodes: ["INVALID_REQUEST"],
   },
   "canvas.a2ui.pushJSONL": {
     buildParams: () => ({ jsonl: '{"beginRendering":{}}\n' }),
     timeoutMs: 30_000,
-    outcome: "success",
+    outcome: "error",
+    allowedErrorCodes: ["INVALID_REQUEST"],
   },
   "canvas.a2ui.reset": {
     buildParams: () => ({}),
     timeoutMs: 30_000,
-    outcome: "success",
+    outcome: "error",
+    allowedErrorCodes: ["INVALID_REQUEST"],
   },
   "camera.list": {
     buildParams: () => ({}),
