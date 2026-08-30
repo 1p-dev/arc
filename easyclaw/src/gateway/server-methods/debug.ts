@@ -18,6 +18,7 @@ import {
   readSystemPrompt,
   readTranscript,
 } from "../../sessions/transcript-read.js";
+import { formatForLog } from "../ws-log.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 // Tiny TTL cache for the topbar usage-chip aggregate. The SQL query behind it
@@ -256,7 +257,7 @@ export const debugHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "debug.session.read": async ({ params, respond }) => {
+  "debug.session.read": async ({ params, respond, context }) => {
     try {
       const {
         sessionKey, sessionId: paramSessionId, transcriptFile: paramTranscriptFile,
@@ -354,7 +355,12 @@ export const debugHandlers: GatewayRequestHandlers = {
 
       respond(true, result);
     } catch (err: any) {
-      respond(false, { message: err?.message ?? "Failed to read session" });
+      // This handler deletes `__agentDir` from its SUCCESS payload so a caller
+      // never learns where a transcript lives. A raw fs message puts it
+      // straight back: `ENOENT: no such file or directory, open '<abs path>'`.
+      // The detail goes to the gateway log, where an operator can still get it.
+      context.logGateway.warn(`[debug] session read failed: ${formatForLog(err)}`);
+      respond(false, { message: "Failed to read session." });
     }
   },
 };

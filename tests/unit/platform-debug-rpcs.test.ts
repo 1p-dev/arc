@@ -72,7 +72,14 @@ async function call(method: string, params?: Record<string, unknown>) {
     },
     // `api.logger` on the plugin side; the gateway hands the plugin registry
     // this exact logger, so the sink is unchanged.
-    context: { logGateway: { info: (m: string) => logged.push(m) } },
+    context: {
+      logGateway: {
+        info: (m: string) => logged.push(m),
+        // A failure logs at warn, and the sanitised refusal is only honest if
+        // the detail it withholds still reaches the log.
+        warn: (m: string) => logged.push(m),
+      },
+    },
   } as never);
   if (!out) throw new Error(`${method} did not respond`);
   return out;
@@ -283,6 +290,31 @@ describe("debug.session.read", () => {
       ok: false,
       payload: { error: "session_not_found", message: "Could not locate transcript." },
     });
+  });
+
+  // The census: this handler deletes `__agentDir` from its SUCCESS payload so a
+  // caller never learns where an agent's files live, and then rendered
+  // `err?.message` on failure, which for a failed read is
+  // `ENOENT: no such file or directory, open '<abs path>'`. It publishes
+  // `transcriptFile` deliberately; the agent directory it hides is exactly what
+  // a raw fs message hands back. The detail goes to the gateway log instead.
+  it("answers a sentence when the read throws, not the path it failed on", async () => {
+    files.loadSessionMeta.mockResolvedValue({ sessionId: "sid" });
+    files.resolveSessionFile.mockResolvedValue("/t/sid.jsonl");
+    transcripts.readTranscript.mockRejectedValue(
+      new Error("ENOENT: no such file or directory, open '/data/state/agents/main/sid.jsonl'"),
+    );
+
+    const r = await call("debug.session.read", { sessionKey: "agent:main:web:a" });
+
+    expect(r.ok).toBe(false);
+    expect(r.payload).toEqual({ message: "Failed to read session." });
+    const rendered = JSON.stringify(r.payload);
+    expect(rendered).not.toContain("/data/state");
+    expect(rendered).not.toMatch(/ENOENT/);
+    // Withheld from the caller, not lost: the operator can still get the path
+    // out of the gateway log.
+    expect(logged.join("\n")).toContain("/data/state/agents/main/sid.jsonl");
   });
 
   it("reads through the store meta and reports the file it used", async () => {

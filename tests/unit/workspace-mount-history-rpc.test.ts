@@ -262,3 +262,47 @@ describe("the mount methods refuse a call that names no target", () => {
     expect(theirs).toMatchObject({ error: "mount_point_not_found" });
   });
 });
+
+/**
+ * The census: after verify-43 removed the missing-id bind error from these
+ * catches, what is left is a real fault -- and better-sqlite3 puts its own text
+ * in `error.message`. The three methods rendered it straight to the caller.
+ *
+ * The fixture is the leak: dropping the table the handler queries makes the
+ * driver throw with its own vocabulary in the message.
+ */
+describe("a failed mount query does not render the driver's words", () => {
+  const methods = [
+    "workspace.mount.progress",
+    "workspace.mount.history",
+    "workspace.mount.resync",
+  ] as const;
+  const expected: Record<string, { error: string; message: string }> = {
+    "workspace.mount.progress": {
+      error: "mount_progress_failed",
+      message: "Failed to read sync progress.",
+    },
+    "workspace.mount.history": {
+      error: "mount_history_failed",
+      message: "Failed to read sync history.",
+    },
+    "workspace.mount.resync": {
+      error: "mount_resync_failed",
+      message: "Failed to start resync.",
+    },
+  };
+
+  it.each(methods)("%s answers its own sentence", async (method) => {
+    seedMount("ws-1", "mount-1");
+    getDb().prepare("DROP TABLE workspace_mount_points").run();
+
+    const [ok, payload] = await call(method, { workspaceId: "ws-1", mountId: "mount-1" });
+
+    // This IS the fixture control: with the table present every one of these
+    // succeeds, so a `false` here is proof the drop really did fault and the
+    // catch really did run.
+    expect(ok).toBe(false);
+    expect(payload).toEqual(expected[method]);
+    expect(JSON.stringify(payload)).not.toMatch(/no such table|sqlite/i);
+  });
+});

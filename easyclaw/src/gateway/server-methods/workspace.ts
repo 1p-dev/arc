@@ -469,7 +469,13 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       const folderName = dirPath ? nodePath.basename(target) : nodePath.basename(root);
       respond(true, { fileName: `${folderName}.zip`, mimeType: "application/zip", contentBase64: zipBuffer.toString("base64") });
     } catch (error) {
-      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      // These two resolve a path and stat it themselves, and both refuse a bad
+      // one WITHOUT echoing it ("Path is outside workspace root.", "Path is not
+      // a directory.") a few lines above. `workspaceErrorMessage` maps what it
+      // knows and returns `error.message` for the rest, which for a failed
+      // `fs.stat` is `ENOENT: ... stat '<absolute host path>'` -- the very
+      // thing the refusals above are careful not to say. Code unchanged.
+      respond(false, { error: "workspace_error", message: "The folder could not be read." });
     }
   },
   "workspace.files.dirSummary": async ({ params, respond }) => {
@@ -492,7 +498,13 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       const summary = await summarizeDirForZip(target);
       respond(true, summary);
     } catch (error) {
-      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      // These two resolve a path and stat it themselves, and both refuse a bad
+      // one WITHOUT echoing it ("Path is outside workspace root.", "Path is not
+      // a directory.") a few lines above. `workspaceErrorMessage` maps what it
+      // knows and returns `error.message` for the rest, which for a failed
+      // `fs.stat` is `ENOENT: ... stat '<absolute host path>'` -- the very
+      // thing the refusals above are careful not to say. Code unchanged.
+      respond(false, { error: "workspace_error", message: "The folder could not be read." });
     }
   },
   "workspace.files.upload": async ({ params, respond }) => {

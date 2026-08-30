@@ -228,6 +228,39 @@ describe("mutating a workspace's files", () => {
   });
 });
 
+describe("a failed read does not name the host path", () => {
+  // The census found these two: both functions resolve a path and stat it
+  // themselves, both refuse a bad one WITHOUT echoing it a few lines above
+  // ("Path is outside workspace root.", "Path is not a directory."), and then
+  // the catch rendered `workspaceErrorMessage(error)`, whose default is
+  // `error.message`. For a failed `fs.stat` that is
+  // `ENOENT: no such file or directory, stat '<absolute host path>'`.
+  //
+  // The fixture is the leak itself: a subpath inside the root that does not
+  // exist reaches `fs.stat` and throws with the resolved path in the message.
+  it.each(["workspace.files.dirSummary", "workspace.files.downloadDir"])(
+    "%s answers a sentence, not the ENOENT",
+    async (method) => {
+      const ws = await makeWorkspace("Leak fixture");
+
+      const [success, payload] = await call(method, {
+        workspaceId: ws.id,
+        path: "no/such/folder",
+      });
+
+      expect(success).toBe(false);
+      expect(payload).toEqual({
+        error: "workspace_error",
+        message: "The folder could not be read.",
+      });
+      // The assertions that matter: no host path, no errno, anywhere in it.
+      const rendered = JSON.stringify(payload);
+      expect(rendered).not.toContain(ws.localPath);
+      expect(rendered).not.toMatch(/ENOENT|ENOTDIR|EACCES/);
+    },
+  );
+});
+
 describe("the two refusal shapes, both kept as they are", () => {
   it("a protected path refuses through the frame's error argument, not the payload", async () => {
     // Protection is a property of the WORKSPACE, not of the filename: a plain

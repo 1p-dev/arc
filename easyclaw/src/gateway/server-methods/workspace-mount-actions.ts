@@ -168,7 +168,10 @@ export const workspaceMountActionHandlers: GatewayRequestHandlers = {
         stats,
       });
     } catch (error) {
-      respond(false, { error: "mount_progress_failed", message: error instanceof Error ? error.message : "Failed to read sync progress." });
+      // verify-43 removed the missing-id bind error from this catch; what is
+      // left is a real fault, and better-sqlite3 and rclone both put paths and
+      // driver text in `error.message`. The code carries the meaning.
+      respond(false, { error: "mount_progress_failed", message: "Failed to read sync progress." });
     }
   },
   "workspace.mount.history": async ({ params, respond }) => {
@@ -213,7 +216,7 @@ export const workspaceMountActionHandlers: GatewayRequestHandlers = {
       });
       respond(true, { runs });
     } catch (error) {
-      respond(false, { error: "mount_history_failed", message: error instanceof Error ? error.message : "Failed to read sync history." });
+      respond(false, { error: "mount_history_failed", message: "Failed to read sync history." });
     }
   },
   "workspace.mount.resync": async ({ params, respond }) => {
@@ -235,7 +238,7 @@ export const workspaceMountActionHandlers: GatewayRequestHandlers = {
       workspaceSyncAll({ workspaceId, jobId: workspaceId, mountId, forceResync: true }).catch(() => {});
       respond(true, { started: true, mountId });
     } catch (error) {
-      respond(false, { error: "mount_resync_failed", message: error instanceof Error ? error.message : "Failed to start resync." });
+      respond(false, { error: "mount_resync_failed", message: "Failed to start resync." });
     }
   },
 };
