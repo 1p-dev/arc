@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { createFlowBuild, getFlowBuild } from "./flowBuildRegistry.js";
+import { createFlowBuild, getFlowBuild } from "easy/plugin-sdk/easy-flowdown";
 import { describeFlowdownCorrectionMove } from "./flowdownCorrectionMove.js";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 

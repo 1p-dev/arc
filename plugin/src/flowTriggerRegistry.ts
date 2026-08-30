@@ -7,9 +7,9 @@ import type { TriggerDeclaration } from "../../easyclaw/src/flowdown/lib/types.j
 import { inferTriggerType } from "../../easyclaw/src/flowdown/lib/triggerInference.js";
 import {
   computeFlowSourceHash,
-  getLatestSuccessfulFlowBuild,
   type FlowBuild,
-} from "./flowBuildRegistry.js";
+  getLatestSuccessfulFlowBuild,
+} from "easy/plugin-sdk/easy-flowdown";
 
 export type FlowTriggerRuntimeState = "active" | "draft" | "disabled" | "unregistered";
 

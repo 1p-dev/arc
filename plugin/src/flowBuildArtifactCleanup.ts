@@ -25,7 +25,7 @@ import {
   markFlowBuildArtifactCleaned,
   nowIso,
   rowToFlowBuild,
-} from "./flowBuildRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown";
 
 export interface CleanupFlowBuildArtifactsParams {
   buildsRoot: string;

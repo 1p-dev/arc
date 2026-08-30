@@ -13,7 +13,7 @@ import {
   createFlowBuild,
   computeFlowSourceHash,
   getLatestSuccessfulFlowBuild,
-} from "../../plugin/src/flowBuildRegistry.js";
+} from "../../easyclaw/src/flowdown/builds/registry.js";
 import {
   buildFlowTriggerSubscriptions,
   setFlowTriggerState,

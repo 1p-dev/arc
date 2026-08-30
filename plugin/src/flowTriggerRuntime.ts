@@ -1,6 +1,15 @@
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import nodePath from "node:path";
-import { computeFlowSourceHash, getLatestSuccessfulFlowBuild } from "./flowBuildRegistry.js";
+import {
+  computeFlowSourceHash,
+  digestFlowdownIngressContract,
+  findChannelByAddress,
+  type FlowdownIngressExpectation,
+  getLatestSuccessfulFlowBuild,
+  isWildcardSenderSet,
+  parseFlowdownIngressContract,
+  publishEvent,
+} from "easy/plugin-sdk/easy-flowdown";
 import { startArtifactRun } from "./flowArtifactRunner.js";
 import { listFlows } from "./flowList.js";
 import {
@@ -14,14 +23,6 @@ import {
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
 } from "./flowTriggerRegistry.js";
-import {
-  digestFlowdownIngressContract,
-  findChannelByAddress,
-  type FlowdownIngressExpectation,
-  isWildcardSenderSet,
-  parseFlowdownIngressContract,
-  publishEvent,
-} from "easy/plugin-sdk/easy-flowdown";
 import { verifyIssuedFlowActivationReadinessReport } from "./flowReadinessRegistry.js";
 import { webhookSubscriptionCoveredByIngressExpectation } from "./flowWebhookScope.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";

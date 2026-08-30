@@ -68,7 +68,7 @@ import {
 } from "easy/plugin-sdk/projects";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
+import { createFlowBuild } from "../../easyclaw/src/flowdown/builds/registry.js";
 import {
   removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,

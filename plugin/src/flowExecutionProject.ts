@@ -1,4 +1,4 @@
-import type { FlowBuild } from "./flowBuildRegistry.js";
+import { type FlowBuild } from "easy/plugin-sdk/easy-flowdown";
 import { flowProjectEntityId, getProject, getProjectLink } from "easy/plugin-sdk/projects";
 
 export type FlowExecutionProjectBindingStatus =

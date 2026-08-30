@@ -12,7 +12,7 @@ import {
 } from "./flowdownIngress.js";
 import { verifyIssuedFlowReadinessReport } from "./flowReadinessRegistry.js";
 import { verifyIssuedFlowdownJobDispatchPermit } from "./flowdownDispatchPermitRegistry.js";
-import { verifyFlowdownRevisionBase } from "./flowdownRevision.js";
+import { verifyFlowdownRevisionBase } from "easy/plugin-sdk/easy-flowdown";
 import type {
   FlowdownCompileWorkflow,
   FlowdownCompileWorkflowRequest,

@@ -55,7 +55,7 @@ type FlowBuildSummary = {
   };
   compileReport?: unknown;
   /** The build's declared Entry Point parameters. Already returned by
-   *  `flow.builds.list` (plugin/src/flowBuildRegistry.ts `rowToBuild`) and
+   *  `flow.builds.list` (easyclaw/src/flowdown/builds/registry.ts `rowToBuild`) and
    *  never read here until #583 -- the schema was arriving in this component's
    *  own `latestBuilds` map all along. Null or absent means no Entry Point,
    *  which is what keeps the one-click Run for the flows that have none. */

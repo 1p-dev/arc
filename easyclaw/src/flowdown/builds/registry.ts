@@ -2,19 +2,17 @@ import { createHash } from "node:crypto";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { type AcceptanceSmokeResult, newId } from "easy/plugin-sdk/easy-flowdown";
-import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../../easyclaw/src/flowdown/lib/types.js";
-import type { FlowArtifactSpec } from "./flowBuildArtifactSpec.js";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../lib/types.js";
+import { newId } from "../store/runs.js";
+import type { AcceptanceSmokeResult } from "./acceptance.js";
+import type { FlowArtifactSpec } from "./artifact-spec.js";
 
-// Artifact cleanup lives in flowBuildArtifactCleanup.ts -- the same rows, but
-// it deletes directories, and that filesystem edge is what keeps it in the
-// plugin while the registry moves. Re-exported so no caller had to change.
-export {
-  cleanupFlowBuildArtifacts,
-  type CleanupFlowBuildArtifactsParams,
-  type CleanupFlowBuildArtifactsResult,
-} from "./flowBuildArtifactCleanup.js";
+// Artifact cleanup is NOT here. It reads these rows and then deletes
+// directories, and the module it deletes them with is still plugin code, so it
+// stayed behind as plugin/src/flowBuildArtifactCleanup.ts and reaches this
+// registry through the easy-flowdown seam. The six helpers exported below that
+// look internal are the ones it needs; they narrow again when it follows.
 
 export type FlowBuildStatus = "built" | "failed";
 
@@ -145,7 +143,7 @@ function parseAcceptance(value: unknown): AcceptanceSmokeResult | null {
   if (value == null || typeof value !== "string" || value.trim() === "") return null;
   try {
     const parsed = JSON.parse(value) as unknown;
-    return isPlainObject(parsed) ? parsed as unknown as AcceptanceSmokeResult : null;
+    return isPlainObject(parsed) ? (parsed as unknown as AcceptanceSmokeResult) : null;
   } catch {
     return null;
   }
@@ -162,9 +160,11 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
       "Flowdown source changed during acceptance. Re-run operator pre-flight and compile the current source.",
     );
   }
-  const acceptedRevision = status === "built"
-    ? normaliseAcceptedRevision(params.acceptedRevision) ?? nextAcceptedRevision(db, params.workspaceId, params.flowName)
-    : null;
+  const acceptedRevision =
+    status === "built"
+      ? (normaliseAcceptedRevision(params.acceptedRevision) ??
+        nextAcceptedRevision(db, params.workspaceId, params.flowName))
+      : null;
   const build: FlowBuild = {
     id: `flow_build_${newId()}`,
     workspaceId: requiredString(params.workspaceId, "workspaceId"),
@@ -181,17 +181,19 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     // silently shows NO triggers in flowdown.triggers.list (the bug the e2e harnesses
     // worked around by switching to flow.runs.start). Prefer the on-disk hash; fall
     // back to the supplied hash / sourceText only when the file can't be read.
-    sourceHash: onDiskSourceHash
-      ?? params.sourceHash
-      ?? computeFlowSourceHash(params.flowPath, params.sourceText)
-      ?? null,
+    sourceHash:
+      onDiskSourceHash ??
+      params.sourceHash ??
+      computeFlowSourceHash(params.flowPath, params.sourceText) ??
+      null,
     artifact,
     compileReport: params.compileReport,
     acceptance: params.acceptance ?? null,
     specHashes: normaliseSpecHashes(params.specHashes),
     status,
     createdAt,
-    acceptedAt: params.acceptedAt === undefined ? (status === "built" ? createdAt : null) : params.acceptedAt,
+    acceptedAt:
+      params.acceptedAt === undefined ? (status === "built" ? createdAt : null) : params.acceptedAt,
     acceptedRevision,
     artifactAvailable: true,
     cleanedAt: null,
@@ -261,9 +263,9 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
 
 export function getFlowBuild(buildId: string): FlowBuild | null {
   const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM flow_builds WHERE id = ?")
-    .get(buildId) as Record<string, unknown> | undefined;
+  const row = db.prepare("SELECT * FROM flow_builds WHERE id = ?").get(buildId) as
+    | Record<string, unknown>
+    | undefined;
   return row ? rowToFlowBuild(row) : null;
 }
 
@@ -307,14 +309,19 @@ export function listFlowBuilds(params: ListFlowBuildsParams = {}): FlowBuild[] {
   const offset = Math.max(params.offset ?? 0, 0);
   const db = getDb();
   const rows = db
-    .prepare(`SELECT * FROM flow_builds ${where} ORDER BY COALESCE(acceptedRevision, 0) DESC, createdAt DESC, id DESC LIMIT ${limit} OFFSET ${offset}`)
+    .prepare(
+      `SELECT * FROM flow_builds ${where} ORDER BY COALESCE(acceptedRevision, 0) DESC, createdAt DESC, id DESC LIMIT ${limit} OFFSET ${offset}`,
+    )
     .all(...args) as Record<string, unknown>[];
   return rows.map(rowToFlowBuild);
 }
 
 export function markFlowBuildArtifactCleaned(buildId: string, cleanedAt = nowIso()): void {
   const db = getDb();
-  db.prepare("UPDATE flow_builds SET artifactAvailable = 0, cleanedAt = ? WHERE id = ?").run(cleanedAt, buildId);
+  db.prepare("UPDATE flow_builds SET artifactAvailable = 0, cleanedAt = ? WHERE id = ?").run(
+    cleanedAt,
+    buildId,
+  );
 }
 
 export function computeFlowSourceHash(flowPath: string, sourceText?: string): string | null {
@@ -352,11 +359,13 @@ function nextAcceptedRevision(
   workspaceId: string,
   flowName: string,
 ): number {
-  const row = db.prepare(
-    `SELECT MAX(acceptedRevision) AS revision
+  const row = db
+    .prepare(
+      `SELECT MAX(acceptedRevision) AS revision
        FROM flow_builds
       WHERE workspaceId = ? AND flowName = ? AND status = 'built'`,
-  ).get(workspaceId, flowName) as { revision?: number | null } | undefined;
+    )
+    .get(workspaceId, flowName) as { revision?: number | null } | undefined;
   const previous = Number(row?.revision ?? 0);
   if (!Number.isSafeInteger(previous) || previous < 0 || previous >= Number.MAX_SAFE_INTEGER) {
     throw new Error("Cannot allocate the next accepted flow build revision.");
@@ -374,7 +383,10 @@ function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpe
   if (value.cwd != null && typeof value.cwd !== "string") {
     throw new Error("artifact.cwd must be a string");
   }
-  if (value.env != null && (!isPlainObject(value.env) || Object.values(value.env).some((v) => typeof v !== "string"))) {
+  if (
+    value.env != null &&
+    (!isPlainObject(value.env) || Object.values(value.env).some((v) => typeof v !== "string"))
+  ) {
     throw new Error("artifact.env must be an object of string values");
   }
   if (value.integrityHash != null && !/^[a-f0-9]{64}$/u.test(value.integrityHash)) {
@@ -384,9 +396,9 @@ function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpe
     throw new Error("artifact.integrityVersion must be 2");
   }
   if (
-    value.executableFiles != null
-    && (!Array.isArray(value.executableFiles)
-      || value.executableFiles.some((entry) => typeof entry !== "string"))
+    value.executableFiles != null &&
+    (!Array.isArray(value.executableFiles) ||
+      value.executableFiles.some((entry) => typeof entry !== "string"))
   ) {
     throw new Error("artifact.executableFiles must be an array of strings");
   }
@@ -419,13 +431,15 @@ export function findExpiredOrphanCompileDirs(params: {
   olderThanMs: number;
   knownArtifactDirs: Set<string>;
 }): string[] {
-  if (!nodeFs.existsSync(params.buildsRoot) || !nodeFs.statSync(params.buildsRoot).isDirectory()) return [];
+  if (!nodeFs.existsSync(params.buildsRoot) || !nodeFs.statSync(params.buildsRoot).isDirectory())
+    return [];
   const dirs: string[] = [];
   for (const entry of nodeFs.readdirSync(params.buildsRoot, { withFileTypes: true })) {
     if (
-      !entry.isDirectory()
-      || (!entry.name.startsWith("flow_compile_") && !entry.name.startsWith("flow_build_"))
-    ) continue;
+      !entry.isDirectory() ||
+      (!entry.name.startsWith("flow_compile_") && !entry.name.startsWith("flow_build_"))
+    )
+      continue;
     const dir = nodePath.resolve(params.buildsRoot, entry.name);
     if (!isPathInside(params.buildsRoot, dir)) continue;
     if (params.knownArtifactDirs.has(dir)) continue;
@@ -439,14 +453,18 @@ export function findExpiredOrphanCompileDirs(params: {
   return dirs;
 }
 
-function readCompileStateIfPresent(statePath: string): { status?: string; updatedAt?: string } | null {
+function readCompileStateIfPresent(
+  statePath: string,
+): { status?: string; updatedAt?: string } | null {
   if (!nodeFs.existsSync(statePath)) return null;
   try {
     const parsed = JSON.parse(nodeFs.readFileSync(statePath, "utf8")) as unknown;
-    return isPlainObject(parsed) ? {
-      status: typeof parsed.status === "string" ? parsed.status : undefined,
-      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : undefined,
-    } : null;
+    return isPlainObject(parsed)
+      ? {
+          status: typeof parsed.status === "string" ? parsed.status : undefined,
+          updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : undefined,
+        }
+      : null;
   } catch {
     return null;
   }

@@ -37,8 +37,10 @@ import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { FLOWDOWN_COMPILER_AGENT_ID, verifyFlowdownOperatorPreflightPermit } from "../flowdownOperatorPreflight.js";
 import {
   bindFlowdownCompilePlan,
+  findFlowdownRevisionResumeTarget,
   getFlowdownCompileDispatch,
   verifyFlowdownCompileContext,
+  verifyFlowdownRevisionBase,
 } from "easy/plugin-sdk/easy-flowdown";
 import {
   assertFlowdownModernBuildAcceptance,
@@ -50,10 +52,6 @@ import { ensureProjectEntityLinked } from "easy/plugin-sdk/easy-projects-scope";
 import { getJob, getJobIdForSession, listJobs, listRuns, listTasks } from "easy/plugin-sdk/easy-jobs";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 import { getWorkerRunBySession } from "easy/plugin-sdk/easy-jobs";
-import {
-  findFlowdownRevisionResumeTarget,
-  verifyFlowdownRevisionBase,
-} from "../flowdownRevision.js";
 
 const log = getTaggedLogger("flow-build");
 

@@ -20,7 +20,7 @@ import { depId } from "./manifest.js";
 import { redactSecrets } from "./redact.js";
 import { sha256Buffer, type ZipPartWriter } from "./zip-stream.js";
 import { listFlows, type FlowSummary } from "../flowList.js";
-import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
+import { getLatestSuccessfulFlowBuild, listContactLists } from "easy/plugin-sdk/easy-flowdown";
 import { assertFlowBuildArtifactIntegrity } from "../flowBuildArtifacts.js";
 import type { FlowTriggerRuntimeState } from "../flowTriggerRegistry.js";
 import { getFlowProvider, listFlowProviders } from "../flowProviderRegistry.js";
@@ -28,7 +28,6 @@ import {
   getMemorySystem,
   listMemorySystems,
 } from "easy/plugin-sdk/easy-knowledge";
-import { listContactLists } from "easy/plugin-sdk/easy-flowdown";
 import { getScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
   getProjectSkill,

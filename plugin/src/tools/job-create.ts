@@ -27,7 +27,7 @@ import {
   FLOWDOWN_COMPILER_AGENT_ID,
 } from "../flowdownOperatorPreflight.js";
 import { consumeIssuedFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistry.js";
-import { findFlowdownRevisionResumeTarget } from "../flowdownRevision.js";
+import { findFlowdownRevisionResumeTarget } from "easy/plugin-sdk/easy-flowdown";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 

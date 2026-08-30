@@ -1,6 +1,6 @@
 import fs from "node:fs";
 
-import { getLatestSuccessfulFlowBuild } from "./flowBuildRegistry.js";
+import { getLatestSuccessfulFlowBuild } from "easy/plugin-sdk/easy-flowdown";
 import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 

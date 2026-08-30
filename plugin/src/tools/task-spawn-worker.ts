@@ -65,13 +65,13 @@ import {
   type FlowdownIngressProfile,
 } from "../flowdownIngress.js";
 import {
+  type FlowdownCompileDispatchStage,
   getFlowdownCompileDispatch,
   releaseFlowdownCompileDispatch,
   reserveFlowdownCompileDispatch,
-  type FlowdownCompileDispatchStage,
   verifyFlowdownCompileContext,
+  verifyFlowdownRevisionBase,
 } from "easy/plugin-sdk/easy-flowdown";
-import { verifyFlowdownRevisionBase } from "../flowdownRevision.js";
 
 const log = getTaggedLogger("task-spawn-worker");
 

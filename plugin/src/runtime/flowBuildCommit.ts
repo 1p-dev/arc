@@ -1,8 +1,5 @@
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import {
-  createFlowBuild,
-  type CreateFlowBuildParams,
-} from "../flowBuildRegistry.js";
+import { createFlowBuild, type CreateFlowBuildParams } from "easy/plugin-sdk/easy-flowdown";
 import {
   registerFlowTriggerStatesForFlow,
   type FlowTriggerRuntimeState,

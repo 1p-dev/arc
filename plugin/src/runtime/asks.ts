@@ -21,6 +21,7 @@ import {
   createAsk,
   FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
   FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
+  getLatestSuccessfulFlowBuild,
   listAsks as listPendingAsks,
   markAskTimedOut as markTimedOut,
   markCompleted,
@@ -43,7 +44,6 @@ import { parseSkillNames } from "./skills-injection.js";
 // For ask_flow we delegate to startArtifactRun directly because the parent run
 // needs to set parentRunId on the child for correlation.
 import { startArtifactRun } from "../flowArtifactRunner.js";
-import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
 import { callAgent, validateJsonSchema } from "../flowRuntimeGateway.js";
 import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 

@@ -13,8 +13,9 @@
  *     may still be revised. Its four refusals are the difference between
  *     editing the accepted build and silently overwriting a newer one.
  *
- * Subjects: `plugin/src/flowdownRevision.ts` and `plugin/src/flowBuildRegistry.ts`,
- * pinned where they sit before the move to `easyclaw/src/flowdown/builds/`.
+ * Subjects: `easyclaw/src/flowdown/builds/revision.ts` and
+ * `easyclaw/src/flowdown/builds/registry.ts`; plugin modules reach both
+ * through the `easy/plugin-sdk/easy-flowdown` seam.
  */
 
 import { createHash } from "node:crypto";
@@ -31,11 +32,11 @@ import {
   createFlowBuild,
   listFlowBuilds,
   type FlowBuild,
-} from "../../plugin/src/flowBuildRegistry.js";
+} from "../../easyclaw/src/flowdown/builds/registry.js";
 import {
   findFlowdownRevisionResumeTarget,
   verifyFlowdownRevisionBase,
-} from "../../plugin/src/flowdownRevision.js";
+} from "../../easyclaw/src/flowdown/builds/revision.js";
 
 let tmpDir: string;
 

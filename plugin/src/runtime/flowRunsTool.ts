@@ -19,9 +19,9 @@
 // firing.
 
 import { startArtifactRun, instantiateAgentFlowArtifact, vendorRuntimeIntoFlow } from "../flowArtifactRunner.js";
-import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
 import {
   clearRuns,
+  getLatestSuccessfulFlowBuild,
   getRun,
   getRunTree,
   listEvents,

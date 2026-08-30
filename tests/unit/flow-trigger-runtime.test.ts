@@ -4,7 +4,7 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb, getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
+import { createFlowBuild } from "../../easyclaw/src/flowdown/builds/registry.js";
 import {
   NO_BUILD_TRIGGER_ERROR,
   UNRECOGNISED_TRIGGER_ROW_ERROR,

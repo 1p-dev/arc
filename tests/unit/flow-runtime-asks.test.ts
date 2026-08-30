@@ -18,7 +18,7 @@ vi.mock("../../plugin/src/flowArtifactRunner.js", () => ({
   startArtifactRun: mocks.startArtifactRun,
 }));
 
-vi.mock("../../plugin/src/flowBuildRegistry.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/builds/registry.js", () => ({
   getLatestSuccessfulFlowBuild: mocks.getLatestSuccessfulFlowBuild,
 }));
 

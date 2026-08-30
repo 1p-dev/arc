@@ -13,7 +13,7 @@ import {
   completeFlowdownSemanticLint,
   startFlowdownSemanticLint,
 } from "../../plugin/src/flowdownSemanticLintRegistry.js";
-import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
+import { createFlowBuild } from "../../easyclaw/src/flowdown/builds/registry.js";
 import {
   getFlowdownCompileDispatch,
   reserveFlowdownCompileDispatch,

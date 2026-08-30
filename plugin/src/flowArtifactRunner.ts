@@ -25,6 +25,7 @@ import {
   appendRuntimeEvent,
   applyTransition,
   createRun,
+  type FlowArtifactSpec,
   getActiveRuns,
   getRun,
   listOpenWaits,
@@ -53,7 +54,6 @@ import {
 // The artifact spec is a persisted shape (the `flow_builds.artifact` column),
 // so it lives beside the build record now. Re-exported here because the call
 // sites and every artifact test name it through this module.
-import type { FlowArtifactSpec } from "./flowBuildArtifactSpec.js";
 export type { FlowArtifactSpec };
 
 export interface FlowVaultBindingDefinition {

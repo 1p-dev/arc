@@ -26,12 +26,17 @@ import {
   buildAcceptanceAgentFixtureEnvironment,
   CLEAR_RUNS_SCOPES,
   clearRuns,
+  computeFlowSourceHash,
   countRuns,
+  createFlowBuild,
   FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
   FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
+  getFlowBuild,
+  getLatestSuccessfulFlowBuild,
   getRun,
   listAsks,
   listEvents,
+  listFlowBuilds,
   listOpenWaits,
   listRuns,
   newId,
@@ -88,14 +93,7 @@ import {
   releaseConversationLock,
   releaseConversationLocksByRunId,
 } from "easy/plugin-sdk/easy-operator-channel";
-import {
-  createFlowBuild,
-  cleanupFlowBuildArtifacts,
-  computeFlowSourceHash,
-  getFlowBuild,
-  getLatestSuccessfulFlowBuild,
-  listFlowBuilds,
-} from "./flowBuildRegistry.js";
+import { cleanupFlowBuildArtifacts } from "./flowBuildArtifactCleanup.js";
 import {
   assertFlowBuildArtifactIntegrity,
   makeFlowBuildArtifactTreeWritable,

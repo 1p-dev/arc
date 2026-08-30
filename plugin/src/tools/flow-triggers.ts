@@ -31,8 +31,10 @@ import {
   fireCompiledTrigger,
   buildChannelMessageTriggerInput,
 } from "../flowTriggerRuntime.js";
-import { FlowdownIngressInputSchema } from "easy/plugin-sdk/easy-flowdown";
-import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
+import {
+  FlowdownIngressInputSchema,
+  getLatestSuccessfulFlowBuild,
+} from "easy/plugin-sdk/easy-flowdown";
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,

@@ -5,12 +5,14 @@ import * as nodeOs from "node:os";
 import { createHash } from "node:crypto";
 import { setDbPathForTests, closeDb, getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import {
-  cleanupFlowBuildArtifacts,
   createFlowBuild,
   getFlowBuild,
   getLatestSuccessfulFlowBuild,
   markFlowBuildArtifactCleaned,
-} from "../../plugin/src/flowBuildRegistry.js";
+} from "../../easyclaw/src/flowdown/builds/registry.js";
+// Artifact cleanup stayed in the plugin: it deletes directories through
+// flowBuildArtifacts.ts, which has not moved.
+import { cleanupFlowBuildArtifacts } from "../../plugin/src/flowBuildArtifactCleanup.js";
 import { createRun } from "../../easyclaw/src/flowdown/store/runs.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {

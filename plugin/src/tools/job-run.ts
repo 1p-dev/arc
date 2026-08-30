@@ -18,7 +18,7 @@ import { listProjectsForEntity } from "easy/plugin-sdk/projects";
 import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
 import { replaceFlowdownJobWorkflow } from "../flowdownWorkflowReplacement.js";
-import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
+import { getLatestSuccessfulFlowBuild } from "easy/plugin-sdk/easy-flowdown";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";
 
 const MIN_SPAWN_DEPTH = 2;
