@@ -139,7 +139,7 @@ import { createFlowdownCheckCapabilitiesTool } from "easy/plugin-sdk/easy-flowdo
 import { createFlowdownCheckReadinessTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createFlowdownPrepareLocalTestsTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createFlowdownScanScriptsTool } from "easy/plugin-sdk/easy-flowdown-tools";
-import { fireCompiledTrigger } from "./flowTriggerRuntime.js";
+import { fireCompiledTrigger } from "easy/plugin-sdk/easy-flowdown";
 import {
   createFlowTriggersListTool,
   createFlowTriggersUnregisterFlowTool,

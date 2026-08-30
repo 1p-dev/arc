@@ -39,10 +39,8 @@ import {
   runFlowBuild,
 } from "../../plugin/src/flowRuntimeGateway.js";
 import { commitAcceptedFlowBuild } from "../../plugin/src/runtime/flowBuildCommit.js";
-import {
-  fireCompiledTrigger,
-  registerFlowTriggerGateway,
-} from "../../plugin/src/flowTriggerRuntime.js";
+import { fireCompiledTrigger } from "../../easyclaw/src/flowdown/runtime/trigger-fire.js";
+import { registerFlowTriggerGateway } from "../../plugin/src/flowTriggerRuntime.js";
 import {
   channelEventMatches,
   normaliseMessageReceivedEvent,

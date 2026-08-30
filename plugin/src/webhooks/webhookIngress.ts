@@ -17,6 +17,7 @@
 // need a trusted verifier; secret material never enters the artifact.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { getAllFlowTriggerSubscriptions } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { getVaultService, type VaultRef } from "easy/plugin-sdk/vault";
@@ -34,7 +35,9 @@ import {
   type WebhookRow,
   webhookSubscriptionName,
 } from "easy/plugin-sdk/easy-flowdown";
-import { fireCompiledTrigger, getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
+import {
+  fireCompiledTrigger,
+} from "easy/plugin-sdk/easy-flowdown";
 import type { FlowTriggerSubscription } from "easy/plugin-sdk/easy-flowdown-tools";
 
 const ROUTE_PREFIX = "/webhooks/";

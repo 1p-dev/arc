@@ -23,10 +23,10 @@ import { Cron } from "croner";
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import {
   fireCompiledTrigger,
-  getAllFlowTriggerSubscriptions,
-} from "./flowTriggerRuntime.js";
+} from "easy/plugin-sdk/easy-flowdown";
 import {
   flowScheduleFromDeclaration,
+  getAllFlowTriggerSubscriptions,
   setFlowTriggerState,
   type FlowTriggerSubscription,
 } from "easy/plugin-sdk/easy-flowdown-tools";
