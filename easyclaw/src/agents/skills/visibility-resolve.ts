@@ -22,24 +22,23 @@
  * change.
  */
 
-import type { PromptConfig } from "easy/plugin-sdk/easy-prompt-config";
-import { getEffectiveSkillsConfig } from "easy/plugin-sdk/easy-prompt-config";
+import type { PromptConfig } from "../prompt-config/config.js";
+import { getEffectiveSkillsConfig } from "../prompt-config/config.js";
+// These were reached through the plugin's `skills-sync.ts`, which only
+// RE-EXPORTS them from the gateway; the tie was spurious, so they come from
+// the gateway module directly and nothing has to be injected.
 import {
   discoverProjectSkills,
   discoverWorkspaceSkills,
   getSearchIndex,
-} from "./skills-sync.js";
-import {
-  hasActiveVoiceCall,
-  shouldUseSpeakBackMode,
-  SPEAK_BACK_SKILL,
-  VOICE_SKILL,
-} from "easy/plugin-sdk/easy-voice";
+} from "./sync.js";
+import { hasActiveVoiceCall, VOICE_SKILL } from "../../voice/sessions.js";
+import { shouldUseSpeakBackMode, SPEAK_BACK_SKILL } from "../../voice/conversation-modes.js";
 import {
   resolveSkillVisibilityFromInputs,
   type PromptSkillScope,
   type ResolvedSkillVisibility,
-} from "easy/plugin-sdk/easy-skills";
+} from "./visibility.js";
 
 export type { PromptSkillScope, ResolvedSkillVisibility };
 
@@ -62,7 +61,7 @@ export async function resolveSkillVisibility(
   // nano-agent-security) and see no hints.
   let isSandbox = false;
   try {
-    const { isAgentSandboxed } = await import("easy/plugin-sdk/easy-agents");
+    const { isAgentSandboxed } = await import("../sandbox/sandboxed-agents.js");
     isSandbox = isAgentSandboxed(agentId);
   } catch { /* fall through */ }
 

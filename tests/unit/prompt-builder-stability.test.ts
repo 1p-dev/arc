@@ -75,7 +75,7 @@ vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
   resolveDefaultAgentId: (config: any) => config?.agents?.default ?? "main",
 }));
 
-vi.mock("../../plugin/src/skills-visibility.js", () => ({
+vi.mock("../../easyclaw/src/agents/skills/visibility-resolve.js", () => ({
   resolveSkillVisibility: async () => promptState.skillsVisibility,
 }));
 

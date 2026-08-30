@@ -91,7 +91,7 @@ vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
     nodePath.join(state.workspacesDir, agentId),
   resolveDefaultAgentId: () => "main",
 }));
-vi.mock("../../plugin/src/skills-visibility.js", () => ({
+vi.mock("../../easyclaw/src/agents/skills/visibility-resolve.js", () => ({
   resolveSkillVisibility: async () => ({ forceLoaded: [], hinted: [], discoverable: [] }),
 }));
 vi.mock("easy/plugin-sdk/easy-skills", () => ({

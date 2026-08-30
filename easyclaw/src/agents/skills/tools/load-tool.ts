@@ -7,14 +7,23 @@
  * chunk 13), plus the bundle roots. Signature unchanged.
  */
 
-import { createSkillsLoadTool as createWithDeps } from "easy/plugin-sdk/easy-skills";
-import { resolveEffectiveHintedSkills } from "easy/plugin-sdk/easy-prompt-config";
-import { limitSkillNoteForLoad, readSkillNoteSources } from "easy/plugin-sdk/easy-memory";
-import { bundledRoots } from "../skills-sync.js";
+import { createSkillsLoadTool as createWithDeps } from "./load.js";
+import { resolveEffectiveHintedSkills } from "../../prompt-config/config.js";
+import { limitSkillNoteForLoad, readSkillNoteSources } from "../notes.js";
 
-export { classifySkillChangeRoute, type SkillChangeRoute } from "easy/plugin-sdk/easy-skills";
+export { classifySkillChangeRoute, type SkillChangeRoute } from "./load.js";
+
+/**
+ * Where the plugin's own BUNDLED skill content sits. INJECTED, because only
+ * the plugin can answer it: `__dirname` means the plugin root inside the built
+ * bundle and something else anywhere else. `plugin/src/skills-sync.ts` is the
+ * 62-line wrapper that computes it, and it stays in the plugin for exactly
+ * that reason (chunk 23).
+ */
+export type BundledRootsFn = () => string[];
 
 export function createSkillsLoadTool(
+  bundledRoots: BundledRootsFn,
   workspaceDir?: string,
   agentId?: string,
   registrationSessionKey?: string,

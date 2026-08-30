@@ -46,7 +46,7 @@ import { createAgentCreateTool } from "easy/plugin-sdk/easy-agent-lifecycle";
 import { createAgentDeleteTool } from "easy/plugin-sdk/easy-agent-delete-tool";
 import { createAgentProfileUpdateTool } from "easy/plugin-sdk/easy-agent-profiles";
 import { createAgentForgeTool } from "easy/plugin-sdk/easy-forge-creation";
-import { refreshSkillIndex } from "./skills-sync.js";
+import { bundledRoots, refreshSkillIndex } from "./skills-sync.js";
 import { createForgePackOpenTool } from "./tools/forge-pack-open.js";
 import { createWhoamiTool, createProvidersInfoTool } from "easy/plugin-sdk/easy-agent-identity-tools";
 import {
@@ -85,7 +85,7 @@ import { createSiteAdminTool } from "easy/plugin-sdk/easy-site-admin";
 import { createChatInfoTool } from "./tools/chat-info.js";
 import { createEnvInfoTool } from "./tools/env-info.js";
 import { createSessionDigestTool } from "easy/plugin-sdk/easy-session-index";
-import { createSkillsSearchTool } from "./tools/skills-search.js";
+import { createSkillsSearchTool } from "easy/plugin-sdk/easy-skills-visibility";
 import { createToolsSearchTool } from "./tools/tools-search.js";
 import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
 import { createToolsListTool } from "./tools/tools-list.js";
@@ -119,7 +119,7 @@ import {
   createFoldRelocateTool,
 } from "easy/plugin-sdk/easy-knowledge";
 import { createSkillsRefreshTool } from "./tools/skills-refresh.js";
-import { createSkillsLoadTool } from "./tools/skills-load.js";
+import { createSkillsLoadTool } from "easy/plugin-sdk/easy-skills-visibility";
 import { createFlowdownLintTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createFlowCompilationNotesTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createFlowdownCheckCapabilitiesTool } from "./tools/flowdown-check-capabilities.js";
@@ -528,11 +528,11 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
 
   // --- Skills search & refresh ---
   api.registerTool((ctx: any) => createSkillsSearchTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
-  api.registerTool((ctx: any) => createSkillsLoadTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
+  api.registerTool((ctx: any) => createSkillsLoadTool(bundledRoots, ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   // Jailed variant: workspace-only skill loading for sandboxed agents. Gated by
   // the SANDBOX_BUILTINS floor (non-sandbox agents never have it in their allow).
   api.registerTool((ctx: any) =>
-    createSkillsLoadTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey, { sandbox: true }),
+    createSkillsLoadTool(bundledRoots, ctx.workspaceDir, ctx.agentId, ctx.sessionKey, { sandbox: true }),
   );
   api.registerTool((_ctx: any) => createSkillsRefreshTool(api.logger));
 

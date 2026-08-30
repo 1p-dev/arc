@@ -7,8 +7,8 @@
  * the gateway may not import. Signature unchanged.
  */
 
-import { createSkillsSearchTool as createWithPolicy } from "easy/plugin-sdk/easy-skills";
-import { resolveEffectiveHintedSkills } from "easy/plugin-sdk/easy-prompt-config";
+import { createSkillsSearchTool as createWithPolicy } from "./search.js";
+import { resolveEffectiveHintedSkills } from "../../prompt-config/config.js";
 
 export function createSkillsSearchTool(
   workspaceDir?: string,

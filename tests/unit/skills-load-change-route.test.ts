@@ -12,7 +12,13 @@ import type { ResolvedSkill } from "../../easyclaw/src/agents/skills/resolution.
 import {
   classifySkillChangeRoute,
   createSkillsLoadTool,
-} from "../../plugin/src/tools/skills-load.js";
+} from "../../easyclaw/src/agents/skills/tools/load-tool.js";
+
+// `bundledRoots` is the required first argument since chunk 13 moved this
+// tool to the gateway: only the plugin can locate its own bundled skill
+// content, so the gateway takes it as a dependency. The suites below
+// exercise workspace and project skills, so an empty root list is right.
+const bundledRoots = () => [] as string[];
 
 function resolved(source: string, projectId?: string): ResolvedSkill {
   return {
@@ -118,7 +124,7 @@ describe("skills_load change routing", () => {
       mkdirSync(skillDir, { recursive: true });
       writeFileSync(join(skillDir, "SKILL.md"), resolved("workspace").content);
       writeFileSync(join(skillDir, "NOTES.md"), "- Existing owner guidance.\n");
-      const output = await createSkillsLoadTool(workspace, "sandbox", undefined, { sandbox: true })
+      const output = await createSkillsLoadTool(bundledRoots, workspace, "sandbox", undefined, { sandbox: true })
         .execute("load", { skill: "example" });
       expect(output).toContain("Saving changes: report the change to the owner with `suggestion_record`");
       expect(output).toContain("Only reusable guidance that changes future use of this skill belongs in the skill or its notes");

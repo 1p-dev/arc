@@ -21,7 +21,7 @@ import {
   getCustomBasePrompt,
 } from "easy/plugin-sdk/easy-prompt-config";
 import { resolveRoleHint } from "easy/plugin-sdk/easy-prompt-capture";
-import { resolveSkillVisibility } from "../skills-visibility.js";
+import { resolveSkillVisibility } from "easy/plugin-sdk/easy-skills-visibility";
 import { resolveSkillWithContext } from "easy/plugin-sdk/easy-skills";
 import { gatherToolVisibilityTurnInputs, resolveToolVisibility } from "../tools-visibility.js";
 import {

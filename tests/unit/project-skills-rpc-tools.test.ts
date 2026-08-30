@@ -13,8 +13,14 @@ import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
 import { registerSkillsRpcs } from "../../plugin/src/rpc/skills.js";
 import { createProjectSkillsTool } from "../../plugin/src/tools/project-skills.js";
 import { createProjectSkillsAdminTool } from "../../plugin/src/tools/project-skills-admin.js";
-import { createSkillsLoadTool } from "../../plugin/src/tools/skills-load.js";
-import { createSkillsSearchTool } from "../../plugin/src/tools/skills-search.js";
+import { createSkillsLoadTool } from "../../easyclaw/src/agents/skills/tools/load-tool.js";
+import { createSkillsSearchTool } from "../../easyclaw/src/agents/skills/tools/search-tool.js";
+
+// `bundledRoots` is the required first argument since chunk 13 moved this
+// tool to the gateway: only the plugin can locate its own bundled skill
+// content, so the gateway takes it as a dependency. The suites below
+// exercise workspace and project skills, so an empty root list is right.
+const bundledRoots = () => [] as string[];
 
 let directory: string;
 let previousStateDir: string | undefined;
@@ -172,7 +178,7 @@ describe("project skill RPCs and tools", () => {
     expect(result).not.toHaveProperty("path");
     expect(JSON.stringify(result)).not.toContain(process.env.OPENCLAW_STATE_DIR);
 
-    const loaded = await createSkillsLoadTool(undefined, "main", sessionKey)
+    const loaded = await createSkillsLoadTool(bundledRoots, undefined, "main", sessionKey)
       .execute("load", { skill: "agent-created" });
     expect(loaded).toContain(`Source: project/skills (project ${project.id})`);
     expect(loaded).toContain("Saving changes: write changes directly to this skill with `project_skills_admin`");
@@ -183,7 +189,7 @@ describe("project skill RPCs and tools", () => {
     expect(loaded.indexOf("Saving changes:")).toBeLessThan(loaded.indexOf("---\nname: agent-created"));
     expect(loaded).not.toContain(process.env.OPENCLAW_STATE_DIR);
 
-    const preview = await createSkillsLoadTool(undefined, "main", sessionKey)
+    const preview = await createSkillsLoadTool(bundledRoots, undefined, "main", sessionKey)
       .execute("preview", { skill: "agent-created", preview: true });
     expect(preview).toContain(`Source: project/skills (project ${project.id})`);
     expect(preview).toContain("Saving changes: this skill can be updated with `project_skills_admin`");
@@ -191,7 +197,7 @@ describe("project skill RPCs and tools", () => {
     expect(preview.indexOf("Saving changes:")).toBeLessThan(preview.indexOf("---\nname: agent-created"));
     expect(preview).not.toContain(process.env.OPENCLAW_STATE_DIR);
 
-    const suggestions = await createSkillsLoadTool(undefined, "main", sessionKey)
+    const suggestions = await createSkillsLoadTool(bundledRoots, undefined, "main", sessionKey)
       .execute("suggest", { skill: "agent-creatd" });
     expect(suggestions).toContain(`Project ${project.id} · skills`);
     expect(suggestions).not.toContain(process.env.OPENCLAW_STATE_DIR);

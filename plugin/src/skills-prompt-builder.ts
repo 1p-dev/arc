@@ -14,7 +14,7 @@
 
 import * as nodePath from "node:path";
 import { arePromptCataloguesHidden, getCacheSharedSkillNames } from "easy/plugin-sdk/easy-prompt-config";
-import type { ResolvedSkillVisibility } from "./skills-visibility.js";
+import type { ResolvedSkillVisibility } from "easy/plugin-sdk/easy-skills-visibility";
 
 /**
  * Strip YAML frontmatter from a SKILL.md file, returning only the body.

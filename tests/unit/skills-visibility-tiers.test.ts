@@ -100,12 +100,16 @@ vi.mock("../../easyclaw/src/projects/skills-store.js", async (importOriginal) =>
   readProjectSkillsConfig: async () => stubs.projectConfig,
 }));
 
-vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
+// Doubles follow the code: the wrapper moved into the gateway and imports
+// these modules directly, so a double on the seam it no longer uses is inert.
+vi.mock("../../easyclaw/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isAgentSandboxed: (agentId: string) => stubs.sandboxed.has(agentId),
 }));
 
-vi.mock("../../plugin/src/skills-sync.js", async (importOriginal) => ({
+// The wrapper reached these through the plugin's skills-sync, which only
+// RE-EXPORTED them; it now imports the gateway module they live in.
+vi.mock("../../easyclaw/src/agents/skills/sync.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getSearchIndex: () => stubs.searchIndex,
   discoverWorkspaceSkills: async (dir: string) => {
@@ -115,12 +119,15 @@ vi.mock("../../plugin/src/skills-sync.js", async (importOriginal) => ({
   discoverProjectSkills: async () => stubs.projectSkills,
 }));
 
-// The call registry and the speak-back mode are one specifier since chunk 12
-// moved both behind `easy-voice`. Two vi.mock calls on one specifier would
-// leave only the second: this is ONE double with both overrides.
-vi.mock("easy/plugin-sdk/easy-voice", async (importOriginal) => ({
+// `easy-voice` was one specifier over TWO gateway modules, so the single
+// double becomes two -- one per module the wrapper now imports from.
+vi.mock("../../easyclaw/src/voice/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   hasActiveVoiceCall: () => stubs.voiceActive,
+}));
+
+vi.mock("../../easyclaw/src/voice/conversation-modes.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   shouldUseSpeakBackMode: () => stubs.speakBack,
 }));
 
@@ -138,7 +145,7 @@ import {
   getEffectiveSkillsConfig,
   type PromptConfig,
 } from "../../easyclaw/src/agents/prompt-config/config.js";
-import { resolveSkillVisibility } from "../../plugin/src/skills-visibility.js";
+import { resolveSkillVisibility } from "../../easyclaw/src/agents/skills/visibility-resolve.js";
 
 /** An agent id whose role defaults are empty on BOTH tiers, so a merge test
  *  shows the merge and nothing else. `engram` is that id today. */
