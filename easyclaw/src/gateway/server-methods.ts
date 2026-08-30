@@ -49,6 +49,7 @@ import { nodePendingHandlers } from "./server-methods/nodes-pending.js";
 import { nodeHandlers } from "./server-methods/nodes.js";
 import { observeHandlers } from "./server-methods/observe.js";
 import { operatorHandlers } from "./server-methods/operator.js";
+import { projectAvatarHandlers } from "./server-methods/project-avatars.js";
 import { projectsHandlers } from "./server-methods/projects.js";
 import { providerHealthHandlers } from "./server-methods/provider-health.js";
 import { onboardHandlers } from "./server-methods/onboard.js";
@@ -178,6 +179,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...observeHandlers,
   ...operatorHandlers,
   ...projectsHandlers,
+  ...projectAvatarHandlers,
   ...agentInstructionsHandlers,
   ...cooldownsHandlers,
   ...faultsHandlers,

@@ -30,10 +30,7 @@ import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
 import { registerPromptConfigRpcs } from "./src/rpc/prompt-config.js";
 import { registerFlowdownUiRpcs } from "easy/plugin-sdk/easy-flowdown-tools";
 import { registerSkillsRpcs } from "./src/rpc/skills.js";
-import {
-  registerProjectAvatarRpcs,
-  removeProjectAvatarImage,
-} from "easy/plugin-sdk/easy-project-avatars";
+import { removeProjectAvatarImage } from "easy/plugin-sdk/easy-project-avatars";
 
 // Flowdown linting RPC handlers (one-line stubs registered here so the
 // pair stays close to the other flowdown.* glue below).
@@ -569,7 +566,8 @@ const teamOrchestration = {
         });
       }
       registerWorkspaceRpcs(api);
-      registerProjectAvatarRpcs(api.registerGatewayMethod.bind(api), stateDir);
+      // project.avatar.* are core gateway handlers
+      // (easyclaw/src/gateway/server-methods/project-avatars.ts, chunk 23).
 
       // skills.content / skills.search / skills.refresh moved to src/rpc/skills.ts.
       registerSkillsRpcs(api);

@@ -216,6 +216,8 @@ const ADVERTISED = [
   "operator.setConfig",
   "operator.testChannel",
   "poll",
+  "project.avatar.icons.search",
+  "project.avatar.set",
   "project.create",
   "project.delete",
   "project.entities.reconcile",

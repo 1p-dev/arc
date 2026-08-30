@@ -296,6 +296,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "instructions.set",
     "project.create",
     "project.setup.create",
+    // project.avatar.* (plugin-migration chunk 23, cutover batch 1): both were
+    // plugin-registered and unclassified, so both resolved to this WRITE
+    // default; a core handler has to be classified by name. icons.search is a
+    // read -- loosening it is a separate decision, not a cutover side effect.
+    "project.avatar.icons.search",
+    "project.avatar.set",
     "project.update",
     "project.pin.set",
     "project.delete",

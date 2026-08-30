@@ -441,50 +441,6 @@ export async function handleProjectAvatarHttpRequest(
   return true;
 }
 
-/**
- * How a handler is registered. The plugin passes `api.registerGatewayMethod`.
- * `respond` carries the third error argument this group's handlers use.
- */
-export type RegisterProjectAvatarMethod = (
-  method: string,
-  handler: (ctx: {
-    params: any;
-    respond: (ok: boolean, body?: unknown, error?: { code: string; message: string }) => void;
-  }) => unknown,
-) => void;
-
-export function registerProjectAvatarRpcs(
-  register: RegisterProjectAvatarMethod,
-  stateDir: string,
-): void {
-  configureProjectAvatarStorage(stateDir);
-  register("project.avatar.set", async ({ params, respond }: any) => {
-    try {
-      const avatar = params?.avatar as ProjectAvatar | undefined;
-      if (!avatar || avatar.kind === "image") throw new Error("invalid_project_avatar");
-      const project = await setProjectAvatar(
-        typeof params?.projectId === "string" ? params.projectId : "",
-        avatar,
-      );
-      respond(true, { project });
-    } catch (error) {
-      respond(false, undefined, {
-        code: "project_avatar_set_failed",
-        message: error instanceof Error ? error.message : String(error),
-      });
-    }
-  });
-  register("project.avatar.icons.search", async ({ params, respond }: any) => {
-    try {
-      const icons = await searchProjectIcons(
-        typeof params?.query === "string" ? params.query : "",
-      );
-      respond(true, { icons });
-    } catch (error) {
-      respond(false, undefined, {
-        code: "project_icon_search_failed",
-        message: error instanceof Error ? error.message : String(error),
-      });
-    }
-  });
-}
+// The `project.avatar.*` RPC registrar left with plugin-migration chunk 23's
+// cutover: the handlers are core (gateway/server-methods/project-avatars.ts)
+// and import this module directly.
