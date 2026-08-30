@@ -47,6 +47,7 @@ import { observeHandlers } from "./server-methods/observe.js";
 import { operatorHandlers } from "./server-methods/operator.js";
 import { projectsHandlers } from "./server-methods/projects.js";
 import { providerHealthHandlers } from "./server-methods/provider-health.js";
+import { onboardHandlers } from "./server-methods/onboard.js";
 import { providersHandlers } from "./server-methods/providers.js";
 import { pushHandlers } from "./server-methods/push.js";
 import {
@@ -155,6 +156,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...webHandlers,
   ...modelsHandlers,
   ...routingHandlers,
+  ...onboardHandlers,
   ...providersHandlers,
   ...providerHealthHandlers,
   ...observeHandlers,

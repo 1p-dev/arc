@@ -6,10 +6,10 @@ const auth = vi.hoisted(() => ({
   remove: vi.fn(),
 }));
 
+// Only the four OAuth handlers are still registered here. `onboard.status` and
+// its backfill became gateway methods in chunk 11 unit 3, so doubling them here
+// would double nothing.
 vi.mock("../../plugin/src/onboard-auth.js", () => ({
-  backfillAccountProfiles: vi.fn(async () => undefined),
-  checkOnboardStatus: vi.fn(() => ({ hasCredentials: true, providers: [], sources: [] })),
-  handleMigrateProviderFromEnv: vi.fn(async () => ({ ok: true })),
   handleOnboardAuthRemove: auth.remove,
   handleOnboardOAuthCallback: auth.callback,
   handleOnboardOAuthRefresh: auth.refresh,
@@ -92,8 +92,20 @@ describe("onboard provider change events", () => {
     });
   });
 
-  it("does not register the legacy lock-free cooldown writer", () => {
+  it("registers the four OAuth handlers and nothing else", () => {
+    // `onboard.auth.clearCooldown` is the legacy lock-free cooldown writer and
+    // was never to come back. The other two left for the gateway and must not
+    // be re-registered here: a method registered on both sides is worse than
+    // one registered on neither, because which one answers depends on load
+    // order.
     expect(handlers.has("onboard.auth.clearCooldown")).toBe(false);
-    expect(handlers.has("providers.migrateFromEnv")).toBe(true);
+    expect(handlers.has("providers.migrateFromEnv")).toBe(false); // gateway, unit 2
+    expect(handlers.has("onboard.status")).toBe(false); // gateway, unit 3
+    expect([...handlers.keys()].toSorted()).toEqual([
+      "onboard.auth.remove",
+      "onboard.oauth.callback",
+      "onboard.oauth.refresh",
+      "onboard.oauth.start",
+    ]);
   });
 });

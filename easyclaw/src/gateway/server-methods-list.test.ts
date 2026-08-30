@@ -183,6 +183,7 @@ const ADVERTISED = [
   // named handler-map keys, NOT `coreGatewayHandlers`, so a method that leaves
   // the plugin drops out of the hello frame unless it is named there.
   "providers.migrateFromEnv",
+  "onboard.status",
   "providers.probe",
   "providers.set",
   "providers.setAccountDisabled",

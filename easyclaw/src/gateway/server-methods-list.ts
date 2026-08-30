@@ -114,6 +114,7 @@ const BASE_METHODS = [
   "providers.discover",
   "providers.connect",
   "providers.migrateFromEnv",
+  "onboard.status",
   "tools.catalog",
   "agents.list",
   "agents.create",

@@ -12,7 +12,22 @@ const coreAuth = vi.hoisted(() => ({
   upsertAuthProfileAccount: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/provider-auth", () => coreAuth);
+// The gateway module imports these from the auth-profile modules DIRECTLY, not
+// through `easy/plugin-sdk/provider-auth`. Doubled against the seam this would
+// be inert and the real store writers would run.
+vi.mock("../../easyclaw/src/agents/auth-profiles/integrity.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  reconcileAuthProfileStoreReferences: coreAuth.reconcileAuthProfileStoreReferences,
+}));
+vi.mock("../../easyclaw/src/agents/auth-profiles/store.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  repairAuthProfileStoreReferences: coreAuth.repairAuthProfileStoreReferences,
+}));
+vi.mock("../../easyclaw/src/agents/auth-profiles/profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveOAuthProfileCredential: coreAuth.resolveOAuthProfileCredential,
+  upsertAuthProfileAccount: coreAuth.upsertAuthProfileAccount,
+}));
 
 const PROFILE_ID = "anthropic:default";
 const CURRENT_EXPIRES = 2_000_000_000_000;
@@ -74,7 +89,7 @@ function profileResponse(rateTier = "default_claude_max_20x"): Response {
 describe("backfillAccountProfiles", () => {
   let root: string;
   let previousEnv: Record<string, string | undefined>;
-  let backfillAccountProfiles: typeof import("../../plugin/src/onboard-auth.js").backfillAccountProfiles;
+  let backfillAccountProfiles: typeof import("../../easyclaw/src/agents/auth-profiles/account-identity.js").backfillAccountProfiles;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -124,7 +139,7 @@ describe("backfillAccountProfiles", () => {
         accounts: { [input.profileId]: input.account },
       }),
     );
-    ({ backfillAccountProfiles } = await import("../../plugin/src/onboard-auth.js"));
+    ({ backfillAccountProfiles } = await import("../../easyclaw/src/agents/auth-profiles/account-identity.js"));
   });
 
   afterEach(() => {

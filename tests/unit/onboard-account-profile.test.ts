@@ -1,32 +1,15 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 
-vi.mock("easy/plugin-sdk/provider-auth", async () => {
-  const [profiles, store, integrity, credentialState] = await Promise.all([
-    import("../../easyclaw/src/agents/auth-profiles/profiles.js"),
-    import("../../easyclaw/src/agents/auth-profiles/store.js"),
-    import("../../easyclaw/src/agents/auth-profiles/integrity.js"),
-    import("../../easyclaw/src/agents/auth-profiles/credential-state.js"),
-  ]);
-  return {
-    deleteAuthProfile: profiles.deleteAuthProfile,
-    deleteProviderVaultCredentials: vi.fn(),
-    evaluateStoredCredentialEligibility: credentialState.evaluateStoredCredentialEligibility,
-    loadAuthProfileStore: store.loadAuthProfileStore,
-    reconcileAuthProfileStoreReferences: integrity.reconcileAuthProfileStoreReferences,
-    refreshOAuthProfileWithLock: profiles.refreshOAuthProfileWithLock,
-    repairAuthProfileStoreReferences: store.repairAuthProfileStoreReferences,
-    resolveOAuthProfileCredential: profiles.resolveOAuthProfileCredential,
-    upsertAuthProfileAccount: profiles.upsertAuthProfileAccount,
-    upsertAuthProfileVaultBacked: profiles.upsertAuthProfileVaultBacked,
-    upsertOAuthAccountProfileVaultBacked: profiles.upsertOAuthAccountProfileVaultBacked,
-  };
-});
-
+// No `easy/plugin-sdk/provider-auth` double here any more. It re-exported the
+// real gateway implementations -- a pass-through, not a stub -- and once these
+// builders moved into the gateway they import those modules directly, so the
+// double was unreachable. A mock nothing reaches is worse than no mock: it
+// reads as protection.
 import {
   buildOpenAICodexAccount,
   fetchAnthropicAccount,
   fetchXaiAccount,
-} from "../../plugin/src/onboard-auth.js";
+} from "../../easyclaw/src/agents/auth-profiles/account-identity.js";
 
 /** Build a (signature-less, unverified) JWT carrying the given payload. */
 function makeJwt(payload: Record<string, unknown>): string {

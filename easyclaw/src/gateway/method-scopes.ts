@@ -410,6 +410,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // to exactly what it resolved to before, and tightening it to ADMIN here
     // would lock out every operator client that can call it today.
     "providers.migrateFromEnv",
+    // Plugin-registered until chunk 11 unit 3, so it too resolved to the WRITE
+    // default. A status READ needing WRITE looks wrong, and it is not: the
+    // handler runs the account-identity backfill, which writes profiles. The
+    // ratchet is the answer, not the tidier answer -- read-only clients cannot
+    // call this today and must not start.
+    "onboard.status",
     "todo.get",
     "observe.sessions.list",
     "observe.session.get",

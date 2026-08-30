@@ -20,7 +20,7 @@ import {
   type OnboardStatus,
   type ProviderInfo,
 } from "easy/plugin-sdk/easy-onboard-status";
-import { backfillAccountProfiles } from "../onboard-auth.js";
+import { backfillAccountProfiles } from "easy/plugin-sdk/easy-auth-accounts";
 import { getSessionContextUsage } from "easy/plugin-sdk/easy-session-index";
 import { getStateDir } from "easy/plugin-sdk/easy-paths";
 import {

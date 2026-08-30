@@ -25,6 +25,14 @@ const coreAuth = vi.hoisted(() => ({
 const cliProjection = vi.hoisted(() => ({ provisionCliFromCanonical: vi.fn() }));
 
 vi.mock("easy/plugin-sdk/provider-auth", () => coreAuth);
+// The account write moved into the gateway in chunk 11 unit 3, and the gateway
+// module calls `upsertAuthProfileAccount` from `profiles.ts` directly rather
+// than through the seam above. Doubled only on the seam, the real store writer
+// would run against the fixture and the spy would never see the call.
+vi.mock("../../easyclaw/src/agents/auth-profiles/profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  upsertAuthProfileAccount: coreAuth.upsertAuthProfileAccount,
+}));
 vi.mock("easy/plugin-sdk/claude-cli", () => cliProjection);
 vi.mock("easy/plugin-sdk/easy-paths", () => ({
   getCanonicalAuthDir: () => paths.canonicalDir,

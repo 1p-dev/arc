@@ -25,8 +25,10 @@ vi.mock("easy/plugin-sdk/easy-model-tool-support", async (importOriginal) => ({
   readRoutingUnavailableModels: async () => ROUTING_UNAVAILABLE,
 }));
 
-vi.mock("../../plugin/src/onboard-auth.js", () => ({
-  checkOnboardStatus: () => ({ hasCredentials: false, providers: [] }),
+// The backfill moved to the gateway in chunk 11 unit 3 and `whoami` reaches it
+// through the seam, so the double has to name the seam. Doubled against the old
+// module specifier it is inert, and the real backfill runs.
+vi.mock("easy/plugin-sdk/easy-auth-accounts", () => ({
   backfillAccountProfiles: vi.fn(),
 }));
 
