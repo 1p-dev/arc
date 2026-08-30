@@ -502,13 +502,31 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       return sections.filter(Boolean).join("\n\n") || undefined;
     };
 
-    // Non-orchestration agents only get skills + custom text (no job context).
+    // Sandboxed agents: inject KNOWLEDGE/*.md as authoritative facts.
+    // Only read the folder when this agent is sandboxed -- avoids a
+    // disk round-trip per turn for non-sandbox agents. Loaded before the
+    // non-orchestration return below: a forged sandboxed agent is not an
+    // orchestration agent, and its KNOWLEDGE is the reason the folder
+    // exists (plugin-migration chunk 22, F5).
+    let sandboxKnowledge: string | null = null;
+    if (agentEntry?.sandbox) {
+      try {
+        const result = await loadSandboxKnowledge(workspaceDir);
+        sandboxKnowledge = result?.content ?? null;
+      } catch {
+        // Non-fatal: absence just means no knowledge injected this turn.
+      }
+    }
+
+    // Non-orchestration agents only get skills + custom text (no job context),
+    // plus their KNOWLEDGE when sandboxed.
     if (!isOrchestrationAgent(agentId)) {
       logPromptSubStages();
       if (useCustomBuilder) {
         return {
           systemPrompt: buildSharedSystemPrompt(),
-          appendFinalSystemContext: buildFinalSystemContext(),
+          // Sandbox KNOWLEDGE is static for the turn, so it stays cached here.
+          appendFinalSystemContext: buildFinalSystemContext(sandboxKnowledge || undefined),
         };
       }
       const combined = [
@@ -530,6 +548,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         instructionsBlock, // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
         systemPathSections.agentSpecific,
         preloadDirective,
+        sandboxKnowledge,
         customAppend,
       ]
         .filter(Boolean)
@@ -550,19 +569,6 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       ? await buildJobContext({ agentId, sessionKey, isFirstTurn, event })
       : undefined;
     subStages.push(`jobs=${Date.now() - tJobs}ms`);
-
-    // Sandboxed agents: inject KNOWLEDGE/*.md as authoritative facts.
-    // Only read the folder when this agent is sandboxed -- avoids a
-    // disk round-trip per turn for non-sandbox agents.
-    let sandboxKnowledge: string | null = null;
-    if (agentEntry?.sandbox) {
-      try {
-        const result = await loadSandboxKnowledge(workspaceDir);
-        sandboxKnowledge = result?.content ?? null;
-      } catch {
-        // Non-fatal: absence just means no knowledge injected this turn.
-      }
-    }
 
     logPromptSubStages();
 

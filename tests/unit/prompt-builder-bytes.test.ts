@@ -66,6 +66,7 @@ const state = vi.hoisted(() => ({
   instructionCalls: [] as unknown[],
   notFoundWarning: null as string | null,
   jobs: [] as any[],
+  jobListCalls: 0,
   tasks: {} as Record<string, any[]>,
   runs: {} as Record<string, any[]>,
   savedJobs: [] as any[],
@@ -302,7 +303,10 @@ vi.mock("../../easyclaw/src/agents/prompt-config/instruction-files.js", async (i
 
 vi.mock("../../easyclaw/src/jobs/store/jobs.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/jobs.js")>()),
-  listJobs: async () => structuredClone(state.jobs),
+  listJobs: async () => {
+    state.jobListCalls += 1;
+    return structuredClone(state.jobs);
+  },
   saveJob: async (job: unknown) => {
     state.savedJobs.push(structuredClone(job));
   },
@@ -805,6 +809,7 @@ beforeEach(() => {
   state.instructionCalls = [];
   state.notFoundWarning = null;
   state.jobs = [];
+  state.jobListCalls = 0;
   state.tasks = {};
   state.runs = {};
   state.savedJobs = [];
@@ -1180,8 +1185,10 @@ describe("a sandboxed agent", () => {
     expect(result.systemPrompt).toBe(
       ["# Sandbox Kernel\n\n# Webchat Guidance", SYSTEM_PATHS_SHARED, COMPONENT_VERSIONS].join("\n\n"),
     );
-    // No KNOWLEDGE block: the builder returns for every non-orchestration
-    // agent before the sandbox-knowledge branch (F5, pinned as found).
+    // The KNOWLEDGE block rides the static slot before the footer. Until
+    // chunk 22's F5 fix the builder returned for every non-orchestration agent
+    // before the sandbox-knowledge branch, so a forged sandboxed agent never
+    // saw the folder its owner writes for it ([BEHAVIOUR]).
     expect(result.appendFinalSystemContext).toBe(
       [
         "Prepend text.",
@@ -1189,6 +1196,7 @@ describe("a sandboxed agent", () => {
         agentWorkspaceSection("/workspaces/jailbot"),
         "[Active surfaces: webchat]",
         state.conversationMode,
+        "## KNOWLEDGE/facts.md\n\nThe sky is blue.",
         runtimeFooter({ name: "jailbot", agent: "jailbot", ws: "/workspaces/jailbot", source: "webchat", channel: "webchat" }),
         "Append text.",
         "# Jail Skill",
@@ -1198,7 +1206,7 @@ describe("a sandboxed agent", () => {
     expect(state.skillResolveCalls.map(([name]) => name)).toEqual(["channel-webchat"]);
   });
 
-  it("injects KNOWLEDGE only on the orchestration path: a sandboxed main sees it, a sandboxed forge agent does not (F5, as found)", async () => {
+  it("injects KNOWLEDGE on both paths: a sandboxed main and a sandboxed forge agent see the same block ([BEHAVIOUR] F5)", async () => {
     fullFixture();
     forgeActiveSessions.clear();
     flowEditorSessions.clear();
@@ -1212,6 +1220,10 @@ describe("a sandboxed agent", () => {
     state.surfaceContext = undefined;
     state.conversationMode = undefined;
     state.sandboxed = new Set(["main", "jailbot"]);
+    // Job context on, so the control below can tell the orchestration path
+    // (reads the job store) from the non-orchestration return (never does).
+    state.promptConfig = () =>
+      promptConfig({ plugin: { jobContext: true, skillPreload: true, prependText: "  Prepend text.  ", appendText: " Append text. " } });
     const sandboxedMain = {
       agents: { default: "assistant", list: [{ id: "main", sandbox: true, workspace: "/workspaces/main" }] },
     };
@@ -1228,8 +1240,55 @@ describe("a sandboxed agent", () => {
       ].join("\n\n"),
     );
 
+    expect(main.appendTrailingModelContext).toBeUndefined();
+    expect(state.jobListCalls).toBe(1);
+
     const forged = await handler(LATER_TURN, ctxFor("jailbot", "agent:jailbot:aa:k"));
-    expect(forged.appendFinalSystemContext).not.toContain("KNOWLEDGE");
+    expect(forged.appendFinalSystemContext).toBe(
+      [
+        "Prepend text.",
+        agentWorkspaceSection("/workspaces/jailbot"),
+        "## KNOWLEDGE/facts.md\n\nThe sky is blue.",
+        runtimeFooter({ name: "jailbot", agent: "jailbot", ws: "/workspaces/jailbot", source: "webchat", channel: "webchat" }),
+        "Append text.",
+      ].join("\n\n"),
+    );
+    // The control: the non-orchestration return still skips everything it
+    // skipped -- no job-store read, no trailing job context.
+    expect(forged.appendTrailingModelContext).toBeUndefined();
+    expect(state.jobListCalls).toBe(1);
+  });
+
+  it("the legacy builder gives a sandboxed forge agent its KNOWLEDGE after the agent tail, before the append text ([BEHAVIOUR] F5)", async () => {
+    fullFixture();
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    state.dynamicSurfaces = new Set();
+    state.uploads = [];
+    state.asks = {};
+    state.notFoundWarning = null;
+    state.skillsVisibility = { forceLoaded: [], hinted: [], discoverable: [] };
+    state.files = {};
+    state.sandboxKnowledge = "## KNOWLEDGE/facts.md\n\nThe sky is blue.";
+    state.surfaceContext = undefined;
+    state.conversationMode = undefined;
+    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
+    const result = await installHandler().handler(LATER_TURN, ctxFor("jailbot", "agent:jailbot:aa:k"));
+    expect(result.systemPrompt).toBeUndefined();
+    expect(result.appendSystemContext).toBe(
+      [
+        "# Webchat Guidance", // the channel skill: role bucket, first for a sandboxed agent
+        SYSTEM_PATHS_SHARED,
+        COMPONENT_VERSIONS,
+        "Prepend text.",
+        agentWorkspaceSection("/workspaces/jailbot"),
+        "## KNOWLEDGE/facts.md\n\nThe sky is blue.",
+        "Append text.",
+      ].join("\n\n"),
+    );
+    expect(result.appendFinalSystemContext).toBeUndefined();
+    expect(result.appendTrailingModelContext).toBeUndefined();
+    expect(state.jobListCalls).toBe(0);
   });
 });
 
