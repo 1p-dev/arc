@@ -15,41 +15,17 @@ import type { DomainEventType } from "easy/plugin-sdk/easy-domain-events";
 import { projectMembershipSet } from "easy/plugin-sdk/projects";
 import { sessionIndexProjectMembershipSet } from "easy/plugin-sdk/easy-session-index";
 
-export type ProjectSearchMembership = {
-  agents: Set<string>;
-  workspaces: Set<string>;
-  jobs: Set<string>;
-  sessions: Set<string>;
-};
+/**
+ * The project-membership policy now lives beside the filter it feeds, in
+ * `search-membership.ts`. Re-exported here so the two consumers that bind it
+ * through this module did not have to change.
+ */
+import {
+  filterSearchHitsForProject,
+  type ProjectSearchMembership,
+} from "./search-membership.js";
 
-function hitString(hit: Record<string, unknown>, key: string): string {
-  return typeof hit[key] === "string" ? hit[key] as string : "";
-}
-
-export function filterSearchHitsForProject(
-  hits: Array<Record<string, unknown>>,
-  membership: ProjectSearchMembership,
-): Array<Record<string, unknown>> {
-  return hits.filter((hit) => {
-    switch (hitString(hit, "type")) {
-      case "job":
-      case "task":
-        return membership.jobs.has(hitString(hit, "job_id"));
-      case "workspace_file":
-        return membership.workspaces.has(hitString(hit, "workspace_id"));
-      case "agent":
-        return membership.agents.has(hitString(hit, "agent_id") || hitString(hit, "source_id"));
-      case "session":
-      case "session_message":
-      case "compaction_report":
-        return membership.sessions.has(hitString(hit, "session_key"));
-      case "skill":
-        return true;
-      default:
-        return false;
-    }
-  });
-}
+export { filterSearchHitsForProject, type ProjectSearchMembership };
 
 /**
  * Register the two small but related RPC groups that share the

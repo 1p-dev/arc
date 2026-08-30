@@ -109,16 +109,31 @@ const MAX_SESSION_RESULTS_PER_CHAT = 4;
  */
 const DEFAULT_FOLD_TIMEOUT_MS = 3500;
 /**
- * Max dynamic (Fold) sources one search fans out to, and the ceiling on a
- * project's standalone connections through this tool. Every Fold source is one remote request per query
- * per call against a ~0.2-CPU container; 8 sources x 2 queries = 16 remote
- * sub-searches is already generous against the skill's own 3-5 guidance.
- * Pinned `sources:[...]` beyond this fail fast; project-resolved lists are
- * trimmed by priority with a warning (resource links union in at search time,
- * outside the agent's control -- erroring mid-task would teach
- * retry-thrash, not source hygiene).
+ * The project scope and source policy moved to `context-search-scope.ts` so
+ * the callers that use this module as a SERVICE can bind it without the
+ * provider fan-out. Imported for the fan-out below and re-exported here, so
+ * nothing that bound these names through this module had to change.
  */
-export const MAX_SEARCH_SOURCES = 8;
+import {
+  buildContextSearchResourceScope,
+  buildProjectContextSearchScope,
+  contextSourceResourceScope,
+  filterProjectSkillShadows,
+  MAX_SEARCH_SOURCES,
+  projectScopeIncludesFlow,
+  resolveContextSearchSources,
+  type ProjectContextSearchScope,
+} from "./context-search-scope.js";
+
+export {
+  buildContextSearchResourceScope,
+  buildProjectContextSearchScope,
+  filterProjectSkillShadows,
+  MAX_SEARCH_SOURCES,
+  projectScopeIncludesFlow,
+  resolveContextSearchSources,
+  type ProjectContextSearchScope,
+};
 const DEFAULT_FTS5_LIMIT = 5;
 const DEFAULT_SKILLS_LIMIT = 3;
 const DEFAULT_FLOWS_LIMIT = 2;
@@ -258,201 +273,11 @@ type SessionSearchLocator = {
   turnNo?: number;
 };
 
-export type ProjectContextSearchScope = ProjectSearchMembership & {
-  projectId: string;
-  flows: Set<string>;
-  memories: Set<string>;
-  foldSourceIds: string[];
-  memoryRelations: Map<string, ContextProjectRelation>;
-  memoryPolicies: ReturnType<typeof memorySystemScopePoliciesFromConnections>;
-  workspaceRelations: Map<string, ContextProjectRelation>;
-  workspaceConnections: NonNullable<ContextSourceProjectResourceScope["workspaceConnections"]>;
-  ownedWorkspaceIds: Set<string>;
-};
 
-/** Resource scope is always available, even when a session has no project.
- * Project-only edges then fail closed, whilst global resources and the
- * caller's canonical primary Memory/Workspace remain resolvable. */
-export function buildContextSearchResourceScope(
-  projectId?: string,
-  agentId?: string,
-  inheritedProjectIds: readonly string[] = [],
-): ContextSourceProjectResourceScope {
-  const inheritedIds = [...new Set(
-    inheritedProjectIds
-      .map((candidate) => candidate.trim())
-      .filter((candidate) => candidate && candidate !== projectId),
-  )];
-  const inheritedSet = new Set(inheritedIds);
-  const relationFor = (connectionProjectIds: readonly string[]): ContextProjectRelation | null => {
-    if (projectId && connectionProjectIds.includes(projectId)) return "direct";
-    return connectionProjectIds.some((candidate) => inheritedSet.has(candidate))
-      ? "inherited"
-      : null;
-  };
-  const memoryRelations = new Map<string, ContextProjectRelation>();
-  let memoryPolicies: ReturnType<typeof resolveMemorySystemScopePolicies>;
-  try {
-    if (projectId) {
-      const connections = resolveMemoryConnections({
-        projectId,
-        inheritedProjectIds: inheritedIds,
-      });
-      memoryPolicies = memorySystemScopePoliciesFromConnections(connections);
-      for (const connection of connections) {
-        const relation = relationFor(connection.projectIds);
-        if (relation) memoryRelations.set(connection.memoryId, relation);
-      }
-    } else {
-      memoryPolicies = resolveMemorySystemScopePolicies();
-    }
-  } catch {
-    memoryPolicies = new Map();
-  }
 
-  const workspaceRelations = new Map<string, ContextProjectRelation>();
-  let workspaceConnectionList: ResolvedEntityLink[] = [];
-  try {
-    if (projectId) {
-      workspaceConnectionList = resolveEntityLinks({
-        projectId,
-        inheritedProjectIds: inheritedIds,
-        entityType: "workspace",
-      });
-    } else {
-      workspaceConnectionList = listGlobalLinks("workspace").map((link) => ({
-        entityType: "workspace",
-        entityId: link.entityId,
-        access: link.access,
-        projectAccess: null,
-        globalAccess: link.access,
-        projectIds: [],
-        global: true,
-      }));
-    }
-    if (workspaceConnectionList.length > 0) {
-      const ownershipById = projectWorkspaceOwnershipById();
-      workspaceConnectionList = workspaceConnectionList.filter(
-        (connection) => ownershipById.get(connection.entityId)?.standalone === true,
-      );
-    }
-    for (const connection of workspaceConnectionList) {
-      const relation = relationFor(connection.projectIds);
-      if (relation) workspaceRelations.set(connection.entityId, relation);
-    }
-  } catch {
-    workspaceConnectionList = [];
-  }
 
-  const ownedWorkspaceIds = new Set<string>();
-  if (agentId) {
-    try {
-      const ownWorkspaceId = getAgentWorkspaceIdSync(agentId);
-      if (ownWorkspaceId) ownedWorkspaceIds.add(ownWorkspaceId);
-    } catch {
-      // Missing workspace state does not widen access to any other Workspace.
-    }
-  }
 
-  return {
-    memoryRelations,
-    memoryPolicies,
-    workspaceRelations,
-    workspaceConnections: new Map(
-      workspaceConnectionList.map((connection) => [connection.entityId, connection]),
-    ),
-    ownedWorkspaceIds,
-  };
-}
 
-/** Resolve the current chat's project once, then reuse the same membership
- * snapshot across every entity-backed provider in a context_search call. */
-export function buildProjectContextSearchScope(
-  projectId: string,
-  agentId?: string,
-  inheritedProjectIds: readonly string[] = [],
-): ProjectContextSearchScope {
-  const agents = projectMembershipSet(projectId, "agent");
-  const resourceScope = buildContextSearchResourceScope(projectId, agentId, inheritedProjectIds);
-  const memories = new Set(resourceScope.memoryPolicies?.keys() ?? []);
-  const workspaces = new Set(resourceScope.workspaceConnections?.keys() ?? []);
-  for (const workspaceId of resourceScope.ownedWorkspaceIds ?? []) workspaces.add(workspaceId);
-
-  return {
-    projectId,
-    agents,
-    workspaces,
-    jobs: projectMembershipSet(projectId, "job"),
-    sessions: sessionIndexProjectMembershipSet(projectId),
-    flows: projectMembershipSet(projectId, "flow"),
-    memories,
-    foldSourceIds: getProjectSourceIds(projectId),
-    memoryRelations: new Map(resourceScope.memoryRelations),
-    memoryPolicies: new Map(resourceScope.memoryPolicies ?? []),
-    workspaceRelations: new Map(resourceScope.workspaceRelations),
-    workspaceConnections: new Map(resourceScope.workspaceConnections ?? []),
-    ownedWorkspaceIds: new Set(resourceScope.ownedWorkspaceIds ?? []),
-  };
-}
-
-function contextSourceResourceScope(
-  projectScope: ProjectContextSearchScope,
-): ContextSourceProjectResourceScope {
-  return {
-    memoryRelations: projectScope.memoryRelations,
-    memoryPolicies: projectScope.memoryPolicies,
-    workspaceRelations: projectScope.workspaceRelations,
-    workspaceConnections: projectScope.workspaceConnections,
-    ownedWorkspaceIds: projectScope.ownedWorkspaceIds,
-  };
-}
-
-/**
- * Build one source-policy snapshot from central project APIs, then resolve it
- * with the pure policy. Callers which already know effective ancestor project
- * IDs can pass them to buildProjectContextSearchScope; no inherited edge is
- * persisted.
- */
-export function resolveContextSearchSources(
-  agentId: string,
-  sources: readonly ContextSource[],
-  projectScope: ProjectContextSearchScope | undefined,
-  selection: ContextSourceSelection,
-  resourceSnapshot?: ContextSourceResourceSnapshot,
-): EffectiveContextSources {
-  const resourceBindings = resourceSnapshot ?? getContextSourceResourceBindings(
-    agentId,
-    projectScope
-      ? contextSourceResourceScope(projectScope)
-      : buildContextSearchResourceScope(undefined, agentId),
-    [...sources],
-  );
-  const effectiveProjectScope: EffectiveContextProjectScope | undefined = projectScope
-    ? {
-        projectId: projectScope.projectId,
-        projectSources: projectScope.foldSourceIds.map((sourceId) => ({
-          sourceId,
-          relation: "direct",
-        })),
-      }
-    : undefined;
-  return resolveEffectiveContextSources({
-    sources,
-    projectScope: effectiveProjectScope,
-    memoryBindings: resourceBindings.memories,
-    workspaceBindings: resourceBindings.workspaces,
-    selection,
-  });
-}
-
-export function projectScopeIncludesFlow(
-  scope: ProjectContextSearchScope,
-  workspaceId: string | undefined,
-  flowName: string,
-): boolean {
-  return typeof workspaceId === "string" &&
-    scope.flows.has(flowProjectEntityId(workspaceId, flowName));
-}
 
 export function projectScopeIncludesRuntimeHit(
   scope: ProjectContextSearchScope,
@@ -462,15 +287,6 @@ export function projectScopeIncludesRuntimeHit(
   return projectScopeIncludesFlow(scope, hit.workspaceId, hit.flowName);
 }
 
-/** Remove lower-scope indexed skills shadowed by the active project's catalogue. */
-export function filterProjectSkillShadows(
-  hits: Array<Record<string, unknown>>,
-  projectSkillNames?: ReadonlySet<string>,
-): Array<Record<string, unknown>> {
-  if (!projectSkillNames?.size) return hits;
-  return hits.filter((hit) =>
-    hit.type !== "skill" || !projectSkillNames.has(String(hit.skill_key ?? "")));
-}
 
 // ---------------------------------------------------------------------------
 // Tool factory
