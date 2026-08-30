@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { flowTriggerSubscriptionCoveredByIngressContract } from "../../plugin/src/flowTriggerRuntime.js";
+import { flowTriggerSubscriptionCoveredByIngressContract } from "../../easyclaw/src/flowdown/ingress/trigger-matching.js";
 import { parseFlowdownIngressContract } from "../../easyclaw/src/flowdown/ingress/contract.js";
 import type { FlowTriggerSubscription } from "../../easyclaw/src/flowdown/store/trigger-registry.js";
 
@@ -80,10 +80,12 @@ describe("Flowdown trigger activation contract coverage", () => {
     expect(flowTriggerSubscriptionCoveredByIngressContract(narrower, contract)).toBe(true);
     expect(flowTriggerSubscriptionCoveredByIngressContract(omitted, contract)).toBe(false);
     // An explicit-sender contract never covers a wildcard subscription.
-    expect(flowTriggerSubscriptionCoveredByIngressContract(wildcard, {
-      ...contract,
-      senderIds: ["alice@example.com"],
-    })).toBe(false);
+    expect(
+      flowTriggerSubscriptionCoveredByIngressContract(wildcard, {
+        ...contract,
+        senderIds: ["alice@example.com"],
+      }),
+    ).toBe(false);
   });
 
   it("accepts provider and event scope only on a provider-backed webhook subscription", () => {
@@ -94,25 +96,37 @@ describe("Flowdown trigger activation contract coverage", () => {
       providerId: "github-primary",
       expectedEventTypes: ["push"],
     };
-    const unnamed = subscription({
-      providerId: "github-primary",
-      eventTypes: ["push"],
-    }, "webhook");
-    const wrongProvider = subscription({
-      name: "github-events",
-      providerId: "github-secondary",
-      eventTypes: ["push"],
-    }, "webhook");
-    const wrongEvent = subscription({
-      name: "github-events",
-      providerId: "github-primary",
-      eventTypes: ["issues"],
-    }, "webhook");
-    const exact = subscription({
-      name: "github-events",
-      providerId: "github-primary",
-      eventTypes: ["push"],
-    }, "webhook");
+    const unnamed = subscription(
+      {
+        providerId: "github-primary",
+        eventTypes: ["push"],
+      },
+      "webhook",
+    );
+    const wrongProvider = subscription(
+      {
+        name: "github-events",
+        providerId: "github-secondary",
+        eventTypes: ["push"],
+      },
+      "webhook",
+    );
+    const wrongEvent = subscription(
+      {
+        name: "github-events",
+        providerId: "github-primary",
+        eventTypes: ["issues"],
+      },
+      "webhook",
+    );
+    const exact = subscription(
+      {
+        name: "github-events",
+        providerId: "github-primary",
+        eventTypes: ["push"],
+      },
+      "webhook",
+    );
 
     expect(flowTriggerSubscriptionCoveredByIngressContract(unnamed, contract)).toBe(false);
     expect(flowTriggerSubscriptionCoveredByIngressContract(wrongProvider, contract)).toBe(false);
@@ -121,11 +135,14 @@ describe("Flowdown trigger activation contract coverage", () => {
   });
 
   it("certifies a generic named webhook only for explicit auth and wildcard event scope", () => {
-    const generic = subscription({
-      eventType: "webhook.fired",
-      filter: { name: "generic-events" },
-      signingSecretRef: { source: "vault", provider: "easy", id: "signing-key" },
-    }, "webhook");
+    const generic = subscription(
+      {
+        eventType: "webhook.fired",
+        filter: { name: "generic-events" },
+        signingSecretRef: { source: "vault", provider: "easy", id: "signing-key" },
+      },
+      "webhook",
+    );
     const contract = {
       id: "generic-events",
       kind: "webhook" as const,
@@ -135,18 +152,24 @@ describe("Flowdown trigger activation contract coverage", () => {
     };
 
     expect(flowTriggerSubscriptionCoveredByIngressContract(generic, contract)).toBe(true);
-    expect(flowTriggerSubscriptionCoveredByIngressContract(generic, {
-      ...contract,
-      providerId: "github-primary",
-    })).toBe(false);
-    expect(flowTriggerSubscriptionCoveredByIngressContract(generic, {
-      ...contract,
-      expectedEventTypes: ["push"],
-    })).toBe(false);
-    expect(flowTriggerSubscriptionCoveredByIngressContract(generic, {
-      ...contract,
-      requireAuth: undefined,
-    })).toBe(false);
+    expect(
+      flowTriggerSubscriptionCoveredByIngressContract(generic, {
+        ...contract,
+        providerId: "github-primary",
+      }),
+    ).toBe(false);
+    expect(
+      flowTriggerSubscriptionCoveredByIngressContract(generic, {
+        ...contract,
+        expectedEventTypes: ["push"],
+      }),
+    ).toBe(false);
+    expect(
+      flowTriggerSubscriptionCoveredByIngressContract(generic, {
+        ...contract,
+        requireAuth: undefined,
+      }),
+    ).toBe(false);
   });
 });
 

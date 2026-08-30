@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   channelEventMatches,
   normaliseMessageReceivedEvent,
-} from "../../plugin/src/flowTriggerRuntime.js";
+} from "../../easyclaw/src/flowdown/ingress/trigger-matching.js";
 
 // Regression for #140: an inbound WhatsApp message never fired a Flowdown
 // `channel.message` trigger even though the same trigger fired for Telegram.
@@ -69,7 +69,10 @@ function eventSub(filter: Record<string, unknown>) {
   };
 }
 
-function matches(inb: { event: unknown; context: unknown }, filter: Record<string, unknown>): boolean {
+function matches(
+  inb: { event: unknown; context: unknown },
+  filter: Record<string, unknown>,
+): boolean {
   const message = normaliseMessageReceivedEvent(inb.event, inb.context);
   expect(message).not.toBeNull();
   return channelEventMatches(eventSub(filter), message as Record<string, unknown>);
@@ -87,13 +90,21 @@ describe("#140 WhatsApp JID <-> E.164 trigger matching", () => {
   });
 
   it("matches a bare-E.164 `chatId` filter against a WhatsApp JID", () => {
-    expect(matches(whatsappInbound(), { source: "channel", channel: "whatsapp", chatId: "+442079460123" })).toBe(true);
+    expect(
+      matches(whatsappInbound(), {
+        source: "channel",
+        channel: "whatsapp",
+        chatId: "+442079460123",
+      }),
+    ).toBe(true);
   });
 
   it("matches a group-JID conversation against a bare group-id chatId filter", () => {
     const groupJid = "12036300000-1600000000@g.us";
     const inb = whatsappInbound({ jid: groupJid });
-    expect(matches(inb, { source: "channel", channel: "whatsapp", chatId: "12036300000-1600000000" })).toBe(true);
+    expect(
+      matches(inb, { source: "channel", channel: "whatsapp", chatId: "12036300000-1600000000" }),
+    ).toBe(true);
   });
 
   it("still matches when the filter already holds the exact JID", () => {
@@ -105,17 +116,35 @@ describe("#140 WhatsApp JID <-> E.164 trigger matching", () => {
   });
 
   it("regression guard: Telegram exact `from` still matches", () => {
-    expect(matches(inbound("telegram", "555000123"), { source: "channel", channel: "telegram", from: ["555000123"] })).toBe(true);
+    expect(
+      matches(inbound("telegram", "555000123"), {
+        source: "channel",
+        channel: "telegram",
+        from: ["555000123"],
+      }),
+    ).toBe(true);
   });
 
   it("does NOT collapse distinct e-mail addresses (no @-suffix over-strip)", () => {
     // Two distinct mailboxes at the same domain must stay distinct — the JID
     // suffix strip is scoped to WhatsApp address domains, never generic e-mail.
-    expect(matches(inbound("email", "bob@example.com"), { source: "channel", channel: "email", from: ["alice@example.com"] })).toBe(false);
+    expect(
+      matches(inbound("email", "bob@example.com"), {
+        source: "channel",
+        channel: "email",
+        from: ["alice@example.com"],
+      }),
+    ).toBe(false);
   });
 
-  it("wildcard `from: [\"*\"]` admits any sender (adapter policy still gates upstream)", () => {
-    expect(matches(inbound("email", "anyone@anywhere.example"), { source: "channel", channel: "email", from: ["*"] })).toBe(true); // pii-ok: reserved synthetic test domain.
+  it('wildcard `from: ["*"]` admits any sender (adapter policy still gates upstream)', () => {
+    expect(
+      matches(inbound("email", "anyone@anywhere.example"), {
+        source: "channel",
+        channel: "email",
+        from: ["*"],
+      }),
+    ).toBe(true); // pii-ok: reserved synthetic test domain.
     expect(matches(whatsappInbound(), { ...baseWa, from: ["*"] })).toBe(true);
   });
 });
@@ -178,11 +207,18 @@ describe("email conversation binding and chatId compatibility", () => {
         from: "555000123",
         content: "ok",
         timestamp: 1,
-        metadata: { provider: "telegram", senderId: "555000123", conversationId: "telegram:111", to: "telegram:222" },
+        metadata: {
+          provider: "telegram",
+          senderId: "555000123",
+          conversationId: "telegram:111",
+          to: "telegram:222",
+        },
       },
       context: { channelId: "telegram", accountId: "tg-main", conversationId: "telegram:111" },
     };
     expect(matches(telegram, { source: "channel", channel: "telegram", chatId: "111" })).toBe(true);
-    expect(matches(telegram, { source: "channel", channel: "telegram", chatId: "222" })).toBe(false);
+    expect(matches(telegram, { source: "channel", channel: "telegram", chatId: "222" })).toBe(
+      false,
+    );
   });
 });

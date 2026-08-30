@@ -25,16 +25,14 @@ import {
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
 } from "easy/plugin-sdk/easy-flowdown-tools";
+import { fireCompiledTrigger } from "../flowTriggerRuntime.js";
 import {
   assertFlowTriggerActivationReady,
-  getAllFlowTriggerSubscriptions,
-  fireCompiledTrigger,
   buildChannelMessageTriggerInput,
-} from "../flowTriggerRuntime.js";
-import {
   FlowdownIngressInputSchema,
   getLatestSuccessfulFlowBuild,
 } from "easy/plugin-sdk/easy-flowdown";
+import { getAllFlowTriggerSubscriptions } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,
@@ -50,7 +48,11 @@ function ok(payload: unknown) {
   return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
 }
 function err(message: string, extra?: Record<string, unknown>) {
-  return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: message, ...extra }, null, 2) }] };
+  return {
+    content: [
+      { type: "text", text: JSON.stringify({ ok: false, error: message, ...extra }, null, 2) },
+    ],
+  };
 }
 
 async function requireSubscription(id: string): Promise<FlowTriggerSubscription> {
@@ -79,23 +81,28 @@ export function createFlowTriggersListTool(
       type: "object",
       properties: {
         workspaceId: { type: "string", description: "Filter by workspace UUID." },
-        flowName:    { type: "string", description: "Filter by flow name (kebab-case directory name)." },
+        flowName: {
+          type: "string",
+          description: "Filter by flow name (kebab-case directory name).",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
       try {
-        const requestedWorkspaceId = typeof params.workspaceId === "string"
-          ? params.workspaceId.trim() || undefined
-          : undefined;
+        const requestedWorkspaceId =
+          typeof params.workspaceId === "string"
+            ? params.workspaceId.trim() || undefined
+            : undefined;
         const workspaceId = requestedWorkspaceId
           ? (await requireWorkspaceAccess(requestedWorkspaceId, context, "use")).workspace.id
           : undefined;
-        const flowName    = typeof params.flowName    === "string" ? params.flowName    : undefined;
+        const flowName = typeof params.flowName === "string" ? params.flowName : undefined;
         const allowedWorkspaceIds = workspaceId
           ? new Set([workspaceId])
           : new Set((await listAccessibleWorkspaces(context)).map(({ workspace }) => workspace.id));
-        const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId }))
-          .filter((s) => allowedWorkspaceIds.has(s.workspaceId) && (!flowName || s.flowName === flowName));
+        const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId })).filter(
+          (s) => allowedWorkspaceIds.has(s.workspaceId) && (!flowName || s.flowName === flowName),
+        );
         return ok({ count: subscriptions.length, subscriptions });
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e));
@@ -124,25 +131,29 @@ export function createFlowTriggersUnregisterFlowTool(
       type: "object",
       required: ["flowName"],
       properties: {
-        flowName:    { type: "string", description: "Flow name (kebab-case directory name)." },
-        workspaceId: { type: "string", description: "Optional: scope deletion to one workspace. Omit to remove rows across all workspaces (rarely what you want)." },
+        flowName: { type: "string", description: "Flow name (kebab-case directory name)." },
+        workspaceId: {
+          type: "string",
+          description:
+            "Optional: scope deletion to one workspace. Omit to remove rows across all workspaces (rarely what you want).",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         const flowName = typeof params.flowName === "string" ? params.flowName : "";
         if (!flowName) return err("flowName is required");
-        const requestedWorkspaceId = typeof params.workspaceId === "string"
-          ? params.workspaceId.trim() || undefined
-          : undefined;
+        const requestedWorkspaceId =
+          typeof params.workspaceId === "string"
+            ? params.workspaceId.trim() || undefined
+            : undefined;
         if (requestedWorkspaceId) {
-          const workspaceId = (await requireWorkspaceAccess(
-            requestedWorkspaceId,
-            context,
-            "manage",
-          )).workspace.id;
-          const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId }))
-            .filter((subscription) => subscription.flowName === flowName);
+          const workspaceId = (
+            await requireWorkspaceAccess(requestedWorkspaceId, context, "manage")
+          ).workspace.id;
+          const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId })).filter(
+            (subscription) => subscription.flowName === flowName,
+          );
           const removed = unregisterFlowTriggerStatesForFlow({
             workspaceId,
             flowName,
@@ -152,12 +163,14 @@ export function createFlowTriggersUnregisterFlowTool(
           logTriggerAdmin(
             `action=unregister workspaceId=${workspaceId} flowName=${flowName} removed=${removed} alreadyUnregistered=${alreadyUnregistered}`,
           );
-          return ok(unregisterResult({
-            flowName,
-            workspaceId,
-            removed,
-            alreadyUnregistered,
-          }));
+          return ok(
+            unregisterResult({
+              flowName,
+              workspaceId,
+              removed,
+              alreadyUnregistered,
+            }),
+          );
         }
 
         const allowedWorkspaceIds = new Set(
@@ -166,20 +179,28 @@ export function createFlowTriggersUnregisterFlowTool(
             .map(({ workspace }) => workspace.id),
         );
         const allSubscriptions = await getAllFlowTriggerSubscriptions();
-        const workspaceIds = [...new Set(
-          allSubscriptions
-            .filter((subscription) =>
-              subscription.flowName === flowName &&
-              allowedWorkspaceIds.has(subscription.workspaceId))
-            .map((subscription) => subscription.workspaceId),
-        )];
+        const workspaceIds = [
+          ...new Set(
+            allSubscriptions
+              .filter(
+                (subscription) =>
+                  subscription.flowName === flowName &&
+                  allowedWorkspaceIds.has(subscription.workspaceId),
+              )
+              .map((subscription) => subscription.workspaceId),
+          ),
+        ];
         const removed = workspaceIds.reduce(
-          (count, workspaceId) => count + unregisterFlowTriggerStatesForFlow({
-            workspaceId,
-            flowName,
-            subscriptions: allSubscriptions.filter((subscription) =>
-              subscription.workspaceId === workspaceId && subscription.flowName === flowName),
-          }),
+          (count, workspaceId) =>
+            count +
+            unregisterFlowTriggerStatesForFlow({
+              workspaceId,
+              flowName,
+              subscriptions: allSubscriptions.filter(
+                (subscription) =>
+                  subscription.workspaceId === workspaceId && subscription.flowName === flowName,
+              ),
+            }),
           0,
         );
         const alreadyUnregistered = removed === 0;
@@ -224,7 +245,10 @@ export function createFlowTriggersSetStateTool(
       required: ["id", "state"],
       additionalProperties: false,
       properties: {
-        id:    { type: "string", description: "Trigger subscription id (e.g. flow_trigger_8588652c8...)." },
+        id: {
+          type: "string",
+          description: "Trigger subscription id (e.g. flow_trigger_8588652c8...).",
+        },
         state: { type: "string", enum: ["active", "disabled"], description: "Target state." },
         readinessReportId: {
           type: "string",
@@ -289,9 +313,17 @@ export function createFlowTriggersTestFireTool(
       type: "object",
       required: ["id"],
       properties: {
-        id:      { type: "string", description: "Trigger subscription id." },
-        message: { type: "object", description: "Raw channel-message inbound (preferred for channel.message triggers). Shape: {channel, accountId, senderId, messageType, text, subject?, from?, ...}." },
-        payload: { type: "object", description: "Pre-built payload (for non-channel triggers, or legacy callers). Channel-shaped payloads are auto-normalised." },
+        id: { type: "string", description: "Trigger subscription id." },
+        message: {
+          type: "object",
+          description:
+            "Raw channel-message inbound (preferred for channel.message triggers). Shape: {channel, accountId, senderId, messageType, text, subject?, from?, ...}.",
+        },
+        payload: {
+          type: "object",
+          description:
+            "Pre-built payload (for non-channel triggers, or legacy callers). Channel-shaped payloads are auto-normalised.",
+        },
         agentId: { type: "string", description: "Optional agent id to attribute the fire to." },
       },
     },
@@ -304,7 +336,10 @@ export function createFlowTriggersTestFireTool(
         const subscription = await requireSubscription(id);
         await requireWorkspaceAccess(subscription.workspaceId, context, "manage");
         const api = FIRE_API_REF.current;
-        if (!api) return err("fire_api_unbound -- plugin api not set; cannot fire triggers from this context");
+        if (!api)
+          return err(
+            "fire_api_unbound -- plugin api not set; cannot fire triggers from this context",
+          );
         // For channel triggers, pass `message: <raw inbound>` — the runtime
         // canonicalises via buildChannelMessageTriggerInput so the artifact
         // sees the same shape it sees on real inbound. For non-channel
@@ -321,7 +356,9 @@ export function createFlowTriggersTestFireTool(
           agentId: typeof params.agentId === "string" ? params.agentId : undefined,
         });
         if (!outcome.ok) {
-          return err(`${outcome.code ?? "fire_failed"}: ${outcome.error ?? "the trigger did not fire"}`);
+          return err(
+            `${outcome.code ?? "fire_failed"}: ${outcome.error ?? "the trigger did not fire"}`,
+          );
         }
         return ok({ ok: true, outcome });
       } catch (e) {
@@ -349,7 +386,8 @@ function unregisterResult(params: {
     ok: true,
     ...params,
     flowRetained: true,
-    reRegister: "Accept a new flow_build to register the current trigger declarations again; external ingress is restored disabled until activation readiness passes.",
+    reRegister:
+      "Accept a new flow_build to register the current trigger declarations again; external ingress is restored disabled until activation readiness passes.",
   };
 }
 

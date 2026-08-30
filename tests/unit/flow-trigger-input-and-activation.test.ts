@@ -6,7 +6,7 @@ import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-d
 import {
   assertFlowTriggerActivationReady,
   buildChannelMessageTriggerInput,
-} from "../../plugin/src/flowTriggerRuntime.js";
+} from "../../easyclaw/src/flowdown/ingress/trigger-matching.js";
 import type { FlowTriggerSubscription } from "../../easyclaw/src/flowdown/store/trigger-registry.js";
 
 /**

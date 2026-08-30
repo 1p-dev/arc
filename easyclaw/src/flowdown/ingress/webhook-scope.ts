@@ -1,5 +1,5 @@
-import { type WebhookIngressExpectation } from "easy/plugin-sdk/easy-flowdown";
-import type { FlowTriggerSubscription } from "easy/plugin-sdk/easy-flowdown-tools";
+import type { FlowTriggerSubscription } from "../store/trigger-registry.js";
+import { type WebhookIngressExpectation } from "./contract.js";
 
 export function webhookSubscriptionName(subscription: FlowTriggerSubscription): string | null {
   const declaration = subscription.declaration ?? {};
@@ -20,18 +20,15 @@ export function genericWebhookSubscriptionCanDispatch(
   const filter = plainObject(declaration.filter);
   const eventType = firstString(declaration.eventType)?.toLowerCase();
   if (
-    (subscription.type !== "event" && subscription.type !== "webhook")
-    || eventType !== "webhook.fired"
-    || webhookSubscriptionName(subscription) !== name
+    (subscription.type !== "event" && subscription.type !== "webhook") ||
+    eventType !== "webhook.fired" ||
+    webhookSubscriptionName(subscription) !== name
   ) {
     return false;
   }
-  if (firstString(
-    declaration.providerId,
-    declaration.provider,
-    filter.providerId,
-    filter.provider,
-  )) {
+  if (
+    firstString(declaration.providerId, declaration.provider, filter.providerId, filter.provider)
+  ) {
     return false;
   }
   const scopedEventTypes = externalEventScope(declaration, filter);
@@ -50,8 +47,8 @@ export function webhookSubscriptionCoveredByIngressExpectation(
     if (!genericWebhookSubscriptionCanDispatch(subscription, expectation.name)) return false;
     if (expectation.providerId) return false;
     if (
-      expectation.expectedEventTypes.length === 0
-      || expectation.expectedEventTypes.some((value) => value !== "*")
+      expectation.expectedEventTypes.length === 0 ||
+      expectation.expectedEventTypes.some((value) => value !== "*")
     ) {
       return false;
     }
@@ -83,9 +80,7 @@ function isProviderBackedWebhook(subscription: FlowTriggerSubscription): boolean
   return subscription.type === "webhook" || source === "webhook";
 }
 
-function genericWebhookAuthMode(
-  subscription: FlowTriggerSubscription,
-): "path" | "hmac" | null {
+function genericWebhookAuthMode(subscription: FlowTriggerSubscription): "path" | "hmac" | null {
   const declaration = subscription.declaration ?? {};
   if (declaration.signingSecretRef !== undefined) {
     return isVaultRef(declaration.signingSecretRef) ? "hmac" : null;
@@ -118,25 +113,27 @@ function providerRuntimeEventScope(declaration: Record<string, unknown>): string
 
 function isVaultRef(value: unknown): boolean {
   if (!isPlainObject(value)) return false;
-  return value.source === "vault"
-    && value.provider === "easy"
-    && typeof value.id === "string"
-    && Boolean(value.id.trim())
-    && Object.keys(value).every((key) => ["source", "provider", "id"].includes(key));
+  return (
+    value.source === "vault" &&
+    value.provider === "easy" &&
+    typeof value.id === "string" &&
+    Boolean(value.id.trim()) &&
+    Object.keys(value).every((key) => ["source", "provider", "id"].includes(key))
+  );
 }
 
 function uniqueStrings(...values: unknown[]): string[] {
   return values
-    .flatMap((value) => Array.isArray(value) ? value : [value])
+    .flatMap((value) => (Array.isArray(value) ? value : [value]))
     .filter((value): value is string => typeof value === "string" && Boolean(value.trim()))
     .map((value) => value.trim().toLowerCase())
     .filter((value, index, all) => all.indexOf(value) === index);
 }
 
 function firstString(...values: unknown[]): string | undefined {
-  return values.find(
-    (value): value is string => typeof value === "string" && Boolean(value.trim()),
-  )?.trim();
+  return values
+    .find((value): value is string => typeof value === "string" && Boolean(value.trim()))
+    ?.trim();
 }
 
 function plainObject(value: unknown): Record<string, unknown> {

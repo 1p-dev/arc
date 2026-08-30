@@ -23,6 +23,7 @@ import { getVaultService, type VaultRef } from "easy/plugin-sdk/vault";
 import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "easy/plugin-sdk/projects";
 import {
   fireConsumer,
+  genericWebhookSubscriptionCanDispatch,
   listSubscriptions,
   lookupActiveWebhook,
   publishEvent,
@@ -31,13 +32,10 @@ import {
   revokeWebhook,
   type SubscriptionRow,
   type WebhookRow,
+  webhookSubscriptionName,
 } from "easy/plugin-sdk/easy-flowdown";
 import { fireCompiledTrigger, getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
 import type { FlowTriggerSubscription } from "easy/plugin-sdk/easy-flowdown-tools";
-import {
-  genericWebhookSubscriptionCanDispatch,
-  webhookSubscriptionName,
-} from "../flowWebhookScope.js";
 
 const ROUTE_PREFIX = "/webhooks/";
 const MAX_BODY_TIMEOUT_MS = 30_000;
@@ -47,15 +45,17 @@ export function registerWebhookIngressRoute(api: OpenClawPluginApi): void {
   // we verify ourselves (path-is-secret for one-shot, HMAC for named).
   // `match: "prefix"` = one route handles every name; we slice off the
   // prefix to get the registration key.
-  const ok = (api as unknown as {
-    registerHttpRoute?: (opts: {
-      path: string;
-      auth: "plugin" | "gateway";
-      match?: "exact" | "prefix";
-      replaceExisting?: boolean;
-      handler: (req: IncomingMessage, res: ServerResponse) => Promise<boolean> | boolean;
-    }) => void;
-  }).registerHttpRoute;
+  const ok = (
+    api as unknown as {
+      registerHttpRoute?: (opts: {
+        path: string;
+        auth: "plugin" | "gateway";
+        match?: "exact" | "prefix";
+        replaceExisting?: boolean;
+        handler: (req: IncomingMessage, res: ServerResponse) => Promise<boolean> | boolean;
+      }) => void;
+    }
+  ).registerHttpRoute;
 
   if (typeof ok !== "function") {
     api.logger?.warn?.(
@@ -121,7 +121,8 @@ async function handleIngress(
   }
 
   if (row.contentTypes.length > 0) {
-    const ct = (req.headers["content-type"] ?? "").toString().split(";")[0]?.trim().toLowerCase() ?? "";
+    const ct =
+      (req.headers["content-type"] ?? "").toString().split(";")[0]?.trim().toLowerCase() ?? "";
     if (!row.contentTypes.map((c) => c.toLowerCase()).includes(ct)) {
       sendJson(res, 415, { ok: false, error: "unsupported_content_type", got: ct });
       return true;
@@ -250,8 +251,9 @@ export async function tryFireTriggerSubscription(
   try {
     const listed = await (dependencies.getSubscriptions ?? getAllFlowTriggerSubscriptions)();
     subscriptions = listed.filter(
-      (subscription) => subscription.state === "active"
-        && genericWebhookSubscriptionCanDispatch(subscription, name),
+      (subscription) =>
+        subscription.state === "active" &&
+        genericWebhookSubscriptionCanDispatch(subscription, name),
     );
   } catch (err) {
     api.logger?.warn?.(
@@ -272,8 +274,10 @@ export async function tryFireTriggerSubscription(
     body = await readBodyWithLimit(req, maxBytes, MAX_BODY_TIMEOUT_MS);
   } catch (err) {
     const e = err as { code?: string };
-    if (e.code === "BODY_TOO_LARGE") sendJson(res, 413, { ok: false, error: "body_too_large", maxBytes });
-    else if (e.code === "BODY_TIMEOUT") sendJson(res, 408, { ok: false, error: "body_read_timeout" });
+    if (e.code === "BODY_TOO_LARGE")
+      sendJson(res, 413, { ok: false, error: "body_too_large", maxBytes });
+    else if (e.code === "BODY_TIMEOUT")
+      sendJson(res, 408, { ok: false, error: "body_read_timeout" });
     else sendJson(res, 400, { ok: false, error: "body_read_failed" });
     return true;
   }
@@ -312,9 +316,8 @@ export async function tryFireTriggerSubscription(
       api.logger?.info?.(
         `[flowdown] natural_ingress reason=webhook_received webhook=${encodeURIComponent(name)} subscription=${encodeURIComponent(sub.id)} run=${encodeURIComponent(outcome.runId ?? "?")}`,
       );
-    } else api.logger?.warn?.(
-      `[runtime webhook] fire failed for ${sub.flowName}: ${outcome.error}`,
-    );
+    } else
+      api.logger?.warn?.(`[runtime webhook] fire failed for ${sub.flowName}: ${outcome.error}`);
   }
 
   if (firedCount === 0 && firstAuthFailure) {
@@ -391,7 +394,9 @@ export async function verifyHmacIfConfigured(
     }
     return { ok: true };
   }
-  const headerName = (typeof decl.signingHeader === "string" ? decl.signingHeader : "x-webhook-signature").toLowerCase();
+  const headerName = (
+    typeof decl.signingHeader === "string" ? decl.signingHeader : "x-webhook-signature"
+  ).toLowerCase();
   const algorithm = typeof decl.signingAlgorithm === "string" ? decl.signingAlgorithm : "sha256";
   const provided = headers[headerName];
   if (!provided) {
@@ -466,12 +471,11 @@ async function tryFireConsumerSubscriptions(
 ): Promise<boolean> {
   let rows: SubscriptionRow[];
   try {
-    rows = listSubscriptions({ eventType: "webhook.fired", enabledOnly: true })
-      .filter((row) => consumerSubscriptionName(row) === name);
-  } catch (err) {
-    api.logger?.warn?.(
-      `[runtime webhook] subscription lookup failed: ${(err as Error).message}`,
+    rows = listSubscriptions({ eventType: "webhook.fired", enabledOnly: true }).filter(
+      (row) => consumerSubscriptionName(row) === name,
     );
+  } catch (err) {
+    api.logger?.warn?.(`[runtime webhook] subscription lookup failed: ${(err as Error).message}`);
     return false;
   }
   if (rows.length === 0) return false;
@@ -485,8 +489,10 @@ async function tryFireConsumerSubscriptions(
     body = await readBodyWithLimit(req, maxBytes, MAX_BODY_TIMEOUT_MS);
   } catch (err) {
     const e = err as { code?: string };
-    if (e.code === "BODY_TOO_LARGE") sendJson(res, 413, { ok: false, error: "body_too_large", maxBytes });
-    else if (e.code === "BODY_TIMEOUT") sendJson(res, 408, { ok: false, error: "body_read_timeout" });
+    if (e.code === "BODY_TOO_LARGE")
+      sendJson(res, 413, { ok: false, error: "body_too_large", maxBytes });
+    else if (e.code === "BODY_TIMEOUT")
+      sendJson(res, 408, { ok: false, error: "body_read_timeout" });
     else sendJson(res, 400, { ok: false, error: "body_read_failed" });
     return true;
   }
@@ -515,9 +521,7 @@ async function tryFireConsumerSubscriptions(
       firedCount += 1;
       recordSubscriptionFire(row.id);
     } else {
-      api.logger?.warn?.(
-        `[runtime webhook] consumer fire failed (${row.id}): ${result.reason}`,
-      );
+      api.logger?.warn?.(`[runtime webhook] consumer fire failed (${row.id}): ${result.reason}`);
     }
   }
 

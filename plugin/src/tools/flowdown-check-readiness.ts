@@ -7,19 +7,21 @@ import {
   assessChannelDeliveryReadiness,
   assessChannelReadiness,
   assessWebhookReadiness,
-  type ChannelDeliveryReadinessSnapshot,
-  type ChannelIngressExpectation,
-  type ChannelReadinessSnapshot,
+  channelEventMatches,
   checkFlowExecutionProjectBinding,
   digestFlowdownIngressContract,
   finaliseFlowReadinessReport,
-  type FlowBuild,
-  type FlowdownIngressExpectation as IngressExpectation,
   FlowdownIngressInputSchema,
-  type FlowReadinessPhase,
+  flowTriggerSubscriptionCoveredByIngressContract,
   getLatestSuccessfulFlowBuild,
   listRuns as listFlowRuns,
   parseFlowdownIngressContract,
+  type ChannelDeliveryReadinessSnapshot,
+  type ChannelIngressExpectation,
+  type ChannelReadinessSnapshot,
+  type FlowBuild,
+  type FlowdownIngressExpectation as IngressExpectation,
+  type FlowReadinessPhase,
   type ReadinessAccountSnapshot,
   type ReadinessAdmissionSnapshot,
   type ReadinessDiagnostic,
@@ -35,11 +37,7 @@ import {
 } from "easy/plugin-sdk/easy-flowdown-tools";
 import { reconcileChannelProvidersOnce } from "easy/plugin-sdk/easy-flowdown-tools";
 import { getFlowProvider, type FlowProvider } from "easy/plugin-sdk/easy-flowdown-tools";
-import {
-  channelEventMatches,
-  flowTriggerSubscriptionCoveredByIngressContract,
-  getAllFlowTriggerSubscriptions,
-} from "../flowTriggerRuntime.js";
+import { getAllFlowTriggerSubscriptions } from "easy/plugin-sdk/easy-flowdown-tools";
 import type { FlowTriggerSubscription } from "easy/plugin-sdk/easy-flowdown-tools";
 import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
 import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
@@ -103,18 +101,20 @@ export type FlowdownReadinessDependencies = {
   getLatestAcceptedBuild?: (
     workspaceId: string,
     flowName: string,
-  ) => Pick<
-    FlowBuild,
-    | "id"
-    | "workspaceId"
-    | "flowName"
-    | "acceptedAt"
-    | "createdAt"
-    | "sourceHash"
-    | "flowPath"
-    | "artifactAvailable"
-    | "executionProjectId"
-  > | undefined;
+  ) =>
+    | Pick<
+        FlowBuild,
+        | "id"
+        | "workspaceId"
+        | "flowName"
+        | "acceptedAt"
+        | "createdAt"
+        | "sourceHash"
+        | "flowPath"
+        | "artifactAvailable"
+        | "executionProjectId"
+      >
+    | undefined;
   /** @deprecated Test seam retained while callers move to getLatestAcceptedBuild. */
   getLatestAcceptedAt?: (workspaceId: string, flowName: string) => number | undefined;
   getRuns?: (params: {
@@ -282,8 +282,9 @@ export function createFlowdownCheckReadinessTool(
       const content = nodeFs.readFileSync(resolved, "utf8");
       const parsed = parseFlow(content, nodePath.basename(resolved));
       const sourceHash = createHash("sha256").update(content).digest("hex");
-      let workspaceId = resolveWorkspaceIdForLocalPathSync(workspaceRoot)
-        ?? (typeof params.workspaceId === "string" ? params.workspaceId.trim() : "");
+      let workspaceId =
+        resolveWorkspaceIdForLocalPathSync(workspaceRoot) ??
+        (typeof params.workspaceId === "string" ? params.workspaceId.trim() : "");
 
       try {
         dependencies.reconcileProviders();
@@ -316,14 +317,15 @@ export function createFlowdownCheckReadinessTool(
       // from the previous artifact must not certify the replacement, so bind
       // the evidence window to the latest accepted build as well as the
       // caller's requested time window.
-      const buildEvidenceFloor = timestampValue(
-        acceptedBuild?.acceptedAt ?? acceptedBuild?.createdAt,
-      ) ?? Math.max(
-        0,
-        ...[...new Set(flowSubscriptions.map((subscription) => subscription.workspaceId))]
-          .map((subscriptionWorkspaceId) =>
-            dependencies.getLatestAcceptedAt?.(subscriptionWorkspaceId, flowName) ?? 0),
-      );
+      const buildEvidenceFloor =
+        timestampValue(acceptedBuild?.acceptedAt ?? acceptedBuild?.createdAt) ??
+        Math.max(
+          0,
+          ...[...new Set(flowSubscriptions.map((subscription) => subscription.workspaceId))].map(
+            (subscriptionWorkspaceId) =>
+              dependencies.getLatestAcceptedAt?.(subscriptionWorkspaceId, flowName) ?? 0,
+          ),
+        );
       evidenceSince = clampFlowdownEvidenceSince({
         now,
         requestedSince: evidenceSince,
@@ -368,19 +370,18 @@ export function createFlowdownCheckReadinessTool(
         ),
       );
 
-      const currentActivationBuild = phase === "activation"
-        && acceptedBuild
-        && acceptedBuild.artifactAvailable
-        && acceptedBuild.sourceHash === sourceHash
-        && sameCanonicalPath(acceptedBuild.flowPath, resolved)
+      const currentActivationBuild =
+        phase === "activation" &&
+        acceptedBuild &&
+        acceptedBuild.artifactAvailable &&
+        acceptedBuild.sourceHash === sourceHash &&
+        sameCanonicalPath(acceptedBuild.flowPath, resolved)
           ? acceptedBuild
           : undefined;
       const executionProjectBinding = currentActivationBuild
         ? checkFlowExecutionProjectBinding(currentActivationBuild)
         : null;
-      const activationBuild = executionProjectBinding?.ok
-        ? currentActivationBuild
-        : undefined;
+      const activationBuild = executionProjectBinding?.ok ? currentActivationBuild : undefined;
       if (phase === "activation") {
         ingressResults = ingressResults.map((entry) => ({
           ...entry,
@@ -402,8 +403,9 @@ export function createFlowdownCheckReadinessTool(
               code: "execution_project_bound",
               status: executionProjectBinding?.ok ? "pass" : "block",
               required: true,
-              message: executionProjectBinding?.message
-                ?? "No current accepted build exists to provide an execution Project.",
+              message:
+                executionProjectBinding?.message ??
+                "No current accepted build exists to provide an execution Project.",
               evidence: {
                 projectId: executionProjectBinding?.projectId ?? null,
                 bindingStatus: executionProjectBinding?.status ?? "missing_build",
@@ -560,17 +562,14 @@ function buildChannelSnapshot(params: {
   const triggers = params.subscriptions.map((subscription) => ({
     id: subscription.id,
     state: subscription.state,
-    compatible: flowTriggerSubscriptionCoveredByIngressContract(
-      subscription,
-      params.expectation,
-    ),
+    compatible: flowTriggerSubscriptionCoveredByIngressContract(subscription, params.expectation),
     fireCount: subscription.fireCount,
     lastFiredAt: subscription.lastFiredAt,
     hasRun: Boolean(subscription.lastRunId),
     hasError: Boolean(subscription.lastError),
   })) satisfies ReadinessTriggerSnapshot[];
   const compatibleSubscriptions = params.subscriptions.filter((subscription) =>
-    flowTriggerSubscriptionCoveredByIngressContract(subscription, params.expectation)
+    flowTriggerSubscriptionCoveredByIngressContract(subscription, params.expectation),
   );
   return {
     id: params.expectation.id,
@@ -651,10 +650,7 @@ function buildWebhookSnapshot(params: {
   const endpointAuth = isPlainObject(endpoint?.auth) ? endpoint.auth : {};
   const declaration = compatible[0]?.declaration ?? {};
   const authMode = parseAuthMode(endpointAuth.mode) ?? inferredWebhookAuthMode(declaration);
-  const hasSecretRef = Boolean(
-    stringValue(endpointAuth.secretRef) ||
-    declaration.signingSecretRef,
-  );
+  const hasSecretRef = Boolean(stringValue(endpointAuth.secretRef) || declaration.signingSecretRef);
   return {
     id: params.expectation.id,
     providerRequested: Boolean(params.expectation.providerId),
@@ -852,7 +848,7 @@ export function summariseGatewayDiagnostics(
     }
   }
   return [...counts.entries()]
-    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([code, value]) => ({
       code,
       count: value.count,
@@ -945,15 +941,19 @@ export function isPublicCallbackUrl(value: unknown): boolean {
 // available through the plugin's runtime contract. Keep callback readiness
 // fail-closed for literal private/special-use networks and local DNS names.
 function isBlockedPublicCallbackHost(value: string): boolean {
-  const host = value.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  const host = value
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "");
   if (!host) return true;
   if (
-    host === "localhost"
-    || host === "localhost.localdomain"
-    || host.endsWith(".localhost")
-    || host.endsWith(".local")
-    || host.endsWith(".localdomain")
-    || host.endsWith(".internal")
+    host === "localhost" ||
+    host === "localhost.localdomain" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".localdomain") ||
+    host.endsWith(".internal")
   ) {
     return true;
   }
@@ -968,19 +968,19 @@ function isBlockedPublicCallbackHost(value: string): boolean {
 function isBlockedIpv4(value: string): boolean {
   const [a, b, c] = value.split(".").map(Number);
   return (
-    a === 0
-    || a === 10
-    || a === 127
-    || (a === 100 && b >= 64 && b <= 127)
-    || (a === 169 && b === 254)
-    || (a === 172 && b >= 16 && b <= 31)
-    || (a === 192 && b === 0 && c === 0)
-    || (a === 192 && b === 0 && c === 2)
-    || (a === 192 && b === 168)
-    || (a === 198 && (b === 18 || b === 19))
-    || (a === 198 && b === 51 && c === 100)
-    || (a === 203 && b === 0 && c === 113)
-    || a >= 224
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && c === 0) ||
+    (a === 192 && b === 0 && c === 2) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
+    a >= 224
   );
 }
 
@@ -994,16 +994,16 @@ function isBlockedIpv6(value: string): boolean {
   const first = Number.parseInt(firstPart || "0", 16);
   const second = Number.parseInt(secondPart || "0", 16);
   return (
-    (first & 0xfe00) === 0xfc00 // fc00::/7 unique-local
-    || (first & 0xffc0) === 0xfe80 // fe80::/10 link-local
-    || (first & 0xff00) === 0xff00 // ff00::/8 multicast
-    || first === 0x0064 // IPv4/IPv6 translation prefixes
-    || first === 0x0100 // 100::/64 discard-only
-    || (first === 0x2001 && second <= 0x01ff) // IETF special-use /23
-    || (first === 0x2001 && second === 0x0db8) // documentation
-    || first === 0x2002 // deprecated 6to4
-    || first === 0x3fff // documentation
-    || first === 0x5f00 // segment-routing SIDs
+    (first & 0xfe00) === 0xfc00 || // fc00::/7 unique-local
+    (first & 0xffc0) === 0xfe80 || // fe80::/10 link-local
+    (first & 0xff00) === 0xff00 || // ff00::/8 multicast
+    first === 0x0064 || // IPv4/IPv6 translation prefixes
+    first === 0x0100 || // 100::/64 discard-only
+    (first === 0x2001 && second <= 0x01ff) || // IETF special-use /23
+    (first === 0x2001 && second === 0x0db8) || // documentation
+    first === 0x2002 || // deprecated 6to4
+    first === 0x3fff || // documentation
+    first === 0x5f00 // segment-routing SIDs
   );
 }
 
@@ -1074,6 +1074,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function toolError(error: string, message: string, code?: string) {
   return {
-    content: [{ type: "text", text: JSON.stringify({ error, ...(code ? { code } : {}), message }) }],
+    content: [
+      { type: "text", text: JSON.stringify({ error, ...(code ? { code } : {}), message }) },
+    ],
   };
 }
