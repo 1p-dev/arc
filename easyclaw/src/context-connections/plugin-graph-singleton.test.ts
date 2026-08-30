@@ -15,11 +15,14 @@ import {
  * The context-connections default wiring is ONE per process, across the plugin
  * loader's second graph.
  *
- * Two consumers reach it through `easy/plugin-sdk/easy-context-connections`,
- * which the loader evaluates in a registry of its own: the plugin's four
- * `context_connections.*` RPC handlers and the `context_connections` tool
- * factory. The gateway's own callers import this module directly. Held in
- * module scope, each graph would build its own service over the same stores.
+ * One consumer reaches it through the loader's graph since chunk 23's cutover
+ * took the `context_connections.*` RPC handlers into the gateway: the
+ * `context_connections` tool factory on `easy-context-connections`, whose body
+ * resolves the wiring inside whatever graph loaded it. The accessor itself is
+ * off that seam now, so this proof loads the wiring MODULE through the plugin
+ * loader's jiti -- the same second evaluation the tool's own import gets. The
+ * gateway's own callers import this module directly. Held in module scope,
+ * each graph would build its own service over the same stores.
  *
  * Nothing in the wiring caches store rows today, so two would answer alike --
  * and would stop the first time one of them remembers something, silently and
@@ -28,8 +31,10 @@ import {
  */
 
 type PluginSdkConnections = typeof import("../plugin-sdk/easy-context-connections.js");
+type DefaultServiceModule = typeof import("./default-service.js");
 
-let pluginGraph: PluginSdkConnections;
+let pluginGraph: DefaultServiceModule;
+let seamGraph: PluginSdkConnections;
 let stateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = ["EASY_CONFIG_PATH", "OPENCLAW_CONFIG_PATH", "OPENCLAW_STATE_DIR"] as const;
@@ -50,9 +55,12 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  seamGraph = (await jiti.import(
     "easy/plugin-sdk/easy-context-connections",
   )) as PluginSdkConnections;
+  pluginGraph = (await jiti.import(
+    path.join(path.dirname(modulePath), "default-service.ts"),
+  )) as DefaultServiceModule;
 });
 
 afterAll(async () => {
@@ -67,7 +75,7 @@ afterAll(async () => {
 describe("the context-connections wiring across the plugin loader's second graph", () => {
   it("is a genuinely separate module evaluation", () => {
     expect(pluginGraph.getContextConnectionsService).not.toBe(getContextConnectionsService);
-    expect(pluginGraph.createContextConnectionsTool).toBeTypeOf("function");
+    expect(seamGraph.createContextConnectionsTool).toBeTypeOf("function");
   });
 
   it("builds one service, whichever graph asks first", async () => {
