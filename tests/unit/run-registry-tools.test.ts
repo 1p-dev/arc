@@ -25,8 +25,8 @@ vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => {
   };
 });
 
-import { createActiveRunsTool } from "../../plugin/src/tools/active-runs.js";
-import { createSubagentRunsTool } from "../../plugin/src/tools/subagent-runs.js";
+import { createActiveRunsTool } from "../../easyclaw/src/agents/tools/active-runs.js";
+import { createSubagentRunsTool } from "../../easyclaw/src/agents/tools/subagent-runs.js";
 
 function payload(result: { content: Array<{ type: string; text: string }> }): any {
   expect(result.content).toHaveLength(1);

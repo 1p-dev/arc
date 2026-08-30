@@ -49,7 +49,6 @@ import { createAgentDeleteTool } from "easy/plugin-sdk/easy-agent-delete-tool";
 import { createAgentProfileUpdateTool } from "easy/plugin-sdk/easy-agent-profiles";
 import { createAgentForgeTool } from "easy/plugin-sdk/easy-forge-creation";
 import { bundledRoots, refreshSkillIndex } from "./skills-sync.js";
-import { createForgePackOpenTool } from "./tools/forge-pack-open.js";
 import { createWhoamiTool, createProvidersInfoTool } from "easy/plugin-sdk/easy-agent-identity-tools";
 import {
   createModelsTool,
@@ -65,13 +64,11 @@ import {
   createSandboxMemorySearchTool,
   createSandboxSearchGetFileTool,
 } from "easy/plugin-sdk/easy-knowledge";
-import { createSuggestionRecordTool } from "./tools/suggestion-record.js";
 import { createSandboxAgentEditTool } from "easy/plugin-sdk/easy-sandbox-tools";
 import {
   createAvatarBrowseTool,
   createAvatarSetTool,
 } from "easy/plugin-sdk/easy-avatar-tools";
-import { createOnboardingCompleteTool } from "./tools/onboarding-complete.js";
 import { createVoiceCredentialSaveTool } from "easy/plugin-sdk/easy-voice";
 import { createAudioSayTool } from "easy/plugin-sdk/easy-voice";
 import { createHostSiteTool, createServeFileTool } from "easy/plugin-sdk/easy-hosting";
@@ -84,8 +81,6 @@ import {
 } from "easy/plugin-sdk/easy-diagnostic-tools";
 import { createWhatsAppConnectTool } from "easy/plugin-sdk/easy-whatsapp-connect";
 import { createSiteAdminTool } from "easy/plugin-sdk/easy-site-admin";
-import { createChatInfoTool } from "./tools/chat-info.js";
-import { createEnvInfoTool } from "./tools/env-info.js";
 import { createSessionDigestTool } from "easy/plugin-sdk/easy-session-index";
 import { createSkillsSearchTool } from "easy/plugin-sdk/easy-skills-visibility";
 import { createToolsSearchTool } from "./tools/tools-search.js";
@@ -95,6 +90,17 @@ import { createToolsManageTool } from "./tools/tools-manage.js";
 import { createSaveMemoryTool } from "easy/plugin-sdk/easy-memory";
 import { createMemorySystemCreateTool } from "easy/plugin-sdk/easy-knowledge";
 import { createMemorySystemRebuildFoldTool } from "easy/plugin-sdk/easy-knowledge";
+import {
+  createChatInfoTool,
+  createTodoTool,
+  createUserPromptTool,
+} from "easy/plugin-sdk/easy-session-tools";
+import {
+  createEnvInfoTool,
+  createForgePackOpenTool,
+  createOnboardingCompleteTool,
+  createSuggestionRecordTool,
+} from "easy/plugin-sdk/easy-agent-admin-tools";
 import {
   createProjectAdminTool,
   createProjectCurrentTool,
@@ -139,8 +145,6 @@ import {
   bindFlowTriggerFire,
 } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createListFlowsTool } from "easy/plugin-sdk/easy-flowdown-tools";
-import { createUserPromptTool } from "./tools/user-prompt.js";
-import { createTodoTool } from "./tools/todo.js";
 import { createOcVaultManageTool, createOcVaultTool } from "easy/plugin-sdk/easy-vault-tools";
 import {
   createToolCreateTool,

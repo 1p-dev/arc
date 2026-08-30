@@ -103,12 +103,11 @@ import {
   installSessionIndexHooks,
   sessionIndexReassignProject,
 } from "easy/plugin-sdk/easy-session-index";
-import { createActiveRunsTool } from "./src/tools/active-runs.js";
-import { createSubagentRunsTool } from "./src/tools/subagent-runs.js";
+import { createActiveRunsTool, createSubagentRunsTool } from "easy/plugin-sdk/easy-session-tools";
 import {
-  registerModelCacheFlushMethod,
   createFlushModelCachesTool,
-} from "./src/tools/model-cache-flush.js";
+  registerModelCacheFlushMethod,
+} from "easy/plugin-sdk/easy-agent-admin-tools";
 // The two ACP harness tools, now gateway-owned. oc_acp_test is the smoke test
 // that surfaces the real ACP error (e.g. "Authentication required") instead of
 // an opaque acpx exit code; oc_acpx_setup is the safe, idempotent config enable

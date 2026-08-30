@@ -22,7 +22,7 @@
  * see the note on `triggerFlush` for why this surface cannot honestly say.
  */
 
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import type { OpenClawPluginApi } from "../../plugins/types.js";
 
 /**
  * This reports that a flush was REQUESTED and deliberately names no caches

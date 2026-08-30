@@ -197,6 +197,10 @@
       "types": "./dist/plugin-sdk/easy-acp-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-acp-tools.js"
     },
+    "./plugin-sdk/easy-agent-admin-tools": {
+      "types": "./dist/plugin-sdk/easy-agent-admin-tools.d.ts",
+      "default": "./dist/plugin-sdk/easy-agent-admin-tools.js"
+    },
     "./plugin-sdk/easy-agent-child-runtime": {
       "types": "./dist/plugin-sdk/easy-agent-child-runtime.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-child-runtime.js"
@@ -464,6 +468,10 @@
     "./plugin-sdk/easy-session-index": {
       "types": "./dist/plugin-sdk/easy-session-index.d.ts",
       "default": "./dist/plugin-sdk/easy-session-index.js"
+    },
+    "./plugin-sdk/easy-session-tools": {
+      "types": "./dist/plugin-sdk/easy-session-tools.d.ts",
+      "default": "./dist/plugin-sdk/easy-session-tools.js"
     },
     "./plugin-sdk/easy-site-admin": {
       "types": "./dist/plugin-sdk/easy-site-admin.d.ts",

@@ -42,7 +42,7 @@ describe("approved alias targets still return what they were approved for", () =
   });
 
   it("env_info returns exactly the approved instance facts", () => {
-    const keys = returnedKeys(read("plugin/src/tools/env-info.ts"), "return ok({", "});");
+    const keys = returnedKeys(read("easyclaw/src/agents/tools/env-info.ts"), "return ok({", "});");
     expect(keys.toSorted()).toEqual([
       "commit",
       "instanceDomain",

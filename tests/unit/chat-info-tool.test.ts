@@ -8,22 +8,24 @@ const mocks = vi.hoisted(() => ({
   resolveSessionFile: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/session-transcript", () => ({
+vi.mock("../../easyclaw/src/gateway/chat-history-index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/gateway/chat-history-index.js")>()),
   getSessionTranscriptStats: mocks.getSessionTranscriptStats,
 }));
 
-vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/chat-catalog/session-index.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   sessionIndexGet: mocks.sessionIndexGet,
 }));
 
-vi.mock("easy/plugin-sdk/easy-session-files", () => ({
+vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/sessions/session-files.js")>()),
   loadSessionMetaPoint: mocks.loadSessionMetaPoint,
   parseAgentIdFromKey: mocks.parseAgentIdFromKey,
   resolveSessionFile: mocks.resolveSessionFile,
 }));
 
-import { createChatInfoTool } from "../../plugin/src/tools/chat-info.js";
+import { createChatInfoTool } from "../../easyclaw/src/agents/tools/chat-info.js";
 
 beforeEach(() => {
   vi.clearAllMocks();

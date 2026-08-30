@@ -30,7 +30,7 @@ vi.mock("../../easyclaw/src/agents/tools/site-admin.js", async (importOriginal) 
   },
 }));
 
-import { createOnboardingCompleteTool } from "../../plugin/src/tools/onboarding-complete.js";
+import { createOnboardingCompleteTool } from "../../easyclaw/src/agents/tools/onboarding-complete.js";
 
 let ws: string;
 

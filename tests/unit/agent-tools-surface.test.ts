@@ -10,12 +10,12 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { createActiveRunsTool } from "../../plugin/src/tools/active-runs.js";
-import { createChatInfoTool } from "../../plugin/src/tools/chat-info.js";
-import { createEnvInfoTool } from "../../plugin/src/tools/env-info.js";
-import { createForgePackOpenTool } from "../../plugin/src/tools/forge-pack-open.js";
-import { createFlushModelCachesTool } from "../../plugin/src/tools/model-cache-flush.js";
-import { createOnboardingCompleteTool } from "../../plugin/src/tools/onboarding-complete.js";
+import { createActiveRunsTool } from "../../easyclaw/src/agents/tools/active-runs.js";
+import { createChatInfoTool } from "../../easyclaw/src/agents/tools/chat-info.js";
+import { createEnvInfoTool } from "../../easyclaw/src/agents/tools/env-info.js";
+import { createForgePackOpenTool } from "../../easyclaw/src/agents/tools/forge-pack-open.js";
+import { createFlushModelCachesTool } from "../../easyclaw/src/agents/tools/model-cache-flush.js";
+import { createOnboardingCompleteTool } from "../../easyclaw/src/agents/tools/onboarding-complete.js";
 import { createProjectAdminTool } from "../../easyclaw/src/agents/tools/project-admin.js";
 import { createProjectCurrentTool } from "../../easyclaw/src/agents/tools/project-current.js";
 import { createProjectGetTool } from "../../easyclaw/src/agents/tools/project-get.js";
@@ -24,10 +24,10 @@ import { createProjectMembershipTool } from "../../easyclaw/src/agents/tools/pro
 import { createProjectSessionsTool } from "../../easyclaw/src/agents/tools/project-sessions.js";
 import { createProjectSkillsAdminTool } from "../../easyclaw/src/agents/tools/project-skills-admin.js";
 import { createProjectSkillsTool } from "../../easyclaw/src/agents/tools/project-skills.js";
-import { createSubagentRunsTool } from "../../plugin/src/tools/subagent-runs.js";
-import { createSuggestionRecordTool } from "../../plugin/src/tools/suggestion-record.js";
-import { createTodoTool } from "../../plugin/src/tools/todo.js";
-import { createUserPromptTool } from "../../plugin/src/tools/user-prompt.js";
+import { createSubagentRunsTool } from "../../easyclaw/src/agents/tools/subagent-runs.js";
+import { createSuggestionRecordTool } from "../../easyclaw/src/agents/tools/suggestion-record.js";
+import { createTodoTool } from "../../easyclaw/src/agents/tools/todo.js";
+import { createUserPromptTool } from "../../easyclaw/src/agents/tools/user-prompt.js";
 
 const KEY = "agent:main:aa:k";
 

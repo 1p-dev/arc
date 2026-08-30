@@ -18,7 +18,7 @@ const read = (rel: string) => fs.readFileSync(path.join(repoRoot, rel), "utf8");
  * this closed, in a form that looks more correct than what was there before.
  */
 describe("models.flushCaches reports a request, not a guess", () => {
-  const source = read("plugin/src/tools/model-cache-flush.ts");
+  const source = read("easyclaw/src/agents/tools/model-cache-flush.ts");
 
   it("names no cache in what it returns", () => {
     // Names that must never appear in returned data. Nine are what the gateway
@@ -75,7 +75,7 @@ describe("models.flushCaches reports a request, not a guess", () => {
 describe("the tool's return value names no cache", () => {
   it("answers ok + requested, and nothing cache-shaped", async () => {
     const { createFlushModelCachesTool } = await import(
-      "../../plugin/src/tools/model-cache-flush.js"
+      "../../easyclaw/src/agents/tools/model-cache-flush.js"
     );
     // The tool raises SIGUSR2 on this very process. Node's default action for
     // SIGUSR2 starts the inspector, so register a listener first: with one

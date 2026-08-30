@@ -10,7 +10,7 @@
  */
 import * as fs from "fs/promises";
 import * as path from "path";
-import { resolveAgentWorkspaceDirSync } from "easy/plugin-sdk/easy-agent-workspace";
+import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 
 const VALID_KINDS = new Set(["observation", "request", "question"]);
 const TOPIC_RE = /^[a-z][a-z0-9_-]{1,63}$/;

@@ -6,7 +6,7 @@ import {
   renderConversationTodosMarkdown,
   type TodoSessionStore,
 } from "../../easyclaw/src/sessions/todos.js";
-import { createTodoTool } from "../../plugin/src/tools/todo.js";
+import { createTodoTool } from "../../easyclaw/src/agents/tools/todo.js";
 
 function createFakeStore(seed: Record<string, Record<string, unknown>> = {}) {
   const rows = new Map(Object.entries(seed));

@@ -10,7 +10,7 @@ import {
   resolveDefaultAgentId,
   resolveDefaultAgentWorkspaceDirSync,
 } from "../../easyclaw/src/agents/registry/agent-workspace.js";
-import { createSuggestionRecordTool } from "../../plugin/src/tools/suggestion-record.js";
+import { createSuggestionRecordTool } from "../../easyclaw/src/agents/tools/suggestion-record.js";
 
 let stateDir: string;
 let configPath: string;

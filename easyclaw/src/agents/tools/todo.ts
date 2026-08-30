@@ -1,12 +1,4 @@
-import {
-  TodoRevisionConflictError,
-  TodoUnknownItemError,
-  TodoSessionNotFoundError,
-  TodoValidationError,
-  todoResult,
-  todoService,
-  type ConversationTodoEditItem,
-} from "easy/plugin-sdk/easy-todos";
+import { TodoRevisionConflictError, TodoUnknownItemError, TodoSessionNotFoundError, TodoValidationError, todoResult, todoService, type ConversationTodoEditItem } from "../../sessions/todos.js";
 
 export function createTodoTool(
   registrationCtx?: { sessionKey?: string; agentId?: string },

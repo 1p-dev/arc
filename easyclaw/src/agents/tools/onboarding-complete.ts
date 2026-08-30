@@ -22,8 +22,8 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { getWorkspacesDir, workspaceStatePath } from "easy/plugin-sdk/easy-paths";
-import { updateAgentFieldsSafely } from "easy/plugin-sdk/easy-site-admin";
+import { resolveEasyWorkspacesDir as getWorkspacesDir, easyWorkspaceStatePath as workspaceStatePath } from "../../canon/paths.js";
+import { updateAgentFieldsSafely } from "./site-admin.js";
 
 const WORKSPACE_STATE_VERSION = 1;
 const BOOTSTRAP_FILENAME = "BOOTSTRAP.md";

@@ -24,7 +24,7 @@ vi.mock("../../easyclaw/src/agents/forge/pack-source.js", async (importOriginal)
   },
 }));
 
-import { createForgePackOpenTool } from "../../plugin/src/tools/forge-pack-open.js";
+import { createForgePackOpenTool } from "../../easyclaw/src/agents/tools/forge-pack-open.js";
 
 let dir: string;
 

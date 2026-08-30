@@ -11,9 +11,9 @@
  * byte-offset index, whose stale-index fallback streams in fixed chunks.
  */
 
-import { getSessionTranscriptStats } from "easy/plugin-sdk/session-transcript";
-import { sessionIndexGet } from "easy/plugin-sdk/easy-session-index";
-import { loadSessionMetaPoint, parseAgentIdFromKey, resolveSessionFile, type SessionMeta } from "easy/plugin-sdk/easy-session-files";
+import { getSessionTranscriptStats } from "../../gateway/chat-history-index.js";
+import { sessionIndexGet } from "../../chat-catalog/session-index.js";
+import { loadSessionMetaPoint, parseAgentIdFromKey, resolveSessionFile, type SessionMeta } from "../../sessions/session-files.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

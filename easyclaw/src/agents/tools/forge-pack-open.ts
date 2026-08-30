@@ -1,7 +1,7 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { ForgePackOpenInput } from "easy/plugin-sdk/easy-tool-registry";
-import { materialisePack } from "easy/plugin-sdk/easy-forge-pack-source";
+import { ForgePackOpenInput } from "./registry/tool-schemas.js";
+import { materialisePack } from "../forge/pack-source.js";
 
 function toolText(obj: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(obj) }] };
