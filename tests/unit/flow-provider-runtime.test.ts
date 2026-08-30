@@ -3,7 +3,7 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb, getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { setFlowArtifactRuntimeDependenciesForTests } from "../../plugin/src/flowArtifactRunner.js";
+import { setFlowArtifactRuntimeDependenciesForTests } from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import { createFlowBuild } from "../../easyclaw/src/flowdown/builds/registry.js";
 import { getRun, listRuns } from "../../easyclaw/src/flowdown/store/runs.js";

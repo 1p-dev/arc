@@ -8,7 +8,7 @@
  * line fixes -- and only that. Nothing is refused that was not already denied.
  */
 import { describe, expect, it } from "vitest";
-import { formatFlowVaultSetupFailure } from "./flowArtifactRunner.js";
+import { formatFlowVaultSetupFailure } from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
 
 const FLOW_PRINCIPAL = "flow:ws:inbox-day-count";
 const HOME = "f3b4c5b3-fd55-4e0c-804c-e7a1d3c3540f";

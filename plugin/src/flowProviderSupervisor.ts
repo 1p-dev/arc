@@ -13,10 +13,10 @@ import {
   type PrepareAgentChildLaunchInput,
   type PreparedAgentChildLaunch,
 } from "easy/plugin-sdk/easy-agent-child-runtime";
-import { FLOWDOWN_VAULT_BINDINGS_ENV } from "./flowArtifactRunner.js";
 import {
   createFlowProviderGrant,
   FLOW_PROVIDER_ALLOWED_METHODS,
+  FLOWDOWN_VAULT_BINDINGS_ENV,
   getFlowRuntimeLocalBridgeEndpoint,
   revokeFlowProviderGrant,
 } from "easy/plugin-sdk/easy-flowdown";
@@ -135,8 +135,7 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
       Array.isArray(provider.manifest.credentialBindings) &&
       provider.manifest.credentialBindings.length > 0;
     const env = buildCleanAgentChildEnvironment({
-      installationProfile:
-        hasNativeBindings ? "vault-native" : undefined,
+      installationProfile: hasNativeBindings ? "vault-native" : undefined,
       requestedEnv: { ...artifact.env, ...params.env },
       trustedEnv: {
         EASY_WORKSPACE_ID: provider.workspaceId,
@@ -275,13 +274,15 @@ export async function stopFlowProviderRun(params: {
   });
 }
 
-export function listProviderSupervisorRuns(params: {
-  providerId?: string;
-  workspaceId?: string;
-  status?: "running" | "completed" | "failed" | "stopped";
-  limit?: number;
-  offset?: number;
-} = {}): FlowProviderRun[] {
+export function listProviderSupervisorRuns(
+  params: {
+    providerId?: string;
+    workspaceId?: string;
+    status?: "running" | "completed" | "failed" | "stopped";
+    limit?: number;
+    offset?: number;
+  } = {},
+): FlowProviderRun[] {
   return listFlowProviderRuns(params);
 }
 
@@ -316,27 +317,27 @@ function resolveLocalGatewayUrl(): string {
   return `ws://127.0.0.1:${port}`;
 }
 
-function resolveProviderArtifact(provider: FlowProvider, params: StartFlowProviderParams): ProviderArtifact {
+function resolveProviderArtifact(
+  provider: FlowProvider,
+  params: StartFlowProviderParams,
+): ProviderArtifact {
   const manifestArtifact = isPlainObject(provider.artifact) ? provider.artifact : {};
   const providerDir = nodePath.dirname(provider.path);
   const defaultScript = nodePath.join(providerDir, "provider.mjs");
   const command = stringValue(manifestArtifact.command) || process.execPath;
   const manifestArgs = stringArray(manifestArtifact.args);
-  const args = manifestArgs.length > 0
-    ? manifestArgs
-    : nodeFs.existsSync(defaultScript)
-      ? [defaultScript]
-      : [];
+  const args =
+    manifestArgs.length > 0
+      ? manifestArgs
+      : nodeFs.existsSync(defaultScript)
+        ? [defaultScript]
+        : [];
   if (args.length === 0) {
     throw new Error(`provider ${provider.name} has no artifact command or provider.mjs`);
   }
   return {
     command,
-    args: [
-      ...args,
-      ...(params.dryRun ? ["--dry-run"] : []),
-      ...(params.extraArgs ?? []),
-    ],
+    args: [...args, ...(params.dryRun ? ["--dry-run"] : []), ...(params.extraArgs ?? [])],
     cwd: stringValue(manifestArtifact.cwd) || providerDir,
     env: stringRecord(manifestArtifact.env),
   };
@@ -350,8 +351,25 @@ function resolveFlowdownCliPath(): string {
     nodePath.resolve(moduleDir, "..", "flowdown", "flowdown.mjs"),
     nodePath.resolve(moduleDir, "..", "..", "flowdown", "flowdown.mjs"),
     nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(process.env.HOME ?? "", ".openclaw", "extensions", "team-orchestration", "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(process.env.HOME ?? "", ".openclaw", "extensions", "team-orchestration", "dist", "flowdown", "flowdown.mjs"),
+    nodePath.resolve(
+      process.env.HOME ?? "",
+      ".openclaw",
+      "extensions",
+      "team-orchestration",
+      "flowdown",
+      "runtime",
+      "cli",
+      "flowdown.mjs",
+    ),
+    nodePath.resolve(
+      process.env.HOME ?? "",
+      ".openclaw",
+      "extensions",
+      "team-orchestration",
+      "dist",
+      "flowdown",
+      "flowdown.mjs",
+    ),
     nodePath.resolve(process.cwd(), "dist", "flowdown", "flowdown.mjs"),
     nodePath.resolve(process.cwd(), "flowdown", "flowdown.mjs"),
     nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs"),
@@ -359,8 +377,10 @@ function resolveFlowdownCliPath(): string {
     nodePath.resolve(process.cwd(), "..", "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
     nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
   ];
-  return candidates.find((candidate) => nodeFs.existsSync(candidate))
-    ?? nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs");
+  return (
+    candidates.find((candidate) => nodeFs.existsSync(candidate)) ??
+    nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs")
+  );
 }
 
 function stringValue(value: unknown): string {

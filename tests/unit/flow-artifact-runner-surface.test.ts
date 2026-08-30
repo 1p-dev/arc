@@ -13,7 +13,7 @@ import {
   resolveFlowdownRuntimeJsDir,
   runIsolatedFlowCheck,
   setFlowArtifactRuntimeDependenciesForTests,
-} from "../../plugin/src/flowArtifactRunner.js";
+} from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 
 /**

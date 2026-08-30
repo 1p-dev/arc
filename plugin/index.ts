@@ -60,11 +60,11 @@ import {
   bindEventBus as bindEventBusV4,
   getRuntimeCapabilities as getRuntimeCapabilitiesV4,
   listFeatureStatuses as listFeatureStatusesV4,
+  reconcileOrphanedRunsOnBoot,
 } from "easy/plugin-sdk/easy-flowdown";
 import { registerWebhookVerbs } from "./src/webhooks/webhookVerbs.js";
 import { registerWebhookIngressRoute } from "./src/webhooks/webhookIngress.js";
 import { startDispatcher as startDispatcherV4 } from "./src/runtime/dispatcher.js";
-import { reconcileOrphanedRunsOnBoot } from "./src/flowArtifactRunner.js";
 import { registerCoreVerbs as registerCoreVerbsV4 } from "./src/runtime/verbs.js";
 import { registerAskVerbs as registerAskVerbsV4 } from "./src/runtime/asks.js";
 import { registerAskHumanVerbs as registerAskHumanVerbsV4 } from "./src/runtime/askHuman.js";
@@ -279,7 +279,11 @@ const teamOrchestration = {
             );
           }
         })
-        .catch((err) => api.logger?.warn?.(`[flow-boot-reconcile] ${err instanceof Error ? err.message : String(err)}`));
+        .catch((err) =>
+          api.logger?.warn?.(
+            `[flow-boot-reconcile] ${err instanceof Error ? err.message : String(err)}`,
+          ),
+        );
     }
 
     // Contacts directory mutation tool. The agent runs all CRUD over
@@ -342,12 +346,14 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createFlowDescribeToolV4());
     // flow_step — the llm-stepped shape: walk a flow step by step inline, the
     // harness keeping the LLM on rails (the `scope` anti-drift). v6 Slice 4.
-    api.registerTool((ctx: any) => createFlowStepTool(
-      ctx.workspaceDir,
-      ctx.agentId,
-      ctx.sessionKey,
-      workspaceCallerContext(ctx),
-    ));
+    api.registerTool((ctx: any) =>
+      createFlowStepTool(
+        ctx.workspaceDir,
+        ctx.agentId,
+        ctx.sessionKey,
+        workspaceCallerContext(ctx),
+      ),
+    );
     // flow_response — Layer-0 common: report a result back into a run of any
     // shape, authenticated with the run key + quoting the run code (run
     // identity). v6 Slice 5.
@@ -402,7 +408,6 @@ const teamOrchestration = {
     // ── Operator channel ────────────────────────────────────────────────
     setupOperatorChannel(api);
 
-
     // before_model_resolve passthrough + voice routing moved to the gateway's
     // src/gateway/passthrough-hooks.ts (plugin-migration chunk 16).
     installPassthroughHook(api);
@@ -453,10 +458,14 @@ const teamOrchestration = {
     // Scan dynamic-tools/ and register each non-retired definition. Must
     // happen before the provisioning sweep so the group resolver sees them.
     try {
-      bootTimeSync("dynamic-tools:register", () => registerDynamicToolsOnBoot(api as unknown as {
-        registerTool: (f: (ctx: unknown) => unknown) => void;
-        logger: { info: (m: string) => void; warn: (m: string) => void };
-      }));
+      bootTimeSync("dynamic-tools:register", () =>
+        registerDynamicToolsOnBoot(
+          api as unknown as {
+            registerTool: (f: (ctx: unknown) => unknown) => void;
+            logger: { info: (m: string) => void; warn: (m: string) => void };
+          },
+        ),
+      );
     } catch (err) {
       api.logger.warn(`[dynamic-tools] registrar boot failed: ${String(err)}`);
     }
@@ -471,11 +480,14 @@ const teamOrchestration = {
     // IIFE because register() is sync; we fire and forget.
     (async () => {
       try {
-        const { reconcileSandboxUsersOnStartup } = await import("easy/plugin-sdk/easy-sandbox-boot");
-        await bootTime("sandbox:reconcile-users", () => reconcileSandboxUsersOnStartup({
-          info: (m) => api.logger.info(m),
-          warn: (m) => api.logger.warn(m),
-        }));
+        const { reconcileSandboxUsersOnStartup } =
+          await import("easy/plugin-sdk/easy-sandbox-boot");
+        await bootTime("sandbox:reconcile-users", () =>
+          reconcileSandboxUsersOnStartup({
+            info: (m) => api.logger.info(m),
+            warn: (m) => api.logger.warn(m),
+          }),
+        );
       } catch (err) {
         api.logger.warn(`[sandbox-users] reconcile failed: ${String(err)}`);
       }
@@ -483,7 +495,6 @@ const teamOrchestration = {
 
     // Voice tunnel setup + every voice.* gateway method moved to src/rpc/voice.ts.
     installVoiceTunnelAndRpcs(api);
-
 
     // Cross-device agent usage tracking (ranks the agent selector + quick-switch
     // row). Recorded from the UI's chat-start path. See src/rpc/agent-usage.ts.
@@ -504,9 +515,12 @@ const teamOrchestration = {
       (globalThis as any).__brandingReconciled = true;
       void (async () => {
         try {
-          const { reconcileBranding, brandSourceFromSettings } = await import("easy/plugin-sdk/easy-branding");
+          const { reconcileBranding, brandSourceFromSettings } =
+            await import("easy/plugin-sdk/easy-branding");
           const { readSiteSettings } = await import("easy/plugin-sdk/easy-site-settings");
-          const result = await bootRun("branding:reconcile", async () => reconcileBranding(stateDir, brandSourceFromSettings(await readSiteSettings(stateDir))));
+          const result = await bootRun("branding:reconcile", async () =>
+            reconcileBranding(stateDir, brandSourceFromSettings(await readSiteSettings(stateDir))),
+          );
           if (result.regenerated) console.log("[branding] reconciled hosted assets on boot");
         } catch (err) {
           console.error("[branding] boot reconcile failed:", err);
@@ -546,84 +560,84 @@ const teamOrchestration = {
     // gateway-method registrations synchronously, and the registerTool factory
     // probes fire here too, so this captures the real registration cost.
     bootTimeSync("rpc-registration", () => {
-    registerJobRpcs(api);
-    syncSystemAgentProjectPolicy();
-    registerOrchestrationEntityPresenceChecks();
-    reconcileOrphanProjectLinks();
-    if (!(globalThis as any).__easyProjectSessionMirrorInstalled) {
-      (globalThis as any).__easyProjectSessionMirrorInstalled = true;
-      onProjectsChanged((event) => {
-        if (event.action === "delete" && event.projectId) {
-          sessionIndexReassignProject(event.projectId);
-          void removeProjectAvatarImage(event.projectId).catch((error) => {
-            api.logger.warn(`[project-avatar] delete cleanup failed: ${String(error)}`);
-          });
-        }
+      registerJobRpcs(api);
+      syncSystemAgentProjectPolicy();
+      registerOrchestrationEntityPresenceChecks();
+      reconcileOrphanProjectLinks();
+      if (!(globalThis as any).__easyProjectSessionMirrorInstalled) {
+        (globalThis as any).__easyProjectSessionMirrorInstalled = true;
+        onProjectsChanged((event) => {
+          if (event.action === "delete" && event.projectId) {
+            sessionIndexReassignProject(event.projectId);
+            void removeProjectAvatarImage(event.projectId).catch((error) => {
+              api.logger.warn(`[project-avatar] delete cleanup failed: ${String(error)}`);
+            });
+          }
+        });
+      }
+      registerWorkspaceRpcs(api);
+      registerProjectAvatarRpcs(api.registerGatewayMethod.bind(api), stateDir);
+
+      // skills.content / skills.search / skills.refresh moved to src/rpc/skills.ts.
+      registerSkillsRpcs(api);
+
+      // Agent lifecycle, profiles, forge.commit, agent.delete, forge/flowEditor
+      // session activation -- all moved to src/rpc/agent-management.ts.
+      registerAgentManagementRpcs({
+        registerGatewayMethod: api.registerGatewayMethod.bind(api),
+        logger: api.logger,
+        // The creation pipeline is the gateway's now; what stays the plugin's is
+        // WHERE its bundled skill content sits, so the refresh is bound in here.
+        createAgentFromSpec: (spec, ctx) =>
+          createAgentFromSpec(spec, { ...ctx, refreshSkillIndex }),
       });
-    }
-    registerWorkspaceRpcs(api);
-    registerProjectAvatarRpcs(api.registerGatewayMethod.bind(api), stateDir);
 
-    // skills.content / skills.search / skills.refresh moved to src/rpc/skills.ts.
-    registerSkillsRpcs(api);
+      // -----------------------------------------------------------------------
+      // Prompt config RPC methods (+ system-prompt) moved to src/rpc/prompt-config.ts
+      // -----------------------------------------------------------------------
+      registerPromptConfigRpcs(api);
 
-    // Agent lifecycle, profiles, forge.commit, agent.delete, forge/flowEditor
-    // session activation -- all moved to src/rpc/agent-management.ts.
-    registerAgentManagementRpcs({
-      registerGatewayMethod: api.registerGatewayMethod.bind(api),
-      logger: api.logger,
-      // The creation pipeline is the gateway's now; what stays the plugin's is
-      // WHERE its bundled skill content sits, so the refresh is bound in here.
-      createAgentFromSpec: (spec, ctx) =>
-        createAgentFromSpec(spec, { ...ctx, refreshSkillIndex }),
-    });
+      // orchestration.events.* + search.* are CORE handlers now
+      // (easyclaw/src/gateway/server-methods/search-events.ts, chunk 20).
 
-    // -----------------------------------------------------------------------
-    // Prompt config RPC methods (+ system-prompt) moved to src/rpc/prompt-config.ts
-    // -----------------------------------------------------------------------
-    registerPromptConfigRpcs(api);
+      // fold.* gateway methods moved to src/rpc/fold.ts.
+      registerFoldRpcs(api);
 
-    // orchestration.events.* + search.* are CORE handlers now
-    // (easyclaw/src/gateway/server-methods/search-events.ts, chunk 20).
+      // onboarding.status + update.status/clear + health.ready moved to src/rpc/status.ts.
+      registerStatusRpcs(api);
 
-    // fold.* gateway methods moved to src/rpc/fold.ts.
-    registerFoldRpcs(api);
+      // memory_systems.* gateway methods (Memories UI + v0.2.2 upgrade hook).
+      registerMemorySystemsRpcs(api);
+      registerContextConnectionsRpcs(api);
+      registerFoldSourcesRpcs(api);
 
-    // onboarding.status + update.status/clear + health.ready moved to src/rpc/status.ts.
-    registerStatusRpcs(api);
-
-    // memory_systems.* gateway methods (Memories UI + v0.2.2 upgrade hook).
-    registerMemorySystemsRpcs(api);
-    registerContextConnectionsRpcs(api);
-    registerFoldSourcesRpcs(api);
-
-    // backup.* — selective export/import. MUST be synchronous (here, not in a
-    // deferred bootRun) so the handlers land in the registry before the gateway
-    // takes its one-time handler-map snapshot. registerGatewayMethod dedups a
-    // re-register, so running this on every register() pass is safe.
-    try {
-      const ocDir = nodePath.join(os.homedir(), ".openclaw");
-      const customSkillsDir = nodePath.join(ocDir, "custom-skills");
-      const systemSkillDirs = [
-        nodePath.join(ocDir, "skills"),
-        nodePath.join(ocDir, "skill-data"),
-      ];
-      // Shared-skill export/import targets custom-skills ONLY — bundled system
-      // skills are never exported. System notes (NOTES.md): harvested from the
-      // bundled dirs on legacy (pre two-home migration) instances, but always
-      // RESTORED into custom-skills (the shared notes home) — see
-      // src/backup/apply.ts systemNoteApplier.
-      configureSkillRoots([customSkillsDir]);
-      configureSkillApplyRoot(customSkillsDir);
-      configureSystemSkillRoots(systemSkillDirs);
-      configureSystemNoteApplyRoots(systemSkillDirs);
-      registerBackupGatewayMethods(api, { platformVersion: getBuildInfo().commit });
-      api.logger?.info?.("[backup] gateway methods registered");
-    } catch (err) {
-      api.logger?.error?.(
-        `[backup] gateway method registration failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
-      );
-    }
+      // backup.* — selective export/import. MUST be synchronous (here, not in a
+      // deferred bootRun) so the handlers land in the registry before the gateway
+      // takes its one-time handler-map snapshot. registerGatewayMethod dedups a
+      // re-register, so running this on every register() pass is safe.
+      try {
+        const ocDir = nodePath.join(os.homedir(), ".openclaw");
+        const customSkillsDir = nodePath.join(ocDir, "custom-skills");
+        const systemSkillDirs = [
+          nodePath.join(ocDir, "skills"),
+          nodePath.join(ocDir, "skill-data"),
+        ];
+        // Shared-skill export/import targets custom-skills ONLY — bundled system
+        // skills are never exported. System notes (NOTES.md): harvested from the
+        // bundled dirs on legacy (pre two-home migration) instances, but always
+        // RESTORED into custom-skills (the shared notes home) — see
+        // src/backup/apply.ts systemNoteApplier.
+        configureSkillRoots([customSkillsDir]);
+        configureSkillApplyRoot(customSkillsDir);
+        configureSystemSkillRoots(systemSkillDirs);
+        configureSystemNoteApplyRoots(systemSkillDirs);
+        registerBackupGatewayMethods(api, { platformVersion: getBuildInfo().commit });
+        api.logger?.info?.("[backup] gateway methods registered");
+      } catch (err) {
+        api.logger?.error?.(
+          `[backup] gateway method registration failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
+        );
+      }
     });
   },
 };

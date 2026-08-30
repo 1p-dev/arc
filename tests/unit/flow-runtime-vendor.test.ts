@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { vendorRuntimeIntoFlow } from "../../plugin/src/flowArtifactRunner.js";
+import { vendorRuntimeIntoFlow } from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
 
 // The runtime source lives in the repo at flowdown/runtime/js. Point the
 // resolver at it explicitly so the test is independent of install layout.

@@ -6,24 +6,28 @@ import { checkCapabilities } from "../../../easyclaw/src/flowdown/lib/capabiliti
 import type { CapabilityReport, ParsedFlow } from "../../../easyclaw/src/flowdown/lib/types.js";
 import { resolveAgentFlowPath, resolveFlowPath } from "easy/plugin-sdk/easy-flowdown-tools";
 import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
-import { listFlowConnectionCapabilities, resolveFlowdownRuntimeJsDir } from "../flowArtifactRunner.js";
+import {
+  digestFlowdownIngressContract,
+  FlowdownIngressInputSchema,
+  listFlowConnectionCapabilities,
+  parseFlowdownIngressContract,
+  resolveFlowdownRuntimeJsDir,
+  type FlowdownIngressExpectation,
+} from "easy/plugin-sdk/easy-flowdown";
 import {
   classifyFlowdownIngress,
   flowdownIngressContractCoversProfile,
   type FlowdownSourceIngressRequirement,
 } from "easy/plugin-sdk/easy-flowdown-tools";
-import {
-  digestFlowdownIngressContract,
-  type FlowdownIngressExpectation,
-  FlowdownIngressInputSchema,
-  parseFlowdownIngressContract,
-} from "easy/plugin-sdk/easy-flowdown";
 import { verifyIssuedFlowReadinessReport } from "easy/plugin-sdk/easy-flowdown-tools";
 import { issueFlowdownJobDispatchPermit } from "easy/plugin-sdk/easy-flowdown-tools";
 import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
 import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import { resolveFlowdownCapabilityInventory } from "easy/plugin-sdk/easy-flowdown-tools";
-import { checkFlowdownCredentialIdentities, FlowdownCredentialIdentitySchema } from "easy/plugin-sdk/easy-tool-registry";
+import {
+  checkFlowdownCredentialIdentities,
+  FlowdownCredentialIdentitySchema,
+} from "easy/plugin-sdk/easy-tool-registry";
 import {
   inspectCurrentFlowdownSemanticLint,
   inspectFlowdownOperatorPreflight,
@@ -51,15 +55,11 @@ export function resolveFlowdownReferencePaths(flow?: ParsedFlow): FlowdownRefere
   const referenceCataloguePath = nodePath.join(runtimeRoot, "lib", "CATALOGUE.md");
   const examplesPath = nodePath.join(runtimeRoot, "lib", "examples");
   if (!nodeFs.existsSync(referenceCataloguePath) || !nodeFs.existsSync(examplesPath)) return null;
-  const recommendedExampleName = flow
-    ? selectFlowdownReferenceExample(flow)
-    : null;
+  const recommendedExampleName = flow ? selectFlowdownReferenceExample(flow) : null;
   const candidate = recommendedExampleName
     ? nodePath.join(examplesPath, recommendedExampleName)
     : null;
-  const recommendedExamplePath = candidate && nodeFs.existsSync(candidate)
-    ? candidate
-    : null;
+  const recommendedExamplePath = candidate && nodeFs.existsSync(candidate) ? candidate : null;
   return {
     runtimeRoot,
     referenceCataloguePath,
@@ -70,11 +70,9 @@ export function resolveFlowdownReferencePaths(flow?: ParsedFlow): FlowdownRefere
 }
 
 function selectFlowdownReferenceExample(flow: ParsedFlow): string {
-  const source = [
-    flow.trigger,
-    flow.descriptionLong,
-    ...flow.steps.map((step) => step.body),
-  ].join("\n");
+  const source = [flow.trigger, flow.descriptionLong, ...flow.steps.map((step) => step.body)].join(
+    "\n",
+  );
   if (flow.steps.some((step) => step.keywords.RUN_FLOW.length > 0)) {
     return "sub-flow-compose";
   }
@@ -87,9 +85,8 @@ function selectFlowdownReferenceExample(flow: ParsedFlow): string {
   if (
     flow.triggers.some((trigger) => {
       const type = trigger.type.toLowerCase();
-      const eventType = typeof trigger.raw.eventType === "string"
-        ? trigger.raw.eventType.toLowerCase()
-        : "";
+      const eventType =
+        typeof trigger.raw.eventType === "string" ? trigger.raw.eventType.toLowerCase() : "";
       return type === "webhook" || eventType === "webhook.fired";
     })
   ) {
@@ -97,12 +94,11 @@ function selectFlowdownReferenceExample(flow: ParsedFlow): string {
   }
   if (
     flow.triggers.some((trigger) => {
-      const eventType = typeof trigger.raw.eventType === "string"
-        ? trigger.raw.eventType.toLowerCase()
-        : "";
+      const eventType =
+        typeof trigger.raw.eventType === "string" ? trigger.raw.eventType.toLowerCase() : "";
       return eventType === "channel.message";
-    })
-    || /\b(email|message|inbox|notification)\b/iu.test(flow.trigger)
+    }) ||
+    /\b(email|message|inbox|notification)\b/iu.test(flow.trigger)
   ) {
     return "message-triage";
   }
@@ -149,39 +145,37 @@ function addCompileContext(
 } {
   const operatorPreflight = inspectFlowdownOperatorPreflight(flowPath, sourceText);
   const ingressProfile = classifyFlowdownIngress(flow);
-  const ingressContractDigest = ingress
-    ? digestFlowdownIngressContract(ingress)
-    : null;
+  const ingressContractDigest = ingress ? digestFlowdownIngressContract(ingress) : null;
   const contractCoversSource = flowdownIngressContractCoversProfile(ingressProfile, ingress);
-  const readinessVerification = ingressProfile.readinessRequired
-    && ingressContractDigest
-    && contractCoversSource
-    ? verifyIssuedFlowReadinessReport({
-        readiness,
-        sourceHash: operatorPreflight.sourceHash,
-        flowPath,
-        workspaceId,
-        ingressContractDigest,
-        requireFresh: true,
-      })
-    : null;
-  const readinessReady = !ingressProfile.readinessRequired
-    || readinessVerification?.ok === true;
-  const readinessReason = readinessVerification && !readinessVerification.ok
-    ? readinessVerification.reason
-    : ingressProfile.readinessRequired && !contractCoversSource
-      ? "ingress_contract_mismatch"
-      : undefined;
+  const readinessVerification =
+    ingressProfile.readinessRequired && ingressContractDigest && contractCoversSource
+      ? verifyIssuedFlowReadinessReport({
+          readiness,
+          sourceHash: operatorPreflight.sourceHash,
+          flowPath,
+          workspaceId,
+          ingressContractDigest,
+          requireFresh: true,
+        })
+      : null;
+  const readinessReady = !ingressProfile.readinessRequired || readinessVerification?.ok === true;
+  const readinessReason =
+    readinessVerification && !readinessVerification.ok
+      ? readinessVerification.reason
+      : ingressProfile.readinessRequired && !contractCoversSource
+        ? "ingress_contract_mismatch"
+        : undefined;
   // The registry already composes a sentence for every verdict it refuses on;
   // reporting only its code left the caller to guess what `readiness_stale`
   // meant. Code and sentence travel as separate fields, and the sentence stays
   // the registry's (the mismatch branch is this tool's own verdict, so its
   // sentence is written here).
-  const readinessReasonMessage = readinessVerification && !readinessVerification.ok
-    ? readinessVerification.message
-    : readinessReason === "ingress_contract_mismatch"
-      ? "The issued readiness report's ingress contract does not cover this flow's sources, so a job cannot be dispatched from it. Re-run flowdown_check_readiness for this flow."
-      : undefined;
+  const readinessReasonMessage =
+    readinessVerification && !readinessVerification.ok
+      ? readinessVerification.message
+      : readinessReason === "ingress_contract_mismatch"
+        ? "The issued readiness report's ingress contract does not cover this flow's sources, so a job cannot be dispatched from it. Re-run flowdown_check_readiness for this flow."
+        : undefined;
   const capabilityReportDigest = digestCapabilityReport(report);
   const semanticLint = inspectCurrentFlowdownSemanticLint({
     sourceHash: operatorPreflight.sourceHash,
@@ -190,10 +184,8 @@ function addCompileContext(
     workspaceId,
   });
   const semanticLintReady = semanticLint.status === "pass";
-  const dispatchReady = report.ready
-    && operatorPreflight.status === "complete"
-    && readinessReady
-    && semanticLintReady;
+  const dispatchReady =
+    report.ready && operatorPreflight.status === "complete" && readinessReady && semanticLintReady;
   let dispatchPermit: FlowdownJobDispatchPermit | null = null;
   let dispatchIssueFailed = false;
   if (dispatchReady) {
@@ -203,9 +195,10 @@ function addCompileContext(
         reviewHash: operatorPreflight.reviewHash,
         capabilityReportDigest,
         externalIngress: ingressProfile.external,
-        readinessReportId: ingressProfile.readinessRequired && readinessVerification?.ok
-          ? readinessVerification.readiness.reportId
-          : null,
+        readinessReportId:
+          ingressProfile.readinessRequired && readinessVerification?.ok
+            ? readinessVerification.readiness.reportId
+            : null,
         flowPath,
         workspaceId,
       });
@@ -250,15 +243,19 @@ function digestCapabilityReport(report: CapabilityReport): string {
       name: entry.name,
       available: entry.available,
     }))
-    .sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
-  return createHash("sha256").update(JSON.stringify({
-    version: 1,
-    file: report.file,
-    flow: report.flow,
-    capabilities,
-    missing: report.missing,
-    ready: report.ready,
-  })).digest("hex");
+    .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        version: 1,
+        file: report.file,
+        flow: report.flow,
+        capabilities,
+        missing: report.missing,
+        ready: report.ready,
+      }),
+    )
+    .digest("hex");
 }
 
 export const FlowdownCheckCapabilitiesInput = {
@@ -272,7 +269,8 @@ export const FlowdownCheckCapabilitiesInput = {
     },
     workspaceId: {
       type: "string",
-      description: "Optional Workspace id or slug. Relative paths resolve inside it and its project access is enforced.",
+      description:
+        "Optional Workspace id or slug. Relative paths resolve inside it and its project access is enforced.",
     },
     available: {
       type: "array",
@@ -313,9 +311,9 @@ export const FlowdownCheckCapabilitiesInput = {
       type: "array",
       description:
         "Credential identities you resolved in this chat, one per credential the flow uses. Two shapes, exactly. " +
-        "Catalogue connection: {name, connectionRef: {source: \"connection\", provider: \"easy\", adapter, id}, capability, access?} -- " +
-        "capability is the adapter's published capability id (lowercase letters, digits, hyphens: e.g. \"gmail\", \"calendar\", \"drive\"), " +
-        "and the access level is the separate access field (\"readonly\" | \"readwrite\"); \"gmail.readonly\" is not an id. " +
+        'Catalogue connection: {name, connectionRef: {source: "connection", provider: "easy", adapter, id}, capability, access?} -- ' +
+        'capability is the adapter\'s published capability id (lowercase letters, digits, hyphens: e.g. "gmail", "calendar", "drive"), ' +
+        'and the access level is the separate access field ("readonly" | "readwrite"); "gmail.readonly" is not an id. ' +
         "Long-tail service with no adapter: {name, bindingId, consumer, purpose}, minted FOR the flow -- a binding minted in this chat is the agent's and a flow cannot open it. " +
         "Pass the same list to job_create: the compiler cannot reach the catalogue, so an identity left out or mis-shaped here is a build refused after the artifact and its tests are written.",
       items: FlowdownCredentialIdentitySchema,
@@ -367,14 +365,28 @@ export function createFlowdownCheckCapabilitiesTool(
       } catch (error) {
         // The refusal carries its own code; the message is the sentence alone.
         const code = (error as { code?: string }).code;
-        return { content: [{ type: "text", text: JSON.stringify({
-          error: "workspace_access_failed",
-          ...(code ? { code } : {}),
-          message: (error as Error).message,
-        }) }] };
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "workspace_access_failed",
+                ...(code ? { code } : {}),
+                message: (error as Error).message,
+              }),
+            },
+          ],
+        };
       }
       if (!nodeFs.existsSync(resolved)) {
-        return { content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `No flow file at "${rawPath}"` }) }] };
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ error: "not_found", message: `No flow file at "${rawPath}"` }),
+            },
+          ],
+        };
       }
 
       // #604: refuse an incomplete credential identity HERE, in the chat where
@@ -388,11 +400,18 @@ export function createFlowdownCheckCapabilitiesTool(
         catalogueCapabilities,
       });
       if (!credentialCheck.ok) {
-        return { content: [{ type: "text", text: JSON.stringify({
-          error: credentialCheck.error,
-          message: credentialCheck.message,
-          readyForJobDispatch: false,
-        }) }] };
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: credentialCheck.error,
+                message: credentialCheck.message,
+                readyForJobDispatch: false,
+              }),
+            },
+          ],
+        };
       }
 
       const requested = parseCapabilityRestriction(params.available);
@@ -402,17 +421,25 @@ export function createFlowdownCheckCapabilitiesTool(
         try {
           ingress = parseFlowdownIngressContract(params.ingress);
         } catch (error) {
-          return { content: [{ type: "text", text: JSON.stringify({
-            error: "invalid_ingress",
-            message: (error as Error).message,
-          }) }] };
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "invalid_ingress",
+                  message: (error as Error).message,
+                }),
+              },
+            ],
+          };
         }
       }
 
       const content = nodeFs.readFileSync(resolved, "utf-8");
       const flow = parseFlow(content, nodePath.basename(resolved));
-      const workspaceId = resolveWorkspaceIdForLocalPathSync(workspaceRoot)
-        ?? (typeof params.workspaceId === "string" ? params.workspaceId.trim() : "");
+      const workspaceId =
+        resolveWorkspaceIdForLocalPathSync(workspaceRoot) ??
+        (typeof params.workspaceId === "string" ? params.workspaceId.trim() : "");
       const available = await resolveFlowdownCapabilityInventory(flow, {
         workspaceDir: workspaceRoot,
         workspaceId,

@@ -2,7 +2,7 @@
  * How a compiled flow artifact is invoked: the command, its arguments, and the
  * integrity seal that makes a promoted snapshot tamper-evident.
  *
- * Split out of `flowArtifactRunner.ts` because it is a PERSISTED SHAPE rather
+ * Split out of `runtime/artifact-runner.ts` because it is a PERSISTED SHAPE rather
  * than runner behaviour: it is what the `flow_builds.artifact` column holds, so
  * the build registry, the backup writer and the runner all describe the same
  * thing with it. The runner re-exports it, so nothing that named it there had

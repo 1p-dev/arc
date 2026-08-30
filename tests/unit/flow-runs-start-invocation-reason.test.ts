@@ -6,7 +6,7 @@ import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-d
 import { createFlowBuild } from "../../easyclaw/src/flowdown/builds/registry.js";
 import { getRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
 import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.js";
-import { setFlowArtifactRuntimeDependenciesForTests } from "../../plugin/src/flowArtifactRunner.js";
+import { setFlowArtifactRuntimeDependenciesForTests } from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
 import { resolveStartInvocation, sourceDeclaresEntryPoint } from "../../plugin/src/runtime/flowRunsTool.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 

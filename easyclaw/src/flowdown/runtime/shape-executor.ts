@@ -13,12 +13,12 @@
  *
  * In v6 Slice 1 only the state-machine executor is registered (today's
  * spawn-`artifact.mjs` path, registered behaviour-preserving by
- * `flowArtifactRunner`). The agent + llm-stepped executors plug in later
+ * `artifact-runner`). The agent + llm-stepped executors plug in later
  * (Slices 3 + 4) WITHOUT touching the shared layer. The interface is allowed
  * to evolve as those shapes land — see planning/flowdown-v6/platform.md.
  *
  * This module holds only the interface + registry. The concrete state-machine
- * executor lives in `flowArtifactRunner` (which type-imports the param shapes),
+ * executor lives in `artifact-runner` (which type-imports the param shapes),
  * so the runtime import here is one-way and there is no cycle.
  */
 

@@ -12,14 +12,16 @@ import {
 } from "easy/plugin-sdk/easy-flowdown-tools";
 import { verifyIssuedFlowReadinessReport } from "easy/plugin-sdk/easy-flowdown-tools";
 import { verifyIssuedFlowdownJobDispatchPermit } from "easy/plugin-sdk/easy-flowdown-tools";
-import { verifyFlowdownRevisionBase } from "easy/plugin-sdk/easy-flowdown";
+import {
+  listFlowConnectionCapabilities,
+  verifyFlowdownRevisionBase,
+} from "easy/plugin-sdk/easy-flowdown";
 import type {
   FlowdownCompileWorkflow,
   FlowdownCompileWorkflowRequest,
 } from "easy/plugin-sdk/easy-orchestration";
 import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { checkFlowdownCredentialIdentities } from "easy/plugin-sdk/easy-tool-registry";
-import { listFlowConnectionCapabilities } from "./flowArtifactRunner.js";
 import { resolveAgentFlowPath } from "easy/plugin-sdk/easy-flowdown-tools";
 
 export type FlowdownWorkflowVerificationResult =
@@ -100,13 +102,14 @@ export async function verifyFlowdownWorkflowRequest(input: {
     input.workflow.operatorPreflight,
   );
   if (!verification.ok) {
-    const error = verification.reason === "permit_invalid"
-      ? "flowdown_preflight_required"
-      : verification.reason === "permit_stale"
-        ? "flowdown_preflight_stale"
-        : verification.reason === "preflight_incomplete"
-          ? "flowdown_preflight_incomplete"
-          : "flowdown_preflight_invalid";
+    const error =
+      verification.reason === "permit_invalid"
+        ? "flowdown_preflight_required"
+        : verification.reason === "permit_stale"
+          ? "flowdown_preflight_stale"
+          : verification.reason === "preflight_incomplete"
+            ? "flowdown_preflight_incomplete"
+            : "flowdown_preflight_invalid";
     return {
       ok: false,
       error,
@@ -130,9 +133,10 @@ export async function verifyFlowdownWorkflowRequest(input: {
     );
   }
 
-  const canonicalWorkspaceId = resolveWorkspaceIdForLocalPathSync(flowWorkspaceRoot)
-    ?? input.workflow.workspaceId?.trim()
-    ?? "";
+  const canonicalWorkspaceId =
+    resolveWorkspaceIdForLocalPathSync(flowWorkspaceRoot) ??
+    input.workflow.workspaceId?.trim() ??
+    "";
   if (operation === "revise") {
     const revisionBase = verifyFlowdownRevisionBase({
       baseBuildId: baseBuildId!,
@@ -156,15 +160,16 @@ export async function verifyFlowdownWorkflowRequest(input: {
       requireFresh: true,
     });
     if (!readinessVerification.ok) {
-      const error = readinessVerification.reason === "readiness_not_ready"
-        ? "flowdown_readiness_not_ready"
-        : readinessVerification.reason === "readiness_stale"
-          ? "flowdown_readiness_stale"
-          : readinessVerification.reason === "readiness_not_issued"
-            ? "flowdown_readiness_not_issued"
-            : readinessVerification.reason === "readiness_expired"
-              ? "flowdown_readiness_expired"
-              : "flowdown_readiness_required";
+      const error =
+        readinessVerification.reason === "readiness_not_ready"
+          ? "flowdown_readiness_not_ready"
+          : readinessVerification.reason === "readiness_stale"
+            ? "flowdown_readiness_stale"
+            : readinessVerification.reason === "readiness_not_issued"
+              ? "flowdown_readiness_not_issued"
+              : readinessVerification.reason === "readiness_expired"
+                ? "flowdown_readiness_expired"
+                : "flowdown_readiness_required";
       return failure(
         error,
         `${readinessVerification.message} Complete the ingress check interactively in the build chat.`,
@@ -186,15 +191,16 @@ export async function verifyFlowdownWorkflowRequest(input: {
     allowConsumedByJobId: input.allowConsumedByJobId,
   });
   if (!dispatchVerification.ok) {
-    const error = dispatchVerification.reason === "dispatch_permit_stale"
-      ? "flowdown_dispatch_permit_stale"
-      : dispatchVerification.reason === "dispatch_permit_not_issued"
-        ? "flowdown_dispatch_permit_not_issued"
-        : dispatchVerification.reason === "dispatch_permit_expired"
-          ? "flowdown_dispatch_permit_expired"
-          : dispatchVerification.reason === "dispatch_permit_consumed"
-            ? "flowdown_dispatch_permit_consumed"
-            : "flowdown_dispatch_permit_required";
+    const error =
+      dispatchVerification.reason === "dispatch_permit_stale"
+        ? "flowdown_dispatch_permit_stale"
+        : dispatchVerification.reason === "dispatch_permit_not_issued"
+          ? "flowdown_dispatch_permit_not_issued"
+          : dispatchVerification.reason === "dispatch_permit_expired"
+            ? "flowdown_dispatch_permit_expired"
+            : dispatchVerification.reason === "dispatch_permit_consumed"
+              ? "flowdown_dispatch_permit_consumed"
+              : "flowdown_dispatch_permit_required";
     return failure(error, dispatchVerification.message);
   }
 

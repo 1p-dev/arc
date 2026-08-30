@@ -5,13 +5,13 @@ import {
   computeFlowSourceHash,
   digestFlowdownIngressContract,
   findChannelByAddress,
-  type FlowdownIngressExpectation,
   getLatestSuccessfulFlowBuild,
   isWildcardSenderSet,
   parseFlowdownIngressContract,
   publishEvent,
+  startArtifactRun,
+  type FlowdownIngressExpectation,
 } from "easy/plugin-sdk/easy-flowdown";
-import { startArtifactRun } from "./flowArtifactRunner.js";
 import { getAllFlowTriggerSubscriptions, listFlows } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   defaultFlowTriggerRegistrationState,
@@ -37,119 +37,147 @@ type GatewayHandler = (args: {
 export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
   registerFlowChannelMessageHook(api);
 
-  api.registerGatewayMethod("flowdown.triggers.list", withResponse(async () => ({
-    subscriptions: await getAllFlowTriggerSubscriptions(),
-  })));
+  api.registerGatewayMethod(
+    "flowdown.triggers.list",
+    withResponse(async () => ({
+      subscriptions: await getAllFlowTriggerSubscriptions(),
+    })),
+  );
 
-  api.registerGatewayMethod("flowdown.triggers.setState", withResponse(async (params) => {
-    const id = requiredString(params.id, "id");
-    const state = parseState(params.state);
-    const subscription = await requireSubscription(id);
-    assertFlowTriggerActivationReady({
-      subscription,
-      state,
-      readinessReportId: params.readinessReportId,
-      ingress: params.ingress,
-    });
-    setFlowTriggerState({ subscription, state });
-    api.logger.info(
-      `[flowdown] trigger_admin action=set_state id=${subscription.id} workspaceId=${subscription.workspaceId} flowName=${subscription.flowName} state=${state}`,
-    );
-    return { subscription: { ...subscription, state } };
-  }));
-
-  api.registerGatewayMethod("flowdown.triggers.killAll", withResponse(async () => {
-    const subscriptions = await getAllFlowTriggerSubscriptions();
-    return { disabled: disableFlowTriggers(subscriptions) };
-  }));
-
-  api.registerGatewayMethod("flowdown.triggers.testFire", withResponse(async (params) => {
-    const subscription = await requireSubscription(requiredString(params.id, "id"));
-    // For channel triggers, pass `message: <raw inbound>` — the runtime
-    // canonicalises via buildChannelMessageTriggerInput so the artifact
-    // sees the same shape it sees on real inbound. For other trigger
-    // types (cron, webhook), pass `payload` directly.
-    let payload: Record<string, unknown> = {};
-    if (isPlainObject(params.message)) {
-      payload = buildChannelMessageTriggerInput(params.message);
-    } else if (isPlainObject(params.payload)) {
-      payload = params.payload;
-    }
-    const outcome = await fireCompiledTrigger(api, subscription, {
-      reason: "test_fire",
-      payload,
-      agentId: typeof params.agentId === "string" ? params.agentId : undefined,
-    });
-    return { outcome };
-  }));
-
-  api.registerGatewayMethod("flowdown.triggers.reregisterFlow", withResponse(async (params) => {
-    const workspaceId = requiredString(params.workspaceId, "workspaceId");
-    const flowName = requiredString(params.flowName, "flowName");
-    const requestedState = params.state == null ? null : parseState(params.state);
-    if (requestedState === "active") {
-      throw new Error(
-        "reregisterFlow revives declarations inert. Run activation readiness, then use setState to enable a subscription.",
+  api.registerGatewayMethod(
+    "flowdown.triggers.setState",
+    withResponse(async (params) => {
+      const id = requiredString(params.id, "id");
+      const state = parseState(params.state);
+      const subscription = await requireSubscription(id);
+      assertFlowTriggerActivationReady({
+        subscription,
+        state,
+        readinessReportId: params.readinessReportId,
+        ingress: params.ingress,
+      });
+      setFlowTriggerState({ subscription, state });
+      api.logger.info(
+        `[flowdown] trigger_admin action=set_state id=${subscription.id} workspaceId=${subscription.workspaceId} flowName=${subscription.flowName} state=${state}`,
       );
-    }
-    const flows = await listFlows({ workspaceId, includeUnregisteredTriggers: true });
-    const flow = flows.find((entry) => entry.name === flowName);
-    const subscriptions = (flow?.triggers ?? []).map((subscription) => setFlowTriggerState({
-      subscription,
-      state: requestedState ?? defaultFlowTriggerRegistrationState(subscription),
-    }));
-    api.logger.info(
-      `[flowdown] trigger_admin action=reregister workspaceId=${workspaceId} flowName=${flowName} registered=${subscriptions.length} state=${requestedState ?? "staged"}`,
-    );
-    return {
-      flowName,
-      registered: subscriptions.length,
-      subscriptions,
-      errors: flow?.parseError ? [flow.parseError] : [],
-    };
-  }));
+      return { subscription: { ...subscription, state } };
+    }),
+  );
 
-  api.registerGatewayMethod("flowdown.triggers.unregisterFlow", withResponse(async (params) => {
-    const flowName = requiredString(params.flowName, "flowName");
-    const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
-    const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId }))
-      .filter((subscription) => subscription.flowName === flowName);
-    const removed = unregisterFlowTriggerStatesForFlow({
-      workspaceId,
-      flowName,
-      subscriptions,
-    });
-    const alreadyUnregistered = removed === 0;
-    api.logger.info(
-      `[flowdown] trigger_admin action=unregister workspaceId=${workspaceId ?? "*"} flowName=${flowName} removed=${removed} alreadyUnregistered=${alreadyUnregistered}`,
-    );
-    return {
-      flowName,
-      workspaceId: workspaceId ?? null,
-      removed,
-      alreadyUnregistered,
-      flowRetained: true,
-      reRegister: "Accept a new flow_build or call flowdown.triggers.reregisterFlow explicitly; external ingress is restored disabled until activation readiness passes.",
-    };
-  }));
+  api.registerGatewayMethod(
+    "flowdown.triggers.killAll",
+    withResponse(async () => {
+      const subscriptions = await getAllFlowTriggerSubscriptions();
+      return { disabled: disableFlowTriggers(subscriptions) };
+    }),
+  );
 
-  api.registerGatewayMethod("flowdown.dispatch_channel_event", withResponse(async (params) => {
-    const message = isPlainObject(params.message) ? params.message : {};
-    // Real inbound paths fire BOTH dispatchers via the message_received hook
-    // (v3 trigger subscriptions + v4 open waits). The plugin SDK has no emit
-    // primitive, so we fan out manually here so synthetic dispatch reaches v4.
-    const v3Result = await dispatchChannelEvent(api, message, "channel_event");
-    const v4Event = publishChannelMessageToV4(message);
-    return { ...v3Result, v4Event: v4Event ? { id: v4Event.id, type: v4Event.type } : null };
-  }));
+  api.registerGatewayMethod(
+    "flowdown.triggers.testFire",
+    withResponse(async (params) => {
+      const subscription = await requireSubscription(requiredString(params.id, "id"));
+      // For channel triggers, pass `message: <raw inbound>` — the runtime
+      // canonicalises via buildChannelMessageTriggerInput so the artifact
+      // sees the same shape it sees on real inbound. For other trigger
+      // types (cron, webhook), pass `payload` directly.
+      let payload: Record<string, unknown> = {};
+      if (isPlainObject(params.message)) {
+        payload = buildChannelMessageTriggerInput(params.message);
+      } else if (isPlainObject(params.payload)) {
+        payload = params.payload;
+      }
+      const outcome = await fireCompiledTrigger(api, subscription, {
+        reason: "test_fire",
+        payload,
+        agentId: typeof params.agentId === "string" ? params.agentId : undefined,
+      });
+      return { outcome };
+    }),
+  );
+
+  api.registerGatewayMethod(
+    "flowdown.triggers.reregisterFlow",
+    withResponse(async (params) => {
+      const workspaceId = requiredString(params.workspaceId, "workspaceId");
+      const flowName = requiredString(params.flowName, "flowName");
+      const requestedState = params.state == null ? null : parseState(params.state);
+      if (requestedState === "active") {
+        throw new Error(
+          "reregisterFlow revives declarations inert. Run activation readiness, then use setState to enable a subscription.",
+        );
+      }
+      const flows = await listFlows({ workspaceId, includeUnregisteredTriggers: true });
+      const flow = flows.find((entry) => entry.name === flowName);
+      const subscriptions = (flow?.triggers ?? []).map((subscription) =>
+        setFlowTriggerState({
+          subscription,
+          state: requestedState ?? defaultFlowTriggerRegistrationState(subscription),
+        }),
+      );
+      api.logger.info(
+        `[flowdown] trigger_admin action=reregister workspaceId=${workspaceId} flowName=${flowName} registered=${subscriptions.length} state=${requestedState ?? "staged"}`,
+      );
+      return {
+        flowName,
+        registered: subscriptions.length,
+        subscriptions,
+        errors: flow?.parseError ? [flow.parseError] : [],
+      };
+    }),
+  );
+
+  api.registerGatewayMethod(
+    "flowdown.triggers.unregisterFlow",
+    withResponse(async (params) => {
+      const flowName = requiredString(params.flowName, "flowName");
+      const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
+      const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId })).filter(
+        (subscription) => subscription.flowName === flowName,
+      );
+      const removed = unregisterFlowTriggerStatesForFlow({
+        workspaceId,
+        flowName,
+        subscriptions,
+      });
+      const alreadyUnregistered = removed === 0;
+      api.logger.info(
+        `[flowdown] trigger_admin action=unregister workspaceId=${workspaceId ?? "*"} flowName=${flowName} removed=${removed} alreadyUnregistered=${alreadyUnregistered}`,
+      );
+      return {
+        flowName,
+        workspaceId: workspaceId ?? null,
+        removed,
+        alreadyUnregistered,
+        flowRetained: true,
+        reRegister:
+          "Accept a new flow_build or call flowdown.triggers.reregisterFlow explicitly; external ingress is restored disabled until activation readiness passes.",
+      };
+    }),
+  );
+
+  api.registerGatewayMethod(
+    "flowdown.dispatch_channel_event",
+    withResponse(async (params) => {
+      const message = isPlainObject(params.message) ? params.message : {};
+      // Real inbound paths fire BOTH dispatchers via the message_received hook
+      // (v3 trigger subscriptions + v4 open waits). The plugin SDK has no emit
+      // primitive, so we fan out manually here so synthetic dispatch reaches v4.
+      const v3Result = await dispatchChannelEvent(api, message, "channel_event");
+      const v4Event = publishChannelMessageToV4(message);
+      return { ...v3Result, v4Event: v4Event ? { id: v4Event.id, type: v4Event.type } : null };
+    }),
+  );
 }
 
 function publishChannelMessageToV4(message: Record<string, unknown>) {
   const channel = typeof message.channel === "string" ? message.channel : undefined;
   if (!channel) return null;
-  const chatId = typeof message.chatId === "string" ? message.chatId
-    : typeof message.conversationId === "string" ? message.conversationId
-    : undefined;
+  const chatId =
+    typeof message.chatId === "string"
+      ? message.chatId
+      : typeof message.conversationId === "string"
+        ? message.conversationId
+        : undefined;
   return publishEvent({
     type: "channel.message",
     source: `channel:${channel}`,
@@ -158,13 +186,27 @@ function publishChannelMessageToV4(message: Record<string, unknown>) {
       accountId: typeof message.accountId === "string" ? message.accountId : undefined,
       conversationId: chatId,
       chatId,
-      senderId: typeof message.senderId === "string" ? message.senderId
-        : typeof message.from === "string" ? message.from : undefined,
+      senderId:
+        typeof message.senderId === "string"
+          ? message.senderId
+          : typeof message.from === "string"
+            ? message.from
+            : undefined,
       messageId: typeof message.messageId === "string" ? message.messageId : undefined,
-      messageType: typeof message.messageType === "string" ? message.messageType : (message.text ? "text" : "unknown"),
-      text: typeof message.text === "string" ? message.text
-        : typeof message.body === "string" ? message.body
-        : typeof message.content === "string" ? message.content : undefined,
+      messageType:
+        typeof message.messageType === "string"
+          ? message.messageType
+          : message.text
+            ? "text"
+            : "unknown",
+      text:
+        typeof message.text === "string"
+          ? message.text
+          : typeof message.body === "string"
+            ? message.body
+            : typeof message.content === "string"
+              ? message.content
+              : undefined,
     },
   });
 }
@@ -204,7 +246,9 @@ function registerFlowChannelMessageHook(api: OpenClawPluginApi): void {
           );
         }
       } catch (err) {
-        api.logger.warn(`[flowdown] message_received dispatch failed: ${err instanceof Error ? err.message : String(err)}`);
+        api.logger.warn(
+          `[flowdown] message_received dispatch failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     },
     { priority: 80 },
@@ -223,8 +267,9 @@ async function dispatchChannelEvent(
   const triggerInput = buildChannelMessageTriggerInput(message);
   const enrichedMessage = triggerInput.message;
 
-  const subscriptions = (await getAllFlowTriggerSubscriptions())
-    .filter((subscription) => subscription.state === "active" && subscription.type === "event");
+  const subscriptions = (await getAllFlowTriggerSubscriptions()).filter(
+    (subscription) => subscription.state === "active" && subscription.type === "event",
+  );
   const outcomes = [];
   for (const subscription of subscriptions) {
     const matched = channelEventMatches(subscription, enrichedMessage);
@@ -260,11 +305,12 @@ async function dispatchChannelEvent(
   if (matchedSomething) {
     const channel = typeof message.channel === "string" ? message.channel : "";
     const accountId = typeof message.accountId === "string" ? message.accountId : null;
-    const conversationId = typeof message.chatId === "string"
-      ? message.chatId
-      : typeof message.conversationId === "string"
-        ? message.conversationId
-        : "";
+    const conversationId =
+      typeof message.chatId === "string"
+        ? message.chatId
+        : typeof message.conversationId === "string"
+          ? message.conversationId
+          : "";
     if (channel && conversationId) {
       try {
         const released = await releaseConversationLock(
@@ -277,7 +323,9 @@ async function dispatchChannelEvent(
           );
         }
       } catch (err) {
-        api.logger?.warn?.(`[flow-conversation-lock] release-after-match failed: ${err instanceof Error ? err.message : String(err)}`);
+        api.logger?.warn?.(
+          `[flow-conversation-lock] release-after-match failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
   }
@@ -292,7 +340,10 @@ async function dispatchChannelEvent(
   };
 }
 
-export function normaliseMessageReceivedEvent(event: unknown, context: unknown): Record<string, unknown> | null {
+export function normaliseMessageReceivedEvent(
+  event: unknown,
+  context: unknown,
+): Record<string, unknown> | null {
   const eventObject = isPlainObject(event) ? event : {};
   const contextObject = isPlainObject(context) ? context : {};
   const metadata = isPlainObject(eventObject.metadata) ? eventObject.metadata : {};
@@ -307,7 +358,12 @@ export function normaliseMessageReceivedEvent(event: unknown, context: unknown):
   );
   if (!channel) return null;
 
-  const text = firstString(eventObject.content, eventObject.text, eventObject.body, eventObject.transcript);
+  const text = firstString(
+    eventObject.content,
+    eventObject.text,
+    eventObject.body,
+    eventObject.transcript,
+  );
   const conversationId = firstString(
     eventObject.conversationId,
     contextObject.conversationId,
@@ -369,7 +425,8 @@ export async function fireCompiledTrigger(
     flowName: subscription.flowName,
   });
   if (!build) {
-    const error = "No accepted compiled build exists for this flow. Compile and accept the flow before enabling trigger execution.";
+    const error =
+      "No accepted compiled build exists for this flow. Compile and accept the flow before enabling trigger execution.";
     recordFlowTriggerFire({ subscription, error });
     return { ok: false, error, code: "no_build" };
   }
@@ -382,17 +439,21 @@ export async function fireCompiledTrigger(
   // A caller can hold an active subscription while an accepted build removes
   // or replaces it. Rehydrate from the current accepted contract before the
   // durable state check so a deleted state row cannot revive the stale object.
-  const currentSubscription = (await getAllFlowTriggerSubscriptions({
-    workspaceId: subscription.workspaceId,
-  })).find((entry) => (
-    entry.id === subscription.id
-    && entry.flowName === subscription.flowName
-    && entry.flowPath === subscription.flowPath
-  ));
+  const currentSubscription = (
+    await getAllFlowTriggerSubscriptions({
+      workspaceId: subscription.workspaceId,
+    })
+  ).find(
+    (entry) =>
+      entry.id === subscription.id &&
+      entry.flowName === subscription.flowName &&
+      entry.flowPath === subscription.flowPath,
+  );
   if (!currentSubscription) {
     return {
       ok: false,
-      error: "Trigger execution was not started because the subscription no longer belongs to the latest accepted build.",
+      error:
+        "Trigger execution was not started because the subscription no longer belongs to the latest accepted build.",
       code: "inactive",
       buildId: build.id,
     };
@@ -411,7 +472,8 @@ export async function fireCompiledTrigger(
 
   const currentHash = computeFlowSourceHash(currentSubscription.flowPath);
   if (build.sourceHash && currentHash && build.sourceHash !== currentHash) {
-    const error = "The flow source has changed since the accepted build. Recompile and accept the latest source before running this trigger.";
+    const error =
+      "The flow source has changed since the accepted build. Recompile and accept the latest source before running this trigger.";
     recordFlowTriggerFire({ subscription: currentSubscription, error });
     return { ok: false, error, buildId: build.id };
   }
@@ -431,14 +493,16 @@ export async function fireCompiledTrigger(
     if (!dispatchBuild || dispatchBuild.id !== build.id) {
       return {
         ok: false,
-        error: "Trigger execution was not started because the accepted build changed during dispatch. Retry with the current subscription.",
+        error:
+          "Trigger execution was not started because the accepted build changed during dispatch. Retry with the current subscription.",
         buildId: dispatchBuild?.id ?? build.id,
       };
     }
     let executionProjectId = params.projectId;
     if (dispatchBuild.executionProjectId) {
       if (params.projectId && params.projectId !== dispatchBuild.executionProjectId) {
-        const error = "Trigger execution Project does not match the authority sealed onto the accepted build.";
+        const error =
+          "Trigger execution Project does not match the authority sealed onto the accepted build.";
         recordFlowTriggerFire({ subscription: currentSubscription, error });
         return {
           ok: false,
@@ -500,7 +564,9 @@ export async function fireCompiledTrigger(
 export { getAllFlowTriggerSubscriptions };
 
 async function requireSubscription(id: string): Promise<FlowTriggerSubscription> {
-  const subscription = (await getAllFlowTriggerSubscriptions()).find((entry) => entry.id === id || entry.subscriptionId === id);
+  const subscription = (await getAllFlowTriggerSubscriptions()).find(
+    (entry) => entry.id === id || entry.subscriptionId === id,
+  );
   if (!subscription) throw new Error(`trigger subscription not found: ${id}`);
   return subscription;
 }
@@ -532,10 +598,7 @@ export function assertFlowTriggerActivationReady(params: {
     );
   }
   if (!flowTriggerRequiresStagedActivation(params.subscription)) return;
-  if (
-    typeof params.readinessReportId !== "string"
-    || !params.readinessReportId.trim()
-  ) {
+  if (typeof params.readinessReportId !== "string" || !params.readinessReportId.trim()) {
     throw new Error(
       "activation_readiness_required: external ingress stays disabled until flowdown_check_readiness phase=activation issues a ready report",
     );
@@ -548,9 +611,9 @@ export function assertFlowTriggerActivationReady(params: {
   }
   const currentSourceHash = computeFlowSourceHash(params.subscription.flowPath);
   if (
-    !currentSourceHash
-    || build.sourceHash !== currentSourceHash
-    || !samePath(build.flowPath, params.subscription.flowPath)
+    !currentSourceHash ||
+    build.sourceHash !== currentSourceHash ||
+    !samePath(build.flowPath, params.subscription.flowPath)
   ) {
     throw new Error(
       "activation_readiness_stale: the accepted build does not match the trigger's current source and path",
@@ -561,14 +624,13 @@ export function assertFlowTriggerActivationReady(params: {
   try {
     ingress = parseFlowdownIngressContract(params.ingress);
   } catch (error) {
-    throw new Error(
-      `activation_readiness_contract_invalid: ${(error as Error).message}`,
-    );
+    throw new Error(`activation_readiness_contract_invalid: ${(error as Error).message}`);
   }
-  if (!ingress.some((expectation) => activationIngressMatchesSubscription(
-    expectation,
-    params.subscription,
-  ))) {
+  if (
+    !ingress.some((expectation) =>
+      activationIngressMatchesSubscription(expectation, params.subscription),
+    )
+  ) {
     throw new Error(
       "activation_readiness_contract_mismatch: the supplied ingress contract does not cover this trigger subscription",
     );
@@ -605,7 +667,10 @@ export function flowTriggerSubscriptionCoveredByIngressContract(
     const filter = isPlainObject(subscription.declaration.filter)
       ? subscription.declaration.filter
       : {};
-    if (eventType !== "channel.message" || firstString(filter.source)?.toLowerCase() !== "channel") {
+    if (
+      eventType !== "channel.message" ||
+      firstString(filter.source)?.toLowerCase() !== "channel"
+    ) {
       return false;
     }
     if (!exactConstraint(filter.channel, expectation.channel, true)) return false;
@@ -628,11 +693,13 @@ export function flowTriggerSubscriptionCoveredByIngressContract(
         return false;
       }
     }
-    if (!optionalConstraintIsSubset(
-      firstString(filter.chatId, filter.conversationId),
-      expectation.conversationId,
-      canonicalAddressToken,
-    )) {
+    if (
+      !optionalConstraintIsSubset(
+        firstString(filter.chatId, filter.conversationId),
+        expectation.conversationId,
+        canonicalAddressToken,
+      )
+    ) {
       return false;
     }
     return optionalConstraintIsSubset(
@@ -654,9 +721,7 @@ function stringValues(value: unknown): string[] {
 function exactConstraint(value: unknown, expected: string, lowerCase: boolean): boolean {
   const actual = firstString(value);
   if (!actual || actual === "*") return false;
-  return lowerCase
-    ? actual.toLowerCase() === expected.toLowerCase()
-    : actual === expected;
+  return lowerCase ? actual.toLowerCase() === expected.toLowerCase() : actual === expected;
 }
 
 function optionalConstraintIsSubset(
@@ -680,7 +745,10 @@ function samePath(left: string, right: string): boolean {
 
 // Exported for unit tests (tests/unit/flowdown-channel-jid-match.test.ts).
 // It is otherwise an internal of dispatchChannelEvent.
-export function channelEventMatches(subscription: FlowTriggerSubscription, message: Record<string, unknown>): boolean {
+export function channelEventMatches(
+  subscription: FlowTriggerSubscription,
+  message: Record<string, unknown>,
+): boolean {
   const filter = isPlainObject(subscription.declaration.filter)
     ? subscription.declaration.filter
     : inferChannelFilterFromTriggerText(subscription.declaration);
@@ -691,9 +759,12 @@ export function channelEventMatches(subscription: FlowTriggerSubscription, messa
   const expectedAccountId = typeof filter.accountId === "string" ? filter.accountId : null;
   const expectedChatId = firstString(filter.chatId, filter.conversationId) ?? null;
   const expectedType = typeof filter.messageType === "string" ? filter.messageType : null;
-  if (expectedChannel && expectedChannel !== "*" && message.channel !== expectedChannel) return false;
-  if (expectedAccountId && expectedAccountId !== "*" && message.accountId !== expectedAccountId) return false;
-  if (expectedChatId && expectedChatId !== "*" && !chatIdMatches(expectedChatId, message)) return false;
+  if (expectedChannel && expectedChannel !== "*" && message.channel !== expectedChannel)
+    return false;
+  if (expectedAccountId && expectedAccountId !== "*" && message.accountId !== expectedAccountId)
+    return false;
+  if (expectedChatId && expectedChatId !== "*" && !chatIdMatches(expectedChatId, message))
+    return false;
   if (expectedType && expectedType !== "*" && message.messageType !== expectedType) return false;
   if (Array.isArray(filter.from) && filter.from.length > 0 && !filter.from.includes("*")) {
     const allowedRaw = filter.from.filter((entry): entry is string => typeof entry === "string");
@@ -723,8 +794,11 @@ export function channelEventMatches(subscription: FlowTriggerSubscription, messa
   return true;
 }
 
-function inferChannelFilterFromTriggerText(declaration: Record<string, unknown>): Record<string, unknown> {
-  const text = firstString(declaration.eventText, declaration.description, declaration.triggerText) ?? "";
+function inferChannelFilterFromTriggerText(
+  declaration: Record<string, unknown>,
+): Record<string, unknown> {
+  const text =
+    firstString(declaration.eventText, declaration.description, declaration.triggerText) ?? "";
   const lower = text.toLowerCase();
   const channel = inferChannelName(lower);
   if (channel) {
@@ -737,9 +811,13 @@ function inferChannelFilterFromTriggerText(declaration: Record<string, unknown>)
   if (/\b(any|all)\s+(inbound\s+)?(channel|conversation|chat)\s+messages?\b/.test(lower)) {
     return { source: "channel", channel: "*" };
   }
-  const mentionsMessageReceipt = /\b(incoming|inbound|new|received|receive[sd]?)\b/.test(lower)
-    && /\b(messages?|texts?|chat|conversation)\b/.test(lower);
-  const mentionsExternalChannel = /\b(external\s+channel|channel|chat|conversation|person|people|user|customer|sender)\b/.test(lower);
+  const mentionsMessageReceipt =
+    /\b(incoming|inbound|new|received|receive[sd]?)\b/.test(lower) &&
+    /\b(messages?|texts?|chat|conversation)\b/.test(lower);
+  const mentionsExternalChannel =
+    /\b(external\s+channel|channel|chat|conversation|person|people|user|customer|sender)\b/.test(
+      lower,
+    );
   if (mentionsMessageReceipt && mentionsExternalChannel) {
     return { source: "channel", channel: "*", messageType: "text" };
   }
@@ -809,7 +887,7 @@ function canonicalAddressToken(address: string): string {
  */
 function chatIdMatches(expected: string, message: Record<string, unknown>): boolean {
   const candidates = [message.chatId, message.conversationId]
-    .map((v) => typeof v === "string" ? v : "")
+    .map((v) => (typeof v === "string" ? v : ""))
     .filter(Boolean);
   // Email compatibility. Its `conversationId` used to be the mailbox the mail
   // was delivered to (ours) rather than the correspondent, so a filter authored
@@ -824,10 +902,11 @@ function chatIdMatches(expected: string, message: Record<string, unknown>): bool
   }
   if (candidates.length === 0) return false;
 
-  const channelPrefix = typeof message.channel === "string" && message.channel
-    ? `${message.channel}:`
-    : null;
-  const expectedBare = expected.includes(":") ? expected.slice(expected.indexOf(":") + 1) : expected;
+  const channelPrefix =
+    typeof message.channel === "string" && message.channel ? `${message.channel}:` : null;
+  const expectedBare = expected.includes(":")
+    ? expected.slice(expected.indexOf(":") + 1)
+    : expected;
   const expectedWithPrefix = channelPrefix ? `${channelPrefix}${expectedBare}` : expected;
   const expectedCanon = canonicalAddressToken(expected);
 
@@ -835,7 +914,9 @@ function chatIdMatches(expected: string, message: Record<string, unknown>): bool
     if (candidate === expected) return true;
     if (candidate === expectedBare) return true;
     if (candidate === expectedWithPrefix) return true;
-    const candidateBare = candidate.includes(":") ? candidate.slice(candidate.indexOf(":") + 1) : candidate;
+    const candidateBare = candidate.includes(":")
+      ? candidate.slice(candidate.indexOf(":") + 1)
+      : candidate;
     if (candidateBare === expectedBare) return true;
     if (expectedCanon && canonicalAddressToken(candidate) === expectedCanon) return true;
   }
@@ -846,7 +927,11 @@ function hasUsableChannelFilter(filter: Record<string, unknown>): boolean {
   if (typeof filter.channel === "string" && filter.channel.trim()) return true;
   if (typeof filter.accountId === "string" && filter.accountId.trim()) return true;
   if (typeof filter.chatId === "string" && filter.chatId.trim()) return true;
-  if (Array.isArray(filter.from) && filter.from.some((entry) => typeof entry === "string" && entry.trim())) return true;
+  if (
+    Array.isArray(filter.from) &&
+    filter.from.some((entry) => typeof entry === "string" && entry.trim())
+  )
+    return true;
   if (typeof filter.text === "string" && filter.text.trim()) return true;
   if (typeof filter.textRegex === "string" && filter.textRegex.trim()) return true;
   return false;
@@ -967,9 +1052,10 @@ function enrichInboundEnvelope(message: Record<string, unknown>): Record<string,
  * `contactId` is the resolved contact for the sender (null if no
  * registered contact matches).
  */
-export function buildChannelMessageTriggerInput(
-  rawMessage: Record<string, unknown>,
-): { message: Record<string, unknown>; contactId: string | null } {
+export function buildChannelMessageTriggerInput(rawMessage: Record<string, unknown>): {
+  message: Record<string, unknown>;
+  contactId: string | null;
+} {
   const message = enrichInboundEnvelope(rawMessage);
   return { message, contactId: resolveContactId(message) };
 }
@@ -1010,9 +1096,10 @@ function claimLiveMessage(message: Record<string, unknown>): boolean {
   const chatId = typeof message.chatId === "string" ? message.chatId : "";
   const messageId = typeof message.messageId === "string" ? message.messageId : "";
   const text = typeof message.text === "string" ? message.text : "";
-  const timestamp = typeof message.timestamp === "number" && Number.isFinite(message.timestamp)
-    ? String(message.timestamp)
-    : "";
+  const timestamp =
+    typeof message.timestamp === "number" && Number.isFinite(message.timestamp)
+      ? String(message.timestamp)
+      : "";
   const key = [channel, accountId, chatId, messageId || `${timestamp}:${text}`].join(":");
   if (!channel || !key.trim()) return false;
   if (seen.has(key)) return false;
@@ -1021,7 +1108,9 @@ function claimLiveMessage(message: Record<string, unknown>): boolean {
 }
 
 function getLiveMessageDedupe(): Map<string, number> {
-  const root = globalThis as typeof globalThis & { __flowdownLiveMessageDedupe?: Map<string, number> };
+  const root = globalThis as typeof globalThis & {
+    __flowdownLiveMessageDedupe?: Map<string, number>;
+  };
   if (!root.__flowdownLiveMessageDedupe) root.__flowdownLiveMessageDedupe = new Map();
   return root.__flowdownLiveMessageDedupe;
 }

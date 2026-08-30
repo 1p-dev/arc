@@ -1,7 +1,7 @@
 // Dual-register a v4 runtime method on BOTH the WebSocket gateway
 // (for SDK / CLI / test-harness callers) AND the artifact-facing
 // local HTTP bridge (for in-process artifact spawned by
-// flowArtifactRunner).
+// artifact-runner).
 //
 // The two surfaces have different shapes:
 //

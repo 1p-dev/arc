@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../plugin/src/flowArtifactRunner.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/runtime/artifact-runner.js", () => ({
   startArtifactRun: mocks.startArtifactRun,
 }));
 

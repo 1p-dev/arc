@@ -21,7 +21,7 @@ import { setFlowBuildArtifactRootForTests } from "../../easyclaw/src/flowdown/bu
 import {
   clearFlowVaultInvocationsForTests,
   registerFlowVaultInvocationForTests,
-} from "../../plugin/src/flowArtifactRunner.js";
+} from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
 
 describe("accepted build trigger staging", () => {
   const externalReport = {

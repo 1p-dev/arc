@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   cleanupFlowdownAcceptanceAppData: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/flowArtifactRunner.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/runtime/artifact-runner.js", () => ({
   FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV: "FLOWDOWN_ACCEPTANCE_ATTEMPT_ID",
   FLOWDOWN_VAULT_BINDINGS_ENV: "FLOWDOWN_VAULT_BINDINGS_JSON",
   cleanupFlowdownAcceptanceAppData: mocks.cleanupFlowdownAcceptanceAppData,

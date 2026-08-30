@@ -7,8 +7,8 @@ import {
   getRunTree as flowGetRunTree,
   listEvents as flowListEvents,
   listRuns as flowListRuns,
+  stopArtifactRun,
 } from "easy/plugin-sdk/easy-flowdown";
-import { stopArtifactRun } from "../flowArtifactRunner.js";
 import {
   resolveFlow as flowResolverResolve,
   invalidateWorkspaceIndex as flowResolverInvalidate,
@@ -41,7 +41,9 @@ export function registerFlowdownUiRpcs(api: OpenClawPluginApi): void {
         "This system has been disabled. We're now using the new Flowdown v2 compiled-artifact runtime.",
         flowName ? `Requested flow: ${flowName}.` : null,
         "Compile the FLOW.md through a managed Flowdown compile job, then start the accepted artifact with flow.runs.start.",
-      ].filter(Boolean).join(" "),
+      ]
+        .filter(Boolean)
+        .join(" "),
     });
   });
   api.registerGatewayMethod("flowdown.getRun", async ({ params, respond }: any) => {
@@ -76,7 +78,8 @@ export function registerFlowdownUiRpcs(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("flowdown.respondToWait", async ({ params: _params, respond }: any) => {
     respond(false, {
       error: "flowdown_interpreter_removed",
-      message: "Flowdown v1 operator waits were removed. Compiled artifacts must use the Flowdown v2 runtime API.",
+      message:
+        "Flowdown v1 operator waits were removed. Compiled artifacts must use the Flowdown v2 runtime API.",
     });
   });
   api.registerGatewayMethod("flowdown.cancelRun", async ({ params, respond }: any) => {
@@ -119,7 +122,10 @@ export function registerFlowdownUiRpcs(api: OpenClawPluginApi): void {
     try {
       const ws = await workspaceGet(workspaceId);
       if (!ws?.localPath) {
-        return respond(false, { error: "workspace_not_found", message: `No local path for workspace ${workspaceId}` });
+        return respond(false, {
+          error: "workspace_not_found",
+          message: `No local path for workspace ${workspaceId}`,
+        });
       }
       const entry = flowResolverResolve(name, {
         workspaceLocalPath: ws.localPath,
@@ -135,9 +141,7 @@ export function registerFlowdownUiRpcs(api: OpenClawPluginApi): void {
       // openFlowdown / pushFlowdownSubflow (which take relative paths).
       const abs = entry.path.replace(/\\/g, "/");
       const root = ws.localPath.replace(/\\/g, "/").replace(/\/+$/, "");
-      const relative = abs.startsWith(root + "/")
-        ? abs.slice(root.length + 1)
-        : entry.filename;
+      const relative = abs.startsWith(root + "/") ? abs.slice(root.length + 1) : entry.filename;
       respond(true, {
         workspaceId,
         name: entry.name,
@@ -155,10 +159,15 @@ export function registerFlowdownUiRpcs(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("provider.test", async ({ params, respond }: any) => {
     const { url, body, method: httpMethod } = params ?? {};
     if (!url) return respond(false, { error: "missing_params", message: "url required" });
-    if (params?.authKey !== undefined || params?.apiKey !== undefined || params?.token !== undefined) {
+    if (
+      params?.authKey !== undefined ||
+      params?.apiKey !== undefined ||
+      params?.token !== undefined
+    ) {
       return respond(false, {
         error: "raw_credential_rejected",
-        message: "Raw provider credentials are forbidden. Use providers.discover with credentialRef.",
+        message:
+          "Raw provider credentials are forbidden. Use providers.discover with credentialRef.",
       });
     }
     try {
@@ -174,7 +183,10 @@ export function registerFlowdownUiRpcs(api: OpenClawPluginApi): void {
       const text = await res.text();
       if (!res.ok) {
         let errMsg = `${res.status} ${res.statusText}`;
-        try { const j = JSON.parse(text); errMsg = j.error?.message || j.error || errMsg; } catch {}
+        try {
+          const j = JSON.parse(text);
+          errMsg = j.error?.message || j.error || errMsg;
+        } catch {}
         return respond(false, { error: "provider_error", message: errMsg });
       }
       respond(true, { data: JSON.parse(text) });

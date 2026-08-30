@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { resolveRunProjectId } from "../../plugin/src/flowArtifactRunner.js";
+import { resolveRunProjectId } from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
 import { createRun, getRun } from "../../easyclaw/src/flowdown/store/runs.js";
 import {
   DEFAULT_PROJECT_ID,

@@ -18,7 +18,7 @@ import {
   setFlowTriggerState,
 } from "../../easyclaw/src/flowdown/store/trigger-registry.js";
 import { runFlowCronTick } from "../../plugin/src/flowCronScheduler.js";
-import { setFlowArtifactRuntimeDependenciesForTests } from "../../plugin/src/flowArtifactRunner.js";
+import { setFlowArtifactRuntimeDependenciesForTests } from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import {
   removeFlowBuildArtifactDirectory,

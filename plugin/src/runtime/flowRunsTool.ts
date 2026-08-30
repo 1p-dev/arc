@@ -18,14 +18,16 @@
 // Pairs with `flow_runs_get` (status check) for observability after
 // firing.
 
-import { startArtifactRun, instantiateAgentFlowArtifact, vendorRuntimeIntoFlow } from "../flowArtifactRunner.js";
 import {
   clearRuns,
   getLatestSuccessfulFlowBuild,
   getRun,
   getRunTree,
+  instantiateAgentFlowArtifact,
   listEvents,
   listRuns,
+  startArtifactRun,
+  vendorRuntimeIntoFlow,
 } from "easy/plugin-sdk/easy-flowdown";
 import { parseFlow } from "../../../easyclaw/src/flowdown/lib/parser.js";
 import * as nodeFs from "node:fs";
@@ -85,26 +87,40 @@ export function createFlowRunsStartTool(driverSessionKey?: string) {
       required: ["workspaceId", "flowName"],
       properties: {
         workspaceId: { type: "string", description: "Target workspace id (e.g. 'default')." },
-        flowName: { type: "string", description: "Flow name (matches a built flow OR a hand-written artifact name)." },
-        input: { type: "object", description: "Optional input object passed to the artifact via EASY_FLOW_INPUT_JSON." },
+        flowName: {
+          type: "string",
+          description: "Flow name (matches a built flow OR a hand-written artifact name).",
+        },
+        input: {
+          type: "object",
+          description: "Optional input object passed to the artifact via EASY_FLOW_INPUT_JSON.",
+        },
         artifact: {
           type: "object",
-          description: "Required when no compiled build exists. Shape: {command: string, args?: string[], cwd?: string}.",
+          description:
+            "Required when no compiled build exists. Shape: {command: string, args?: string[], cwd?: string}.",
           properties: {
             command: { type: "string" },
             args: { type: "array", items: { type: "string" } },
             cwd: { type: "string" },
           },
         },
-        agentId: { type: "string", description: "Optional agentId to attribute the run to (defaults to 'main')." },
-        flowPath: { type: "string", description: "Optional FLOW.md path (informational; defaults to the artifact's cwd/command)." },
+        agentId: {
+          type: "string",
+          description: "Optional agentId to attribute the run to (defaults to 'main').",
+        },
+        flowPath: {
+          type: "string",
+          description:
+            "Optional FLOW.md path (informational; defaults to the artifact's cwd/command).",
+        },
         backbone: {
           type: "string",
           enum: ["conductor"],
           description:
-            "Optional. For an llm-stepped flow, pass 'conductor' to run it via the SPAWNED conductor backbone "
-            + "(durable position; it injects each step into your session and you report via flow_step) instead "
-            + "of the inline flow_step loop. Omit for the default inline behaviour.",
+            "Optional. For an llm-stepped flow, pass 'conductor' to run it via the SPAWNED conductor backbone " +
+            "(durable position; it injects each step into your session and you report via flow_step) instead " +
+            "of the inline flow_step loop. Omit for the default inline behaviour.",
         },
       },
     },
@@ -115,9 +131,14 @@ export function createFlowRunsStartTool(driverSessionKey?: string) {
       if (!flowName) return err("missing_field", "flowName is required");
 
       const explicitArtifact = isPlainObject(params.artifact) ? params.artifact : null;
-      const build = explicitArtifact ? null : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
+      const build = explicitArtifact
+        ? null
+        : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
       if (build && !build.artifactAvailable) {
-        return err("artifact_unavailable", `Build ${build.id} for ${workspaceId}/${flowName} has no artifact files`);
+        return err(
+          "artifact_unavailable",
+          `Build ${build.id} for ${workspaceId}/${flowName} has no artifact files`,
+        );
       }
       if (!explicitArtifact && !build) {
         return err(
@@ -141,16 +162,28 @@ export function createFlowRunsStartTool(driverSessionKey?: string) {
         // globally (`FLOWDOWN_CONDUCTOR_SPAWN=1`). Default (neither) keeps the
         // proven inline flow_step path. We also need the caller's session to
         // inject step 1 back into (Option A).
-        const wantConductor = optString(params.backbone) === "conductor" || process.env.FLOWDOWN_CONDUCTOR_SPAWN === "1";
+        const wantConductor =
+          optString(params.backbone) === "conductor" ||
+          process.env.FLOWDOWN_CONDUCTOR_SPAWN === "1";
         if (wantConductor && driverSessionKey) {
           try {
-            return await startConductorRun({ workspaceId, flowName, build, input, driverSessionKey, agentId: optString(params.agentId) || undefined });
+            return await startConductorRun({
+              workspaceId,
+              flowName,
+              build,
+              input,
+              driverSessionKey,
+              agentId: optString(params.agentId) || undefined,
+            });
           } catch (e) {
             return err("conductor_start_failed", (e as Error).message);
           }
         }
         if (wantConductor && !driverSessionKey) {
-          return err("no_driver_session", "Conductor mode needs the caller's session (driverSessionKey) to inject steps into, but none was available.");
+          return err(
+            "no_driver_session",
+            "Conductor mode needs the caller's session (driverSessionKey) to inject steps into, but none was available.",
+          );
         }
         return err(
           "use_flow_step",
@@ -249,7 +282,8 @@ async function startConductorRun(args: {
   } catch (e) {
     throw new Error(`could not read/parse FLOW.md at ${flowPath}: ${(e as Error).message}`);
   }
-  if (!Array.isArray(steps) || steps.length === 0) throw new Error(`flow '${args.flowName}' has no steps`);
+  if (!Array.isArray(steps) || steps.length === 0)
+    throw new Error(`flow '${args.flowName}' has no steps`);
 
   // Instantiate the conductor backbone into the flow dir + vendor its runtime
   // (idempotent: same artifact.mjs / runtime each call).
@@ -270,7 +304,12 @@ async function startConductorRun(args: {
     flowPath,
     shape: "llm-stepped",
     artifact: inst.artifact,
-    input: { driverSessionKey: args.driverSessionKey, flowName: args.flowName, steps, inputs: args.input },
+    input: {
+      driverSessionKey: args.driverSessionKey,
+      flowName: args.flowName,
+      steps,
+      inputs: args.input,
+    },
     agentId: args.agentId,
     buildId: args.build.id,
     sourceHash: args.build.sourceHash ?? undefined,
@@ -346,7 +385,9 @@ export function resolveStartInvocation(params: {
   explicitReason?: unknown;
 }): { ok: true; reason: "direct" | "trigger" } | { ok: false; code: string; message: string } {
   const explicit =
-    params.explicitReason === "direct" || params.explicitReason === "trigger" ? params.explicitReason : null;
+    params.explicitReason === "direct" || params.explicitReason === "trigger"
+      ? params.explicitReason
+      : null;
   if (!params.build) return { ok: true, reason: explicit ?? "trigger" };
   const schema = params.build.entryPointInputSchema ?? null;
   if (schema) {
@@ -462,7 +503,7 @@ export function createFlowDescribeTool() {
       "words); `requirements` is the `## What This Process Needs` section (external dependencies the flow " +
       "expects to exist); `setup` is the `## Setup` section (plain-English instructions for YOU to follow " +
       "before the flow can run for the first time — e.g. \"collect the team's emails and add them to " +
-      "`contact-list:team`\"). If `setup` is non-empty, do those steps (or escalate to the operator) BEFORE " +
+      '`contact-list:team`"). If `setup` is non-empty, do those steps (or escalate to the operator) BEFORE ' +
       "calling flow_runs_start; otherwise the flow will park or fail on its first real run. Check " +
       "`directCallable` FIRST — if false, the flow can't be started via flow_runs_start with input; read " +
       "`howToInvoke` for what to do instead (usually: fire its trigger, or add a `## Entry Point` to the " +
@@ -474,7 +515,10 @@ export function createFlowDescribeTool() {
       required: ["workspaceId", "flowName"],
       properties: {
         workspaceId: { type: "string", description: "Target workspace id." },
-        flowName: { type: "string", description: "Flow name (matches the source FLOW.md directory)." },
+        flowName: {
+          type: "string",
+          description: "Flow name (matches the source FLOW.md directory).",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
@@ -492,27 +536,30 @@ export function createFlowDescribeTool() {
       // we persisted at flow_build time). Fall back gracefully if anything's
       // missing — the response shape stays consistent.
       const report = (build as { compileReport?: unknown }).compileReport;
-      const triggers = (isPlainObject(report) && Array.isArray(report.triggerSubscriptions))
-        ? (report.triggerSubscriptions as unknown[])
-        : [];
-      const description = (isPlainObject(report) && typeof report.description === "string")
-        ? report.description
-        : "";
+      const triggers =
+        isPlainObject(report) && Array.isArray(report.triggerSubscriptions)
+          ? (report.triggerSubscriptions as unknown[])
+          : [];
+      const description =
+        isPlainObject(report) && typeof report.description === "string" ? report.description : "";
       const longDescription = extractFlowMdSection(build.flowPath, "Description");
       const setup = extractFlowMdSection(build.flowPath, "Setup");
       const requirements = extractFlowMdSection(build.flowPath, "What This Process Needs");
       const entryPoint = build.entryPointInputSchema
         ? {
             inputSchema: build.entryPointInputSchema,
-            exampleCall: (isPlainObject(report) && isPlainObject(report.entryPoint) && typeof report.entryPoint.exampleCall === "string")
-              ? report.entryPoint.exampleCall
-              : undefined,
+            exampleCall:
+              isPlainObject(report) &&
+              isPlainObject(report.entryPoint) &&
+              typeof report.entryPoint.exampleCall === "string"
+                ? report.entryPoint.exampleCall
+                : undefined,
           }
         : undefined;
 
       const directCallable = Boolean(entryPoint);
       const triggerKinds = triggers
-        .map((t) => (isPlainObject(t) && typeof t.eventType === "string") ? t.eventType : null)
+        .map((t) => (isPlainObject(t) && typeof t.eventType === "string" ? t.eventType : null))
         .filter((t): t is string => t !== null);
       const howToInvoke = directCallable
         ? `Call flow_runs_start({workspaceId, flowName, input}) with input matching entryPoint.inputSchema. See the flowdown-invoke skill.`
@@ -623,8 +670,33 @@ export function createFlowRunsListTool() {
         flowName: { type: "string", description: "Filter by flow name (kebab-case)." },
         status: {
           oneOf: [
-            { type: "string", enum: ["running", "suspended", "awaiting_child", "completed", "failed", "stopped", "cancelled"] },
-            { type: "array", items: { type: "string", enum: ["running", "suspended", "awaiting_child", "completed", "failed", "stopped", "cancelled"] } },
+            {
+              type: "string",
+              enum: [
+                "running",
+                "suspended",
+                "awaiting_child",
+                "completed",
+                "failed",
+                "stopped",
+                "cancelled",
+              ],
+            },
+            {
+              type: "array",
+              items: {
+                type: "string",
+                enum: [
+                  "running",
+                  "suspended",
+                  "awaiting_child",
+                  "completed",
+                  "failed",
+                  "stopped",
+                  "cancelled",
+                ],
+              },
+            },
           ],
           description: "Single status or array of statuses (OR'd).",
         },
@@ -680,22 +752,37 @@ export function createFlowRunsClearTool() {
       type: "object",
       required: ["workspaceId"],
       properties: {
-        workspaceId: { type: "string", description: "Workspace id to clear runs for (required, to avoid cross-workspace wipes)." },
-        flowName: { type: "string", description: "Restrict to one flow (kebab-case). Omit to clear across all flows in the workspace." },
+        workspaceId: {
+          type: "string",
+          description: "Workspace id to clear runs for (required, to avoid cross-workspace wipes).",
+        },
+        flowName: {
+          type: "string",
+          description:
+            "Restrict to one flow (kebab-case). Omit to clear across all flows in the workspace.",
+        },
         status: {
           oneOf: [
             { type: "string", enum: ["completed", "failed", "stopped", "cancelled"] },
-            { type: "array", items: { type: "string", enum: ["completed", "failed", "stopped", "cancelled"] } },
+            {
+              type: "array",
+              items: { type: "string", enum: ["completed", "failed", "stopped", "cancelled"] },
+            },
           ],
           description: "Restrict to these terminal statuses. Non-terminal statuses are ignored.",
         },
-        olderThanMs: { type: "number", description: "Only clear runs older than this many ms (by completedAt, fallback startedAt)." },
+        olderThanMs: {
+          type: "number",
+          description:
+            "Only clear runs older than this many ms (by completedAt, fallback startedAt).",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
       try {
         const workspaceId = optString(params.workspaceId) || undefined;
-        if (!workspaceId) return err("missing_param", "workspaceId is required for flow_runs_clear");
+        if (!workspaceId)
+          return err("missing_param", "workspaceId is required for flow_runs_clear");
         const flowName = optString(params.flowName) || undefined;
         const status = params.status as FlowRunStatus | FlowRunStatus[] | undefined;
         const olderThanMs = typeof params.olderThanMs === "number" ? params.olderThanMs : undefined;
@@ -736,7 +823,8 @@ export function createFlowRunsEventsTool() {
         kinds: {
           type: "array",
           items: { type: "string" },
-          description: "Optional event-kind filter (e.g. ['runtime_log','artifact_failed','healing_requested']).",
+          description:
+            "Optional event-kind filter (e.g. ['runtime_log','artifact_failed','healing_requested']).",
         },
         limit: { type: "number", description: "Max events (default 1000, max 10000)." },
       },

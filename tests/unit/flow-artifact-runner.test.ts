@@ -17,7 +17,7 @@ import {
   serialiseFlowVaultChildMetadata,
   setFlowArtifactRuntimeDependenciesForTests,
   startArtifactRun,
-} from "../../plugin/src/flowArtifactRunner.js";
+} from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
 import { createWait, markMatched, getWait } from "../../easyclaw/src/flowdown/runtime/run-waits.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import {
@@ -478,7 +478,7 @@ describe("flow artifact runner", () => {
     );
 
     const runnerSource = nodeFs.readFileSync(
-      new URL("../../plugin/src/flowArtifactRunner.ts", import.meta.url),
+      new URL("../../easyclaw/src/flowdown/runtime/artifact-runner.ts", import.meta.url),
       "utf8",
     );
     expect(runnerSource).not.toMatch(

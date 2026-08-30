@@ -27,7 +27,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { getConfigPath, statePath } from "easy/plugin-sdk/easy-paths";
 import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
-import type { FlowArtifactSpec } from "../flowArtifactRunner.js";
+import type { FlowArtifactSpec } from "easy/plugin-sdk/easy-flowdown";
 import {
   assertFlowBuildArtifactIntegrity,
   flowBuildArtifactRoot,

@@ -1,7 +1,7 @@
 import nodeFs from "node:fs";
 import nodePath from "node:path";
 
-import { vendorRuntimeIntoFlow } from "../flowArtifactRunner.js";
+import { vendorRuntimeIntoFlow } from "easy/plugin-sdk/easy-flowdown";
 import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { resolveAgentFlowPath } from "easy/plugin-sdk/easy-flowdown-tools";
 

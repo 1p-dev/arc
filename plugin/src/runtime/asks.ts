@@ -26,8 +26,9 @@ import {
   markAskTimedOut as markTimedOut,
   markCompleted,
   markFailed,
-  type PendingAskStatus,
   publishEvent,
+  startArtifactRun,
+  type PendingAskStatus,
 } from "easy/plugin-sdk/easy-flowdown";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import { parseSkillNames } from "./skills-injection.js";
@@ -43,7 +44,6 @@ import { parseSkillNames } from "./skills-injection.js";
 //
 // For ask_flow we delegate to startArtifactRun directly because the parent run
 // needs to set parentRunId on the child for correlation.
-import { startArtifactRun } from "../flowArtifactRunner.js";
 import { callAgent, validateJsonSchema } from "../flowRuntimeGateway.js";
 import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 
@@ -79,16 +79,21 @@ export function registerAskVerbs(api: OpenClawPluginApi): void {
 // ask_agent
 // ---------------------------------------------------------------------------
 
-async function askAgent(api: OpenClawPluginApi, params: Record<string, unknown>): Promise<{ correlationId: string }> {
+async function askAgent(
+  api: OpenClawPluginApi,
+  params: Record<string, unknown>,
+): Promise<{ correlationId: string }> {
   const ownerRunId = requiredString(params.runId, "runId");
   const prompt = requiredString(params.prompt, "prompt");
   const schema = requireObject(params.schema, "schema");
-  const agent = typeof params.agent === "string" && params.agent.trim() ? params.agent.trim() : "passthrough";
+  const agent =
+    typeof params.agent === "string" && params.agent.trim() ? params.agent.trim() : "passthrough";
   const hardTimeoutMs = numberOrDefault(params.hardTimeoutMs, DEFAULT_AGENT_HARD_MS);
   const metadata = isPlainObject(params.metadata) ? params.metadata : null;
-  const idempotencyKey = typeof params.idempotencyKey === "string" && params.idempotencyKey
-    ? params.idempotencyKey
-    : undefined;
+  const idempotencyKey =
+    typeof params.idempotencyKey === "string" && params.idempotencyKey
+      ? params.idempotencyKey
+      : undefined;
   // skills: passed through to callAgent which auto-prepends bodies.
   // Same pattern as the rt.callAgentText option. Replaces the v3
   // skillPreamble shape. See engram/2026-05-18-skills-as-runtime-injection.md.
@@ -243,7 +248,10 @@ async function invokeCallAgent(
 // ask_flow
 // ---------------------------------------------------------------------------
 
-export async function askFlow(api: OpenClawPluginApi, params: Record<string, unknown>): Promise<{ correlationId: string }> {
+export async function askFlow(
+  api: OpenClawPluginApi,
+  params: Record<string, unknown>,
+): Promise<{ correlationId: string }> {
   const parentRunId = requiredString(params.runId, "runId");
   const flowName = requiredString(params.flowName, "flowName");
   const input = isPlainObject(params.input) ? params.input : {};
@@ -251,9 +259,10 @@ export async function askFlow(api: OpenClawPluginApi, params: Record<string, unk
   const hardTimeoutMs = numberOrDefault(params.hardTimeoutMs, DEFAULT_FLOW_HARD_MS);
   const metadata = isPlainObject(params.metadata) ? params.metadata : null;
   const callerStep = typeof params.callerStep === "string" ? params.callerStep : null;
-  const idempotencyKey = typeof params.idempotencyKey === "string" && params.idempotencyKey
-    ? params.idempotencyKey
-    : undefined;
+  const idempotencyKey =
+    typeof params.idempotencyKey === "string" && params.idempotencyKey
+      ? params.idempotencyKey
+      : undefined;
 
   const parentRun = await getRunBrief(api, parentRunId);
   const workspaceId = parentRun?.workspaceId;
@@ -284,12 +293,12 @@ export async function askFlow(api: OpenClawPluginApi, params: Record<string, unk
   // Modern acceptance resolves the sub-flow call entirely from its exact
   // case-local fixture. It must not depend on a live child build or provider.
   // Only the legacy/live path looks up and validates the executable child.
-  const build = acceptancePayload
-    ? null
-    : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
+  const build = acceptancePayload ? null : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
   if (!acceptancePayload) {
-    if (!build) throw new Error(`no accepted build for flow "${flowName}" in workspace ${workspaceId}`);
-    if (!build.artifactAvailable) throw new Error(`accepted build ${build.id} has no artifact files`);
+    if (!build)
+      throw new Error(`no accepted build for flow "${flowName}" in workspace ${workspaceId}`);
+    if (!build.artifactAvailable)
+      throw new Error(`accepted build ${build.id} has no artifact files`);
     if (!build.entryPointInputSchema) {
       throw new Error(
         `flow "${flowName}" is not direct-callable — its source has no '## Entry Point' section. ` +
@@ -457,7 +466,9 @@ async function pollChildToCompletion(
     const status = child.status;
     if (status === "completed") {
       const data = (child as any).result ?? null;
-      const payload: Record<string, unknown> = isPlainObject(data) ? { ...data, metadata } : { result: data, metadata };
+      const payload: Record<string, unknown> = isPlainObject(data)
+        ? { ...data, metadata }
+        : { result: data, metadata };
       markCompleted(correlationId, payload);
       publishEvent({
         type: "ask.completed",
@@ -473,7 +484,10 @@ async function pollChildToCompletion(
         type: "ask.failed",
         source: "internal:sub-flow-runner",
         correlationId,
-        payload: { reason: `child_${status}`, detail: { childRunId, terminalReason: child.terminalReason } },
+        payload: {
+          reason: `child_${status}`,
+          detail: { childRunId, terminalReason: child.terminalReason },
+        },
       });
       return;
     }
@@ -553,10 +567,7 @@ function resolveAcceptanceAskFlowFixture(params: {
   const triggeredBy = isPlainObject(params.parentRun.triggeredBy)
     ? params.parentRun.triggeredBy
     : null;
-  if (
-    triggeredBy?.kind !== "validation"
-    || triggeredBy.ref !== "flow.build.acceptance_smoke"
-  ) {
+  if (triggeredBy?.kind !== "validation" || triggeredBy.ref !== "flow.build.acceptance_smoke") {
     return { enabled: false, marker: `ask_flow:flowName=${params.flowName}` };
   }
 
@@ -573,9 +584,9 @@ function resolveAcceptanceAskFlowFixture(params: {
       if (!Array.isArray(parsed)) throw new Error("expected an array");
       fixtures = parsed.map((value, index) => {
         if (
-          !isPlainObject(value)
-          || typeof value.marker !== "string"
-          || !Object.hasOwn(value, "payload")
+          !isPlainObject(value) ||
+          typeof value.marker !== "string" ||
+          !Object.hasOwn(value, "payload")
         ) {
           throw new Error(`fixture ${index + 1} is invalid`);
         }
@@ -591,11 +602,10 @@ function resolveAcceptanceAskFlowFixture(params: {
   }
 
   const baseMarker = `ask_flow:flowName=${params.flowName}`;
-  const stepMarker = params.callerStep
-    ? `${baseMarker}:step=${params.callerStep}`
-    : null;
-  const fixture = fixtures.find((candidate) => candidate.marker === stepMarker)
-    ?? fixtures.find((candidate) => candidate.marker === baseMarker);
+  const stepMarker = params.callerStep ? `${baseMarker}:step=${params.callerStep}` : null;
+  const fixture =
+    fixtures.find((candidate) => candidate.marker === stepMarker) ??
+    fixtures.find((candidate) => candidate.marker === baseMarker);
   if (fixture) {
     return { enabled: true, marker: fixture.marker, payload: fixture.payload };
   }
@@ -604,17 +614,13 @@ function resolveAcceptanceAskFlowFixture(params: {
   return {
     enabled: true,
     marker,
-    error:
-      `Flowdown acceptance reached sub-flow call "${marker}" with no exact case-local fixture. Add { "for": "${marker}", "payload": <schema-valid result> } to this smokeRuns case's tape.`,
+    error: `Flowdown acceptance reached sub-flow call "${marker}" with no exact case-local fixture. Add { "for": "${marker}", "payload": <schema-valid result> } to this smokeRuns case's tape.`,
   };
 }
 
 function acceptanceEnvironmentFromRun(run: RunBrief): Record<string, string> | null {
   const triggeredBy = isPlainObject(run.triggeredBy) ? run.triggeredBy : null;
-  if (
-    triggeredBy?.kind !== "validation"
-    || triggeredBy.ref !== "flow.build.acceptance_smoke"
-  ) {
+  if (triggeredBy?.kind !== "validation" || triggeredBy.ref !== "flow.build.acceptance_smoke") {
     return null;
   }
   const artifact = isPlainObject(run.artifactSnapshot) ? run.artifactSnapshot : null;
@@ -651,9 +657,11 @@ async function deliverAcceptanceAskFlowFixture(params: {
         `acceptance owner run ended before awaiting sub-flow fixture ${params.correlationId}`,
       );
     }
-    const waitReady = run.status === "suspended"
-      && listOpenWaits({ runId: params.ownerRunId }).some((wait) =>
-        matcherContainsCorrelation(wait.matcher, params.correlationId));
+    const waitReady =
+      run.status === "suspended" &&
+      listOpenWaits({ runId: params.ownerRunId }).some((wait) =>
+        matcherContainsCorrelation(wait.matcher, params.correlationId),
+      );
     if (waitReady) {
       markCompleted(params.correlationId, params.payload);
       publishEvent({
@@ -688,8 +696,12 @@ function validateInputAgainstEpSchema(
   schema: Record<string, unknown>,
 ): { ok: true } | { ok: false; errors: string[] } {
   const errors: string[] = [];
-  const properties = isPlainObject(schema.properties) ? (schema.properties as Record<string, unknown>) : {};
-  const required = Array.isArray(schema.required) ? (schema.required as unknown[]).filter((r) => typeof r === "string") as string[] : [];
+  const properties = isPlainObject(schema.properties)
+    ? (schema.properties as Record<string, unknown>)
+    : {};
+  const required = Array.isArray(schema.required)
+    ? ((schema.required as unknown[]).filter((r) => typeof r === "string") as string[])
+    : [];
   const additionalProps = schema.additionalProperties !== false;
 
   for (const name of required) {
@@ -712,14 +724,22 @@ function validateInputAgainstEpSchema(
 
 function _matchesType(value: unknown, type: string): boolean {
   switch (type) {
-    case "string":  return typeof value === "string";
-    case "number":  return typeof value === "number" && !Number.isNaN(value);
-    case "integer": return typeof value === "number" && Number.isInteger(value);
-    case "boolean": return typeof value === "boolean";
-    case "array":   return Array.isArray(value);
-    case "object":  return isPlainObject(value);
-    case "null":    return value === null;
-    default:        return true;
+    case "string":
+      return typeof value === "string";
+    case "number":
+      return typeof value === "number" && !Number.isNaN(value);
+    case "integer":
+      return typeof value === "number" && Number.isInteger(value);
+    case "boolean":
+      return typeof value === "boolean";
+    case "array":
+      return Array.isArray(value);
+    case "object":
+      return isPlainObject(value);
+    case "null":
+      return value === null;
+    default:
+      return true;
   }
 }
 
