@@ -118,7 +118,7 @@ describe("every #639 site still routes through the helper", () => {
     { file: "easyclaw/src/agents/memory/turn-failures.ts", caps: [240] },
     { file: "easyclaw/src/agents/tools/policy/tools-load.ts", caps: [137] },
     { file: "easyclaw/src/workspaces/mounts.ts", caps: [140] },
-    { file: "easyclaw/src/agents/tools/oc-vault-tool.ts", caps: [299] },
+    { file: "easyclaw/src/agents/tools/oc-vault-tool.results.ts", caps: [299] },
     { file: "easyclaw/src/workspaces/sync.ts", caps: [600] },
     { file: "easyclaw/src/jobs/model/prompt.ts", caps: [600, 200] },
     { file: "easyclaw/src/jobs/model/coordination-context.ts", caps: [800] },

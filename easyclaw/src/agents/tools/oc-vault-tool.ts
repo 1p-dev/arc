@@ -1,6 +1,4 @@
 import { askOperator } from "../../channels/operator/registry.js";
-import { truncateForModel } from "../../infra/truncate-for-model.js";
-import { getProject } from "../../projects/store.js";
 import { ensureAgentRuntimePrincipal } from "../../runtime-principals/provision.js";
 import { secureAgentRuntimePrincipalId } from "../../runtime-principals/identity.js";
 import {
@@ -25,365 +23,42 @@ import { getVaultService } from "../../vault/runtime.js";
 import {
   VaultAccessDeniedError,
   type VaultSearchPage,
-  type VaultSearchResult,
 } from "../../vault/service.js";
 import {
   VAULT_ITEM_KINDS,
   type VaultAccessRequestStatus,
-  type VaultAction,
-  type VaultHttpInjection,
   type VaultItemKind,
   type VaultPrincipalType,
-  type VaultRef,
-  type VaultUsePolicy,
 } from "../../vault/types.js";
 import { InvalidCredentialNameError } from "../../vault/user-prompt-credentials.js";
 import {
   saveAgentImportedVaultCredential,
   type SavedUserPromptVaultCredential,
 } from "../../vault/user-prompt-vault.js";
-import { getAgentProfile } from "../registry/profiles.js";
 import { createSensitiveToolResultDetails } from "../sensitive-tool-result.js";
-
-const VAULT_USE_HELP = {
-  skill: "vault-router",
-  instruction:
-    "Load vault-router for candidate selection, easy-vault command use, permission and migration guidance.",
-} as const;
-
-const VAULT_REF_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["source", "provider", "id"],
-  properties: {
-    source: { type: "string", const: "vault" },
-    provider: { type: "string", const: "easy" },
-    id: { type: "string", minLength: 1, maxLength: 200 },
-  },
-} as const;
-
-function vaultRef(id: string): VaultRef {
-  return { source: "vault", provider: "easy", id };
-}
-
-function publicItem(item: VaultSearchResult) {
-  const { id, ...metadata } = item;
-  return { ref: vaultRef(id), commandRef: `vault:{${id}}`, ...metadata };
-}
-
-function parseRef(value: unknown): VaultRef | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const candidate = value as Record<string, unknown>;
-  if (
-    candidate.source !== "vault" ||
-    candidate.provider !== "easy" ||
-    typeof candidate.id !== "string" ||
-    !candidate.id.trim()
-  ) {
-    return undefined;
-  }
-  return vaultRef(candidate.id.trim());
-}
-
-function stringArray(value: unknown): string[] | undefined {
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
-    return undefined;
-  }
-  return value.map((entry) => entry.trim()).filter(Boolean);
-}
-
-function text(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const normalized = value.trim();
-  return normalized || undefined;
-}
-
-function boolean(value: unknown): boolean {
-  return value === true;
-}
-
-function requestedAccess(value: unknown):
-  | {
-      effect: "allow" | "deny";
-      actions: VaultAction[];
-    }
-  | undefined {
-  if (value === "use") return { effect: "allow", actions: ["discover", "use"] };
-  if (value === "read") return { effect: "allow", actions: ["discover", "read"] };
-  if (value === "owner") {
-    return {
-      effect: "allow",
-      actions: ["discover", "use", "manage", "share", "delete"],
-    };
-  }
-  if (value === "block") {
-    return {
-      effect: "deny",
-      actions: ["discover", "use", "read", "manage", "share", "delete"],
-    };
-  }
-  return undefined;
-}
-
-function vaultReviewPath(requestId: string): string {
-  return `/manage/vault?request=${encodeURIComponent(requestId)}`;
-}
-
-/**
- * What to do after a request goes pending.
- *
- * The gateway now puts a `vault-approval` card in the requesting chat and
- * resumes that chat when the operator decides, so ending the turn is correct
- * and polling is not. The last sentence is the honest limit of the mechanism:
- * a deduplicated repeat points the callback at the latest chat to ask, so an
- * agent that asked from two chats is told how to resolve that itself rather
- * than the platform growing an outbox to hide it.
- *
- * It deliberately never says WHERE on screen the request is. An agent told
- * "a card appears" wrote "approve the Vault request shown above" when the card
- * was below it -- and it is always below at that moment, because the entry is
- * appended after the agent's own reply. The same text also reaches Telegram,
- * Slack and Discord, where there is no card at all. Describe what exists, not
- * where it sits.
- */
-const VAULT_PENDING_NEXT =
-  "Approval is pending. End this turn cleanly. The request is waiting for the operator in Easy, in this chat and in their notifications. Do not describe where it appears on screen: you cannot see their screen, the layout differs by channel, and the request is not rendered at all outside Easy. Easy resumes this chat when it is approved or denied, so do not poll access_request_status, do not submit the request again, and do not ask the person to repeat the task. The callback reaches the chat that asked most recently: if you requested this same item from another chat, that chat is not resumed and can check access_request_status for the outcome.";
-
-/**
- * What an agent-sealed binding cannot do (#607).
- *
- * `oc_vault request` mints a binding for the CALLING AGENT, and a flow artifact
- * runs under its own sealed credential identity rather than the chat's agent,
- * so the flow can never open it. Nothing said so: the tool returned a binding
- * that looked usable, the flow refused it, and the reason took a transcript
- * read to find. The operator's decision was to state the limitation rather than
- * add a flow-usable mint target, so the constraint is named at the moment the
- * binding is handed over.
- */
-const VAULT_AGENT_BINDING_SCOPE =
-  "This binding is sealed to this agent for its own tool use. A flow artifact cannot open it, because a flow binds through its own sealed credential identity rather than this chat's agent; give the flow its own credential binding instead of passing this one.";
-
-function vaultReviewUrl(requestId: string): string {
-  const path = vaultReviewPath(requestId);
-  const origin = process.env.OPENCLAW_GATEWAY_URL?.trim();
-  if (!origin) return path;
-  try {
-    return new URL(path, origin).toString();
-  } catch {
-    return path;
-  }
-}
-
-function compactDisplayText(value: string | undefined, fallback: string, maxLength = 120): string {
-  const normalized = value?.replace(/\s+/gu, " ").trim();
-  return normalized ? normalized.slice(0, maxLength) : fallback;
-}
-
-function quotedDisplayText(value: string | undefined, fallback: string): string {
-  const normalized = compactDisplayText(value, fallback).replace(/[“”]/gu, '"');
-  return `“${normalized}”`;
-}
-
-function agentDisplayName(context: VaultToolContext, agentId: string): string {
-  const configured = context.config?.agents?.list?.find((entry) => entry.id === agentId)?.name;
-  return compactDisplayText(configured ?? getAgentProfile(agentId)?.name, agentId);
-}
-
-function projectDisplayName(
-  projectId: string | undefined,
-  currentProjectId: string | undefined,
-): string {
-  if (!projectId || projectId === currentProjectId) return "the current project";
-  const projectName = getProject(projectId)?.name;
-  return projectName
-    ? quotedDisplayText(projectName, projectId)
-    : `project ${compactDisplayText(projectId, "unknown")}`;
-}
-
-function itemDisplayName(item: VaultSearchResult | undefined, itemId: string): string {
-  return quotedDisplayText(item?.title, `Vault item ${itemId.slice(0, 8)}`);
-}
-
-function reasonSuffix(reason: string | undefined): string {
-  const normalized = compactDisplayText(reason, "", 160).replace(/[.!?]+$/gu, "");
-  return normalized ? ` for ${normalized}` : "";
-}
-
-function operatorReviewCallToAction(requestId: string): string {
-  return `Please approve or deny this request in Easy: ${vaultReviewUrl(requestId)}`;
-}
-
-function useRequestQuestion(input: {
-  context: VaultToolContext;
-  requesterAgentId: string;
-  projectId?: string;
-  item?: VaultSearchResult;
-  itemId: string;
-  purpose?: string;
-  requestId: string;
-}): string {
-  const requester = agentDisplayName(input.context, input.requesterAgentId);
-  const project = projectDisplayName(input.projectId, input.projectId);
-  const item = itemDisplayName(input.item, input.itemId);
-  return `${requester} is asking to use ${item} in ${project}${reasonSuffix(input.purpose)}. ${operatorReviewCallToAction(input.requestId)}`;
-}
-
-function accessRequestQuestion(input: {
-  context: VaultToolContext;
-  requesterAgentId: string;
-  currentProjectId?: string;
-  item?: VaultSearchResult;
-  itemId: string;
-  target: { principalType: VaultPrincipalType; principalId?: string; projectId?: string };
-  effect: "allow" | "deny";
-  actions: VaultAction[];
-  reason?: string;
-  requestId: string;
-}): string {
-  const requester = agentDisplayName(input.context, input.requesterAgentId);
-  const project = projectDisplayName(input.target.projectId, input.currentProjectId);
-  const target =
-    input.target.principalType === "project"
-      ? `everyone in ${project}`
-      : `${agentDisplayName(input.context, input.target.principalId ?? "an agent")} in ${project}`;
-  const item = itemDisplayName(input.item, input.itemId);
-  let request: string;
-  if (input.effect === "deny") {
-    request = `block ${target} from ${item}`;
-  } else if (input.actions.includes("manage") || input.actions.includes("share")) {
-    request = `give ${target} owner access to ${item}`;
-  } else if (input.actions.includes("read")) {
-    request = `let ${target} read ${item}`;
-  } else {
-    request = `let ${target} use ${item}`;
-  }
-  return `${requester} is asking to ${request}${reasonSuffix(input.reason)}. ${operatorReviewCallToAction(input.requestId)}`;
-}
-
-function positiveInteger(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
-}
-
-function parseUsePolicy(value: unknown): VaultUsePolicy | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const policy = value as Record<string, unknown>;
-  if (policy.protocol === "command") return { protocol: "command" };
-  if (policy.protocol === "http") {
-    const host = text(policy.host);
-    const methods = stringArray(policy.methods);
-    const pathPrefixes = stringArray(policy.pathPrefixes);
-    const injection = policy.injection;
-    if (
-      !host ||
-      !methods?.length ||
-      !pathPrefixes?.length ||
-      !injection ||
-      typeof injection !== "object" ||
-      Array.isArray(injection)
-    ) {
-      return undefined;
-    }
-    const scheme = policy.scheme === "http" ? "http" : "https";
-    return {
-      protocol: "http",
-      transport: policy.transport === "proxy" ? "proxy" : "structured",
-      scheme,
-      host,
-      port: positiveInteger(policy.port, scheme === "https" ? 443 : 80),
-      methods,
-      pathPrefixes,
-      injection: injection as VaultHttpInjection,
-      envAliases: stringArray(policy.envAliases) ?? [],
-      allowPrivateNetwork: boolean(policy.allowPrivateNetwork),
-      allowSameOriginRedirects: boolean(policy.allowSameOriginRedirects),
-      maxRequestBytes: positiveInteger(policy.maxRequestBytes, 1024 * 1024),
-      maxResponseBytes: positiveInteger(policy.maxResponseBytes, 4 * 1024 * 1024),
-      responseMode:
-        policy.responseMode === "metadata" || policy.responseMode === "none"
-          ? policy.responseMode
-          : "full",
-    };
-  }
-  if (policy.protocol === "ssh-sign") {
-    const hosts = stringArray(policy.hosts);
-    const users = stringArray(policy.users);
-    if (!hosts?.length || !users?.length) return undefined;
-    return {
-      protocol: "ssh-sign",
-      hosts,
-      users,
-      hostKeyFingerprints: stringArray(policy.hostKeyFingerprints) ?? [],
-    };
-  }
-  return undefined;
-}
-
-function jsonResult(value: unknown) {
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }],
-  };
-}
-
-/** Bound anything that reaches an agent-visible error result. */
-function boundedErrorText(value: string): string {
-  const flat = value.replace(/\s+/gu, " ").trim();
-  return truncateForModel(flat, 299, { what: "error", when: 300 });
-}
-
-/**
- * What actually went wrong, in a form the agent can act on (#608, one layer up).
- *
- * This tool used to throw away two diagnoses the layer below had already made.
- * A denial arrived as a bare `access_denied` even though `VaultAccessDeniedError`
- * now carries the recorded reason, and everything else collapsed to the single
- * word `vault_unavailable` — which is what a live shakedown reported for a
- * failing self-grant, leaving nobody able to say whether the vault was down, the
- * request was malformed, or the item simply refused that shape of grant.
- *
- * Classification is by `name` as well as `instanceof`: the class this module
- * imports from the SDK declaration is not necessarily the one the gateway
- * constructs, so `instanceof` alone can silently misfile a real denial as an
- * unavailable vault.
- *
- * Bounded on purpose: name, reason and a trimmed message. Never a stack, never
- * item material — the vault's own errors carry none, and the cap stops an
- * unexpected one becoming an unbounded transcript row.
- */
-function describeThrownVaultError(error: unknown): {
-  denied: boolean;
-  reason?: string;
-  detail?: string;
-  errorName?: string;
-  message?: string;
-} {
-  const candidate = error as
-    | { name?: unknown; reason?: unknown; detail?: unknown; message?: unknown }
-    | null
-    | undefined;
-  const name = typeof candidate?.name === "string" ? candidate.name : undefined;
-  const denied = error instanceof VaultAccessDeniedError || name === "VaultAccessDeniedError";
-  const reason = typeof candidate?.reason === "string" && candidate.reason.trim() ? candidate.reason : undefined;
-  const detail = typeof candidate?.detail === "string" && candidate.detail.trim() ? candidate.detail : undefined;
-  const message = typeof candidate?.message === "string" && candidate.message.trim() ? candidate.message : undefined;
-  return {
-    denied,
-    ...(reason ? { reason } : {}),
-    ...(detail ? { detail: boundedErrorText(detail) } : {}),
-    ...(name ? { errorName: name } : {}),
-    ...(message ? { message: boundedErrorText(message) } : {}),
-  };
-}
-
-function errorResult(
-  error: "invalid_request" | "access_denied" | "vault_unavailable",
-  details: Record<string, unknown> = {},
-) {
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify({ ok: false, error, ...details }) }],
-    isError: true,
-  };
-}
+import {
+  parseRef,
+  parseUsePolicy,
+  publicItem,
+  requestedAccess,
+  stringArray,
+  text,
+  VAULT_REF_SCHEMA,
+  boolean,
+} from "./oc-vault-tool.params.js";
+import {
+  accessRequestQuestion,
+  useRequestQuestion,
+  VAULT_AGENT_BINDING_SCOPE,
+  VAULT_PENDING_NEXT,
+  VAULT_USE_HELP,
+  vaultReviewPath,
+} from "./oc-vault-tool.prompts.js";
+import {
+  describeThrownVaultError,
+  errorResult,
+  jsonResult,
+} from "./oc-vault-tool.results.js";
 
 type OcVaultDependencies = {
   notifyOperator?: (
@@ -1050,3 +725,4 @@ export function createOcVaultTool(
     },
   };
 }
+
