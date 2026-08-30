@@ -38,9 +38,11 @@ import {
 } from "../hooks/internal-hooks.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import type { PluginHttpRouteRegistration } from "./registry.js";
 import type {
   OpenClawPluginApi,
   OpenClawPluginCommandDefinition,
+  OpenClawPluginHttpRouteParams,
   PluginHookRegistration,
 } from "./types.js";
 
@@ -58,6 +60,9 @@ type CoreRegistrationsState = {
   /** Commands the gateway registers itself; replayed after every activating
    *  build, because each one clears the process-wide command table. */
   commands: OpenClawPluginCommandDefinition[];
+  /** HTTP routes the gateway registers itself; the plugins-http dispatcher
+   *  appends them AFTER the active registry's routes at match time. */
+  httpRoutes: PluginHttpRouteRegistration[];
   typed: PluginHookRegistration[] | null;
   legacy: LegacyRegistration[] | null;
   /** How many installers the cached registrations were built from. */
@@ -72,6 +77,7 @@ const state = resolveGlobalSingleton<CoreRegistrationsState>(
     config: undefined,
     installers: [],
     commands: [],
+    httpRoutes: [],
     typed: null,
     legacy: null,
     builtFrom: 0,
@@ -218,4 +224,34 @@ export function installCoreCommands(): void {
 
 export function clearCoreCommandsForTest(): void {
   state.commands = [];
+}
+
+/**
+ * HTTP routes the gateway registers ITSELF (plugin-migration chunk 23, ruling
+ * R1). Same inversion as the hooks and commands: the route module registers
+ * itself from a gateway-only import, nothing here names it, and the
+ * plugins-http dispatcher appends `coreHttpRoutes()` AFTER the active
+ * registry's routes at match time -- so during a migration window a
+ * plugin-registered route on the same path wins exactly as it did before its
+ * cutover. Routes live per-generation on the registry; the core list lives
+ * here precisely because it must survive every rebuild without replay.
+ */
+export function registerCoreHttpRoute(route: OpenClawPluginHttpRouteParams): void {
+  if (state.httpRoutes.some((existing) => existing.path === route.path)) return;
+  state.httpRoutes.push({
+    pluginId: CORE_HOOK_PLUGIN_ID,
+    source: CORE_HOOK_SOURCE,
+    path: route.path,
+    handler: route.handler,
+    auth: route.auth,
+    match: route.match ?? "exact",
+  });
+}
+
+export function coreHttpRoutes(): PluginHttpRouteRegistration[] {
+  return state.httpRoutes;
+}
+
+export function clearCoreHttpRoutesForTest(): void {
+  state.httpRoutes = [];
 }

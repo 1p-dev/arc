@@ -35,8 +35,8 @@ const mocks = vi.hoisted(() => ({
   writeWorkspaceFileFromLocalPath: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/infra-runtime")>()),
+vi.mock("../../easyclaw/src/infra/managed-temp.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   resolveManagedEasyTmpDir: () => state.managedRoot,
 }));
 
@@ -48,32 +48,40 @@ vi.mock("../../easyclaw/src/workspaces/files.js", () => ({
   writeWorkspaceFileFromLocalPath: mocks.writeWorkspaceFileFromLocalPath,
 }));
 
-vi.mock("easy/plugin-sdk/easy-paths", () => ({
-  getStateDir: () => state.managedRoot,
+// One canon mock where two seam mocks used to sit (the second silently
+// replaced the first, so the old getStateDir double was dead; the moved
+// handler's alias now genuinely resolves the managed root).
+vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveEasyStateDir: () => state.managedRoot,
+  resolveEasyConfigPath: () => nodePath.join(state.managedRoot, "openclaw.json"),
+  easyStatePath: (...parts: string[]) => nodePath.join(state.managedRoot, ...parts),
 }));
 
-vi.mock("easy/plugin-sdk/easy-paths", () => ({
-  getConfigPath: () => nodePath.join(state.managedRoot, "openclaw.json"),
-  statePath: (...parts: string[]) => nodePath.join(state.managedRoot, ...parts),
-}));
-
-// One double, not two: `easy/plugin-sdk/easy-voice` now carries the call
-// registry, the credential store AND the per-agent voice config, so a second
-// `vi.mock` on that specifier would silently replace the first.
-vi.mock("easy/plugin-sdk/easy-voice", () => ({
+// The seam double split into the four gateway modules the moved handler
+// imports directly (chunk 23).
+vi.mock("../../easyclaw/src/voice/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   endVoiceSession: vi.fn(),
   getVoiceSession: vi.fn(),
   recordVoiceCallEnded: vi.fn(),
   primeVoiceCall: vi.fn(),
   startVoiceSession: vi.fn(),
+}));
+vi.mock("../../easyclaw/src/voice/credentials.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   listVoiceCredentials: vi.fn(),
   removeVoiceCredential: vi.fn(),
   resolveVoiceCredentials: vi.fn(),
+}));
+vi.mock("../../easyclaw/src/voice/config.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   setAgentVoiceConfig: vi.fn(),
   getVoiceBotPublicUrl: vi.fn(),
-  // http-handler binds this statically now: the lazy `require` of the same
-  // module it already imported eagerly folded into the import with the move.
   hasVoiceBotUrl: vi.fn(() => false),
+}));
+vi.mock("../../easyclaw/src/voice/setup-tool.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   linkVoiceCredentialRef: vi.fn(),
 }));
 
@@ -102,7 +110,7 @@ vi.mock("../../easyclaw/src/vault/access.js", () => ({
   resolveDefaultAgentId: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/easy-site-settings", () => ({
+vi.mock("../../easyclaw/src/platform/site-settings.js", () => ({
   readSiteSettings: vi.fn(),
 }));
 
@@ -115,11 +123,11 @@ vi.mock("../../easyclaw/src/workspaces/file-cache.js", () => ({
   WORKSPACE_FILE_CACHE_CONTROL: "no-store",
 }));
 
-vi.mock("easy/plugin-sdk/device-bootstrap", () => ({
+vi.mock("../../easyclaw/src/infra/device-bootstrap.js", () => ({
   issueDeviceBootstrapToken: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/vault", () => ({
+vi.mock("../../easyclaw/src/vault/runtime.js", () => ({
   getVaultService: vi.fn(),
 }));
 
@@ -138,7 +146,7 @@ vi.mock("../../easyclaw/src/vault/import-http.js", () => ({
   isDirectLoopbackVaultImport: vi.fn(),
 }));
 
-import { jobsHttpHandler } from "../../plugin/src/http-handler.js";
+import { jobsHttpHandler } from "../../easyclaw/src/gateway/easy-http/handler.js";
 
 class CaptureResponse {
   statusCode = 0;
@@ -219,7 +227,7 @@ describe("the /__jobs__ handler and the paths it does not own", () => {
 
   it("carries no static-UI branch any more", () => {
     const source = nodeFsSync.readFileSync(
-      nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), "../../plugin/src/http-handler.ts"),
+      nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), "../../easyclaw/src/gateway/easy-http/handler.ts"),
       "utf8",
     );
     for (const marker of ["ui/dist", "sendIndexHtml", "index.html"]) {

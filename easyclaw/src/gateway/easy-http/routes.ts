@@ -1,28 +1,27 @@
-import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
+import { easyWorkspaceDir, resolveEasyConfigHome } from "../../canon/paths.js";
+import { loadAgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
+import type { AgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
+import { initHostSite, reconcileHostApps } from "../../agents/tools/host-site.js";
+import { serveFileHttpHandler } from "../../agents/tools/serve-file.js";
+import { createBrandingHttpHandler } from "../../branding/http-handler.js";
+import { readBrandingIndex } from "../../branding/materialise.js";
+import { resolveAvatarAssetsDir, resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { registerEasyAdminCompatibilityRoute } from "../../platform/easy-admin/compat-http.js";
+import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
+import { configureProjectAvatarStorage, handleProjectAvatarHttpRequest } from "../../projects/avatars.js";
+import { handleWorkspaceOAuthCallback } from "../../workspaces/sync.js";
+// eslint-disable-next-line -- verbatim-move alias for the seam name
+const getConfigHome = (): string => resolveEasyConfigHome();
+// eslint-disable-next-line -- verbatim-move alias for the seam name
+const resolveWorkspaceDir = easyWorkspaceDir;
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
-import { jobsHttpHandler } from "../http-handler.js";
-import {
-  initHostSite,
-  reconcileHostApps,
-  serveFileHttpHandler,
-} from "easy/plugin-sdk/easy-hosting";
-import { readSiteSettings, toClientSettings } from "easy/plugin-sdk/easy-site-settings";
-import { createBrandingHttpHandler, readBrandingIndex } from "easy/plugin-sdk/easy-branding";
-import { handleWorkspaceOAuthCallback } from "easy/plugin-sdk/easy-workspaces";
-import { resolveAvatarAssetsDir, resolveAvatarPoolDir } from "easy/plugin-sdk/easy-paths";
-import { getConfigHome, workspaceDir as resolveWorkspaceDir } from "easy/plugin-sdk/easy-paths";
-import {
-  configureProjectAvatarStorage,
-  handleProjectAvatarHttpRequest,
-} from "easy/plugin-sdk/easy-project-avatars";
-import { registerEasyAdminCompatibilityRoute } from "easy/plugin-sdk/easy-hosting";
-import {
-  loadAgentAvatarHttpImage,
-  type AgentAvatarHttpImage,
-} from "easy/plugin-sdk/easy-avatar-tools";
+import { jobsHttpHandler } from "./handler.js";
+import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolveEasyStateDir } from "../../canon/paths.js";
 
 /**
  * Register every HTTP route the plugin owns:
@@ -49,7 +48,20 @@ import {
  * avatar path must stay inside the workspace directory) so a crafted
  * agentId can't be used to read arbitrary files.
  */
-export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): void {
+/**
+ * Install Easy's HTTP surface as CORE routes (plugin-migration chunk 23,
+ * ruling R1): the same seven registrations the plugin used to make, byte-for-
+ * byte, registered onto the core route list the plugins-http dispatcher
+ * appends after the active registry's routes. `api` below is a local recorder
+ * with the two members the registrations ever used.
+ */
+export function installEasyHttpRoutes(): void {
+  const stateDir = resolveEasyStateDir();
+  const log = createSubsystemLogger("easy-http");
+  const api = {
+    registerHttpRoute: registerCoreHttpRoute,
+    logger: log,
+  };
   configureProjectAvatarStorage(stateDir);
   registerEasyAdminCompatibilityRoute(api);
   api.registerHttpRoute({

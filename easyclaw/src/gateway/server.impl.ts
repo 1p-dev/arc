@@ -218,6 +218,8 @@ import { runStartupMatrixMigration } from "./server-startup-matrix-migration.js"
 import { startGatewaySidecars } from "./server-startup.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
+// Side-effect import: registers Easy's HTTP surface as core routes (chunk 23, R1).
+import "./easy-http/install.js";
 import { startGatewayTailscaleExposure } from "./server-tailscale.js";
 import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";

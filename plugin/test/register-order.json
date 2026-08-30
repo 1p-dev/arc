@@ -143,13 +143,6 @@
     "agent_end"
   ],
   "routes": [
-    "/__jobs__",
-    "/__files__",
-    "/__branding__",
-    "/__avatars__",
-    "/__avatar-pool__",
-    "/oauth/callback",
-    "/plugin/team-orchestration/oauth/callback",
     "/webhooks/"
   ],
   "services": [

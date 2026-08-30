@@ -1,3 +1,32 @@
+import { easyStatePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
+import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
+import { issueDeviceBootstrapToken } from "../../infra/device-bootstrap.js";
+import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
+import { resolveDefaultAgentId } from "../../vault/access.js";
+import type { VaultToolContext } from "../../vault/access.js";
+import { VAULT_CAPTURE_MAX_BYTES, vaultAgentImportStore, vaultCaptureStore } from "../../vault/capture.js";
+import type { VaultCaptureBinding, VaultCaptureIntent } from "../../vault/capture.js";
+import { vaultCorsHeaders, vaultRequestOrigin } from "../../vault/cors.js";
+import { isDirectLoopbackVaultImport } from "../../vault/import-http.js";
+import { getVaultService } from "../../vault/runtime.js";
+import { ttlForAgent, vaultInvalidate, vaultStore } from "../../vault/secret-transport.js";
+import type { VaultAuthorizationContext, VaultItemMetadata, VaultStoredItem } from "../../vault/types.js";
+import { InvalidCredentialNameError } from "../../vault/user-prompt-credentials.js";
+import { saveAgentImportedVaultCredential, saveUserPromptVaultCredential } from "../../vault/user-prompt-vault.js";
+import { getVoiceBotPublicUrl, hasVoiceBotUrl, setAgentVoiceConfig } from "../../voice/config.js";
+import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials } from "../../voice/credentials.js";
+import { endVoiceSession, getVoiceSession, primeVoiceCall, recordVoiceCallEnded, startVoiceSession } from "../../voice/sessions.js";
+import { linkVoiceCredentialRef } from "../../voice/setup-tool.js";
+import { WORKSPACE_FILE_CACHE_CONTROL, buildWorkspaceFileEtag } from "../../workspaces/file-cache.js";
+import { writeWorkspaceFileFromLocalPath } from "../../workspaces/files.js";
+import { workspaceGet } from "../../workspaces/manager.js";
+import { isPowerPointPath, renderPowerPointPreviewPdf } from "../../workspaces/pptx-preview.js";
+// eslint-disable-next-line -- verbatim-move alias for the seam name
+const getStateDir = (): string => resolveEasyStateDir();
+// eslint-disable-next-line -- verbatim-move alias for the seam name
+const getConfigPath = (): string => resolveEasyConfigPath();
+// eslint-disable-next-line -- verbatim-move alias for the seam name
+const statePath = easyStatePath;
 import { createReadStream, readFileSync } from "fs";
 import {
   appendFile,
@@ -14,58 +43,6 @@ import {
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
-import { resolveManagedEasyTmpDir } from "easy/plugin-sdk/infra-runtime";
-import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
-import { getStateDir } from "easy/plugin-sdk/easy-paths";
-import { getConfigPath, statePath } from "easy/plugin-sdk/easy-paths";
-import {
-  listVoiceCredentials,
-  removeVoiceCredential,
-  resolveVoiceCredentials,
-} from "easy/plugin-sdk/easy-voice";
-import { linkVoiceCredentialRef } from "easy/plugin-sdk/easy-voice";
-import {
-  endVoiceSession,
-  getVoiceSession,
-  recordVoiceCallEnded,
-  primeVoiceCall,
-  startVoiceSession,
-} from "easy/plugin-sdk/easy-voice";
-import {
-  getVoiceBotPublicUrl,
-  hasVoiceBotUrl,
-  setAgentVoiceConfig,
-} from "easy/plugin-sdk/easy-voice";
-import { isPowerPointPath, renderPowerPointPreviewPdf } from "easy/plugin-sdk/easy-workspaces";
-import { ttlForAgent, vaultInvalidate, vaultStore } from "easy/plugin-sdk/easy-vault-tools";
-import {
-  buildWorkspaceFileEtag,
-  WORKSPACE_FILE_CACHE_CONTROL,
-  writeWorkspaceFileFromLocalPath,
-} from "easy/plugin-sdk/easy-workspaces";
-import { issueDeviceBootstrapToken } from "easy/plugin-sdk/device-bootstrap";
-import {
-  getVaultService,
-  type VaultAuthorizationContext,
-  type VaultItemMetadata,
-  type VaultStoredItem,
-} from "easy/plugin-sdk/vault";
-import {
-  createOcVaultManageTool,
-  InvalidCredentialNameError,
-  isDirectLoopbackVaultImport,
-  resolveDefaultAgentId,
-  saveAgentImportedVaultCredential,
-  saveUserPromptVaultCredential,
-  VAULT_CAPTURE_MAX_BYTES,
-  vaultAgentImportStore,
-  vaultCaptureStore,
-  vaultCorsHeaders,
-  vaultRequestOrigin,
-  type VaultCaptureBinding,
-  type VaultCaptureIntent,
-  type VaultToolContext,
-} from "easy/plugin-sdk/easy-vault-tools";
 
 const { join, resolve, sep, basename } = path;
 
@@ -1339,7 +1316,7 @@ async function handleWorkspaceUpload(
             return;
           }
           const { importStagingDir, onPartUploaded } = await import(
-            "easy/plugin-sdk/easy-backup"
+            "../../backup/import.js"
           );
           const stagingDir = importStagingDir(meta.importId);
           // Backstop the /start allowlist: re-derive the basename and confirm the

@@ -10,7 +10,6 @@ import { runBootSequence } from "./src/boot/init.js";
 import { setGlobalPluginLogger } from "easy/plugin-sdk/easy-infra";
 import { registerAgentTools } from "./src/register-agent-tools.js";
 import { workspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
-import { registerHttpRoutes } from "./src/register/http-routes.js";
 
 // Hooks
 import { installSilentExitReminderHook } from "./src/silent-exit-reminder.js";
@@ -172,8 +171,8 @@ const teamOrchestration = {
     // The /trace command is the gateway's own core command
     // (easyclaw/src/agents/registry/trace-command-install.ts, chunk 23).
 
-    // HTTP routes moved to src/register/http-routes.ts.
-    bootTimeSync("register:http-routes", () => registerHttpRoutes(api, stateDir));
+    // Easy's HTTP surface is registered by the gateway itself as CORE routes
+    // (easyclaw/src/gateway/easy-http/, chunk 23, ruling R1).
 
 
     // Keep user-facing background-work claims tied to a coordinator or helper

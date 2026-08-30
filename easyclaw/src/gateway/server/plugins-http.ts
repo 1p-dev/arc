@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRegistry } from "../../plugins/registry.js";
+import { coreHttpRoutes } from "../../plugins/core-registrations.js";
 import { resolveActivePluginHttpRouteRegistry } from "../../plugins/runtime.js";
 import { withPluginRuntimeGatewayRequestScope } from "../../plugins/runtime/gateway-request-scope.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, WRITE_SCOPE } from "../method-scopes.js";
@@ -66,8 +67,14 @@ export function createGatewayPluginRequestHandler(params: {
 }): PluginHttpRequestHandler {
   const { log } = params;
   return async (req, res, providedPathContext, dispatchContext) => {
-    const registry = resolveActivePluginHttpRouteRegistry(params.registry);
-    const routes = registry.httpRoutes ?? [];
+    const activeRegistry = resolveActivePluginHttpRouteRegistry(params.registry);
+    // Core routes are appended AFTER the registry's (ruling R1, chunk 23): a
+    // plugin-registered route on the same path wins for as long as it exists.
+    const registry = {
+      ...activeRegistry,
+      httpRoutes: [...(activeRegistry.httpRoutes ?? []), ...coreHttpRoutes()],
+    };
+    const routes = registry.httpRoutes;
     if (routes.length === 0) {
       return false;
     }
