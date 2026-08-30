@@ -8,7 +8,10 @@
  *                      file, per-agent registration and session stores, the
  *                      databases. `/data/state` on a k8s tenant, the config
  *                      home on mai.
- *   the CONFIG HOME -- an existing `~/.easy`, else `~/.openclaw`, under the
+ *   the CONFIG HOME -- an existing `~/.openclaw` first; `~/.easy` only when
+ *                      it ALONE exists; `~/.openclaw` again when neither does
+ *                      (`config-path.ts`'s resolvePreferredConfigHome,
+ *                      verified live: both present -> `.openclaw`). Under the
  *                      effective home (`EASY_HOME`, or `OPENCLAW_HOME`, else
  *                      HOME). The intentionally HOME-managed trees:
  *                      workspaces, synced and custom skills, skill-data,
