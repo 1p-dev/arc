@@ -31,7 +31,7 @@ vi.mock("easy/plugin-sdk/easy-config", () => ({
 }));
 
 // Siblings registered by the same module; not under test here.
-vi.mock("../tools/agent-tools-rpc.js", () => ({ registerAgentToolsRpc: () => {} }));
+vi.mock("easy/plugin-sdk/easy-agent-tools-rpc", () => ({ registerAgentToolsRpc: () => {} }));
 vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs

@@ -9,7 +9,7 @@ import * as nodePath from "path";
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { getConfigPath, getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
 
-import { registerAgentToolsRpc } from "../tools/agent-tools-rpc.js";
+import { registerAgentToolsRpc } from "easy/plugin-sdk/easy-agent-tools-rpc";
 import { emitSessionIndexUpdated } from "easy/plugin-sdk/easy-domain-events";
 import {
   sessionIndexGet,

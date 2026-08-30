@@ -16,8 +16,10 @@ const state = vi.hoisted(() => ({
   mutateResults: [] as unknown[],
 }));
 
-vi.mock("easy/plugin-sdk/easy-tool-registry", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/easy-tool-registry")>();
+// Doubles follow the code: the moved module imports the gateway modules
+// directly, so a double on the seam it no longer uses would be inert.
+vi.mock("../../easyclaw/src/agents/tools/registry/agent-tool-config.js", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
     getAgentToolConfig: () => state.stored,
@@ -40,8 +42,10 @@ vi.mock("easy/plugin-sdk/easy-tool-registry", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/easy-config")>();
+// Doubles follow the code: the moved module imports the gateway modules
+// directly, so a double on the seam it no longer uses would be inert.
+vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
     mutateConfigFile: async (mutator: (config: Record<string, unknown>) => unknown) => {
@@ -57,7 +61,7 @@ vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
 
 import { SKIP_WRITE } from "easy/plugin-sdk/easy-config";
 
-import { registerAgentToolsRpc } from "../../plugin/src/tools/agent-tools-rpc.js";
+import { registerAgentToolsRpc } from "../../easyclaw/src/agents/tools/rpc.js";
 
 type Handler = (ctx: {
   params: Record<string, unknown>;

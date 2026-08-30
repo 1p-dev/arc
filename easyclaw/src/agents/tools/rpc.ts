@@ -13,16 +13,20 @@
  * the same path the provisioning sweep uses, so operator saves keep the
  * agent's dynamic tools and a sandboxed agent stays pinned to the jail group.
  */
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
+import {
+  composeAgentsIntoConfig,
+  mutateConfigFile,
+  SKIP_WRITE,
+} from "../../config/mutate.js";
 import * as fs from "fs/promises";
-import { getConfigPath } from "easy/plugin-sdk/easy-paths";
+import { resolveEasyConfigPath } from "../../canon/paths.js";
 import {
   ensureOrdinaryAgentRuntimeTools,
   isRetainedAgentToolPolicy,
   resolveAgentTools,
-} from "easy/plugin-sdk/easy-agent-provision";
-import { isActiveSandboxMode } from "easy/plugin-sdk/easy-agents";
-import type { AgentRole } from "easy/plugin-sdk/easy-agent-provisioning";
+} from "../registry/provision.js";
+import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
+import type { AgentRole } from "../registry/agent-workspace-bootstrap.js";
 
 import {
   getGroupTemplate,
@@ -31,13 +35,13 @@ import {
   sameResolvedConfig,
   type ResolvedToolConfig,
   type ToolGroup,
-} from "easy/plugin-sdk/tool-policy";
+} from "./policy/agent-groups.js";
 import {
   deleteAgentToolConfig,
   getAgentToolConfig,
   setAgentToolConfig,
-} from "easy/plugin-sdk/easy-tool-registry";
-import { listTools } from "easy/plugin-sdk/easy-tool-registry";
+} from "./registry/agent-tool-config.js";
+import { listTools } from "./registry/catalog.js";
 
 type Logger = {
   info: (msg: string) => void;
@@ -55,12 +59,16 @@ type RegisterGatewayMethod = (
   handler: (ctx: GatewayMethodContext) => Promise<void> | void,
 ) => void;
 
-type PluginApi = {
+/**
+ * What the registrar needs from its host: a way to register a method, and a
+ * logger. The plugin passes its `api`; nothing here depends on that type.
+ */
+export type AgentToolsRpcHost = {
   registerGatewayMethod: RegisterGatewayMethod;
   logger: Logger;
 };
 
-export function registerAgentToolsRpc(api: PluginApi): void {
+export function registerAgentToolsRpc(api: AgentToolsRpcHost): void {
   api.registerGatewayMethod("agent.tools.get", handleGet);
   api.registerGatewayMethod("agent.tools.set", (ctx) => handleSet(ctx, api.logger));
   api.registerGatewayMethod("agent.tools.catalogue", handleCatalogue);
@@ -238,7 +246,7 @@ function sanitiseList(value: unknown): string[] {
 
 async function readAgentEntry(agentId: string): Promise<Record<string, any> | null> {
   try {
-    const raw = await fs.readFile(getConfigPath(), "utf-8");
+    const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
     const config = composeAgentsIntoConfig(JSON.parse(raw));
     return (config?.agents?.list ?? []).find((a: any) => a.id === agentId) ?? null;
   } catch {

@@ -221,6 +221,10 @@
       "types": "./dist/plugin-sdk/easy-agent-provisioning.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-provisioning.js"
     },
+    "./plugin-sdk/easy-agent-tools-rpc": {
+      "types": "./dist/plugin-sdk/easy-agent-tools-rpc.d.ts",
+      "default": "./dist/plugin-sdk/easy-agent-tools-rpc.js"
+    },
     "./plugin-sdk/easy-agent-workspace": {
       "types": "./dist/plugin-sdk/easy-agent-workspace.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-workspace.js"

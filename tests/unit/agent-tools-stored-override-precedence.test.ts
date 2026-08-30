@@ -8,8 +8,10 @@ const state = vi.hoisted(() => ({
   mutations: 0,
 }));
 
-vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/easy-config")>();
+// Doubles follow the code: the moved module imports the gateway modules
+// directly, so a double on the seam it no longer uses would be inert.
+vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
     mutateConfigFile: async (mutator: (config: Record<string, unknown>) => unknown) => {
@@ -22,7 +24,7 @@ vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
 import { resolveTools, sameResolvedConfig } from "easy/plugin-sdk/tool-policy";
 import { getAgentToolConfig, loadToolConfigCache } from "easy/plugin-sdk/easy-tool-registry";
 import { isRetainedAgentToolPolicy, resolveAgentTools } from "../../easyclaw/src/agents/registry/provision.js";
-import { registerAgentToolsRpc } from "../../plugin/src/tools/agent-tools-rpc.js";
+import { registerAgentToolsRpc } from "../../easyclaw/src/agents/tools/rpc.js";
 
 /**
  * Chunk 07 stage two: the precedence between a stored operator override
