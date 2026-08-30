@@ -222,3 +222,24 @@ describe("flowdown_check_readiness: the argument gate", () => {
     }
   });
 });
+
+/**
+ * The loopback client is imported inside `readGatewayReadinessSnapshot` rather
+ * than at module scope, because it drags the gateway's HTTP cone (304 modules,
+ * measured) into every plugin importer of the seam whether or not a probe ever
+ * runs. A dynamic import is easy to get wrong in a way no type-check sees, so
+ * the default dependency is exercised here.
+ */
+describe("flowdown_check_readiness: the default gateway probe", () => {
+  it("loads the loopback client on demand and survives having no gateway", async () => {
+    // No dependencies argument at all: this is the real default, dynamic import
+    // and all. There is no gateway listening under the test runner, so the
+    // probe must degrade rather than throw -- and reaching a verdict at all is
+    // the proof the import resolved.
+    const tool = createFlowdownCheckReadinessTool(root, {});
+    const result = await tool.execute("check", { path: flowPath, ingress: INGRESS });
+    const answer = JSON.parse(result.content[0].text);
+    expect(answer.error).toBeUndefined();
+    expect(answer).toMatchObject({ phase: "prebuild" });
+  });
+});
