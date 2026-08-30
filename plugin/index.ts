@@ -45,7 +45,7 @@ import {
 // Flowdown linting RPC handlers (one-line stubs registered here so the
 // pair stays close to the other flowdown.* glue below).
 import { handleFlowdownLint } from "easy/plugin-sdk/easy-flowdown-tools";
-import { handleFlowdownCheckCapabilities } from "./src/tools/flowdown-check-capabilities.js";
+import { handleFlowdownCheckCapabilities } from "easy/plugin-sdk/easy-flowdown-tools";
 
 // Flow runtime v3 + v4 wiring (each is a small registerXxx(api) call;
 // keeping them inline keeps the boot order obvious to a reader).

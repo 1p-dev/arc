@@ -24,7 +24,7 @@ describe("#604 credential identity at the plugin's edges", () => {
         const { validateToolArguments } =
           await import("../../easyclaw/node_modules/@earendil-works/pi-ai/dist/utils/validation.js");
         const { FlowdownCheckCapabilitiesInput } =
-          await import("../../plugin/src/tools/flowdown-check-capabilities.js");
+          await import("../../easyclaw/src/agents/tools/flowdown/flowdown-check-capabilities.js");
         const tool = {
           name: "flowdown_check_capabilities",
           description: "",

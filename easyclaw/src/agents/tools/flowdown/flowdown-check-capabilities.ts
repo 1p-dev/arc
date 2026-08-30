@@ -1,42 +1,44 @@
 import { createHash } from "node:crypto";
 import nodePath from "node:path";
 import nodeFs from "node:fs";
-import { parseFlow } from "../../../easyclaw/src/flowdown/lib/parser.js";
-import { checkCapabilities } from "../../../easyclaw/src/flowdown/lib/capabilities.js";
-import type { CapabilityReport, ParsedFlow } from "../../../easyclaw/src/flowdown/lib/types.js";
-import { resolveAgentFlowPath, resolveFlowPath } from "easy/plugin-sdk/easy-flowdown-tools";
-import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
+import { checkCapabilities } from "../../../flowdown/lib/capabilities.js";
+import type { CapabilityReport, ParsedFlow } from "../../../flowdown/lib/types.js";
+import { resolveAgentFlowPath, resolveFlowPath } from "./flowdown-lint.js";
+import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
 import {
   digestFlowdownIngressContract,
   FlowdownIngressInputSchema,
-  listFlowConnectionCapabilities,
   parseFlowdownIngressContract,
-  resolveFlowdownRuntimeJsDir,
   type FlowdownIngressExpectation,
-} from "easy/plugin-sdk/easy-flowdown";
+} from "../../../flowdown/ingress/contract.js";
+import {
+  listFlowConnectionCapabilities,
+  resolveFlowdownRuntimeJsDir,
+} from "../../../flowdown/runtime/artifact-runner.js";
 import {
   classifyFlowdownIngress,
   flowdownIngressContractCoversProfile,
   type FlowdownSourceIngressRequirement,
-} from "easy/plugin-sdk/easy-flowdown-tools";
-import { verifyIssuedFlowReadinessReport } from "easy/plugin-sdk/easy-flowdown-tools";
-import { issueFlowdownJobDispatchPermit } from "easy/plugin-sdk/easy-flowdown-tools";
-import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
-import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
-import { resolveFlowdownCapabilityInventory } from "easy/plugin-sdk/easy-flowdown-tools";
+} from "../../../flowdown/ingress/classify.js";
+import { verifyIssuedFlowReadinessReport } from "../../../flowdown/builds/readiness-registry.js";
+import { issueFlowdownJobDispatchPermit } from "../../../flowdown/builds/dispatch-permit-registry.js";
+import { resolveWorkspaceIdForLocalPathSync } from "../../../jobs/model/coordination-context.js";
+import { workspaceGet } from "../../../workspaces/manager.js";
+import { resolveFlowdownCapabilityInventory } from "../../../flowdown/capability-inventory.js";
 import {
   checkFlowdownCredentialIdentities,
   FlowdownCredentialIdentitySchema,
-} from "easy/plugin-sdk/easy-tool-registry";
+} from "../../../flowdown/credential-identity.js";
+import { inspectCurrentFlowdownSemanticLint } from "../../../flowdown/builds/semantic-lint-registry.js";
 import {
-  inspectCurrentFlowdownSemanticLint,
   inspectFlowdownOperatorPreflight,
   type FlowdownOperatorPreflight,
-} from "easy/plugin-sdk/easy-flowdown-tools";
+} from "../../../flowdown/builds/operator-preflight.js";
 import type {
   FlowdownJobDispatchPermit,
   FlowdownPrebuildReadinessRecord,
-} from "easy/plugin-sdk/easy-orchestration";
+} from "../../../orchestration/types.js";
 
 export { inspectFlowdownOperatorPreflight };
 export type { FlowdownOperatorPreflight };

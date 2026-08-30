@@ -48,7 +48,7 @@ import {
   updateTaskFields,
 } from "easy/plugin-sdk/easy-jobs";
 import { JobCreateInput, JobRunInput } from "easy/plugin-sdk/easy-tool-registry";
-import { createFlowdownCheckCapabilitiesTool } from "../../plugin/src/tools/flowdown-check-capabilities.js";
+import { createFlowdownCheckCapabilitiesTool } from "../../easyclaw/src/agents/tools/flowdown/flowdown-check-capabilities.js";
 import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";
 import { createJobCreateTool } from "../../plugin/src/tools/job-create.js";
 import { setSessionProjectId } from "easy/plugin-sdk/projects";

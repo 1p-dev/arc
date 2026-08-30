@@ -8,7 +8,7 @@ import {
   createFlowdownCheckCapabilitiesTool,
   inspectFlowdownOperatorPreflight,
   resolveFlowdownReferencePaths,
-} from "../../plugin/src/tools/flowdown-check-capabilities.js";
+} from "../../easyclaw/src/agents/tools/flowdown/flowdown-check-capabilities.js";
 
 const temporaryPaths: string[] = [];
 

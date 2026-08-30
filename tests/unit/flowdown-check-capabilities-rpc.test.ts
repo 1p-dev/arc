@@ -25,18 +25,18 @@ const workspaces = vi.hoisted(() => ({ get: vi.fn() }));
  */
 const inventory = vi.hoisted(() => ({ calls: [] as any[] }));
 
-vi.mock("easy/plugin-sdk/easy-workspaces", () => ({ workspaceGet: workspaces.get }));
 /**
- * `resolveFlowPath` lives in flowdown-lint and takes `workspaceGet` from the
- * manager directly, not through the seam above. Both doubles are needed or the
- * handler and the resolver disagree about which Workspaces exist -- and the
- * resolver, being the one that joins the path, is the one that matters here.
+ * One double covers both readers: the handler takes `workspaceGet` from the
+ * manager, and so does `resolveFlowPath` over in flowdown-lint. Before the move
+ * the handler reached it through easy/plugin-sdk/easy-workspaces and the
+ * resolver did not, so two doubles were needed and a single one left them
+ * disagreeing about which Workspaces exist.
  */
 vi.mock("../../easyclaw/src/workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   workspaceGet: workspaces.get,
 }));
-vi.mock("easy/plugin-sdk/easy-flowdown-tools", async (importOriginal) => {
+vi.mock("../../easyclaw/src/flowdown/capability-inventory.js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, any>>();
   return {
     ...actual,
@@ -48,7 +48,7 @@ vi.mock("easy/plugin-sdk/easy-flowdown-tools", async (importOriginal) => {
 });
 
 const { handleFlowdownCheckCapabilities } = await import(
-  "../../plugin/src/tools/flowdown-check-capabilities.js"
+  "../../easyclaw/src/agents/tools/flowdown/flowdown-check-capabilities.js"
 );
 
 const FLOW = `# Flow: Triage
