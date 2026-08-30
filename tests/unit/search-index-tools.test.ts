@@ -117,7 +117,7 @@ describe("search_query", () => {
     const result = await createSearchQueryTool().execute("call", { q: "needle" });
 
     expect(result).toMatchObject({ status: "error", error: "search_query_failed" });
-    expect(String((result as { message: string }).message)).toContain("500");
+    expect(String((result as unknown as { message: string }).message)).toContain("500");
   });
 
   it("searches for the empty string rather than refusing a missing query", async () => {
@@ -153,7 +153,7 @@ describe("search_index_status", () => {
     });
     // No watcher has been started in this process, and that is a null rather
     // than a missing key: the caller can tell "not watching" from "no answer".
-    expect((result as { watchers: unknown }).watchers).toBeNull();
+    expect((result as unknown as { watchers: unknown }).watchers).toBeNull();
     expect(captured[0]?.url).toBe("/admin/status");
   });
 
