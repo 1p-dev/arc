@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { newId } from "easy/plugin-sdk/easy-flowdown";
-import { workspaceList } from "easy/plugin-sdk/easy-workspaces";
-import { truncateForModel } from "easy/plugin-sdk/easy-infra";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { newId } from "./runs.js";
+import { workspaceList } from "../../workspaces/manager.js";
+import { truncateForModel } from "../../infra/truncate-for-model.js";
 
 export type FlowProviderKind = "cron" | "poller" | "webhook" | "listener" | "channel-message";
 export type FlowProviderState = "draft" | "active" | "disabled";

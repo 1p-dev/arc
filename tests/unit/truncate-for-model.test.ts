@@ -110,7 +110,7 @@ describe("turn-failures records a truncated error as truncated", () => {
 // otherwise asserted anywhere.
 describe("every #639 site still routes through the helper", () => {
   const sites: Array<{ file: string; caps: number[] }> = [
-    { file: "plugin/src/flowProviderRegistry.ts", caps: [300] },
+    { file: "easyclaw/src/flowdown/store/provider-registry.ts", caps: [300] },
     { file: "easyclaw/src/knowledge/memory-systems.ts", caps: [280, 120] },
     { file: "easyclaw/src/agents/template-registry.ts", caps: [400] },
     { file: "easyclaw/src/knowledge/sandbox-memory-search.ts", caps: [60] },

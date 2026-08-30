@@ -34,7 +34,7 @@ import {
   type IssuedFlowReadinessReport,
 } from "../flowReadinessRegistry.js";
 import { reconcileChannelProvidersOnce } from "../channelProviderReconciler.js";
-import { getFlowProvider, type FlowProvider } from "../flowProviderRegistry.js";
+import { getFlowProvider, type FlowProvider } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   channelEventMatches,
   flowTriggerSubscriptionCoveredByIngressContract,

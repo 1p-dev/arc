@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { FlowProvider } from "./flowProviderRegistry.js";
+import type { FlowProvider } from "easy/plugin-sdk/easy-flowdown-tools";
 
 export interface FlowProviderGrant {
   id: string;

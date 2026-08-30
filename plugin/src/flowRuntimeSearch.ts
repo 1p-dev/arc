@@ -24,7 +24,7 @@
  */
 
 import { newStemmer } from "snowball-stemmers";
-import { listFlowProviders, type FlowProvider } from "./flowProviderRegistry.js";
+import { listFlowProviders, type FlowProvider } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   getAllFlowTriggerSubscriptions,
 } from "./flowTriggerRuntime.js";

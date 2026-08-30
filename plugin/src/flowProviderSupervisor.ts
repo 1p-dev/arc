@@ -35,7 +35,7 @@ import {
   setFlowProviderRunPid,
   type FlowProvider,
   type FlowProviderRun,
-} from "./flowProviderRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./flowRuntimeLocalBridge.js";
 
 export interface StartFlowProviderParams {

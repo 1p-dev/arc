@@ -21,7 +21,7 @@ import {
   type FlowProviderRun,
   type FlowProviderRunStatus,
   type FlowProviderState,
-} from "./flowProviderRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import { executeInstalledFlowRuntimeCredentialRequest } from "./flowRuntimeGateway.js";
 import {
   getFlowProviderVaultBinding,

@@ -6,7 +6,7 @@
  * string in a fixture list, and nothing else.
  *
  * Chunk 17, lane 17B, series 17B-e. Written green against
- * `plugin/src/flowProviderRegistry.ts`, then repointed with it at
+ * `easyclaw/src/flowdown/store/provider-registry.ts`, then repointed with it at
  * `easyclaw/src/flowdown/store/provider-registry.ts`.
  *
  * What this module decides, from FLOW-PROVIDER-RUNTIME-SPEC: a provider is
@@ -56,7 +56,7 @@ import {
   updateFlowProviderEventDispatch,
   upsertChannelAdapterProvider,
   type FlowProvider,
-} from "../../plugin/src/flowProviderRegistry.js";
+} from "../../easyclaw/src/flowdown/store/provider-registry.js";
 
 let directory: string;
 
@@ -221,7 +221,7 @@ describe("disabling a provider records why", () => {
     // rather than the caller forgetting to.
     expect(
       readFileSync(
-        new URL("../../plugin/src/flowProviderRegistry.js", import.meta.url).pathname.replace(
+        new URL("../../easyclaw/src/flowdown/store/provider-registry.js", import.meta.url).pathname.replace(
           /\.js$/,
           ".ts",
         ),

@@ -33,7 +33,7 @@ import {
   setFlowProviderState,
   upsertChannelAdapterProvider,
   type FlowProvider,
-} from "./flowProviderRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import { listOperatorChannelAdapters } from "easy/plugin-sdk/easy-operator-channel";
 import { findChannelByAddress } from "easy/plugin-sdk/easy-flowdown";
 

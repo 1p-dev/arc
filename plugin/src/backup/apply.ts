@@ -43,7 +43,7 @@ import {
   type PortableFlowTriggerState,
 } from "./pack.js";
 import { mergeNoteContents } from "easy/plugin-sdk/easy-memory";
-import { getFlowProvider } from "../flowProviderRegistry.js";
+import { getFlowProvider } from "easy/plugin-sdk/easy-flowdown-tools";
 import { listFlows } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   flowTriggerRequiresStagedActivation,

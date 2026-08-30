@@ -23,7 +23,7 @@ import { listFlows, type FlowSummary } from "easy/plugin-sdk/easy-flowdown-tools
 import { getLatestSuccessfulFlowBuild, listContactLists } from "easy/plugin-sdk/easy-flowdown";
 import { assertFlowBuildArtifactIntegrity } from "../flowBuildArtifacts.js";
 import type { FlowTriggerRuntimeState } from "easy/plugin-sdk/easy-flowdown-tools";
-import { getFlowProvider, listFlowProviders } from "../flowProviderRegistry.js";
+import { getFlowProvider, listFlowProviders } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   getMemorySystem,
   listMemorySystems,

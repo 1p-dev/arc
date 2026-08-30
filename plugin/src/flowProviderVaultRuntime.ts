@@ -9,7 +9,7 @@ import {
   serialiseFlowVaultChildMetadata,
   type FlowVaultInvocationBinding,
 } from "./flowArtifactRunner.js";
-import type { FlowProvider, FlowProviderRun } from "./flowProviderRegistry.js";
+import type { FlowProvider, FlowProviderRun } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   DEFAULT_PROJECT_ID,
   getProject,

@@ -11,7 +11,7 @@ import {
   linkEntity,
   unlinkEntity,
 } from "easy/plugin-sdk/projects";
-import type { FlowProvider } from "../../plugin/src/flowProviderRegistry.js";
+import type { FlowProvider } from "../../easyclaw/src/flowdown/store/provider-registry.js";
 import type { FlowTriggerSubscription } from "../../easyclaw/src/flowdown/store/trigger-registry.js";
 import {
   clampFlowdownEvidenceSince,
