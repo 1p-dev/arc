@@ -1,17 +1,6 @@
-import {
-  deleteProject,
-  listProjects,
-  reconcileRequiredAgentProjectLinks,
-  resolveProjectIdByIdOrName,
-  updateProject,
-  type ProjectAvatar,
-} from "easy/plugin-sdk/projects";
-import { repairRequiredSystemAgentTags } from "easy/plugin-sdk/easy-projects-scope";
-import {
-  createProvisionedProject,
-  ensureProjectDefaults,
-  setManagedProjectDefaultWorkspace,
-} from "easy/plugin-sdk/projects";
+import { deleteProject, listProjects, reconcileRequiredAgentProjectLinks, resolveProjectIdByIdOrName, updateProject, type ProjectAvatar } from "../../projects/store.js";
+import { repairRequiredSystemAgentTags } from "../tags/store.js";
+import { createProvisionedProject, ensureProjectDefaults, setManagedProjectDefaultWorkspace } from "../../projects/setup.js";
 
 function required(value: unknown, error: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error(error);

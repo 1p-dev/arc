@@ -27,7 +27,7 @@ import {
   setSessionProjectId,
 } from "easy/plugin-sdk/projects";
 import { insertRun, saveJob } from "easy/plugin-sdk/easy-jobs";
-import { createProjectCurrentTool } from "../../plugin/src/tools/project-current.js";
+import { createProjectCurrentTool } from "../../easyclaw/src/agents/tools/project-current.js";
 import type { Job, Run } from "easy/plugin-sdk/easy-orchestration";
 import { recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
 

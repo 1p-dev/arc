@@ -95,18 +95,20 @@ import { createToolsManageTool } from "./tools/tools-manage.js";
 import { createSaveMemoryTool } from "easy/plugin-sdk/easy-memory";
 import { createMemorySystemCreateTool } from "easy/plugin-sdk/easy-knowledge";
 import { createMemorySystemRebuildFoldTool } from "easy/plugin-sdk/easy-knowledge";
-import { createProjectListTool } from "./tools/project-list.js";
-import { createProjectMembershipTool } from "./tools/project-membership.js";
+import {
+  createProjectAdminTool,
+  createProjectCurrentTool,
+  createProjectGetTool,
+  createProjectListTool,
+  createProjectMembershipTool,
+  createProjectSessionsTool,
+  createProjectSkillsAdminTool,
+  createProjectSkillsTool,
+} from "easy/plugin-sdk/easy-project-tools";
 import { createContextConnectionsTool } from "easy/plugin-sdk/easy-context-connections";
 import { createFoldSourcesTool } from "easy/plugin-sdk/easy-fold";
 import { createFoldStatusTool } from "easy/plugin-sdk/easy-fold";
 import { createFoldIndexingTool } from "easy/plugin-sdk/easy-fold";
-import { createProjectSessionsTool } from "./tools/project-sessions.js";
-import { createProjectGetTool } from "./tools/project-get.js";
-import { createProjectCurrentTool } from "./tools/project-current.js";
-import { createProjectAdminTool } from "./tools/project-admin.js";
-import { createProjectSkillsTool } from "./tools/project-skills.js";
-import { createProjectSkillsAdminTool } from "./tools/project-skills-admin.js";
 import {
   createMemorySystemDeleteTool,
   createMemorySystemListTool,

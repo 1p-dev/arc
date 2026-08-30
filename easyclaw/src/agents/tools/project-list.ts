@@ -1,4 +1,4 @@
-import { listProjects } from "easy/plugin-sdk/projects";
+import { listProjects } from "../../projects/store.js";
 
 export function createProjectListTool() {
   return {

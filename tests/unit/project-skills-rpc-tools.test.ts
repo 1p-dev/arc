@@ -11,8 +11,8 @@ import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/d
 import { createProjectSkill } from "../../easyclaw/src/plugin-sdk/projects.js";
 import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
 import { registerSkillsRpcs } from "../../plugin/src/rpc/skills.js";
-import { createProjectSkillsTool } from "../../plugin/src/tools/project-skills.js";
-import { createProjectSkillsAdminTool } from "../../plugin/src/tools/project-skills-admin.js";
+import { createProjectSkillsTool } from "../../easyclaw/src/agents/tools/project-skills.js";
+import { createProjectSkillsAdminTool } from "../../easyclaw/src/agents/tools/project-skills-admin.js";
 import { createSkillsLoadTool } from "../../easyclaw/src/agents/skills/tools/load-tool.js";
 import { createSkillsSearchTool } from "../../easyclaw/src/agents/skills/tools/search-tool.js";
 

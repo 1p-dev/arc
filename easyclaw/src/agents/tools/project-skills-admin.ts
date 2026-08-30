@@ -1,19 +1,5 @@
-import {
-  copyProjectSkill,
-  createProjectSkill,
-  deleteProjectSkillPermanently,
-  getSessionProjectId,
-  moveProjectSkill,
-  resolveProjectIdByIdOrName,
-  restoreTrashedProjectSkill,
-  setProjectSkillVisibility,
-  trashProjectSkill,
-  updateProjectSkill,
-  type ProjectSkillFileInput,
-  type ProjectSkillLibrary,
-  type ProjectSkillRef,
-  type ProjectSkillVisibility,
-} from "easy/plugin-sdk/projects";
+import { copyProjectSkill, createProjectSkill, deleteProjectSkillPermanently, moveProjectSkill, restoreTrashedProjectSkill, setProjectSkillVisibility, trashProjectSkill, updateProjectSkill, type ProjectSkillFileInput, type ProjectSkillLibrary, type ProjectSkillRef, type ProjectSkillVisibility } from "../../projects/skills-store.js";
+import { getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
 
 function required(value: unknown, code: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error(code);

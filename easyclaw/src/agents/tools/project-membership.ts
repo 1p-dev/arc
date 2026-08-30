@@ -1,13 +1,4 @@
-import {
-  assertProjectEntityType,
-  getSessionProjectId,
-  linkEntity,
-  listProjectsForEntity,
-  resolveProjectIdByIdOrName,
-  setEntityProjects,
-  unlinkEntity,
-  type ProjectEntityType,
-} from "easy/plugin-sdk/projects";
+import { assertProjectEntityType, getSessionProjectId, linkEntity, listProjectsForEntity, resolveProjectIdByIdOrName, setEntityProjects, unlinkEntity, type ProjectEntityType } from "../../projects/store.js";
 
 type ProjectMembershipAction = "list" | "add" | "remove" | "set";
 

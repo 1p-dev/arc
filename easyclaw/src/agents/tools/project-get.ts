@@ -1,11 +1,5 @@
-import {
-  assertProjectEntityType,
-  getProject,
-  getSessionProjectId,
-  listLinksForProject,
-  resolveProjectIdByIdOrName,
-} from "easy/plugin-sdk/projects";
-import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
+import { assertProjectEntityType, getProject, getSessionProjectId, listLinksForProject, resolveProjectIdByIdOrName } from "../../projects/store.js";
+import { workspaceGet } from "../../workspaces/manager.js";
 
 export function createProjectGetTool(sessionKey?: string) {
   return {

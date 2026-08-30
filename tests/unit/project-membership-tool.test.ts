@@ -28,11 +28,11 @@ import {
   setSessionProjectId,
   setSystemAgentIds,
 } from "easy/plugin-sdk/projects";
-import { createProjectMembershipTool } from "../../plugin/src/tools/project-membership.js";
-import { createProjectSessionsTool } from "../../plugin/src/tools/project-sessions.js";
-import { createProjectGetTool } from "../../plugin/src/tools/project-get.js";
-import { createProjectCurrentTool } from "../../plugin/src/tools/project-current.js";
-import { createProjectAdminTool } from "../../plugin/src/tools/project-admin.js";
+import { createProjectMembershipTool } from "../../easyclaw/src/agents/tools/project-membership.js";
+import { createProjectSessionsTool } from "../../easyclaw/src/agents/tools/project-sessions.js";
+import { createProjectGetTool } from "../../easyclaw/src/agents/tools/project-get.js";
+import { createProjectCurrentTool } from "../../easyclaw/src/agents/tools/project-current.js";
+import { createProjectAdminTool } from "../../easyclaw/src/agents/tools/project-admin.js";
 import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
 import {
   sessionIndexGetProjectId,

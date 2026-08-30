@@ -1,12 +1,6 @@
-import {
-  getProject,
-  getSessionProjectId,
-  resolveProjectIdByIdOrName,
-} from "easy/plugin-sdk/projects";
-import { changeSessionProjects } from "easy/plugin-sdk/easy-session-index";
-import {
-  sessionIndexGet,
-} from "easy/plugin-sdk/easy-session-index";
+import { getProject, getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
+import { changeSessionProjects } from "../../sessions/session-project-change.js";
+import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 
 type ProjectSessionsAction = "inspect" | "set";
 
