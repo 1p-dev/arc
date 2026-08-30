@@ -30,18 +30,18 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { parseFlow } from "../../../easyclaw/src/flowdown/lib/parser.js";
-import { describeFlowdownCorrectionMove } from "../flowdownCorrectionMove.js";
-
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-
-import { FLOWDOWN_COMPILER_AGENT_ID, verifyFlowdownOperatorPreflightPermit } from "../flowdownOperatorPreflight.js";
 import {
   bindFlowdownCompilePlan,
+  describeFlowdownCorrectionMove,
   findFlowdownRevisionResumeTarget,
   getFlowdownCompileDispatch,
   verifyFlowdownCompileContext,
   verifyFlowdownRevisionBase,
 } from "easy/plugin-sdk/easy-flowdown";
+
+import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
+
+import { FLOWDOWN_COMPILER_AGENT_ID, verifyFlowdownOperatorPreflightPermit } from "../flowdownOperatorPreflight.js";
 import {
   assertFlowdownModernBuildAcceptance,
   createFlowdownCompilerBuildAdmission,

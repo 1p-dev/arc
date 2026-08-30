@@ -52,7 +52,15 @@ import { authoriseRunMutation } from "./task-authorise.js";
 import { markWorkerInFlight } from "./worker-inflight-tracker.js";
 import { providerCapacityHold } from "../provider-capacity.js";
 import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "easy/plugin-sdk/easy-jobs";
-import { describeFlowdownCorrectionMove } from "../flowdownCorrectionMove.js";
+import {
+  describeFlowdownCorrectionMove,
+  type FlowdownCompileDispatchStage,
+  getFlowdownCompileDispatch,
+  releaseFlowdownCompileDispatch,
+  reserveFlowdownCompileDispatch,
+  verifyFlowdownCompileContext,
+  verifyFlowdownRevisionBase,
+} from "easy/plugin-sdk/easy-flowdown";
 import {
   classifyFlowdownCompileComplexity,
   FLOWDOWN_COMPILER_AGENT_ID,
@@ -64,14 +72,6 @@ import {
   classifyFlowdownIngress,
   type FlowdownIngressProfile,
 } from "../flowdownIngress.js";
-import {
-  type FlowdownCompileDispatchStage,
-  getFlowdownCompileDispatch,
-  releaseFlowdownCompileDispatch,
-  reserveFlowdownCompileDispatch,
-  verifyFlowdownCompileContext,
-  verifyFlowdownRevisionBase,
-} from "easy/plugin-sdk/easy-flowdown";
 
 const log = getTaggedLogger("task-spawn-worker");
 

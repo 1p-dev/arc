@@ -4,7 +4,7 @@ import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordT
 import type { MailboxMessage } from "easy/plugin-sdk/easy-orchestration";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { describeFlowdownCorrectionMove } from "../flowdownCorrectionMove.js";
+import { describeFlowdownCorrectionMove } from "easy/plugin-sdk/easy-flowdown";
 
 const log = getTaggedLogger("task-retry");
 

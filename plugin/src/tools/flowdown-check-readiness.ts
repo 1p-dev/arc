@@ -10,6 +10,7 @@ import {
   type ChannelDeliveryReadinessSnapshot,
   type ChannelIngressExpectation,
   type ChannelReadinessSnapshot,
+  checkFlowExecutionProjectBinding,
   digestFlowdownIngressContract,
   finaliseFlowReadinessReport,
   type FlowBuild,
@@ -44,7 +45,6 @@ import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
 import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
 import { resolveAgentFlowPath } from "./flowdown-lint.js";
-import { checkFlowExecutionProjectBinding } from "../flowExecutionProject.js";
 
 export type {
   ChannelIngressExpectation,

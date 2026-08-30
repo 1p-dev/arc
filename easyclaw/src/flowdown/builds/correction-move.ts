@@ -1,8 +1,7 @@
 import fs from "node:fs";
-
-import { getLatestSuccessfulFlowBuild } from "easy/plugin-sdk/easy-flowdown";
-import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
-import type { Job } from "easy/plugin-sdk/easy-orchestration";
+import type { Job } from "../../orchestration/types.js";
+import { parseFlow } from "../lib/parser.js";
+import { getLatestSuccessfulFlowBuild } from "./registry.js";
 
 /**
  * The one legal move out of "the accepted build is wrong" (#613).
@@ -45,11 +44,12 @@ export function describeFlowdownCorrectionMove(job: Job | null | undefined): str
 
   const runId = job.runs[job.runs.length - 1];
   return (
-    ` This flow already has accepted build ${build.id}.`
-    + " To correct it, call `job_run` on job " + job.id
-    + (runId ? ` with resumeRunId ${runId}` : "")
-    + " and a re-sealed workflow whose `operation` is \"revise\" and whose `baseBuildId` is"
-    + ` ${build.id}. That opens one fresh coding worker on the accepted build in a new run of this job,`
-    + " so nothing needs retrying and no second worker joins the finished one."
+    ` This flow already has accepted build ${build.id}.` +
+    " To correct it, call `job_run` on job " +
+    job.id +
+    (runId ? ` with resumeRunId ${runId}` : "") +
+    ' and a re-sealed workflow whose `operation` is "revise" and whose `baseBuildId` is' +
+    ` ${build.id}. That opens one fresh coding worker on the accepted build in a new run of this job,` +
+    " so nothing needs retrying and no second worker joins the finished one."
   );
 }

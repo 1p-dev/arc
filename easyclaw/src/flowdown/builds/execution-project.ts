@@ -1,5 +1,5 @@
-import { type FlowBuild } from "easy/plugin-sdk/easy-flowdown";
-import { flowProjectEntityId, getProject, getProjectLink } from "easy/plugin-sdk/projects";
+import { flowProjectEntityId, getProject, getProjectLink } from "../../projects/store.js";
+import { type FlowBuild } from "./registry.js";
 
 export type FlowExecutionProjectBindingStatus =
   | "bound"
@@ -14,10 +14,7 @@ export type FlowExecutionProjectBindingCheck = {
   message: string;
 };
 
-type FlowExecutionProjectBuild = Pick<
-  FlowBuild,
-  "workspaceId" | "flowName" | "executionProjectId"
->;
+type FlowExecutionProjectBuild = Pick<FlowBuild, "workspaceId" | "flowName" | "executionProjectId">;
 
 /**
  * Check the durable project authority sealed onto an accepted build.
@@ -35,7 +32,8 @@ export function checkFlowExecutionProjectBinding(
       ok: false,
       status: "missing",
       projectId: null,
-      message: "The accepted build has no execution Project. Rebuild the flow from its intended Project.",
+      message:
+        "The accepted build has no execution Project. Rebuild the flow from its intended Project.",
     };
   }
   if (!getProject(projectId)) {

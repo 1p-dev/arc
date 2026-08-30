@@ -1,6 +1,7 @@
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import nodePath from "node:path";
 import {
+  checkFlowExecutionProjectBinding,
   computeFlowSourceHash,
   digestFlowdownIngressContract,
   findChannelByAddress,
@@ -27,7 +28,6 @@ import { verifyIssuedFlowActivationReadinessReport } from "./flowReadinessRegist
 import { webhookSubscriptionCoveredByIngressExpectation } from "./flowWebhookScope.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { releaseConversationLock } from "easy/plugin-sdk/easy-operator-channel";
-import { checkFlowExecutionProjectBinding } from "./flowExecutionProject.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
