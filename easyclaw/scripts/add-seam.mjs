@@ -102,13 +102,21 @@ const isMigrationSeam = (name) => name.startsWith("easy-");
 // ---------------------------------------------------------------- reads ----
 
 /**
- * Subpaths plugin/src IMPORTS, so we know which registrations are mandatory.
+ * Subpaths the PLUGIN imports, so we know which registrations are mandatory.
  *
  * `.d.ts` files are skipped and the match is anchored on an import form. A bare
  * string search counts `declare module "easy/plugin-sdk/plugin-entry"` as an
  * import of itself, and the check then demands a harness mock for a subpath the
  * plugin only declares -- which is how this tool first reported four gaps that
  * were its own.
+ *
+ * `plugin/index.ts` and `plugin/scripts` are scanned as well as `plugin/src`,
+ * for the reason recorded over `generate-sdk-mocks.mjs`: a seam whose only
+ * consumer is the plugin ROOT file read as "not imported", so `--check` asked
+ * for no harness mock and `--check-all` answered zero gaps while
+ * `easy-agent-management` and `easy-llm-capture-hooks` had no mock at all.
+ * A tool that cannot see a consumer reports the absence of a requirement, not
+ * a gap, which is the quietest way for this check to be wrong.
  */
 function pluginImportedSubpaths() {
   const found = new Set();
@@ -124,6 +132,11 @@ function pluginImportedSubpaths() {
     }
   };
   walk(paths.pluginSrc);
+  walk(path.join(ROOT, "plugin/scripts"));
+  const rootEntry = path.join(ROOT, "plugin/index.ts");
+  if (fs.existsSync(rootEntry)) {
+    for (const match of read(rootEntry).matchAll(spec)) found.add(match[1]);
+  }
   return found;
 }
 
