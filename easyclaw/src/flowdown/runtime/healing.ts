@@ -1,23 +1,17 @@
-import type { FlowEvent, FlowRun } from "../../easyclaw/src/flowdown/lib/types.js";
-import {
-  appendRuntimeEvent,
-  type FlowBuild,
-  getFlowBuild,
-  getRun,
-  listEvents,
-  newId,
-  takeCallerInputRefusal,
-} from "easy/plugin-sdk/easy-flowdown";
+import type { FlowEvent, FlowRun } from "../lib/types.js";
+import { appendRuntimeEvent, getRun, listEvents, newId } from "../store/runs.js";
+import { type FlowBuild, getFlowBuild } from "../builds/registry.js";
+import { takeCallerInputRefusal } from "./local-bridge.js";
 import { extractLastAssistantText } from "./subagent-messages.js";
 import {
   createLoopbackGatewaySubagentBackend,
   shouldFallbackToLoopbackSubagent,
-} from "easy/plugin-sdk/easy-gateway";
+} from "../../gateway/loopback/subagent-backend.js";
 import {
   getFlowRuntimeHealingHost,
   type FlowRuntimeHealingHost,
   type FlowRuntimeHealingSubagentBackend,
-} from "easy/plugin-sdk/easy-flowdown";
+} from "./healing-host.js";
 
 export interface RequestFlowRunHealingParams {
   runId: string;

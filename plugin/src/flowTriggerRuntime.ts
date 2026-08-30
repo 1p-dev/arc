@@ -18,6 +18,7 @@ import {
   getLatestSuccessfulFlowBuild,
   normaliseMessageReceivedEvent,
   publishEvent,
+  requestFlowRunHealing,
   startArtifactRun,
 } from "easy/plugin-sdk/easy-flowdown";
 import {
@@ -32,7 +33,6 @@ import {
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
 } from "easy/plugin-sdk/easy-flowdown-tools";
-import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { releaseConversationLock } from "easy/plugin-sdk/easy-operator-channel";
 
 /** A three-line generic guard, kept local rather than exported across the seam. */

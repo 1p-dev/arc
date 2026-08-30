@@ -31,6 +31,7 @@ import {
   countRuns,
   createFlowBuild,
   dryOpenFlowVaultBindings,
+  extractLastAssistantText,
   FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
   FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV,
   FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
@@ -52,6 +53,7 @@ import {
   readFlowBuildVaultBindings,
   rebaseFlowArtifact,
   releaseFlowVaultInvocationBinding,
+  requestFlowRunHealing,
   resolveAcceptanceRuntimeFixtures,
   resolveAcceptanceSmokeCases,
   runIsolatedFlowCheck,
@@ -88,8 +90,6 @@ import {
   type FlowShape,
 } from "../../easyclaw/src/flowdown/lib/types.js";
 import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
-import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
-import { extractLastAssistantText } from "./subagent-messages.js";
 import { resolveStartInvocation, sourceDeclaresEntryPoint } from "./runtime/flowRunsTool.js";
 import {
   askOperator,

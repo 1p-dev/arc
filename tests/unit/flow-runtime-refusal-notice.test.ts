@@ -25,7 +25,7 @@ import {
 // would pass without the notice ever being produced.
 const notices: string[] = [];
 
-const { requestFlowRunHealing } = await import("../../plugin/src/flowRuntimeHealing.js");
+const { requestFlowRunHealing } = await import("../../easyclaw/src/flowdown/runtime/healing.js");
 const { recordCallerInputRefusalForTests } = await import("../../easyclaw/src/flowdown/runtime/local-bridge.js");
 
 let tmpDir: string;

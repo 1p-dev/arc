@@ -5,7 +5,7 @@ import * as nodePath from "node:path";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { createRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
-import { requestFlowRunHealing } from "../../plugin/src/flowRuntimeHealing.js";
+import { requestFlowRunHealing } from "../../easyclaw/src/flowdown/runtime/healing.js";
 import {
   clearFlowRuntimeHealingHostForTests,
   getFlowRuntimeHealingHost,
