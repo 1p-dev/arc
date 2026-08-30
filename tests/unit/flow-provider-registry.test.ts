@@ -221,10 +221,10 @@ describe("disabling a provider records why", () => {
     // rather than the caller forgetting to.
     expect(
       readFileSync(
-        new URL("../../easyclaw/src/flowdown/store/provider-registry.js", import.meta.url).pathname.replace(
-          /\.js$/,
-          ".ts",
-        ),
+        new URL(
+          "../../easyclaw/src/flowdown/store/provider-registry.js",
+          import.meta.url,
+        ).pathname.replace(/\.js$/, ".ts"),
         "utf-8",
       ),
     ).toContain("approvedBy: null,");
