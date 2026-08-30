@@ -15,14 +15,15 @@
  * rclone stats shapes below are theirs alone.
  *
  * Pinned by tests/unit/workspace-mount-progress.test.ts (progress) and
- * tests/unit/workspace-mount-history-rpc.test.ts (history and resync).
+ * tests/unit/workspace-mount-history-rpc.test.ts (history and resync, plus the
+ * parameter guard all three share).
  */
 
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import { workspaceSyncAll } from "../../workspaces/manager.js";
 import { classifySyncError } from "../../workspaces/mounts.js";
 import { rcloneRc, refreshSyncOperation } from "../../workspaces/sync.js";
-import type { GatewayRequestHandlers } from "./types.js";
+import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 // Mount-level UI actions owned by the workspaces agent:
 //   workspace.mount.progress -- live transfer stats for a mount's running sync
@@ -51,9 +52,48 @@ type RcloneGroupStats = {
 };
 
 
+/**
+ * Both ids are bound straight into the ownership lookup below, and
+ * better-sqlite3 refuses to bind a missing one with `Provided value cannot be
+ * bound to SQLite parameter 2.` -- a driver sentence that names an argument
+ * position in a query the caller never saw. Each method's catch then returned
+ * it as its own `*_failed` code, and once refusal sentences began reaching CLI
+ * callers and plugin subagents that string is what an operator read
+ * (verify-43).
+ *
+ * All three methods take the same pair and all three had the same gap, so the
+ * check is theirs jointly. The values are validated and passed through
+ * UNTRIMMED: a padded id is a caller's own string and must keep resolving to
+ * the same row (or to the same "Cloud folder not found.") as before.
+ */
+function requireMountTarget(
+  params: unknown,
+  respond: RespondFn,
+): { workspaceId: string; mountId: string } | null {
+  const { workspaceId, mountId } = (params ?? {}) as {
+    workspaceId?: unknown;
+    mountId?: unknown;
+  };
+  for (const [name, value] of [
+    ["workspaceId", workspaceId],
+    ["mountId", mountId],
+  ] as const) {
+    if (typeof value !== "string" || value.trim().length === 0) {
+      respond(false, {
+        error: "missing_param",
+        message: `${name} is required.`,
+      });
+      return null;
+    }
+  }
+  return { workspaceId: workspaceId as string, mountId: mountId as string };
+}
+
 export const workspaceMountActionHandlers: GatewayRequestHandlers = {
   "workspace.mount.progress": async ({ params, respond }) => {
-    const { workspaceId, mountId } = params as { workspaceId: string; mountId: string };
+    const target = requireMountTarget(params, respond);
+    if (!target) return;
+    const { workspaceId, mountId } = target;
     try {
       const db = getDb();
       // Scope to the caller's workspace -- sync_operations has no workspaceId
@@ -132,7 +172,10 @@ export const workspaceMountActionHandlers: GatewayRequestHandlers = {
     }
   },
   "workspace.mount.history": async ({ params, respond }) => {
-    const { workspaceId, mountId, limit } = params as { workspaceId: string; mountId: string; limit?: number };
+    const target = requireMountTarget(params, respond);
+    if (!target) return;
+    const { workspaceId, mountId } = target;
+    const { limit } = params as { limit?: number };
     try {
       const db = getDb();
       const mount = db
@@ -174,7 +217,9 @@ export const workspaceMountActionHandlers: GatewayRequestHandlers = {
     }
   },
   "workspace.mount.resync": async ({ params, respond }) => {
-    const { workspaceId, mountId } = params as { workspaceId: string; mountId: string };
+    const target = requireMountTarget(params, respond);
+    if (!target) return;
+    const { workspaceId, mountId } = target;
     try {
       const db = getDb();
       const mount = db

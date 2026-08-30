@@ -198,3 +198,67 @@ describe("workspace.mount.resync", () => {
     expect(payload).toMatchObject({ error: "mount_point_not_found" });
   });
 });
+
+/**
+ * verify-43: both ids are bound straight into the mount-ownership lookup, so a
+ * call missing one made better-sqlite3 refuse the bind and each method returned
+ * its own `*_failed` code carrying `Provided value cannot be bound to SQLite
+ * parameter 2.` -- a driver sentence naming an argument position in a query the
+ * caller never saw. Harmless while refusal sentences were being swallowed;
+ * an operator reads it now.
+ */
+describe("the mount methods refuse a call that names no target", () => {
+  const methods = [
+    "workspace.mount.resync",
+    "workspace.mount.history",
+    "workspace.mount.progress",
+  ] as const;
+
+  it.each(methods)("%s says which argument is missing", async (method) => {
+    seedMount("ws-1", "mount-1");
+
+    const [okNoWorkspace, missingWorkspace] = await call(method, { mountId: "mount-1" });
+    expect(okNoWorkspace).toBe(false);
+    expect(missingWorkspace).toEqual({
+      error: "missing_param",
+      message: "workspaceId is required.",
+    });
+
+    const [okNoMount, missingMount] = await call(method, { workspaceId: "ws-1" });
+    expect(okNoMount).toBe(false);
+    expect(missingMount).toEqual({ error: "missing_param", message: "mountId is required." });
+
+    // A blank id is not a valid id either, and refusing it beats the
+    // "Cloud folder not found." a lookup on "" would have answered.
+    const [okBlank, blank] = await call(method, { workspaceId: "  ", mountId: "mount-1" });
+    expect(okBlank).toBe(false);
+    expect(blank).toEqual({ error: "missing_param", message: "workspaceId is required." });
+
+    // The string nobody should ever read again.
+    for (const payload of [missingWorkspace, missingMount, blank]) {
+      expect(JSON.stringify(payload)).not.toMatch(/SQLite parameter/);
+    }
+  });
+
+  // The control. Without it the guard could refuse everything and the cases
+  // above would still pass: each method must still reach the store and answer
+  // from it for a well-formed call.
+  it.each(methods)("%s still reaches the store when both ids are given", async (method) => {
+    seedMount("ws-1", "mount-1");
+
+    const [ok, payload] = await call(method, { workspaceId: "ws-1", mountId: "mount-1" });
+
+    expect(ok).toBe(true);
+    expect(payload).not.toMatchObject({ error: "missing_param" });
+
+    // And the ownership check still runs, on a mount that exists but is not
+    // this workspace's -- proving the guard did not replace it.
+    seedMount("ws-2", "mount-theirs");
+    const [okTheirs, theirs] = await call(method, {
+      workspaceId: "ws-1",
+      mountId: "mount-theirs",
+    });
+    expect(okTheirs).toBe(false);
+    expect(theirs).toMatchObject({ error: "mount_point_not_found" });
+  });
+});
