@@ -32,7 +32,7 @@ import {
   clearAutoBumpPending,
   markAutoBumpPending,
   peekAutoBumpPending,
-} from "./tools/auto-bump-pending.js";
+} from "easy/plugin-sdk/easy-announce-suppression";
 
 /**
  * Marker prefix for the reminder message. Mirrors `[[oc:tools-loaded]]`

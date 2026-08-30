@@ -1,5 +1,5 @@
 /**
- * The in-flight worker tracker (chunk 19 pin, written before the module moves).
+ * The in-flight worker tracker.
  *
  * A coordinator dispatches a task with `task_spawn_worker` and ends its turn
  * while the worker runs. Every run-end reads as "subagent task completed" to
@@ -24,7 +24,7 @@ import {
   clearWorkerInFlight,
   hasInFlightWorker,
   markWorkerInFlight,
-} from "../../plugin/src/tools/worker-inflight-tracker.js";
+} from "./worker-inflight.js";
 
 const COORD = "agent:coordinator:job-1:run-1";
 const OTHER_COORD = "agent:coordinator:job-2:run-1";

@@ -5,7 +5,7 @@ import {
   clearAutoContinuationPending,
   markAutoContinuationPending,
   peekAutoContinuationPending,
-} from "../../plugin/src/tools/auto-bump-pending.js";
+} from "../../easyclaw/src/agents/announce-suppression/auto-bump.js";
 import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
 
 vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", () => ({

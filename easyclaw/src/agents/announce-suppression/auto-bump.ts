@@ -10,16 +10,18 @@
 // but the event still pollutes the activity log and can confuse less
 // defensive consumers.
 //
-// This module is the signal channel between our `tools_load` (plugin side)
-// and EasyClaw's `runSubagentAnnounceFlow` (G1 fork side). When tools_load
-// schedules a follow-up, it marks the sessionKey here. When the follow-up
-// actually starts, it clears the mark. The G1 patch reads the mark via
-// `globalThis.__g1_hasAutoBumpPending` and skips the announce when a
-// follow-up is in flight.
+// This module is the signal channel between whoever schedules a follow-up and
+// `runSubagentAnnounceFlow`. The scheduler marks the sessionKey here; when the
+// follow-up actually starts, the mark is cleared. The announce flow reads the
+// mark and skips the announce while a follow-up is in flight.
 //
-// Why globalThis: EasyClaw can't import from plugins (architectural
-// boundary). The patch needs a runtime hook visible from both sides, and
-// the gateway runs in a single process so a module-level marker works.
+// It used to publish those readers on globalThis, because the gateway could
+// not import from a plugin. The module is gateway code now: the announce flow
+// and the auto-continuation reader import it directly, and the plugin files
+// that still write it reach it through
+// `easy/plugin-sdk/easy-jobs-orchestration`.
+
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 interface PendingEntry {
   followUpRunId?: string;
@@ -33,26 +35,24 @@ export interface AutoContinuationPending {
   expiresAt: number;
 }
 
-// EasyClaw evaluates the plugin bundle once per context (gateway methods vs
-// hooks vs tools), and the globalThis function installs below are
-// first-evaluation-wins closures over THESE maps. With module-local maps, a
-// tools_load executing in a later evaluation marked its own instance's map
-// while the installed global read the first instance's -- the fork-side
-// readers (announce suppression, the voice stream continuation span) saw no
-// marker at all. Anchor the maps on globalThis so every evaluation shares
-// one state, same pattern as the worker-inflight tracker and the
-// voice-session registry.
+// The plugin loader evaluates this module a second time behind the seam. With
+// module-local maps a writer in one evaluation marked its own instance's map
+// while the readers held the other's -- announce suppression and the voice
+// stream continuation span saw no marker at all. One process-wide slot makes
+// every evaluation share one state, same pattern as the worker-inflight
+// tracker beside it and the voice-session registry.
 type AutoBumpSharedState = {
   pending: Map<string, PendingEntry>;
   autoContinuationPending: Map<string, AutoContinuationPending>;
 };
 
-const _g = globalThis as Record<string, unknown>;
-const _autoBumpState: AutoBumpSharedState = (_g.__g1_autoBumpState as AutoBumpSharedState) ?? {
-  pending: new Map<string, PendingEntry>(),
-  autoContinuationPending: new Map<string, AutoContinuationPending>(),
-};
-_g.__g1_autoBumpState = _autoBumpState;
+const _autoBumpState: AutoBumpSharedState = resolveGlobalSingleton(
+  Symbol.for("easy.announce-suppression.auto-bump"),
+  () => ({
+    pending: new Map<string, PendingEntry>(),
+    autoContinuationPending: new Map<string, AutoContinuationPending>(),
+  }),
+);
 
 const PENDING: Map<string, PendingEntry> = _autoBumpState.pending;
 const AUTO_CONTINUATION_PENDING: Map<string, AutoContinuationPending> = _autoBumpState.autoContinuationPending;
@@ -119,8 +119,8 @@ export function peekAutoContinuationPending(sessionKey: string): AutoContinuatio
 }
 
 /**
- * Has the session got a pending auto-bump follow-up? Read by the G1 patch
- * via globalThis to decide whether to defer the announce.
+ * Has the session got a pending auto-bump follow-up? Read by the announce
+ * flow to decide whether to defer the announce.
  *
  * CONSUME-ON-READ: returning true also clears the marker. The very next
  * announce check on the same session (which will be the auto-bump follow-up's
@@ -153,17 +153,4 @@ export function peekAutoBumpPending(sessionKey: string): boolean {
   const entry = PENDING.get(sessionKey);
   if (!entry) return false;
   return Date.now() - entry.scheduledAt <= PENDING_TTL_MS;
-}
-
-// Install on globalThis so the EasyClaw G1 patch can read without
-// importing from plugins. Idempotent.
-const g = globalThis as Record<string, unknown>;
-if (typeof g.__g1_hasAutoBumpPending !== "function") {
-  g.__g1_hasAutoBumpPending = hasAutoBumpPending;
-}
-if (typeof g.__g1_peekAutoContinuationPending !== "function") {
-  g.__g1_peekAutoContinuationPending = peekAutoContinuationPending;
-}
-if (typeof g.__g1_clearAutoContinuationPending !== "function") {
-  g.__g1_clearAutoContinuationPending = clearAutoContinuationPending;
 }

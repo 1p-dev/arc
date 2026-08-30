@@ -3,7 +3,7 @@ import { appendActivity, buildActivity, getJob, listTasks, recordTaskSession, sa
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { authoriseTaskMutation, refusedContent } from "easy/plugin-sdk/easy-jobs-core";
-import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
+import { clearWorkerInFlight } from "easy/plugin-sdk/easy-announce-suppression";
 import { markWorkerTerminal, workerCancellationRequested } from "easy/plugin-sdk/easy-jobs";
 
 const log = getTaggedLogger("task-drop");

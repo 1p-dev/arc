@@ -13,6 +13,20 @@ const persistGatewaySessionLifecycleEventMock = vi.fn();
 const noteGatewayInterruptedRunMock = vi.hoisted(() => vi.fn());
 const markRunEndedMock = vi.hoisted(() => vi.fn());
 
+// The auto-continuation marker is gateway state now (chunk 19 moved it out of
+// the plugin, and the globalThis functions it used to publish went with it),
+// so these cases double the module the reader binds rather than the bridge.
+const autoContinuation = vi.hoisted(() => ({
+  peek: vi.fn<(sessionKey: string) => unknown>(() => null),
+  clear: vi.fn<(sessionKey: string, continuationId: string) => void>(),
+}));
+
+vi.mock("../agents/announce-suppression/auto-bump.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/announce-suppression/auto-bump.js")>()),
+  peekAutoContinuationPending: autoContinuation.peek,
+  clearAutoContinuationPending: autoContinuation.clear,
+}));
+
 vi.mock("./active-runs.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./active-runs.js")>()),
   noteGatewayInterruptedRun: noteGatewayInterruptedRunMock,
@@ -50,17 +64,13 @@ vi.mock("../infra/sentry-visibility.js", async (importOriginal) => ({
 }));
 
 describe("agent event handler", () => {
-  let originalAutoContinuationLookup: unknown;
-  let originalAutoContinuationClear: unknown;
 
   beforeEach(() => {
     resetAllLanes();
     noteGatewayInterruptedRunMock.mockClear();
     markRunEndedMock.mockClear();
-    originalAutoContinuationLookup = (globalThis as Record<string, unknown>)
-      .__g1_peekAutoContinuationPending;
-    originalAutoContinuationClear = (globalThis as Record<string, unknown>)
-      .__g1_clearAutoContinuationPending;
+    autoContinuation.peek.mockReset().mockReturnValue(null);
+    autoContinuation.clear.mockReset();
     vi.mocked(loadConfig).mockReturnValue({});
     vi.mocked(resolveSentryVisibility).mockReturnValue({
       showOk: false,
@@ -74,18 +84,6 @@ describe("agent event handler", () => {
   afterEach(async () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
     resetAgentRunContextForTest();
-    if (originalAutoContinuationLookup === undefined) {
-      delete (globalThis as Record<string, unknown>).__g1_peekAutoContinuationPending;
-    } else {
-      (globalThis as Record<string, unknown>).__g1_peekAutoContinuationPending =
-        originalAutoContinuationLookup;
-    }
-    if (originalAutoContinuationClear === undefined) {
-      delete (globalThis as Record<string, unknown>).__g1_clearAutoContinuationPending;
-    } else {
-      (globalThis as Record<string, unknown>).__g1_clearAutoContinuationPending =
-        originalAutoContinuationClear;
-    }
   });
 
   function createHarness(params?: {
@@ -358,8 +356,10 @@ describe("agent event handler", () => {
     const onTeamChatTerminalFailure = vi.fn();
     const { handler } = createHarness({ onTeamChatTerminalFailure });
     registerTeamChatRun("run-team-continuation");
-    (globalThis as Record<string, unknown>).__g1_peekAutoContinuationPending = () => ({
+    autoContinuation.peek.mockReturnValue({
       kind: "tools_load",
+      continuationId: "continuation-pending",
+      scheduledAt: Date.now(),
       expiresAt: Date.now() + 10_000,
     });
 
@@ -375,8 +375,7 @@ describe("agent event handler", () => {
   });
 
   it("does not clear a pending tools-load continuation for an uncorrelated run", () => {
-    const clear = vi.fn();
-    (globalThis as Record<string, unknown>).__g1_clearAutoContinuationPending = clear;
+    const clear = autoContinuation.clear;
     const { handler } = createHarness();
     registerAgentRunContext("run-user", {
       sessionKey: "agent:main:main",
@@ -413,8 +412,7 @@ describe("agent event handler", () => {
   });
 
   it("clears only the correlated tools-load continuation when that run starts", () => {
-    const clear = vi.fn();
-    (globalThis as Record<string, unknown>).__g1_clearAutoContinuationPending = clear;
+    const clear = autoContinuation.clear;
     const { handler } = createHarness();
     registerAgentRunContext("run-tools-load", {
       sessionKey: "agent:main:main",

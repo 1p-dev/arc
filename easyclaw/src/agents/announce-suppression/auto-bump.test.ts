@@ -1,5 +1,5 @@
 /**
- * The auto-bump / auto-continuation markers (chunk 19 pin, before the move).
+ * The auto-bump / auto-continuation markers.
  *
  * A worker that calls `tools_load` ends its turn with NO_REPLY so the platform
  * can re-fire with the freshly loaded tools attached. The announce flow reads
@@ -29,7 +29,7 @@ import {
   markAutoContinuationPending,
   peekAutoBumpPending,
   peekAutoContinuationPending,
-} from "../../plugin/src/tools/auto-bump-pending.js";
+} from "./auto-bump.js";
 
 const SESSION = "agent:worker:job-1:task-a";
 const OTHER = "agent:worker:job-1:task-b";

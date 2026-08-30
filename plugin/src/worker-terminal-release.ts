@@ -21,7 +21,7 @@
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "./coordinator-wake.js";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { appendActivity, buildActivity, findClaimedTasksForSession, recordTaskSession, updateTaskFields } from "easy/plugin-sdk/easy-jobs";
-import { clearWorkerInFlight } from "./tools/worker-inflight-tracker.js";
+import { clearWorkerInFlight } from "easy/plugin-sdk/easy-announce-suppression";
 import { getWorkerRunBySession, workerStatusFromHookOutcome } from "easy/plugin-sdk/easy-jobs";
 
 const log = getTaggedLogger("worker-terminal-release");

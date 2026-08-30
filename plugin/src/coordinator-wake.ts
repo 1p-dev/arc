@@ -31,7 +31,7 @@
 import { randomUUID } from "node:crypto";
 
 import { listRuns, listTasks } from "easy/plugin-sdk/easy-jobs";
-import { markAutoBumpPending } from "./tools/auto-bump-pending.js";
+import { markAutoBumpPending } from "easy/plugin-sdk/easy-announce-suppression";
 import { type TaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { getWorkerRunBySession } from "easy/plugin-sdk/easy-jobs";
 

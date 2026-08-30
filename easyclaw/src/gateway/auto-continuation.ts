@@ -1,3 +1,7 @@
+import {
+  clearAutoContinuationPending as clearPendingContinuation,
+  peekAutoContinuationPending as peekPendingContinuation,
+} from "../agents/announce-suppression/auto-bump.js";
 import { normalizeInputProvenance } from "../sessions/input-provenance.js";
 
 export interface AutoContinuationPending {
@@ -7,40 +11,19 @@ export interface AutoContinuationPending {
   expiresAt?: number;
 }
 
-type AutoContinuationGlobal = typeof globalThis & {
-  __g1_peekAutoContinuationPending?: (sessionKey: string) => unknown;
-  __g1_clearAutoContinuationPending?: (sessionKey: string, continuationId: string) => void;
-};
-
-function finiteNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function normalizeAutoContinuationPending(raw: unknown): AutoContinuationPending | null {
-  if (!raw || typeof raw !== "object") return null;
-  const entry = raw as Record<string, unknown>;
-  const kind = typeof entry.kind === "string" && entry.kind.trim() ? entry.kind.trim() : "";
-  if (!kind) return null;
-  const scheduledAt = finiteNumber(entry.scheduledAt);
-  const expiresAt = finiteNumber(entry.expiresAt);
-  const continuationId =
-    typeof entry.continuationId === "string" && entry.continuationId.trim()
-      ? entry.continuationId.trim()
-      : undefined;
-  if (expiresAt !== undefined && Date.now() > expiresAt) return null;
-  return {
-    kind,
-    ...(continuationId ? { continuationId } : {}),
-    ...(scheduledAt !== undefined ? { scheduledAt } : {}),
-    ...(expiresAt !== undefined ? { expiresAt } : {}),
-  };
-}
-
+/**
+ * The pending auto-continuation for a session, or null.
+ *
+ * The marker is owned by `agents/announce-suppression/auto-bump.ts`, which
+ * drops it once its two-minute window has passed. This used to reach it
+ * through a `globalThis` function the plugin installed, with a normaliser
+ * here because the value crossed an untyped boundary; the module is gateway
+ * code now and the boundary is gone. The try/catch stays: a reader on the
+ * per-turn path must not throw out of a chat turn over a missing marker.
+ */
 export function peekAutoContinuationPending(sessionKey: string): AutoContinuationPending | null {
-  const fn = (globalThis as AutoContinuationGlobal).__g1_peekAutoContinuationPending;
-  if (typeof fn !== "function") return null;
   try {
-    return normalizeAutoContinuationPending(fn(sessionKey));
+    return peekPendingContinuation(sessionKey);
   } catch {
     return null;
   }
@@ -65,11 +48,9 @@ export function classifyToolsLoadContinuation(
 }
 
 export function clearAutoContinuationPending(sessionKey: string, continuationId: string): void {
-  const fn = (globalThis as AutoContinuationGlobal).__g1_clearAutoContinuationPending;
-  if (typeof fn !== "function") return;
   try {
-    fn(sessionKey, continuationId);
+    clearPendingContinuation(sessionKey, continuationId);
   } catch {
-    // Best-effort bridge to plugin-owned state.
+    // Best effort: clearing a marker is never worth failing a turn for.
   }
 }

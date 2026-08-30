@@ -49,7 +49,7 @@ import type { Job } from "easy/plugin-sdk/easy-orchestration";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { governorCheck, providerCapacityHold } from "easy/plugin-sdk/easy-jobs-orchestration";
 import { authoriseRunMutation } from "easy/plugin-sdk/easy-jobs-core";
-import { markWorkerInFlight } from "./worker-inflight-tracker.js";
+import { markWorkerInFlight } from "easy/plugin-sdk/easy-announce-suppression";
 import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "easy/plugin-sdk/easy-jobs";
 import {
   describeFlowdownCorrectionMove,
@@ -660,7 +660,7 @@ export function createTaskSpawnWorkerTool(
         // dispatch turn cannot post a false "task completed" announce to the
         // operator chat.
         // Cleared when the worker calls task_complete/fail/drop. See
-        // worker-inflight-tracker.ts + patches/suppress-coordinator-yield-announce.md.
+        // announce-suppression/worker-inflight.ts + the record beside it.
         markWorkerInFlight(callerSessionKey, workerSessionKey);
 
         // Fetch the freshly claimed task so the response shows the

@@ -1,4 +1,6 @@
 import { resolveQueueSettings } from "../auto-reply/reply/queue.js";
+import { hasAutoBumpPending } from "./announce-suppression/auto-bump.js";
+import { hasInFlightWorker } from "./announce-suppression/worker-inflight.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH } from "../config/agent-limits.js";
 import { loadConfig } from "../config/config.js";
@@ -1336,41 +1338,31 @@ export async function runSubagentAnnounceFlow(params: {
   const expectsCompletionMessage = params.expectsCompletionMessage === true;
   const announceType = params.announceType ?? "subagent task";
   let shouldDeleteChildSession = params.cleanup === "delete";
-  // [G1 PATCH] Suppress this announce when an auto-bump follow-up run is
-  // scheduled on the same session. The run-end we're being asked to
-  // announce is the auto-bump preamble (worker called tools_load and
-  // ended its turn with NO_REPLY so the platform can re-fire with the
-  // freshly-loaded tools attached). The follow-up run will fire its own
-  // announce when the worker actually finishes the real task. The marker
-  // is published by the plugin's tools_load on globalThis; absent
-  // marker = normal announce. Keep the cleanup decision unchanged --
-  // only the announce is deferred.
-  // See: plugin/src/tools/auto-bump-pending.ts (signal source).
-  const hasAutoBumpPending = (globalThis as Record<string, unknown>).__g1_hasAutoBumpPending;
-  if (
-    typeof hasAutoBumpPending === "function" &&
-    (hasAutoBumpPending as (k: string) => boolean)(params.childSessionKey)
-  ) {
+  // Suppress this announce when an auto-bump follow-up run is scheduled on
+  // the same session. The run-end we're being asked to announce is the
+  // auto-bump preamble (the worker called tools_load and ended its turn with
+  // NO_REPLY so the platform can re-fire with the freshly-loaded tools
+  // attached). The follow-up run fires its own announce when the worker
+  // actually finishes the real task. Absent marker = normal announce. Keep
+  // the cleanup decision unchanged -- only the announce is deferred.
+  // Signal source: agents/announce-suppression/auto-bump.ts.
+  if (hasAutoBumpPending(params.childSessionKey)) {
     return false;
   }
-  // [G1 PATCH] Suppress this announce when the child is a job coordinator that
-  // currently has a worker in flight. A coordinator dispatches a task via the
-  // plugin's task_spawn_worker and then ends its dispatch turn. Announcing that
-  // run as complete posts a
-  // false "task completed" to the parent (operator chat) the instant the worker
-  // goes active -- the run we're announcing is a wait, not a real completion.
-  // The coordinator's LATER run (woken by the [[oc:task-event]] once the worker
-  // finishes) delivers the genuine lifecycle event. This is a LIVE, in-memory,
-  // fail-open check published by the plugin's worker-inflight-tracker: it resets
-  // on restart, so it can never wedge a real completion -- worst case a leaked
-  // marker just lets a false announce through (status quo). The operator's
-  // authoritative job completion rides the separate run_complete/operator_notify
-  // path regardless. See: plugin/src/tools/worker-inflight-tracker.ts.
-  const hasInFlightWorker = (globalThis as Record<string, unknown>).__g1_hasInFlightWorker;
-  if (
-    typeof hasInFlightWorker === "function" &&
-    (hasInFlightWorker as (k: string) => boolean)(params.childSessionKey)
-  ) {
+  // Suppress this announce when the child is a job coordinator that currently
+  // has a worker in flight. A coordinator dispatches a task with
+  // task_spawn_worker and then ends its dispatch turn. Announcing that run as
+  // complete posts a false "task completed" to the parent (operator chat) the
+  // instant the worker goes active -- the run we're announcing is a wait, not
+  // a real completion. The coordinator's LATER run (woken by the
+  // [[oc:task-event]] once the worker finishes) delivers the genuine lifecycle
+  // event. This is a LIVE, in-memory, fail-open check: it resets on restart,
+  // so it can never wedge a real completion -- worst case a leaked marker just
+  // lets a false announce through, which is the behaviour without it. The
+  // operator's authoritative job completion rides the separate
+  // run_complete/operator_notify path regardless.
+  // Signal source: agents/announce-suppression/worker-inflight.ts.
+  if (hasInFlightWorker(params.childSessionKey)) {
     return false;
   }
   try {

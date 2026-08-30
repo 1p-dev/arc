@@ -245,6 +245,10 @@
       "types": "./dist/plugin-sdk/easy-agents.d.ts",
       "default": "./dist/plugin-sdk/easy-agents.js"
     },
+    "./plugin-sdk/easy-announce-suppression": {
+      "types": "./dist/plugin-sdk/easy-announce-suppression.d.ts",
+      "default": "./dist/plugin-sdk/easy-announce-suppression.js"
+    },
     "./plugin-sdk/easy-auth-accounts": {
       "types": "./dist/plugin-sdk/easy-auth-accounts.d.ts",
       "default": "./dist/plugin-sdk/easy-auth-accounts.js"

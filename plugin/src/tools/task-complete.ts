@@ -13,7 +13,7 @@ import {
   refusedContent,
 } from "easy/plugin-sdk/easy-jobs-core";
 import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
-import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
+import { clearWorkerInFlight } from "easy/plugin-sdk/easy-announce-suppression";
 import { markWorkerTerminal, workerCancellationRequested } from "easy/plugin-sdk/easy-jobs";
 
 const log = getTaggedLogger("task-complete");

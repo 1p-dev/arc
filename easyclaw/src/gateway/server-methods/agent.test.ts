@@ -2,6 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import {
+  clearAutoContinuationPending,
+  markAutoContinuationPending,
+} from "../../agents/announce-suppression/auto-bump.js";
 import { BARE_SESSION_RESET_PROMPT } from "../../auto-reply/reply/session-reset-prompt.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import {
@@ -580,17 +584,16 @@ describe("gateway agent handler", () => {
   it("completes a superseded tools-load continuation without entering the session lane", async () => {
     const runId = "older-tools-load-continuation";
     const context = makeContext();
-    const globals = globalThis as typeof globalThis & {
-      __g1_peekAutoContinuationPending?: (sessionKey: string) => unknown;
-    };
-    const originalLookup = globals.__g1_peekAutoContinuationPending;
     primeMainAgentRun();
     mocks.agentCommand.mockClear();
-    globals.__g1_peekAutoContinuationPending = () => ({
-      kind: "tools_load",
-      continuationId: "newer-tools-load-continuation",
-      expiresAt: Date.now() + 60_000,
-    });
+    // The marker is gateway state (chunk 19 moved it out of the plugin), so
+    // this seeds the real one rather than the globalThis bridge it used to
+    // reach it through.
+    markAutoContinuationPending(
+      "agent:main:main",
+      "tools_load",
+      "newer-tools-load-continuation",
+    );
     const respond = vi.fn();
 
     try {
@@ -624,11 +627,7 @@ describe("gateway agent handler", () => {
         { runId },
       );
     } finally {
-      if (originalLookup === undefined) {
-        delete globals.__g1_peekAutoContinuationPending;
-      } else {
-        globals.__g1_peekAutoContinuationPending = originalLookup;
-      }
+      clearAutoContinuationPending("agent:main:main", "newer-tools-load-continuation");
     }
   });
 

@@ -1,109 +1,125 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  clearAutoContinuationPending as clearMarker,
+  markAutoContinuationPending,
+} from "../agents/announce-suppression/auto-bump.js";
 import {
   classifyToolsLoadContinuation,
   clearAutoContinuationPending,
   peekAutoContinuationPending,
 } from "./auto-continuation.js";
 
-type AutoContinuationGlobal = typeof globalThis & {
-  __g1_peekAutoContinuationPending?: (sessionKey: string) => unknown;
-  __g1_clearAutoContinuationPending?: (sessionKey: string, continuationId: string) => void;
-};
+/**
+ * The auto-continuation reader.
+ *
+ * It used to reach a marker the plugin owned through two `globalThis`
+ * functions, and normalised whatever came back because the value crossed an
+ * untyped boundary. Chunk 19 moved the marker into the gateway
+ * (`agents/announce-suppression/auto-bump.ts`), so these cases drive the real
+ * marker and the shapes that only an untyped bridge could produce are gone
+ * with the bridge.
+ */
 
-const g = globalThis as AutoContinuationGlobal;
+const SESSION = "agent:main:aa:session";
+const OTHER = "agent:main:aa:other";
 
-afterEach(() => {
-  delete g.__g1_peekAutoContinuationPending;
-  delete g.__g1_clearAutoContinuationPending;
+beforeEach(() => {
+  vi.useRealTimers();
+  clearMarker(SESSION, "continuation-1");
+  clearMarker(OTHER, "continuation-1");
 });
 
-describe("auto-continuation gateway bridge", () => {
-  test("normalises plugin-owned pending continuation state", () => {
-    const pending = {
-      kind: "tools_load",
-      continuationId: "continuation-1",
-      scheduledAt: Date.now(),
-      expiresAt: Date.now() + 60_000,
-    };
-    g.__g1_peekAutoContinuationPending = (sessionKey) =>
-      sessionKey === "agent:main:aa:session" ? pending : null;
+afterEach(() => {
+  vi.useRealTimers();
+});
 
-    expect(peekAutoContinuationPending("agent:main:aa:session")).toEqual(pending);
-    expect(peekAutoContinuationPending("agent:main:aa:other")).toBeNull();
+describe("auto-continuation reader", () => {
+  test("answers the pending continuation for the session that holds one", () => {
+    const pending = markAutoContinuationPending(SESSION, "tools_load", "continuation-1");
+
+    expect(peekAutoContinuationPending(SESSION)).toEqual(pending);
+    expect(peekAutoContinuationPending(OTHER)).toBeNull();
   });
 
-  test("drops expired or malformed pending continuation state", () => {
-    g.__g1_peekAutoContinuationPending = () => ({
-      kind: "tools_load",
-      scheduledAt: Date.now() - 120_000,
-      expiresAt: Date.now() - 1,
-    });
+  test("drops a continuation whose window has passed", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-30T00:00:00.000Z"));
+    markAutoContinuationPending(SESSION, "tools_load", "continuation-1");
+    expect(peekAutoContinuationPending(SESSION)).not.toBeNull();
 
-    expect(peekAutoContinuationPending("agent:main:aa:session")).toBeNull();
-
-    g.__g1_peekAutoContinuationPending = () => ({ scheduledAt: Date.now() });
-    expect(peekAutoContinuationPending("agent:main:aa:session")).toBeNull();
+    vi.setSystemTime(new Date("2026-08-30T00:02:01.000Z"));
+    expect(peekAutoContinuationPending(SESSION)).toBeNull();
   });
 
-  test("clears plugin-owned pending continuation state through the bridge", () => {
-    const clear = vi.fn();
-    g.__g1_clearAutoContinuationPending = clear;
+  test("clears the marker it is asked about, and only that one", () => {
+    markAutoContinuationPending(SESSION, "tools_load", "continuation-1");
 
-    clearAutoContinuationPending("agent:main:aa:session", "continuation-1");
+    // A late clear from a superseded continuation must not drop the live one.
+    clearAutoContinuationPending(SESSION, "continuation-0");
+    expect(peekAutoContinuationPending(SESSION)?.continuationId).toBe("continuation-1");
 
-    expect(clear).toHaveBeenCalledWith("agent:main:aa:session", "continuation-1");
+    clearAutoContinuationPending(SESSION, "continuation-1");
+    expect(peekAutoContinuationPending(SESSION)).toBeNull();
   });
 
   test("classifies only a different known continuation as superseded", () => {
-    g.__g1_peekAutoContinuationPending = () => ({
-      kind: "tools_load",
-      continuationId: "current-continuation",
-      expiresAt: Date.now() + 60_000,
-    });
+    markAutoContinuationPending(SESSION, "tools_load", "current-continuation");
 
     expect(
-      classifyToolsLoadContinuation("agent:main:aa:session", {
+      classifyToolsLoadContinuation(SESSION, {
         kind: "internal_system",
         sourceTool: "tools_load",
         continuationId: "current-continuation",
       }),
     ).toBe("current");
     expect(
-      classifyToolsLoadContinuation("agent:main:aa:session", {
+      classifyToolsLoadContinuation(SESSION, {
         kind: "internal_system",
         sourceTool: "tools_load",
         continuationId: "older-continuation",
       }),
     ).toBe("superseded");
+
+    clearMarker(SESSION, "current-continuation");
   });
 
-  test("fails open when correlation state is unavailable", () => {
+  test("fails open when there is no correlation state to compare against", () => {
+    // A gateway restart drops every marker: the continuation must run, not be
+    // treated as superseded.
     expect(
-      classifyToolsLoadContinuation("agent:main:aa:session", {
+      classifyToolsLoadContinuation(SESSION, {
         kind: "internal_system",
         sourceTool: "tools_load",
         continuationId: "continuation-after-restart",
       }),
     ).toBe("unknown");
+  });
 
-    g.__g1_peekAutoContinuationPending = () => ({
-      kind: "tools_load",
-      expiresAt: Date.now() + 60_000,
-    });
+  test("fails open when the message carries no continuation id", () => {
+    markAutoContinuationPending(SESSION, "tools_load", "current-continuation");
     expect(
-      classifyToolsLoadContinuation("agent:main:aa:session", {
+      classifyToolsLoadContinuation(SESSION, {
         kind: "internal_system",
         sourceTool: "tools_load",
-        continuationId: "continuation-from-legacy-state",
       }),
     ).toBe("unknown");
+    clearMarker(SESSION, "current-continuation");
   });
 
   test("does not classify unrelated internal messages", () => {
     expect(
-      classifyToolsLoadContinuation("agent:main:aa:session", {
+      classifyToolsLoadContinuation(SESSION, {
         kind: "internal_system",
         sourceTool: "another_tool",
+        continuationId: "continuation-1",
+      }),
+    ).toBe("not_tools_load");
+  });
+
+  test("does not classify an external user message", () => {
+    expect(
+      classifyToolsLoadContinuation(SESSION, {
+        kind: "external_user",
         continuationId: "continuation-1",
       }),
     ).toBe("not_tools_load");

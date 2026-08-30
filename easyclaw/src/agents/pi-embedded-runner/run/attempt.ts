@@ -2682,7 +2682,7 @@ export async function runEmbeddedAttempt(
       // "sessions_yield" abort reason so all downstream clean-stop handling is
       // unchanged. Registered under both the real and sandbox session keys
       // because plugin tools may be invoked with either. Mirrors the
-      // `__g1_hasAutoBumpPending` globalThis bridge.
+      // announce-suppression auto-bump marker.
       // See plugin/patches/auto-yield-after-tools-load.md.
       {
         const g = globalThis as Record<string, unknown>;
