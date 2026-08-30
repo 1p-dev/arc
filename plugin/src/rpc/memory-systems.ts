@@ -693,7 +693,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
         });
         return;
       }
-      const { handleSearchWithHits } = await import("../tools/context-search.js");
+      const { handleSearchWithHits } = await import("easy/plugin-sdk/easy-search");
       const { text, hits } = await handleSearchWithHits(p.agent_id || "main", {
         query: p.query,
         limit: p.limit,

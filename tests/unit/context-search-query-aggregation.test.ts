@@ -29,16 +29,22 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
 // The tools provider also emits toolset rows. They come from the real
 // catalogue, so leaving them live would tie these aggregation assertions to
 // whichever groups happen to mention "model" -- stub them, and drive them
-// explicitly in the toolset test below. One double for the seam: the tool
-// search and the toolset search live behind the same subpath now.
-vi.mock("easy/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-registry")>()),
+// explicitly in the toolset test below. TWO doubles, not one: the tool search
+// and the toolset search came off a single seam subpath, and the fan-out now
+// imports them from two separate gateway modules. Left as one seam double,
+// both would be inert and this suite would fail on counts rather than loudly.
+vi.mock("../../easyclaw/src/agents/tools/registry/catalog.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/registry/catalog.js")>()),
   searchTools: mocks.searchTools,
+}));
+
+vi.mock("../../easyclaw/src/agents/tools/registry/toolsets.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/registry/toolsets.js")>()),
   searchToolsets: mocks.searchToolsets,
 }));
 
-vi.mock("../../plugin/src/skills-sync.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../plugin/src/skills-sync.js")>()),
+vi.mock("../../easyclaw/src/agents/skills/sync.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/skills/sync.js")>()),
   searchSkills: mocks.searchSkills,
 }));
 
@@ -52,7 +58,7 @@ import {
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { handleSearchWithHits } from "../../plugin/src/tools/context-search.js";
+import { handleSearchWithHits } from "../../easyclaw/src/search/context-search.js";
 
 let directory: string;
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildFts5Path,
   buildFts5Snippet,
-} from "../../plugin/src/tools/context-search.js";
+} from "../../easyclaw/src/search/context-search.js";
 
 describe("context_search FTS5 locators", () => {
   it("cites a compaction report at its compaction entry", () => {

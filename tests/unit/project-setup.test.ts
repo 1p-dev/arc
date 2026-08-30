@@ -37,7 +37,7 @@ import {
   setManagedProjectDefaultWorkspace,
 } from "../../easyclaw/src/projects/setup.js";
 import { projectSetupHandlers } from "../../easyclaw/src/gateway/server-methods/project-setup.js";
-import { buildProjectContextSearchScope } from "../../plugin/src/tools/context-search.js";
+import { buildProjectContextSearchScope } from "../../easyclaw/src/search/context-search.js";
 import {
   ensureDefaultWorkspace,
   workspaceCreate,

@@ -31,7 +31,7 @@ import {
   filterProjectSkillShadows,
   projectScopeIncludesFlow,
   projectScopeIncludesRuntimeHit,
-} from "../../plugin/src/tools/context-search.js";
+} from "../../easyclaw/src/search/context-search.js";
 import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
 
 let directory: string;

@@ -26,71 +26,68 @@ import {
   setProjectSources,
   syncSources,
   type ContextSource,
-} from "easy/plugin-sdk/easy-context-sources";
+} from "../context-sources/service.js";
 import {
   querySearchIndex,
   type SearchQueryResult,
-} from "easy/plugin-sdk/easy-search";
-import { searchSkills, type SearchableSkill } from "../skills-sync.js";
-import { formatSearchableSkillLocation } from "../skill-output.js";
-import { toChatReference } from "easy/plugin-sdk/easy-session-index";
-import {
-  type AgentProfile,
-  getAllAgentProfiles,
-  resolveAgentSkillRole,
-} from "easy/plugin-sdk/easy-agents";
-import { arePromptCataloguesHidden, resolveEffectiveHintedSkills } from "easy/plugin-sdk/easy-prompt-config";
-import { searchTools } from "easy/plugin-sdk/easy-tool-registry";
-import { searchToolsets } from "easy/plugin-sdk/easy-tool-registry";
-import { searchFlows, type SearchableFlow } from "easy/plugin-sdk/easy-flowdown-tools";
+} from "./search-indexer.js";
+import { searchSkills, type SearchableSkill } from "../agents/skills/sync.js";
+import { formatSearchableSkillLocation } from "../agents/skills/output.js";
+import { toChatReference } from "../sessions/chat-reference.js";
+import { getAllAgentProfiles } from "../agents/registry/profiles.js";
+import type { AgentProfile } from "../agents/registry/builtin-profiles.js";
+import { resolveAgentSkillRole } from "../agents/skills/agent-skill-role.js";
+import { arePromptCataloguesHidden, resolveEffectiveHintedSkills } from "../agents/prompt-config/config.js";
+import { searchTools } from "../agents/tools/registry/catalog.js";
+import { searchToolsets } from "../agents/tools/registry/toolsets.js";
+import { searchFlows, type SearchableFlow } from "../flowdown/search.js";
 import {
   searchFlowRuntime,
   type FlowRuntimeHit,
-} from "easy/plugin-sdk/easy-flowdown-tools";
+} from "../flowdown/runtime-search.js";
 import {
   searchForgeTemplates,
   listForgeTemplatesByCategory,
   renderTemplateSection,
-} from "easy/plugin-sdk/easy-forge-templates";
-import { getAgentWorkspaceIdSync, workspaceGetDefault } from "easy/plugin-sdk/easy-workspaces";
+} from "../agents/forge/template-search.js";
+import { getAgentWorkspaceIdSync, workspaceGetDefault } from "../workspaces/manager.js";
 import {
   type FoldSearchResult,
-} from "easy/plugin-sdk/easy-fold";
-import { gateWidthFromEnv, type GateRunOptions } from "easy/plugin-sdk/easy-infra";
+} from "../knowledge/fold-client.js";
+import { gateWidthFromEnv, type GateRunOptions } from "../infra/request-gate.js";
 import {
   flowProjectEntityId,
   getProject,
   getSessionProjectId,
   listGlobalLinks,
-  listProjectSkills,
   listProjectsForEntity,
   projectMembershipSet,
-  readProjectSkillsConfig,
   resolveEntityLinks,
-  resolveMemoryConnections,
   type ResolvedEntityLink,
-} from "easy/plugin-sdk/projects";
+} from "../projects/store.js";
+import { listProjectSkills, readProjectSkillsConfig } from "../projects/skills-store.js";
+import { resolveMemoryConnections } from "../projects/memory-connections.js";
 import {
   memorySystemScopePoliciesFromConnections,
   resolveMemorySystemScopePolicies,
-} from "easy/plugin-sdk/easy-knowledge";
-import { sessionIndexProjectMembershipSet } from "easy/plugin-sdk/easy-session-index";
+} from "../knowledge/memory-system-access-store.js";
+import { sessionIndexProjectMembershipSet } from "../chat-catalog/session-index.js";
 import {
   filterSearchHitsForProject,
   type ProjectSearchMembership,
-} from "easy/plugin-sdk/easy-search";
-import { projectWorkspaceOwnershipById } from "easy/plugin-sdk/easy-projects-scope";
+} from "./project-membership.js";
+import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
 import {
   resolveEffectiveContextSources,
   type ContextProjectRelation,
   type ContextSourceSelection,
   type EffectiveContextProjectScope,
   type EffectiveContextSources,
-} from "easy/plugin-sdk/easy-knowledge";
+} from "../knowledge/context-source-resolver.js";
 import {
   getFoldSource,
   listFoldSourceProjectLinks,
-} from "easy/plugin-sdk/context-sources";
+} from "../context-sources/store.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -109,11 +106,11 @@ const MAX_SESSION_RESULTS_PER_CHAT = 4;
  */
 const DEFAULT_FOLD_TIMEOUT_MS = 3500;
 /**
- * The project scope and source policy are the gateway's
- * (`easyclaw/src/search/context-search-scope.ts`), reached through the seam so
- * the callers that use context_search as a SERVICE can bind them without this
- * module's provider fan-out. Imported for the fan-out below and re-exported
- * here, so nothing that bound these names through this module had to change.
+ * The project scope and source policy live beside this file
+ * (`context-search-scope.ts`). They were split out of it so the callers that
+ * use context_search as a SERVICE can bind them without this module's provider
+ * fan-out. Imported for the fan-out below and re-exported here, so nothing that
+ * bound these names through this module had to change.
  */
 import {
   buildContextSearchResourceScope,
@@ -124,7 +121,7 @@ import {
   projectScopeIncludesFlow,
   resolveContextSearchSources,
   type ProjectContextSearchScope,
-} from "easy/plugin-sdk/easy-search";
+} from "./context-search-scope.js";
 
 export {
   buildContextSearchResourceScope,
@@ -1566,9 +1563,9 @@ async function searchAgentsProvider(
   limit: number,
   projectScope?: ProjectContextSearchScope,
 ): Promise<UnifiedResult[]> {
-  const { tokenise, SYNONYMS, scoreAgent } = await import("easy/plugin-sdk/easy-forge-templates");
-  const { isAgentSandboxed } = await import("easy/plugin-sdk/easy-agents");
-  const { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } = await import("easy/plugin-sdk/easy-agents");
+  const { tokenise, SYNONYMS, scoreAgent } = await import("../agents/forge/template-search.js");
+  const { isAgentSandboxed } = await import("../agents/sandbox/sandboxed-agents.js");
+  const { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } = await import("../agents/policy/system-agents.js");
   const profiles = getAllAgentProfiles();
   if (profiles.length === 0) return [];
 

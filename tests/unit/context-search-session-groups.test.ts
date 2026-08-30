@@ -29,7 +29,7 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { handleSearchWithHits } from "../../plugin/src/tools/context-search.js";
+import { handleSearchWithHits } from "../../easyclaw/src/search/context-search.js";
 
 let directory: string;
 

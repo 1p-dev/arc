@@ -134,7 +134,7 @@ vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceList: vi.fn(async () => [{ id: "workspace-1", localPath: mocks.workspaceRoot }]),
 }));
 
-vi.mock("../../plugin/src/tools/context-search.js", () => ({
+vi.mock("../../easyclaw/src/search/context-search.js", () => ({
   handleSearchWithHits: mocks.handleSearchWithHits,
 }));
 

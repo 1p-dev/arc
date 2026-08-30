@@ -188,7 +188,7 @@ import {
   createSearchIndexStatusTool,
   createSearchReindexTool,
 } from "easy/plugin-sdk/easy-search";
-import { createContextSearchTool } from "./tools/context-search.js";
+import { createContextSearchTool } from "easy/plugin-sdk/easy-search";
 import { createFilesSearchTool } from "easy/plugin-sdk/easy-search";
 import { workspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 

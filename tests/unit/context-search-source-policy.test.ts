@@ -14,8 +14,8 @@ vi.mock("../../easyclaw/src/context-sources/service.js", async (importOriginal) 
   getClientForSource: contextSourceMocks.getClientForSource,
 }));
 
-vi.mock("easy/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-registry")>()),
+vi.mock("../../easyclaw/src/agents/tools/registry/catalog.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/registry/catalog.js")>()),
   searchTools: contextSourceMocks.searchTools,
 }));
 
@@ -55,7 +55,7 @@ import {
   handleSearch,
   handleSearchWithHits,
   resolveContextSearchSources,
-} from "../../plugin/src/tools/context-search.js";
+} from "../../easyclaw/src/search/context-search.js";
 
 let directory: string;
 

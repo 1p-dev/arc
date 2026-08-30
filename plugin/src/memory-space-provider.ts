@@ -38,7 +38,7 @@ import {
   listProjects,
   listProjectsForEntity,
 } from "easy/plugin-sdk/projects";
-import { handleSearchWithHits } from "./tools/context-search.js";
+import { handleSearchWithHits } from "easy/plugin-sdk/easy-search";
 import { workspaceList } from "easy/plugin-sdk/easy-workspaces";
 import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
 import {
