@@ -40,7 +40,11 @@ import {
 } from "../../knowledge/memory-systems.js";
 import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
-import { resolveAgentWorkspaceDir } from "../agent-scope.js";
+import {
+  resolveAgentConfig,
+  resolveAgentWorkspaceDir,
+  resolveDefaultAgentId,
+} from "../agent-scope.js";
 import {
   getAgentWorkspacePathSync,
   workspaceFindByLocalPath,
@@ -154,29 +158,40 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   // `<agent-ws>/memory/memory/`. Resolve the agent's REGISTERED workspace path
   // (core agents like `coordinator` aren't under `workspaces/<id>`); before a
   // registration exists (early bootstrap), ask the CONFIG through the same
-  // resolver the runtime uses -- never a convention. The convention diverges
-  // exactly when the trees diverge: with `EASY_HOME` pointing at an alt tree,
-  // `easyWorkspaceDir(id)` provisioned main's Memory Space under the alt tree
-  // while the config's literal workspace kept the agent in the default tree --
-  // a memory the agent never reads (verify-61 item 4). Refuse loudly rather
-  // than guess when even the config cannot answer: the caller warns per spec
-  // and the next boot retries. Existing installs never reach here (idempotency
-  // skips above), so their memories stay put.
+  // resolver the runtime uses -- and only where the config actually SAYS
+  // something: an explicit per-agent workspace, or the default agent's rungs.
+  // The resolver's last rung for a non-default agent ABSENT from the config is
+  // the bare `<stateDir>/workspace-<id>` convention, and trusting it is how
+  // coordinator's and general's Memory Spaces landed under /data/state while
+  // agent provisioning registered their real workspaces under the config home
+  // (image proof #2, D2; verify-61 item 4 was the same fault for main via
+  // EASY_HOME). Refuse BY NAME instead: the caller warns per spec, and the
+  // retry after provisioning has registered the workspace -- the next
+  // provisioning pass or the next boot -- places it correctly. Existing
+  // installs never reach here (idempotency skips above), so their memories
+  // stay put.
   const agentWs =
     getAgentWorkspacePathSync(spec.ownerAgent) ??
     (() => {
+      let fromConfig: string;
       try {
-        const fromConfig = resolveAgentWorkspaceDir(loadConfig(), spec.ownerAgent);
-        log.info(
-          `[memory-systems] core-memory: ${spec.ownerAgent} has no registered workspace yet; ` +
-            `provisioning at the config-resolved workspace ${fromConfig}`,
-        );
-        return fromConfig;
+        const cfg = loadConfig();
+        const configured = resolveAgentConfig(cfg, spec.ownerAgent)?.workspace?.trim();
+        const isDefaultAgent = resolveDefaultAgentId(cfg) === spec.ownerAgent;
+        if (!configured && !isDefaultAgent) {
+          throw new Error("not registered and not in the config");
+        }
+        fromConfig = resolveAgentWorkspaceDir(cfg, spec.ownerAgent);
       } catch (err) {
         throw new Error(
-          `core_memory_workspace_unresolved:${spec.ownerAgent}: no registered workspace and the config could not answer (${String(err)})`,
+          `core_memory_workspace_unresolved:${spec.ownerAgent}: no registered workspace and the config does not name one (${String(err)}); retried after provisioning registers it`,
         );
       }
+      log.info(
+        `[memory-systems] core-memory: ${spec.ownerAgent} has no registered workspace yet; ` +
+          `provisioning at the config-resolved workspace ${fromConfig}`,
+      );
+      return fromConfig;
     })();
   const workspace = agentWs; // already-registered container
   const systemRoot = path.join(agentWs, "memory"); // the memory system root

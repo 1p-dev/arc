@@ -165,6 +165,46 @@ describe("core-agent memory provisioning", () => {
     ).toBe(true);
   });
 
+  it("refuses by name for an unregistered non-default core agent, then places it at the registered workspace (image proof #2 D2)", async () => {
+    // The fault: on a fresh store, provisioning ran before agent registration
+    // and the config resolver's last rung answered the bare
+    // `<stateDir>/workspace-<id>` convention for coordinator and general --
+    // memory trees under /data/state while their real workspaces registered
+    // under the config home. The config names only main here (the seed shape).
+    const realMainWs = path.join(home, "real-tree", "workspaces", "main");
+    mem.config = { agents: { defaults: { workspace: realMainWs } } };
+    mem.workspacePath.mockReturnValue(undefined);
+
+    await provisionCoreAgentMemory(log);
+
+    // Main follows the config; the other two refuse by name -- and NOTHING
+    // lands under the state-dir convention.
+    expect(fs.existsSync(path.join(realMainWs, "memory", "README.md"))).toBe(true);
+    for (const id of ["coordinator", "general"]) {
+      expect(
+        log.warn.mock.calls.some(([m]) =>
+          String(m).includes(`core_memory_workspace_unresolved:${id}`),
+        ),
+        id,
+      ).toBe(true);
+      expect(fs.existsSync(path.join(home, ".openclaw", `workspace-${id}`))).toBe(false);
+    }
+
+    // Provisioning registers the workspaces; the retry places both correctly.
+    mem.getMemorySystem.mockImplementation((slug: string) =>
+      slug.includes("main") ? { slug } : undefined,
+    );
+    mem.workspacePath.mockImplementation((id: string) =>
+      id === "main" ? realMainWs : path.join(home, "registered", id),
+    );
+    await provisionCoreAgentMemory(log);
+    for (const id of ["coordinator", "general"]) {
+      expect(fs.existsSync(path.join(home, "registered", id, "memory", "README.md")), id).toBe(
+        true,
+      );
+    }
+  });
+
   it("refuses loudly when neither a registration nor the config can answer", async () => {
     mem.workspacePath.mockReturnValue(undefined);
     const explode = () => {
