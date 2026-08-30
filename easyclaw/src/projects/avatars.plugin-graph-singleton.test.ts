@@ -1,6 +1,6 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -25,10 +25,10 @@ import { configureProjectAvatarStorage, projectAvatarImagePath } from "./avatars
  * So the guarantee is asserted rather than assumed, in both directions.
  */
 
-type PluginSdkProjectAvatars = typeof import("../plugin-sdk/easy-project-avatars.js");
+type AvatarsModule = typeof import("./avatars.js");
 
 describe("project avatar storage across plugin loader module graphs", () => {
-  let pluginGraph: PluginSdkProjectAvatars;
+  let pluginGraph: AvatarsModule;
   let directory = "";
 
   beforeAll(async () => {
@@ -44,8 +44,11 @@ describe("project avatar storage across plugin loader module graphs", () => {
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-      "easy/plugin-sdk/easy-project-avatars",
-    )) as PluginSdkProjectAvatars;
+    join(dirname(fileURLToPath(import.meta.url)), "avatars.ts"),
+  )) as AvatarsModule;
+  // The storage configure left the easy-project-avatars seam with chunk 23's
+  // http move; the proof compiles the module by path -- the same second
+  // evaluation any transitive plugin-graph import gets.
   }, 120_000);
 
   afterEach(async () => {

@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -25,7 +26,7 @@ import {
  * exactly that reason.
  */
 
-type PluginSdkVaultTools = typeof import("../plugin-sdk/easy-vault-tools.js");
+type CaptureModule = typeof import("./capture.js");
 
 const BINDING = {
   authFingerprint: "device-token-sha256",
@@ -61,7 +62,7 @@ function importIntent(runtimeIdentity: string) {
 }
 
 describe("vault capture stores across plugin loader module graphs", () => {
-  let pluginGraph: PluginSdkVaultTools;
+  let pluginGraph: CaptureModule;
 
   beforeAll(async () => {
     const modulePath = fileURLToPath(import.meta.url);
@@ -75,7 +76,12 @@ describe("vault capture stores across plugin loader module graphs", () => {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import("easy/plugin-sdk/easy-vault-tools")) as PluginSdkVaultTools;
+    pluginGraph = (await jiti.import(
+    join(dirname(fileURLToPath(import.meta.url)), "capture.ts"),
+  )) as CaptureModule;
+  // The capture stores left the easy-vault-tools seam with chunk 23's http
+  // move; the proof compiles the module by path -- the same second evaluation
+  // any transitive plugin-graph import gets.
   });
 
   it("loads a genuinely separate copy of the module surface", () => {

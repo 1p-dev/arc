@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -20,10 +21,10 @@ import { vaultClear, vaultInvalidate, vaultResolve, vaultSize, vaultStore } from
  * exactly that reason.
  */
 
-type PluginSdkVaultTools = typeof import("../plugin-sdk/easy-vault-tools.js");
+type TransportModule = typeof import("./secret-transport.js");
 
 describe("vault secret transport across plugin loader module graphs", () => {
-  let pluginGraph: PluginSdkVaultTools;
+  let pluginGraph: TransportModule;
 
   beforeAll(async () => {
     const modulePath = fileURLToPath(import.meta.url);
@@ -37,7 +38,12 @@ describe("vault secret transport across plugin loader module graphs", () => {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import("easy/plugin-sdk/easy-vault-tools")) as PluginSdkVaultTools;
+    pluginGraph = (await jiti.import(
+    join(dirname(fileURLToPath(import.meta.url)), "secret-transport.ts"),
+  )) as TransportModule;
+  // The transport trio left the easy-vault-tools seam with chunk 23's http
+  // move; the proof compiles the module by path -- the same second evaluation
+  // any transitive plugin-graph import gets.
   });
 
   afterEach(() => {

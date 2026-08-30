@@ -1,6 +1,6 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -55,10 +55,10 @@ const fixture = vi.hoisted(() => {
   return { root, counter };
 });
 
-type PluginSdkWorkspaces = typeof import("../plugin-sdk/easy-workspaces.js");
+type PptxModule = typeof import("./pptx-preview.js");
 
 describe("the PowerPoint preview service across plugin loader module graphs", () => {
-  let pluginGraph: PluginSdkWorkspaces;
+  let pluginGraph: PptxModule;
   const produced: string[] = [];
 
   beforeAll(async () => {
@@ -73,7 +73,12 @@ describe("the PowerPoint preview service across plugin loader module graphs", ()
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import("easy/plugin-sdk/easy-workspaces")) as PluginSdkWorkspaces;
+    // The pptx pair left the easy-workspaces seam with chunk 23's http move;
+    // the proof compiles the module by path in the loader's jiti -- the same
+    // second evaluation any transitive plugin-graph import gets.
+    pluginGraph = (await jiti.import(
+      join(dirname(fileURLToPath(import.meta.url)), "pptx-preview.ts"),
+    )) as PptxModule;
   });
 
   afterAll(() => {

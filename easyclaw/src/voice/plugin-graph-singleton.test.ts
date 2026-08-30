@@ -63,8 +63,9 @@ beforeAll(async () => {
     tryNative: false,
   });
   pluginGraph = (await jiti.import("easy/plugin-sdk/easy-voice")) as PluginSdkVoice;
-  // The prime-runtime configurator left the seam with chunk 23's leaf series;
-  // the cross-graph registry concern is unchanged, so the proof compiles the
+  // The call/session surface left the seam with chunk 23's series (the
+  // configurator with the leaf series, the rest with the http move); the
+  // cross-graph registry concern is unchanged, so the proof compiles the
   // sessions MODULE by path in the same jiti -- the second evaluation any
   // transitive plugin-graph import gets.
   pluginGraphSessions = (await jiti.import(
@@ -91,8 +92,8 @@ describe("voice state across plugin loader module graphs", () => {
   it("loads a genuinely separate copy of the voice modules", () => {
     // Without this the rest of the file would assert nothing: identical module
     // namespaces would make every convergence check trivially true.
-    expect(pluginGraph.startVoiceSession).not.toBe(startVoiceSession);
-    expect(pluginGraph.hasActiveVoiceCall).not.toBe(hasActiveVoiceCall);
+    expect(pluginGraphSessions.startVoiceSession).not.toBe(startVoiceSession);
+    expect(pluginGraphSessions.hasActiveVoiceCall).not.toBe(hasActiveVoiceCall);
     expect(pluginGraph.setSpeakBackMode).not.toBe(setSpeakBackMode);
   });
 
@@ -102,17 +103,17 @@ describe("voice state across plugin loader module graphs", () => {
     try {
       // This is the live arrangement: the RPC starts the call in one graph and
       // the prompt-building hook asks the question in the other.
-      expect(pluginGraph.hasActiveVoiceCall(sessionKey)).toBe(true);
-      expect(pluginGraph.getVoiceSession({ callId })?.sessionKey).toBe(sessionKey);
+      expect(pluginGraphSessions.hasActiveVoiceCall(sessionKey)).toBe(true);
+      expect(pluginGraphSessions.getVoiceSession({ callId })?.sessionKey).toBe(sessionKey);
     } finally {
       endVoiceSession({ sessionKey });
     }
-    expect(pluginGraph.hasActiveVoiceCall(sessionKey)).toBe(false);
+    expect(pluginGraphSessions.hasActiveVoiceCall(sessionKey)).toBe(false);
   });
 
   it("shows the gateway a call the plugin graph registered", () => {
     const { sessionKey, callId } = keys("plugin-to-core");
-    pluginGraph.startVoiceSession({ sessionKey, callId });
+    pluginGraphSessions.startVoiceSession({ sessionKey, callId });
     try {
       expect(hasActiveVoiceCall(sessionKey)).toBe(true);
       expect(getVoiceSession({ callId })?.sessionKey).toBe(sessionKey);
@@ -120,7 +121,7 @@ describe("voice state across plugin loader module graphs", () => {
       // And an end from either side is an end for both.
       endVoiceSession({ sessionKey });
     }
-    expect(pluginGraph.hasActiveVoiceCall(sessionKey)).toBe(false);
+    expect(pluginGraphSessions.hasActiveVoiceCall(sessionKey)).toBe(false);
   });
 
   it("keeps the gateway-bound prime runner when a hook-only graph registers later", async () => {
@@ -137,9 +138,9 @@ describe("voice state across plugin loader module graphs", () => {
     configureVoicePrimeRuntime(gatewayRun);
     pluginGraphSessions.configureVoicePrimeRuntime(hookOnlyRun);
 
-    const session = pluginGraph.startVoiceSession({ sessionKey, callId });
+    const session = pluginGraphSessions.startVoiceSession({ sessionKey, callId });
     try {
-      await expect(pluginGraph.primeVoiceCall(session)).resolves.toEqual({
+      await expect(pluginGraphSessions.primeVoiceCall(session)).resolves.toEqual({
         runId: "gateway-bound",
       });
       expect(hookOnlyRun).toHaveBeenCalledOnce();
