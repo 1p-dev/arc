@@ -13,15 +13,11 @@
 // stop paths are wired in below and the result is read, so the log now says
 // what actually happened rather than how many rows changed.
 
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import {
-  getDiskSafeguardStatus,
-  onDiskSafeguardChange,
-  type DiskSafeguardChangeEvent,
-  type DiskSafeguardStatus,
-} from "easy/plugin-sdk/resource-monitor";
-import { listJobs } from "easy/plugin-sdk/easy-jobs";
-import { createJobCancelTool } from "easy/plugin-sdk/easy-job-tools";
+import type { OpenClawPluginApi } from "../../plugins/types.js";
+import { type DiskSafeguardStatus } from "../../infra/resource-disk.js";
+import { getDiskSafeguardStatus, onDiskSafeguardChange, type DiskSafeguardChangeEvent } from "../../infra/resource-monitor.js";
+import { listJobs } from "../store/jobs.js";
+import { createJobCancelTool } from "../../agents/tools/jobs/job-cancel.js";
 
 const CALLER = "system:disk-safeguard";
 

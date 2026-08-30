@@ -15,23 +15,15 @@
 // an older gateway degrades to "no watcher", never a boot failure), and every
 // handler failure is logged and swallowed.
 
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import type {
-  ResourceDiskAlertEvent,
-  ResourcePressureAlertEvent,
-} from "easy/plugin-sdk/resource-monitor";
+import type { OpenClawPluginApi } from "../../plugins/types.js";
 import {
-  askOperator,
-  cancelOperatorRequest,
-  notifyOpenChat,
-  type OperatorRequestSource,
-  type Urgency,
-} from "easy/plugin-sdk/easy-operator-channel";
-import {
-  createLoopbackGatewaySubagentBackend,
-  createPluginSubagentBackend,
-  shouldFallbackToLoopbackSubagent,
-} from "easy/plugin-sdk/easy-gateway";
+  onResourceDiskAlert,
+  onResourcePressureAlert,
+} from "../../infra/resource-monitor.js";
+import { getSafeModeStatus } from "../../infra/resource-safe-mode.js";
+import type { ResourceDiskAlertEvent, ResourcePressureAlertEvent } from "../../infra/resource-monitor.js";
+import { askOperator, cancelOperatorRequest, notifyOpenChat, type OperatorRequestSource, type Urgency } from "../../channels/operator/registry.js";
+import { createLoopbackGatewaySubagentBackend, createPluginSubagentBackend, shouldFallbackToLoopbackSubagent } from "../../gateway/loopback/subagent-backend.js";
 import { startDiskSafeguardOrchestrationHandler } from "./disk-safeguard-orchestration.js";
 
 const SOURCE: OperatorRequestSource = { kind: "agent", agentId: "system" };
@@ -385,9 +377,8 @@ export async function handleDiskAlert(
 /**
  * Subscribe the watcher. Multi-load safe: the plugin module evaluates from
  * several loader callsites, so the subscription is globalThis-guarded. The
- * SDK seam loads dynamically so a plugin deployed against an older gateway
- * (no resource-monitor subpath) degrades to "no watcher" instead of failing
- * the whole plugin boot.
+ * Multi-load safe: the module evaluates from several loader callsites, so the
+ * subscription is globalThis-guarded.
  */
 export function startResourcePressureWatcher(api: OpenClawPluginApi): void {
   // The hard low-disk latch is a separate mechanical event from pressure
@@ -400,56 +391,53 @@ export function startResourcePressureWatcher(api: OpenClawPluginApi): void {
     return;
   }
   g.__resourcePressureWatcherStarted = true;
-  void import("easy/plugin-sdk/resource-monitor")
-    .then((seam) => {
-      seam.onResourcePressureAlert((event) => {
-        handleAlert(api, event).catch((err: unknown) => {
-          api.logger.warn(`resource pressure alert delivery failed: ${String(err)}`);
-        });
+  // Subscribing used to run inside a cached, feature-detected dynamic import of
+  // `easy/plugin-sdk/resource-monitor`, so a plugin deployed against an older
+  // gateway degraded to "no watcher" instead of failing its boot. Both halves
+  // ship from one commit and one restart now, so that layer could only turn a
+  // real fault into a silent absence of alerting. Each subscription keeps its
+  // own guard, which is what actually mattered: a disk subscription that throws
+  // must not cost the memory one, and neither must cost the safe-mode page.
+  try {
+    onResourcePressureAlert((event) => {
+      handleAlert(api, event).catch((err: unknown) => {
+        api.logger.warn(`resource pressure alert delivery failed: ${String(err)}`);
       });
-      // Disk pressure (#138 Phase 5): a separate subscription so old plugins
-      // never mis-word disk events as memory ones. Feature-detected — older
-      // gateways ship the seam without it.
-      try {
-        (
-          seam as {
-            onResourceDiskAlert?: (cb: (event: ResourceDiskAlertEvent) => void) => void;
-          }
-        ).onResourceDiskAlert?.((event) => {
-          handleDiskAlert(api, event).catch((err: unknown) => {
-            api.logger.warn(`disk pressure alert delivery failed: ${String(err)}`);
-          });
-        });
-      } catch (err) {
-        api.logger.warn(`disk pressure subscription failed: ${String(err)}`);
-      }
-      // OOM safe mode (#138 Phase 4): if this boot engaged safe mode, page
-      // the operator. The in-app leg is a plain DB insert and always lands;
-      // external channels deliver once they connect. Feature-detected —
-      // older gateways have no safe-mode exports.
-      try {
-        const status = (
-          seam as { getSafeModeStatus?: () => { active: boolean; locked: boolean } }
-        ).getSafeModeStatus?.();
-        if (status?.active) {
-          const lead = status.locked
-            ? "🛟 SAFE MODE (locked): this instance crash-looped on memory and background auto-resume is held until you clear it (system.resources.safeMode.clear)."
-            : "🛟 Safe mode: this instance probably ran out of memory on its last run. Background auto-resume is held for a few minutes so the restart cannot rebuild the workload that caused it.";
-          void notifyOnly(
-            `${lead} Interactive chat works normally. Ask the main agent to investigate with the resource-guard skill.`,
-            "critical",
-          ).catch((err: unknown) => {
-            api.logger.warn(`safe-mode boot page failed: ${String(err)}`);
-          });
-        }
-      } catch (err) {
-        api.logger.warn(`safe-mode boot check failed: ${String(err)}`);
-      }
-    })
-    .catch((err: unknown) => {
-      g.__resourcePressureWatcherStarted = false;
-      api.logger.warn(
-        `resource monitor seam unavailable (older gateway?): pressure alerts disabled: ${String(err)}`,
-      );
     });
+  } catch (err) {
+    g.__resourcePressureWatcherStarted = false;
+    api.logger.warn(`resource pressure subscription failed: ${String(err)}`);
+    return;
+  }
+  // Disk pressure (#138 Phase 5): a separate subscription so disk events are
+  // never mis-worded as memory ones.
+  try {
+    onResourceDiskAlert((event) => {
+      handleDiskAlert(api, event).catch((err: unknown) => {
+        api.logger.warn(`disk pressure alert delivery failed: ${String(err)}`);
+      });
+    });
+  } catch (err) {
+    api.logger.warn(`disk pressure subscription failed: ${String(err)}`);
+  }
+  // OOM safe mode (#138 Phase 4): if this boot engaged safe mode, page the
+  // operator. The in-app leg is a plain DB insert and always lands; external
+  // channels deliver once they connect.
+  try {
+    const status = getSafeModeStatus();
+    if (status?.active) {
+      const lead = status.locked
+        ? "🛟 SAFE MODE (locked): this instance crash-looped on memory and background auto-resume is held until you clear it (system.resources.safeMode.clear)."
+        : "🛟 Safe mode: this instance probably ran out of memory on its last run. Background auto-resume is held for a few minutes so the restart cannot rebuild the workload that caused it.";
+      void notifyOnly(
+        `${lead} Interactive chat works normally. Ask the main agent to investigate with the resource-guard skill.`,
+        "critical",
+      ).catch((err: unknown) => {
+        api.logger.warn(`safe-mode boot page failed: ${String(err)}`);
+      });
+    }
+  } catch (err) {
+    api.logger.warn(`safe-mode boot check failed: ${String(err)}`);
+  }
+
 }

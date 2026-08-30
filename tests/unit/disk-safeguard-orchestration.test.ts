@@ -7,7 +7,10 @@ const mocks = vi.hoisted(() => ({
   onDiskSafeguardChange: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/easy-jobs", () => ({
+// The handler is gateway code now and binds these from the modules directly,
+// so doubles aimed at the seams are inert against it.
+vi.mock("../../easyclaw/src/jobs/store/jobs.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/jobs.js")>()),
   listJobs: mocks.listJobs,
 }));
 
@@ -18,7 +21,8 @@ vi.mock("../../easyclaw/src/agents/tools/jobs/job-cancel.js", () => ({
 // The handler subscribes to the monitor directly now: the feature-detected
 // dynamic import it used to go through only existed for a plugin running
 // against an older gateway, and both halves ship from one commit.
-vi.mock("easy/plugin-sdk/resource-monitor", () => ({
+vi.mock("../../easyclaw/src/infra/resource-monitor.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/infra/resource-monitor.js")>()),
   getDiskSafeguardStatus: mocks.getDiskSafeguardStatus,
   onDiskSafeguardChange: mocks.onDiskSafeguardChange,
 }));
@@ -26,7 +30,7 @@ vi.mock("easy/plugin-sdk/resource-monitor", () => ({
 import {
   startDiskSafeguardOrchestrationHandler,
   stopActiveJobsForDiskSafeguard,
-} from "../../plugin/src/disk-safeguard-orchestration.js";
+} from "../../easyclaw/src/jobs/resource/disk-safeguard-orchestration.js";
 
 const logger = { warn: vi.fn() };
 const api = { logger } as never;
