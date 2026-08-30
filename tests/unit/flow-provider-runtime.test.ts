@@ -20,7 +20,7 @@ import {
 import {
   clearFlowProviderVaultInvocationsForTests,
   setFlowProviderVaultDependenciesForTests,
-} from "../../plugin/src/flowProviderVaultRuntime.js";
+} from "../../easyclaw/src/flowdown/runtime/provider-vault.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {
   getAllFlowTriggerSubscriptions,

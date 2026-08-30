@@ -17,15 +17,13 @@ import {
   createFlowProviderGrant,
   FLOW_PROVIDER_ALLOWED_METHODS,
   FLOWDOWN_VAULT_BINDINGS_ENV,
-  getFlowRuntimeLocalBridgeEndpoint,
-  revokeFlowProviderGrant,
-} from "easy/plugin-sdk/easy-flowdown";
-import {
   flowProviderRuntimePrincipalId,
+  getFlowRuntimeLocalBridgeEndpoint,
   openFlowProviderVaultInvocation,
   resolveFlowProviderProjectId,
+  revokeFlowProviderGrant,
   type OpenedFlowProviderVaultInvocation,
-} from "./flowProviderVaultRuntime.js";
+} from "easy/plugin-sdk/easy-flowdown";
 import {
   appendFlowProviderRunOutput,
   createFlowProviderRun,

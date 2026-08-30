@@ -10,7 +10,7 @@ import {
   getFlowProviderVaultBinding,
   releaseFlowProviderVaultBinding,
   resolveFlowProviderProjectId,
-} from "../../plugin/src/flowProviderVaultRuntime.js";
+} from "../../easyclaw/src/flowdown/runtime/provider-vault.js";
 import type { FlowProvider } from "../../easyclaw/src/flowdown/store/provider-registry.js";
 
 /**
