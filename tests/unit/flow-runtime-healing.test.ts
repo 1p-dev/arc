@@ -6,6 +6,11 @@ import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-d
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { createRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
 import { requestFlowRunHealing } from "../../plugin/src/flowRuntimeHealing.js";
+import {
+  clearFlowRuntimeHealingHostForTests,
+  registerFlowRuntimeHealingHost,
+} from "../../easyclaw/src/flowdown/runtime/healing-host.js";
+import { createPluginSubagentBackend } from "easy/plugin-sdk/easy-gateway";
 
 // #479: a flow run's trail recorded that healing was REQUESTED and never what it
 // DID. Two live runs with opposite outcomes (one healed in 25s, one died 228ms
@@ -18,12 +23,14 @@ import { requestFlowRunHealing } from "../../plugin/src/flowRuntimeHealing.js";
 let tmpDir: string;
 
 beforeEach(() => {
+  clearFlowRuntimeHealingHostForTests();
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-runtime-healing-"));
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
   setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
 });
 
 afterEach(() => {
+  clearFlowRuntimeHealingHostForTests();
   closeDb();
   closeEasyDb();
   setDbPathForTests(null);
@@ -82,6 +89,14 @@ function makeApi(options: {
       },
     },
   };
+  // Registered exactly as boot does it, wrapping the same fake api through the
+  // real createPluginSubagentBackend -- so these tests still exercise the
+  // backend adapter and not a hand-written stand-in for it.
+  registerFlowRuntimeHealingHost({
+    createSubagentBackend: () => createPluginSubagentBackend(api as never),
+    notifyOperator: async () => {},
+    warn: () => {},
+  });
   return { api, runs, waits };
 }
 
@@ -108,7 +123,7 @@ function payloadOf(runId: string, kind: string): Record<string, unknown> {
 describe("flow run healing outcome (#479)", () => {
   it("records what healing concluded once the subagent settles", async () => {
     const run = createTestRun();
-    const { api, runs, waits } = makeApi({
+    const { runs, waits } = makeApi({
       assistantText: [
         "Analysis complete.",
         "- decision: no_change",
@@ -117,7 +132,7 @@ describe("flow run healing outcome (#479)", () => {
       ].join("\n"),
     });
 
-    await requestFlowRunHealing(api as never, { runId: run.id, reason: "runtime_error_log", error: "boom" });
+    await requestFlowRunHealing({ runId: run.id, reason: "runtime_error_log", error: "boom" });
     await waitFor(() => kinds(run.id).includes("healing_completed"), "healing_completed");
 
     expect(kinds(run.id)).toEqual(["healing_requested", "healing_completed"]);
@@ -134,14 +149,14 @@ describe("flow run healing outcome (#479)", () => {
     // The canary case from the issue: submission succeeded, the run died 228ms
     // later on a dead model profile, and the trail said nothing.
     const run = createTestRun();
-    const { api } = makeApi({
+    makeApi({
       wait: async () => ({
         status: "error",
         error: "FailoverError: OAuth token refresh for openai-codex is temporarily delayed. Retry after 1236 seconds.",
       }),
     });
 
-    await requestFlowRunHealing(api as never, { runId: run.id, reason: "runtime_error_log", error: "boom" });
+    await requestFlowRunHealing({ runId: run.id, reason: "runtime_error_log", error: "boom" });
     await waitFor(() => kinds(run.id).includes("healing_failed"), "healing_failed");
 
     expect(kinds(run.id)).toEqual(["healing_requested", "healing_failed"]);
@@ -152,9 +167,9 @@ describe("flow run healing outcome (#479)", () => {
 
   it("records that it stopped waiting when the healing run outlives the wait, rather than calling it failed", async () => {
     const run = createTestRun();
-    const { api } = makeApi({ wait: async () => ({ status: "timeout", waitExpired: true }) });
+    makeApi({ wait: async () => ({ status: "timeout", waitExpired: true }) });
 
-    await requestFlowRunHealing(api as never, { runId: run.id, reason: "artifact_failed" });
+    await requestFlowRunHealing({ runId: run.id, reason: "artifact_failed" });
     await waitFor(() => kinds(run.id).includes("healing_timed_out"), "healing_timed_out");
 
     expect(kinds(run.id)).toEqual(["healing_requested", "healing_timed_out"]);
@@ -166,9 +181,9 @@ describe("flow run healing outcome (#479)", () => {
 
   it("does not invent a decision the subagent never gave", async () => {
     const run = createTestRun();
-    const { api } = makeApi({ assistantText: "I looked at the run and the artifact exited with code 2 because of a typo in the SQL." });
+    makeApi({ assistantText: "I looked at the run and the artifact exited with code 2 because of a typo in the SQL." });
 
-    await requestFlowRunHealing(api as never, { runId: run.id, reason: "artifact_failed" });
+    await requestFlowRunHealing({ runId: run.id, reason: "artifact_failed" });
     await waitFor(() => kinds(run.id).includes("healing_completed"), "healing_completed");
 
     const payload = payloadOf(run.id, "healing_completed");
@@ -185,10 +200,10 @@ describe("flow run healing outcome (#479)", () => {
     const gate = new Promise<WaitResult>((resolve) => {
       release = resolve;
     });
-    const { api, waits } = makeApi({ wait: () => gate, assistantText: "decision: fix_artifact\nreason: generated code defect" });
+    const { waits } = makeApi({ wait: () => gate, assistantText: "decision: fix_artifact\nreason: generated code defect" });
 
     const returned = await Promise.race([
-      requestFlowRunHealing(api as never, { runId: run.id, reason: "artifact_error", error: "spawn ENOENT" }).then(() => "returned"),
+      requestFlowRunHealing({ runId: run.id, reason: "artifact_error", error: "spawn ENOENT" }).then(() => "returned"),
       sleep(1500).then(() => "still waiting"),
     ]);
     expect(returned).toBe("returned");
@@ -202,9 +217,9 @@ describe("flow run healing outcome (#479)", () => {
 
   it("still records only healing_request_failed when the submission itself throws", async () => {
     const run = createTestRun();
-    const { api, waits } = makeApi({ runThrows: new Error("subagent runtime unavailable: no agent configured") });
+    const { waits } = makeApi({ runThrows: new Error("subagent runtime unavailable: no agent configured") });
 
-    await requestFlowRunHealing(api as never, { runId: run.id, reason: "runtime_error_log", error: "boom" });
+    await requestFlowRunHealing({ runId: run.id, reason: "runtime_error_log", error: "boom" });
     await sleep(100);
 
     expect(kinds(run.id)).toEqual(["healing_requested", "healing_request_failed"]);
@@ -214,15 +229,48 @@ describe("flow run healing outcome (#479)", () => {
 
   it("records a failure of the observation itself as a healing failure, not silence", async () => {
     const run = createTestRun();
-    const { api } = makeApi({
+    makeApi({
       wait: async () => {
         throw new Error("Gateway agent.wait returned unexpected status: undefined");
       },
     });
 
-    await requestFlowRunHealing(api as never, { runId: run.id, reason: "runtime_error_log" });
+    await requestFlowRunHealing({ runId: run.id, reason: "runtime_error_log" });
     await waitFor(() => kinds(run.id).includes("healing_failed"), "healing_failed");
 
     expect(String(payloadOf(run.id, "healing_failed").error)).toContain("unexpected status");
+  });
+});
+
+describe("healing with no host registered", () => {
+  /**
+   * The api used to arrive as an argument, so "can healing run" was answered by
+   * the type system. It is a runtime question now, and the answer has to reach
+   * the trail: a healing request that quietly does nothing reads exactly like
+   * one that ran and found nothing to change, which is the reading #479 exists
+   * to prevent.
+   */
+  it("records healing_unavailable by name instead of returning quietly", async () => {
+    clearFlowRuntimeHealingHostForTests();
+    const run = createTestRun();
+
+    await requestFlowRunHealing({ runId: run.id, reason: "runtime_error_log", error: "boom" });
+
+    expect(kinds(run.id)).toContain("healing_unavailable");
+    expect(kinds(run.id)).not.toContain("healing_requested");
+    const payload = payloadOf(run.id, "healing_unavailable");
+    expect(payload.reason).toBe("runtime_error_log");
+    expect(String(payload.message)).toMatch(/no healing pass was attempted/iu);
+  });
+
+  /** The control: with a host registered the same call heals as before. */
+  it("still requests healing once a host is registered", async () => {
+    const run = createTestRun();
+    makeApi({ assistantText: "decision: no_change" });
+
+    await requestFlowRunHealing({ runId: run.id, reason: "runtime_error_log", error: "boom" });
+
+    expect(kinds(run.id)).toContain("healing_requested");
+    expect(kinds(run.id)).not.toContain("healing_unavailable");
   });
 });

@@ -297,7 +297,7 @@ export async function tryFireTriggerSubscription(
       if (!firstAuthFailure) firstAuthFailure = { reason: verify.reason, subscriptionId: sub.id };
       continue;
     }
-    const outcome = await (dependencies.fireTrigger ?? fireCompiledTrigger)(api, sub, {
+    const outcome = await (dependencies.fireTrigger ?? fireCompiledTrigger)(sub, {
       reason: "webhook_received",
       payload: {
         webhook: {

@@ -1,10 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { createRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
+import {
+  clearFlowRuntimeHealingHostForTests,
+  registerFlowRuntimeHealingHost,
+} from "../../easyclaw/src/flowdown/runtime/healing-host.js";
 
 // #599. A caller-input refusal is not something healing can repair: the target
 // chat does not exist, and no rewrite of the artifact brings it back. So the
@@ -15,12 +19,11 @@ import { createRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js
 // separately, because a recorder nobody reads and a reader nothing feeds both
 // pass in isolation.
 
+// The operator notice arrives through the registered healing host now, not a
+// module double of askHuman.js: healing stopped importing it when the api was
+// inverted onto the slot, so a vi.mock there would sit inert and this test
+// would pass without the notice ever being produced.
 const notices: string[] = [];
-vi.mock("../../plugin/src/runtime/askHuman.js", () => ({
-  notifyOperator: async (_api: unknown, message: string) => {
-    notices.push(message);
-  },
-}));
 
 const { requestFlowRunHealing } = await import("../../plugin/src/flowRuntimeHealing.js");
 const { recordCallerInputRefusalForTests } = await import("../../easyclaw/src/flowdown/runtime/local-bridge.js");
@@ -29,12 +32,23 @@ let tmpDir: string;
 
 beforeEach(() => {
   notices.length = 0;
+  clearFlowRuntimeHealingHostForTests();
+  registerFlowRuntimeHealingHost({
+    createSubagentBackend: () => {
+      throw new Error("no healing pass should be started for a caller-input refusal");
+    },
+    notifyOperator: async (message: string) => {
+      notices.push(message);
+    },
+    warn: () => {},
+  });
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-refusal-notice-"));
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
   setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
 });
 
 afterEach(() => {
+  clearFlowRuntimeHealingHostForTests();
   closeDb();
   closeEasyDb();
   setDbPathForTests(null);
@@ -59,8 +73,6 @@ function createTestRun() {
   });
 }
 
-const api = {} as never;
-
 describe("a caller-input refusal (#599)", () => {
   it("declines healing, records the refusal, and tells the operator once", async () => {
     const run = createTestRun();
@@ -71,7 +83,7 @@ describe("a caller-input refusal (#599)", () => {
       message: "target chat does not exist",
     });
 
-    await requestFlowRunHealing(api, { runId: run.id, reason: "artifact_failed" });
+    await requestFlowRunHealing({ runId: run.id, reason: "artifact_failed" });
 
     const kinds = listEvents({ runId: run.id }).map((event) => event.kind);
     expect(kinds).toContain("runtime_refused");
@@ -93,7 +105,7 @@ describe("a caller-input refusal (#599)", () => {
       message: "target chat does not exist.",
     });
 
-    await requestFlowRunHealing(api, { runId: run.id, reason: "artifact_failed" });
+    await requestFlowRunHealing({ runId: run.id, reason: "artifact_failed" });
 
     expect(notices[0]).toContain("target chat does not exist. No healing pass");
     expect(notices[0]).not.toContain("exist.. No healing");
@@ -106,8 +118,8 @@ describe("a caller-input refusal (#599)", () => {
       message: "target chat does not exist",
     });
 
-    await requestFlowRunHealing(api, { runId: run.id, reason: "artifact_failed" });
-    await requestFlowRunHealing(api, { runId: run.id, reason: "artifact_failed" });
+    await requestFlowRunHealing({ runId: run.id, reason: "artifact_failed" });
+    await requestFlowRunHealing({ runId: run.id, reason: "artifact_failed" });
 
     expect(notices).toHaveLength(1);
   });
@@ -115,7 +127,7 @@ describe("a caller-input refusal (#599)", () => {
   it("leaves an ordinary failure on the healing path, which is the inversion that must not move", async () => {
     const run = createTestRun();
     // No refusal recorded: an internal fault, which healing CAN act on.
-    await requestFlowRunHealing(api, { runId: run.id, reason: "artifact_failed" });
+    await requestFlowRunHealing({ runId: run.id, reason: "artifact_failed" });
 
     const kinds = listEvents({ runId: run.id }).map((event) => event.kind);
     expect(kinds).toContain("healing_requested");

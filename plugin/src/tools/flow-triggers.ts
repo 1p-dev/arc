@@ -350,7 +350,7 @@ export function createFlowTriggersTestFireTool(
         } else if (params.payload && typeof params.payload === "object") {
           payload = params.payload as Record<string, unknown>;
         }
-        const outcome = await fireCompiledTrigger(api, subscription, {
+        const outcome = await fireCompiledTrigger(subscription, {
           reason: "test_fire",
           payload,
           agentId: typeof params.agentId === "string" ? params.agentId : undefined,

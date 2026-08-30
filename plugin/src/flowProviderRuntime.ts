@@ -267,7 +267,7 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("flow.events.list", listEvents);
 
   api.registerGatewayMethod("flow.events.emit", withResponse(async (params) => ({
-    event: await emitProviderEvent(api, {
+    event: await emitProviderEvent({
       providerId: requiredString(params.providerId, "providerId"),
       type: requiredString(params.type, "type"),
       payload: params.payload ?? {},
@@ -529,7 +529,7 @@ function createFlowProviderBridgeHandlers(api: OpenClawPluginApi): Map<string, (
 
   return new Map<string, (params: Record<string, unknown>) => Promise<unknown>>([
     ["flow.events.emit", async (params) => ({
-      event: await emitProviderEvent(api, {
+      event: await emitProviderEvent({
         providerId: requiredString(params.providerId, "providerId"),
         type: requiredString(params.type, "type"),
         payload: params.payload ?? {},
@@ -573,7 +573,6 @@ function createFlowProviderBridgeHandlers(api: OpenClawPluginApi): Map<string, (
 }
 
 export async function emitProviderEvent(
-  api: OpenClawPluginApi,
   params: {
     providerId: string;
     type: string;
@@ -634,7 +633,7 @@ export async function emitProviderEvent(
   for (const subscription of subscriptions) {
     matchedFlowNames.push(subscription.flowName);
     const flowPayload = providerPayloadForFlowInput(payload);
-    const outcome = await fireCompiledTrigger(api, subscription, {
+    const outcome = await fireCompiledTrigger(subscription, {
       reason: "provider_event",
       trigger: {
         providerId: provider.id,

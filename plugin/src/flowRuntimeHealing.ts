@@ -1,4 +1,3 @@
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import type { FlowEvent, FlowRun } from "../../easyclaw/src/flowdown/lib/types.js";
 import {
   appendRuntimeEvent,
@@ -10,12 +9,15 @@ import {
   takeCallerInputRefusal,
 } from "easy/plugin-sdk/easy-flowdown";
 import { extractLastAssistantText } from "./subagent-messages.js";
-import { notifyOperator } from "./runtime/askHuman.js";
 import {
   createLoopbackGatewaySubagentBackend,
-  createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
 } from "easy/plugin-sdk/easy-gateway";
+import {
+  getFlowRuntimeHealingHost,
+  type FlowRuntimeHealingHost,
+  type FlowRuntimeHealingSubagentBackend,
+} from "easy/plugin-sdk/easy-flowdown";
 
 export interface RequestFlowRunHealingParams {
   runId: string;
@@ -48,7 +50,7 @@ export type HealingDecision = (typeof HEALING_DECISIONS)[number];
 /** Characters of the subagent's conclusion carried on the outcome event. */
 const HEALING_SUMMARY_MAX_CHARS = 600;
 
-type SubagentBackend = ReturnType<typeof createPluginSubagentBackend>;
+type SubagentBackend = FlowRuntimeHealingSubagentBackend;
 
 const healingRequests = new Set<string>();
 
@@ -65,11 +67,24 @@ const healingRequests = new Set<string>();
  * pre-#479 shape, and the one reading that still means "unknown".
  */
 export async function requestFlowRunHealing(
-  api: OpenClawPluginApi,
   params: RequestFlowRunHealingParams,
 ): Promise<void> {
   const run = getRun(params.runId);
   if (!run) return;
+
+  // Nothing registered the host, so there is no subagent to run a pass on and
+  // no way to tell the operator. Say so on the run's own trail rather than
+  // returning quietly: a healing request that silently does nothing reads
+  // exactly like one that ran and found nothing to change.
+  const host = getFlowRuntimeHealingHost();
+  if (!host) {
+    appendRuntimeEvent(run.id, "healing_unavailable", {
+      reason: params.reason,
+      error: params.error,
+      message: "no flow runtime healing host is registered, so no healing pass was attempted",
+    }, "healing");
+    return;
+  }
 
   // A caller-input refusal is not something healing can repair (#599): the flow
   // asked for something that does not exist, and no rewrite of the artifact
@@ -99,8 +114,7 @@ export async function requestFlowRunHealing(
     const detail = /[.!?]$/.test(refusal.message.trim())
       ? refusal.message.trim()
       : `${refusal.message.trim()}.`;
-    await notifyOperator(
-      api,
+    await host.notifyOperator(
       `Flow run ${run.id} (${run.flowName}) stopped: ${refusal.error}. ` +
         `${detail} No healing pass was run -- this is a permanent ` +
         `caller-side condition and re-running the artifact will not change it.`,
@@ -149,7 +163,7 @@ export async function requestFlowRunHealing(
       deliver: false,
       idempotencyKey: `flow-healing:${run.id}:${event.id}:${newId()}`,
     };
-    let backend: SubagentBackend = createPluginSubagentBackend(api);
+    let backend: SubagentBackend = host.createSubagentBackend();
     let started: { runId: string };
     try {
       started = await backend.run(request);
@@ -170,7 +184,7 @@ export async function requestFlowRunHealing(
 
     // Handed over. From here the backend belongs to the observer, which closes
     // it when the outcome has been recorded.
-    void observeHealingOutcome(api, {
+    void observeHealingOutcome(host, {
       backend,
       runId: run.id,
       agentRunId: started.runId,
@@ -185,7 +199,7 @@ export async function requestFlowRunHealing(
         error: message,
       }, "healing");
     } catch {
-      api.logger?.warn?.(`[flow-runtime] failed to record healing request failure: ${message}`);
+      host.warn(`[flow-runtime] failed to record healing request failure: ${message}`);
     }
   }
 }
@@ -204,7 +218,7 @@ export async function requestFlowRunHealing(
  *   subagent may still finish; the trail says so rather than calling it failed.
  */
 async function observeHealingOutcome(
-  api: OpenClawPluginApi,
+  host: FlowRuntimeHealingHost,
   params: {
     backend: SubagentBackend;
     runId: string;
@@ -260,7 +274,7 @@ async function observeHealingOutcome(
         durationMs: Date.now() - startedAt,
       }, "healing");
     } catch {
-      api.logger?.warn?.(`[flow-runtime] failed to record healing outcome for ${params.runId}: ${message}`);
+      host.warn(`[flow-runtime] failed to record healing outcome for ${params.runId}: ${message}`);
     }
   } finally {
     await params.backend.close().catch(() => undefined);

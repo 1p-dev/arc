@@ -483,7 +483,7 @@ describe("flow trigger runtime", () => {
     // The subject is the fire guard; a source row without a build-registered
     // schedule now lists disabled by default, so arm it explicitly.
     setFlowTriggerState({ subscription: sub, state: "active" });
-    const fired = await fireCompiledTrigger(api as any, sub, {
+    const fired = await fireCompiledTrigger(sub, {
       reason: "cron",
       payload: {},
     });
@@ -561,7 +561,7 @@ describe("flow trigger runtime", () => {
       subscription: accepted.triggers[0]!,
       state: "active",
     });
-    const fired = await fireCompiledTrigger(api as any, acceptedSubscription, {
+    const fired = await fireCompiledTrigger(acceptedSubscription, {
       reason: "message_received",
       payload: { message: { text: "run accepted bytes" } },
     });
@@ -1240,7 +1240,7 @@ describe("flow trigger runtime", () => {
       getDb().prepare("SELECT state FROM flow_trigger_state WHERE id = ?").get(subscription.id),
     ).toEqual({ state: "unregistered" });
 
-    const staleDispatch = await fireCompiledTrigger(api as any, subscription, {
+    const staleDispatch = await fireCompiledTrigger(subscription, {
       reason: "message_received",
       payload: { message: { text: "already captured before unregister" } },
     });
@@ -1409,7 +1409,7 @@ describe("flow trigger runtime", () => {
     ).toBeUndefined();
 
     const api = makeApi();
-    const staleDispatch = await fireCompiledTrigger(api as any, staleSubscription, {
+    const staleDispatch = await fireCompiledTrigger(staleSubscription, {
       reason: "message_received",
       payload: { message: { text: "captured before trigger replacement" } },
     });
@@ -1477,7 +1477,7 @@ describe("flow trigger runtime", () => {
       ),
     ).toEqual([]);
 
-    const staleDispatch = await fireCompiledTrigger(api as any, staleSubscription, {
+    const staleDispatch = await fireCompiledTrigger(staleSubscription, {
       reason: "message_received",
       payload: { message: { text: "must remain removed" } },
     });

@@ -97,7 +97,7 @@ export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
       } else if (isPlainObject(params.payload)) {
         payload = params.payload;
       }
-      const outcome = await fireCompiledTrigger(api, subscription, {
+      const outcome = await fireCompiledTrigger(subscription, {
         reason: "test_fire",
         payload,
         agentId: typeof params.agentId === "string" ? params.agentId : undefined,
@@ -293,7 +293,7 @@ async function dispatchChannelEvent(
       });
       continue;
     }
-    const outcome = await fireCompiledTrigger(api, subscription, {
+    const outcome = await fireCompiledTrigger(subscription, {
       reason,
       payload: triggerInput,
     });
@@ -352,7 +352,6 @@ async function dispatchChannelEvent(
 }
 
 export async function fireCompiledTrigger(
-  api: OpenClawPluginApi,
   subscription: FlowTriggerSubscription,
   params: {
     reason: string;
@@ -497,7 +496,7 @@ export async function fireCompiledTrigger(
       triggeredBy: { kind: "trigger", ref: currentSubscription.id },
       buildId: dispatchBuild.id,
       sourceHash: dispatchBuild.sourceHash,
-      onRuntimeError: (failure) => requestFlowRunHealing(api, failure),
+      onRuntimeError: (failure) => requestFlowRunHealing(failure),
     });
     recordFlowTriggerFire({ subscription: currentSubscription, runId: run.id });
     return { ok: true, runId: run.id, buildId: dispatchBuild.id };

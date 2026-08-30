@@ -289,7 +289,7 @@ async function tryBridgeInboundToFlowDispatcher(
       },
     };
 
-    const emitted = await emitProviderEvent(api, {
+    const emitted = await emitProviderEvent({
       providerId,
       type: "channel.message",
       payload,

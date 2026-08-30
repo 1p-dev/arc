@@ -458,6 +458,11 @@ export type FlowEventKind =
   | "artifact_stop_requested"
   | "healing_requested"
   | "healing_request_failed"
+  // No healing host was registered, so no pass was attempted. Distinct from
+  // `healing_request_failed`, which means a pass was tried and threw: a
+  // request that quietly did nothing reads exactly like one that ran and
+  // found nothing to change, which is the reading #479 exists to prevent.
+  | "healing_unavailable"
   // What healing DID, recorded when the healing subagent settles (#479). Before
   // these, a run that healed and a run whose healing died a second after
   // handover left identical trails. `healing_timed_out` means the observer

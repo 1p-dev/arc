@@ -115,7 +115,7 @@ async function tick(api: OpenClawPluginApi): Promise<void> {
         `[flow-cron] firing ${subscription.flowName} trigger ${subscription.id} (schedule="${schedule.expression}" tz=${schedule.timezone ?? "local"}, slot=${slot.toISOString()})`,
       );
       try {
-        const outcome = await fireCompiledTrigger(api, subscription, {
+        const outcome = await fireCompiledTrigger(subscription, {
           reason: "cron_tick",
           payload: { scheduledFor: slot.toISOString() },
           trigger: { scheduledFor: slot.toISOString() },

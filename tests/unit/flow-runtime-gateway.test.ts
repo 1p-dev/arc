@@ -7,6 +7,11 @@ import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/d
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
 import { createRun, getRun, listEvents, listRuns } from "../../easyclaw/src/flowdown/store/runs.js";
 import {
+  clearFlowRuntimeHealingHostForTests,
+  registerFlowRuntimeHealingHost,
+} from "../../easyclaw/src/flowdown/runtime/healing-host.js";
+import { createPluginSubagentBackend } from "easy/plugin-sdk/easy-gateway";
+import {
   collectFlowArtifactSecurityFindings,
   registerFlowRuntimeGateway,
   resolveAcceptedBuildTriggerState,
@@ -59,6 +64,7 @@ let tmpArtifactRoot: string;
 let testProjectId: string;
 
 beforeEach(() => {
+  clearFlowRuntimeHealingHostForTests();
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-runtime-gateway-"));
   tmpArtifactRoot = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-build-artifacts-"));
   tmpDb = nodePath.join(dir, "test.db");
@@ -72,6 +78,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearFlowRuntimeHealingHostForTests();
   setFlowRuntimeCredentialExecutor(undefined);
   clearFlowVaultInvocationsForTests();
   closeDb();
@@ -140,6 +147,14 @@ function makeApi(options: { assistantText?: string; gatewayOutbound?: boolean } 
     },
   };
   registerFlowRuntimeGateway(api as any);
+  // Boot registers the healing host alongside the gateway; healing reads the
+  // slot rather than being handed the api, so a suite that skips this gets
+  // `healing_unavailable` instead of a pass.
+  registerFlowRuntimeHealingHost({
+    createSubagentBackend: () => createPluginSubagentBackend(api as never),
+    notifyOperator: async () => {},
+    warn: () => {},
+  });
   return {
     async call(method: string, params: Record<string, unknown>) {
       const handler = handlers.get(method);

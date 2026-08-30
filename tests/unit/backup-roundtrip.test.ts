@@ -526,7 +526,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
       (trigger) => trigger.state === "unregistered",
     )!;
     await expect(
-      fireCompiledTrigger({} as never, unregistered, {
+      fireCompiledTrigger(unregistered, {
         reason: "backup-roundtrip",
         payload: {},
       }),

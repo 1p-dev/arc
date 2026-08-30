@@ -52,6 +52,9 @@ import { handleFlowdownCheckCapabilities } from "easy/plugin-sdk/easy-flowdown-t
 import { setupOperatorChannel } from "./src/setup-operator-channel.js";
 import { registerFlowRuntimeGateway } from "./src/flowRuntimeGateway.js";
 import { installFlowRuntimeCredentialExecutor } from "./src/flow-runtime-credential-executor.js";
+import { registerFlowRuntimeHealingHost } from "easy/plugin-sdk/easy-flowdown";
+import { createPluginSubagentBackend } from "easy/plugin-sdk/easy-gateway";
+import { notifyOperator } from "./src/runtime/askHuman.js";
 import { registerFlowTriggerGateway } from "./src/flowTriggerRuntime.js";
 import { registerFlowProviderGateway } from "./src/flowProviderRuntime.js";
 import { startFlowCronScheduler } from "./src/flowCronScheduler.js";
@@ -219,6 +222,14 @@ const teamOrchestration = {
     api.registerGatewayMethod("flowdown.checkCapabilities", handleFlowdownCheckCapabilities);
 
     // --- Flowdown engine (UI + tools) ---
+    // The healing host goes on its slot before anything that can fail a run is
+    // registered: a run that fails between boot and registration would find no
+    // host and record `healing_unavailable` instead of being healed.
+    registerFlowRuntimeHealingHost({
+      createSubagentBackend: () => createPluginSubagentBackend(api),
+      notifyOperator: (message: string) => notifyOperator(api, message),
+      warn: (message: string) => api.logger?.warn?.(message),
+    });
     installFlowRuntimeCredentialExecutor();
     registerFlowRuntimeGateway(api);
     registerFlowTriggerGateway(api);

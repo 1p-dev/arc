@@ -422,7 +422,7 @@ export function createFlowRuntimeHandlers(
           : undefined,
       buildId: build?.id,
       sourceHash: build?.sourceHash,
-      onRuntimeError: (failure) => requestFlowRunHealing(api, failure),
+      onRuntimeError: (failure) => requestFlowRunHealing(failure),
     });
     return { run, build: build ?? null };
   });
@@ -836,7 +836,7 @@ export function createFlowRuntimeHandlers(
       data: params.data ?? null,
     });
     if (level === "error") {
-      void requestFlowRunHealing(api, {
+      void requestFlowRunHealing({
         runId: run.id,
         reason: "runtime_error_log",
         error: message,

@@ -420,7 +420,7 @@ describe("inbound_claim: the flow bridge (C1, C2)", () => {
     });
 
     expect(mocks.emitProviderEvent).toHaveBeenCalledTimes(1);
-    const [, event] = mocks.emitProviderEvent.mock.calls[0] as [unknown, Record<string, any>];
+    const [event] = mocks.emitProviderEvent.mock.calls[0] as [Record<string, any>];
     expect(event).toMatchObject({
       providerId: "channel-message-telegram-acct-1",
       type: "channel.message",
@@ -450,7 +450,7 @@ describe("inbound_claim: the flow bridge (C1, C2)", () => {
       messageId: freshMessageId(),
     });
 
-    const [, event] = mocks.emitProviderEvent.mock.calls[0] as [unknown, Record<string, any>];
+    const [event] = mocks.emitProviderEvent.mock.calls[0] as [Record<string, any>];
     expect(event.providerId).toBe("channel-message-telegram-default");
     expect(event.payload.message).toMatchObject({
       accountId: "default",
