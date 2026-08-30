@@ -38,6 +38,62 @@ async function call(method: string, params: Record<string, unknown> = {}) {
   return result!;
 }
 
+/**
+ * verify-44 named `project.get`, which was fixed alone and left this file
+ * answering the same condition two different ways. The coordinator ruled for
+ * consistency (2026-08-30): every `project_not_found` site answers the clean
+ * form -- the token as the code, a sentence as the message -- and `fail()`
+ * owns that shape so the sites cannot drift apart again.
+ *
+ * Pinned per site, because "every site" is the ruling and a single case would
+ * not notice a handler that stopped passing its projectId through.
+ */
+describe("every project_not_found site answers the same clean shape", () => {
+  const sites: Array<[method: string, params: Record<string, unknown>]> = [
+    ["project.get", {}],
+    ["project.pin.set", { pinned: true }],
+    ["project.update", { name: "Renamed" }],
+    ["project.delete", {}],
+    ["project.unlink", { entityType: "agent", entityId: "agent-1" }],
+    ["project.links.list", {}],
+  ];
+
+  it.each(sites)("%s names the project it could not find", async (method, params) => {
+    const result = await call(method, { projectId: "ghost-project", ...params });
+
+    expect(result.ok).toBe(false);
+    expect(result.payload).toEqual({
+      error: "project_not_found",
+      message: "Project ghost-project not found.",
+    });
+    // The token is the CODE now, not the frame's message. A caller branching on
+    // it is unaffected; one reading the message gets a sentence.
+    expect(result.error).toBeUndefined();
+  });
+
+  // The control. Without it the shape could be produced for everything and the
+  // cases above would still pass: the file's other refusals keep the frame form
+  // this module has always used for its validation vocabulary.
+  it("leaves the validation vocabulary on the frame, unchanged", async () => {
+    expect(await call("project.get", {})).toMatchObject({
+      ok: false,
+      error: { message: "project_id_required" },
+    });
+    expect(await call("project.link", { projectId: "ghost-project" })).toMatchObject({
+      ok: false,
+      error: { message: "project_entity_id_required" },
+    });
+    // `project.link` and `project.members.list` are deliberately NOT in the
+    // table above: neither reaches `requireProject` for a missing project --
+    // link validates the assignment and members.list reads a membership set --
+    // so neither can produce project_not_found to pin. Recorded rather than
+    // forced, and the entity-type refusal below is what they answer instead.
+    expect(
+      await call("project.members.list", { projectId: "ghost-project", entityType: "contact" }),
+    ).toMatchObject({ ok: false, error: { message: "invalid_project_entity_type" } });
+  });
+});
+
 describe("project gateway handlers", () => {
   it("exposes the complete core RPC surface", () => {
     expect(Object.keys(projectsHandlers)).toEqual([
@@ -166,24 +222,13 @@ describe("project gateway handlers", () => {
       ok: false,
       error: { message: "project_id_required" },
     });
-    // verify-44: `project.get` was the one refusal of the six whose CODE rode
-    // in the frame's `message` field, leaving nowhere to put a sentence. It
-    // answers the way the clean refusals do now -- the token is the code, the
-    // sentence is the message -- so nothing that was on the wire has left it.
-    // `project.pin.set` below still answers the frame form for the same
-    // condition; verify-44 audited what callers see and named only this one.
-    expect(await call("project.get", { projectId: "missing" })).toMatchObject({
-      ok: false,
-      payload: { error: "project_not_found", message: "Project missing not found." },
-    });
+
     expect(await call("project.pin.set", { projectId: DEFAULT_PROJECT_ID })).toMatchObject({
       ok: false,
       error: { message: "project_pinned_required" },
     });
-    expect(await call("project.pin.set", { projectId: "missing", pinned: true })).toMatchObject({
-      ok: false,
-      error: { message: "project_not_found" },
-    });
+    // project_not_found moved to the clean payload form for EVERY site in this
+    // file; the per-site pins are in their own describe below.
     expect(await call("project.link", {
       projectId: DEFAULT_PROJECT_ID,
       entityType: "contact",

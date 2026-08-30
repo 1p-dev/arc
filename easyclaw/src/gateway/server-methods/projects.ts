@@ -22,8 +22,35 @@ import type { ProjectAvatar } from "../../projects/types.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
-function fail(respond: RespondFn, error: unknown): void {
+/**
+ * Every refusal in this file goes through here, and all but one of them is a
+ * bare token in the frame's `message` field -- the shape this module has always
+ * used for its validation vocabulary (`project_id_required` and the rest).
+ *
+ * `project_not_found` is the exception, because it is the one an operator
+ * actually reads: it is answered the way the clean refusals do, with the token
+ * as the code and a sentence as the message. The store throws it from
+ * `requireProject` and from `resolveProjectIdByIdOrName`, so it can surface
+ * from almost any handler here; doing it at the boundary rather than per method
+ * is what stops the sites drifting apart, which is exactly what happened when
+ * `project.get` was fixed alone (verify-44, coordinator ruling 2026-08-30).
+ *
+ * Nothing has left the wire: the token that used to be the message is now the
+ * code, and the sentence is new.
+ */
+function fail(respond: RespondFn, error: unknown, projectId?: string): void {
   const message = error instanceof Error ? error.message : String(error);
+  if (message === "project_not_found") {
+    const id = projectId?.trim();
+    respond(false, {
+      error: "project_not_found",
+      // Handlers that resolve by id OR name pass whatever the caller gave, so
+      // the sentence names the thing the caller asked for. A handler with no
+      // single project in scope names none rather than an empty one.
+      message: id ? `Project ${id} not found.` : "Project not found.",
+    });
+    return;
+  }
   respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, message));
 }
 
@@ -66,7 +93,7 @@ export const projectsHandlers: GatewayRequestHandlers = {
       setProjectPinned(projectId, params.pinned);
       respond(true, { ok: true, projectId, pinned: params.pinned });
     } catch (error) {
-      fail(respond, error);
+      fail(respond, error, projectId);
     }
   },
 
@@ -75,20 +102,10 @@ export const projectsHandlers: GatewayRequestHandlers = {
     if (!projectId) return fail(respond, new Error("project_id_required"));
     try {
       const project = getProject(projectId);
-      // The one of the six whose code rode in the frame's `message` field, so
-      // there was nowhere to put a sentence without losing it. Answered the way
-      // the clean refusals do instead: the token is the code, the sentence is
-      // the message, and nothing that was on the wire has left it.
-      if (!project) {
-        respond(false, {
-          error: "project_not_found",
-          message: `Project ${projectId} not found.`,
-        });
-        return;
-      }
+      if (!project) return fail(respond, new Error("project_not_found"), projectId);
       respond(true, { project });
     } catch (error) {
-      fail(respond, error);
+      fail(respond, error, projectId);
     }
   },
 
@@ -121,7 +138,7 @@ export const projectsHandlers: GatewayRequestHandlers = {
         }),
       });
     } catch (error) {
-      fail(respond, error);
+      fail(respond, error, projectId);
     }
   },
 
@@ -132,7 +149,7 @@ export const projectsHandlers: GatewayRequestHandlers = {
       deleteProject(projectId);
       respond(true, { ok: true });
     } catch (error) {
-      fail(respond, error);
+      fail(respond, error, projectId);
     }
   },
 
@@ -146,7 +163,7 @@ export const projectsHandlers: GatewayRequestHandlers = {
       linkEntity(entityType, entityId, projectId);
       respond(true, { ok: true });
     } catch (error) {
-      fail(respond, error);
+      fail(respond, error, projectId);
     }
   },
 
@@ -160,7 +177,7 @@ export const projectsHandlers: GatewayRequestHandlers = {
       unlinkEntity(entityType, entityId, projectId);
       respond(true, { ok: true });
     } catch (error) {
-      fail(respond, error);
+      fail(respond, error, projectId);
     }
   },
 
@@ -173,7 +190,7 @@ export const projectsHandlers: GatewayRequestHandlers = {
         : assertProjectEntityType(params.entityType);
       respond(true, { links: listLinksForProject(projectId, entityType) });
     } catch (error) {
-      fail(respond, error);
+      fail(respond, error, projectId);
     }
   },
 
@@ -187,7 +204,7 @@ export const projectsHandlers: GatewayRequestHandlers = {
         linkedEntityIds: listLinkedProjectEntityIds(entityType),
       });
     } catch (error) {
-      fail(respond, error);
+      fail(respond, error, projectId);
     }
   },
 
