@@ -102,37 +102,20 @@ export {
 } from "../vault/agent-exec-use.js";
 export { VAULT_ITEM_KINDS } from "../vault/types.js";
 export { AUTOMATIC_VAULT_BOOT_MIGRATION_ID } from "../vault/migration/ids.js";
-export async function scanProviderEnvironmentMigration(
-  input: Parameters<
-    typeof import("../vault/migration/import.js").scanProviderEnvironmentMigration
-  >[0],
-) {
-  return await (
-    await import("../vault/migration/import.js")
-  ).scanProviderEnvironmentMigration(input);
-}
-
-export async function importProviderEnvironmentMigration(
-  input: Parameters<
-    typeof import("../vault/migration/import.js").importProviderEnvironmentMigration
-  >[0],
-) {
-  return await (
-    await import("../vault/migration/import.js")
-  ).importProviderEnvironmentMigration(input);
-}
-
-export async function scanOpenClawConfigMigration(
-  input: Parameters<typeof import("../vault/migration/config.js").scanOpenClawConfigMigration>[0],
-) {
-  return await (await import("../vault/migration/config.js")).scanOpenClawConfigMigration(input);
-}
-
-export async function importOpenClawConfigMigration(
-  input: Parameters<typeof import("../vault/migration/config.js").importOpenClawConfigMigration>[0],
-) {
-  return await (await import("../vault/migration/config.js")).importOpenClawConfigMigration(input);
-}
+// The four boot-migration entry points come from the chunk-18 registry, the
+// same refuse-by-name route `easy-vault-tools` has used since deploy 52: the
+// gateway's boot registers them (`registerVaultMigrationEntryPointsFromBoot`)
+// and an action arriving before that is refused by name, never a silent empty
+// scan. The lazy `await import()` wrappers this replaces still carried the
+// migration modules' NAMES, and the import-graph guard counts a dynamic
+// import exactly like a static one -- that chain was half of the shipped
+// seam's discovery reach (plugin-migration chunk 23, ruling R10).
+export {
+  importOpenClawConfigMigration,
+  importProviderEnvironmentMigration,
+  scanOpenClawConfigMigration,
+  scanProviderEnvironmentMigration,
+} from "../vault/migration/registry.js";
 
 export type {
   VaultMigrationImportRecord,

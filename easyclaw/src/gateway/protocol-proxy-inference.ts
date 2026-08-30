@@ -5,6 +5,7 @@ import type {
   Model,
   ProviderStreamOptions,
 } from "@earendil-works/pi-ai";
+import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
 import { resolveOpenClawAgentDir } from "../agents/agent-paths.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import {
@@ -176,3 +177,9 @@ export function runProtocolProxyModel(params: {
     apiKey: params.resolved.apiKey,
   });
 }
+
+// Chunk 23 (ruling R10): the kimi harness config reads the lister through the
+// slot, so the shipped vault seam stops carrying this module's discovery cone.
+// The gateway always evaluates this module (server-methods/api-keys.ts), so
+// registration precedes any in-gateway stage call.
+registerProtocolProxyModelSource(listProtocolProxyModels);
