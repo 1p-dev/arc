@@ -2,13 +2,13 @@
 
 Your AI relationship belongs to you.
 
-For forty years there were two kinds of programs: ones that follow rules and cannot think, and now ones that think but cannot be trusted to follow rules. Easy runs the third kind: applications with judgement built in. Deterministic where your business needs certainty, intelligent where it needs judgement, and accountable to a human where it matters.
+For forty years there were two kinds of programs: ones that follow rules and cannot think, and now ones that think but cannot be trusted to follow rules. Easy runs the third kind: applications with judgement built in. Deterministic where your business needs certainty, intelligent where it needs judgement, and accountable to a Human where it matters.
 
 ## Why Easy exists
 
-The power of AI is concentrating inside a handful of walled gardens. Your conversations, your working memory, the assistant that "knows you": all of it lives inside one provider's product, on their terms, at their prices, until their next policy change. Leaving means abandoning everything.
+The power of AI is concentrating inside a handful of walled gardens. Your conversations, your working memory, the assistant that "knows you": all of it lives inside one provider's product, on their terms, at their prices, until their next policy change. Wanting to leave means abandoning everything, or suffering through deliberately convoluted and partial export paths.
 
-We think that is backwards. The relationship you build with AI: the memory, the skills, the working history, the agents you have trained on your business: should belong to you. Providers should be suppliers, not owners.
+We know that is backwards. The relationship you build with AI: the memory, the skills, the working history, the agents you have trained on your business: belong to you. Providers are just suppliers, not owners.
 
 Easy is built so that switching between Anthropic, OpenAI, xAI, Kimi, OpenRouter, a local model, or whatever comes next is a dropdown, not a migration. Multi-account and multi-provider failover keep your work moving when any one of them stalls. None of them is special to us. That is the point.
 
@@ -16,7 +16,7 @@ Easy is built so that switching between Anthropic, OpenAI, xAI, Kimi, OpenRouter
 
 A multi-agent platform that regular people can actually use.
 
-- **A staff, not a chatbot.** Named agents with roles, teams and an org chart. Jobs with coordinators and workers that plan, execute, recover and report. Delegate work the way you would to colleagues.
+- **A staff, rather than a chatbot.** Named agents with roles, teams and an org chart. Jobs with coordinators and workers that plan, execute, recover and report. Delegate work easily, just as you would in a Human team.
 - **Flows: business processes in plain English.** Write the process the way you would explain it to a colleague. Flowdown compiles it into a tested, versioned application wired into your channels, agents, memory and approvals. Readable by the person who owns the process, dependable enough to run it.
 - **Memory that compounds.** Agents search before they work and save what they learn. Skills accumulate corrections. Knowledge is organised while the system sleeps. The longer you use Easy, the more it is yours.
 - **Self-healing.** Restarts resume interrupted work. Cancelled jobs come back. Failures are contained, reported and recovered, not silently dropped.
@@ -26,16 +26,16 @@ A multi-agent platform that regular people can actually use.
 
 ## How we got here
 
-Easy began as its own platform and incorporated OpenClaw, the open-source agent harness, early in its life. We are grateful for that foundation and we credit it plainly. Six months of production development later, Easy is its own product: different architecture, different capabilities, no longer compatible, but family all the same.
+Easy began as its own platform and incorporated OpenClaw, the open-source agent harness, early in its life. We are grateful for that foundation. Six months of production development later, Easy is its own product: different architecture, different capabilities, no longer compatible, but family all the same.
 
-We built Easy customer-first: months running real workloads for real businesses before opening the code. It has more maturing to do, and it earns its keep in the wild every day.
+We built Easy customer-first: months running real workloads for real businesses before opening the code. It has more maturing to do, and it's being battle tested in the wild every day.
 
 ## What we believe
 
 - **Your AI relationship belongs to you.** Memory, skills, history and agents are yours to keep, move and take elsewhere.
-- **Providers are suppliers.** Use any of them, mix them, switch tomorrow. Lock-in is a business model, not a law of nature.
-- **Regular people deserve this power.** Not just people who live in a terminal. Ease of use is a decentralisation issue: power that only experts can wield is not distributed power.
-- **Processes beat prompts.** Businesses do not want to chat with a bot; they want their processes handled: reliably, auditably, with a human in the loop where it counts.
+- **Providers are suppliers.** Use any of them, mix them, switch tomorrow. We don't care, it's your data, your memories, your processes and your choice.
+- **Regular people deserve this power.** Not just people who live in a terminal. Ease of use is a decentralisation issue: power that only experts can harness is not distributed power. We needed it to be Easy.
+- **Processes beat prompts.** Businesses do not want to chat with a bot; they want their processes handled: reliably, auditably, with a Human in the loop where it matters.
 - **Prove it in production first.** Ship claims backed by running systems, not demos.
 
 ## Where this goes
