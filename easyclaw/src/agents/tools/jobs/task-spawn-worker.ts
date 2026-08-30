@@ -41,36 +41,24 @@
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import { parseFlow } from "../../../easyclaw/src/flowdown/lib/parser.js";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
 
 import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
-import { getJob, listTasks, recordTaskSession } from "easy/plugin-sdk/easy-jobs";
-import type { Job } from "easy/plugin-sdk/easy-orchestration";
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { governorCheck, providerCapacityHold } from "easy/plugin-sdk/easy-jobs-orchestration";
-import { authoriseRunMutation } from "easy/plugin-sdk/easy-jobs-core";
-import { markWorkerInFlight } from "easy/plugin-sdk/easy-announce-suppression";
-import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "easy/plugin-sdk/easy-jobs";
-import {
-  describeFlowdownCorrectionMove,
-  type FlowdownCompileDispatchStage,
-  getFlowdownCompileDispatch,
-  releaseFlowdownCompileDispatch,
-  reserveFlowdownCompileDispatch,
-  verifyFlowdownCompileContext,
-  verifyFlowdownRevisionBase,
-} from "easy/plugin-sdk/easy-flowdown";
-import {
-  classifyFlowdownCompileComplexity,
-  FLOWDOWN_COMPILER_AGENT_ID,
-  verifyFlowdownJobDispatchPermit,
-  verifyFlowdownOperatorPreflightPermit,
-  verifyFlowdownPrebuildReadinessRecord,
-} from "easy/plugin-sdk/easy-flowdown-tools";
-import {
-  classifyFlowdownIngress,
-  type FlowdownIngressProfile,
-} from "easy/plugin-sdk/easy-flowdown-tools";
+import { getJob } from "../../../jobs/store/jobs.js";
+import { recordTaskSession } from "../../../jobs/store/task-sessions.js";
+import { listTasks } from "../../../jobs/store/tasks.js";
+import type { Job } from "../../../orchestration/types.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
+import { providerCapacityHold } from "../../../jobs/orchestrator/provider-capacity.js";
+import { governorCheck } from "../../../jobs/orchestrator/resource-governor.js";
+import { authoriseRunMutation } from "../../../jobs/model/task-authorise.js";
+import { markWorkerInFlight } from "../../announce-suppression/worker-inflight.js";
+import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "../../../jobs/store/worker-ledger.js";
+import { describeFlowdownCorrectionMove } from "../../../flowdown/builds/correction-move.js";
+import { verifyFlowdownRevisionBase } from "../../../flowdown/builds/revision.js";
+import { type FlowdownCompileDispatchStage, getFlowdownCompileDispatch, releaseFlowdownCompileDispatch, reserveFlowdownCompileDispatch, verifyFlowdownCompileContext } from "../../../flowdown/compile-dispatch-registry.js";
+import { classifyFlowdownCompileComplexity, FLOWDOWN_COMPILER_AGENT_ID, verifyFlowdownJobDispatchPermit, verifyFlowdownOperatorPreflightPermit, verifyFlowdownPrebuildReadinessRecord } from "../../../flowdown/builds/operator-preflight.js";
+import { classifyFlowdownIngress, type FlowdownIngressProfile } from "../../../flowdown/ingress/classify.js";
 
 const log = getTaggedLogger("task-spawn-worker");
 
@@ -667,9 +655,7 @@ export function createTaskSpawnWorkerTool(
         // post-claim shape (assignedTo, claimedAt, etc.) without an
         // extra job_status round-trip on the coordinator side. Reuse the
         // `job` resolved above for the workspace contract.
-        const refreshed = job
-          ? (await import("easy/plugin-sdk/easy-jobs")).listTasks(jobId)
-          : null;
+        const refreshed = job ? listTasks(jobId) : null;
         const task = refreshed ? (await refreshed).find((t) => t.id === taskId) : claim.task;
 
         return ok({

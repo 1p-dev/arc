@@ -28,8 +28,8 @@ import {
   createTaskRetryTool,
   createTaskSubmitPlanTool,
 } from "easy/plugin-sdk/easy-job-tools";
-import { createTaskClaimTool } from "./tools/task-claim.js";
-import { createTaskSpawnWorkerTool } from "./tools/task-spawn-worker.js";
+import { createTaskClaimTool } from "easy/plugin-sdk/easy-job-tools";
+import { createTaskSpawnWorkerTool } from "easy/plugin-sdk/easy-job-tools";
 import { createWorkerCancelTool, createWorkerListTool, createWorkerStatusTool } from "./tools/workers.js";
 import { createJobRequestInputTool, createJobProvideInputTool } from "./tools/job-operator-input.js";
 import {

@@ -1,15 +1,16 @@
 import * as fs from "fs/promises";
-import { TaskClaimInput } from "easy/plugin-sdk/easy-tool-registry";
-import { appendActivity, buildActivity, getJob, getTask, recordTaskSession, upsertJobTeamMember, listTasks, claimTaskConditional, updateTaskFields } from "easy/plugin-sdk/easy-jobs";
-import { getAgentProfile } from "easy/plugin-sdk/easy-agents";
-import {
-  resolveJobPlanLocation,
-  validateJobAgentMembership,
-} from "easy/plugin-sdk/easy-jobs-core";
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { governorCheck } from "easy/plugin-sdk/easy-jobs-orchestration";
-import type { Job } from "easy/plugin-sdk/easy-orchestration";
-import { getWorkerRunBySession, resumeWorkerSessionForActiveClaim } from "easy/plugin-sdk/easy-jobs";
+import { TaskClaimInput } from "../registry/tool-schemas.js";
+import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
+import { getJob, upsertJobTeamMember } from "../../../jobs/store/jobs.js";
+import { recordTaskSession } from "../../../jobs/store/task-sessions.js";
+import { getTask, listTasks, claimTaskConditional, updateTaskFields } from "../../../jobs/store/tasks.js";
+import { getAgentProfile } from "../../registry/profiles.js";
+import { resolveJobPlanLocation } from "../../../jobs/model/plan-progress.js";
+import { validateJobAgentMembership } from "../../../jobs/model/project-scope.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
+import { governorCheck } from "../../../jobs/orchestrator/resource-governor.js";
+import type { Job } from "../../../orchestration/types.js";
+import { getWorkerRunBySession, resumeWorkerSessionForActiveClaim } from "../../../jobs/store/worker-ledger.js";
 
 const log = getTaggedLogger("task-claim");
 
@@ -70,7 +71,7 @@ async function buildPlanContext(job: Job): Promise<
 export type ClaimTaskResult =
   | {
       ok: true;
-      task: import("easy/plugin-sdk/easy-orchestration").Task;
+      task: import("../../../orchestration/types.js").Task;
       plan: Awaited<ReturnType<typeof buildPlanContext>>;
       delegated: boolean;
     }

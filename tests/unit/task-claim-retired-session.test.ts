@@ -28,7 +28,7 @@ import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-d
 import { retireClearedFlowdownStages } from "../../plugin/src/flowdownWorkflowReplacement.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
 import { getTask, insertRun, insertTask, saveJob } from "easy/plugin-sdk/easy-jobs";
-import { claimTaskInternal } from "../../plugin/src/tools/task-claim.js";
+import { claimTaskInternal } from "../../easyclaw/src/agents/tools/jobs/task-claim.js";
 import {
   getWorkerRunBySession,
   markWorkerTerminal,

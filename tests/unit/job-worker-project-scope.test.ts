@@ -16,8 +16,8 @@ import {
   insertTask,
   saveJob,
 } from "easy/plugin-sdk/easy-jobs";
-import { claimTaskInternal } from "../../plugin/src/tools/task-claim.js";
-import { createTaskSpawnWorkerTool } from "../../plugin/src/tools/task-spawn-worker.js";
+import { claimTaskInternal } from "../../easyclaw/src/agents/tools/jobs/task-claim.js";
+import { createTaskSpawnWorkerTool } from "../../easyclaw/src/agents/tools/jobs/task-spawn-worker.js";
 import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 

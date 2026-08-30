@@ -42,7 +42,7 @@ import {
   saveJob,
   updateTaskFields,
 } from "easy/plugin-sdk/easy-jobs";
-import { claimTaskInternal } from "../../plugin/src/tools/task-claim.js";
+import { claimTaskInternal } from "../../easyclaw/src/agents/tools/jobs/task-claim.js";
 import { createTaskApprovePlanTool } from "../../easyclaw/src/agents/tools/jobs/task-approve-plan.js";
 import { createTaskRejectPlanTool } from "../../easyclaw/src/agents/tools/jobs/task-reject-plan.js";
 import { createTaskSubmitPlanTool } from "../../easyclaw/src/agents/tools/jobs/task-submit-plan.js";

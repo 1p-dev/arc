@@ -12,28 +12,24 @@
  * clock defers, a hold with no clock falls through (every account unusable for
  * a reason waiting will not fix, which belongs in front of the operator, not
  * in a silent wait), and any error fails OPEN. The gate's own rules are pinned
- * beside it in the gateway; this suite pins what the spawn path does with the
- * answer.
+ * beside it in `jobs/orchestrator/provider-capacity.test.ts`; this suite pins
+ * what the spawn path does with the answer.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The gate itself is gateway code now (`jobs/orchestrator/provider-capacity.ts`),
-// and the harness routes `easy-jobs-orchestration` at the real module because
-// `withJobLock` must be the real one. So this suite overlays exactly one export
-// on the real seam and leaves the rest alone: what it is about is the SPAWN
-// path's reaction to a hold, not the gate's own caching, staleness and
-// fail-open rules, which are pinned beside the module in
-// `easyclaw/src/jobs/orchestrator/provider-capacity.test.ts`.
+// The gate and the tool are both gateway modules now, so this doubles the gate
+// where the tool binds it. It used to run in the plugin harness and overlay the
+// seam; the subject moved, so the suite moved with it.
 const gate = vi.hoisted(() => ({
   hold: vi.fn(async () => null as { retryAt: number | null } | null),
 }));
 
-vi.mock("easy/plugin-sdk/easy-jobs-orchestration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-jobs-orchestration")>()),
+vi.mock("../../../jobs/orchestrator/provider-capacity.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../jobs/orchestrator/provider-capacity.js")>()),
   providerCapacityHold: gate.hold,
 }));
 
-const { createTaskSpawnWorkerTool } = await import("./tools/task-spawn-worker.js");
+const { createTaskSpawnWorkerTool } = await import("./task-spawn-worker.js");
 
 beforeEach(() => {
   gate.hold.mockResolvedValue(null);
