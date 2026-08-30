@@ -8,14 +8,15 @@
  * place. It had no coverage at all -- the only two files naming it were a seam
  * parity list asserting it is NOT on the seam, and a comment.
  *
- * Re-homed from chunk 17 to chunk 20 by coordinator ruling 2026-08-30; these
- * pins are written against the plugin implementation, before its move.
+ * Re-homed from chunk 17 to chunk 20 by coordinator ruling 2026-08-30 and moved
+ * in the commit after these pins were written; they read the same either side.
  *
  * Both readers are doubled at the REAL gateway modules, not at the
  * `easy-flowdown-tools` seam, so the same doubles bite after the move.
- * `getAllFlowTriggerSubscriptions` is reached today through a one-line
- * re-export in `plugin/src/flowTriggerRuntime.ts`, which is itself a re-export
- * of the gateway module doubled here, so the double bites through the chain.
+ * `getAllFlowTriggerSubscriptions` was reached through a one-line re-export in
+ * `plugin/src/flowTriggerRuntime.ts` when these were written, itself a
+ * re-export of the gateway module doubled here, so the doubles bit through the
+ * chain then and directly now.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -31,7 +32,7 @@ vi.mock("../../easyclaw/src/flowdown/list.js", async (importOriginal) => ({
   getAllFlowTriggerSubscriptions,
 }));
 
-import { searchFlowRuntime } from "../../plugin/src/flowRuntimeSearch.js";
+import { searchFlowRuntime } from "../../easyclaw/src/flowdown/runtime-search.js";
 
 function provider(overrides: Record<string, unknown> = {}) {
   return {

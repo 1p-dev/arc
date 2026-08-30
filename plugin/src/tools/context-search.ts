@@ -46,7 +46,7 @@ import { searchFlows, type SearchableFlow } from "easy/plugin-sdk/easy-flowdown-
 import {
   searchFlowRuntime,
   type FlowRuntimeHit,
-} from "../flowRuntimeSearch.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   searchForgeTemplates,
   listForgeTemplatesByCategory,
