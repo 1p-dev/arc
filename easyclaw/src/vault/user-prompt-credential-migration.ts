@@ -3,11 +3,11 @@ import path from "path";
 import {
   getVaultInstallationProfile,
   type VaultInstallationProfile,
-  type VaultAuthorizationContext,
-  type VaultMigrationClaim,
-  type VaultService,
-} from "easy/plugin-sdk/vault";
-import { credentialsRoot, USER_PROMPT_CREDENTIAL_NAME_RE } from "easy/plugin-sdk/easy-vault-tools";
+} from "./installation-profile.js";
+import type { VaultMigrationClaim } from "./runtime.js";
+import type { VaultService } from "./service.js";
+import type { VaultAuthorizationContext } from "./types.js";
+import { credentialsRoot, USER_PROMPT_CREDENTIAL_NAME_RE } from "./user-prompt-credentials.js";
 import { saveUserPromptVaultCredential, userPromptVaultSourceId } from "./user-prompt-vault.js";
 
 const MAX_LEGACY_CREDENTIAL_BYTES = 1024 * 1024;

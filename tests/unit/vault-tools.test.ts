@@ -20,7 +20,7 @@ import { createOcVaultManageTool } from "../../plugin/src/tools/oc-vault-manage.
 import { createOcVaultTool } from "../../plugin/src/tools/oc-vault.js";
 import type { askOperator } from "../../easyclaw/src/channels/operator/registry.js";
 import { resolveToolVisibility } from "../../plugin/src/tools-visibility.js";
-import { createVaultAgentContext, createVaultOperatorContext } from "../../plugin/src/vault-access.js";
+import { createVaultAgentContext, createVaultOperatorContext } from "../../easyclaw/src/vault/access.js";
 import { vaultClear, vaultInvalidate, vaultResolve, vaultStore } from "../../plugin/src/vault.js";
 
 type ToolResult = {

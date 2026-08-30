@@ -15,14 +15,7 @@ import {
   type VaultSearchResult,
   type VaultUsePolicy,
 } from "easy/plugin-sdk/vault";
-import {
-  createVaultAgentContext,
-  isVaultAgentSurfaceAllowed,
-  resolveConfiguredVaultAgentId,
-  resolveVaultProjectId,
-  type VaultProjectIdResolver,
-  type VaultToolContext,
-} from "../vault-access.js";
+
 import { getAgentProfile } from "easy/plugin-sdk/easy-agents";
 import { getProject } from "easy/plugin-sdk/projects";
 import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-broker-control.js";
@@ -36,10 +29,16 @@ import {
   type VaultGenerateSpec,
 } from "easy/plugin-sdk/easy-vault-tools";
 import {
+  createVaultAgentContext,
   InvalidCredentialNameError,
+  isVaultAgentSurfaceAllowed,
+  resolveConfiguredVaultAgentId,
+  resolveVaultProjectId,
   saveAgentImportedVaultCredential,
   type SavedUserPromptVaultCredential,
-} from "../user-prompt-vault.js";
+  type VaultProjectIdResolver,
+  type VaultToolContext,
+} from "easy/plugin-sdk/easy-vault-tools";
 import { askOperator } from "easy/plugin-sdk/easy-operator-channel";
 import { truncateForModel } from "easy/plugin-sdk/easy-infra";
 

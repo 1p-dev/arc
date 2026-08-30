@@ -69,7 +69,7 @@ vi.mock("../../plugin/src/vault.js", () => ({
   vaultStore: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/user-prompt-vault.js", () => ({
+vi.mock("../../easyclaw/src/vault/user-prompt-vault.js", () => ({
   InvalidCredentialNameError: class InvalidCredentialNameError extends Error {},
   saveAgentImportedVaultCredential: vi.fn(),
   saveUserPromptVaultCredential: vi.fn(),
@@ -79,7 +79,7 @@ vi.mock("../../plugin/src/tools/oc-vault-manage.js", () => ({
   createOcVaultManageTool: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/vault-access.js", () => ({
+vi.mock("../../easyclaw/src/vault/access.js", () => ({
   resolveDefaultAgentId: vi.fn(),
 }));
 
@@ -104,7 +104,7 @@ vi.mock("easy/plugin-sdk/vault", () => ({
   getVaultService: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/vault-capture.js", () => ({
+vi.mock("../../easyclaw/src/vault/capture.js", () => ({
   VAULT_CAPTURE_MAX_BYTES: 1024,
   vaultAgentImportStore: vi.fn(),
   vaultCaptureStore: vi.fn(),

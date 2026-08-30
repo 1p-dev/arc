@@ -25,16 +25,14 @@ import {
 } from "easy/plugin-sdk/vault";
 import {
   AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID,
-  importLegacyUserPromptCredentials,
-  scanLegacyUserPromptCredentials,
-} from "../user-prompt-credential-migration.js";
-import {
   createVaultOperatorContext,
+  importLegacyUserPromptCredentials,
   isVaultManagementSurfaceAllowed,
+  scanLegacyUserPromptCredentials,
   validateVaultAccessRequestIdentities,
   type VaultProjectIdResolver,
   type VaultToolContext,
-} from "../vault-access.js";
+} from "easy/plugin-sdk/easy-vault-tools";
 import { cancelOperatorRequestByDedupeKey } from "easy/plugin-sdk/easy-operator-channel";
 import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-broker-control.js";
 

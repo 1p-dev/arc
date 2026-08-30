@@ -1,11 +1,12 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   VAULT_ITEM_KINDS,
   type VaultAuthorizationContext,
   type VaultItemKind,
   type VaultItemMetadata,
-} from "easy/plugin-sdk/vault";
-import { USER_PROMPT_CREDENTIAL_NAME_RE } from "easy/plugin-sdk/easy-vault-tools";
+} from "./types.js";
+import { USER_PROMPT_CREDENTIAL_NAME_RE } from "./user-prompt-credentials.js";
 
 export const VAULT_CAPTURE_MAX_BYTES = 1024 * 1024;
 export const VAULT_CAPTURE_TTL_MS = 2 * 60 * 1000;
@@ -337,5 +338,22 @@ export class VaultAgentImportStore {
   }
 }
 
-export const vaultCaptureStore = new VaultCaptureStore();
-export const vaultAgentImportStore = new VaultAgentImportStore();
+/**
+ * One instance per PROCESS, not per module graph. The plugin loader compiles
+ * `easy/plugin-sdk/*` into a registry of its own, so these modules are evaluated
+ * twice: `http-handler.ts` issues the capture nonce and the agent-import
+ * capability in one graph and the HTTP endpoint that consumes them runs in the
+ * other. Two module-scoped `new` calls would put the pending record in a map
+ * nothing ever looks in, and every capture would come back "invalid or already
+ * used" -- a plausible product failure rather than a crash.
+ */
+const stores = resolveGlobalSingleton<{
+  captures: VaultCaptureStore;
+  imports: VaultAgentImportStore;
+}>(Symbol.for("easy.vault.capture-stores"), () => ({
+  captures: new VaultCaptureStore(),
+  imports: new VaultAgentImportStore(),
+}));
+
+export const vaultCaptureStore = stores.captures;
+export const vaultAgentImportStore = stores.imports;

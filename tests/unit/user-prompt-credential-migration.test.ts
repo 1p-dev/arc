@@ -10,13 +10,13 @@ import {
   AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID,
   importLegacyUserPromptCredentials,
   scanLegacyUserPromptCredentials,
-} from "../../plugin/src/user-prompt-credential-migration.js";
+} from "../../easyclaw/src/vault/user-prompt-credential-migration.js";
 import {
   agentImportedVaultSourceId,
   saveAgentImportedVaultCredential,
   saveUserPromptVaultCredential,
   userPromptVaultSourceId,
-} from "../../plugin/src/user-prompt-vault.js";
+} from "../../easyclaw/src/vault/user-prompt-vault.js";
 
 const operator: VaultAuthorizationContext = {
   principalType: "operator",

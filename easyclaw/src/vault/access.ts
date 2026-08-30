@@ -1,8 +1,8 @@
-import type { VaultAccessRequest, VaultAuthorizationContext } from "easy/plugin-sdk/vault";
-import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
-import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
-import { resolveProjectIdByIdOrName } from "easy/plugin-sdk/projects";
-import { resolveActiveProjectId } from "easy/plugin-sdk/easy-skills";
+import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import { resolveActiveProjectId } from "../agents/skills/resolution.js";
+import { composeAgentsIntoConfig } from "../config/mutate.js";
+import { resolveProjectIdByIdOrName } from "../projects/store.js";
+import type { VaultAccessRequest, VaultAuthorizationContext } from "./types.js";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
 

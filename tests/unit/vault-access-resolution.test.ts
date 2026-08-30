@@ -20,7 +20,7 @@ import {
   resolveVaultProjectId,
   validateVaultAccessRequestIdentities,
   type VaultToolContext,
-} from "../../plugin/src/vault-access.js";
+} from "../../easyclaw/src/vault/access.js";
 
 const PROJECTS = new Map([
   ["project-a", "project-a"],

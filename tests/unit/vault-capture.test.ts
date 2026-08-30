@@ -4,7 +4,7 @@ import {
   VAULT_CAPTURE_TTL_MS,
   VaultAgentImportStore,
   VaultCaptureStore,
-} from "../../plugin/src/vault-capture.js";
+} from "../../easyclaw/src/vault/capture.js";
 
 const intent = {
   operation: "user-prompt" as const,

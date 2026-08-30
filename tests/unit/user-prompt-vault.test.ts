@@ -24,7 +24,7 @@ import {
   saveAgentImportedVaultCredential,
   saveUserPromptVaultCredential,
   userPromptVaultSourceId,
-} from "../../plugin/src/user-prompt-vault.js";
+} from "../../easyclaw/src/vault/user-prompt-vault.js";
 
 const PLACEHOLDER = "not-a-real-secret-0000";
 

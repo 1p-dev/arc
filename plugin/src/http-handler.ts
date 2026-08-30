@@ -38,13 +38,7 @@ import {
 } from "easy/plugin-sdk/easy-voice";
 import { isPowerPointPath, renderPowerPointPreviewPdf } from "./pptx-preview.js";
 import { ttlForAgent, vaultInvalidate, vaultStore } from "./vault.js";
-import {
-  InvalidCredentialNameError,
-  saveAgentImportedVaultCredential,
-  saveUserPromptVaultCredential,
-} from "./user-prompt-vault.js";
 import { createOcVaultManageTool } from "./tools/oc-vault-manage.js";
-import { resolveDefaultAgentId, type VaultToolContext } from "./vault-access.js";
 import { readSiteSettings } from "easy/plugin-sdk/easy-site-settings";
 import { readBrandingIndex } from "easy/plugin-sdk/easy-branding";
 import {
@@ -60,16 +54,19 @@ import {
   type VaultStoredItem,
 } from "easy/plugin-sdk/vault";
 import {
+  InvalidCredentialNameError,
+  isDirectLoopbackVaultImport,
+  resolveDefaultAgentId,
+  saveAgentImportedVaultCredential,
+  saveUserPromptVaultCredential,
   VAULT_CAPTURE_MAX_BYTES,
-  type VaultCaptureBinding,
-  type VaultCaptureIntent,
   vaultAgentImportStore,
   vaultCaptureStore,
-} from "./vault-capture.js";
-import {
-  isDirectLoopbackVaultImport,
   vaultCorsHeaders,
   vaultRequestOrigin,
+  type VaultCaptureBinding,
+  type VaultCaptureIntent,
+  type VaultToolContext,
 } from "easy/plugin-sdk/easy-vault-tools";
 
 const { join, extname, resolve, sep, basename } = path;

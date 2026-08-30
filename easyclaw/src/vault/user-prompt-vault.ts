@@ -1,20 +1,20 @@
+import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import { getVaultService } from "./runtime.js";
+import type { VaultService } from "./service.js";
 import {
   VAULT_ITEM_KINDS,
-  getVaultService,
   type VaultAuthorizationContext,
   type VaultGrant,
   type VaultItemKind,
   type VaultItemExposure,
   type VaultItemMetadata,
   type VaultRef,
-  type VaultService,
   type VaultStoredItem,
-} from "easy/plugin-sdk/vault";
-import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
+} from "./types.js";
 import {
   assertValidUserPromptCredentialName,
   InvalidCredentialNameError,
-} from "easy/plugin-sdk/easy-vault-tools";
+} from "./user-prompt-credentials.js";
 
 const USER_PROMPT_TAG = "user-prompt";
 const USER_SUPPLIED_TAG = "user-supplied";
