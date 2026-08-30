@@ -184,6 +184,7 @@ const ADVERTISED = [
   // the plugin drops out of the hello frame unless it is named there.
   "providers.migrateFromEnv",
   "onboard.status",
+  "onboard.oauth.start",
   "providers.probe",
   "providers.set",
   "providers.setAccountDisabled",

@@ -416,6 +416,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // ratchet is the answer, not the tidier answer -- read-only clients cannot
     // call this today and must not start.
     "onboard.status",
+    // Same ratchet, unit 4: plugin-registered, so it resolved to the WRITE
+    // default. It genuinely writes -- a pending session with a PKCE verifier --
+    // and it is the first half of granting this instance a credential.
+    "onboard.oauth.start",
     "todo.get",
     "observe.sessions.list",
     "observe.session.get",

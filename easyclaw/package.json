@@ -341,6 +341,10 @@
       "types": "./dist/plugin-sdk/easy-model-tool-support.d.ts",
       "default": "./dist/plugin-sdk/easy-model-tool-support.js"
     },
+    "./plugin-sdk/easy-oauth-start": {
+      "types": "./dist/plugin-sdk/easy-oauth-start.d.ts",
+      "default": "./dist/plugin-sdk/easy-oauth-start.js"
+    },
     "./plugin-sdk/easy-onboard-status": {
       "types": "./dist/plugin-sdk/easy-onboard-status.d.ts",
       "default": "./dist/plugin-sdk/easy-onboard-status.js"

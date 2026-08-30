@@ -211,8 +211,8 @@ describe("OAuth multi-account connect", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const { handleOnboardOAuthCallback, handleOnboardOAuthStart } =
-      await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
     const started = await handleOnboardOAuthStart({ provider: "anthropic" });
     expect(started.ok).toBe(true);
     if (!started.ok) return;
@@ -282,8 +282,8 @@ describe("OAuth multi-account connect", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const { handleOnboardOAuthCallback, handleOnboardOAuthStart } =
-      await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
     const started = await handleOnboardOAuthStart({ provider: "anthropic" });
     expect(started.ok).toBe(true);
     if (!started.ok) return;
@@ -360,8 +360,8 @@ describe("OAuth multi-account connect", () => {
       }),
     );
 
-    const { handleOnboardOAuthCallback, handleOnboardOAuthStart } =
-      await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
     const started = await handleOnboardOAuthStart({ provider: "openai-codex" });
     expect(started.ok).toBe(true);
     if (!started.ok) return;
@@ -451,8 +451,8 @@ describe("OAuth multi-account connect", () => {
       }),
     );
 
-    const { handleOnboardOAuthCallback, handleOnboardOAuthStart } =
-      await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
     const started = await handleOnboardOAuthStart({ provider: "xai" });
     expect(started.ok).toBe(true);
     if (!started.ok) return;
@@ -537,8 +537,8 @@ describe("OAuth multi-account connect", () => {
       });
       wire({ "Bearer old-access": ["one@x.com", "u-old"], "*": ["two@x.com", "u-new"] }); // pii-ok: synthetic
 
-      const { handleOnboardOAuthCallback, handleOnboardOAuthStart } =
-        await import("../../plugin/src/onboard-auth.js");
+      const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+      const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
       const started = await handleOnboardOAuthStart({
         provider: "anthropic",
         profileId: "anthropic:d1-dead",
@@ -582,8 +582,8 @@ describe("OAuth multi-account connect", () => {
       });
       wire({ "Bearer old-access": ["one@x.com", "u-old"], "*": ["two@x.com", "u-new"] }); // pii-ok: synthetic
 
-      const { handleOnboardOAuthCallback, handleOnboardOAuthStart } =
-        await import("../../plugin/src/onboard-auth.js");
+      const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+      const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
       const started = await handleOnboardOAuthStart({
         provider: "anthropic",
         profileId: "anthropic:default",
@@ -634,8 +634,8 @@ describe("OAuth multi-account connect", () => {
       // Same account signs back in: every bearer resolves to the SAME identity.
       wire({ "*": ["one@x.com", "u-old"] }); // pii-ok: synthetic
 
-      const { handleOnboardOAuthCallback, handleOnboardOAuthStart } =
-        await import("../../plugin/src/onboard-auth.js");
+      const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+      const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
       const started = await handleOnboardOAuthStart({
         provider: "anthropic",
         profileId: "anthropic:d1-dead",

@@ -111,8 +111,8 @@ describe("OpenAI OAuth connect CLI projection", () => {
       ),
     );
     vi.stubGlobal("fetch", fetchMock);
-    const { handleOnboardOAuthCallback, handleOnboardOAuthStart } =
-      await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
     const started = await handleOnboardOAuthStart({ provider: "openai-codex" });
     expect(started.ok).toBe(true);
     if (!started.ok) return;

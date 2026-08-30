@@ -13,7 +13,6 @@ vi.mock("../../plugin/src/onboard-auth.js", () => ({
   handleOnboardAuthRemove: auth.remove,
   handleOnboardOAuthCallback: auth.callback,
   handleOnboardOAuthRefresh: auth.refresh,
-  handleOnboardOAuthStart: vi.fn(async () => ({ ok: false, error: "unused" })),
 }));
 
 import { registerOnboardRpcs } from "../../plugin/src/rpc/onboard.js";
@@ -101,11 +100,11 @@ describe("onboard provider change events", () => {
     expect(handlers.has("onboard.auth.clearCooldown")).toBe(false);
     expect(handlers.has("providers.migrateFromEnv")).toBe(false); // gateway, unit 2
     expect(handlers.has("onboard.status")).toBe(false); // gateway, unit 3
+    expect(handlers.has("onboard.oauth.start")).toBe(false); // gateway, unit 4
     expect([...handlers.keys()].toSorted()).toEqual([
       "onboard.auth.remove",
       "onboard.oauth.callback",
       "onboard.oauth.refresh",
-      "onboard.oauth.start",
     ]);
   });
 });

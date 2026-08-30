@@ -1,12 +1,50 @@
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import { backfillAccountProfiles } from "../../agents/auth-profiles/account-identity.js";
 import { checkOnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
+import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /** Above this, a status read is worth telling the operator about. */
 const SLOW_STATUS_MS = 500;
 
 export const onboardHandlers: GatewayRequestHandlers = {
+  /**
+   * Begin an interactive OAuth sign-in: build the provider's authorize URL and
+   * remember the PKCE verifier under a sessionId the callback will redeem.
+   *
+   * Plugin-registered until chunk 11 unit 4. The handler shape is the
+   * plugin's -- `ok:false` becomes `onboard_oauth_failed` and a throw becomes
+   * `onboard_oauth_error`, and only the three named fields are returned, never
+   * the whole result, because the verifier must not leave the process.
+   *
+   * The CALLBACK is still plugin-registered until unit 5, so the two halves of
+   * one sign-in currently run in different module graphs. They share the
+   * pending-session map because it is a global singleton; see oauth-start.ts.
+   */
+  "onboard.oauth.start": async ({ params, respond }) => {
+    try {
+      const input = params as { provider?: unknown; profileId?: unknown } | undefined;
+      const result = await handleOnboardOAuthStart({
+        provider: input?.provider,
+        profileId: input?.profileId,
+      });
+      if (result.ok) {
+        respond(true, {
+          authUrl: result.authUrl,
+          sessionId: result.sessionId,
+          flowType: result.flowType,
+        });
+      } else {
+        respond(false, undefined, { code: "onboard_oauth_failed", message: result.error });
+      }
+    } catch (error) {
+      respond(false, undefined, {
+        code: "onboard_oauth_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+
   /**
    * Has any provider been onboarded yet, and who is signed in behind each one.
    *
