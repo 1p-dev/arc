@@ -27,7 +27,6 @@ import { registerAgentManagementRpcs } from "easy/plugin-sdk/easy-agent-manageme
 import { createAgentFromSpec } from "easy/plugin-sdk/easy-forge-creation";
 import { refreshSkillIndex } from "./src/skills-sync.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
-import { registerPromptConfigRpcs } from "./src/rpc/prompt-config.js";
 import { registerFlowdownUiRpcs } from "easy/plugin-sdk/easy-flowdown-tools";
 import { registerSkillsRpcs } from "./src/rpc/skills.js";
 import { removeProjectAvatarImage } from "easy/plugin-sdk/easy-project-avatars";
@@ -127,7 +126,6 @@ import {
   registerAllOnBoot as registerDynamicToolsOnBoot,
 } from "easy/plugin-sdk/easy-dynamic-tools";
 import { registerEasyVaultReferenceSources } from "easy/plugin-sdk/easy-vault-tools";
-import { registerAgentUsageRpc } from "easy/plugin-sdk/easy-agent-profiles";
 import { onProjectsChanged } from "easy/plugin-sdk/projects";
 import {
   reconcileOrphanProjectLinks,
@@ -486,9 +484,8 @@ const teamOrchestration = {
     // Voice tunnel setup + every voice.* gateway method moved to src/rpc/voice.ts.
     installVoiceTunnelAndRpcs(api);
 
-    // Cross-device agent usage tracking (ranks the agent selector + quick-switch
-    // row). Recorded from the UI's chat-start path. See src/rpc/agent-usage.ts.
-    registerAgentUsageRpc(api.registerGatewayMethod.bind(api));
+    // agent-usage.* are core gateway handlers
+    // (easyclaw/src/agents/usage/rpc.ts via server-methods.ts, chunk 23).
 
     // Self-heal the hosted branding assets on boot: regenerate the resized
     // logo/favicon/icon set + manifest from the current site settings if the
@@ -583,10 +580,8 @@ const teamOrchestration = {
           createAgentFromSpec(spec, { ...ctx, refreshSkillIndex }),
       });
 
-      // -----------------------------------------------------------------------
-      // Prompt config RPC methods (+ system-prompt) moved to src/rpc/prompt-config.ts
-      // -----------------------------------------------------------------------
-      registerPromptConfigRpcs(api);
+      // prompt-config.* (+ system-prompt) are core gateway handlers
+      // (easyclaw/src/agents/prompt-config/rpc.ts via server-methods.ts, chunk 23).
 
       // orchestration.events.* + search.* are CORE handlers now
       // (easyclaw/src/gateway/server-methods/search-events.ts, chunk 20).

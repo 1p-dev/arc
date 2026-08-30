@@ -92,8 +92,6 @@
     "webhook.endpoint.revoke",
     "webhook.consumer.revoke",
     "webhook.list",
-    "agent-usage.get",
-    "agent-usage.record",
     "job.ping",
     "job.list",
     "job.stats",

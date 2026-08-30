@@ -302,6 +302,19 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // read -- loosening it is a separate decision, not a cutover side effect.
     "project.avatar.icons.search",
     "project.avatar.set",
+    // prompt-config.* (plugin-migration chunk 23, cutover batch 1): all nine
+    // were plugin-registered and unclassified, so all resolved to this WRITE
+    // default. Several are reads (get, defaults, preview, inspect,
+    // system-prompt); loosening them is a separate decision.
+    "prompt-config.copy",
+    "prompt-config.defaults",
+    "prompt-config.get",
+    "prompt-config.inspect",
+    "prompt-config.preview",
+    "prompt-config.set",
+    "prompt-config.skill-defaults",
+    "prompt-config.system-prompt",
+    "prompt-config.update-skills",
     "project.update",
     "project.pin.set",
     "project.delete",
@@ -457,6 +470,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "agent-tags.list",
     "agent-tags.get",
     "agent-tags.set",
+    // agent-usage.* (plugin-migration chunk 23, cutover batch 1): both were
+    // plugin-registered and unclassified, so both resolved to this WRITE
+    // default. `get` is a read -- loosening it is a separate decision.
+    "agent-usage.get",
+    "agent-usage.record",
     "agent-tags.reorder",
     "agent-tags.bulk",
     "surface.presence",

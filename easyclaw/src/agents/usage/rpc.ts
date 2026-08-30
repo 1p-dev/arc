@@ -19,15 +19,7 @@
 import * as fsp from "fs/promises";
 import * as path from "path";
 import { resolveEasyStateDir } from "../../canon/paths.js";
-
-/** How a handler is registered. The plugin passes `api.registerGatewayMethod`. */
-export type RegisterAgentUsageMethod = (
-  method: string,
-  handler: (ctx: {
-    params: any;
-    respond: (ok: boolean, body?: unknown, error?: { code: string; message: string }) => void;
-  }) => unknown,
-) => void;
+import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 
 interface UsageEntry {
   count: number;
@@ -70,8 +62,13 @@ function parseUsage(raw: unknown): UsageMap {
   return out;
 }
 
-export function registerAgentUsageRpc(register: RegisterAgentUsageMethod): void {
-  register("agent-usage.get", async ({ respond }: any) => {
+/**
+ * Core handlers since plugin-migration chunk 23 (cutover batch 1); the bodies
+ * are the registrar's, verbatim. Both resolve to the WRITE default they
+ * resolved to as plugin registrations.
+ */
+export const agentUsageHandlers: GatewayRequestHandlers = {
+  "agent-usage.get": async ({ respond }) => {
     try {
       const state = await readPluginState();
       respond(true, { usage: parseUsage(state[KEY]) });
@@ -81,9 +78,9 @@ export function registerAgentUsageRpc(register: RegisterAgentUsageMethod): void 
         message: error instanceof Error ? error.message : String(error),
       });
     }
-  });
+  },
 
-  register("agent-usage.record", async ({ params, respond }: any) => {
+  "agent-usage.record": async ({ params, respond }) => {
     try {
       const agentId = typeof params?.agentId === "string" ? params.agentId.trim() : "";
       if (!agentId) {
@@ -103,5 +100,5 @@ export function registerAgentUsageRpc(register: RegisterAgentUsageMethod): void 
         message: error instanceof Error ? error.message : String(error),
       });
     }
-  });
-}
+  },
+};

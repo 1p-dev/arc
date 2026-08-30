@@ -3,14 +3,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { registerAgentUsageRpc } from "../../easyclaw/src/agents/usage/rpc.js";
+import { agentUsageHandlers } from "../../easyclaw/src/agents/usage/rpc.js";
 
 /**
  * CHUNK 13 PIN -- the two `agent-usage.*` gateway methods.
  *
- * These are plugin-registered rather than core gateway handlers, so they are
- * NOT in the hello frame's advertised set and the gateway's server-methods
- * pin cannot see them. Their names are still a wire contract: the UI calls
+ * Core gateway handlers since plugin-migration chunk 23's cutover (advertised
+ * and scope-classified like every core name). Their names were a wire
+ * contract long before the hello frame carried them: the UI calls
  * both by name to order the agent selector, the agents page and the new-chat
  * row, and a rename would degrade that ordering to alphabetical with nothing
  * failing anywhere. Hence a contract pin here, per the shape used for the nine
@@ -52,8 +52,8 @@ beforeEach(() => {
   for (const key of ["OPENCLAW_STATE_DIR", "HOME"]) savedEnv.set(key, process.env[key]);
   process.env.OPENCLAW_STATE_DIR = stateDir;
   process.env.HOME = stateDir;
-  handlers = new Map();
-  registerAgentUsageRpc((method, handler) => handlers.set(method, handler as Handler));
+  // Core handlers since chunk 23's cutover: the map is the registration.
+  handlers = new Map(Object.entries(agentUsageHandlers)) as Map<string, Handler>;
 });
 
 afterEach(() => {

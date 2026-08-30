@@ -17,6 +17,7 @@ import { ErrorCodes, errorShape } from "./protocol/index.js";
 import { isRoleAuthorizedForMethod, parseGatewayRole } from "./role-policy.js";
 import { agentHandlers } from "./server-methods/agent.js";
 import { agentInstructionsHandlers } from "./server-methods/agent-instructions.js";
+import { agentUsageHandlers } from "../agents/usage/rpc.js";
 import { agentTagsHandlers } from "./server-methods/agent-tags.js";
 import { agentsHandlers } from "./server-methods/agents.js";
 import { apiKeysHandlers } from "./server-methods/api-keys.js";
@@ -49,6 +50,7 @@ import { nodePendingHandlers } from "./server-methods/nodes-pending.js";
 import { nodeHandlers } from "./server-methods/nodes.js";
 import { observeHandlers } from "./server-methods/observe.js";
 import { operatorHandlers } from "./server-methods/operator.js";
+import { promptConfigHandlers } from "../agents/prompt-config/rpc.js";
 import { projectAvatarHandlers } from "./server-methods/project-avatars.js";
 import { projectsHandlers } from "./server-methods/projects.js";
 import { providerHealthHandlers } from "./server-methods/provider-health.js";
@@ -180,7 +182,9 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...operatorHandlers,
   ...projectsHandlers,
   ...projectAvatarHandlers,
+  ...promptConfigHandlers,
   ...agentInstructionsHandlers,
+  ...agentUsageHandlers,
   ...cooldownsHandlers,
   ...faultsHandlers,
   ...configHandlers,
