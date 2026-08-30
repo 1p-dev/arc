@@ -17,13 +17,22 @@
  * `{code, message}`. The UI reads `payload?.message || res.error?.message`, so
  * both surface today; unifying them is a wire change, not a move.
  *
- * `workspace.googleDrive.connect` is NOT here. It needs `api.runtime.connections`
- * and `api.runtime.sessionInput`, which only a plugin holds, so it stays
- * registered plugin-side -- the same split chunk 12 used for voice's prime
- * runner.
+ * `workspace.googleDrive.connect` IS here since plugin-migration chunk 23's
+ * leaf series: the connections and session-input runtimes it needs are
+ * process-global slots the gateway reads through its own getters now (the
+ * same slots the plugin's api.runtime proxies late-bound to). It stays the
+ * one ADMIN-scoped method of the thirty-nine: it starts an owner-facing setup
+ * turn whose `connections` tool is itself owner-only.
  */
 
 import * as fs from "fs/promises";
+import {
+  getGatewayConnectionsRuntime,
+  getGatewaySessionInputRuntime,
+} from "../../plugins/runtime/index.js";
+import { configureGoogleWorkspaceDriveRuntime } from "../../workspaces/google-workspace-drive.js";
+import { connectGoogleDriveForWorkspace } from "../../workspaces/google-workspace-drive-connect.js";
+import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import * as nodePath from "path";
 
 import { ENGRAM_AGENT_ID } from "../../agents/policy/system-agents.js";
@@ -71,6 +80,7 @@ import {
   workspaceOAuthStatus,
   workspaceProvidersList,
   workspaceRcloneStatus,
+  workspaceGoogleDriveRemoteConnect,
   workspaceRemoteListDir,
   workspaceRemoteMkdir,
   workspaceRemotesDisconnect,
@@ -666,4 +676,43 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "remote_mkdir_failed", message: error instanceof Error ? error.message : "Failed to create remote folder." });
     }
   },
+  "workspace.googleDrive.connect": async ({ params, respond }) => {
+    const { projectId, connectionId } = (params ?? {}) as {
+      projectId?: string;
+      connectionId?: string;
+    };
+    if (!projectId?.trim()) {
+      respond(false, { error: "project_id_required", message: "Choose a project first." });
+      return;
+    }
+    try {
+      const connections = getGatewayConnectionsRuntime();
+      const sessionInput = getGatewaySessionInputRuntime();
+      // The candidate store is a converged process-wide registry that dedups
+      // by identity, so this handler-time configure is idempotent; the module
+      // cannot configure at import time because the runtime slot is filled
+      // later in boot.
+      configureGoogleWorkspaceDriveRuntime(connections);
+      const result = await connectGoogleDriveForWorkspace(
+        { projectId, ...(connectionId ? { connectionId } : {}) },
+        {
+          readiness: async (input) => await connections.googleWorkspaceDriveReadiness(input),
+          rcloneStatus: workspaceRcloneStatus,
+          connectRemote: workspaceGoogleDriveRemoteConnect,
+          ensureSession: async (sessionKey) => {
+            await sessionInput.ensureTarget({ sessionKey });
+          },
+          assignInitialSessionProject,
+          deliver: async (input) => await sessionInput.deliver(input),
+        },
+      );
+      respond(true, result);
+    } catch (error) {
+      respond(false, {
+        error: "workspace_google_drive_connect_failed",
+        message: parseSyncError(error),
+      });
+    }
+  },
+
 };

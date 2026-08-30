@@ -21,7 +21,6 @@ import { installPassthroughHook } from "easy/plugin-sdk/easy-operator-channel";
 import { installWorkerLedgerHooks } from "easy/plugin-sdk/easy-jobs-orchestration";
 
 // RPC groups (one module per `<namespace>.*`)
-import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";
 import { registerJobRpcs } from "easy/plugin-sdk/easy-jobs-orchestration";
 import { registerFlowdownUiRpcs } from "easy/plugin-sdk/easy-flowdown-tools";
 import { removeProjectAvatarImage } from "easy/plugin-sdk/easy-project-avatars";
@@ -558,7 +557,9 @@ const teamOrchestration = {
           }
         });
       }
-      registerWorkspaceRpcs(api);
+      // workspace.googleDrive.connect is a core gateway handler
+      // (easyclaw/src/gateway/server-methods/workspace.ts, chunk 23); the
+      // other 38 workspace methods have been core since chunk 08.
       // project.avatar.* are core gateway handlers
       // (easyclaw/src/gateway/server-methods/project-avatars.ts, chunk 23).
 

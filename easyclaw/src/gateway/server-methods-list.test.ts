@@ -366,10 +366,10 @@ const ADVERTISED = [
   "set-sentry",
   "sidebar.chats.list",
   "project.setup.create",
-  // The workspace surface, moved out of the plugin in chunk 08 (38 methods).
-  // `workspace.googleDrive.connect` is deliberately absent: it needs the
-  // plugin runtime and is still registered plugin-side, so it is advertised
-  // by the plugin rather than by this list.
+  // The workspace surface, moved out of the plugin in chunk 08 (38 methods)
+  // -- and all 39 since chunk 23's leaf series brought
+  // `workspace.googleDrive.connect` home over the gateway's own runtime
+  // getters.
   "workspace.create",
   "workspace.delete",
   "workspace.files.copy",
@@ -386,6 +386,7 @@ const ADVERTISED = [
   "workspace.files.upload",
   "workspace.get",
   "workspace.getDefault",
+  "workspace.googleDrive.connect",
   "workspace.list",
   "workspace.mount.add",
   "workspace.mount.history",
