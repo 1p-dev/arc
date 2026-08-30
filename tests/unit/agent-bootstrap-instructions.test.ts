@@ -36,7 +36,7 @@ import { installAgentBootstrapHook } from "../../plugin/src/hooks/agent-bootstra
 import {
   INSTRUCTION_RENDER_MAX_CHARS,
   rendersInstructionHierarchy,
-} from "../../plugin/src/instruction-files.js";
+} from "../../easyclaw/src/agents/prompt-config/instruction-files.js";
 import { INSTRUCTION_FILE_MAX_BYTES } from "easy/plugin-sdk/projects";
 
 type BootstrapFile = { name: string; path: string; content?: string; missing?: boolean };

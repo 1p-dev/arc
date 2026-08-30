@@ -80,7 +80,7 @@ import { readCachedDiskSafeguardStatus } from "../disk-safeguard-seam.js";
 import {
   buildPersistentInstructionsSection,
   rendersInstructionHierarchy,
-} from "../instruction-files.js";
+} from "easy/plugin-sdk/easy-instruction-files";
 
 const DISK_SAFEGUARD_SKILL = "heal-diskspace";
 const DISK_SAFEGUARD_DIRECTIVE_LINES = [

@@ -152,7 +152,7 @@ import {
 import { createJobWorkspaceRepairTool } from "./tools/job-workspace-repair.js";
 import { createWorkspaceCreateTool } from "./tools/workspace-create.js";
 import { ensureAgentWorkspaces } from "easy/plugin-sdk/easy-workspaces";
-import { provisionCoreAgentMemory } from "./core-agent-memory.js";
+import { provisionCoreAgentMemory } from "easy/plugin-sdk/easy-core-agent-memory";
 import {
   createWorkspaceListTool,
   createWorkspaceGetTool,

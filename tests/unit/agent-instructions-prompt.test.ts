@@ -33,8 +33,12 @@ vi.mock("easy/plugin-sdk/easy-paths", () => ({
   configHomePath: (...parts: string[]) => nodePath.join(state.stateDir, "config-home", ...parts),
 }));
 
-vi.mock("easy/plugin-sdk/projects", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/projects")>()),
+// `easy/plugin-sdk/projects` was one seam over two gateway modules, and the
+// moved instruction-files imports both DIRECTLY -- so this double had to split
+// or it would have been inert. This suite names instruction-files only in prose,
+// never in an import, which is why a consumer census does not find it.
+vi.mock("../../easyclaw/src/instructions/store.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   ALL_AGENTS_FILENAME: "ALL-AGENTS.md",
   PROJECT_AGENTS_FILENAME: "PROJECT-AGENTS.md",
   AGENT_INSTRUCTIONS_FILENAME: "AGENTS.md",
@@ -47,6 +51,10 @@ vi.mock("easy/plugin-sdk/projects", async (importOriginal) => ({
   resolveAllAgentsFilePath: () => nodePath.join(state.stateDir, "ALL-AGENTS.md"),
   resolveProjectAgentsFilePath: (projectId: string) =>
     nodePath.join(state.stateDir, "projects", projectId, "PROJECT-AGENTS.md"),
+}));
+
+vi.mock("../../easyclaw/src/projects/store.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   getSessionProjectId: (sessionKey: string) => {
     if (state.projectLookupThrows) throw new Error("easy_db_unavailable");
     return state.sessionProjects.get(sessionKey) ?? "default";

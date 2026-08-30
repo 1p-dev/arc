@@ -18,8 +18,8 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { emitMemorySystemsUpdated } from "easy/plugin-sdk/easy-domain-events";
-import { CORE_PRIMARY_MEMORY_IDENTITIES } from "easy/plugin-sdk/easy-knowledge";
+import { emitMemorySystemsUpdated } from "../../infra/domain-events/publishers.js";
+import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../../knowledge/memory-system-primary.js";
 import {
   ensureNewMemorySpaceDirectories,
   newMemorySpaceRecallIndex,
@@ -27,7 +27,7 @@ import {
   newMemorySpaceSummary,
   newMemorySpaceWriteContract,
   newMemorySpaceZones,
-} from "easy/plugin-sdk/easy-knowledge";
+} from "../../knowledge/memory-system-scaffold.js";
 import {
   getMemorySystem,
   purposeFromReadme,
@@ -37,13 +37,13 @@ import {
   DEFAULT_SETTINGS,
   type AccessJson,
   type MemorySystemSettings,
-} from "easy/plugin-sdk/easy-knowledge";
-import { getWorkspacesDir, workspaceDir } from "easy/plugin-sdk/easy-paths";
+} from "../../knowledge/memory-systems.js";
+import { easyWorkspaceDir, resolveEasyWorkspacesDir } from "../../canon/paths.js";
 import {
   getAgentWorkspacePathSync,
   workspaceFindByLocalPath,
   workspaceUpdate,
-} from "easy/plugin-sdk/easy-workspaces";
+} from "../../workspaces/manager.js";
 
 function titleCase(s: string): string {
   if (!s) return s;
@@ -89,7 +89,7 @@ const CORE_SPECS: CoreMemorySpec[] = [
 
 function memWorkspacePath(slug: string): string {
   // slug already carries the `<agent>-mem` shape (e.g. `coordinator-mem`).
-  return path.join(getWorkspacesDir(), slug);
+  return path.join(resolveEasyWorkspacesDir(), slug);
 }
 
 async function pathExists(p: string): Promise<boolean> {
@@ -153,7 +153,7 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   // (core agents like `coordinator` aren't under `workspaces/<id>`); fall back
   // to the conventional path only if it isn't registered yet. Existing installs
   // never reach here (idempotency skips above), so their memories stay put.
-  const agentWs = getAgentWorkspacePathSync(spec.ownerAgent) ?? workspaceDir(spec.ownerAgent);
+  const agentWs = getAgentWorkspacePathSync(spec.ownerAgent) ?? easyWorkspaceDir(spec.ownerAgent);
   const workspace = agentWs; // already-registered container
   const systemRoot = path.join(agentWs, "memory"); // the memory system root
   const systemDir = path.join(systemRoot, "system");
@@ -227,7 +227,7 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   // Best-effort: give the new memory its own Fold project so it's searchable
   // from day one (no-op when Fold isn't configured). Never blocks provisioning.
   try {
-    const { attachFoldToMemorySystem } = await import("easy/plugin-sdk/easy-fold");
+    const { attachFoldToMemorySystem } = await import("../../knowledge/fold-manager.js");
     const project = await attachFoldToMemorySystem(spec.slug);
     if (project)
       log.info(

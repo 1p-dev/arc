@@ -11,7 +11,7 @@ import {
 } from "easy/plugin-sdk/easy-prompt-config";
 import { resolveRoleHint } from "easy/plugin-sdk/easy-prompt-capture";
 import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
-import { rendersInstructionHierarchy } from "../instruction-files.js";
+import { rendersInstructionHierarchy } from "easy/plugin-sdk/easy-instruction-files";
 
 /**
  * Filter and inject bootstrap files based on each agent's prompt config.

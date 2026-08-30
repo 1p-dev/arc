@@ -216,11 +216,11 @@ vi.mock("easy/plugin-sdk/easy-infra", async (importOriginal) => ({
 // The instruction hierarchy has its own end-to-end coverage in
 // agent-instructions-prompt.test.ts; stub it here so this file keeps asserting
 // only the cache-ordered section layout.
-vi.mock("../../plugin/src/instruction-files.js", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/agents/prompt-config/instruction-files.js", async (importOriginal) => ({
   // Keep the real module's other exports (notably the shared
   // rendersInstructionHierarchy predicate the builder calls) so this partial
   // mock cannot silently strand a new export as undefined.
-  ...(await importOriginal<typeof import("../../plugin/src/instruction-files.js")>()),
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/prompt-config/instruction-files.js")>()),
   buildPersistentInstructionsSection: async () => ({ text: "", scopes: [] }),
 }));
 

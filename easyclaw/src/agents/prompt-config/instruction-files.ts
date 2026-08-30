@@ -17,17 +17,16 @@
 
 import * as fs from "fs/promises";
 import * as nodePath from "path";
+import { getProject, getSessionProjectId } from "../../projects/store.js";
 import {
   AGENT_INSTRUCTIONS_FILENAME,
   ALL_AGENTS_FILENAME,
   PROJECT_AGENTS_FILENAME,
-  getProject,
-  getSessionProjectId,
   hasMeaningfulInstructionContent,
   resolveAllAgentsFilePath,
   resolveProjectAgentsFilePath,
-} from "easy/plugin-sdk/projects";
-import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
+} from "../../instructions/store.js";
+import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 
 /**
  * Render ceiling per scope. Writes through the gateway service are already
