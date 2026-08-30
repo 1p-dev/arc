@@ -75,15 +75,21 @@ export async function listInstalledSkillNames(
   context: SkillResolutionContext = {},
 ): Promise<string[]> {
   const seen = new Set<string>();
-  const pluginRoot = nodePath.resolve(__dirname, "..", "..", "..");
 
+  // The plugin's three bundled trees are SYNCED into the config home
+  // (agents/skills/sync.ts), so they are read from there. This used to derive a
+  // `pluginRoot` from `__dirname` and join the same three names onto it, which
+  // reached nothing it does not already reach: on a real install that
+  // expression resolved to the config home itself, so all three duplicated the
+  // entries below and the `skills-*` sweep; from source or from the bundle it
+  // resolved above the repository and matched nothing at all. Named explicitly
+  // now, so the set does not depend on where this file happens to sit --
+  // which it must not, since the file no longer sits in the plugin.
   const roots = [
     nodePath.join(workspaceDir, "skills"),
     configHomePath("skills"),
+    configHomePath("skills-agent"),
     configHomePath("skill-data"),
-    nodePath.join(pluginRoot, "skills"),
-    nodePath.join(pluginRoot, "skills-agent"),
-    nodePath.join(pluginRoot, "skill-data"),
   ];
   // Also include role-scoped skills dirs (~/.openclaw/skills-<role>/)
   try {
