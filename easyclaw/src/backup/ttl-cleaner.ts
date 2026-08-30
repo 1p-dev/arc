@@ -7,6 +7,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeAudit } from "./audit.js";
 import {
   deleteExport,
@@ -17,27 +18,48 @@ import {
 
 const CLEANER_INTERVAL_MS = 5 * 60 * 1000;
 
-let timer: NodeJS.Timeout | null = null;
+/**
+ * The reaper's timer is ONE box per process.
+ *
+ * `startBackupTtlCleaner` is idempotent, but held in module scope it is only
+ * idempotent WITHIN a graph, and the plugin starts it through
+ * `easy/plugin-sdk/easy-backup`. Split, a second reaper would sweep the same
+ * expired exports on its own five-minute clock: two `export.expired` audit
+ * entries per expiry, and two processes racing the same `rmSync`. The plugin's
+ * boot used to guard that with a `globalThis.__backupTtlStarted` flag of its
+ * own; the box makes the guard the module's, where it belongs.
+ */
+interface TtlCleanerSlot {
+  timer: NodeJS.Timeout | null;
+}
 
-/** Start the background TTL cleaner. Idempotent. */
+const CLEANER_SLOT = Symbol.for("easy.backup.ttl-cleaner");
+
+function cleanerState(): TtlCleanerSlot {
+  return resolveGlobalSingleton<TtlCleanerSlot>(CLEANER_SLOT, () => ({ timer: null }));
+}
+
+/** Start the background TTL cleaner. Idempotent, process-wide. */
 export function startBackupTtlCleaner(): void {
-  if (timer) return;
+  const state = cleanerState();
+  if (state.timer) return;
   runOnce().catch(() => {
     // best-effort
   });
-  timer = setInterval(() => {
+  state.timer = setInterval(() => {
     runOnce().catch(() => {
       // best-effort
     });
   }, CLEANER_INTERVAL_MS);
-  timer.unref?.();
+  state.timer.unref?.();
 }
 
 /** Stop the cleaner (used in tests). */
 export function stopBackupTtlCleaner(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
+  const state = cleanerState();
+  if (state.timer) {
+    clearInterval(state.timer);
+    state.timer = null;
   }
 }
 

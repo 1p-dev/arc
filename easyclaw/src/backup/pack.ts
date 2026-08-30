@@ -20,6 +20,7 @@ import {
 } from "../easy-db/orchestration-store.js";
 import type { EntityType, ManifestEntity } from "./manifest.js";
 import { depId } from "./manifest.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { redactSecrets } from "./redact.js";
 import { sha256Buffer, type ZipPartWriter } from "./zip-stream.js";
 import { listFlows, type FlowSummary } from "../flowdown/list.js";
@@ -239,12 +240,32 @@ export const projectSkillPacker: EntityPacker = {
 // one exception is their operator refinements, handled by the systemNote packer.
 // ---------------------------------------------------------------------------
 
-let skillRoots: string[] = [];
-let systemSkillRoots: string[] = [];
+/**
+ * The export-side skill roots are ONE record per process.
+ *
+ * The plugin registers the backup RPCs through `easy/plugin-sdk/easy-backup`,
+ * so the loader's second graph evaluates this module a second time. Held in
+ * module scope, boot would configure one copy and any gateway-side caller
+ * would read the other's empty arrays -- a shared-skill export that finds
+ * nothing and reports success, which is the worst shape a backup bug can take.
+ */
+interface BackupSkillRoots {
+  skillRoots: string[];
+  systemSkillRoots: string[];
+}
+
+const SKILL_ROOTS_SLOT = Symbol.for("easy.backup.skill-roots");
+
+function skillRootsState(): BackupSkillRoots {
+  return resolveGlobalSingleton<BackupSkillRoots>(SKILL_ROOTS_SLOT, () => ({
+    skillRoots: [],
+    systemSkillRoots: [],
+  }));
+}
 
 /** Roots for SHARED custom skills (the "skill" entity). Called at plugin init. */
 export function configureSkillRoots(roots: string[]): void {
-  skillRoots = roots.slice();
+  skillRootsState().skillRoots = roots.slice();
 }
 
 /** Roots for BUNDLED system skills — used ONLY to harvest NOTES.md refinements
@@ -253,11 +274,11 @@ export function configureSkillRoots(roots: string[]): void {
  *  custom-skills home and ride along with the "skill" entity instead — these
  *  roots only yield systemNotes on instances that haven't migrated yet. */
 export function configureSystemSkillRoots(roots: string[]): void {
-  systemSkillRoots = roots.slice();
+  skillRootsState().systemSkillRoots = roots.slice();
 }
 
 function findSkillDir(id: string): string | null {
-  for (const root of skillRoots) {
+  for (const root of skillRootsState().skillRoots) {
     const candidate = join(root, id);
     try {
       if (statSync(candidate).isDirectory()) return candidate;
@@ -271,7 +292,7 @@ function findSkillDir(id: string): string | null {
 function listAllSkills(): ListedEntity[] {
   const seen = new Set<string>();
   const out: ListedEntity[] = [];
-  for (const root of skillRoots) {
+  for (const root of skillRootsState().skillRoots) {
     let entries: string[];
     try {
       entries = readdirSync(root);
@@ -295,7 +316,7 @@ function listAllSkills(): ListedEntity[] {
 
 /** Locate a bundled system skill's NOTES.md across the system roots. */
 function findSystemNoteFile(id: string): string | null {
-  for (const root of systemSkillRoots) {
+  for (const root of skillRootsState().systemSkillRoots) {
     const candidate = join(root, id, "NOTES.md");
     try {
       if (statSync(candidate).isFile()) return candidate;
@@ -310,7 +331,7 @@ function findSystemNoteFile(id: string): string | null {
 function listSkillsWithNotes(): ListedEntity[] {
   const seen = new Set<string>();
   const out: ListedEntity[] = [];
-  for (const root of systemSkillRoots) {
+  for (const root of skillRootsState().systemSkillRoots) {
     let entries: string[];
     try {
       entries = readdirSync(root);

@@ -42,6 +42,7 @@ import {
 } from "../flowdown/builds/artifacts.js";
 import { getContactList } from "../flowdown/runtime/contacts.js";
 import type { EntityType, ManifestEntity } from "./manifest.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { restoreRedacted } from "./redact.js";
 import {
   splitFlowId,
@@ -396,16 +397,35 @@ function mergeDirWithUndo(
 // Skill applier
 // ---------------------------------------------------------------------------
 
-let skillApplyRoot: string | null = null;
+/**
+ * The import-side skill roots are ONE record per process, for the reason given
+ * over `skillRootsState` in `pack.ts`: the plugin reaches this module through
+ * `easy/plugin-sdk/easy-backup`, so it is evaluated in two graphs, and a split
+ * would restore an imported skill into an unconfigured root.
+ */
+interface BackupApplyRoots {
+  skillApplyRoot: string | null;
+  systemNoteApplyRoots: string[];
+}
+
+const APPLY_ROOTS_SLOT = Symbol.for("easy.backup.apply-roots");
+
+function applyRootsState(): BackupApplyRoots {
+  return resolveGlobalSingleton<BackupApplyRoots>(APPLY_ROOTS_SLOT, () => ({
+    skillApplyRoot: null,
+    systemNoteApplyRoots: [],
+  }));
+}
 
 /** Provide the directory where skill folders should be written (called at init). */
 export function configureSkillApplyRoot(root: string): void {
-  skillApplyRoot = root;
+  applyRootsState().skillApplyRoot = root;
 }
 
 export const skillApplier: EntityApplier = {
   type: "skill",
   exists(id) {
+    const { skillApplyRoot } = applyRootsState();
     if (!skillApplyRoot) return false;
     try {
       return statSync(join(skillApplyRoot, id)).isDirectory();
@@ -414,6 +434,7 @@ export const skillApplier: EntityApplier = {
     }
   },
   async apply(entity, ctx) {
+    const { skillApplyRoot } = applyRootsState();
     if (!skillApplyRoot) {
       throw new Error("skill apply root not configured");
     }
@@ -518,17 +539,15 @@ export const projectSkillApplier: EntityApplier = {
 // existing shared NOTES.md is merged, not clobbered.
 // ---------------------------------------------------------------------------
 
-let systemNoteApplyRoots: string[] = [];
-
-/** Directories holding bundled system skills (e.g. ~/.openclaw/skills and
- *  ~/.openclaw/skill-data) — used only to check the skill exists here. */
+/** Directories holding bundled system skills (the config home's `skills` and
+ *  `skill-data`) — used only to check the skill exists here. */
 export function configureSystemNoteApplyRoots(roots: string[]): void {
-  systemNoteApplyRoots = roots.slice();
+  applyRootsState().systemNoteApplyRoots = roots.slice();
 }
 
 /** The system-skill dir for `id` across the apply roots, or null if absent. */
 function findSystemSkillDirForApply(id: string): string | null {
-  for (const root of systemNoteApplyRoots) {
+  for (const root of applyRootsState().systemNoteApplyRoots) {
     const dir = join(root, id);
     try {
       if (statSync(dir).isDirectory()) return dir;
@@ -543,6 +562,7 @@ export const systemNoteApplier: EntityApplier = {
   type: "systemNote",
   exists(id) {
     // Notes live in the shared home now — that's what a restore would touch.
+    const { skillApplyRoot } = applyRootsState();
     if (!skillApplyRoot) return false;
     try {
       return statSync(join(assertUnder(skillApplyRoot, id), "NOTES.md")).isFile();
@@ -560,6 +580,7 @@ export const systemNoteApplier: EntityApplier = {
     if (!existsSync(srcFile)) return false;
     // Only attach notes for a bundled system skill that exists on this instance.
     if (!findSystemSkillDirForApply(entity.id)) return false;
+    const { skillApplyRoot } = applyRootsState();
     if (!skillApplyRoot) {
       throw new Error("skill apply root not configured");
     }

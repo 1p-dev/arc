@@ -552,18 +552,18 @@ const teamOrchestration = {
     // backup.* to surface as "unknown method": the snapshot was taken first.
     // Only the process-global TTL reaper timer is deferred here — it is not a
     // gateway handler, so it has no ordering constraint against that snapshot.
-    if (!(globalThis as any).__backupTtlStarted) {
-      (globalThis as any).__backupTtlStarted = true;
-      void bootRun("backup:ttl", async () => {
-        try {
-          startBackupTtlCleaner();
-        } catch (err) {
-          api.logger?.error?.(
-            `[backup] TTL cleaner start failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
-          );
-        }
-      });
-    }
+    // No `__backupTtlStarted` flag any more: the reaper's timer lives on a
+    // process-wide slot inside the module, so a second start is a no-op from
+    // either module graph and the guard belongs where the timer is.
+    void bootRun("backup:ttl", async () => {
+      try {
+        startBackupTtlCleaner();
+      } catch (err) {
+        api.logger?.error?.(
+          `[backup] TTL cleaner start failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
+        );
+      }
+    });
 
     // --- Gateway methods ---
     // All job.* gateway methods + agent.tasks live in src/rpc/job.ts.
