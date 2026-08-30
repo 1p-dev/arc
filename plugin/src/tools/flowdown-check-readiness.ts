@@ -44,7 +44,7 @@ import type { FlowTriggerSubscription } from "easy/plugin-sdk/easy-flowdown-tool
 import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
 import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
-import { resolveAgentFlowPath } from "./flowdown-lint.js";
+import { resolveAgentFlowPath } from "easy/plugin-sdk/easy-flowdown-tools";
 
 export type {
   ChannelIngressExpectation,

@@ -18,7 +18,7 @@ import {
 import {
   createFlowdownLintTool,
   handleFlowdownLint,
-} from "../../plugin/src/tools/flowdown-lint.js";
+} from "../../easyclaw/src/agents/tools/flowdown/flowdown-lint.js";
 
 interface LintReport {
   pass1: { results: Array<{ rule: string; status: string }> };

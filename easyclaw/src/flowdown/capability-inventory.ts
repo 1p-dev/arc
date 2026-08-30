@@ -1,12 +1,13 @@
-import { checkCapabilities } from "../../easyclaw/src/flowdown/lib/capabilities.js";
-import type { ParsedFlow } from "../../easyclaw/src/flowdown/lib/types.js";
+import { checkCapabilities } from "./lib/capabilities.js";
+import type { ParsedFlow } from "./lib/types.js";
 
-import { getAgentProfile, isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
-import { readAgentToolAllowlist } from "easy/plugin-sdk/easy-tool-visibility";
-import { listFlows } from "easy/plugin-sdk/easy-flowdown-tools";
-import { listFlowProviders, type FlowProvider } from "easy/plugin-sdk/easy-flowdown-tools";
-import { resolveSkillWithContext } from "easy/plugin-sdk/easy-skills";
-import { getTool } from "easy/plugin-sdk/easy-tool-registry";
+import { getAgentProfile } from "../agents/registry/profiles.js";
+import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import { readAgentToolAllowlist } from "../agents/tools/policy/allowlist.js";
+import { listFlows } from "./list.js";
+import { listFlowProviders, type FlowProvider } from "./store/provider-registry.js";
+import { resolveSkillWithContext } from "../agents/skills/resolution.js";
+import { getTool } from "../agents/tools/registry/catalog.js";
 
 export type FlowdownCapabilityInventoryContext = {
   workspaceDir: string;

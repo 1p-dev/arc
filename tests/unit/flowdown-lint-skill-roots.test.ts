@@ -27,7 +27,7 @@ import {
   listInstalledSkillNames,
   resolveAgentFlowPath,
   resolveFlowPath,
-} from "../../plugin/src/tools/flowdown-lint.js";
+} from "../../easyclaw/src/agents/tools/flowdown/flowdown-lint.js";
 
 let home: string;
 let configHome: string;

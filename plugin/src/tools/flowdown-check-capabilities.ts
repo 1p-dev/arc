@@ -4,7 +4,7 @@ import nodeFs from "node:fs";
 import { parseFlow } from "../../../easyclaw/src/flowdown/lib/parser.js";
 import { checkCapabilities } from "../../../easyclaw/src/flowdown/lib/capabilities.js";
 import type { CapabilityReport, ParsedFlow } from "../../../easyclaw/src/flowdown/lib/types.js";
-import { resolveAgentFlowPath, resolveFlowPath } from "./flowdown-lint.js";
+import { resolveAgentFlowPath, resolveFlowPath } from "easy/plugin-sdk/easy-flowdown-tools";
 import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { listFlowConnectionCapabilities, resolveFlowdownRuntimeJsDir } from "../flowArtifactRunner.js";
 import {
@@ -22,7 +22,7 @@ import { verifyIssuedFlowReadinessReport } from "../flowReadinessRegistry.js";
 import { issueFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistry.js";
 import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
 import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
-import { resolveFlowdownCapabilityInventory } from "../flowdownCapabilityInventory.js";
+import { resolveFlowdownCapabilityInventory } from "easy/plugin-sdk/easy-flowdown-tools";
 import { checkFlowdownCredentialIdentities, FlowdownCredentialIdentitySchema } from "easy/plugin-sdk/easy-tool-registry";
 import {
   inspectCurrentFlowdownSemanticLint,

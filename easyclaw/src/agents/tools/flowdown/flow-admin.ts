@@ -5,12 +5,12 @@
  * The old interpreter trigger runner is not registered here.
  */
 
-import { listFlows, type FlowSummary } from "easy/plugin-sdk/easy-flowdown-tools";
+import { listFlows, type FlowSummary } from "../../../flowdown/list.js";
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,
   type WorkspaceCallerContext,
-} from "easy/plugin-sdk/easy-workspaces";
+} from "../../../workspaces/access.js";
 
 export const ListFlowsInput = {
   type: "object",

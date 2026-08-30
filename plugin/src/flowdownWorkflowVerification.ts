@@ -20,7 +20,7 @@ import type {
 import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { checkFlowdownCredentialIdentities } from "easy/plugin-sdk/easy-tool-registry";
 import { listFlowConnectionCapabilities } from "./flowArtifactRunner.js";
-import { resolveAgentFlowPath } from "./tools/flowdown-lint.js";
+import { resolveAgentFlowPath } from "easy/plugin-sdk/easy-flowdown-tools";
 
 export type FlowdownWorkflowVerificationResult =
   | { ok: true; workflow: FlowdownCompileWorkflow; flowName: string }

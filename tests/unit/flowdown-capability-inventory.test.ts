@@ -56,7 +56,7 @@ vi.mock("../../easyclaw/src/flowdown/list.js", async (io) => ({
   listFlows,
 }));
 
-import { resolveFlowdownCapabilityInventory } from "../../plugin/src/flowdownCapabilityInventory.js";
+import { resolveFlowdownCapabilityInventory } from "../../easyclaw/src/flowdown/capability-inventory.js";
 
 const context = { workspaceDir: "/ws", workspaceId: "ws-1", agentId: "main" };
 

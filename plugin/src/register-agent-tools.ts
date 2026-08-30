@@ -119,7 +119,7 @@ import {
 } from "easy/plugin-sdk/easy-knowledge";
 import { createSkillsRefreshTool } from "./tools/skills-refresh.js";
 import { createSkillsLoadTool } from "./tools/skills-load.js";
-import { createFlowdownLintTool } from "./tools/flowdown-lint.js";
+import { createFlowdownLintTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createFlowCompilationNotesTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createFlowdownCheckCapabilitiesTool } from "./tools/flowdown-check-capabilities.js";
 import { createFlowdownCheckReadinessTool } from "./tools/flowdown-check-readiness.js";
@@ -132,7 +132,7 @@ import {
   createFlowTriggersTestFireTool,
   bindFireApi as bindFlowTriggersFireApi,
 } from "./tools/flow-triggers.js";
-import { createListFlowsTool } from "./tools/flow-admin.js";
+import { createListFlowsTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createUserPromptTool } from "./tools/user-prompt.js";
 import { createTodoTool } from "./tools/todo.js";
 import { createOcVaultManageTool, createOcVaultTool } from "easy/plugin-sdk/easy-vault-tools";

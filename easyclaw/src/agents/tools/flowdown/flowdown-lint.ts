@@ -1,34 +1,38 @@
 import nodePath from "node:path";
-import { configHomePath, getConfigHome } from "easy/plugin-sdk/easy-paths";
+import type { PluginRuntime } from "../../../plugins/runtime/types.js";
+import {
+  easyConfigHomePath as configHomePath,
+  resolveEasyConfigHome as getConfigHome,
+} from "../../../canon/paths.js";
 import nodeFs from "node:fs";
-import type { PluginRuntime } from "easy/plugin-sdk";
-import { parseFlow } from "../../../easyclaw/src/flowdown/lib/parser.js";
-import { runPass1 } from "../../../easyclaw/src/flowdown/lib/pass1.js";
-import type { ParsedFlow, LintResult } from "../../../easyclaw/src/flowdown/lib/types.js";
-import { formatJSON } from "../../../easyclaw/src/flowdown/lib/format.js";
-import { buildPass2SystemPrompt, parsePass2Response } from "../../../easyclaw/src/flowdown/lib/pass2.js";
-import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
-import { getAllAgentProfiles, isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
-import { listProjectSkills } from "easy/plugin-sdk/projects";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
+import { runPass1 } from "../../../flowdown/lib/pass1.js";
+import type { ParsedFlow, LintResult } from "../../../flowdown/lib/types.js";
+import { formatJSON } from "../../../flowdown/lib/format.js";
+import { buildPass2SystemPrompt, parsePass2Response } from "../../../flowdown/lib/pass2.js";
+import { workspaceGet } from "../../../workspaces/manager.js";
+import { getAllAgentProfiles } from "../../../agents/registry/profiles.js";
+import { isAgentSandboxed } from "../../../agents/sandbox/sandboxed-agents.js";
+import { listProjectSkills } from "../../../projects/skills-store.js";
 import {
   resolveActiveProjectId,
   type SkillResolutionContext,
-} from "easy/plugin-sdk/easy-skills";
-import { listTools as listRegisteredTools } from "easy/plugin-sdk/easy-tool-registry";
+} from "../../../agents/skills/resolution.js";
+import { listTools as listRegisteredTools } from "../registry/catalog.js";
 import {
   isPathWithinWorkspace,
   requireWorkspacePathAccess,
   type WorkspaceCallerContext,
-} from "easy/plugin-sdk/easy-workspaces";
-import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
+} from "../../../workspaces/access.js";
+import { resolveWorkspaceIdForLocalPathSync } from "../../../jobs/model/coordination-context.js";
+import { inspectFlowdownOperatorPreflight } from "../../../flowdown/builds/operator-preflight.js";
 import {
   completeFlowdownSemanticLint,
   inspectCurrentFlowdownSemanticLint,
-  inspectFlowdownOperatorPreflight,
   startFlowdownSemanticLint,
   type FlowdownSemanticLintRecord,
   type FlowdownSemanticLintStatus,
-} from "easy/plugin-sdk/easy-flowdown-tools";
+} from "../../../flowdown/builds/semantic-lint-registry.js";
 
 type FlowdownLintRuntime = Pick<PluginRuntime, "preparedAgentTask">;
 
