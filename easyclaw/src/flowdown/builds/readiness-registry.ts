@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
-
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
-import { verifyFlowdownPrebuildReadinessRecord } from "./operator-preflight.js";
 import type { FlowdownPrebuildReadinessRecord } from "../../orchestration/types.js";
+import { verifyFlowdownPrebuildReadinessRecord } from "./operator-preflight.js";
 
 export const FLOWDOWN_READINESS_JOB_CREATE_MAX_AGE_MS = 2 * 60 * 60_000;
 const MAX_FUTURE_SKEW_MS = 5 * 60_000;
@@ -51,41 +50,41 @@ export type IssuedActivationReadinessVerification =
       message: string;
     };
 
-export function saveIssuedFlowReadinessReport(
-  report: FlowReadinessReportToIssue,
-): void {
+export function saveIssuedFlowReadinessReport(report: FlowReadinessReportToIssue): void {
   const issuedAt = Date.now();
-  getDb().prepare(
-    `INSERT INTO flow_readiness_reports (
+  getDb()
+    .prepare(
+      `INSERT INTO flow_readiness_reports (
        reportId, phase, readyForBuild, readyForActivation, buildId, sourceHash,
        ingressDigest, flowPath, workspaceId, generatedAt, issuedAt
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(reportId) DO NOTHING`,
-  ).run(
-    report.reportId.toLowerCase(),
-    report.phase,
-    report.readyForBuild ? 1 : 0,
-    report.readyForActivation ? 1 : 0,
-    report.buildId ?? null,
-    report.sourceHash,
-    report.ingressContractDigest,
-    path.resolve(report.flowPath),
-    report.workspaceId,
-    report.generatedAt,
-    issuedAt,
-  );
+    )
+    .run(
+      report.reportId.toLowerCase(),
+      report.phase,
+      report.readyForBuild ? 1 : 0,
+      report.readyForActivation ? 1 : 0,
+      report.buildId ?? null,
+      report.sourceHash,
+      report.ingressContractDigest,
+      path.resolve(report.flowPath),
+      report.workspaceId,
+      report.generatedAt,
+      issuedAt,
+    );
   const stored = getIssuedFlowReadinessReport(report.reportId);
   if (
-    !stored
-    || stored.phase !== report.phase
-    || stored.readyForBuild !== report.readyForBuild
-    || stored.readyForActivation !== (report.readyForActivation ?? false)
-    || stored.buildId !== (report.buildId ?? null)
-    || stored.sourceHash !== report.sourceHash
-    || stored.ingressContractDigest !== report.ingressContractDigest
-    || canonicalPath(stored.flowPath) !== canonicalPath(report.flowPath)
-    || normaliseId(stored.workspaceId) !== normaliseId(report.workspaceId)
-    || stored.generatedAt !== report.generatedAt
+    !stored ||
+    stored.phase !== report.phase ||
+    stored.readyForBuild !== report.readyForBuild ||
+    stored.readyForActivation !== (report.readyForActivation ?? false) ||
+    stored.buildId !== (report.buildId ?? null) ||
+    stored.sourceHash !== report.sourceHash ||
+    stored.ingressContractDigest !== report.ingressContractDigest ||
+    canonicalPath(stored.flowPath) !== canonicalPath(report.flowPath) ||
+    normaliseId(stored.workspaceId) !== normaliseId(report.workspaceId) ||
+    stored.generatedAt !== report.generatedAt
   ) {
     throw new Error("flow_readiness_report_id_collision");
   }
@@ -107,23 +106,22 @@ export function deriveIssuedFlowReadinessReportId(input: {
     .digest("hex");
 }
 
-export function getIssuedFlowReadinessReport(
-  reportId: string,
-): IssuedFlowReadinessReport | null {
-  const row = getDb().prepare(
-    `SELECT reportId, phase, readyForBuild, readyForActivation, buildId, sourceHash,
+export function getIssuedFlowReadinessReport(reportId: string): IssuedFlowReadinessReport | null {
+  const row = getDb()
+    .prepare(
+      `SELECT reportId, phase, readyForBuild, readyForActivation, buildId, sourceHash,
             ingressDigest, flowPath, workspaceId, generatedAt, issuedAt
        FROM flow_readiness_reports
       WHERE reportId = ?`,
-  ).get(reportId) as Record<string, unknown> | undefined;
+    )
+    .get(reportId) as Record<string, unknown> | undefined;
   if (!row) return null;
   return {
     version: 1,
     reportId: String(row.reportId),
     phase: String(row.phase) as IssuedFlowReadinessReport["phase"],
     readyForBuild: row.readyForBuild === 1 || row.readyForBuild === true,
-    readyForActivation:
-      row.readyForActivation === 1 || row.readyForActivation === true,
+    readyForActivation: row.readyForActivation === 1 || row.readyForActivation === true,
     buildId: typeof row.buildId === "string" && row.buildId ? row.buildId : null,
     sourceHash: String(row.sourceHash),
     ingressContractDigest: String(row.ingressDigest ?? ""),
@@ -156,7 +154,8 @@ export function verifyIssuedFlowReadinessReport(input: {
     return {
       ok: false,
       reason: "readiness_not_issued",
-      message: "The readiness report id was not issued by flowdown_check_readiness on this instance.",
+      message:
+        "The readiness report id was not issued by flowdown_check_readiness on this instance.",
     };
   }
   if (!issued.readyForBuild || issued.phase !== "prebuild") {
@@ -167,16 +166,17 @@ export function verifyIssuedFlowReadinessReport(input: {
     };
   }
   if (
-    issued.sourceHash !== input.sourceHash
-    || issued.ingressContractDigest !== input.ingressContractDigest
-    || canonicalPath(issued.flowPath) !== canonicalPath(input.flowPath)
-    || normaliseId(issued.workspaceId) !== normaliseId(input.workspaceId)
-    || issued.generatedAt !== structural.readiness.generatedAt
+    issued.sourceHash !== input.sourceHash ||
+    issued.ingressContractDigest !== input.ingressContractDigest ||
+    canonicalPath(issued.flowPath) !== canonicalPath(input.flowPath) ||
+    normaliseId(issued.workspaceId) !== normaliseId(input.workspaceId) ||
+    issued.generatedAt !== structural.readiness.generatedAt
   ) {
     return {
       ok: false,
       reason: "readiness_stale",
-      message: "The issued readiness report does not match this source, ingress contract, path or Workspace.",
+      message:
+        "The issued readiness report does not match this source, ingress contract, path or Workspace.",
     };
   }
   if (input.requireFresh) {
@@ -186,7 +186,8 @@ export function verifyIssuedFlowReadinessReport(input: {
       return {
         ok: false,
         reason: "readiness_expired",
-        message: "The issued readiness report is too old for a new compile job. Re-run it in the build chat.",
+        message:
+          "The issued readiness report is too old for a new compile job. Re-run it in the build chat.",
       };
     }
   }
@@ -220,11 +221,7 @@ export function verifyIssuedFlowActivationReadinessReport(input: {
         "The activation readiness report id was not issued by flowdown_check_readiness on this instance.",
     };
   }
-  if (
-    issued.phase !== "activation"
-    || !issued.readyForActivation
-    || !issued.buildId
-  ) {
+  if (issued.phase !== "activation" || !issued.readyForActivation || !issued.buildId) {
     return {
       ok: false,
       reason: "activation_readiness_not_ready",
@@ -232,11 +229,11 @@ export function verifyIssuedFlowActivationReadinessReport(input: {
     };
   }
   if (
-    issued.sourceHash !== input.sourceHash
-    || issued.buildId !== input.buildId
-    || issued.ingressContractDigest !== input.ingressContractDigest
-    || canonicalPath(issued.flowPath) !== canonicalPath(input.flowPath)
-    || normaliseId(issued.workspaceId) !== normaliseId(input.workspaceId)
+    issued.sourceHash !== input.sourceHash ||
+    issued.buildId !== input.buildId ||
+    issued.ingressContractDigest !== input.ingressContractDigest ||
+    canonicalPath(issued.flowPath) !== canonicalPath(input.flowPath) ||
+    normaliseId(issued.workspaceId) !== normaliseId(input.workspaceId)
   ) {
     return {
       ok: false,

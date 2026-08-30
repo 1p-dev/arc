@@ -26,17 +26,17 @@
  */
 
 import * as fsSync from "node:fs";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import { mutateConfigFile } from "../../config/mutate.js";
 import { resolveEasyConfigPath as getConfigPath } from "../../canon/paths.js";
+import { listOperatorChannelAdapters } from "../../channels/operator/registry.js";
+import { mutateConfigFile } from "../../config/mutate.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { findChannelByAddress } from "../runtime/contacts.js";
 import {
   listFlowProvidersByManagedBy,
   setFlowProviderState,
   upsertChannelAdapterProvider,
   type FlowProvider,
 } from "../store/provider-registry.js";
-import { listOperatorChannelAdapters } from "../../channels/operator/registry.js";
-import { findChannelByAddress } from "../runtime/contacts.js";
 
 const CHANNEL_PROVIDER_WORKSPACE_ID = "*";
 const RECONCILE_INTERVAL_MS = 60_000;
@@ -120,22 +120,33 @@ export function parseChannelAdapterProviderId(providerId: string): ChannelAdapte
  * `accounts` block; reconciler synthesises a "default" accountId),
  * flips the channel-level `enabled`.
  */
-export async function setChannelAdapterEnabled(target: ChannelAdapterTarget, enabled: boolean): Promise<void> {
+export async function setChannelAdapterEnabled(
+  target: ChannelAdapterTarget,
+  enabled: boolean,
+): Promise<void> {
   await mutateConfigFile((config) => {
-    const channels = isPlainObject(config.channels) ? config.channels : (config.channels = {} as Record<string, unknown>);
+    const channels = isPlainObject(config.channels)
+      ? config.channels
+      : (config.channels = {} as Record<string, unknown>);
     const channelValueRaw = channels[target.channelId];
-    const channelValue: Record<string, unknown> | null = isPlainObject(channelValueRaw) ? channelValueRaw : null;
+    const channelValue: Record<string, unknown> | null = isPlainObject(channelValueRaw)
+      ? channelValueRaw
+      : null;
     if (!channelValue) {
       throw new Error(`channel "${target.channelId}" not found in openclaw.json`);
     }
     const accountsRaw = channelValue.accounts;
-    const accounts: Record<string, unknown> | null = isPlainObject(accountsRaw) ? accountsRaw : null;
+    const accounts: Record<string, unknown> | null = isPlainObject(accountsRaw)
+      ? accountsRaw
+      : null;
     if (accounts && isPlainObject(accounts[target.accountId])) {
       (accounts[target.accountId] as Record<string, unknown>).enabled = enabled;
     } else if (target.accountId === "default") {
       channelValue.enabled = enabled;
     } else {
-      throw new Error(`channel account "${target.channelId}/${target.accountId}" not found in openclaw.json`);
+      throw new Error(
+        `channel account "${target.channelId}/${target.accountId}" not found in openclaw.json`,
+      );
     }
     return true;
   });
@@ -192,9 +203,10 @@ function enumerateChannelAccounts(config: Record<string, unknown>): ChannelAccou
 
 function buildProviderRow(spec: ChannelAccountSpec, adapterEnabled: boolean): FlowProvider {
   const id = `channel-message-${spec.channelId}-${spec.accountId}`;
-  const name = spec.accountId === "default"
-    ? `${spec.channelId}-channel`
-    : `${spec.channelId}-${spec.accountId}-channel`;
+  const name =
+    spec.accountId === "default"
+      ? `${spec.channelId}-channel`
+      : `${spec.channelId}-${spec.accountId}-channel`;
   // Single source of truth = the spec.enabled flag (channels.<id>.enabled
   // and channels.<id>.accounts.<accountId>.enabled in openclaw.json).
   // The operator-channel adapter's enabled() is for OUTBOUND notification
@@ -259,7 +271,10 @@ function buildProviderRow(spec: ChannelAccountSpec, adapterEnabled: boolean): Fl
  *
  * Add new 1:1 channel cases here as they appear.
  */
-function computeContactChannelIdHint(spec: ChannelAccountSpec, safeMetadata: unknown): string | undefined {
+function computeContactChannelIdHint(
+  spec: ChannelAccountSpec,
+  safeMetadata: unknown,
+): string | undefined {
   const address = extractPrimaryAddress(spec, safeMetadata);
   if (!address) return undefined;
   try {
@@ -272,7 +287,10 @@ function computeContactChannelIdHint(spec: ChannelAccountSpec, safeMetadata: unk
   }
 }
 
-function extractPrimaryAddress(spec: ChannelAccountSpec, safeMetadata: unknown): string | undefined {
+function extractPrimaryAddress(
+  spec: ChannelAccountSpec,
+  safeMetadata: unknown,
+): string | undefined {
   if (spec.channelId !== "email") return undefined;
   if (!isPlainObject(safeMetadata)) return undefined;
   const top = safeMetadata.address;
@@ -314,7 +332,11 @@ export function reconcileChannelProvidersOnce(): void {
     const adapters = listOperatorChannelAdapters();
     const adapterEnabled = new Map<string, boolean>();
     for (const a of adapters) {
-      try { adapterEnabled.set(a.id, a.enabled()); } catch { adapterEnabled.set(a.id, false); }
+      try {
+        adapterEnabled.set(a.id, a.enabled());
+      } catch {
+        adapterEnabled.set(a.id, false);
+      }
     }
 
     const desiredIds = new Set<string>();
@@ -358,7 +380,11 @@ export function startChannelProviderReconciler(): void {
   const state = reconcilerState();
   if (state.timer) return;
   state.timer = setInterval(() => {
-    try { reconcileChannelProvidersOnce(); } catch { /* swallowed */ }
+    try {
+      reconcileChannelProvidersOnce();
+    } catch {
+      /* swallowed */
+    }
   }, RECONCILE_INTERVAL_MS);
   // Don't keep the process alive purely for this tick.
   if (typeof state.timer.unref === "function") state.timer.unref();
