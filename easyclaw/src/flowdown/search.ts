@@ -21,9 +21,9 @@
  */
 
 import * as nodeFs from "node:fs";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import * as nodePath from "node:path";
 import { newStemmer } from "snowball-stemmers";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { parseFlow } from "./lib/parser.js";
 
 // ---------------------------------------------------------------------------
@@ -296,16 +296,19 @@ function scoreFlow(entry: IndexedFlow, queryStemmed: string[]): number {
   let score = 0;
   for (const qStem of queryStemmed) {
     const inAll = entry.allStems.includes(qStem);
-    const prefixMatch = !inAll && entry.allStems.some(
-      (s) => (s.startsWith(qStem) && qStem.length >= 3) || (qStem.startsWith(s) && s.length >= 3),
-    );
+    const prefixMatch =
+      !inAll &&
+      entry.allStems.some(
+        (s) => (s.startsWith(qStem) && qStem.length >= 3) || (qStem.startsWith(s) && s.length >= 3),
+      );
 
     if (inAll || prefixMatch) {
       score += inAll ? 1 : 0.5;
       if (
-        entry.nameStems.includes(qStem)
-        || entry.nameStems.some(
-          (s) => (s.startsWith(qStem) && qStem.length >= 3) || (qStem.startsWith(s) && s.length >= 3),
+        entry.nameStems.includes(qStem) ||
+        entry.nameStems.some(
+          (s) =>
+            (s.startsWith(qStem) && qStem.length >= 3) || (qStem.startsWith(s) && s.length >= 3),
         )
       ) {
         score += 2;
@@ -380,9 +383,7 @@ export function searchFlows(
     .slice(0, limit)
     .map((r) => {
       const f = r.entry.flow;
-      const workspaceId = f.isAgentLocal
-        ? opts.agentWorkspaceId
-        : opts.globalWorkspaceId;
+      const workspaceId = f.isAgentLocal ? opts.agentWorkspaceId : opts.globalWorkspaceId;
       return workspaceId ? { ...f, workspaceId } : f;
     });
 }
