@@ -54,7 +54,7 @@ import {
   setOperatorConfigReader,
   setOperatorOutboundSender,
 } from "../../easyclaw/src/channels/operator/registry.js";
-import { setupOperatorChannel } from "../../plugin/src/setup-operator-channel.js";
+import { setupOperatorChannel } from "../../easyclaw/src/channels/operator/setup.js";
 
 type Api = Parameters<typeof setupOperatorChannel>[0];
 

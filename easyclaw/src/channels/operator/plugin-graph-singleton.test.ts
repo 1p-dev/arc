@@ -5,7 +5,7 @@
  * with its own jiti instance, so outside a dist runtime this registry is
  * evaluated a second time in a graph of its own. That second graph is not
  * hypothetical here -- it is the production arrangement:
- * `plugin/src/setup-operator-channel.ts` installs the config reader, the
+ * `channels/operator/setup.ts` installs the config reader, the
  * outbound sender and the three return adapters through the
  * `easy-operator-channel` seam, in the PLUGIN's graph, while the eleven
  * `operator.*` core handlers call `askOperator`, `listOperatorRequests` and the

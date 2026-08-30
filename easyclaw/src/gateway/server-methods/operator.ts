@@ -12,7 +12,8 @@
  *   testChannel                                  its "send a test" button
  *
  * Moved from the plugin in plugin-migration chunk 16
- * (`src/setup-operator-channel.ts`, which keeps the config reader, the outbound
+ * (`src/setup-operator-channel.ts`, now `channels/operator/setup.ts`, which
+ * keeps the config reader, the outbound
  * sender, the return adapters, the two hooks and the timeout sweep until chunk
  * 17 frees it from `flowProviderRuntime.ts`). The bodies are the plugin's,
  * including their envelope: each answers `respond(ok, payload)` with a

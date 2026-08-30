@@ -8,32 +8,40 @@
  *   - message_received hook -- the flow-bridge safety net
  *   - timeout sweep on a 60s timer
  *
- * The eleven `operator.*` gateway methods left in plugin-migration chunk 16 and
- * are core handlers now (easyclaw `src/gateway/server-methods/operator.ts`);
- * registering one here again would be a duplicate-registration diagnostic. The
- * registry, its store and its adapters are the gateway's too, reached through
- * the `easy/plugin-sdk/easy-operator-channel` seam. What keeps this file in the
- * plugin is `emitProviderEvent` below: Flowdown's provider bus is chunk 17's.
+ * The eleven `operator.*` gateway methods are core handlers
+ * (`gateway/server-methods/operator.ts`); registering one here again would be a
+ * duplicate-registration diagnostic, so this registrar registers none.
+ *
+ * Moved from the plugin in plugin-migration chunk 16
+ * (`src/setup-operator-channel.ts`), the LAST of that chunk's sixteen files and
+ * the one that waited on chunk 17: the flow bridge below needed
+ * `emitProviderEvent`, which took the plugin api handle until 17's registration
+ * inversion dropped that parameter and made `flowProviderRuntime` gateway code.
+ * The body is the plugin's. It still takes the plugin api handle as its only
+ * argument, and `plugin/index.ts` still calls it through the
+ * `easy/plugin-sdk/easy-operator-channel` seam, because installing hooks is
+ * `api.on` and the gateway has no core-side typed-hook registration -- chunk 22
+ * owns that design and deletes the call.
  */
 
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
+import type { OpenClawPluginApi } from "../../plugins/types.js";
+import { isConversationLocked } from "../flow-conversation-locks.js";
+import { sendRuntimeChannelMessage } from "../runtime-channel-send.js";
+import { createConversationReplyAdapter } from "./adapters/conversation.js";
+import { inAppAdapter } from "./adapters/in-app.js";
+import { createTelegramAdapter } from "./adapters/telegram.js";
 import {
-  createConversationReplyAdapter,
-  createTelegramAdapter,
   getOperatorChannelAdapter as opGetAdapter,
-  inAppAdapter,
-  isConversationLocked,
   normaliseChannelTargets as opNormaliseChannelTargets,
-  readOperatorChannelConfig,
   registerOperatorChannelAdapter as opRegisterAdapter,
   respondToOperatorRequest as opRespondToRequest,
-  sendRuntimeChannelMessage,
   setOperatorConfigReader,
   setOperatorOutboundSender,
   timeoutPastDeadline as opTimeoutPastDeadline,
   type OperatorConfig,
-} from "easy/plugin-sdk/easy-operator-channel";
-import { emitProviderEvent } from "easy/plugin-sdk/easy-flowdown";
+} from "./registry.js";
+import { readOperatorChannelConfig } from "./store.js";
 
 export function setupOperatorChannel(api: OpenClawPluginApi): void {
   // -- sync config reader -------------------------------------------------

@@ -10,7 +10,7 @@
  *   - the outbound fan-out (delegates to an injected sender)
  *
  * The wiring -- the config reader, the outbound sender, the return adapters --
- * is still installed by `plugin/src/setup-operator-channel.ts` through the
+ * is still installed by `channels/operator/setup.ts` through the
  * `easy/plugin-sdk/easy-operator-channel` seam, because that file also drives
  * Flowdown's provider bus (chunk 17). This module stays pure and testable.
  *
@@ -182,7 +182,7 @@ export type OperatorSourceCallback = (
 // loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it with its own
 // jiti instance, so outside a dist runtime this module is evaluated a second
 // time in a registry of its own -- and the split runs straight through the
-// operator channel: `plugin/src/setup-operator-channel.ts` installs the sender,
+// operator channel: `channels/operator/setup.ts` installs the sender,
 // the config reader and the return adapters in the PLUGIN's graph, while the
 // `operator.*` core handlers read them in the gateway's.
 //

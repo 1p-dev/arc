@@ -14,9 +14,9 @@
  * messageId dedupe between the two hooks is what stops one inbound firing every
  * matched flow twice.
  *
- * Written against the plugin implementation. `setup-operator-channel.ts` stays
- * in the plugin until chunk 17 moves `flowProviderRuntime.ts`, so this suite
- * stays aimed at it.
+ * Written against the plugin implementation, and repointed when the registrar
+ * became `easyclaw/src/channels/operator/setup.ts` in chunk 16's closing
+ * series. `plugin/index.ts` still calls it through the seam.
  */
 
 import * as nodeFs from "node:fs";
@@ -77,7 +77,7 @@ import {
   setOperatorOutboundSender,
 } from "../../easyclaw/src/channels/operator/registry.js";
 import type { OperatorChannelReturnAdapter } from "../../easyclaw/src/channels/operator/adapters/contract.js";
-import { setupOperatorChannel } from "../../plugin/src/setup-operator-channel.js";
+import { setupOperatorChannel } from "../../easyclaw/src/channels/operator/setup.js";
 
 type HookEntry = { handler: (event: unknown, ctx?: unknown) => unknown; opts?: { priority?: number } };
 

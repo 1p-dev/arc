@@ -138,7 +138,9 @@
     "before_message_write",
     "message_received",
     "inbound_claim",
-    "message_received"
+    "message_received",
+    "before_model_resolve",
+    "agent_end"
   ],
   "routes": [
     "/__jobs__",

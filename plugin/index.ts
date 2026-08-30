@@ -31,7 +31,7 @@ import { handleFlowdownCheckCapabilities } from "easy/plugin-sdk/easy-flowdown-t
 
 // Flow runtime v3 + v4 wiring (each is a small registerXxx(api) call;
 // keeping them inline keeps the boot order obvious to a reader).
-import { setupOperatorChannel } from "./src/setup-operator-channel.js";
+import { setupOperatorChannel } from "easy/plugin-sdk/easy-operator-channel";
 import { registerFlowRuntimeGateway } from "./src/flowRuntimeGateway.js";
 import { installFlowRuntimeCredentialExecutor } from "./src/flow-runtime-credential-executor.js";
 import { registerFlowRuntimeHealingHost } from "easy/plugin-sdk/easy-flowdown";
@@ -377,7 +377,7 @@ const teamOrchestration = {
     // mediator-LLM action.
 
     // Flow conversation lock — note: the actual muzzle happens in the
-    // existing inbound_claim handler in setup-operator-channel.ts.
+    // existing inbound_claim handler in the gateway's channels/operator/setup.ts.
     // When a flow's artifact calls channel_send, flowRuntimeGateway
     // both acquires the lock AND binds the conversation to our plugin
     // session via createConversationBindingRecord. EasyClaw then fires

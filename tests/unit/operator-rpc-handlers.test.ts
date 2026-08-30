@@ -71,7 +71,7 @@ import {
   setOperatorOutboundSender,
 } from "../../easyclaw/src/channels/operator/registry.js";
 import { operatorHandlers } from "../../easyclaw/src/gateway/server-methods/operator.js";
-import { setupOperatorChannel } from "../../plugin/src/setup-operator-channel.js";
+import { setupOperatorChannel } from "../../easyclaw/src/channels/operator/setup.js";
 
 type Responded = { ok: boolean; payload: unknown };
 type Handler = (opts: { params: unknown; respond: (ok: boolean, payload?: unknown) => void }) => unknown;
