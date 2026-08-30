@@ -14,13 +14,21 @@ const KEYRING_ERROR =
 
 const getVaultService = vi.hoisted(() => vi.fn());
 
-vi.mock("easy/plugin-sdk/vault", () => ({ getVaultService }));
+// Re-aimed by the move (series 17B-c). The subject imported `getVaultService`
+// from `easy/plugin-sdk/vault` while it was plugin code; as a gateway module it
+// imports `./runtime.js` directly, so a double on the seam is inert and the
+// real vault runtime runs -- which is how three of these four cases started
+// failing rather than exercising a rejecting service.
+vi.mock("./runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./runtime.js")>()),
+  getVaultService,
+}));
 
 import {
   resetVaultBrokerControlForTests,
   startVaultBrokerControl,
   VaultBrokerControlClient,
-} from "./vault-broker-control.js";
+} from "./broker-control.js";
 
 afterEach(() => {
   resetVaultBrokerControlForTests();

@@ -1,12 +1,12 @@
 import net, { type Socket } from "node:net";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { getVaultService } from "./runtime.js";
+import { type VaultOpenedUseSession, VaultService } from "./service.js";
 import {
-  getVaultService,
   type VaultAuthorizationContext,
-  type VaultOpenedUseSession,
-  type VaultService,
   type VaultUseBinding,
   type VaultUseSession,
-} from "easy/plugin-sdk/vault";
+} from "./types.js";
 
 const MAGIC = Buffer.from("EVLT", "ascii");
 const PROTOCOL_VERSION = 1;
@@ -568,13 +568,39 @@ export class VaultBrokerControlClient {
   }
 }
 
-let singleton: VaultBrokerControlClient | undefined;
+/**
+ * ONE control client per process, and this slot is why it is a global symbol
+ * rather than a module `let`.
+ *
+ * It holds the single connection to the vault broker's unix control socket.
+ * Boot starts it (`plugin/src/boot/init.ts` -> `startVaultBrokerControl`) while
+ * five other plugin modules -- the artifact runner, the provider vault runtime,
+ * `vault-exec-use` and the two vault tools -- reach it through the
+ * `easy-flowdown-tools` seam with `getVaultBrokerControl()`. The plugin loader
+ * compiles the seam in a graph of its own, so a module-scoped slot would split:
+ * boot would start one client and every tool would get a SECOND that nothing
+ * ever started -- no socket, no handshake, every vault use failing closed while
+ * the boot log says the broker came up fine.
+ *
+ * A vault that is not running is as bad as none, which is why this is asserted
+ * rather than assumed: `broker-control.plugin-graph-singleton.test.ts`.
+ */
+const CONTROL_CLIENT_KEY = Symbol.for("easy.vault.broker-control.client");
+
+type ControlClientSlot = { client: VaultBrokerControlClient | undefined };
+
+function clientSlot(): ControlClientSlot {
+  return resolveGlobalSingleton<ControlClientSlot>(CONTROL_CLIENT_KEY, () => ({
+    client: undefined,
+  }));
+}
 
 export function getVaultBrokerControl(
   options: VaultBrokerControlOptions = {},
 ): VaultBrokerControlClient {
-  singleton ??= new VaultBrokerControlClient(options);
-  return singleton;
+  const slot = clientSlot();
+  slot.client ??= new VaultBrokerControlClient(options);
+  return slot.client;
 }
 
 export function startVaultBrokerControl(options: VaultBrokerControlOptions = {}): void {
@@ -590,6 +616,7 @@ export function startVaultBrokerControl(options: VaultBrokerControlOptions = {})
 }
 
 export function resetVaultBrokerControlForTests(): void {
-  singleton?.stop();
-  singleton = undefined;
+  const slot = clientSlot();
+  slot.client?.stop();
+  slot.client = undefined;
 }

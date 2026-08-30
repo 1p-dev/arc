@@ -33,7 +33,7 @@ import {
   resetVaultBrokerControlForTests,
   startVaultBrokerControl,
   VaultBrokerControlClient,
-} from "../../plugin/src/vault-broker-control.js";
+} from "../../easyclaw/src/vault/broker-control.js";
 
 const service = {} as never;
 

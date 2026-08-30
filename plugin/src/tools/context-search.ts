@@ -42,7 +42,7 @@ import {
 import { arePromptCataloguesHidden, resolveEffectiveHintedSkills } from "easy/plugin-sdk/easy-prompt-config";
 import { searchTools } from "easy/plugin-sdk/easy-tool-registry";
 import { searchToolsets } from "easy/plugin-sdk/easy-tool-registry";
-import { searchFlows, type SearchableFlow } from "../flowSearch.js";
+import { searchFlows, type SearchableFlow } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   searchFlowRuntime,
   type FlowRuntimeHit,

@@ -21,9 +21,10 @@
  */
 
 import * as nodeFs from "node:fs";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import * as nodePath from "node:path";
 import { newStemmer } from "snowball-stemmers";
-import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
+import { parseFlow } from "./lib/parser.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -93,10 +94,26 @@ interface DirFlowIndex {
 // Cache (keyed by absolute flows/ directory, not workspace id)
 // ---------------------------------------------------------------------------
 
-const cache = new Map<string, DirFlowIndex>();
+/**
+ * ONE index cache per process, on a global symbol rather than a module `const`.
+ *
+ * `tools/files-search.ts` and `tools/context-search.ts` reach this module
+ * through the `easy-flowdown-tools` seam, which the plugin loader compiles in a
+ * graph of its own. Two caches would not fail loudly: `invalidateFlowSearchIndex`
+ * called in one graph leaves the other's entry standing, so a flow edited on
+ * disk keeps answering from the stale index until the 60-second TTL expires --
+ * a search that quietly returns the previous version of a flow, which reads as
+ * a slow index rather than as a bug.
+ */
+const INDEX_CACHE_KEY = Symbol.for("easy.flowdown.search.dir-index");
 const INDEX_TTL_MS = 60_000;
 
+function indexCache(): Map<string, DirFlowIndex> {
+  return resolveGlobalSingleton(INDEX_CACHE_KEY, () => new Map<string, DirFlowIndex>());
+}
+
 export function invalidateFlowSearchIndex(workspaceLocalPath?: string): void {
+  const cache = indexCache();
   if (!workspaceLocalPath) {
     cache.clear();
     return;
@@ -234,6 +251,7 @@ function buildDirIndex(flowsDir: string, isAgentLocal: boolean): DirFlowIndex {
 
 function getOrBuildDirIndex(workspaceLocalPath: string, isAgentLocal: boolean): DirFlowIndex {
   const flowsDir = flowsDirFor(workspaceLocalPath);
+  const cache = indexCache();
   const existing = cache.get(flowsDir);
   if (existing && Date.now() - existing.builtAt < INDEX_TTL_MS) {
     // An index can be cached as "global" then re-queried as "agent-local" on

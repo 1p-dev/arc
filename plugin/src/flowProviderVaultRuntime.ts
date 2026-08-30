@@ -15,7 +15,7 @@ import {
   getProject,
   listProjectsForEntity,
 } from "easy/plugin-sdk/projects";
-import { getVaultBrokerControl } from "./vault-broker-control.js";
+import { getVaultBrokerControl } from "easy/plugin-sdk/easy-flowdown-tools";
 
 type VaultBroker = ReturnType<typeof getVaultBrokerControl>;
 

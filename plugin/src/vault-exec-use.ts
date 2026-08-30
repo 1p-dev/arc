@@ -17,7 +17,7 @@ import {
   type VaultUseBinding,
 } from "easy/plugin-sdk/vault";
 import { getProject } from "easy/plugin-sdk/projects";
-import { getVaultBrokerControl } from "./vault-broker-control.js";
+import { getVaultBrokerControl } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   assertValidUserPromptCredentialName,
   createVaultAgentContext,

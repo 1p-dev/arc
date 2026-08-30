@@ -20,7 +20,7 @@ import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import type { FlowRun, FlowRunStatus, FlowShape } from "../../easyclaw/src/flowdown/lib/types.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./flowRuntimeLocalBridge.js";
-import { getVaultBrokerControl } from "./vault-broker-control.js";
+import { getVaultBrokerControl } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   appendRuntimeEvent,
   applyTransition,

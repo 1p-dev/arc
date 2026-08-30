@@ -18,7 +18,7 @@ import {
 
 import { getAgentProfile } from "easy/plugin-sdk/easy-agents";
 import { getProject } from "easy/plugin-sdk/projects";
-import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-broker-control.js";
+import { getVaultBrokerControl, type VaultBrokerControlClient } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   InvalidVaultGenerateSpecError,
   VAULT_GENERATE_FORMATS,

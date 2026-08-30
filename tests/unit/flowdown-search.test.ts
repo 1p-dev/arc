@@ -1,5 +1,5 @@
 /**
- * Unit tests for plugin/src/flowSearch.ts -- the flow-search provider
+ * Unit tests for easyclaw/src/flowdown/search.ts -- the flow-search provider
  * that plugs into context_search.
  *
  * Exercises discovery, stemmed matching, name-bonus weighting, and
@@ -13,7 +13,7 @@ import * as nodeOs from "node:os";
 import {
   searchFlows,
   invalidateFlowSearchIndex,
-} from "../../plugin/src/flowSearch.js";
+} from "../../easyclaw/src/flowdown/search.js";
 
 let tmpRoot: string;
 let flowsDir: string;

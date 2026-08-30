@@ -12,7 +12,7 @@
  */
 
 import { querySearchIndex, type SearchQueryResult } from "../events/search-indexer.js";
-import { searchFlows, type SearchableFlow } from "../flowSearch.js";
+import { searchFlows, type SearchableFlow } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   getAgentWorkspaceIdSync,
   workspaceGetDefault,
