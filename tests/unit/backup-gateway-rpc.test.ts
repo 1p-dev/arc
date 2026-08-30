@@ -36,14 +36,14 @@ vi.mock("../../easyclaw/src/agents/tools/serve-file.js", async (importOriginal) 
 }));
 
 const { setDbPathForTests, closeDb } = await import("easy/plugin-sdk/easy-orchestration-db");
-const { registerBackupGatewayMethods } = await import("../../plugin/src/backup/gateway.js");
-const { listAudit } = await import("../../plugin/src/backup/audit.js");
-const registry = await import("../../plugin/src/backup/registry.js");
+const { registerBackupGatewayMethods } = await import("../../easyclaw/src/backup/gateway.js");
+const { listAudit } = await import("../../easyclaw/src/backup/audit.js");
+const registry = await import("../../easyclaw/src/backup/registry.js");
 const { configureSkillRoots, configureSystemSkillRoots } = await import(
-  "../../plugin/src/backup/pack.js"
+  "../../easyclaw/src/backup/pack.js"
 );
 const { configureScheduledTaskAdapter, getScheduledTaskAdapter } = await import(
-  "../../plugin/src/backup/scheduled-task-adapter.js"
+  "../../easyclaw/src/backup/scheduled-task-adapter.js"
 );
 const { setEasyDbPathForTests, closeEasyDb } = await import(
   "../../easyclaw/src/easy-db/database.js"
@@ -162,6 +162,19 @@ function seedReadyExport(id: string): void {
     serveToken: "stored-token",
   });
   registry.markExportReady(id, 1, 128, Date.now() + 3600_000);
+}
+
+/** Poll until the export leaves `building`, so no case waits on a fixed sleep. */
+async function waitForExport(id: string, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const rec = registry.getExport(id);
+    if (rec && rec.status !== "building") return rec;
+    if (Date.now() > deadline) {
+      throw new Error(`export ${id} never left "building" (status ${rec?.status ?? "missing"})`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
 describe("backup gateway RPC surface", () => {
@@ -649,12 +662,16 @@ describe("the download token an export part is served through", () => {
   it("is minted with a 24-hour TTL that is also its maximum", async () => {
     // The clamp is the security boundary: a backup archive holds every entity
     // on the instance, so its public download URL must not outlive its export.
-    await call("backup.export.start", {
+    const answer = await call("backup.export.start", {
       scope: { kind: "global" },
       selection: { skills: "all" },
     });
-    // Let the export's async part pipeline settle.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const exportId = (answer.payload as { exportId: string }).exportId;
+    // Wait on the export reaching a terminal status, not on a sleep: the part
+    // pipeline is async and a fixed delay makes this case a coin toss that
+    // reads as a passing assertion over zero calls.
+    const rec = await waitForExport(exportId);
+    expect(rec.status, rec.error ?? "no error").toBe("ready");
 
     // Control: an export with content really does mint a token. Without this
     // the loop below would pass vacuously on zero calls.

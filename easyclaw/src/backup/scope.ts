@@ -1,4 +1,7 @@
-import { snapshotProjectGraph, type ProjectGraphSnapshot } from "easy/plugin-sdk/projects";
+import {
+  snapshotProjectGraph,
+  type ProjectGraphSnapshot,
+} from "../projects/store.js";
 import {
   SELECTION_KEY_BY_TYPE,
   isFoldProjectUuid,
@@ -12,14 +15,14 @@ import {
   type ProjectEntityType,
   type Selection,
 } from "./manifest.js";
-import { parseProjectSkillEntityId } from "easy/plugin-sdk/projects";
+import { parseProjectSkillEntityId } from "../projects/skills-store.js";
 import {
   listManualFoldSources,
   listProjectFoldSources,
   type FoldSource,
-} from "easy/plugin-sdk/context-sources";
-import { getContextSourceResourceSourceIds } from "easy/plugin-sdk/easy-context-sources";
-import { projectWorkspaceOwnershipById } from "easy/plugin-sdk/easy-projects-scope";
+} from "../context-sources/store.js";
+import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
+import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
 
 const GLOBAL_TYPES = new Set<EntityType>(["skill", "systemNote"]);
 

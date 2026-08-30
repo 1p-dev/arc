@@ -1,6 +1,9 @@
 // Append-only audit log for backup exports and imports.
 
-import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
+import {
+  getOrchestrationDb as getDb,
+  sqlParams,
+} from "../easy-db/orchestration-store.js";
 
 export type AuditAction =
   | "export.start"

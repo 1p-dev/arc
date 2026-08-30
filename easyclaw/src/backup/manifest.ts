@@ -8,11 +8,9 @@ import type {
   GlobalLinkEntityType,
   ProjectAvatar,
   ResourceAccessPolicy,
-} from "easy/plugin-sdk/projects";
-import {
-  assertProjectId,
-  parseProjectSkillEntityId,
-} from "easy/plugin-sdk/projects";
+} from "../projects/store.js";
+import { assertProjectId } from "../projects/store.js";
+import { parseProjectSkillEntityId } from "../projects/skills-store.js";
 
 export const BACKUP_SCHEMA_VERSION = 6;
 export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, 2, 3, 4, 5, BACKUP_SCHEMA_VERSION] as const;

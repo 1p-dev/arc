@@ -2,8 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentApplier, type ApplyContext } from "../../plugin/src/backup/apply.js";
-import type { ManifestEntity } from "../../plugin/src/backup/manifest.js";
+import { agentApplier, type ApplyContext } from "../../easyclaw/src/backup/apply.js";
+import type { ManifestEntity } from "../../easyclaw/src/backup/manifest.js";
 import { mutateConfigFile } from "easy/plugin-sdk/easy-config";
 // mutateConfigFile hands the mutator a Record<string, any>, so the roster entry
 // needs its type named here to be checked at all.

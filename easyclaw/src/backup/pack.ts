@@ -14,23 +14,27 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
+import {
+  getOrchestrationDb as getDb,
+  sqlParams,
+} from "../easy-db/orchestration-store.js";
 import type { EntityType, ManifestEntity } from "./manifest.js";
 import { depId } from "./manifest.js";
 import { redactSecrets } from "./redact.js";
 import { sha256Buffer, type ZipPartWriter } from "./zip-stream.js";
-import { listFlows, type FlowSummary } from "easy/plugin-sdk/easy-flowdown-tools";
+import { listFlows, type FlowSummary } from "../flowdown/list.js";
+import { assertFlowBuildArtifactIntegrity } from "../flowdown/builds/artifacts.js";
+import { getLatestSuccessfulFlowBuild } from "../flowdown/builds/registry.js";
+import { listContactLists } from "../flowdown/runtime/contacts.js";
+import type { FlowTriggerRuntimeState } from "../flowdown/store/trigger-registry.js";
 import {
-  assertFlowBuildArtifactIntegrity,
-  getLatestSuccessfulFlowBuild,
-  listContactLists,
-} from "easy/plugin-sdk/easy-flowdown";
-import type { FlowTriggerRuntimeState } from "easy/plugin-sdk/easy-flowdown-tools";
-import { getFlowProvider, listFlowProviders } from "easy/plugin-sdk/easy-flowdown-tools";
+  getFlowProvider,
+  listFlowProviders,
+} from "../flowdown/store/provider-registry.js";
 import {
   getMemorySystem,
   listMemorySystems,
-} from "easy/plugin-sdk/easy-knowledge";
+} from "../knowledge/memory-systems.js";
 import { getScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
   getProjectSkill,
@@ -39,7 +43,7 @@ import {
   projectSkillEntityId,
   resolveProjectSkillDirectory,
   type ProjectSkillRef,
-} from "easy/plugin-sdk/projects";
+} from "../projects/skills-store.js";
 
 /** Yield control to the event loop so we don't block for seconds. */
 const yieldTick = () => new Promise<void>((r) => setImmediate(r));
@@ -627,8 +631,8 @@ function isSecretPath(relPath: string): boolean {
 // ---------------------------------------------------------------------------
 
 import { readFileSync } from "node:fs";
-import { getConfigPath } from "easy/plugin-sdk/easy-paths";
-import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
+import { resolveEasyConfigPath as getConfigPath } from "../canon/paths.js";
+import { composeAgentsIntoConfig } from "../config/mutate.js";
 
 interface OpenClawAgentEntry {
   id: string;

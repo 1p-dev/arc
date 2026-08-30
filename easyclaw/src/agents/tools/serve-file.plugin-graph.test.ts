@@ -4,9 +4,12 @@
  * evaluated a SECOND time in a registry of its own.
  *
  * That is the production shape, and here it is load-bearing rather than
- * theoretical. Chunk 21's `backup/gateway.ts` mints a download token through
- * the `easy-hosting` seam -- in the plugin's graph -- and chunk 23's
- * `/__files__` route serves it. If the two graphs held separate token stores,
+ * theoretical. The backup export mints a download token through
+ * `serveFilePath`, and it does so in the PLUGIN's graph even though the backup
+ * layer is gateway code: the plugin registers the backup RPCs through
+ * `easy/plugin-sdk/easy-backup`, so `serve-file.ts` is reached along that
+ * aliased path. Chunk 23's `/__files__` route serves the token from the other
+ * side. If the two graphs held separate token stores,
  * every backup download would 404 with nothing in the logs to say why, and the
  * same split would break the WhatsApp login QR that chunk 16 mints and revokes.
  *

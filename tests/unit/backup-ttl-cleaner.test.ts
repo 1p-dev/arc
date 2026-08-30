@@ -15,7 +15,7 @@ import {
   closeDb,
   dataDir,
 } from "easy/plugin-sdk/easy-orchestration-db";
-import { listAudit } from "../../plugin/src/backup/audit.js";
+import { listAudit } from "../../easyclaw/src/backup/audit.js";
 import {
   addExportPart,
   createExport,
@@ -23,12 +23,12 @@ import {
   listExportParts,
   markExportReady,
   type ExportRecord,
-} from "../../plugin/src/backup/registry.js";
-import type { ExportFlags } from "../../plugin/src/backup/manifest.js";
+} from "../../easyclaw/src/backup/registry.js";
+import type { ExportFlags } from "../../easyclaw/src/backup/manifest.js";
 import {
   startBackupTtlCleaner,
   stopBackupTtlCleaner,
-} from "../../plugin/src/backup/ttl-cleaner.js";
+} from "../../easyclaw/src/backup/ttl-cleaner.js";
 
 let tmpDir: string;
 

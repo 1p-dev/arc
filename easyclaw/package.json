@@ -261,6 +261,10 @@
       "types": "./dist/plugin-sdk/easy-avatar-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-avatar-tools.js"
     },
+    "./plugin-sdk/easy-backup": {
+      "types": "./dist/plugin-sdk/easy-backup.d.ts",
+      "default": "./dist/plugin-sdk/easy-backup.js"
+    },
     "./plugin-sdk/easy-branding": {
       "types": "./dist/plugin-sdk/easy-branding.d.ts",
       "default": "./dist/plugin-sdk/easy-branding.js"

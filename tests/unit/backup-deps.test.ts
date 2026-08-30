@@ -3,8 +3,8 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { resolveSelection } from "../../plugin/src/backup/deps.js";
-import { safeStagingPath } from "../../plugin/src/backup/import.js";
+import { resolveSelection } from "../../easyclaw/src/backup/deps.js";
+import { safeStagingPath } from "../../easyclaw/src/backup/import.js";
 
 let tmpDir: string;
 

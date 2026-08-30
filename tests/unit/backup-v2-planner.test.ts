@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildImportPlan,
   proposeProjectMappings,
-} from "../../plugin/src/backup/planner.js";
-import type { MasterManifestV2 } from "../../plugin/src/backup/manifest.js";
+} from "../../easyclaw/src/backup/planner.js";
+import type { MasterManifestV2 } from "../../easyclaw/src/backup/manifest.js";
 import {
   parseProjectSkillEntityId,
   projectSkillEntityId,

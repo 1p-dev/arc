@@ -4,7 +4,7 @@ import {
   restoreRedacted,
   isSecretKey,
   SECRET_SENTINEL,
-} from "../../plugin/src/backup/redact.js";
+} from "../../easyclaw/src/backup/redact.js";
 
 describe("backup secret redaction", () => {
   it("redacts secret-named keys at any depth and leaves the rest intact", () => {

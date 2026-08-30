@@ -7,8 +7,11 @@ import { rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import yauzl from "yauzl";
-import { dataDir, getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { getMemorySystem } from "easy/plugin-sdk/easy-knowledge";
+import {
+  getOrchestrationDb as getDb,
+  orchestrationDataDir as dataDir,
+} from "../easy-db/orchestration-store.js";
+import { getMemorySystem } from "../knowledge/memory-systems.js";
 import type { CollisionResolution } from "./apply.js";
 import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
@@ -47,26 +50,26 @@ import {
   listProjects,
   restoreProjectsBackupState,
   setProjectDefaultWorkspace,
-} from "easy/plugin-sdk/projects";
-import { isStandaloneProjectWorkspaceId } from "easy/plugin-sdk/easy-projects-scope";
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
+} from "../projects/store.js";
+import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
+import { getTaggedLogger } from "../logging/tagged-log.js";
 import {
   canonicalProjectWorkspacePath,
   ensureProjectDefaultWorkspace,
-} from "easy/plugin-sdk/projects";
-import { installImportedProjectAvatar } from "easy/plugin-sdk/easy-project-avatars";
+} from "../projects/setup.js";
+import { installImportedProjectAvatar } from "../projects/avatars.js";
 import { durableFoldProjectId, PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
 import { splitFlowId } from "./pack.js";
+import { assertProjectId } from "../projects/store.js";
 import {
-  assertProjectId,
   parseProjectSkillEntityId,
   projectSkillEntityId,
-} from "easy/plugin-sdk/projects";
+} from "../projects/skills-store.js";
 import {
   addProjectFoldSource,
   listManualFoldSources,
-} from "easy/plugin-sdk/context-sources";
-import { getContextSourceResourceSourceIds } from "easy/plugin-sdk/easy-context-sources";
+} from "../context-sources/store.js";
+import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import {
   createImport,
   getImport,

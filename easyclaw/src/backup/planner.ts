@@ -12,12 +12,11 @@ import type {
   MasterManifestV2,
   ProjectEntityType,
 } from "./manifest.js";
+import { assertProjectId, type ResourceAccessPolicy } from "../projects/store.js";
 import {
-  assertProjectId,
   parseProjectSkillEntityId,
   projectSkillEntityId,
-  type ResourceAccessPolicy,
-} from "easy/plugin-sdk/projects";
+} from "../projects/skills-store.js";
 
 export type ProjectMappingProposal = {
   sourceProjectId: string;

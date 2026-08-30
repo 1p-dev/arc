@@ -15,7 +15,7 @@ import {
   type EntityType,
   type MasterManifest,
   type PartManifest,
-} from "../../plugin/src/backup/manifest.js";
+} from "../../easyclaw/src/backup/manifest.js";
 
 describe("backup manifest helpers", () => {
   it("round-trips dep ids, splitting flow ids on the FIRST colon only", () => {

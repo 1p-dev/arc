@@ -89,7 +89,7 @@ const VAULT_IMPORT_CAPABILITY_HEADER = "x-easy-vault-import-capability";
 const VAULT_IMPORT_RUNTIME_HEADER = "x-easy-vault-runtime-identity";
 
 // Backup-import upload allowlists. importId is an exportId-shaped token; the
-// filenames are exactly what plugin/src/backup/export.ts produces. Anything
+// filenames are exactly what easyclaw/src/backup/export.ts produces. Anything
 // else (path separators, traversal, unexpected extensions) is rejected so an
 // authenticated client cannot write outside the import staging directory.
 const BACKUP_IMPORT_ID_RE = /^[0-9a-z]{1,64}$/i;
@@ -1338,7 +1338,9 @@ async function handleWorkspaceUpload(
             });
             return;
           }
-          const { importStagingDir, onPartUploaded } = await import("./backup/import.js");
+          const { importStagingDir, onPartUploaded } = await import(
+            "easy/plugin-sdk/easy-backup"
+          );
           const stagingDir = importStagingDir(meta.importId);
           // Backstop the /start allowlist: re-derive the basename and confirm the
           // resolved destination stays inside the staging dir before writing.

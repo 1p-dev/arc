@@ -43,15 +43,15 @@ import {
 } from "easy/plugin-sdk/easy-orchestration-db";
 import { listSources } from "../../easyclaw/src/context-sources/service.js";
 import { createProject, deleteProject, getProject, linkEntity } from "easy/plugin-sdk/projects";
-import { resolveSelection } from "../../plugin/src/backup/deps.js";
+import { resolveSelection } from "../../easyclaw/src/backup/deps.js";
 import {
   registerMemorySystem,
   writeSettings,
 } from "../../easyclaw/src/knowledge/memory-systems.js";
-import { startExport } from "../../plugin/src/backup/export.js";
+import { startExport } from "../../easyclaw/src/backup/export.js";
 // The record type is the registry's; export.js imports it without re-exporting.
-import type { ExportRecord } from "../../plugin/src/backup/registry.js";
-import { projectSkillArchiveBase } from "../../plugin/src/backup/pack.js";
+import type { ExportRecord } from "../../easyclaw/src/backup/registry.js";
+import { projectSkillArchiveBase } from "../../easyclaw/src/backup/pack.js";
 import {
   applyImport,
   createImportRecord,
@@ -59,7 +59,7 @@ import {
   onPartUploaded,
   planImport,
   previewImport,
-} from "../../plugin/src/backup/import.js";
+} from "../../easyclaw/src/backup/import.js";
 
 let directory: string;
 let previousStateDir: string | undefined;

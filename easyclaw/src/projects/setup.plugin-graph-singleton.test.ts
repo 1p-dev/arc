@@ -12,7 +12,10 @@ import { canonicalProjectWorkspacePath } from "./setup.js";
  * `createProvisionedProject` and the projects-changed reconciler have always
  * been different callers, and the seam puts them in different module graphs:
  * the plugin's boot registers the reconciler, while `tools/project-admin.ts`
- * and `backup/import.ts` provision through the same functions. Split the pair
+ * provisions through the same functions -- and so does the backup importer,
+ * which is gateway code as of chunk 21 but is still reached in the plugin's
+ * graph, because the plugin registers the backup RPCs through
+ * `easy/plugin-sdk/easy-backup`. Split the pair
  * and both guards fail open together -- the reconciler starts a second
  * provisioning pass over the canonical Workspace path while the first holds it,
  * and the lock does not see it because it is a different map. Neither throws;

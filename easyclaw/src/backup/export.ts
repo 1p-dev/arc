@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { dataDir } from "easy/plugin-sdk/easy-orchestration-db";
+import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
 import { writeAudit } from "./audit.js";
 import { resolveSelection } from "./deps.js";
 import {
@@ -33,7 +33,7 @@ import {
   type ExportRecord,
 } from "./registry.js";
 import { sha256Buffer, ZipPartWriter } from "./zip-stream.js";
-import { readProjectAvatarImage } from "easy/plugin-sdk/easy-project-avatars";
+import { readProjectAvatarImage } from "../projects/avatars.js";
 
 export interface StartExportOptions {
   selection: Selection;

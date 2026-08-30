@@ -20,9 +20,9 @@ import {
 } from "../../easyclaw/src/flowdown/store/trigger-registry.js";
 import { listFlows } from "../../easyclaw/src/flowdown/list.js";
 import { fireCompiledTrigger } from "../../plugin/src/flowTriggerRuntime.js";
-import { startExport } from "../../plugin/src/backup/export.js";
+import { startExport } from "../../easyclaw/src/backup/export.js";
 // The record type is the registry's; export.js imports it without re-exporting.
-import type { ExportRecord } from "../../plugin/src/backup/registry.js";
+import type { ExportRecord } from "../../easyclaw/src/backup/registry.js";
 import {
   createImportRecord,
   importStagingDir,
@@ -30,14 +30,14 @@ import {
   previewImport,
   planImport,
   applyImport,
-} from "../../plugin/src/backup/import.js";
+} from "../../easyclaw/src/backup/import.js";
 import {
   assertPortableFlowSourceRoot,
   flowArchiveSegment,
   flowPacker,
-} from "../../plugin/src/backup/pack.js";
-import { flowApplier } from "../../plugin/src/backup/apply.js";
-import type { CollisionResolution } from "../../plugin/src/backup/apply.js";
+} from "../../easyclaw/src/backup/pack.js";
+import { flowApplier } from "../../easyclaw/src/backup/apply.js";
+import type { CollisionResolution } from "../../easyclaw/src/backup/apply.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { DEFAULT_PROJECT_ID, bulkMembership, linkEntity } from "easy/plugin-sdk/projects";
 import {

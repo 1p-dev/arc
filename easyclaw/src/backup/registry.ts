@@ -1,6 +1,9 @@
 // CRUD for backup_exports, backup_export_parts, and backup_imports tables.
 
-import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
+import {
+  getOrchestrationDb as getDb,
+  sqlParams,
+} from "../easy-db/orchestration-store.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 
 // ---------------------------------------------------------------------------

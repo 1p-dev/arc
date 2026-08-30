@@ -14,7 +14,7 @@ import {
   listAudit,
   writeAudit,
   type AuditAction,
-} from "../../plugin/src/backup/audit.js";
+} from "../../easyclaw/src/backup/audit.js";
 
 let tmpDir: string;
 

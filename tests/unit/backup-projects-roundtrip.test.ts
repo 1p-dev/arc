@@ -15,16 +15,16 @@ import {
   setEntityProjects,
   setSessionProjectId,
 } from "easy/plugin-sdk/projects";
-import { startExport } from "../../plugin/src/backup/export.js";
+import { startExport } from "../../easyclaw/src/backup/export.js";
 // The record type is the registry's; export.js imports it without re-exporting.
-import type { ExportRecord } from "../../plugin/src/backup/registry.js";
+import type { ExportRecord } from "../../easyclaw/src/backup/registry.js";
 import {
   applyImport,
   createImportRecord,
   importStagingDir,
   onPartUploaded,
   previewImport,
-} from "../../plugin/src/backup/import.js";
+} from "../../easyclaw/src/backup/import.js";
 
 let directory: string;
 

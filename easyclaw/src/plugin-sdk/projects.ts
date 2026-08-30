@@ -214,8 +214,9 @@ export {
  * on one singleton so the loader's second graph shares them; a caller reaching
  * past these functions would be a caller neither guard covers.
  *
- * Leaves with `tools/project-admin.ts`, `backup/import.ts`, `tools/job-create.ts`
- * and `boot/init.ts`.
+ * Leaves with `tools/project-admin.ts`, `tools/job-create.ts` and
+ * `boot/init.ts`. Chunk 21's `backup/import.ts` left in the move: it is gateway
+ * code and imports `projects/setup.ts` directly.
  */
 export {
   canonicalProjectWorkspacePath,

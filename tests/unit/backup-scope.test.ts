@@ -19,7 +19,7 @@ import {
   validateExportScope,
   validateSelectionAgainstProjectGraph,
   type ExportProjectGraph,
-} from "../../plugin/src/backup/scope.js";
+} from "../../easyclaw/src/backup/scope.js";
 
 const graph: ExportProjectGraph = {
   projects: [

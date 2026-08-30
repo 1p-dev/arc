@@ -20,9 +20,9 @@ import {
   setDbPathForTests,
   sqlParams,
 } from "easy/plugin-sdk/easy-orchestration-db";
-import { startExport } from "../../plugin/src/backup/export.js";
+import { startExport } from "../../easyclaw/src/backup/export.js";
 // The record type is the registry's; export.js imports it without re-exporting.
-import type { ExportRecord } from "../../plugin/src/backup/registry.js";
+import type { ExportRecord } from "../../easyclaw/src/backup/registry.js";
 import {
   applyImport,
   createImportRecord,
@@ -30,12 +30,12 @@ import {
   onPartUploaded,
   planImport,
   previewImport,
-} from "../../plugin/src/backup/import.js";
-import type { MasterManifestV6 } from "../../plugin/src/backup/manifest.js";
+} from "../../easyclaw/src/backup/import.js";
+import type { MasterManifestV6 } from "../../easyclaw/src/backup/manifest.js";
 import type {
   ExportScope,
   Selection,
-} from "../../plugin/src/backup/manifest.js";
+} from "../../easyclaw/src/backup/manifest.js";
 import {
   DEFAULT_PROJECT_ID,
   createProject,

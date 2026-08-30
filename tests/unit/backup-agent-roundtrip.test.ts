@@ -9,18 +9,18 @@ import {
   dataDir,
   sqlParams,
 } from "easy/plugin-sdk/easy-orchestration-db";
-import { configureSkillApplyRoot } from "../../plugin/src/backup/apply.js";
-import { startExport } from "../../plugin/src/backup/export.js";
+import { configureSkillApplyRoot } from "../../easyclaw/src/backup/apply.js";
+import { startExport } from "../../easyclaw/src/backup/export.js";
 // The record type is the registry's; export.js imports it without re-exporting.
-import type { ExportRecord } from "../../plugin/src/backup/registry.js";
+import type { ExportRecord } from "../../easyclaw/src/backup/registry.js";
 import {
   applyImport,
   createImportRecord,
   importStagingDir,
   onPartUploaded,
   previewImport,
-} from "../../plugin/src/backup/import.js";
-import type { Selection } from "../../plugin/src/backup/manifest.js";
+} from "../../easyclaw/src/backup/import.js";
+import type { Selection } from "../../easyclaw/src/backup/manifest.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { DEFAULT_PROJECT_ID, linkEntity } from "easy/plugin-sdk/projects";
 

@@ -152,10 +152,14 @@ import { bootTime, bootTimeSync, bootRun } from "easy/plugin-sdk/easy-infra";
 // below). Registering them via a deferred bootRun lost the race against the
 // gateway's one-time handler-map snapshot, which is why backup.* surfaced as
 // "unknown method". Keep these eager.
-import { configureSkillRoots, configureSystemSkillRoots } from "./src/backup/pack.js";
-import { configureSkillApplyRoot, configureSystemNoteApplyRoots } from "./src/backup/apply.js";
-import { registerBackupGatewayMethods } from "./src/backup/gateway.js";
-import { startBackupTtlCleaner } from "./src/backup/ttl-cleaner.js";
+import {
+  configureSkillApplyRoot,
+  configureSkillRoots,
+  configureSystemNoteApplyRoots,
+  configureSystemSkillRoots,
+  registerBackupGatewayMethods,
+  startBackupTtlCleaner,
+} from "easy/plugin-sdk/easy-backup";
 const teamOrchestration = {
   id: "team-orchestration",
   name: "Job Orchestration",
@@ -635,7 +639,7 @@ const teamOrchestration = {
         // skills are never exported. System notes (NOTES.md): harvested from the
         // bundled dirs on legacy (pre two-home migration) instances, but always
         // RESTORED into custom-skills (the shared notes home) — see
-        // src/backup/apply.ts systemNoteApplier.
+        // easyclaw/src/backup/apply.ts systemNoteApplier.
         configureSkillRoots([customSkillsDir]);
         configureSkillApplyRoot(customSkillsDir);
         configureSystemSkillRoots(systemSkillDirs);

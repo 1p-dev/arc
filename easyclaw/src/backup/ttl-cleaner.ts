@@ -6,7 +6,7 @@
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { dataDir } from "easy/plugin-sdk/easy-orchestration-db";
+import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
 import { writeAudit } from "./audit.js";
 import {
   deleteExport,

@@ -8,7 +8,7 @@
 // overwritten contains secret fields, the existing secret values are
 // preserved — the import never wipes live credentials.
 
-import { composeAgentsIntoConfig, mutateConfigFile } from "easy/plugin-sdk/easy-config";
+import { composeAgentsIntoConfig, mutateConfigFile } from "../config/mutate.js";
 import {
   readdirSync,
   readFileSync,
@@ -25,16 +25,22 @@ import {
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { getConfigPath, statePath } from "easy/plugin-sdk/easy-paths";
-import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
-import type { FlowArtifactSpec } from "easy/plugin-sdk/easy-flowdown";
+import {
+  easyStatePath as statePath,
+  resolveEasyConfigPath as getConfigPath,
+} from "../canon/paths.js";
+import {
+  getOrchestrationDb as getDb,
+  sqlParams,
+} from "../easy-db/orchestration-store.js";
+import type { FlowArtifactSpec } from "../flowdown/builds/artifact-spec.js";
 import {
   assertFlowBuildArtifactIntegrity,
   flowBuildArtifactRoot,
-  getContactList,
   protectFlowBuildArtifactDirectory,
   removeFlowBuildArtifactDirectory,
-} from "easy/plugin-sdk/easy-flowdown";
+} from "../flowdown/builds/artifacts.js";
+import { getContactList } from "../flowdown/runtime/contacts.js";
 import type { EntityType, ManifestEntity } from "./manifest.js";
 import { restoreRedacted } from "./redact.js";
 import {
@@ -43,23 +49,23 @@ import {
   projectSkillArchiveBase,
   type PortableFlowTriggerState,
 } from "./pack.js";
-import { mergeNoteContents } from "easy/plugin-sdk/easy-memory";
-import { getFlowProvider } from "easy/plugin-sdk/easy-flowdown-tools";
-import { listFlows } from "easy/plugin-sdk/easy-flowdown-tools";
+import { mergeNoteContents } from "../agents/skills/notes.js";
+import { getFlowProvider } from "../flowdown/store/provider-registry.js";
+import { listFlows } from "../flowdown/list.js";
 import {
   flowTriggerRequiresStagedActivation,
   setFlowTriggerState,
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
-} from "easy/plugin-sdk/easy-flowdown-tools";
-import { resolveWorkspaceBase } from "easy/plugin-sdk/easy-workspaces";
-import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
+} from "../flowdown/store/trigger-registry.js";
+import { resolveWorkspaceBase } from "../workspaces/files.js";
+import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import {
   applySettingsToRow,
   getMemorySystem,
   readSettings,
   registerMemorySystem,
-} from "easy/plugin-sdk/easy-knowledge";
+} from "../knowledge/memory-systems.js";
 import {
   getScheduledTaskAdapter,
   type PortableScheduledTask,
@@ -75,7 +81,7 @@ import {
   updateProjectSkill,
   type ProjectSkillRef,
   type ProjectSkillVisibility,
-} from "easy/plugin-sdk/projects";
+} from "../projects/skills-store.js";
 
 export type CollisionResolution = "overwrite" | "skip";
 
