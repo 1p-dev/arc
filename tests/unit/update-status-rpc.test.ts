@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { platformStatusHandlers } from "../../easyclaw/src/gateway/server-methods/platform-status.js";
-import { updateDbPath } from "easy/plugin-sdk/update-gate";
+import { updateDbPath } from "../../easyclaw/src/update-gate/index.js";
 
 const originalDevFakeProvider = process.env.EASY_DEV_FAKE_PROVIDER;
 

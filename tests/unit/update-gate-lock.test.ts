@@ -19,7 +19,7 @@ import {
   refreshUpdateLockIfMine,
   updateDbPath,
   UPDATE_LOCK_STALE_MS,
-} from "easy/plugin-sdk/update-gate";
+} from "../../easyclaw/src/update-gate/index.js";
 
 let tmpDir: string;
 // The gate takes the shipped-notes directory as an argument, so each test owns
