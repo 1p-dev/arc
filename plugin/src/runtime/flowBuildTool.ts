@@ -41,7 +41,7 @@ import {
 
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
 
-import { FLOWDOWN_COMPILER_AGENT_ID, verifyFlowdownOperatorPreflightPermit } from "../flowdownOperatorPreflight.js";
+import { FLOWDOWN_COMPILER_AGENT_ID, verifyFlowdownOperatorPreflightPermit } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   assertFlowdownModernBuildAcceptance,
   createFlowdownCompilerBuildAdmission,

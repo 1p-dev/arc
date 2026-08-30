@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { ParsedFlow } from "../../easyclaw/src/flowdown/lib/types.js";
+import type { ParsedFlow } from "../lib/types.js";
 
 import type {
   FlowdownCompileComplexity,
   FlowdownJobDispatchPermit,
   FlowdownOperatorPreflightPermit,
   FlowdownPrebuildReadinessRecord,
-} from "easy/plugin-sdk/easy-orchestration";
+} from "../../orchestration/types.js";
 
 export const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
 

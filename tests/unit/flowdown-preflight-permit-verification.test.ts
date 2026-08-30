@@ -3,8 +3,8 @@
  * pre-flight module that no test named: `deriveFlowdownOperatorPreflightToken`,
  * `verifyFlowdownPrebuildReadinessRecord` and `verifyFlowdownJobDispatchPermit`.
  *
- * Chunk 17 (lane 17B). Written against `plugin/src/flowdownOperatorPreflight.ts`
- * where it sits; the module moves to `easyclaw/src/flowdown/builds/`.
+ * Chunk 17, lane 17B. Written green against the module in `plugin/src`, then
+ * repointed with it at `easyclaw/src/flowdown/builds/operator-preflight.ts`.
  *
  * These three are the admission chain job creation runs before it will dispatch
  * a Flowdown compile: a permit is a claim by the caller, and these functions are
@@ -22,7 +22,7 @@ import {
   verifyFlowdownJobDispatchPermit,
   verifyFlowdownPrebuildReadinessRecord,
   type FlowdownOperatorPreflight,
-} from "../../plugin/src/flowdownOperatorPreflight.js";
+} from "../../easyclaw/src/flowdown/builds/operator-preflight.js";
 import type {
   FlowdownJobDispatchPermit,
   FlowdownPrebuildReadinessRecord,

@@ -12,7 +12,7 @@ import { issueFlowdownJobDispatchPermit } from "../../plugin/src/flowdownDispatc
 import {
   completeFlowdownSemanticLint,
   startFlowdownSemanticLint,
-} from "../../plugin/src/flowdownSemanticLintRegistry.js";
+} from "../../easyclaw/src/flowdown/builds/semantic-lint-registry.js";
 import { createFlowBuild } from "../../easyclaw/src/flowdown/builds/registry.js";
 import {
   getFlowdownCompileDispatch,
@@ -30,7 +30,7 @@ import {
 import {
   classifyFlowdownCompileComplexity,
   inspectFlowdownOperatorPreflight,
-} from "../../plugin/src/flowdownOperatorPreflight.js";
+} from "../../easyclaw/src/flowdown/builds/operator-preflight.js";
 import {
   deriveIssuedFlowReadinessReportId,
   saveIssuedFlowReadinessReport,

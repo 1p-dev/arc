@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
-import type { LintResult } from "../../easyclaw/src/flowdown/lib/types.js";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
+import type { LintResult } from "../lib/types.js";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 
 export type FlowdownSemanticLintStatus = "pending" | "pass" | "fail" | "incomplete";
 

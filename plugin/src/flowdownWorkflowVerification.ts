@@ -5,7 +5,7 @@ import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-co
 import {
   classifyFlowdownCompileComplexity,
   verifyFlowdownOperatorPreflightPermit,
-} from "./flowdownOperatorPreflight.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   classifyFlowdownIngress,
   type FlowdownIngressProfile,

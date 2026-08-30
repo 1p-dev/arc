@@ -21,14 +21,14 @@ import {
   type WorkspaceCallerContext,
 } from "easy/plugin-sdk/easy-workspaces";
 import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
-import { inspectFlowdownOperatorPreflight } from "../flowdownOperatorPreflight.js";
 import {
   completeFlowdownSemanticLint,
   inspectCurrentFlowdownSemanticLint,
+  inspectFlowdownOperatorPreflight,
   startFlowdownSemanticLint,
   type FlowdownSemanticLintRecord,
   type FlowdownSemanticLintStatus,
-} from "../flowdownSemanticLintRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 
 type FlowdownLintRuntime = Pick<PluginRuntime, "preparedAgentTask">;
 

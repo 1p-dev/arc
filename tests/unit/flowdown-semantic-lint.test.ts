@@ -10,8 +10,8 @@ import {
   completeFlowdownSemanticLint,
   inspectCurrentFlowdownSemanticLint,
   startFlowdownSemanticLint,
-} from "../../plugin/src/flowdownSemanticLintRegistry.js";
-import { inspectFlowdownOperatorPreflight } from "../../plugin/src/flowdownOperatorPreflight.js";
+} from "../../easyclaw/src/flowdown/builds/semantic-lint-registry.js";
+import { inspectFlowdownOperatorPreflight } from "../../easyclaw/src/flowdown/builds/operator-preflight.js";
 import { createFlowdownLintTool } from "../../plugin/src/tools/flowdown-lint.js";
 import {
   buildPass2SystemPrompt,

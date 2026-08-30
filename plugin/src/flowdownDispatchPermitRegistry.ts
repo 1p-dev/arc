@@ -5,7 +5,7 @@ import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import {
   verifyFlowdownJobDispatchPermit,
   type FlowdownOperatorPreflight,
-} from "./flowdownOperatorPreflight.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import type {
   FlowdownJobDispatchPermit,
   FlowdownPrebuildReadinessRecord,

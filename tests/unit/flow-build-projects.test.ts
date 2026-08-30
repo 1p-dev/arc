@@ -33,7 +33,7 @@ vi.mock("easy/plugin-sdk/easy-projects-scope", async (importOriginal) => ({
   ensureProjectEntityLinked: mocks.ensureProjectEntityLinked,
 }));
 
-vi.mock("../../plugin/src/flowdownOperatorPreflight.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/builds/operator-preflight.js", () => ({
   FLOWDOWN_COMPILER_AGENT_ID: "flowdown-compiler",
   verifyFlowdownOperatorPreflightPermit: mocks.verifyFlowdownOperatorPreflightPermit,
 }));

@@ -25,10 +25,10 @@ import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import { resolveFlowdownCapabilityInventory } from "../flowdownCapabilityInventory.js";
 import { checkFlowdownCredentialIdentities, FlowdownCredentialIdentitySchema } from "easy/plugin-sdk/easy-tool-registry";
 import {
+  inspectCurrentFlowdownSemanticLint,
   inspectFlowdownOperatorPreflight,
   type FlowdownOperatorPreflight,
-} from "../flowdownOperatorPreflight.js";
-import { inspectCurrentFlowdownSemanticLint } from "../flowdownSemanticLintRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import type {
   FlowdownJobDispatchPermit,
   FlowdownPrebuildReadinessRecord,

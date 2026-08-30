@@ -5,8 +5,8 @@
  * completion guard, the key normalisation that decides whether a later inspect
  * finds the record at all, and the `stale` / `missing` distinction.
  *
- * Chunk 17 (lane 17B). Written against `plugin/src/flowdownSemanticLintRegistry.ts`
- * where it sits; the module moves to `easyclaw/src/flowdown/builds/`.
+ * Chunk 17, lane 17B. Written green against the module in `plugin/src`, then
+ * repointed with it at `easyclaw/src/flowdown/builds/semantic-lint-registry.ts`.
  *
  * Why these three matter: the registry is compile AUTHORITY. `missing` means
  * "lint has not run", `stale` means "it ran against different bytes" -- and a
@@ -26,7 +26,7 @@ import {
   completeFlowdownSemanticLint,
   inspectCurrentFlowdownSemanticLint,
   startFlowdownSemanticLint,
-} from "../../plugin/src/flowdownSemanticLintRegistry.js";
+} from "../../easyclaw/src/flowdown/builds/semantic-lint-registry.js";
 
 const SOURCE_HASH = "a".repeat(64);
 const REVIEW_HASH = "b".repeat(64);

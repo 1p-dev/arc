@@ -67,7 +67,7 @@ import {
   verifyFlowdownJobDispatchPermit,
   verifyFlowdownOperatorPreflightPermit,
   verifyFlowdownPrebuildReadinessRecord,
-} from "../flowdownOperatorPreflight.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   classifyFlowdownIngress,
   type FlowdownIngressProfile,

@@ -46,7 +46,7 @@ import type {
 import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
 import { replaceFlowdownJobWorkflow } from "../flowdownWorkflowReplacement.js";
-import { inspectFlowdownOperatorPreflight } from "../flowdownOperatorPreflight.js";
+import { inspectFlowdownOperatorPreflight } from "easy/plugin-sdk/easy-flowdown-tools";
 
 /**
  * Has the sealed source or review drifted from what is on disk?
