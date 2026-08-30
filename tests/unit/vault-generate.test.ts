@@ -44,4 +44,22 @@ describe("vault generate spec", () => {
     const spec = parseVaultGenerateSpec({ length: 64, format: "base64url" });
     expect(generateVaultSecretValue(spec)).not.toBe(generateVaultSecretValue(spec));
   });
+
+  it("names the rule it enforced in the error message", () => {
+    // chunk 18 pin: these strings reach the agent through oc_vault's error
+    // path, so they are contract, not incidental wording.
+    expect(() => parseVaultGenerateSpec({ length: 8 })).toThrow(
+      "length must be an integer between 16 and 256.",
+    );
+    expect(() => parseVaultGenerateSpec({ format: "words" })).toThrow(
+      "format must be one of: hex, base64url, alphanumeric, printable.",
+    );
+    let thrown: unknown;
+    try {
+      parseVaultGenerateSpec({ length: 8 });
+    } catch (err) {
+      thrown = err;
+    }
+    expect((thrown as Error).name).toBe("InvalidVaultGenerateSpecError");
+  });
 });

@@ -7,6 +7,7 @@ import { VaultService } from "../../easyclaw/src/vault/service.js";
 import { VaultStore } from "../../easyclaw/src/vault/store.js";
 import type { VaultAuthorizationContext } from "../../easyclaw/src/vault/types.js";
 import {
+  AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID,
   importLegacyUserPromptCredentials,
   scanLegacyUserPromptCredentials,
 } from "../../plugin/src/user-prompt-credential-migration.js";
@@ -258,5 +259,12 @@ describe("legacy user_prompt credential migration", () => {
         }),
       ]),
     );
+  });
+
+  it("keeps the durable migration claim id that oc_vault_manage reads", () => {
+    // chunk 18 pin: `oc_vault_manage` asks `isVaultMigrationComplete` for this
+    // exact string, and the claim is durable, so renaming it would re-run a
+    // completed migration on every install.
+    expect(AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID).toBe("legacy-user-prompt-bridge-v2");
   });
 });
