@@ -83,6 +83,10 @@ function issueReadiness(overrides: { generatedAt?: string; readyForBuild?: boole
     generatedAt,
   });
   saveIssuedFlowReadinessReport({
+    // Required by the type; the insert does not persist it and the read path
+    // stamps `version: 1` back on. Omitting it type-checked as `any` while the
+    // suite lived in the plugin tree, and vitest never type-checks.
+    version: 1,
     reportId,
     phase: "prebuild",
     readyForBuild: overrides.readyForBuild ?? true,
