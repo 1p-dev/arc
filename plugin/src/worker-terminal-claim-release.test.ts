@@ -12,7 +12,11 @@
  * These drive the real registry and the real ledger over an in-memory DB
  * through the plugin harness.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clearAutoBumpPending,
+  peekAutoBumpPending,
+} from "easy/plugin-sdk/easy-announce-suppression";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { findClaimedTasksForSession } from "easy/plugin-sdk/easy-jobs";
 import { getWorkerRunBySession, markWorkerEndedFromHook, recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
@@ -357,5 +361,87 @@ describe("2666 a reused worker that dies still releases the task it held", () =>
     // The row for TASK is `spawning`, not `failed`, so nothing is released even
     // though the hook claims a failure.
     expect(findClaimedTasksForSession(WORKER_SESSION)).toHaveLength(1);
+  });
+});
+
+/**
+ * The wake half of #502, which does NOT work.
+ *
+ * `releaseClaimsForTerminalWorker` ends with "wake the coordinator with the
+ * TRUE reason, now, rather than leaving it to discover a mislabelled reset a
+ * quarter of an hour later". It has never done so. The call was written with
+ * `event`/`deliver` where `wakeCoordinatorForTaskEvent` takes
+ * `eventType`/`sessionInputDeliver`, with no `taskTitle` and no `logger`, and
+ * an `as never` cast on the argument silenced every one of those type errors
+ * (introduced with the feature in e5aa4788b, unchanged since). At runtime the
+ * wake takes its "no session input" branch and dereferences the `logger` it
+ * was never given, so it throws before it can deliver anything -- straight
+ * into the caller's best-effort catch, which logs `task-released-wake-failed`
+ * and moves on.
+ *
+ * Net effect: the release itself lands, and the coordinator still waits for
+ * the orchestrator's ~2-minute stale-active path, which is exactly the delay
+ * the wake was added to remove.
+ *
+ * These pin what happens TODAY so the fix commit flips them. Recorded in the
+ * chunk 19 LOG; not fixed inside a move.
+ */
+describe("#502 the coordinator wake on release (defect, pinned as it stands)", () => {
+  const COORDINATOR = "agent:coordinator:502:run-502";
+
+  function arrangeWithCoordinator(): void {
+    arrangeClaimedTask();
+    // Give the wake a real target, so nothing else can explain its silence.
+    getDb()
+      .prepare(
+        `INSERT INTO runs (id, jobId, instruction, createdAt, status, "order", coordinatorSessionKey)
+         VALUES ('run-502', ?, 'go', ?, 'active', 0, ?)`,
+      )
+      .run(JOB, new Date().toISOString(), COORDINATOR);
+  }
+
+  it("does not deliver anything to the coordinator", async () => {
+    arrangeWithCoordinator();
+    const deliver = vi.fn(async () => ({ deliveryId: "d", status: "queued" as const }));
+    // The hook's own order: ledger verdict first, then the release reads it.
+    markWorkerEndedFromHook({
+      targetSessionKey: WORKER_SESSION,
+      runId: "run-502",
+      outcome: "error",
+      error: TERMINAL_ERROR,
+    } as never);
+
+    const released = await releaseClaimsForTerminalWorker({
+      workerSessionKey: WORKER_SESSION,
+      hookOutcome: "error",
+      hookError: TERMINAL_ERROR,
+      deliver,
+    });
+
+    // The control: the release DID happen, so the wake's silence is the
+    // defect and not an untaken code path.
+    expect(released).toEqual([{ jobId: JOB, taskId: TASK }]);
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("does not suppress the worker's run-end announce either", async () => {
+    // The wake marks auto-bump on the worker so the coordinator is not told
+    // twice. It throws before reaching that line, so the mark is never set.
+    arrangeWithCoordinator();
+    clearAutoBumpPending(WORKER_SESSION);
+    markWorkerEndedFromHook({
+      targetSessionKey: WORKER_SESSION,
+      runId: "run-502",
+      outcome: "error",
+      error: TERMINAL_ERROR,
+    } as never);
+
+    await releaseClaimsForTerminalWorker({
+      workerSessionKey: WORKER_SESSION,
+      hookOutcome: "error",
+      hookError: TERMINAL_ERROR,
+    });
+
+    expect(peekAutoBumpPending(WORKER_SESSION)).toBe(false);
   });
 });
