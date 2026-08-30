@@ -7,9 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * CHUNK 09 SERIES B PIN -- `installLlmCaptureHooks`, which had NO coverage of
  * any kind before this file: nothing in any test tree named the module, the
  * installer, or either hook it owns. It sits on the PER-TURN path (three of the
- * nine hooks the plugin installs) and it moves to the gateway in this series, so
- * the pins are written against the plugin implementation first and re-aimed by
- * the move.
+ * nine hooks the plugin installs). The pins were written against the plugin
+ * implementation and only the import line changed when it moved, because every
+ * double already named the module the code binds rather than the seam.
  *
  * What is doubled and what is not, deliberately:
  *
@@ -64,7 +64,7 @@ import {
   clearFailures,
   getRecentFailures,
 } from "../../easyclaw/src/agents/memory/turn-failures.js";
-import { installLlmCaptureHooks } from "../../plugin/src/hooks/llm-capture.js";
+import { installLlmCaptureHooks } from "../../easyclaw/src/sessions/llm-capture-hooks.js";
 
 const AGENT = "ada";
 const SESSION = "agent:ada:main";

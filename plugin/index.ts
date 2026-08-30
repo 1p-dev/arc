@@ -17,7 +17,7 @@ import { registerHttpRoutes } from "./src/register/http-routes.js";
 import { installAgentBootstrapHook } from "./src/hooks/agent-bootstrap.js";
 import { installSilentExitReminderHook } from "./src/silent-exit-reminder.js";
 import { installUnattendedPromiseGuard } from "./src/unattended-promise-guard.js";
-import { installLlmCaptureHooks } from "./src/hooks/llm-capture.js";
+import { installLlmCaptureHooks } from "easy/plugin-sdk/easy-llm-capture-hooks";
 import { installPassthroughHook } from "easy/plugin-sdk/easy-operator-channel";
 import { installAssistantImagesHook } from "./src/hooks/assistant-images.js";
 import { installPromptBuilderHook } from "./src/hooks/prompt-builder.js";
@@ -209,7 +209,9 @@ const teamOrchestration = {
     installSilentExitReminderHook(api);
     installWorkerLedgerHooks(api);
 
-    // after_tool_call + llm_input + llm_output (prompt capture) moved to src/hooks/llm-capture.ts.
+    // after_tool_call + llm_input + llm_output (prompt capture): a gateway
+    // module since chunk 09 series B, installed from here because core has no
+    // typed-hook registration yet (chunk 22). Same line, same order.
     installLlmCaptureHooks(api);
 
     // --- Flowdown linting (UI) ---

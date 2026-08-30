@@ -1,5 +1,5 @@
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import type { OpenClawPluginApi } from "../plugins/types.js";
 
 import {
   type CapturedLlmInput,
@@ -8,16 +8,25 @@ import {
   saveCapturedToDisk,
   setLlmInputCapture,
   summariseTools,
-} from "easy/plugin-sdk/easy-prompt-capture";
-import { workspaceList } from "easy/plugin-sdk/easy-workspaces";
-import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
+} from "../agents/prompt-config/capture.js";
+import { workspaceList } from "../workspaces/manager.js";
+import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import {
   clearFailures,
   detectToolFailure,
   isDirectSkillSave,
   recordToolFailure,
-} from "easy/plugin-sdk/easy-memory";
-import { recordLlmInput, recordLlmOutput } from "easy/plugin-sdk/easy-agents";
+} from "../agents/memory/turn-failures.js";
+import { recordLlmInput, recordLlmOutput } from "../agents/pi-embedded-runner/turn-timing-hooks.js";
+
+/**
+ * Moved out of `plugin/src/hooks/llm-capture.ts` by plugin-migration chunk 09
+ * series B, body verbatim. The gateway has no core-side typed-hook
+ * registration -- chunk 22 decides that for every remaining hook -- so
+ * `plugin/index.ts` still calls this installer, through
+ * `easy/plugin-sdk/easy-session-index`, from the same line it always did. The
+ * three hooks keep their names, their registration order and their bytes.
+ */
 
 /** Tool names whose successful invocation should emit workspace.files.updated. */
 const FILE_WRITE_TOOLS = new Set(["write", "edit"]);

@@ -341,6 +341,10 @@
       "types": "./dist/plugin-sdk/easy-knowledge.d.ts",
       "default": "./dist/plugin-sdk/easy-knowledge.js"
     },
+    "./plugin-sdk/easy-llm-capture-hooks": {
+      "types": "./dist/plugin-sdk/easy-llm-capture-hooks.d.ts",
+      "default": "./dist/plugin-sdk/easy-llm-capture-hooks.js"
+    },
     "./plugin-sdk/easy-memory": {
       "types": "./dist/plugin-sdk/easy-memory.d.ts",
       "default": "./dist/plugin-sdk/easy-memory.js"
