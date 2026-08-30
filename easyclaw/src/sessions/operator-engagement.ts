@@ -24,9 +24,9 @@
 
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { SessionStore } from "easy/plugin-sdk/config-runtime";
-import { getStateDir, statePath } from "easy/plugin-sdk/easy-paths";
-import { sessionIndexGetLastExternalUserAt } from "easy/plugin-sdk/easy-session-index";
+import { SessionStore } from "../config/sessions.js";
+import { easyStatePath as statePath, resolveEasyStateDir as getStateDir } from "../canon/paths.js";
+import { sessionIndexGetLastExternalUserAt } from "../chat-catalog/session-index.js";
 
 /**
  * Legacy list of prefixes that mark a user-role entry as a synthetic server

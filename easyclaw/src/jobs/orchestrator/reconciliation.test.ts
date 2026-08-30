@@ -1,5 +1,5 @@
 /**
- * The reconciliation predicates (chunk 19 pin, before the module moves).
+ * The reconciliation predicates .
  *
  * The orchestrator observes a reason to intervene on one tick and acts on it
  * on a later one. In between, a coordinator or worker may have got going by
@@ -16,8 +16,8 @@ import {
   hasSupersedingWork,
   resumeTriggerStillApplies,
   type OrchestratorResumeTrigger,
-} from "../../plugin/src/orchestrator-reconciliation.js";
-import type { Run, Task, TaskActivity } from "easy/plugin-sdk/easy-orchestration";
+} from "./reconciliation.js";
+import type { Run, Task, TaskActivity } from "../../orchestration/types.js";
 
 const T0 = "2026-08-01T00:00:00.000Z";
 const LATER = "2026-08-01T01:00:00.000Z";

@@ -19,10 +19,12 @@
  */
 
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "./coordinator-wake.js";
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { appendActivity, buildActivity, findClaimedTasksForSession, recordTaskSession, updateTaskFields } from "easy/plugin-sdk/easy-jobs";
-import { clearWorkerInFlight } from "easy/plugin-sdk/easy-announce-suppression";
-import { getWorkerRunBySession, workerStatusFromHookOutcome } from "easy/plugin-sdk/easy-jobs";
+import { getTaggedLogger } from "../../logging/tagged-log.js";
+import { appendActivity, buildActivity } from "../store/activities.js";
+import { findClaimedTasksForSession, recordTaskSession } from "../store/task-sessions.js";
+import { updateTaskFields } from "../store/tasks.js";
+import { clearWorkerInFlight } from "../../agents/announce-suppression/worker-inflight.js";
+import { getWorkerRunBySession, workerStatusFromHookOutcome } from "../store/worker-ledger.js";
 
 const log = getTaggedLogger("worker-terminal-release");
 

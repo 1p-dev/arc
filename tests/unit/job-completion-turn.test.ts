@@ -5,7 +5,7 @@ import {
   buildJobCompletionTurn,
   queueJobCancellationTurn,
   queueJobCompletionTurn,
-} from "../../plugin/src/job-completion-turn.js";
+} from "../../easyclaw/src/jobs/orchestrator/completion-turn.js";
 import { clearTerminalNotifications } from "easy/plugin-sdk/easy-jobs-core";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 

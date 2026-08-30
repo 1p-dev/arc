@@ -30,29 +30,23 @@ import { pollRunningSyncOperations } from "easy/plugin-sdk/easy-workspaces";
 import { createTaggedLogger, type TaggedLogger } from "easy/plugin-sdk/easy-infra";
 import {
   chainCapacityHold,
+  ENGAGEMENT_WINDOW_MS,
   governorCheck,
   governorHoldsRecovery,
-  providerCapacityHold,
-  withJobLock,
-} from "easy/plugin-sdk/easy-jobs-orchestration";
-import {
-  ENGAGEMENT_WINDOW_MS,
-  isOperatorEngaged,
-  wasSessionInterruptedByOperator,
-} from "./operator-engagement.js";
-import { runDbMaintenance } from "easy/plugin-sdk/easy-domain-events";
-import type { Job, Task, TaskResumeNudge } from "easy/plugin-sdk/easy-orchestration";
-import {
-  queueJobCancellationTurn,
-  queueJobCompletionTurn,
-  type SessionInputDeliver,
-} from "./job-completion-turn.js";
-import {
   hasProgressAfter,
   hasSupersedingWork,
-  resumeTriggerStillApplies,
+  isOperatorEngaged,
   type OrchestratorResumeTrigger,
-} from "./orchestrator-reconciliation.js";
+  providerCapacityHold,
+  queueJobCancellationTurn,
+  queueJobCompletionTurn,
+  resumeTriggerStillApplies,
+  type SessionInputDeliver,
+  wasSessionInterruptedByOperator,
+  withJobLock,
+} from "easy/plugin-sdk/easy-jobs-orchestration";
+import { runDbMaintenance } from "easy/plugin-sdk/easy-domain-events";
+import type { Job, Task, TaskResumeNudge } from "easy/plugin-sdk/easy-orchestration";
 
 const POLL_INTERVAL_MS = 30_000;
 // 15 min was the operator-confirmed planner ceiling after job df80a3df:

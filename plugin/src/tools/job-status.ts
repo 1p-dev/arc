@@ -11,7 +11,7 @@ import {
 import {
   ENGAGEMENT_WINDOW_MS,
   lastOperatorMessageMs,
-} from "../operator-engagement.js";
+} from "easy/plugin-sdk/easy-jobs-orchestration";
 
 function buildAttentionState(job: Job) {
   const flags: Array<Record<string, unknown>> = [];

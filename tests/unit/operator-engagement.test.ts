@@ -7,8 +7,12 @@ import { getChatCatalogDb } from "easy/plugin-sdk/chat-catalog";
 
 const sessionStoreState = vi.hoisted(() => ({ sessionFile: "" }));
 
-vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
-  const original = await importOriginal<typeof import("easy/plugin-sdk/config-runtime")>();
+// Chunk 19 moved the module into the gateway, so it binds `SessionStore` from
+// `config/sessions.ts` directly rather than through the config-runtime seam.
+// A double aimed at the seam is inert against it -- the real store answered,
+// and three cases went quietly green for the wrong reason.
+vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../easyclaw/src/config/sessions.js")>();
   return {
     ...original,
     SessionStore: {
@@ -23,7 +27,7 @@ import {
   lastAbortMs,
   lastOperatorMessageMs,
   wasSessionInterruptedByOperator,
-} from "../../plugin/src/operator-engagement.js";
+} from "../../easyclaw/src/sessions/operator-engagement.js";
 import { sessionIndexOnStart } from "../../easyclaw/src/chat-catalog/session-index.js";
 
 let tempDir: string;

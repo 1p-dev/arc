@@ -1,6 +1,6 @@
 /**
- * The worker-ledger hooks (chunk 19 pin, before the module moves). No test of
- * any kind until now, and it is the wiring that makes the ledger the authority
+ * The worker-ledger hooks . No test of any kind until
+ * chunk 19 moved it, and it is the wiring that makes the ledger the authority
  * on how a worker ended.
  *
  * Three things it does, and each one's failure has been seen live:
@@ -26,18 +26,19 @@ const mocks = vi.hoisted(() => ({
   releaseClaimsForTerminalWorker: vi.fn(async () => [] as Array<{ jobId: string; taskId: string }>),
 }));
 
-vi.mock("easy/plugin-sdk/easy-jobs", () => ({
+vi.mock("../store/worker-ledger.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../store/worker-ledger.js")>()),
   resumeWorkerSessionForActiveClaim: mocks.resumeWorkerSessionForActiveClaim,
   markWorkerEndedFromHook: mocks.markWorkerEndedFromHook,
   pruneOldTerminalWorkerRuns: mocks.pruneOldTerminalWorkerRuns,
   reapStaleWorkerRuns: mocks.reapStaleWorkerRuns,
 }));
 
-vi.mock("../../plugin/src/worker-terminal-release.js", () => ({
+vi.mock("./worker-terminal-release.js", () => ({
   releaseClaimsForTerminalWorker: mocks.releaseClaimsForTerminalWorker,
 }));
 
-const { installWorkerLedgerHooks } = await import("../../plugin/src/hooks/worker-ledger.js");
+const { installWorkerLedgerHooks } = await import("./worker-ledger-hooks.js");
 
 const PRUNED = Symbol.for("easy.workerLedger.pruned");
 

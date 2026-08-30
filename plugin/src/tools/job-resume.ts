@@ -7,7 +7,7 @@ import {
   saveMessages,
 } from "easy/plugin-sdk/easy-jobs";
 import { clearTerminalNotifications } from "easy/plugin-sdk/easy-jobs-core";
-import { reviveCancelledJobWork } from "../job-revive.js";
+import { reviveCancelledJobWork } from "easy/plugin-sdk/easy-jobs-orchestration";
 
 const JobResumeInput = {
   type: "object",

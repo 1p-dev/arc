@@ -30,10 +30,11 @@
 
 import { randomUUID } from "node:crypto";
 
-import { listRuns, listTasks } from "easy/plugin-sdk/easy-jobs";
-import { markAutoBumpPending } from "easy/plugin-sdk/easy-announce-suppression";
-import { type TaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { getWorkerRunBySession } from "easy/plugin-sdk/easy-jobs";
+import { listRuns } from "../store/runs.js";
+import { listTasks } from "../store/tasks.js";
+import { markAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
+import { type TaggedLogger } from "../../logging/tagged-log.js";
+import { getWorkerRunBySession } from "../store/worker-ledger.js";
 
 export const TASK_EVENT_MARKER = "[[oc:task-event]]";
 

@@ -4,7 +4,11 @@ import { TaskCompleteInput } from "easy/plugin-sdk/easy-tool-registry";
 import { getJob, listRuns, listTasks, recordTaskSession, saveJob, updateTaskFields, appendActivity, buildActivity } from "easy/plugin-sdk/easy-jobs";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
+import {
+  type SessionInputDeliverFn,
+  wakeCoordinatorForTaskEvent,
+  withJobLock,
+} from "easy/plugin-sdk/easy-jobs-orchestration";
 import {
   classifyTerminal,
   clearOperatorAttention,
@@ -12,7 +16,6 @@ import {
   authoriseTaskMutation,
   refusedContent,
 } from "easy/plugin-sdk/easy-jobs-core";
-import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
 import { clearWorkerInFlight } from "easy/plugin-sdk/easy-announce-suppression";
 import { markWorkerTerminal, workerCancellationRequested } from "easy/plugin-sdk/easy-jobs";
 

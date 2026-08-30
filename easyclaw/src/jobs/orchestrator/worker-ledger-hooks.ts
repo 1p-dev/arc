@@ -1,12 +1,12 @@
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import type { OpenClawPluginApi } from "../../plugins/types.js";
 
-import { releaseClaimsForTerminalWorker } from "../worker-terminal-release.js";
+import { releaseClaimsForTerminalWorker } from "./worker-terminal-release.js";
 import {
   markWorkerEndedFromHook,
   pruneOldTerminalWorkerRuns,
   reapStaleWorkerRuns,
   resumeWorkerSessionForActiveClaim,
-} from "easy/plugin-sdk/easy-jobs";
+} from "../store/worker-ledger.js";
 
 const PRUNED = Symbol.for("easy.workerLedger.pruned");
 

@@ -38,9 +38,10 @@
  * doing. Reviving them would redo finished work or resurrect real failures.
  */
 
-import { listRuns, listTasks, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
-import type { Run, Task } from "easy/plugin-sdk/easy-orchestration";
-import { reviveCancelledWorkerRuns } from "easy/plugin-sdk/easy-jobs";
+import { listRuns, saveRuns } from "../store/runs.js";
+import { listTasks, saveTasks } from "../store/tasks.js";
+import type { Run, Task } from "../../orchestration/types.js";
+import { reviveCancelledWorkerRuns } from "../store/worker-ledger.js";
 
 export type JobReviveSummary = {
   runsRevived: number;

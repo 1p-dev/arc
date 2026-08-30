@@ -21,7 +21,7 @@ import { installLlmCaptureHooks } from "easy/plugin-sdk/easy-llm-capture-hooks";
 import { installPassthroughHook } from "easy/plugin-sdk/easy-operator-channel";
 import { installAssistantImagesHook } from "./src/hooks/assistant-images.js";
 import { installPromptBuilderHook } from "./src/hooks/prompt-builder.js";
-import { installWorkerLedgerHooks } from "./src/hooks/worker-ledger.js";
+import { installWorkerLedgerHooks } from "easy/plugin-sdk/easy-jobs-orchestration";
 
 // RPC groups (one module per `<namespace>.*`)
 import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";

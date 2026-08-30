@@ -26,7 +26,7 @@ import { randomUUID } from "node:crypto";
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import { findClaimedTasksForSession } from "easy/plugin-sdk/easy-jobs";
-import { isOperatorEngaged } from "./operator-engagement.js";
+import { isOperatorEngaged } from "easy/plugin-sdk/easy-jobs-orchestration";
 import { extractGatewayChannelFromSessionKey } from "easy/plugin-sdk/easy-routing";
 import {
   clearAutoBumpPending,

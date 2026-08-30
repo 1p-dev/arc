@@ -1,6 +1,6 @@
 /**
- * Undoing a job cancellation (chunk 19 pin, before the module moves). 102
- * lines, no test of any kind until now, and it is the single place that
+ * Undoing a job cancellation . 102 lines, no test of any kind
+ * until chunk 19 moved it, and it is the single place that
  * reverses a cancellation -- so `job_resume`, the RPC surface and any future
  * caller cannot drift into subtly different revivals.
  *
@@ -12,9 +12,15 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { listRuns, listTasks, recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
-import { reviveCancelledJobWork } from "../../plugin/src/job-revive.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { listRuns } from "../store/runs.js";
+import { listTasks } from "../store/tasks.js";
+import { recordWorkerSpawn } from "../store/worker-ledger.js";
+import { reviveCancelledJobWork } from "./job-revive.js";
 
 const JOB = "job-revive";
 
@@ -64,7 +70,7 @@ beforeEach(() => {
 
 afterEach(() => {
   closeDb();
-  setDbPathForTests(undefined);
+  setDbPathForTests(null);
 });
 
 describe("reviveCancelledJobWork", () => {

@@ -22,7 +22,7 @@ import {
   queueJobCompletionTurn,
   type JobCompletionTurnResult,
   type SessionInputDeliver,
-} from "../job-completion-turn.js";
+} from "easy/plugin-sdk/easy-jobs-orchestration";
 
 export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
   return {

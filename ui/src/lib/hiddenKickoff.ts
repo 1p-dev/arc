@@ -4,7 +4,7 @@
 // A hidden kickoff is a one-shot message that triggers an agent's first turn on
 // a fresh (empty) session WITHOUT showing as a user bubble. It is built on the
 // platform's existing synthetic-message convention: a `[[oc:<kind>]]` prefix
-// (see SYNTHETIC_USER_MESSAGE_PREFIXES in plugin/src/operator-engagement.ts).
+// (see SYNTHETIC_USER_MESSAGE_PREFIXES in easyclaw/src/sessions/operator-engagement.ts).
 // That prefix is already recognised everywhere a synthetic turn must be ignored
 // -- session-index title/preview (isSyntheticRuntimeText), the gateway title
 // extractor (SYNTHETIC_USER_TEXT_RE), and operator-engagement detection -- so we

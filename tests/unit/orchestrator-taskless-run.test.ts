@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import type { TaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { checkJob } from "../../plugin/src/orchestrator.js";
-import { resumeTriggerStillApplies } from "../../plugin/src/orchestrator-reconciliation.js";
+import { resumeTriggerStillApplies } from "../../easyclaw/src/jobs/orchestrator/reconciliation.js";
 import { getJob, listMessages, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
@@ -27,10 +27,10 @@ vi.mock("easy/plugin-sdk/easy-jobs-core", async () => {
   return { ...actual, transcriptAgeMs: () => transcript.ageMs };
 });
 
-vi.mock("../../plugin/src/operator-engagement.js", async () => {
+vi.mock("../../easyclaw/src/sessions/operator-engagement.js", async () => {
   const actual = await vi.importActual<
-    typeof import("../../plugin/src/operator-engagement.js")
-  >("../../plugin/src/operator-engagement.js");
+    typeof import("../../easyclaw/src/sessions/operator-engagement.js")
+  >("../../easyclaw/src/sessions/operator-engagement.js");
   return {
     ...actual,
     isOperatorEngaged: () => operator.engaged,

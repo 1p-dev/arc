@@ -1,6 +1,6 @@
 /**
- * Waking the coordinator on a task lifecycle event (chunk 19 pin, before the
- * move). 247 lines with no test of any kind until now.
+ * Waking the coordinator on a task lifecycle event . 247 lines with no test of any
+ * kind until chunk 19 moved it.
  *
  * The dead time it exists to remove, measured on job 168b573d (2026-05-21):
  * `task_complete` at 23:20:18, and no coordinator action until the
@@ -17,16 +17,18 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { recordWorkerSpawn } from "../store/worker-ledger.js";
 import {
   clearAutoBumpPending,
   peekAutoBumpPending,
-} from "../../easyclaw/src/agents/announce-suppression/auto-bump.js";
-import {
-  TASK_EVENT_MARKER,
-  wakeCoordinatorForTaskEvent,
-} from "../../plugin/src/coordinator-wake.js";
+} from "../../agents/announce-suppression/auto-bump.js";
+import type { TaggedLogger } from "../../logging/tagged-log.js";
+import { TASK_EVENT_MARKER, wakeCoordinatorForTaskEvent } from "./coordinator-wake.js";
 
 const JOB = "job-wake";
 const RUN = "run-wake";
@@ -43,7 +45,8 @@ const logger = {
   warn: vi.fn(),
   error: vi.fn(),
   debug: vi.fn(),
-} as never;
+};
+const taggedLogger = logger as unknown as TaggedLogger;
 
 /** The nudge is scheduled with setImmediate; let it land. */
 const settle = () => new Promise<void>((resolve) => setImmediate(() => setImmediate(resolve)));
@@ -87,7 +90,7 @@ beforeEach(() => {
 
 afterEach(() => {
   closeDb();
-  setDbPathForTests(undefined);
+  setDbPathForTests(null);
 });
 
 describe("wakeCoordinatorForTaskEvent", () => {
@@ -99,7 +102,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
       taskTitle: "Ship the thing",
       eventType: "completed",
       sessionInputDeliver: deliver.fn,
-      logger,
+      logger: taggedLogger,
     });
     await settle();
 
@@ -130,7 +133,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
       eventType: "failed",
       reason: "worker died",
       sessionInputDeliver: deliver.fn,
-      logger,
+      logger: taggedLogger,
     });
     await settle();
 
@@ -150,7 +153,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
       taskTitle: "Ship the thing",
       eventType: "dropped",
       sessionInputDeliver: deliver.fn,
-      logger,
+      logger: taggedLogger,
     });
     await settle();
 
@@ -166,7 +169,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
       eventType: "failed",
       reason: "x".repeat(500),
       sessionInputDeliver: deliver.fn,
-      logger,
+      logger: taggedLogger,
     });
     await settle();
 
@@ -193,7 +196,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
       eventType: "completed",
       workerSessionKey: WORKER,
       sessionInputDeliver: deliver.fn,
-      logger,
+      logger: taggedLogger,
     });
     await settle();
 
@@ -225,7 +228,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
       taskTitle: "Ship the thing",
       eventType: "completed",
       sessionInputDeliver: deliver.fn,
-      logger,
+      logger: taggedLogger,
     });
     await settle();
 
@@ -244,7 +247,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
         taskTitle: "Ship the thing",
         eventType: "completed",
         sessionInputDeliver: deliver.fn,
-        logger,
+        logger: taggedLogger,
       });
     fire();
     fire();
@@ -268,7 +271,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
       eventType: "completed",
       workerSessionKey: WORKER,
       sessionInputDeliver: deliver.fn,
-      logger,
+      logger: taggedLogger,
     });
 
     // No await: the worker may emit its final response any moment, and the
@@ -286,7 +289,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
       taskTitle: "Ship the thing",
       eventType: "completed",
       sessionInputDeliver: deliver.fn,
-      logger,
+      logger: taggedLogger,
     });
     expect(peekAutoBumpPending(WORKER)).toBe(false);
   });
@@ -304,7 +307,7 @@ describe("the paths that give up quietly", () => {
         taskTitle: "Ship the thing",
         eventType: "completed",
         workerSessionKey: WORKER,
-        logger,
+        logger: taggedLogger,
       }),
     ).not.toThrow();
 
@@ -329,7 +332,7 @@ describe("the paths that give up quietly", () => {
       taskTitle: "Ship the thing",
       eventType: "completed",
       sessionInputDeliver: deliver.fn,
-      logger,
+      logger: taggedLogger,
     });
     await settle();
 
@@ -348,7 +351,7 @@ describe("the paths that give up quietly", () => {
       taskTitle: "Ship the thing",
       eventType: "completed",
       sessionInputDeliver: deliver.fn,
-      logger,
+      logger: taggedLogger,
     });
     await settle();
 
@@ -365,7 +368,7 @@ describe("the paths that give up quietly", () => {
       taskTitle: "Ship the thing",
       eventType: "completed",
       sessionInputDeliver: deliver as never,
-      logger,
+      logger: taggedLogger,
     });
     await settle();
 
@@ -385,7 +388,7 @@ describe("the paths that give up quietly", () => {
       taskTitle: "Ship the thing",
       eventType: "completed",
       sessionInputDeliver: deliver.fn,
-      logger,
+      logger: taggedLogger,
     });
     await settle();
 

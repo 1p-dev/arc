@@ -17,7 +17,7 @@ import {
   queueJobCancellationTurn,
   type JobCancellationTurnResult,
   type SessionInputDeliver,
-} from "../job-completion-turn.js";
+} from "easy/plugin-sdk/easy-jobs-orchestration";
 import { terminationStateFromStops } from "easy/plugin-sdk/easy-jobs-core";
 
 /**
