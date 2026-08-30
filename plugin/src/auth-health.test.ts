@@ -84,3 +84,77 @@ describe("auth-health proactive refresh (through the plugin harness)", () => {
     expect(__testing.hasOAuthRefreshMaterial({ provider: "anthropic", refresh: "r" } as never)).toBe(true);
   });
 });
+
+describe("selectHealthProfileCandidates", () => {
+  const overlayOnly = { type: "oauth", provider: "anthropic", access: "o" } as never;
+  const canonical = { type: "oauth", provider: "anthropic", access: "c" } as never;
+
+  it("takes every profile as-is when single-store is off", () => {
+    // No canonical/overlay distinction to make, so nothing is a bootstrap.
+    const got = __testing.selectHealthProfileCandidates({
+      store: { profiles: { "anthropic:a": overlayOnly, "anthropic:b": overlayOnly } },
+      persistedStore: { profiles: { "anthropic:a": canonical } },
+      singleStore: false,
+    } as never);
+    // `.sort()` not `.toSorted()`: the plugin lane's lib target predates it.
+    expect([...got.map((c: { profileId: string }) => c.profileId)].sort()).toEqual([
+      "anthropic:a",
+      "anthropic:b",
+    ]);
+    expect(got.every((c: { bootstrap: boolean }) => c.bootstrap === false)).toBe(true);
+  });
+
+  it("unions the overlay and the canonical store under single-store", () => {
+    const got = __testing.selectHealthProfileCandidates({
+      store: { profiles: { "anthropic:overlay": overlayOnly } },
+      persistedStore: { profiles: { "anthropic:canonical": canonical } },
+      singleStore: true,
+    } as never);
+    expect([...got.map((c: { profileId: string }) => c.profileId)].sort()).toEqual([
+      "anthropic:canonical",
+      "anthropic:overlay",
+    ]);
+  });
+
+  it("prefers the CANONICAL credential and marks overlay-only rows as bootstrap", () => {
+    // Which copy is refreshed matters: refreshing the read-only CLI overlay
+    // would rotate a token the canonical store does not know about.
+    const got = __testing.selectHealthProfileCandidates({
+      store: { profiles: { "anthropic:a": overlayOnly, "anthropic:b": overlayOnly } },
+      persistedStore: { profiles: { "anthropic:a": canonical } },
+      singleStore: true,
+    } as never);
+    type Candidate = { profileId: string; credential: unknown; bootstrap: boolean };
+    const byId = new Map<string, Candidate>(
+      (got as Candidate[]).map((c) => [c.profileId, c]),
+    );
+    expect(byId.get("anthropic:a")?.credential).toBe(canonical);
+    expect(byId.get("anthropic:a")?.bootstrap).toBe(false);
+    expect(byId.get("anthropic:b")?.credential).toBe(overlayOnly);
+    expect(byId.get("anthropic:b")?.bootstrap).toBe(true);
+  });
+
+  it("NEVER selects a profile the operator tombstoned", () => {
+    // The tombstone is explicit operator intent -- they removed this account.
+    // A read-only CLI overlay still carrying the credential must not resurrect
+    // it into an automatic refresh, which would silently reconnect an account
+    // somebody deliberately disconnected.
+    const got = __testing.selectHealthProfileCandidates({
+      store: { profiles: { "anthropic:gone": overlayOnly } },
+      persistedStore: { profiles: {}, externalCliRemoved: { "anthropic:gone": { removedAt: 1 } } },
+      singleStore: true,
+    } as never);
+    expect(got).toEqual([]);
+  });
+
+  it("control: the same overlay row IS selected without the tombstone", () => {
+    // Without this, the refusal above would pass just as well if overlay-only
+    // rows were never selected at all.
+    const got = __testing.selectHealthProfileCandidates({
+      store: { profiles: { "anthropic:gone": overlayOnly } },
+      persistedStore: { profiles: {} },
+      singleStore: true,
+    } as never);
+    expect(got.map((c: { profileId: string }) => c.profileId)).toEqual(["anthropic:gone"]);
+  });
+});
