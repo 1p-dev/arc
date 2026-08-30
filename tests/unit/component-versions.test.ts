@@ -17,7 +17,7 @@ vi.mock("../../easyclaw/src/knowledge/fold-manager.js", () => ({
   foldHealth: () => sources.foldHealth(),
 }));
 
-vi.mock("../../plugin/src/events/search-indexer.js", () => ({
+vi.mock("../../easyclaw/src/search/search-indexer.js", () => ({
   getSearchIndexerStatus: () => sources.searchStatus(),
 }));
 

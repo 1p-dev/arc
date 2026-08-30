@@ -24,15 +24,16 @@ vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceList: async () => (workspace ? [workspace] : []),
 }));
 
-vi.mock("easy/plugin-sdk/easy-jobs", () => ({
-  getJob: async () => null,
-  listActivities: async () => [],
-  listRuns: async () => [],
-  listTasks: async () => [],
-}));
+// One vi.mock per gateway module: the four readers came off ONE seam and now
+// come from four modules, and a single double left on the seam would be inert
+// against a gateway module that imports them directly.
+vi.mock("../../easyclaw/src/jobs/store/jobs.js", () => ({ getJob: async () => null }));
+vi.mock("../../easyclaw/src/jobs/store/activities.js", () => ({ listActivities: async () => [] }));
+vi.mock("../../easyclaw/src/jobs/store/runs.js", () => ({ listRuns: async () => [] }));
+vi.mock("../../easyclaw/src/jobs/store/tasks.js", () => ({ listTasks: async () => [] }));
 
-vi.mock("easy/plugin-sdk/easy-infra", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-infra")>()),
+vi.mock("../../easyclaw/src/infra/boot-profiler.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/infra/boot-profiler.js")>()),
   bootTime: async (_label: string, fn: () => Promise<unknown>) => fn(),
 }));
 
@@ -78,7 +79,7 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-const { createSearchIndexerSink } = await import("../../plugin/src/events/search-indexer.js");
+const { createSearchIndexerSink } = await import("../../easyclaw/src/search/search-indexer.js");
 
 function writeFile(relative: string, contents: string, mtimeMs = 1_700_000_000_000): void {
   const abs = path.join(root, relative);

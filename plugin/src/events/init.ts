@@ -5,7 +5,7 @@ import chokidar, { type FSWatcher as ChokidarWatcher } from "chokidar";
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { initializeDomainEventBus, registerDomainEventSink } from "easy/plugin-sdk/easy-domain-events";
 import { startWorkspaceWatcher, type WorkspaceWatcherStats } from "easy/plugin-sdk/easy-workspaces";
-import { createSearchIndexerSink } from "./search-indexer.js";
+import { createSearchIndexerSink } from "easy/plugin-sdk/easy-search";
 import { createDomainEventStoreSink } from "easy/plugin-sdk/easy-domain-events";
 import { createWorkspaceSyncSink } from "easy/plugin-sdk/easy-workspaces";
 import { emitAgentsUpdated, emitSkillsUpdated } from "easy/plugin-sdk/easy-domain-events";

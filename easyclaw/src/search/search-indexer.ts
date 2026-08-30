@@ -1,15 +1,15 @@
 import http from "node:http";
 import https from "node:https";
-import type { PluginLogger } from "easy/plugin-sdk";
+import type { PluginLogger } from "../plugins/types.js";
 import { buildJobSearchDocuments, buildTaskSearchDocuments, buildWorkspaceFileSearchScope } from "./search-documents.js";
-import type { DomainEvent, DomainEventSink } from "easy/plugin-sdk/easy-domain-events";
-import { bootTime } from "easy/plugin-sdk/easy-infra";
+import type { DomainEvent, DomainEventSink } from "../infra/domain-events/types.js";
+import { bootTime } from "../infra/boot-profiler.js";
 import {
   abortReasonError,
   getGate,
   gateWidthFromEnv,
   type GateRunOptions,
-} from "easy/plugin-sdk/easy-infra";
+} from "../infra/request-gate.js";
 
 type SearchIndexerConfig = {
   url?: string;

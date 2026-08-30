@@ -11,8 +11,7 @@
  * The event-bus, publisher and watcher modules are doubled at the REAL gateway
  * modules rather than at their `easy/plugin-sdk/*` seams, so the same doubles
  * bite after this module moves and imports them directly. `createSearchIndexerSink`
- * is deliberately NOT doubled: it is the one dependency whose specifier changes
- * with the move, and it answers honestly for both cases here -- null with no
+ * is deliberately NOT doubled: its specifier changed with the move, and it answers honestly for both cases here -- null with no
  * indexer configured, a sink with one.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -50,7 +50,7 @@ const {
   buildJobSearchDocuments,
   buildTaskSearchDocuments,
   findOwningWorkspaceIdForLocalPath,
-} = await import("../../plugin/src/events/search-documents.js");
+} = await import("../../easyclaw/src/search/search-documents.js");
 
 beforeEach(() => {
   fixture.job = null;

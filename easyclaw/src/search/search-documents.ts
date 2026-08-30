@@ -1,9 +1,12 @@
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
-import { getJob, listActivities, listRuns, listTasks } from "easy/plugin-sdk/easy-jobs";
-import { workspaceGet, workspaceList } from "easy/plugin-sdk/easy-workspaces";
-import type { Job, Run, Task, TaskActivity } from "easy/plugin-sdk/easy-orchestration";
+import { listActivities } from "../jobs/store/activities.js";
+import { getJob } from "../jobs/store/jobs.js";
+import { listRuns } from "../jobs/store/runs.js";
+import { listTasks } from "../jobs/store/tasks.js";
+import { workspaceGet, workspaceList } from "../workspaces/manager.js";
+import type { Job, Run, Task, TaskActivity } from "../orchestration/types.js";
 
 export type SearchDocumentType = "job" | "task" | "workspace_file";
 

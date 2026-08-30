@@ -26,14 +26,15 @@ vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceList: async () => (workspace ? [workspace] : []),
 }));
 
-vi.mock("easy/plugin-sdk/easy-jobs", () => ({
-  getJob: async () => null,
-  listActivities: async () => [],
-  listRuns: async () => [],
-  listTasks: async () => [],
-}));
+// One vi.mock per gateway module: the four readers came off ONE seam and now
+// come from four modules, and a single double left on the seam would be inert
+// against a gateway module that imports them directly.
+vi.mock("../../easyclaw/src/jobs/store/jobs.js", () => ({ getJob: async () => null }));
+vi.mock("../../easyclaw/src/jobs/store/activities.js", () => ({ listActivities: async () => [] }));
+vi.mock("../../easyclaw/src/jobs/store/runs.js", () => ({ listRuns: async () => [] }));
+vi.mock("../../easyclaw/src/jobs/store/tasks.js", () => ({ listTasks: async () => [] }));
 
-const { buildWorkspaceFileSearchScope } = await import("../../plugin/src/events/search-documents.js");
+const { buildWorkspaceFileSearchScope } = await import("../../easyclaw/src/search/search-documents.js");
 const { iterateWorkspaceScopes } = await import("../../services/search-indexer/src/sources/plugin-db.js");
 
 let root = "";

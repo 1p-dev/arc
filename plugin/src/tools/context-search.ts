@@ -30,7 +30,7 @@ import {
 import {
   querySearchIndex,
   type SearchQueryResult,
-} from "../events/search-indexer.js";
+} from "easy/plugin-sdk/easy-search";
 import { searchSkills, type SearchableSkill } from "../skills-sync.js";
 import { formatSearchableSkillLocation } from "../skill-output.js";
 import { toChatReference } from "easy/plugin-sdk/easy-session-index";

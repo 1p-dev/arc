@@ -6,7 +6,7 @@ import {
   querySearchIndex,
   triggerSearchIndexerFullReindex,
   type SearchQueryParams,
-} from "../events/search-indexer.js";
+} from "easy/plugin-sdk/easy-search";
 import {
   getLatestDomainEventSeq,
   listDomainEventsSince,

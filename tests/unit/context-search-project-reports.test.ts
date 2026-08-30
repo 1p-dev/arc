@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const querySearchIndex = vi.hoisted(() => vi.fn());
 
-vi.mock("../../plugin/src/events/search-indexer.js", () => ({
+vi.mock("../../easyclaw/src/search/search-indexer.js", () => ({
   querySearchIndex,
   getSearchIndexerStatus: vi.fn(),
   triggerSearchIndexerFullReindex: vi.fn(),

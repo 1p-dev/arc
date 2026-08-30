@@ -49,7 +49,7 @@ import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
 import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
 import { foldHealth, foldStatus } from "easy/plugin-sdk/easy-fold";
-import { getSearchIndexerStatus } from "./events/search-indexer.js";
+import { getSearchIndexerStatus } from "easy/plugin-sdk/easy-search";
 
 export interface ComponentVersions {
   gateway?: string;

@@ -20,7 +20,7 @@ import {
 import {
   getSearchIndexerStatus,
   triggerSearchIndexerFullReindex,
-} from "../../plugin/src/events/search-indexer.js";
+} from "../../easyclaw/src/search/search-indexer.js";
 
 type Capture = { method: string; url: string; body: string };
 

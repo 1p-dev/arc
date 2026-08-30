@@ -11,7 +11,7 @@
  * new provider or parameter later, nothing about this tool changes.
  */
 
-import { querySearchIndex, type SearchQueryResult } from "../events/search-indexer.js";
+import { querySearchIndex, type SearchQueryResult } from "easy/plugin-sdk/easy-search";
 import { searchFlows, type SearchableFlow } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   getAgentWorkspaceIdSync,

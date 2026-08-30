@@ -10,7 +10,7 @@ import http from "node:http";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { querySearchIndex } from "../../plugin/src/events/search-indexer.js";
+import { querySearchIndex } from "../../easyclaw/src/search/search-indexer.js";
 
 type Capture = { method: string; url: string; body: string };
 
