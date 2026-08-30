@@ -1,9 +1,22 @@
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import {
-  appendTranscriptMessage,
-  type TranscriptAppendableMessage,
-} from "easy/plugin-sdk/session-transcript";
-import { appendSystemEntryInSessionLane } from "easy/plugin-sdk/system-entry";
+/**
+ * `chat.appendMessage`, `chat.deliveryStatus` and `chat.deliveryCancel`.
+ *
+ * Moved verbatim out of `plugin/src/rpc/chat.ts` by plugin-migration chunk 09
+ * series B: the bodies are unchanged, and the three substitutions a core handler
+ * needs are the plugin runtime handle (the same late-binding gateway session
+ * input the handle resolved to), the config (a live `loadConfig()` rather than
+ * the snapshot taken when the plugin was loaded) and the logger (the gateway's
+ * own, from the request context).
+ *
+ * Authority moves with them unchanged. Every handler, core or plugin, runs
+ * inside `withPluginRuntimeGatewayRequestScope`, and `deliver` resolves the
+ * model-override authority from that scope -- so the same request reaches the
+ * same decision through the same object.
+ */
+import { sessionIndexOnMessage, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
+import { loadConfig } from "../../config/config.js";
+import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
+import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import {
   appendAttachmentManifestToText,
   buildAppendedTranscriptMessage,
@@ -12,10 +25,21 @@ import {
   extractAttachmentManifestFromText,
   requireChatAttachmentRefsAccess,
   transcribeAudioAttachmentRefs,
-} from "../chat-attachments.js";
-import { emitSessionIndexUpdated } from "easy/plugin-sdk/easy-domain-events";
-import { sessionIndexOnMessage, sessionIndexOnStart } from "easy/plugin-sdk/easy-session-index";
-import { hasDynamicSurface } from "easy/plugin-sdk/easy-sessions";
+} from "../../sessions/chat-attachment-manifest.js";
+import { hasDynamicSurface } from "../../sessions/surface-presence.js";
+import {
+  appendTranscriptMessage,
+  type TranscriptAppendableMessage,
+} from "../../sessions/transcript-append.js";
+import { appendSystemEntryInSessionLane } from "../system-entry.js";
+import type { GatewayRequestHandlers } from "./types.js";
+
+/**
+ * The durable session-input queue, resolved late. The proxy reads the process
+ * global the gateway fills at boot, which is the same object the plugin
+ * registration this replaces was handed.
+ */
+const sessionInput = createPluginRuntime({ allowGatewaySessionInputBinding: true }).sessionInput;
 
 type ChatSessionOverrides = {
   model?: string | null;
@@ -174,9 +198,8 @@ function parseChatSessionOverrides(
   return { ok: true, value: parsed };
 }
 
-/** Register the plugin-owned chat delivery and append methods. */
-export function registerChatRpcs(api: OpenClawPluginApi): void {
-  api.registerGatewayMethod("chat.deliveryStatus", async ({ params, respond }: any) => {
+export const chatAppendHandlers: GatewayRequestHandlers = {
+  "chat.deliveryStatus": async ({ params, respond }: any) => {
     const p = (params ?? {}) as { sessionKey?: unknown; idempotencyKey?: unknown };
     const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
     const idempotencyKey = typeof p.idempotencyKey === "string" ? p.idempotencyKey.trim() : "";
@@ -188,7 +211,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       return;
     }
     try {
-      const result = await api.runtime.sessionInput.deliveryStatus({
+      const result = await sessionInput.deliveryStatus({
         sessionKey,
         idempotencyKey,
       });
@@ -199,9 +222,9 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         message: error instanceof Error ? error.message : "Could not check message delivery",
       });
     }
-  });
+  },
 
-  api.registerGatewayMethod("chat.deliveryCancel", async ({ params, respond }: any) => {
+  "chat.deliveryCancel": async ({ params, respond }: any) => {
     const p = (params ?? {}) as { sessionKey?: unknown; idempotencyKey?: unknown };
     const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
     const idempotencyKey = typeof p.idempotencyKey === "string" ? p.idempotencyKey.trim() : "";
@@ -213,7 +236,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       return;
     }
     try {
-      const result = await api.runtime.sessionInput.cancel({
+      const result = await sessionInput.cancel({
         sessionKey,
         idempotencyKey,
       });
@@ -224,9 +247,9 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         message: error instanceof Error ? error.message : "Could not cancel message delivery",
       });
     }
-  });
+  },
 
-  api.registerGatewayMethod("chat.appendMessage", async ({ params, respond }: any) => {
+  "chat.appendMessage": async ({ params, respond, context }: any) => {
     const p = (params ?? {}) as {
       sessionKey?: string;
       message?: string;
@@ -327,7 +350,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
             : {}),
         });
         if (!warning.ok) {
-          api.logger.warn?.(
+          context.logGateway.warn(
             `chat.appendMessage: inline user-turn warning persistence failed: ${warning.error ?? "unknown error"}`,
           );
         }
@@ -362,9 +385,9 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
               attachment.mimeType.startsWith("audio/"),
             );
             const transcripts = await transcribeAudioAttachmentRefs(extracted.attachments, {
-              config: api.config ?? {},
+              config: loadConfig(),
               agentId,
-              logger: api.logger,
+              logger: context.logGateway,
             });
             if (hasAudioAttachment && transcripts.length === 0) {
               respond(false, {
@@ -391,7 +414,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       }
 
       if (startTurn) {
-        const receipt = await api.runtime.sessionInput.deliver({
+        const receipt = await sessionInput.deliver({
           sessionKey,
           idempotencyKey: idempotencyKey!,
           input: {
@@ -471,5 +494,5 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         message: err?.message ?? "Failed to append message to session transcript",
       });
     }
-  });
-}
+  },
+};

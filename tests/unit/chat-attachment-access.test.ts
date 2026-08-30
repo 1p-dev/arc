@@ -4,27 +4,28 @@ const mocks = vi.hoisted(() => ({
   requireWorkspaceFileAccess: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/session-transcript", () => ({
-  createEasySessionTranscriptHeader: vi.fn(),
-  CURRENT_EASY_SESSION_VERSION: 1,
-}));
-
-vi.mock("easy/plugin-sdk/config-runtime", () => ({
+// Chunk 09 series B re-aim: the subject is a gateway module now, so every
+// double names the module it imports rather than the seam it used to reach.
+vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   SessionStore: { mutate: vi.fn() },
 }));
 
-vi.mock("easy/plugin-sdk/agent-runtime", () => ({
+vi.mock("../../easyclaw/src/agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   resolveAgentDir: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/media-understanding-runtime", () => ({
+vi.mock("../../easyclaw/src/media-understanding/runtime.js", () => ({
   transcribeAudioFileWithProvider: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/easy-paths", () => ({
-  getStateDir: vi.fn(),
+vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveEasyStateDir: vi.fn(),
 }));
-vi.mock("easy/plugin-sdk/easy-session-files", () => ({
+vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   loadSessionMeta: vi.fn(),
   parseAgentIdFromKey: vi.fn(),
   resolveSessionFile: vi.fn(),
@@ -38,7 +39,7 @@ vi.mock("../../easyclaw/src/workspaces/access.js", () => ({
   requireWorkspaceFileAccess: mocks.requireWorkspaceFileAccess,
 }));
 
-import { requireChatAttachmentRefsAccess } from "../../plugin/src/chat-attachments.js";
+import { requireChatAttachmentRefsAccess } from "../../easyclaw/src/sessions/chat-attachment-manifest.js";
 
 describe("chat attachment reference authority", () => {
   beforeEach(() => {

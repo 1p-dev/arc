@@ -19,14 +19,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *    transcript write, `sessionIndexOnStart`/`OnMessage`, and the
  *    `session_index.updated` event that repaints the sidebar row.
  *
- * The boundary modules are doubled and everything between them is real. Doubles
- * are aimed at the module the code BINDS so they bite on both sides of the move;
- * `session-transcript` is the exception, because that subpath implements
- * `appendTranscriptMessage` itself rather than re-exporting a gateway module.
+ * The boundary modules are doubled and everything between them is real. Every
+ * double names the module the handler imports, so the move only changed the
+ * specifiers -- not one assertion below, which is the strongest evidence
+ * available that the bodies crossed unchanged.
  */
 
 const mocks = vi.hoisted(() => ({
-  appendTranscriptMessage: vi.fn(() => "msg-1"),
+  appendTranscriptMessage: vi.fn((_path: string, _message: Record<string, unknown>) => "msg-1"),
   appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true }) as { ok: boolean; error?: string }),
   ensureAppendableSession: vi.fn(async () => ({
     agentId: "ada",
@@ -35,7 +35,10 @@ const mocks = vi.hoisted(() => ({
     created: false,
     easySessionVersion: 4,
   })),
-  deliver: vi.fn(async () => ({ deliveryId: "d-1", status: "queued" })),
+  deliver: vi.fn(async (_params: { input: Record<string, any>; [key: string]: unknown }) => ({
+    deliveryId: "d-1",
+    status: "queued",
+  })),
   deliveryStatus: vi.fn(),
   cancel: vi.fn(),
   sessionIndexOnStart: vi.fn(),
@@ -46,21 +49,16 @@ const mocks = vi.hoisted(() => ({
   requireChatAttachmentRefsAccess: vi.fn(async () => undefined),
 }));
 
-vi.mock("easy/plugin-sdk/session-transcript", () => ({
+vi.mock("../../easyclaw/src/sessions/transcript-append.js", () => ({
   appendTranscriptMessage: mocks.appendTranscriptMessage,
-  // Named for the real `chat-attachments.ts` graph below, which imports both
-  // from this subpath. `ensureAppendableSession` is the only caller and it is
-  // replaced, so these two are never invoked -- but a mock that omits a name
-  // its importer binds throws on access rather than reading as undefined.
-  createEasySessionTranscriptHeader: vi.fn(() => ({ type: "easy-session-header" })),
-  CURRENT_EASY_SESSION_VERSION: 4,
 }));
 
-vi.mock("easy/plugin-sdk/system-entry", () => ({
+vi.mock("../../easyclaw/src/gateway/system-entry.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   appendSystemEntryInSessionLane: mocks.appendSystemEntryInSessionLane,
 }));
 
-vi.mock("../../plugin/src/chat-attachments.js", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/sessions/chat-attachment-manifest.js", async (importOriginal) => ({
   // importOriginal: the manifest codec is REAL here, because the inline-limit
   // and transcription branches below are decided by what it extracts. Only the
   // three boundary calls are replaced.
@@ -86,38 +84,26 @@ vi.mock("../../easyclaw/src/sessions/surface-presence.js", async (importOriginal
   hasDynamicSurface: mocks.hasDynamicSurface,
 }));
 
-import { registerChatRpcs } from "../../plugin/src/rpc/chat.js";
+import { chatAppendHandlers } from "../../easyclaw/src/gateway/server-methods/chat-append.js";
+import {
+  clearGatewaySessionInputRuntime,
+  setGatewaySessionInputRuntime,
+} from "../../easyclaw/src/plugins/runtime/index.js";
 
 const SESSION = "agent:ada:main";
 const LIMIT_BYTES = 30 * 1024;
 
 type Response = { ok: boolean; payload?: any };
 
-function handlers() {
-  const methods = new Map<string, (request: any) => Promise<void>>();
-  registerChatRpcs({
-    registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
-      methods.set(name, handler);
-    },
-    config: {},
-    logger: { info: vi.fn(), warn: vi.fn() },
-    runtime: {
-      sessionInput: {
-        deliver: mocks.deliver,
-        deliveryStatus: mocks.deliveryStatus,
-        cancel: mocks.cancel,
-      },
-    },
-  } as any);
-  return methods;
-}
+const logGateway = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 
 async function call(method: string, params: Record<string, unknown>): Promise<Response> {
-  const handler = handlers().get(method);
+  const handler = (chatAppendHandlers as Record<string, any>)[method];
   if (!handler) throw new Error(`method not registered: ${method}`);
   let response: Response | undefined;
   await handler({
     params,
+    context: { logGateway },
     respond: (ok: boolean, payload?: unknown) => {
       response = { ok, payload };
     },
@@ -128,6 +114,16 @@ async function call(method: string, params: Record<string, unknown>): Promise<Re
 
 beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockClear();
+  logGateway.info.mockClear();
+  logGateway.warn.mockClear();
+  // The core handler resolves the durable queue through the process-global the
+  // gateway fills at boot -- the same object `api.runtime.sessionInput` handed
+  // the plugin registration this replaces.
+  setGatewaySessionInputRuntime({
+    deliver: mocks.deliver,
+    deliveryStatus: mocks.deliveryStatus,
+    cancel: mocks.cancel,
+  } as never);
   mocks.appendTranscriptMessage.mockReturnValue("msg-1");
   mocks.ensureAppendableSession.mockResolvedValue({
     agentId: "ada",
@@ -143,12 +139,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearGatewaySessionInputRuntime();
   vi.clearAllMocks();
 });
 
-describe("chat.appendMessage: the three methods are registered under these names", () => {
-  it("registers exactly the three chat methods this module owns", () => {
-    expect([...handlers().keys()]).toEqual([
+describe("chat.appendMessage: the three methods this module owns", () => {
+  it("exports exactly these three handler names", () => {
+    expect(Object.keys(chatAppendHandlers)).toEqual([
       "chat.deliveryStatus",
       "chat.deliveryCancel",
       "chat.appendMessage",
@@ -255,7 +252,7 @@ describe("chat.appendMessage: the invalid_params sentences a client renders", ()
       },
     });
     expect(response.ok).toBe(true);
-    expect(mocks.deliver.mock.calls[0]?.[0].input.sessionOverrides).toEqual({
+    expect(mocks.deliver.mock.calls[0]?.[0]?.input.sessionOverrides).toEqual({
       model: null,
       thinkingLevel: null,
       fastMode: null,
@@ -568,7 +565,7 @@ describe("chat.appendMessage: the durable turn", () => {
       startTurn: true,
       idempotencyKey: "k-1",
     });
-    expect(mocks.deliver.mock.calls[0]?.[0].input.inlineTextBytes).toBe(2);
+    expect(mocks.deliver.mock.calls[0]?.[0]?.input.inlineTextBytes).toBe(2);
   });
 
   it("answers transcription_failed when an audio attachment yields nothing", async () => {

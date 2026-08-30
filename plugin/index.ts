@@ -29,7 +29,6 @@ import { registerJobRpcs } from "./src/rpc/job.js";
 import { registerAgentManagementRpcs } from "./src/rpc/agent-management.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
 import { registerOnboardRpcs } from "./src/rpc/onboard.js";
-import { registerChatRpcs } from "./src/rpc/chat.js";
 import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerContextConnectionsRpcs } from "./src/rpc/context-connections.js";
 import { registerFoldSourcesRpcs } from "./src/rpc/fold-sources.js";
@@ -588,10 +587,6 @@ const teamOrchestration = {
     registerMemorySystemsRpcs(api);
     registerContextConnectionsRpcs(api);
     registerFoldSourcesRpcs(api);
-
-    // chat.* gateway methods (appendMessage / fork / deleteMessage / rewind)
-    // moved to src/rpc/chat.ts.
-    registerChatRpcs(api);
 
     // backup.* — selective export/import. MUST be synchronous (here, not in a
     // deferred bootRun) so the handlers land in the registry before the gateway

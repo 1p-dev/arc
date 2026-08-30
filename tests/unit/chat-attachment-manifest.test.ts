@@ -15,10 +15,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * contract in three places, so it is pinned here before it moves.
  *
  * `workspaceGet` and `transcribeAudioFileWithProvider` are doubled AT THE GATEWAY
- * MODULE so the doubles survive the move; `resolveAgentDir` is doubled at the seam
- * because `agent-runtime` is one of the seven subpaths the tests lane aliases to
- * `easyclaw/dist`, so a source-module double would not bite. That one is re-aimed
- * by the move commit.
+ * MODULE so the doubles survive the move; `resolveAgentDir` was doubled at the
+ * seam before the move (`agent-runtime` is one of the seven subpaths the tests
+ * lane aliases to `easyclaw/dist`, so a source double would not have bitten) and
+ * is re-aimed at `agents/agent-scope.ts` here, which is what the gateway module
+ * imports.
  */
 
 const mocks = vi.hoisted(() => ({
@@ -36,7 +37,8 @@ vi.mock("../../easyclaw/src/media-understanding/runtime.js", () => ({
   transcribeAudioFileWithProvider: mocks.transcribeAudioFileWithProvider,
 }));
 
-vi.mock("easy/plugin-sdk/agent-runtime", () => ({
+vi.mock("../../easyclaw/src/agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   resolveAgentDir: mocks.resolveAgentDir,
 }));
 
@@ -46,7 +48,7 @@ import {
   type ChatAttachmentManifestRef,
   extractAttachmentManifestFromText,
   transcribeAudioAttachmentRefs,
-} from "../../plugin/src/chat-attachments.js";
+} from "../../easyclaw/src/sessions/chat-attachment-manifest.js";
 
 function ref(overrides: Partial<ChatAttachmentManifestRef> = {}): ChatAttachmentManifestRef {
   return {

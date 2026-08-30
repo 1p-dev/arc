@@ -253,6 +253,14 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "chat.deleteMessage",
     "chat.fork",
     "chat.rewind",
+    // Chunk 09 series B: core handlers since the plugin registrar went. Listed
+    // at WRITE because that is what they resolved to as unclassified
+    // plugin-registered methods (`resolveRequiredOperatorScopeForMethod` falls
+    // back to WRITE_SCOPE), so the gate is identical and least-privilege
+    // minting can answer instead of default-denying. `chat.deliveryStatus` is
+    // already listed as a READ above, and stays there.
+    "chat.appendMessage",
+    "chat.deliveryCancel",
     "sessions.create",
     "sessions.send",
     "sessions.steer",

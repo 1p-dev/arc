@@ -12,21 +12,27 @@ const mocks = vi.hoisted(() => ({
   deliverSessionInput: vi.fn(),
   ensureAppendableSession: vi.fn(),
   emitSessionIndexUpdated: vi.fn(),
-  extractAttachmentManifestFromText: vi.fn((text: string) => ({ text, attachments: [] })),
+  extractAttachmentManifestFromText: vi.fn(
+    (text: string) => ({ text, attachments: [] as Array<Record<string, unknown>> }),
+  ),
   requireChatAttachmentRefsAccess: vi.fn(async () => undefined),
-  transcribeAudioAttachmentRefs: vi.fn(async () => []),
+  transcribeAudioAttachmentRefs: vi.fn(async () => [] as string[]),
   appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true })),
 }));
 
-vi.mock("easy/plugin-sdk/session-transcript", () => ({
+// Chunk 09 series B re-aim: the three chat methods are core gateway handlers
+// now, so every double names the module the handler imports. Left at the seam
+// they would all have gone inert and the real modules would have run.
+vi.mock("../../easyclaw/src/sessions/transcript-append.js", () => ({
   appendTranscriptMessage: mocks.appendTranscriptMessage,
 }));
 
-vi.mock("easy/plugin-sdk/system-entry", () => ({
+vi.mock("../../easyclaw/src/gateway/system-entry.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   appendSystemEntryInSessionLane: mocks.appendSystemEntryInSessionLane,
 }));
 
-vi.mock("../../plugin/src/chat-attachments.js", () => ({
+vi.mock("../../easyclaw/src/sessions/chat-attachment-manifest.js", () => ({
   appendAttachmentManifestToText: mocks.appendAttachmentManifestToText,
   buildAppendedTranscriptMessage: vi.fn(),
   ensureAppendableSession: mocks.ensureAppendableSession,
@@ -35,36 +41,47 @@ vi.mock("../../plugin/src/chat-attachments.js", () => ({
   transcribeAudioAttachmentRefs: mocks.transcribeAudioAttachmentRefs,
 }));
 
-vi.mock("easy/plugin-sdk/easy-sessions", () => ({
-  // A bare factory, not importOriginal: this seam's real module reaches the
-  // gateway's system-entry writer and, through it, the channel extensions,
-  // which the plugin test lane cannot resolve. So every export is named here
-  // with an inert default and the cases below override what they need.
+vi.mock("../../easyclaw/src/sessions/surface-presence.js", () => ({
+  // A bare factory, not importOriginal: the real module reaches the gateway's
+  // system-entry writer and, through it, the channel extensions, which the
+  // plugin test lane cannot resolve. So every export is named here with an
+  // inert default and the cases below override what they need.
   attachSurface: vi.fn(),
   refreshSurface: vi.fn(),
   detachSurface: vi.fn(),
   getActiveSurfaces: vi.fn(() => []),
-  hasDynamicSurface: vi.fn(() => false),
   recordSurfaceChange: vi.fn(),
   buildSurfaceContext: vi.fn(() => undefined),
   RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
   hasDynamicSurface: vi.fn(() => false),
 }));
 
-vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
-  // importOriginal plus overrides: the seam carries the whole bus, the
-  // publishers and the store, and a factory naming only what this file stubs
-  // would blank the rest for every other importer in the graph.
+vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+  // importOriginal plus overrides: the publishers module carries the whole
+  // event surface, and a factory naming only what this file stubs would blank
+  // the rest for every other importer in the graph.
   ...(await importOriginal<Record<string, unknown>>()),
   emitSessionIndexUpdated: mocks.emitSessionIndexUpdated,
 }));
 
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { registerChatRpcs } from "../../plugin/src/rpc/chat.js";
+import { chatAppendHandlers } from "../../easyclaw/src/gateway/server-methods/chat-append.js";
+import {
+  clearGatewaySessionInputRuntime,
+  setGatewaySessionInputRuntime,
+} from "../../easyclaw/src/plugins/runtime/index.js";
 
 let directory: string;
 
 beforeEach(() => {
+  // The core handler resolves the durable queue through the process-global the
+  // gateway fills at boot, which is the same object `api.runtime.sessionInput`
+  // used to hand the plugin registration.
+  setGatewaySessionInputRuntime({
+    cancel: mocks.cancelDelivery,
+    deliveryStatus: mocks.deliveryStatus,
+    deliver: mocks.deliverSessionInput,
+  } as never);
   directory = mkdtempSync(join(tmpdir(), "chat-fork-project-"));
   setDbPathForTests(join(directory, "orchestration.db"));
   mocks.appendTranscriptMessage.mockReset();
@@ -88,66 +105,35 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearGatewaySessionInputRuntime();
   closeDb();
   setDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
+/**
+ * The gateway request context each core handler is given. Injected by the
+ * wrapper rather than written into every call site, so the cases below are
+ * byte-identical to the ones that drove the plugin registration.
+ */
+const logGateway = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+
+function withGatewayContext(
+  handler: (request: any) => Promise<void>,
+): (request: any) => Promise<void> {
+  return (request: any) => handler({ context: { logGateway }, ...request });
+}
+
 function appendHandler(): (request: any) => Promise<void> {
-  const methods = new Map<string, (request: any) => Promise<void>>();
-  registerChatRpcs({
-    registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
-      methods.set(name, handler);
-    },
-    config: {},
-    logger: { warn: vi.fn() },
-    runtime: {
-      sessionInput: {
-        cancel: mocks.cancelDelivery,
-        deliveryStatus: mocks.deliveryStatus,
-        deliver: mocks.deliverSessionInput,
-      },
-    },
-  } as any);
-  return methods.get("chat.appendMessage")!;
+  return withGatewayContext((chatAppendHandlers as Record<string, any>)["chat.appendMessage"]);
 }
 
 function deliveryStatusHandler(): (request: any) => Promise<void> {
-  const methods = new Map<string, (request: any) => Promise<void>>();
-  registerChatRpcs({
-    registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
-      methods.set(name, handler);
-    },
-    config: {},
-    logger: { warn: vi.fn() },
-    runtime: {
-      sessionInput: {
-        cancel: mocks.cancelDelivery,
-        deliveryStatus: mocks.deliveryStatus,
-        deliver: mocks.deliverSessionInput,
-      },
-    },
-  } as any);
-  return methods.get("chat.deliveryStatus")!;
+  return withGatewayContext((chatAppendHandlers as Record<string, any>)["chat.deliveryStatus"]);
 }
 
 function deliveryCancelHandler(): (request: any) => Promise<void> {
-  const methods = new Map<string, (request: any) => Promise<void>>();
-  registerChatRpcs({
-    registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
-      methods.set(name, handler);
-    },
-    config: {},
-    logger: { warn: vi.fn() },
-    runtime: {
-      sessionInput: {
-        cancel: mocks.cancelDelivery,
-        deliveryStatus: mocks.deliveryStatus,
-        deliver: mocks.deliverSessionInput,
-      },
-    },
-  } as any);
-  return methods.get("chat.deliveryCancel")!;
+  return withGatewayContext((chatAppendHandlers as Record<string, any>)["chat.deliveryCancel"]);
 }
 
 describe("chat.deliveryStatus reconciliation", () => {
@@ -524,11 +510,14 @@ describe("chat.appendMessage persistence failure", () => {
     });
 
     expect(mocks.requireChatAttachmentRefsAccess).not.toHaveBeenCalled();
-    expect(mocks.transcribeAudioAttachmentRefs).toHaveBeenCalledWith([attachment], {
-      config: {},
-      agentId: "main",
-      logger: expect.any(Object),
-    });
+    // `config` was the plugin's `api.config ?? {}` -- the snapshot taken when the
+    // plugin was loaded -- and is a live `loadConfig()` now, which is what
+    // `chat.send` already passes to the same transcriber. What the case is about
+    // is the agent the clip is resolved for, so that is what it asserts.
+    expect(mocks.transcribeAudioAttachmentRefs).toHaveBeenCalledWith(
+      [attachment],
+      expect.objectContaining({ agentId: "main", logger: expect.any(Object) }),
+    );
     expect(mocks.deliverSessionInput).toHaveBeenCalledWith(
       expect.objectContaining({
         input: expect.objectContaining({

@@ -178,7 +178,10 @@ type EnsureSession = (sessionKey: string) => Promise<{
 }>;
 
 const defaultEnsureSession: EnsureSession = async (sessionKey) => {
-  const { ensureAppendableSession } = await import("../chat-attachments.js");
+  // Chunk 09 series B moved this helper into the gateway
+  // (`sessions/chat-append-session.ts`); the seam carries it until this
+  // file follows with chunk 11.
+  const { ensureAppendableSession } = await import("easy/plugin-sdk/easy-session-index");
   return ensureAppendableSession(sessionKey);
 };
 
