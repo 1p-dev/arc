@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { verifyFlowdownPrebuildReadinessRecord } from "easy/plugin-sdk/easy-flowdown-tools";
-import type { FlowdownPrebuildReadinessRecord } from "easy/plugin-sdk/easy-orchestration";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { verifyFlowdownPrebuildReadinessRecord } from "./operator-preflight.js";
+import type { FlowdownPrebuildReadinessRecord } from "../../orchestration/types.js";
 
 export const FLOWDOWN_READINESS_JOB_CREATE_MAX_AGE_MS = 2 * 60 * 60_000;
 const MAX_FUTURE_SKEW_MS = 5 * 60_000;

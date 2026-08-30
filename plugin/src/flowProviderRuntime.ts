@@ -43,7 +43,7 @@ import {
   reconcileChannelProvidersOnce,
   setChannelAdapterEnabled,
   startChannelProviderReconciler,
-} from "./channelProviderReconciler.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 
 // ---------------------------------------------------------------------------
 // Channel-adapter providers (Telegram, Slack, WhatsApp, email, etc.)

@@ -26,7 +26,7 @@ import { requireWorkspaceAccess, type WorkspaceCallerContext } from "easy/plugin
 import {
   FLOWDOWN_COMPILER_AGENT_ID,
 } from "easy/plugin-sdk/easy-flowdown-tools";
-import { consumeIssuedFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistry.js";
+import { consumeIssuedFlowdownJobDispatchPermit } from "easy/plugin-sdk/easy-flowdown-tools";
 import { findFlowdownRevisionResumeTarget } from "easy/plugin-sdk/easy-flowdown";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";

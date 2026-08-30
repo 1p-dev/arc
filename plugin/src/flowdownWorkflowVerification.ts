@@ -10,8 +10,8 @@ import {
   classifyFlowdownIngress,
   type FlowdownIngressProfile,
 } from "easy/plugin-sdk/easy-flowdown-tools";
-import { verifyIssuedFlowReadinessReport } from "./flowReadinessRegistry.js";
-import { verifyIssuedFlowdownJobDispatchPermit } from "./flowdownDispatchPermitRegistry.js";
+import { verifyIssuedFlowReadinessReport } from "easy/plugin-sdk/easy-flowdown-tools";
+import { verifyIssuedFlowdownJobDispatchPermit } from "easy/plugin-sdk/easy-flowdown-tools";
 import { verifyFlowdownRevisionBase } from "easy/plugin-sdk/easy-flowdown";
 import type {
   FlowdownCompileWorkflow,

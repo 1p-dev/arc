@@ -1,15 +1,15 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import {
   verifyFlowdownJobDispatchPermit,
   type FlowdownOperatorPreflight,
-} from "easy/plugin-sdk/easy-flowdown-tools";
+} from "./operator-preflight.js";
 import type {
   FlowdownJobDispatchPermit,
   FlowdownPrebuildReadinessRecord,
-} from "easy/plugin-sdk/easy-orchestration";
+} from "../../orchestration/types.js";
 
 type StoredFlowdownDispatchPermit = FlowdownJobDispatchPermit & {
   flowPath: string;

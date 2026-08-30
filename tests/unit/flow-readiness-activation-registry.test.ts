@@ -8,7 +8,7 @@ import {
   deriveIssuedFlowReadinessReportId,
   saveIssuedFlowReadinessReport,
   verifyIssuedFlowActivationReadinessReport,
-} from "../../plugin/src/flowReadinessRegistry.js";
+} from "../../easyclaw/src/flowdown/builds/readiness-registry.js";
 
 let dbRoot: string;
 

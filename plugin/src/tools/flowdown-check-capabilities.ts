@@ -18,8 +18,8 @@ import {
   FlowdownIngressInputSchema,
   parseFlowdownIngressContract,
 } from "easy/plugin-sdk/easy-flowdown";
-import { verifyIssuedFlowReadinessReport } from "../flowReadinessRegistry.js";
-import { issueFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistry.js";
+import { verifyIssuedFlowReadinessReport } from "easy/plugin-sdk/easy-flowdown-tools";
+import { issueFlowdownJobDispatchPermit } from "easy/plugin-sdk/easy-flowdown-tools";
 import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
 import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import { resolveFlowdownCapabilityInventory } from "easy/plugin-sdk/easy-flowdown-tools";

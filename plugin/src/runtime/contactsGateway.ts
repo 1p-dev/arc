@@ -234,7 +234,7 @@ export function registerContactsGateway(api: OpenClawPluginApi): void {
         const md = isPlainObject(m.metadata) ? m.metadata : null;
         if (!md) return false;
         // Top-level address (preferred) or inbound.imap.user fallback —
-        // mirrors extractPrimaryAddress in channelProviderReconciler.ts.
+        // mirrors extractPrimaryAddress in flowdown/ingress/channel-provider-reconciler.ts.
         const top = typeof md.address === "string" ? md.address.toLowerCase() : null;
         if (top === lower) return true;
         const inbound = isPlainObject(md.inbound) ? md.inbound : null;

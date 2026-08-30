@@ -29,13 +29,13 @@ import {
   getIssuedFlowReadinessReport,
   saveIssuedFlowReadinessReport,
   verifyIssuedFlowReadinessReport,
-} from "../../plugin/src/flowReadinessRegistry.js";
+} from "../../easyclaw/src/flowdown/builds/readiness-registry.js";
 import {
   consumeIssuedFlowdownJobDispatchPermit,
   FLOWDOWN_DISPATCH_JOB_CREATE_MAX_AGE_MS,
   issueFlowdownJobDispatchPermit,
   verifyIssuedFlowdownJobDispatchPermit,
-} from "../../plugin/src/flowdownDispatchPermitRegistry.js";
+} from "../../easyclaw/src/flowdown/builds/dispatch-permit-registry.js";
 
 const hex = (seed: string) => createHash("sha256").update(seed).digest("hex");
 

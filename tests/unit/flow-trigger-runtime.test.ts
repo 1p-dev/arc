@@ -29,7 +29,7 @@ import { digestFlowdownIngressContract } from "../../easyclaw/src/flowdown/ingre
 import {
   deriveIssuedFlowReadinessReportId,
   saveIssuedFlowReadinessReport,
-} from "../../plugin/src/flowReadinessRegistry.js";
+} from "../../easyclaw/src/flowdown/builds/readiness-registry.js";
 import { listFlows } from "../../easyclaw/src/flowdown/list.js";
 import { getRun, listEvents, listRuns } from "../../easyclaw/src/flowdown/store/runs.js";
 import {

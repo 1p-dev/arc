@@ -26,22 +26,48 @@
  */
 
 import * as fsSync from "node:fs";
-import { mutateConfigFile } from "easy/plugin-sdk/easy-config";
-import { getConfigPath } from "easy/plugin-sdk/easy-paths";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { mutateConfigFile } from "../../config/mutate.js";
+import { resolveEasyConfigPath as getConfigPath } from "../../canon/paths.js";
 import {
   listFlowProvidersByManagedBy,
   setFlowProviderState,
   upsertChannelAdapterProvider,
   type FlowProvider,
-} from "easy/plugin-sdk/easy-flowdown-tools";
-import { listOperatorChannelAdapters } from "easy/plugin-sdk/easy-operator-channel";
-import { findChannelByAddress } from "easy/plugin-sdk/easy-flowdown";
+} from "../store/provider-registry.js";
+import { listOperatorChannelAdapters } from "../../channels/operator/registry.js";
+import { findChannelByAddress } from "../runtime/contacts.js";
 
 const CHANNEL_PROVIDER_WORKSPACE_ID = "*";
 const RECONCILE_INTERVAL_MS = 60_000;
 
-let _timer: NodeJS.Timeout | null = null;
-let _running = false;
+/**
+ * ONE reconciler per process, and both fields have to travel together.
+ *
+ * The plugin loader compiles `easy/plugin-sdk/*` in a graph of its own, so as
+ * module `let`s these split: `flowProviderRuntime.ts` calls
+ * `startChannelProviderReconciler()` through the seam while the gateway's own
+ * callers reach it directly, and each graph would get its OWN `_timer`. The
+ * `if (_timer) return` guard that makes start idempotent is per-graph, so it
+ * cannot see the other one -- the result is TWO 60-second intervals reading
+ * `openclaw.json` and writing the same `flow_providers` rows for ever, with
+ * `_running` (also per-graph) unable to stop them overlapping.
+ *
+ * Nothing throws in that world; it just reconciles twice as often, doubles the
+ * config reads, and lets two sweeps race on a real change. One record on a
+ * global symbol, proved from both graphs by
+ * `channel-provider-reconciler.plugin-graph-singleton.test.ts`.
+ */
+const RECONCILER_KEY = Symbol.for("easy.flowdown.ingress.channel-provider-reconciler");
+
+type ReconcilerState = { timer: NodeJS.Timeout | null; running: boolean };
+
+function reconcilerState(): ReconcilerState {
+  return resolveGlobalSingleton<ReconcilerState>(RECONCILER_KEY, () => ({
+    timer: null,
+    running: false,
+  }));
+}
 
 function readOpenClawConfig(): Record<string, unknown> | null {
   try {
@@ -280,8 +306,9 @@ function stripSensitive(value: unknown): unknown {
  * (the upsert uses ON CONFLICT DO UPDATE).
  */
 export function reconcileChannelProvidersOnce(): void {
-  if (_running) return;
-  _running = true;
+  const state = reconcilerState();
+  if (state.running) return;
+  state.running = true;
   try {
     const config = readOpenClawConfig();
     const adapters = listOperatorChannelAdapters();
@@ -316,7 +343,7 @@ export function reconcileChannelProvidersOnce(): void {
       }
     }
   } finally {
-    _running = false;
+    reconcilerState().running = false;
   }
 }
 
@@ -328,18 +355,20 @@ export function reconcileChannelProvidersOnce(): void {
  */
 export function startChannelProviderReconciler(): void {
   reconcileChannelProvidersOnce();
-  if (_timer) return;
-  _timer = setInterval(() => {
+  const state = reconcilerState();
+  if (state.timer) return;
+  state.timer = setInterval(() => {
     try { reconcileChannelProvidersOnce(); } catch { /* swallowed */ }
   }, RECONCILE_INTERVAL_MS);
   // Don't keep the process alive purely for this tick.
-  if (typeof _timer.unref === "function") _timer.unref();
+  if (typeof state.timer.unref === "function") state.timer.unref();
 }
 
 /** For tests and graceful teardown. */
 export function stopChannelProviderReconciler(): void {
-  if (_timer) {
-    clearInterval(_timer);
-    _timer = null;
+  const state = reconcilerState();
+  if (state.timer) {
+    clearInterval(state.timer);
+    state.timer = null;
   }
 }

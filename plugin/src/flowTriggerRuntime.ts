@@ -24,7 +24,7 @@ import {
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
 } from "easy/plugin-sdk/easy-flowdown-tools";
-import { verifyIssuedFlowActivationReadinessReport } from "./flowReadinessRegistry.js";
+import { verifyIssuedFlowActivationReadinessReport } from "easy/plugin-sdk/easy-flowdown-tools";
 import { webhookSubscriptionCoveredByIngressExpectation } from "./flowWebhookScope.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { releaseConversationLock } from "easy/plugin-sdk/easy-operator-channel";

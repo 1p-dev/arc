@@ -23,7 +23,7 @@ import {
   parseChannelAdapterProviderId,
   startChannelProviderReconciler,
   stopChannelProviderReconciler,
-} from "../../plugin/src/channelProviderReconciler.js";
+} from "../../easyclaw/src/flowdown/ingress/channel-provider-reconciler.js";
 
 let directory: string;
 

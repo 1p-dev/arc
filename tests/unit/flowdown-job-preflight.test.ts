@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { issueFlowdownJobDispatchPermit } from "../../plugin/src/flowdownDispatchPermitRegistry.js";
+import { issueFlowdownJobDispatchPermit } from "../../easyclaw/src/flowdown/builds/dispatch-permit-registry.js";
 import {
   completeFlowdownSemanticLint,
   startFlowdownSemanticLint,
@@ -34,7 +34,7 @@ import {
 import {
   deriveIssuedFlowReadinessReportId,
   saveIssuedFlowReadinessReport,
-} from "../../plugin/src/flowReadinessRegistry.js";
+} from "../../easyclaw/src/flowdown/builds/readiness-registry.js";
 import { createProvisionedProject } from "../../easyclaw/src/projects/setup.js";
 import { setSystemAgentIds } from "easy/plugin-sdk/projects";
 import {
