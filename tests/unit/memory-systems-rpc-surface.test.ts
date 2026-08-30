@@ -1,0 +1,269 @@
+/**
+ * The `memory_systems.*` RPC surface (chunk 20 pins, 2026-08-30, before the
+ * cutover to core handlers).
+ *
+ * Twenty-two methods; nine were driven by a suite and THIRTEEN were named
+ * nowhere in the test trees. An RPC cutover runs every suite that names the
+ * method, so a name no suite mentions is a name the cutover cannot guard: it
+ * could stop being registered, change its refusal, or lose its domain event,
+ * and every check in the ladder would stay green.
+ *
+ * These drive the handlers where they sit today. They must read the same after
+ * the module becomes `coreGatewayHandlers` entries.
+ *
+ * Every double names the REAL gateway module the handler binds through its
+ * seam, so the same doubles bite on both sides of the move.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const store = vi.hoisted(() => ({
+  getMemorySystem: vi.fn(),
+  registerMemorySystem: vi.fn(),
+  scanForMemorySystems: vi.fn(),
+  setMemorySystemTitle: vi.fn(),
+  listTrashedMemorySystems: vi.fn(),
+  resolveTrashedMemorySystemPath: vi.fn(),
+}));
+const emitMemorySystemsUpdated = vi.hoisted(() => vi.fn());
+const engram = vi.hoisted(() => ({
+  readCoordinatedMemorySettings: vi.fn(),
+  writeCoordinatedMemorySettings: vi.fn(),
+}));
+const foldRuntime = vi.hoisted(() => ({ runtimeForMemory: vi.fn(), pause: vi.fn(), usage: vi.fn(), reindex: vi.fn() }));
+
+vi.mock("../../easyclaw/src/knowledge/memory-systems.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/knowledge/memory-systems.js")>()),
+  ...store,
+}));
+vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/infra/domain-events/publishers.js")>()),
+  emitMemorySystemsUpdated,
+}));
+vi.mock("../../easyclaw/src/engram/coordinator-bridge.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/engram/coordinator-bridge.js")>()),
+  ...engram,
+}));
+vi.mock("../../easyclaw/src/knowledge/fold-runtime/service.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/knowledge/fold-runtime/service.js")>()),
+  getFoldRuntimeService: () => foldRuntime,
+}));
+vi.mock("easy/plugin-sdk/easy-gateway", () => ({
+  // Full surface: this seam carries the loopback client and the subagent
+  // backends, so a factory naming only what this file stubs would blank the
+  // rest for every other importer in the graph.
+  withLoopbackGateway: vi.fn(),
+  connectGatewayClient: vi.fn(),
+  LoopbackGatewayClient: class {},
+  createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
+  createLoopbackGatewaySubagentBackend: async () => ({ run: async () => ({}), close: async () => undefined }),
+  shouldFallbackToLoopbackSubagent: () => false,
+}));
+
+import { registerMemorySystemsRpcs } from "../../plugin/src/rpc/memory-systems.js";
+
+const ALL_METHODS = [
+  "memory_systems.attach_fold",
+  "memory_systems.context_search",
+  "memory_systems.delete",
+  "memory_systems.fold_pause",
+  "memory_systems.fold_reindex",
+  "memory_systems.fold_resume",
+  "memory_systems.fold_status",
+  "memory_systems.fold_usage",
+  "memory_systems.get",
+  "memory_systems.global_access_get",
+  "memory_systems.global_access_set",
+  "memory_systems.list",
+  "memory_systems.register",
+  "memory_systems.scan",
+  "memory_systems.set_fold_project",
+  "memory_systems.set_title",
+  "memory_systems.settings_get",
+  "memory_systems.settings_set",
+  "memory_systems.sleep_trigger",
+  "memory_systems.trash_list",
+  "memory_systems.trash_purge",
+  "memory_systems.update_access",
+];
+
+function handlers(): Map<string, (r: unknown) => Promise<void>> {
+  const methods = new Map<string, (r: unknown) => Promise<void>>();
+  registerMemorySystemsRpcs({
+    registerGatewayMethod(name: string, handler: (r: unknown) => Promise<void>) {
+      methods.set(name, handler);
+    },
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  } as never);
+  return methods;
+}
+
+async function call(method: string, params: Record<string, unknown> = {}): Promise<{ ok: boolean; payload: any }> {
+  const handler = handlers().get(method);
+  if (!handler) throw new Error(`${method} was not registered`);
+  let response: { ok: boolean; payload: any } | undefined;
+  await handler({
+    params,
+    respond(ok: boolean, payload: unknown) { response = { ok, payload }; },
+    context: { broadcast: vi.fn() },
+  } as never);
+  if (!response) throw new Error(`${method} did not respond`);
+  return response;
+}
+
+beforeEach(() => {
+  for (const fn of Object.values(store)) fn.mockReset();
+  for (const fn of Object.values(engram)) fn.mockReset();
+  for (const fn of Object.values(foldRuntime)) fn.mockReset();
+  emitMemorySystemsUpdated.mockReset();
+  store.getMemorySystem.mockReturnValue(null);
+});
+
+afterEach(() => { vi.clearAllMocks(); });
+
+describe("the memory_systems RPC registration", () => {
+  it("registers exactly these twenty-two methods", () => {
+    // The census the cutover is checked against: every one of these becomes a
+    // `coreGatewayHandlers` key, joins `method-scopes.ts`, and appears in the
+    // advertised list. A name lost in the move fails here first.
+    expect([...handlers().keys()].sort()).toEqual([...ALL_METHODS].sort());
+  });
+});
+
+describe("memory_systems refusals that no suite named", () => {
+  it("register requires the three identifying fields", async () => {
+    const { ok, payload } = await call("memory_systems.register", { slug: "s" });
+    expect(ok).toBe(false);
+    expect(payload).toEqual({ error: "slug, workspace_path, and system_root are required" });
+    expect(store.registerMemorySystem).not.toHaveBeenCalled();
+  });
+
+  it("scan and trash_list both require a non-empty workspace_paths[]", async () => {
+    expect((await call("memory_systems.scan", {})).payload)
+      .toEqual({ error: "workspace_paths[] is required" });
+    // A list of non-strings is an empty list, not a scan of nothing in particular.
+    expect((await call("memory_systems.scan", { workspace_paths: [1, 2] })).payload)
+      .toEqual({ error: "workspace_paths[] is required" });
+    expect((await call("memory_systems.trash_list", {})).payload)
+      .toEqual({ error: "workspace_paths[] is required" });
+    expect(store.scanForMemorySystems).not.toHaveBeenCalled();
+    expect(store.listTrashedMemorySystems).not.toHaveBeenCalled();
+  });
+
+  it("set_title requires a slug and a title that is a string, empty included", async () => {
+    expect((await call("memory_systems.set_title", { slug: "s" })).payload)
+      .toEqual({ error: "slug and title are required" });
+    // "" is a legitimate title (clearing it); only a non-string is refused.
+    store.setMemorySystemTitle.mockReturnValue({ slug: "s", title: "" });
+    expect((await call("memory_systems.set_title", { slug: "s", title: "" })).ok).toBe(true);
+  });
+
+  it("trash_purge requires both halves of the path it will delete", async () => {
+    expect((await call("memory_systems.trash_purge", { workspace_path: "/srv/w" })).payload)
+      .toEqual({ error: "workspace_path and dir_name are required" });
+    expect(store.resolveTrashedMemorySystemPath).not.toHaveBeenCalled();
+  });
+
+  it("settings_get and settings_set refuse a missing slug, then a missing system", async () => {
+    expect((await call("memory_systems.settings_get", {})).payload).toEqual({ error: "missing slug" });
+    expect((await call("memory_systems.settings_set", { slug: "s" })).payload)
+      .toEqual({ error: "slug and settings are required" });
+
+    store.getMemorySystem.mockReturnValue(null);
+    expect((await call("memory_systems.settings_get", { slug: "gone" })).payload)
+      .toEqual({ error: "memory system not found: gone" });
+    expect((await call("memory_systems.settings_set", { slug: "gone", settings: {} })).payload)
+      .toEqual({ error: "memory system not found: gone" });
+  });
+
+  it("attach_fold, fold_status and set_fold_project refuse a missing slug", async () => {
+    expect((await call("memory_systems.attach_fold", {})).payload).toEqual({ error: "missing slug" });
+    expect((await call("memory_systems.fold_status", {})).payload).toEqual({ error: "missing slug" });
+    expect((await call("memory_systems.set_fold_project", {})).payload).toEqual({ error: "slug is required" });
+  });
+
+  it("the fold runtime verbs use a coded refusal, not a bare sentence", async () => {
+    // These three answer a UI that switches on `error`; the others predate that
+    // and answer prose. Both shapes are contracts and neither is tidied here.
+    for (const method of ["memory_systems.fold_pause", "memory_systems.fold_reindex", "memory_systems.fold_usage"]) {
+      expect((await call(method, { slug: "   " })).payload)
+        .toEqual({ error: "slug_required", message: "slug is required" });
+    }
+  });
+
+  it("fold_pause validates `until` and fold_usage validates `range` before any runtime call", async () => {
+    expect((await call("memory_systems.fold_pause", { slug: "s", until: 123 })).payload)
+      .toEqual({ error: "invalid_until", message: "until must be an RFC 3339 timestamp or null" });
+    expect((await call("memory_systems.fold_usage", { slug: "s", range: "30d" })).payload)
+      .toEqual({ error: "invalid_range", message: "range must be 24h or 7d" });
+    expect(foldRuntime.runtimeForMemory).not.toHaveBeenCalled();
+  });
+});
+
+describe("memory_systems writes announce themselves", () => {
+  it("register emits memory_systems.updated for the new slug", async () => {
+    store.registerMemorySystem.mockReturnValue({ slug: "fresh" });
+    const { ok } = await call("memory_systems.register", {
+      slug: "fresh", workspace_path: "/srv/w", system_root: "/srv/w/fresh",
+    });
+
+    expect(ok).toBe(true);
+    expect(emitMemorySystemsUpdated).toHaveBeenCalledWith("fresh", { action: "register" });
+  });
+
+  it("scan announces only when it actually registered something", async () => {
+    store.scanForMemorySystems.mockReturnValue({ registered: [], skipped: ["a"] });
+    await call("memory_systems.scan", { workspace_paths: ["/srv/w"] });
+    // A sweep that found nothing new must not wake every UI listening.
+    expect(emitMemorySystemsUpdated).not.toHaveBeenCalled();
+
+    store.scanForMemorySystems.mockReturnValue({ registered: ["b"], skipped: [] });
+    await call("memory_systems.scan", { workspace_paths: ["/srv/w"] });
+    expect(emitMemorySystemsUpdated).toHaveBeenCalledWith("*", {
+      action: "scan",
+      report: { registered: ["b"], skipped: [] },
+    });
+  });
+
+  it("set_title and settings_set announce their own slug", async () => {
+    store.setMemorySystemTitle.mockReturnValue({ slug: "s", title: "New" });
+    await call("memory_systems.set_title", { slug: "s", title: "New" });
+    expect(emitMemorySystemsUpdated).toHaveBeenCalledWith("s", { action: "set_title" });
+
+    emitMemorySystemsUpdated.mockClear();
+    store.getMemorySystem.mockReturnValue({ slug: "s" });
+    engram.writeCoordinatedMemorySettings.mockResolvedValue({ sleep: { enabled: true } });
+    const { ok, payload } = await call("memory_systems.settings_set", { slug: "s", settings: { sleep: { enabled: true } } });
+    expect(ok).toBe(true);
+    expect(payload).toEqual({ ok: true, settings: { sleep: { enabled: true } } });
+    expect(emitMemorySystemsUpdated).toHaveBeenCalledWith("s", { action: "settings_set" });
+  });
+
+  it("trash_purge deletes the resolved path and announces the purge", async () => {
+    store.resolveTrashedMemorySystemPath.mockReturnValue("/srv/w/.trash/old");
+    const { ok, payload } = await call("memory_systems.trash_purge", {
+      workspace_path: "/srv/w", dir_name: "old",
+    });
+
+    // The path is RESOLVED, never taken from the caller: dir_name is attacker
+    // -controlled in the sense that a UI supplies it, and the resolver is what
+    // keeps a purge inside the workspace's own trash.
+    expect(store.resolveTrashedMemorySystemPath).toHaveBeenCalledWith("/srv/w", "old");
+    expect(ok).toBe(true);
+    expect(payload).toEqual({ ok: true, path: "/srv/w/.trash/old" });
+    expect(emitMemorySystemsUpdated).toHaveBeenCalledWith("*", {
+      action: "trash_purge",
+      path: "/srv/w/.trash/old",
+    });
+  });
+
+  it("settings_get reads through the coordinator bridge for the row's own slug", async () => {
+    store.getMemorySystem.mockReturnValue({ slug: "canonical" });
+    engram.readCoordinatedMemorySettings.mockResolvedValue({ sleep: { enabled: false } });
+    const { ok, payload } = await call("memory_systems.settings_get", { slug: "Canonical" });
+
+    expect(ok).toBe(true);
+    // The ROW's slug, not the caller's spelling.
+    expect(engram.readCoordinatedMemorySettings).toHaveBeenCalledWith("canonical");
+    expect(payload).toEqual({ settings: { sleep: { enabled: false } } });
+  });
+});
