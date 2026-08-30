@@ -13,8 +13,9 @@
  */
 
 import * as nodePath from "node:path";
-import { arePromptCataloguesHidden, getCacheSharedSkillNames } from "easy/plugin-sdk/easy-prompt-config";
-import type { ResolvedSkillVisibility } from "easy/plugin-sdk/easy-skills-visibility";
+// Moved out of `plugin/src/skills-prompt-builder.ts` by plugin-migration chunk 22, body verbatim.
+import { arePromptCataloguesHidden, getCacheSharedSkillNames } from "../prompt-config/config.js";
+import type { ResolvedSkillVisibility } from "../skills/visibility.js";
 
 /**
  * Strip YAML frontmatter from a SKILL.md file, returning only the body.
@@ -32,7 +33,7 @@ function stripFrontmatter(content: string): string {
  * "## Force-loaded Skills" wrapper, no per-skill `### <name>` dividers.
  * Each skill's body is rendered as-is, separated by blank lines, in the
  * order supplied by the caller (nano-* first, then everything else --
- * see skills-visibility.ts).
+ * see agents/skills/visibility-resolve.ts).
  *
  * Rendering this way means the LLM reads force-loaded content as ordinary
  * system prompt material. That keeps sandbox kernels coherent (they don't

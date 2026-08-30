@@ -13,7 +13,7 @@ import {
   detectAssistantImages,
   rewriteImageBlocks,
   saveAssistantImages,
-} from "../../plugin/src/assistant-images.js";
+} from "../../easyclaw/src/sessions/assistant-images.js";
 
 const PNG_B64 = Buffer.from("png-bytes").toString("base64");
 const JPG_B64 = Buffer.from("jpg-bytes").toString("base64");

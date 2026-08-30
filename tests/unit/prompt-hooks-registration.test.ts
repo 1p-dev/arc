@@ -5,17 +5,18 @@
  * Hooks are ordered at boot: `plugin/index.ts` calls the installers in a fixed
  * sequence and each installer registers a fixed set of hook names with fixed
  * options. The gateway runs same-named hooks in registration order, so both
- * the set and the order are contracts. The installers move behind a seam and
- * `plugin/index.ts` keeps calling them from the same lines, so this pin reads
- * the same on both sides of the move.
+ * the set and the order are contracts. Since chunk 22 the three prompt hooks
+ * register from core (easyclaw/src/plugins/core-registrations.ts); each
+ * installer's own set stays what it was, and the runner appends the core
+ * registrations after the plugin's.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import { installAgentBootstrapHook } from "../../plugin/src/hooks/agent-bootstrap.js";
-import { installAssistantImagesHook } from "../../plugin/src/hooks/assistant-images.js";
-import { installPromptBuilderHook } from "../../plugin/src/hooks/prompt-builder.js";
+import { installAgentBootstrapHook } from "../../easyclaw/src/agents/prompt/bootstrap-hook.js";
+import { installAssistantImagesHook } from "../../easyclaw/src/sessions/assistant-images-hooks.js";
+import { installPromptBuilderHook } from "../../easyclaw/src/agents/prompt/builder-hook.js";
 
 type Call = { kind: "on" | "registerHook"; name: string; options?: unknown };
 
@@ -86,19 +87,22 @@ describe("each installer's registration set", () => {
 });
 
 describe("the install order in plugin/index.ts", () => {
-  it("keeps the three installers in their places among the other hook installers", () => {
+  it("keeps the plugin-registered installers in their places, and no longer installs the three core-registered hooks", () => {
     const source = readFileSync(join(process.cwd(), "..", "plugin", "index.ts"), "utf8");
     const body = source.slice(source.indexOf("register(api"));
+    // The three moved to core (easyclaw/src/plugins/core-registrations.ts) and
+    // are appended after these by the runner; core-registrations.test.ts pins
+    // that the per-event order reads as it did when they were installed here.
+    for (const gone of ["installAgentBootstrapHook", "installAssistantImagesHook", "installPromptBuilderHook"]) {
+      expect(source, `${gone} is not installed from the plugin any more`).not.toContain(gone);
+    }
     const expected = [
-      "installAgentBootstrapHook(api)",
       "installUnattendedPromiseGuard(api)",
       "installSilentExitReminderHook(api)",
       "installWorkerLedgerHooks(api)",
       "installLlmCaptureHooks(api)",
       "installPassthroughHook(api)",
       "installSessionIndexHooks(api)",
-      "installAssistantImagesHook(api)",
-      "installPromptBuilderHook(api)",
     ];
     const positions = expected.map((call) => {
       const first = body.indexOf(call);

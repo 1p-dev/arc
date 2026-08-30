@@ -1,3 +1,6 @@
+// Moved out of `plugin/src/system-paths-prompt.ts` by plugin-migration chunk 22, body verbatim;
+// its bytes are pinned in tests/unit/system-paths-prompt.test.ts and the prompt-builder pins.
+
 export interface SystemPathPromptOptions {
   stateDir: string;
   configFile: string;

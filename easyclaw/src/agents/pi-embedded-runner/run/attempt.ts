@@ -1,5 +1,9 @@
 import fs from "node:fs/promises";
 import os from "node:os";
+// The gateway's own prompt hooks register onto the hook runner from here (plugin-migration
+// chunk 22): this is the module that asks the runner for `before_prompt_build`, and no
+// plugin-sdk seam reaches it, so the builder's cone stays out of every plugin's graph.
+import "../../prompt/register-core-hooks.js";
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import {

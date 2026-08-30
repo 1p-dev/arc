@@ -1,15 +1,18 @@
+// Moved out of `plugin/src/hooks/prompt-builder.ts` by plugin-migration chunk 22, body verbatim:
+// every `easy/plugin-sdk/*` seam import became the gateway module the seam re-exported, the
+// plugin's own relative imports became this directory's siblings, the shipped release-notes
+// directory comes from the gateway fact (update-gate/shipped-updates-dir.ts, ruling R2) and
+// the disk safeguard is read through jobs/orchestrator/disk-safeguard.ts (chunk 19's module).
+// Its bytes are pinned per section in tests/unit/prompt-builder-bytes.test.ts.
 import * as fs from "fs/promises";
 import * as nodeFs from "node:fs";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import type { DiskSafeguardStatus } from "easy/plugin-sdk/resource-monitor";
-import { configHomePath, getConfigPath, getStateDir } from "easy/plugin-sdk/easy-paths";
-import {
-  resolveAgentWorkspaceDirSync,
-  resolveDefaultAgentId,
-} from "easy/plugin-sdk/easy-agent-workspace";
+import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { DiskSafeguardStatus } from "../../infra/resource-disk.js";
+import { easyConfigHomePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
+import { resolveAgentWorkspaceDirSync, resolveDefaultAgentId } from "../registry/agent-workspace.js";
 
-import type { Run } from "easy/plugin-sdk/easy-orchestration";
+import type { Run } from "../../orchestration/types.js";
 import {
   STANDARD_BOOTSTRAP_FILES,
   FORCE_DISABLED_FILES,
@@ -19,71 +22,68 @@ import {
   isBootstrapFileEnabled,
   shouldSuppressBasePrompt,
   getCustomBasePrompt,
-} from "easy/plugin-sdk/easy-prompt-config";
-import { resolveRoleHint } from "easy/plugin-sdk/easy-prompt-capture";
-import { resolveSkillVisibility } from "easy/plugin-sdk/easy-skills-visibility";
-import { resolveSkillWithContext } from "easy/plugin-sdk/easy-skills";
+} from "../prompt-config/config.js";
+import { resolveRoleHint } from "../prompt-config/roles.js";
+import { resolveSkillVisibility } from "../skills/visibility-resolve.js";
+import { resolveSkillWithContext } from "../skills/resolution.js";
 import {
   consumeNotFoundWarning,
-  gatherToolVisibilityTurnInputs,
-  resolveToolVisibility,
-} from "easy/plugin-sdk/easy-tool-visibility";
-import {
-  getPreloadSkills,
-  isAgentSandboxed,
-  recordPromptBuildPhase,
-  turnTimingEnabled,
-} from "easy/plugin-sdk/easy-agents";
-import { readAgentEntryFile } from "easy/plugin-sdk/easy-config";
-import { buildHintedToolsSection, buildToolsetsSection } from "../tools-prompt-builder.js";
-import {
-  buildCacheOrderedSkillSections,
-  buildForceLoadedSection,
-} from "../skills-prompt-builder.js";
-import { buildPrimaryMemoryReadSection } from "../primary-memory-prompt.js";
-import {
-  detectPromptSource,
-  resolveGatewayChannelForPrompt,
-} from "easy/plugin-sdk/easy-routing";
-import { buildSurfaceContext, hasDynamicSurface } from "easy/plugin-sdk/easy-sessions";
-import { buildConversationModeContext } from "easy/plugin-sdk/easy-voice";
-import {
-  buildFlowEditorDirective,
-  buildForgeSessionDirective,
-  isFlowEditorSession,
-  isForgeSession,
-} from "easy/plugin-sdk/easy-session-directives";
+} from "../tools/policy/failure-loop-tracker.js";
+import { gatherToolVisibilityTurnInputs, resolveToolVisibility } from "../tools/policy/turn-visibility.js";
+import { getPreloadSkills } from "../registry/profiles.js";
+import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
+import { recordPromptBuildPhase, turnTimingEnabled } from "../pi-embedded-runner/turn-timing-hooks.js";
+import { readAgentEntryFile } from "../../config/agent-files.js";
+import { buildHintedToolsSection, buildToolsetsSection } from "./tools-sections.js";
+import { buildCacheOrderedSkillSections, buildForceLoadedSection } from "./skills-sections.js";
+import { buildPrimaryMemoryReadSection } from "./primary-memory.js";
+import { detectPromptSource } from "../../routing/prompt-source.js";
+import { resolveGatewayChannelForPrompt } from "../../routing/session-key-channel.js";
+import { buildSurfaceContext, hasDynamicSurface } from "../../sessions/surface-presence.js";
+import { buildConversationModeContext } from "../../voice/conversation-modes.js";
+import { buildForgeSessionDirective, isForgeSession } from "../session-directives/forge.js";
+import { buildFlowEditorDirective, isFlowEditorSession } from "../session-directives/flow-editor.js";
 import {
   hasPendingLargeUploads,
   getPendingLargeUploadsForDir,
   renderLargeUploadSection,
-} from "easy/plugin-sdk/easy-workspaces";
-import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "easy/plugin-sdk/easy-flowdown";
-import { getLatestUserText, hasSiteContextMarker } from "../prompt-helpers.js";
-import { buildMainUpdateDirective } from "easy/plugin-sdk/update-gate";
-import { resolveShippedUpdatesDir } from "../updates.js";
-import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
-import { buildComponentVersionsSection } from "easy/plugin-sdk/easy-component-versions";
-import { buildSystemPathPromptSections } from "../system-paths-prompt.js";
-import { isCoordinatorAgent, isOrchestrationAgent } from "easy/plugin-sdk/easy-tool-registry";
-import { listJobs, listRuns, listTasks, saveJob, updateRun } from "easy/plugin-sdk/easy-jobs";
+} from "../../workspaces/large-upload-tracker.js";
+import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
+import { getLatestUserText, hasSiteContextMarker } from "./helpers.js";
+import { buildMainUpdateDirective } from "../../update-gate/gate.js";
+import { resolveEasyShippedUpdatesDir } from "../../update-gate/shipped-updates-dir.js";
+import { getEasyBuildInfo } from "../../platform/build-info.js";
+import { buildComponentVersionsSection } from "../../platform/component-versions.js";
+import { buildSystemPathPromptSections } from "./system-paths.js";
+import { isCoordinatorAgent, isOrchestrationAgent } from "../tools/registry/tool-schemas.js";
+import { listJobs, saveJob } from "../../jobs/store/jobs.js";
+import { listRuns, updateRun } from "../../jobs/store/runs.js";
+import { listTasks } from "../../jobs/store/tasks.js";
 import {
   buildCoordinatorContext,
-  buildJobSystemPrompt,
   buildTaskWorkerContext,
   ensureJobWorkspace,
   ensureJobWorkspaceSelection,
   escapeRegex,
   isActiveJob,
   readPlanFile,
-} from "easy/plugin-sdk/easy-jobs-core";
-import { buildSandboxStatusLine } from "easy/plugin-sdk/easy-job-sandbox";
-import { readFileCached } from "easy/plugin-sdk/easy-infra";
-import { readCachedDiskSafeguardStatus } from "easy/plugin-sdk/easy-jobs-orchestration";
+} from "../../jobs/model/coordination-context.js";
+import { buildJobSystemPrompt } from "../../jobs/model/prompt.js";
+import { buildSandboxStatusLine } from "../../orchestration/sandbox-constraints.js";
+import { readFileCached } from "../../infra/file-cache.js";
+import { readCachedDiskSafeguardStatus } from "../../jobs/orchestrator/disk-safeguard.js";
 import {
   buildPersistentInstructionsSection,
   rendersInstructionHierarchy,
-} from "easy/plugin-sdk/easy-instruction-files";
+} from "../prompt-config/instruction-files.js";
+import { loadSandboxKnowledge } from "../sandbox/knowledge.js";
+
+// The seam names the plugin bound, kept as local aliases so the body below reads verbatim.
+const configHomePath = easyConfigHomePath;
+const getConfigPath = resolveEasyConfigPath;
+const getStateDir = resolveEasyStateDir;
+const getBuildInfo = getEasyBuildInfo;
+const resolveShippedUpdatesDir = resolveEasyShippedUpdatesDir;
 
 const DISK_SAFEGUARD_SKILL = "heal-diskspace";
 const DISK_SAFEGUARD_DIRECTIVE_LINES = [
@@ -1025,7 +1025,6 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     let sandboxKnowledge: string | null = null;
     if (agentEntry?.sandbox) {
       try {
-        const { loadSandboxKnowledge } = await import("easy/plugin-sdk/easy-sandbox-knowledge");
         const result = await loadSandboxKnowledge(workspaceDir);
         sandboxKnowledge = result?.content ?? null;
       } catch {

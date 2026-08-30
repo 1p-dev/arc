@@ -8,15 +8,15 @@
 import { describe, expect, it } from "vitest";
 
 const SURFACE: Record<string, string[]> = {
-  "../../plugin/src/hooks/prompt-builder.js": ["installPromptBuilderHook"],
-  "../../plugin/src/hooks/agent-bootstrap.js": ["installAgentBootstrapHook"],
-  "../../plugin/src/hooks/assistant-images.js": ["installAssistantImagesHook"],
-  "../../plugin/src/assistant-images.js": ["detectAssistantImages", "rewriteImageBlocks", "saveAssistantImages"],
-  "../../plugin/src/skills-prompt-builder.js": ["buildCacheOrderedSkillSections", "buildForceLoadedSection", "buildHintedSection"],
-  "../../plugin/src/tools-prompt-builder.js": ["buildHintedToolsSection", "buildToolsetsSection"],
-  "../../plugin/src/system-paths-prompt.js": ["buildSystemPathPromptSections"],
-  "../../plugin/src/primary-memory-prompt.js": ["PRIMARY_MEMORY_READ_NOTE", "buildPrimaryMemoryReadSection"],
-  "../../plugin/src/prompt-helpers.js": ["getLatestUserText", "hasSiteContextMarker"],
+  "../../easyclaw/src/agents/prompt/builder-hook.js": ["installPromptBuilderHook"],
+  "../../easyclaw/src/agents/prompt/bootstrap-hook.js": ["installAgentBootstrapHook"],
+  "../../easyclaw/src/sessions/assistant-images-hooks.js": ["installAssistantImagesHook"],
+  "../../easyclaw/src/sessions/assistant-images.js": ["detectAssistantImages", "rewriteImageBlocks", "saveAssistantImages"],
+  "../../easyclaw/src/agents/prompt/skills-sections.js": ["buildCacheOrderedSkillSections", "buildForceLoadedSection", "buildHintedSection"],
+  "../../easyclaw/src/agents/prompt/tools-sections.js": ["buildHintedToolsSection", "buildToolsetsSection"],
+  "../../easyclaw/src/agents/prompt/system-paths.js": ["buildSystemPathPromptSections"],
+  "../../easyclaw/src/agents/prompt/primary-memory.js": ["PRIMARY_MEMORY_READ_NOTE", "buildPrimaryMemoryReadSection"],
+  "../../easyclaw/src/agents/prompt/helpers.js": ["getLatestUserText", "hasSiteContextMarker"],
 };
 
 describe("the prompt builder's export surface", () => {

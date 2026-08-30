@@ -1,7 +1,8 @@
 /**
  * Build the `## Available Tools` section for the system prompt.
  *
- * Mirrors plugin/src/skills-prompt-builder.ts. The hinted set is rendered as
+ * Mirrors skills-sections.ts beside it. Moved out of `plugin/src/tools-prompt-builder.ts` by
+ * plugin-migration chunk 22, body verbatim. The hinted set is rendered as
  * a compact `name -- description` markdown table. The agent sees the
  * surface area without paying for each schema in the API tools field; when
  * it wants to actually call one, it runs `tools_load` (or `tools_search`
@@ -12,9 +13,9 @@
  * prompt.
  */
 
-import { arePromptCataloguesHidden } from "easy/plugin-sdk/easy-prompt-config";
-import type { ResolvedToolVisibility } from "easy/plugin-sdk/tool-policy";
-import { listToolsets } from "easy/plugin-sdk/easy-tool-registry";
+import { arePromptCataloguesHidden } from "../prompt-config/config.js";
+import type { ResolvedToolVisibility } from "../tools/policy/visibility.js";
+import { listToolsets } from "../tools/registry/toolsets.js";
 
 /**
  * Render the hinted tools as a markdown table. Returns "" when the list

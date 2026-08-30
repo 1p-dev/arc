@@ -13,15 +13,13 @@
  *
  * Doubles are aimed at the GATEWAY modules the builder binds (the
  * `easy/plugin-sdk/*` seams re-export them with live bindings), so the same
- * doubles bite before and after the move. Three specifiers name modules that
- * move with this chunk and are re-pointed in the move commit:
- * `plugin/src/hooks/prompt-builder.js` (the subject),
- * `plugin/src/component-versions.js` (driven, not doubled; the gateway's
- * `platform/component-versions.js` since series 1). The disk safeguard is
+ * doubles bite before and after the move; the subject moved with them
+ * (`easyclaw/src/agents/prompt/builder-hook.js`) and the pins did not change.
+ * The component-versions cache is driven, not doubled; the disk safeguard is
  * read through the gateway's `jobs/orchestrator/disk-safeguard.js`, which
  * wraps `infra/resource-monitor.js`, doubled here. `plugin/src/updates.js` is
- * imported for the shipped-notes directory equality, which the R2 cut turns
- * into a canon fact.
+ * imported for the shipped-notes directory equality with the gateway fact the
+ * builder now reads (ruling R2).
  */
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -335,22 +333,16 @@ vi.mock("../../easyclaw/src/jobs/model/prompt.js", async (importOriginal) => ({
   buildJobSystemPrompt: async (job: any, run: any, role: string, plan: string) =>
     `[JOB SYSTEM PROMPT job=${job.id} run=${run.id} role=${role} plan=${plan}]`,
 }));
-// The builder reaches this loader by a DYNAMIC import of the seam; the alias
-// this lane resolves it at is not the gateway source, so the seam is doubled
-// too, from the same state. The gateway builder imports the module directly.
-vi.mock("easy/plugin-sdk/easy-sandbox-knowledge", () => ({
-  loadSandboxKnowledge: async () =>
-    state.sandboxKnowledge === null ? null : { content: state.sandboxKnowledge, files: [] },
-}));
 vi.mock("../../easyclaw/src/agents/sandbox/knowledge.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../easyclaw/src/agents/sandbox/knowledge.js")>()),
   loadSandboxKnowledge: async () =>
     state.sandboxKnowledge === null ? null : { content: state.sandboxKnowledge, files: [] },
 }));
 
-import { installPromptBuilderHook } from "../../plugin/src/hooks/prompt-builder.js";
+import { installPromptBuilderHook } from "../../easyclaw/src/agents/prompt/builder-hook.js";
 import { registerComponentVersionsRpc } from "../../easyclaw/src/platform/component-versions.js";
 import { resolveShippedUpdatesDir } from "../../plugin/src/updates.js";
+import { resolveEasyShippedUpdatesDir } from "../../easyclaw/src/update-gate/shipped-updates-dir.js";
 import { getCacheSharedSkillNames, getEffectiveToolsConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
 import { forgeActiveSessions } from "../../easyclaw/src/agents/session-directives/forge.js";
 import { flowEditorSessions } from "../../easyclaw/src/agents/session-directives/flow-editor.js";
@@ -904,18 +896,24 @@ describe("custom mode: every section, in order, byte for byte", () => {
     ]);
   });
 
-  it("asks the update gate with the default agent's workspace, the build version and the plugin's shipped-notes directory", async () => {
+  it("asks the update gate with the default agent's workspace, the build version and the gateway's shipped-notes directory", async () => {
     fullFixture();
     await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
+    // The gateway fact (ruling R2). On the image and on bare metal it is the
+    // directory the plugin's own adjacency answer names, pinned per layout in
+    // easyclaw/src/update-gate/shipped-updates-dir.test.ts; in a source
+    // checkout that ships no plugin/version-updates both name an absent
+    // directory, and only then can the strings differ.
     expect(state.updateGateCalls).toEqual([
       {
         mainWorkspace: ASSISTANT_WS,
         currentVersion: "0.3.999",
-        shippedUpdatesDir: resolveShippedUpdatesDir(),
+        shippedUpdatesDir: resolveEasyShippedUpdatesDir(),
         sessionKey: ASSISTANT_SESSION,
       },
     ]);
+    expect(resolveEasyShippedUpdatesDir().endsWith(`${nodePath.sep}version-updates`)).toBe(true);
     expect(resolveShippedUpdatesDir().endsWith(`${nodePath.sep}version-updates`)).toBe(true);
   });
 

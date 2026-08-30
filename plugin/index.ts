@@ -14,13 +14,10 @@ import { registerTraceCommand } from "./src/register/trace-command.js";
 import { registerHttpRoutes } from "./src/register/http-routes.js";
 
 // Hooks
-import { installAgentBootstrapHook } from "./src/hooks/agent-bootstrap.js";
 import { installSilentExitReminderHook } from "./src/silent-exit-reminder.js";
 import { installUnattendedPromiseGuard } from "./src/unattended-promise-guard.js";
 import { installLlmCaptureHooks } from "easy/plugin-sdk/easy-llm-capture-hooks";
 import { installPassthroughHook } from "easy/plugin-sdk/easy-operator-channel";
-import { installAssistantImagesHook } from "./src/hooks/assistant-images.js";
-import { installPromptBuilderHook } from "./src/hooks/prompt-builder.js";
 import { installWorkerLedgerHooks } from "easy/plugin-sdk/easy-jobs-orchestration";
 
 // RPC groups (one module per `<namespace>.*`)
@@ -198,8 +195,6 @@ const teamOrchestration = {
     // HTTP routes moved to src/register/http-routes.ts.
     bootTimeSync("register:http-routes", () => registerHttpRoutes(api, stateDir));
 
-    // agent:bootstrap hook moved to src/hooks/agent-bootstrap.ts.
-    installAgentBootstrapHook(api);
 
     // Keep user-facing background-work claims tied to a coordinator or helper
     // turn that the gateway durably accepted during this conversation turn.
@@ -428,18 +423,11 @@ const teamOrchestration = {
 
     // session_start/end + session_index before_message_write + llm_output token
     // tracking: the gateway's installer (easyclaw src/sessions/session-index-hooks.ts),
-    // registered here through the seam until chunk 22 decides how core registers hooks.
+    // registered here through the seam. The prompt builder, the agent:bootstrap
+    // filter and the assistant-image hooks register from core since chunk 22
+    // (easyclaw src/plugins/core-registrations.ts), appended after these in the
+    // runner, so this line keeps its place in the order.
     installSessionIndexHooks(api);
-
-    // Assistant image extraction (llm_output saver + before_message_write manifest)
-    // moved to src/hooks/assistant-images.ts.
-    installAssistantImagesHook(api);
-
-    // Big system-prompt builder hook lives in src/hooks/prompt-builder.ts.
-    // Captures phase==="tools" (per-turn tool allow-list) and phase==="context"
-    // (full system prompt construction including job context, skills, bootstrap
-    // files, runtime footer, sandbox knowledge, etc.).
-    installPromptBuilderHook(api);
 
     // Prime the per-agent tool-config cache so the provisioning sweep
     // (ensureCoreAgents) sees operator overrides on startup.

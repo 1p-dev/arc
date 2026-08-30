@@ -1,4 +1,4 @@
-/** Pure helpers used by the before_prompt_build hook. */
+/** Pure helpers used by the before_prompt_build hook. Moved out of `plugin/src/prompt-helpers.ts` by plugin-migration chunk 22, body verbatim. */
 
 export function getLatestUserText(messages: unknown[] | undefined): string {
   if (!Array.isArray(messages)) return "";

@@ -1,7 +1,8 @@
 import * as nodePath from "node:path";
 
-import { readFileCached } from "easy/plugin-sdk/easy-infra";
-import { getPrimaryAgentMemorySystem, type MemorySystemRow } from "easy/plugin-sdk/easy-knowledge";
+// Moved out of `plugin/src/primary-memory-prompt.ts` by plugin-migration chunk 22, body verbatim.
+import { readFileCached } from "../../infra/file-cache.js";
+import { getPrimaryAgentMemorySystem, type MemorySystemRow } from "../../knowledge/memory-systems.js";
 
 export const PRIMARY_MEMORY_READ_NOTE =
   "This is a copy of the READ.md from your primary memory system. " +

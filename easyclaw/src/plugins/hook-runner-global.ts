@@ -7,6 +7,7 @@
 
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { coreTypedHooks, installCoreInternalHooks } from "./core-registrations.js";
 import { createHookRunner, type HookRunner } from "./hooks.js";
 import type { PluginRegistry } from "./registry.js";
 import { getGatewayPluginToolRegistry } from "./runtime.js";
@@ -29,7 +30,10 @@ const state = resolveGlobalSingleton<HookRunnerGlobalState>(hookRunnerGlobalStat
   gatewayHookRegistry: null,
 }));
 
-function createLoggedHookRunner(registry: PluginRegistry): HookRunner {
+function createLoggedHookRunner(
+  registry: PluginRegistry,
+  options: { coreHooks?: () => ReturnType<typeof coreTypedHooks> } = {},
+): HookRunner {
   return createHookRunner(registry, {
     logger: {
       debug: (msg) => log.debug(msg),
@@ -37,6 +41,7 @@ function createLoggedHookRunner(registry: PluginRegistry): HookRunner {
       error: (msg) => log.error(msg),
     },
     catchErrors: true,
+    ...(options.coreHooks ? { coreHooks: options.coreHooks } : {}),
   });
 }
 
@@ -48,21 +53,29 @@ function createLoggedHookRunner(registry: PluginRegistry): HookRunner {
  * To avoid losing the gateway-level typed hooks, skip re-initialisation when
  * the existing registry has more typed hooks than the incoming one.
  */
-export function initializeGlobalHookRunner(registry: PluginRegistry): void {
+export function initializeGlobalHookRunner(
+  registry: PluginRegistry,
+  config?: Parameters<typeof installCoreInternalHooks>[0],
+): void {
   const existingTypedHooks = state.registry?.typedHooks?.length ?? 0;
   const incomingTypedHooks = registry.typedHooks?.length ?? 0;
   if (existingTypedHooks > 0 && incomingTypedHooks < existingTypedHooks) {
     return;
   }
 
+  // The gateway's own hooks (plugin-migration chunk 22): the typed ones ride
+  // the global runner, appended after every plugin's; the legacy internal one
+  // registers once, under the config's own gate.
+  installCoreInternalHooks(config);
   state.registry = registry;
-  state.hookRunner = createLoggedHookRunner(registry);
+  state.hookRunner = createLoggedHookRunner(registry, { coreHooks: coreTypedHooks });
 
   const hookCount = registry.hooks.length;
   const typedHookCount = registry.typedHooks?.length ?? 0;
-  if (hookCount > 0 || typedHookCount > 0) {
+  const coreTypedHookCount = coreTypedHooks().length;
+  if (hookCount > 0 || typedHookCount > 0 || coreTypedHookCount > 0) {
     log.info(
-      `hook runner initialized with ${hookCount} registered hooks, ${typedHookCount} typed hooks`,
+      `hook runner initialized with ${hookCount} registered hooks, ${typedHookCount} typed hooks, ${coreTypedHookCount} core typed hooks`,
     );
   }
 }

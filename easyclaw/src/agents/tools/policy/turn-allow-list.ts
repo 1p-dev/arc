@@ -3,7 +3,7 @@
  *
  * Stage-one step 2 of the tool-policy-ownership plan. The plugin's
  * `before_prompt_build` "tools" phase used to compute this list itself
- * (plugin/src/hooks/prompt-builder.ts); now it only GATHERS the inputs it
+ * (now agents/prompt/builder-hook.ts); it only GATHERS the inputs it
  * still holds (prompt-config effective lists, the stored-policy allowlist,
  * session loaded tools, the tool registry names, speak-back mode, the
  * persisted jail floor) and hands them over as `toolVisibilityInputs` on the

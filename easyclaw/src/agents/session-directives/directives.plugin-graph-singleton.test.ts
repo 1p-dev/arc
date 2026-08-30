@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -10,10 +11,10 @@ import { flowEditorSessions, getFlowEditorState, isFlowEditorSession } from "./f
 
 /**
  * These two maps have a writer and a reader on OPPOSITE sides of the plugin
- * loader's second module graph: `rpc/agent-management.ts` sets them, and the
- * `before_prompt_build` hook reads them a turn later. Both are plugin files
- * reaching this module through the seam, so the loader evaluates it a second
- * time in its own registry.
+ * loader's second module graph: `agents/registry/management-rpc.ts` sets them
+ * (gateway code the plugin registers through easy-agent-management, so it
+ * runs in the loader's graph), and the `before_prompt_build` hook reads them
+ * a turn later from core's graph (plugin-migration chunk 22).
  *
  * Two maps would not fail loudly. The RPC would resolve, the prompt builder
  * would find nothing set, and the operator would get a generic assistant with
@@ -21,7 +22,9 @@ import { flowEditorSessions, getFlowEditorState, isFlowEditorSession } from "./f
  * shows up as "the forge chat doesn't know it's a forge chat".
  */
 
-type PluginSdkDirectives = typeof import("../../plugin-sdk/easy-session-directives.js");
+type ForgeModule = typeof import("./forge.js");
+type FlowEditorModule = typeof import("./flow-editor.js");
+type PluginSdkDirectives = ForgeModule & FlowEditorModule;
 
 describe("session directive flags across plugin loader module graphs", () => {
   let pluginGraph: PluginSdkDirectives;
@@ -30,17 +33,21 @@ describe("session directive flags across plugin loader module graphs", () => {
     const modulePath = fileURLToPath(import.meta.url);
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
-    // source, which is what puts a second copy of these modules in its graph.
-    expect(aliasMap["easy/plugin-sdk/easy-session-directives"]?.replace(/\\/g, "/")).toMatch(
-      /\/src\/plugin-sdk\/easy-session-directives\.ts$/,
+    // source. The writer of these maps (agents/registry/management-rpc.ts) is
+    // reached by the plugin through easy-agent-management, so the loader's
+    // graph holds a second copy of both modules; the reader (the prompt
+    // builder) is core since chunk 22 and lives in this graph.
+    expect(aliasMap["easy/plugin-sdk/easy-agent-management"]?.replace(/\\/g, "/")).toMatch(
+      /\/src\/plugin-sdk\/easy-agent-management\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import(
-      "easy/plugin-sdk/easy-session-directives",
-    )) as PluginSdkDirectives;
+    const here = dirname(modulePath);
+    const forge = (await jiti.import(join(here, "forge.ts"))) as ForgeModule;
+    const flowEditor = (await jiti.import(join(here, "flow-editor.ts"))) as FlowEditorModule;
+    pluginGraph = { ...forge, ...flowEditor };
   }, 120_000);
 
   afterEach(() => {

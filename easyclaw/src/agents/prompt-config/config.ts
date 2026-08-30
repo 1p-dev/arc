@@ -586,7 +586,7 @@ export const TOOLS_DISCOVERY_KERNEL = [
  *
  * This is the FALLBACK floor. When the agent's persisted jail allowlist can be
  * read, that list is the authority and this one is clamped to it
- * (plugin/src/hooks/prompt-builder.ts, tools phase), so a narrowed jail never
+ * (agents/prompt/builder-hook.ts, tools phase), so a narrowed jail never
  * advertises a tool the fail-closed invoke gate would then refuse.
  * Enforcement never depends on this list: dispatch is gated by
  * `isToolReachableBySandboxAgent`.

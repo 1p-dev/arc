@@ -1,7 +1,7 @@
 import * as nodePath from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { buildCacheOrderedSkillSections } from "../../plugin/src/skills-prompt-builder.js";
+import { buildCacheOrderedSkillSections } from "../../easyclaw/src/agents/prompt/skills-sections.js";
 
 describe("cache-ordered skill prompt sections", () => {
   it("puts universal force-loaded skills before role and agent-specific skills", () => {

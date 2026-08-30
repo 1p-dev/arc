@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildPrimaryMemoryReadSection,
   PRIMARY_MEMORY_READ_NOTE,
-} from "../../plugin/src/primary-memory-prompt.js";
+} from "../../easyclaw/src/agents/prompt/primary-memory.js";
 
 describe("primary memory prompt section", () => {
   it("loads the owning agent's READ.md with clearly labelled memory identity", async () => {

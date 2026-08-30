@@ -40,11 +40,12 @@ const promptMocks = vi.hoisted(() => ({
   resolveSkill: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/easy-paths", () => ({
-  getConfigPath: () => "/state/openclaw.json",
-  getStateDir: () => "/state",
-  getWorkspacesDir: () => "/workspaces",
-  configHomePath: (...parts: string[]) => ["/oc-home", ...parts].join("/"),
+vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/canon/paths.js")>()),
+  resolveEasyConfigPath: () => "/state/openclaw.json",
+  resolveEasyStateDir: () => "/state",
+  resolveEasyWorkspacesDir: () => "/workspaces",
+  easyConfigHomePath: (...parts: string[]) => ["/oc-home", ...parts].join("/"),
 }));
 
 vi.mock("../../easyclaw/src/agents/prompt-config/config.js", async (importOriginal) => ({
@@ -79,7 +80,8 @@ vi.mock("../../easyclaw/src/agents/skills/visibility-resolve.js", () => ({
   resolveSkillVisibility: async () => promptState.skillsVisibility,
 }));
 
-vi.mock("easy/plugin-sdk/easy-skills", () => ({
+vi.mock("../../easyclaw/src/agents/skills/resolution.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/skills/resolution.js")>()),
   resolveSkillWithContext: promptMocks.resolveSkill,
 }));
 
@@ -87,16 +89,17 @@ vi.mock("../../easyclaw/src/agents/tools/policy/turn-visibility.js", () => ({
   resolveToolVisibility: () => ({ forceLoaded: [], hinted: [], discoverable: [] }),
 }));
 
-vi.mock("easy/plugin-sdk/easy-config", () => ({
+vi.mock("../../easyclaw/src/config/agent-files.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/config/agent-files.js")>()),
   readAgentEntryFile: () => undefined,
 }));
 
-vi.mock("../../plugin/src/tools-prompt-builder.js", () => ({
+vi.mock("../../easyclaw/src/agents/prompt/tools-sections.js", () => ({
   buildHintedToolsSection: () => "## Available Tools\n\nHINTED TOOL CATALOGUE",
   buildToolsetsSection: () => "## Available Toolsets\n\nTOOLSET CATALOGUE",
 }));
 
-vi.mock("../../plugin/src/primary-memory-prompt.js", () => ({
+vi.mock("../../easyclaw/src/agents/prompt/primary-memory.js", () => ({
   buildPrimaryMemoryReadSection: async () => promptState.primaryMemorySection,
 }));
 
@@ -104,13 +107,16 @@ vi.mock("../../easyclaw/src/jobs/orchestrator/disk-safeguard.js", () => ({
   readCachedDiskSafeguardStatus: promptMocks.readDiskSafeguard,
 }));
 
-vi.mock("easy/plugin-sdk/easy-routing", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-routing")>()),
+vi.mock("../../easyclaw/src/routing/prompt-source.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/routing/prompt-source.js")>()),
   detectPromptSource: () => "webchat",
+}));
+vi.mock("../../easyclaw/src/routing/session-key-channel.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/routing/session-key-channel.js")>()),
   resolveGatewayChannelForPrompt: () => "webchat",
 }));
 
-vi.mock("easy/plugin-sdk/easy-sessions", () => ({
+vi.mock("../../easyclaw/src/sessions/surface-presence.js", () => ({
   // A bare factory, not importOriginal: this seam's real module reaches the
   // gateway's system-entry writer and, through it, the channel extensions,
   // which the plugin test lane cannot resolve. So every export is named here
@@ -125,27 +131,32 @@ vi.mock("easy/plugin-sdk/easy-sessions", () => ({
   RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
 }));
 
-vi.mock("easy/plugin-sdk/easy-voice", () => ({
+vi.mock("../../easyclaw/src/voice/conversation-modes.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/voice/conversation-modes.js")>()),
   buildConversationModeContext: () => "",
 }));
 
 // One double, because both directives now come from one seam: a second
 // vi.mock on the same specifier replaces the first, and the forge stubs would
 // vanish silently.
-vi.mock("easy/plugin-sdk/easy-session-directives", () => ({
+vi.mock("../../easyclaw/src/agents/session-directives/forge.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/session-directives/forge.js")>()),
   buildForgeSessionDirective: () => "",
   isForgeSession: () => false,
+}));
+vi.mock("../../easyclaw/src/agents/session-directives/flow-editor.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/session-directives/flow-editor.js")>()),
   buildFlowEditorDirective: () => "",
   isFlowEditorSession: () => false,
 }));
 
-vi.mock("easy/plugin-sdk/easy-tool-visibility", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-visibility")>()),
+vi.mock("../../easyclaw/src/agents/tools/policy/failure-loop-tracker.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/failure-loop-tracker.js")>()),
   consumeNotFoundWarning: () => null,
 }));
 
-vi.mock("easy/plugin-sdk/easy-workspaces", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-workspaces")>()),
+vi.mock("../../easyclaw/src/workspaces/large-upload-tracker.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/workspaces/large-upload-tracker.js")>()),
   hasPendingLargeUploads: () => false,
   getPendingLargeUploadsForDir: () => [],
   renderLargeUploadSection: () => "",
@@ -155,37 +166,48 @@ vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks-prompt.js", () => ({
   renderPendingAsksSection: () => "",
 }));
 
-vi.mock("easy/plugin-sdk/update-gate", () => ({
+vi.mock("../../easyclaw/src/update-gate/gate.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/update-gate/gate.js")>()),
   buildMainUpdateDirective: async () => "",
 }));
 
-vi.mock("easy/plugin-sdk/easy-platform", () => ({
-  getBuildInfo: () => ({ version: "test" }),
+vi.mock("../../easyclaw/src/platform/build-info.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/platform/build-info.js")>()),
+  getEasyBuildInfo: () => ({ version: "test", commit: "dev", builtAt: "unknown" }),
 }));
 
 vi.mock("../../easyclaw/src/platform/component-versions.js", () => ({
   buildComponentVersionsSection: () => "",
 }));
 
-vi.mock("easy/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-registry")>()),
+vi.mock("../../easyclaw/src/agents/tools/registry/tool-schemas.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/registry/tool-schemas.js")>()),
   isCoordinatorAgent: () => jobState.coordinator,
   isOrchestrationAgent: () => jobState.orchestration,
 }));
 
-vi.mock("easy/plugin-sdk/easy-jobs", () => ({
+vi.mock("../../easyclaw/src/jobs/store/jobs.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/jobs.js")>()),
   listJobs: async () => jobState.jobs,
-  listRuns: async () => jobState.runs,
-  listTasks: async () => jobState.tasks,
   saveJob: async () => undefined,
+}));
+vi.mock("../../easyclaw/src/jobs/store/runs.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/runs.js")>()),
+  listRuns: async () => jobState.runs,
   updateRun: async () => undefined,
 }));
+vi.mock("../../easyclaw/src/jobs/store/tasks.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/tasks.js")>()),
+  listTasks: async () => jobState.tasks,
+}));
 
-vi.mock("easy/plugin-sdk/easy-jobs-core", () => ({
+vi.mock("../../easyclaw/src/jobs/model/prompt.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/model/prompt.js")>()),
   buildJobSystemPrompt: async () => "",
 }));
 
-vi.mock("easy/plugin-sdk/easy-jobs-core", () => ({
+vi.mock("../../easyclaw/src/jobs/model/coordination-context.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/model/coordination-context.js")>()),
   buildCoordinatorContext: () => "",
   buildTaskWorkerContext: async () => "",
   ensureJobWorkspace: async () => undefined,
@@ -195,21 +217,27 @@ vi.mock("easy/plugin-sdk/easy-jobs-core", () => ({
   readPlanFile: async () => "",
 }));
 
-vi.mock("easy/plugin-sdk/easy-job-sandbox", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-job-sandbox")>()),
+vi.mock("../../easyclaw/src/orchestration/sandbox-constraints.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/orchestration/sandbox-constraints.js")>()),
   buildSandboxStatusLine: () => "",
 }));
 
-vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-agents")>()),
+vi.mock("../../easyclaw/src/agents/pi-embedded-runner/turn-timing-hooks.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/pi-embedded-runner/turn-timing-hooks.js")>()),
   recordPromptBuildPhase: () => undefined,
   turnTimingEnabled: () => false,
+}));
+vi.mock("../../easyclaw/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/sandbox/sandboxed-agents.js")>()),
   isAgentSandboxed: () => promptState.sandboxed,
+}));
+vi.mock("../../easyclaw/src/agents/registry/profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/registry/profiles.js")>()),
   getPreloadSkills: () => [],
 }));
 
-vi.mock("easy/plugin-sdk/easy-infra", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-infra")>()),
+vi.mock("../../easyclaw/src/infra/file-cache.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/infra/file-cache.js")>()),
   readFileCached: async () => null,
 }));
 
@@ -224,7 +252,7 @@ vi.mock("../../easyclaw/src/agents/prompt-config/instruction-files.js", async (i
   buildPersistentInstructionsSection: async () => ({ text: "", scopes: [] }),
 }));
 
-import { installPromptBuilderHook } from "../../plugin/src/hooks/prompt-builder.js";
+import { installPromptBuilderHook } from "../../easyclaw/src/agents/prompt/builder-hook.js";
 
 type PromptResult = { systemPrompt: string; appendFinalSystemContext?: string };
 type PromptHandler = (

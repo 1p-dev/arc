@@ -9,6 +9,8 @@
  * 2. Downloads hosted URLs / decodes data URLs to buffers
  * 3. Saves the buffers to the workspace media directory
  * 4. Returns local paths so the message can be rewritten for persistence
+ *
+ * Moved out of `plugin/src/assistant-images.ts` by plugin-migration chunk 22, body verbatim.
  */
 
 import * as crypto from "crypto";

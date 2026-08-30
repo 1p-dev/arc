@@ -61,7 +61,7 @@ describe("work router surface", () => {
       "utf8",
     );
     const promptBuilderSource = readFileSync(
-      join(root, "plugin/src/hooks/prompt-builder.ts"),
+      join(root, "easyclaw/src/agents/prompt/builder-hook.ts"),
       "utf8",
     );
 

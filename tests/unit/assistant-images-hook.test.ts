@@ -15,7 +15,8 @@ const projectWorkspaceMocks = vi.hoisted(() => ({
 }));
 
 // The hook resolves the workspace id via SQLite; pin it to a constant instead.
-vi.mock("easy/plugin-sdk/easy-jobs-core", () => ({
+vi.mock("../../easyclaw/src/jobs/model/coordination-context.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/model/coordination-context.js")>()),
   resolveWorkspaceIdForLocalPathSync: () => "ws-test",
 }));
 
@@ -23,13 +24,14 @@ vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
   resolveAgentWorkspaceDirSync: workspaceMocks.resolve,
 }));
 
-vi.mock("easy/plugin-sdk/runtime", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+vi.mock("../../easyclaw/src/agents/session-project-workspace.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/session-project-workspace.js")>()),
   resolveSessionProjectWorkspace: projectWorkspaceMocks.resolve,
 }));
 
-import { installAssistantImagesHook } from "../../plugin/src/hooks/assistant-images.js";
+import { installAssistantImagesHook } from "../../easyclaw/src/sessions/assistant-images-hooks.js";
 import { clearFailures } from "../../easyclaw/src/agents/memory/turn-failures.js";
+import { resolveGlobalSingleton } from "../../easyclaw/src/shared/global-singleton.js";
 
 type Handler = (event: any, ctx: any) => any;
 
@@ -67,9 +69,9 @@ const deadManifest = (file: string) =>
 beforeEach(() => {
   vi.useFakeTimers();
   clearFailures(SESSION);
-  // The caches live on globalThis (dual-eval survival); reset between tests.
-  delete (globalThis as any).__assistantImageCache;
-  delete (globalThis as any).__toolMediaCache;
+  // The caches are process-wide slots (one map across both module graphs); empty them between tests.
+  resolveGlobalSingleton(Symbol.for("easy.sessions.assistant-image-cache"), () => new Map()).clear();
+  resolveGlobalSingleton(Symbol.for("easy.sessions.tool-media-cache"), () => new Map()).clear();
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-images-"));
   stagingDir = path.join(tmp, "staging");
@@ -106,6 +108,27 @@ afterEach(() => {
 });
 
 const write = (message: any) => handlers.before_message_write({ message }, ctx);
+
+describe("installing twice in one process (a real boot registers more than once)", () => {
+  it("never throws, and media stashed through the first installation is delivered by the second", () => {
+    const second: Record<string, Handler> = {};
+    expect(() =>
+      installAssistantImagesHook({
+        logger: { info: vi.fn(), warn: vi.fn() },
+        on: (event: string, fn: Handler) => {
+          second[event] = fn;
+        },
+      } as any),
+    ).not.toThrow();
+    const media = stageFile("twice.jpg");
+    // Stashed by the FIRST installation's before_message_write ...
+    handlers.before_message_write({ message: toolResultMsg([media]) }, ctx);
+    // ... delivered by the SECOND's: one cache per process, not per installation.
+    const result = second.before_message_write({ message: assistantMsg("Here it is") }, ctx);
+    expect(result?.message?.content?.[0]?.text).toContain("<chat-attachments>");
+    expect(fs.existsSync(path.join(destDir, "twice.jpg"))).toBe(true);
+  });
+});
 
 describe("assistant-images before_message_write", () => {
   it("does not add a failure wrapper to skill content containing shell error examples", () => {

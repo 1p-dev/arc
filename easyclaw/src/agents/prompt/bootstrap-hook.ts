@@ -1,6 +1,7 @@
+// Moved out of `plugin/src/hooks/agent-bootstrap.ts` by plugin-migration chunk 22, body verbatim.
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import type { OpenClawPluginApi } from "../../plugins/types.js";
 
 import {
   FORCE_DISABLED_FILES,
@@ -8,10 +9,10 @@ import {
   getEnabledCustomFiles,
   getPromptConfigCached,
   isBootstrapFileEnabled,
-} from "easy/plugin-sdk/easy-prompt-config";
-import { resolveRoleHint } from "easy/plugin-sdk/easy-prompt-capture";
-import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
-import { rendersInstructionHierarchy } from "easy/plugin-sdk/easy-instruction-files";
+} from "../prompt-config/config.js";
+import { resolveRoleHint } from "../prompt-config/roles.js";
+import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
+import { rendersInstructionHierarchy } from "../prompt-config/instruction-files.js";
 
 /**
  * Filter and inject bootstrap files based on each agent's prompt config.

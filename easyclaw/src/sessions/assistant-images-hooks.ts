@@ -1,29 +1,31 @@
+// Moved out of `plugin/src/hooks/assistant-images.ts` by plugin-migration chunk 22, body verbatim
+// except the two caches, which sit on process-wide slots (see installAssistantImagesHook).
 import * as fs from "fs";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import type { OpenClawPluginApi } from "../plugins/types.js";
 
 import {
   type SavedAssistantImage,
   detectAssistantImages,
   saveAssistantImages,
-} from "../assistant-images.js";
-import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
-import { resolveSessionProjectWorkspace } from "easy/plugin-sdk/runtime";
+} from "./assistant-images.js";
+import { resolveWorkspaceIdForLocalPathSync } from "../jobs/model/coordination-context.js";
+import { resolveSessionProjectWorkspace } from "../agents/session-project-workspace.js";
 import {
   consumeSuccessHint,
   detectToolFailure,
   TOOL_FAILURE_INLINE_HINT,
   TOOL_SUCCESS_AFTER_FAILURE_HINT,
-} from "easy/plugin-sdk/easy-memory";
+} from "../agents/memory/turn-failures.js";
+import { classifyNotFound, type NotFoundCase } from "../agents/tools/policy/not-found.js";
 import {
-  classifyNotFound,
   getInlineLoopStop,
   matchNotFoundTool,
   recordToolCallOutcome,
   resetFailureLoop,
-  type NotFoundCase,
-} from "easy/plugin-sdk/easy-tool-visibility";
-import { resolveAgentWorkspaceDirSync } from "easy/plugin-sdk/easy-agent-workspace";
+} from "../agents/tools/policy/failure-loop-tracker.js";
+import { resolveAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 /** Flatten a tool-result message body (+ runtime error) to scannable text for
  *  the failure-loop tracker. Covers string and content-array shapes. */
@@ -96,15 +98,17 @@ type PendingEntry<T> = { items: T[]; timer: ReturnType<typeof setTimeout> };
 export function installAssistantImagesHook(api: OpenClawPluginApi): void {
   // Cache of recently saved images keyed by sessionKey, so the sync
   // before_message_write hook can look up what the async llm_output saved.
-  // Use globalThis to share across dual-eval contexts (EasyClaw evaluates
-  // the plugin twice -- hooks vs gateway methods -- with separate closures).
-  const G = globalThis as any;
-  if (!G.__assistantImageCache)
-    G.__assistantImageCache = new Map<string, PendingEntry<SavedAssistantImage>>();
-  if (!G.__toolMediaCache) G.__toolMediaCache = new Map<string, PendingEntry<string>>();
-  const assistantImageCache: Map<string, PendingEntry<SavedAssistantImage>> =
-    G.__assistantImageCache;
-  const toolMediaCache: Map<string, PendingEntry<string>> = G.__toolMediaCache;
+  // One map per process: the two hooks are installed once from core, but the
+  // slot keeps a second module graph (the plugin loader's) reading the same
+  // entries, as the globalThis keys did before the move.
+  const assistantImageCache = resolveGlobalSingleton(
+    Symbol.for("easy.sessions.assistant-image-cache"),
+    () => new Map<string, PendingEntry<SavedAssistantImage>>(),
+  );
+  const toolMediaCache = resolveGlobalSingleton(
+    Symbol.for("easy.sessions.tool-media-cache"),
+    () => new Map<string, PendingEntry<string>>(),
+  );
 
   /**
    * Merge items into a session's pending entry, cancelling any previous expiry

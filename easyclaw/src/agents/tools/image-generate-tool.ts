@@ -820,7 +820,7 @@ export function createImageGenerateTool(options?: {
       if (savedImages.length > 0) {
         // #594: these paths are where the files are RIGHT NOW, and they do not
         // survive the turn. When the next assistant message is written, the
-        // plugin's before_message_write hook (plugin/src/hooks/assistant-images.ts)
+        // before_message_write hook (sessions/assistant-images-hooks.ts)
         // renames tool-generated media into `<workspace>/media/generated/`,
         // keeping the filename, and lists it in that reply's
         // `<chat-attachments>` manifest. An agent that read the line above and

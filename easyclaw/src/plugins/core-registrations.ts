@@ -1,0 +1,179 @@
+/**
+ * Hooks the gateway registers ITSELF, without a plugin api.
+ *
+ * Plugin-migration chunk 22. The three prompt hooks -- the `before_prompt_build`
+ * builder, the `agent:bootstrap` file filter and the assistant-image
+ * `llm_output` / `before_message_write` pair -- are gateway modules now, and
+ * the gateway has no plugin record to hang them on. This module is the
+ * registry they register onto and the recorder that turns their installers
+ * into hook registrations: `on` collects typed registrations into
+ * `coreTypedHooks()`, which the global hook runner appends AFTER every
+ * plugin's typed hooks before its priority sort (so within one priority the
+ * plugins' order holds exactly and each core hook runs where its
+ * plugin-registered copy used to); `registerHook` collects legacy internal
+ * hooks, registered through the same `registerInternalHook` the plugin path
+ * used, under the same `hooks.internal.enabled` gate.
+ *
+ * REGISTRY INVERSION, on purpose. This module names no installer: the hook
+ * runner sits on every plugin-sdk seam's graph (loader -> hook-runner-global),
+ * and a static import of the prompt builder here would drag its whole cone
+ * (jobs, skills, flowdown, knowledge, voice) into every plugin module's
+ * budget. The installers register themselves from `agents/prompt/
+ * register-core-hooks.ts`, which the agent runner and the bootstrap trigger
+ * import for its side effect and which no seam reaches.
+ *
+ * State is on a slot: the plugin loader's second module graph must find the
+ * same registrations, not build a second set. `config` on the recording api
+ * is a live getter over the config the runner was last initialised with.
+ *
+ * What a plugin record gave that this does not: a row in `registry.hooks`
+ * for the `hooks` CLI listing. The bootstrap filter no longer appears there.
+ */
+
+import {
+  registerInternalHook,
+  unregisterInternalHook,
+  type InternalHookHandler,
+} from "../hooks/internal-hooks.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import type { OpenClawPluginApi, PluginHookRegistration } from "./types.js";
+
+/** The plugin id core registrations carry; never a loaded plugin's. */
+export const CORE_HOOK_PLUGIN_ID = "easy-core";
+export const CORE_HOOK_SOURCE = "core";
+
+export type CoreHookInstaller = (api: OpenClawPluginApi) => void;
+
+type LegacyRegistration = { events: string[]; handler: InternalHookHandler; name: string };
+
+type CoreRegistrationsState = {
+  config: OpenClawPluginApi["config"] | undefined;
+  installers: CoreHookInstaller[];
+  typed: PluginHookRegistration[] | null;
+  legacy: LegacyRegistration[] | null;
+  /** How many installers the cached registrations were built from. */
+  builtFrom: number;
+  /** What this module handed registerInternalHook, so a pass can re-register exactly once. */
+  registeredLegacy: Array<{ event: string; handler: InternalHookHandler }>;
+};
+
+const state = resolveGlobalSingleton<CoreRegistrationsState>(
+  Symbol.for("easy.plugins.core-registrations"),
+  () => ({
+    config: undefined,
+    installers: [],
+    typed: null,
+    legacy: null,
+    builtFrom: 0,
+    registeredLegacy: [],
+  }),
+);
+
+function build(): void {
+  if (state.typed && state.legacy && state.builtFrom === state.installers.length) return;
+  const typed: PluginHookRegistration[] = [];
+  const legacy: LegacyRegistration[] = [];
+  const logger = createSubsystemLogger("plugins");
+  const api = {
+    id: CORE_HOOK_PLUGIN_ID,
+    name: CORE_HOOK_PLUGIN_ID,
+    source: CORE_HOOK_SOURCE,
+    get config() {
+      return state.config;
+    },
+    logger,
+    on(hookName: string, handler: unknown, opts?: { priority?: number }) {
+      typed.push({
+        pluginId: CORE_HOOK_PLUGIN_ID,
+        hookName,
+        handler,
+        priority: opts?.priority,
+        source: CORE_HOOK_SOURCE,
+      } as PluginHookRegistration);
+    },
+    registerHook(events: string | string[], handler: unknown, opts?: { name?: string }) {
+      const list = (Array.isArray(events) ? events : [events]).map((e) => e.trim()).filter(Boolean);
+      legacy.push({ events: list, handler: handler as InternalHookHandler, name: opts?.name?.trim() ?? "" });
+    },
+  } as unknown as OpenClawPluginApi;
+  for (const install of state.installers) install(api);
+  state.typed = typed;
+  state.legacy = legacy;
+  state.builtFrom = state.installers.length;
+}
+
+/**
+ * Every activation pass (the plugin loader re-initialises the runner per
+ * pass, and a real boot runs more than one) leaves exactly ONE registration
+ * per legacy hook: what this module registered before is taken out first,
+ * whether or not the internal-hook registry still holds it (the gateway's
+ * sidecar start clears that registry), then the current handlers go in
+ * under the config gate. A repeat is a no-op in effect and never a duplicate
+ * -- `registerInternalHook` itself pushes without looking.
+ */
+function installInternalHooksIfEnabled(): void {
+  for (const { event, handler } of state.registeredLegacy) unregisterInternalHook(event, handler);
+  state.registeredLegacy = [];
+  if (state.config?.hooks?.internal?.enabled !== true) return;
+  build();
+  for (const { events, handler } of state.legacy!) {
+    for (const event of events) {
+      registerInternalHook(event, handler);
+      state.registeredLegacy.push({ event, handler });
+    }
+  }
+}
+
+/**
+ * Register installers (each called once with the recording api). Idempotent
+ * by identity, so a module that registers at import can be imported from
+ * more than one place. Registrations after a build rebuild on the next read;
+ * a legacy hook registered after the runner was initialised is installed
+ * right here, under the same config gate.
+ */
+export function registerCoreHookInstallers(installers: readonly CoreHookInstaller[]): void {
+  let added = false;
+  for (const install of installers) {
+    if (state.installers.includes(install)) continue;
+    state.installers.push(install);
+    added = true;
+  }
+  if (!added) return;
+  state.typed = null;
+  state.legacy = null;
+  installInternalHooksIfEnabled();
+}
+
+/** The typed hooks the gateway registers itself, in the installers' order. */
+export function coreTypedHooks(): PluginHookRegistration[] {
+  build();
+  return state.typed!;
+}
+
+/** The legacy (internal-hook) registrations, for the pins. */
+export function coreLegacyHooks(): ReadonlyArray<{ events: string[]; name: string }> {
+  build();
+  return state.legacy!.map(({ events, name }) => ({ events, name }));
+}
+
+/**
+ * Record the config the runner was initialised with and register the
+ * gateway's legacy internal hooks (`agent:bootstrap`) the way the plugin path
+ * did: through `registerInternalHook`, once per hook, and only when the
+ * config enables the internal hook system.
+ */
+export function installCoreInternalHooks(config: OpenClawPluginApi["config"] | undefined): void {
+  if (config) state.config = config;
+  installInternalHooksIfEnabled();
+}
+
+/** Tests only: forget the installers and the built registrations. */
+export function resetCoreRegistrationsForTests(): void {
+  state.config = undefined;
+  state.installers = [];
+  state.typed = null;
+  state.legacy = null;
+  state.builtFrom = 0;
+  state.registeredLegacy = [];
+}

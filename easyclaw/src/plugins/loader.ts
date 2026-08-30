@@ -773,9 +773,13 @@ function warnAboutUntrackedLoadedPlugins(params: {
   }
 }
 
-function activatePluginRegistry(registry: PluginRegistry, cacheKey: string): void {
+function activatePluginRegistry(
+  registry: PluginRegistry,
+  cacheKey: string,
+  config: OpenClawConfig | undefined,
+): void {
   setActivePluginRegistry(registry, cacheKey);
-  initializeGlobalHookRunner(registry);
+  initializeGlobalHookRunner(registry, config);
 }
 
 type RegistryBuild = {
@@ -1619,7 +1623,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
     const registry = buildRegistryView(generation, { onlyPluginIds, coreGatewayHandlers });
     maybeThrowOnPluginLoadError(registry, options.throwOnLoadError);
     if (installGlobals) {
-      activatePluginRegistry(registry, `${generationKey}::private`);
+      activatePluginRegistry(registry, `${generationKey}::private`, cfg);
     }
     return registry;
   }
@@ -1668,7 +1672,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
   maybeThrowOnPluginLoadError(view, options.throwOnLoadError);
   if (shouldActivate) {
     restoreMemoryPromptSection(generation.memoryPromptBuilder);
-    activatePluginRegistry(view, viewKey);
+    activatePluginRegistry(view, viewKey, cfg);
   }
   return view;
 }

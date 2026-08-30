@@ -32,6 +32,16 @@ const { buildComponentVersionsSection, getComponentVersions, registerComponentVe
   await import("../../easyclaw/src/platform/component-versions.js");
 const { resolveGlobalSingleton } = await import("../../easyclaw/src/shared/global-singleton.js");
 
+/** The cache slot is one per process; a test that starts the timer hands it back. */
+function stopRefreshTimerForTests(): void {
+  const slot = resolveGlobalSingleton<{ refreshTimer: NodeJS.Timeout | null }>(
+    Symbol.for("easy.platform.component-versions"),
+    () => ({ refreshTimer: null }),
+  );
+  if (slot.refreshTimer) clearInterval(slot.refreshTimer);
+  slot.refreshTimer = null;
+}
+
 /** Drive one refresh through the RPC, which awaits refreshAllAsync by design. */
 async function refresh(): Promise<void> {
   let handler:
@@ -142,6 +152,29 @@ describe("the ## Component versions block", () => {
     }
   });
 
+  it("a second boot pass in one process (the plugin's register() runs more than once) is a no-op and never throws", async () => {
+    vi.useFakeTimers();
+    try {
+      const { startComponentVersionRefresh } = await import("../../easyclaw/src/platform/component-versions.js");
+      const methods: string[] = [];
+      const api = { registerGatewayMethod: (name: string) => methods.push(name) } as never;
+      const before = vi.getTimerCount();
+      expect(() => {
+        startComponentVersionRefresh();
+        registerComponentVersionsRpc(api);
+        startComponentVersionRefresh();
+        registerComponentVersionsRpc(api);
+      }).not.toThrow();
+      // One timer for the process; the RPC registration is the plugin api's to
+      // dedupe, as it was when the plugin registered it per pass.
+      expect(vi.getTimerCount()).toBeLessThanOrEqual(before + 1);
+      expect(methods).toEqual(["platform.versions", "platform.versions"]);
+    } finally {
+      stopRefreshTimerForTests();
+      vi.useRealTimers();
+    }
+  });
+
   it("the refresh timer starts once and is unref'd, and a second start is a no-op", async () => {
     vi.useFakeTimers();
     try {
@@ -151,6 +184,7 @@ describe("the ## Component versions block", () => {
       startComponentVersionRefresh();
       expect(vi.getTimerCount()).toBe(before + 1);
     } finally {
+      stopRefreshTimerForTests();
       vi.useRealTimers();
     }
   });

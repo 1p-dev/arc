@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildHintedToolsSection,
   buildToolsetsSection,
-} from "../../plugin/src/tools-prompt-builder.js";
+} from "../../easyclaw/src/agents/prompt/tools-sections.js";
 
 describe("tools prompt builder", () => {
   it("shows the exact individual-tool load shape", () => {

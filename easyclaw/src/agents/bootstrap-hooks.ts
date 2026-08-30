@@ -1,4 +1,7 @@
 import type { OpenClawConfig } from "../config/config.js";
+// The `agent:bootstrap` filter registers onto the internal hook system from here (plugin-migration
+// chunk 22): this module fires the event, and no plugin-sdk seam reaches it.
+import "./prompt/register-core-hooks.js";
 import type { AgentBootstrapHookContext } from "../hooks/internal-hooks.js";
 import { createInternalHookEvent, triggerInternalHook } from "../hooks/internal-hooks.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";

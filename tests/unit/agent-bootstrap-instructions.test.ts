@@ -27,12 +27,12 @@ vi.mock("../../easyclaw/src/agents/prompt-config/config.js", async (importOrigin
     name === "AGENTS.md" ? state.agentsFileEnabled : true,
 }));
 vi.mock("../../easyclaw/src/agents/prompt-config/roles.js", () => ({ resolveRoleHint: () => "general" }));
-vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-agents")>()),
+vi.mock("../../easyclaw/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/sandbox/sandboxed-agents.js")>()),
   isAgentSandboxed: () => state.sandboxed,
 }));
 
-import { installAgentBootstrapHook } from "../../plugin/src/hooks/agent-bootstrap.js";
+import { installAgentBootstrapHook } from "../../easyclaw/src/agents/prompt/bootstrap-hook.js";
 import {
   INSTRUCTION_RENDER_MAX_CHARS,
   rendersInstructionHierarchy,

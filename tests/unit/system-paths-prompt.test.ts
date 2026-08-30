@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildSystemPathPromptSections } from "../../plugin/src/system-paths-prompt.js";
+import { buildSystemPathPromptSections } from "../../easyclaw/src/agents/prompt/system-paths.js";
 
 describe("cache-ordered system paths", () => {
   it("keeps host paths identical while isolating each agent workspace path", () => {

@@ -8,8 +8,9 @@
  * calls the installers in a fixed sequence (pinned by
  * prompt-hooks-registration.test.ts); this file drives those installers with
  * a recording api in that sequence and pins, per event, the owners in order.
- * After the cutover the same lists must come out of the runner with the core
- * registrations appended after the plugin's (core-registrations.test.ts).
+ * Since the cutover the last three installers register from core; the runner
+ * appends those after the plugin's, and core-registrations.test.ts pins that
+ * the runner's per-event order equals the lists here.
  *
  * The Flow Runtime dispatcher's `before_message_write` observer is the one
  * registration not driven here: `startDispatcher` starts timers and sweeps.
@@ -20,15 +21,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import { installAgentBootstrapHook } from "../../plugin/src/hooks/agent-bootstrap.js";
+import { installAgentBootstrapHook } from "../../easyclaw/src/agents/prompt/bootstrap-hook.js";
 import { installUnattendedPromiseGuard } from "../../plugin/src/unattended-promise-guard.js";
 import { installSilentExitReminderHook } from "../../plugin/src/silent-exit-reminder.js";
 import { installWorkerLedgerHooks } from "../../plugin/src/hooks/worker-ledger.js";
 import { installLlmCaptureHooks } from "../../easyclaw/src/sessions/llm-capture-hooks.js";
 import { installPassthroughHook } from "../../easyclaw/src/gateway/passthrough-hooks.js";
 import { installSessionIndexHooks } from "../../easyclaw/src/sessions/session-index-hooks.js";
-import { installAssistantImagesHook } from "../../plugin/src/hooks/assistant-images.js";
-import { installPromptBuilderHook } from "../../plugin/src/hooks/prompt-builder.js";
+import { installAssistantImagesHook } from "../../easyclaw/src/sessions/assistant-images-hooks.js";
+import { installPromptBuilderHook } from "../../easyclaw/src/agents/prompt/builder-hook.js";
 
 type Registration = { event: string; owner: string; kind: "typed" | "legacy" };
 

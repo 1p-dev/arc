@@ -113,6 +113,15 @@ export type HookRunnerOptions = {
   logger?: HookRunnerLogger;
   /** If true, errors in hooks will be caught and logged instead of thrown */
   catchErrors?: boolean;
+  /**
+   * Typed hooks the gateway registers ITSELF (plugin-migration chunk 22:
+   * `core-registrations.ts`), read lazily. They are appended AFTER every
+   * plugin's typed hooks before the priority sort, so within one priority the
+   * plugins' registration order holds exactly and a core hook runs where the
+   * plugin-registered copy of it used to. Only the global runner carries them;
+   * the targeted per-plugin paths never see them.
+   */
+  coreHooks?: () => PluginHookRegistration[];
 };
 
 export type PluginTargetedInboundClaimOutcome =
@@ -140,8 +149,9 @@ export type PluginTargetedInboundClaimOutcome =
 function getHooksForName<K extends PluginHookName>(
   registry: PluginRegistry,
   hookName: K,
+  coreHooks: readonly PluginHookRegistration[] = [],
 ): PluginHookRegistration<K>[] {
-  return (registry.typedHooks as PluginHookRegistration<K>[])
+  return ([...registry.typedHooks, ...coreHooks] as PluginHookRegistration<K>[])
     .filter((h) => h.hookName === hookName)
     .toSorted((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
 }
@@ -209,6 +219,9 @@ export const mergeBeforePromptBuildToolsFilter = (
 export function createHookRunner(registry: PluginRegistry, options: HookRunnerOptions = {}) {
   const logger = options.logger;
   const catchErrors = options.catchErrors ?? true;
+  const coreHooks = options.coreHooks ?? (() => []);
+  const hooksFor = <K extends PluginHookName>(hookName: K) =>
+    getHooksForName(registry, hookName, coreHooks());
 
   const mergeBeforeModelResolve = (
     acc: PluginHookBeforeModelResolveResult | undefined,
@@ -311,7 +324,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     event: Parameters<NonNullable<PluginHookRegistration<K>["handler"]>>[0],
     ctx: Parameters<NonNullable<PluginHookRegistration<K>["handler"]>>[1],
   ): Promise<void> {
-    const hooks = getHooksForName(registry, hookName);
+    const hooks = hooksFor(hookName);
     if (hooks.length === 0) {
       return;
     }
@@ -339,7 +352,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     ctx: Parameters<NonNullable<PluginHookRegistration<K>["handler"]>>[1],
     mergeResults?: (accumulated: TResult | undefined, next: TResult) => TResult,
   ): Promise<TResult | undefined> {
-    const hooks = getHooksForName(registry, hookName);
+    const hooks = hooksFor(hookName);
     if (hooks.length === 0) {
       return undefined;
     }
@@ -377,7 +390,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     event: Parameters<NonNullable<PluginHookRegistration<K>["handler"]>>[0],
     ctx: Parameters<NonNullable<PluginHookRegistration<K>["handler"]>>[1],
   ): Promise<TResult | undefined> {
-    const hooks = getHooksForName(registry, hookName);
+    const hooks = hooksFor(hookName);
     if (hooks.length === 0) {
       return undefined;
     }
@@ -778,7 +791,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     event: PluginHookToolResultPersistEvent,
     ctx: PluginHookToolResultPersistContext,
   ): PluginHookToolResultPersistResult | undefined {
-    const hooks = getHooksForName(registry, "tool_result_persist");
+    const hooks = hooksFor("tool_result_persist");
     if (hooks.length === 0) {
       return undefined;
     }
@@ -843,7 +856,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     event: PluginHookBeforeMessageWriteEvent,
     ctx: { agentId?: string; sessionKey?: string },
   ): PluginHookBeforeMessageWriteResult | undefined {
-    const hooks = getHooksForName(registry, "before_message_write");
+    const hooks = hooksFor("before_message_write");
     if (hooks.length === 0) {
       return undefined;
     }
@@ -1014,14 +1027,22 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
    * Check if any hooks are registered for a given hook name.
    */
   function hasHooks(hookName: PluginHookName): boolean {
-    return registry.typedHooks.some((h) => h.hookName === hookName);
+    return hooksFor(hookName).length > 0;
   }
 
   /**
    * Get count of registered hooks for a given hook name.
    */
   function getHookCount(hookName: PluginHookName): number {
-    return registry.typedHooks.filter((h) => h.hookName === hookName).length;
+    return hooksFor(hookName).length;
+  }
+
+  /**
+   * The owners (plugin ids) of a hook name's registrations, in the order they
+   * run. Read by the order pins; the gateway's own hooks report their core id.
+   */
+  function getHookOwners(hookName: PluginHookName): string[] {
+    return hooksFor(hookName).map((h) => h.pluginId);
   }
 
   return {
@@ -1062,6 +1083,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     // Utility
     hasHooks,
     getHookCount,
+    getHookOwners,
   };
 }
 

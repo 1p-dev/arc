@@ -12,7 +12,7 @@
  * `sysadmin` agent called an unloaded `process` tool 440x in a single run;
  * the prompt-build not-found warning could never fire because the run's
  * system prompt was fixed before the first failure. See
- * plugin/src/hooks/assistant-images.ts for the injection site.)
+ * sessions/assistant-images-hooks.ts for the injection site.)
  *
  * Two failure shapes are tracked:
  *   - "not_found"  — `Tool X not found` / `is not available`. Deterministically

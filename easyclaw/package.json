@@ -353,14 +353,6 @@
       "types": "./dist/plugin-sdk/easy-infra.d.ts",
       "default": "./dist/plugin-sdk/easy-infra.js"
     },
-    "./plugin-sdk/easy-instruction-files": {
-      "types": "./dist/plugin-sdk/easy-instruction-files.d.ts",
-      "default": "./dist/plugin-sdk/easy-instruction-files.js"
-    },
-    "./plugin-sdk/easy-job-sandbox": {
-      "types": "./dist/plugin-sdk/easy-job-sandbox.d.ts",
-      "default": "./dist/plugin-sdk/easy-job-sandbox.js"
-    },
     "./plugin-sdk/easy-jobs": {
       "types": "./dist/plugin-sdk/easy-jobs.d.ts",
       "default": "./dist/plugin-sdk/easy-jobs.js"
@@ -449,10 +441,6 @@
       "types": "./dist/plugin-sdk/easy-sandbox-boot.d.ts",
       "default": "./dist/plugin-sdk/easy-sandbox-boot.js"
     },
-    "./plugin-sdk/easy-sandbox-knowledge": {
-      "types": "./dist/plugin-sdk/easy-sandbox-knowledge.d.ts",
-      "default": "./dist/plugin-sdk/easy-sandbox-knowledge.js"
-    },
     "./plugin-sdk/easy-sandbox-tools": {
       "types": "./dist/plugin-sdk/easy-sandbox-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-sandbox-tools.js"
@@ -461,10 +449,6 @@
       "types": "./dist/plugin-sdk/easy-search.d.ts",
       "default": "./dist/plugin-sdk/easy-search.js"
     },
-    "./plugin-sdk/easy-session-directives": {
-      "types": "./dist/plugin-sdk/easy-session-directives.d.ts",
-      "default": "./dist/plugin-sdk/easy-session-directives.js"
-    },
     "./plugin-sdk/easy-session-files": {
       "types": "./dist/plugin-sdk/easy-session-files.d.ts",
       "default": "./dist/plugin-sdk/easy-session-files.js"
@@ -472,10 +456,6 @@
     "./plugin-sdk/easy-session-index": {
       "types": "./dist/plugin-sdk/easy-session-index.d.ts",
       "default": "./dist/plugin-sdk/easy-session-index.js"
-    },
-    "./plugin-sdk/easy-sessions": {
-      "types": "./dist/plugin-sdk/easy-sessions.d.ts",
-      "default": "./dist/plugin-sdk/easy-sessions.js"
     },
     "./plugin-sdk/easy-site-admin": {
       "types": "./dist/plugin-sdk/easy-site-admin.d.ts",
