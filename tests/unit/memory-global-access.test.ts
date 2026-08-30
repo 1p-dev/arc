@@ -69,7 +69,7 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { registerMemorySystemsRpcs } from "../../plugin/src/rpc/memory-systems.js";
+import { memorySystemsHandlers } from "../../easyclaw/src/gateway/server-methods/memory-systems.js";
 import {
   createMemorySystemGetTool,
   createMemorySystemListTool,
@@ -131,12 +131,10 @@ function systemsOf(result: unknown): Array<Record<string, unknown>> {
 describe("global Memory access RPCs", () => {
   it("lists bulk global state and enforces confirmation and shared-only scope", async () => {
     const handlers = new Map<string, (input: any) => Promise<void>>();
-    registerMemorySystemsRpcs({
-      logger: { info() {}, warn() {} },
-      registerGatewayMethod(name: string, handler: (input: any) => Promise<void>) {
-        handlers.set(name, handler);
-      },
-    } as any);
+    // A core handler table now, not a plugin registrar: copy it in.
+    for (const [name, handler] of Object.entries(memorySystemsHandlers)) {
+      handlers.set(name, handler as (input: any) => Promise<void>);
+    }
 
     const request = async (name: string, params: Record<string, unknown> = {}) => {
       let response: { ok: boolean; payload: any } | undefined;

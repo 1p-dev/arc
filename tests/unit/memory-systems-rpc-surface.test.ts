@@ -59,7 +59,7 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   shouldFallbackToLoopbackSubagent: () => false,
 }));
 
-import { registerMemorySystemsRpcs } from "../../plugin/src/rpc/memory-systems.js";
+import { memorySystemsHandlers } from "../../easyclaw/src/gateway/server-methods/memory-systems.js";
 
 const ALL_METHODS = [
   "memory_systems.attach_fold",
@@ -87,14 +87,10 @@ const ALL_METHODS = [
 ];
 
 function handlers(): Map<string, (r: unknown) => Promise<void>> {
-  const methods = new Map<string, (r: unknown) => Promise<void>>();
-  registerMemorySystemsRpcs({
-    registerGatewayMethod(name: string, handler: (r: unknown) => Promise<void>) {
-      methods.set(name, handler);
-    },
-    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-  } as never);
-  return methods;
+  // A core handler table now, not a plugin registrar: the table IS the surface.
+  return new Map<string, (r: unknown) => Promise<void>>(
+    Object.entries(memorySystemsHandlers) as Array<[string, (r: unknown) => Promise<void>]>,
+  );
 }
 
 async function call(method: string, params: Record<string, unknown> = {}): Promise<{ ok: boolean; payload: any }> {

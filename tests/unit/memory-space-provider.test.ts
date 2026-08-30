@@ -116,17 +116,36 @@ vi.mock("../../easyclaw/src/context-sources/service.js", () => ({
   resolveMemorySystemFoldSourceId: vi.fn(() => mocks.foldSourceId),
 }));
 
-vi.mock("easy/plugin-sdk/projects", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/projects")>()),
+// TWO doubles, not one: these four names came off a single `projects` seam and
+// the provider now imports them from two gateway modules. Left as one seam
+// double all four go inert -- which is exactly how this suite failed on the
+// first run after the move, with `projectAssociations` silently empty.
+vi.mock("../../easyclaw/src/projects/memory-connections.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/projects/memory-connections.js")>()),
   getGlobalMemoryConnection: vi.fn(() => null),
   listProjectMemoryConnections: vi.fn(() => []),
+}));
+vi.mock("../../easyclaw/src/projects/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/projects/store.js")>()),
   listProjects: vi.fn(() => []),
   listProjectsForEntity: vi.fn((kind: string) =>
     kind === "agent" ? [{ id: "testing", name: "Testing" }] : [],
   ),
 }));
 
-vi.mock("../../plugin/src/skills-sync.js", () => ({
+/**
+ * The "legacy memory-style resolution must remain inert" assertion below is a
+ * NEGATIVE one, and a negative assertion against an inert double is vacuous.
+ * This used to name `plugin/src/skills-sync.js`, a re-export shim the provider
+ * reached only while the context_search fan-out was plugin code; once that
+ * moved, nothing in this graph imported the shim and the assertion could not
+ * have failed. It names the REAL module now -- `agents/skills/sync.js` -- so a
+ * regression that reintroduced bundled-skill resolution here would be caught.
+ * `importOriginal` rather than a bare factory, because a full replacement would
+ * blank that module's surface for every other importer in the graph.
+ */
+vi.mock("../../easyclaw/src/agents/skills/sync.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/skills/sync.js")>()),
   readCanonicalBundledSkill: mocks.readCanonicalBundledSkill,
 }));
 
@@ -143,7 +162,7 @@ import { targetBindingFromMemorySpaceSnapshot } from "../../easyclaw/src/engram/
 import {
   createMemorySpaceProvider,
   createMemorySpaceProviderService,
-} from "../../plugin/src/memory-space-provider.js";
+} from "../../easyclaw/src/knowledge/memory-space-provider.js";
 
 describe("Memory Space provider", () => {
   beforeEach(() => {
@@ -746,7 +765,7 @@ describe("Memory Space provider", () => {
     // suite would fail for the wrong reason.
     const sources = [
       "easyclaw/src/knowledge/memory-systems.ts",
-      "plugin/src/memory-space-provider.ts",
+      "easyclaw/src/knowledge/memory-space-provider.ts",
     ].map((file) => readFileSync(join(import.meta.dirname, "..", "..", file), "utf8"));
     // `throw new Error("token")` / `throw new Error(`token:${detail}`)`. Machine
     // codes are snake_case with no spaces; prose messages are ignored.

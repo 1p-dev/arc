@@ -1,11 +1,12 @@
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { GatewayRequestHandlers } from "./types.js";
 import {
   FoldRuntimeServiceError,
   getFoldRuntimeService,
   sanitiseFoldRuntimeError,
-} from "easy/plugin-sdk/easy-fold";
-import { FoldReindexActionError } from "easy/plugin-sdk/easy-fold";
+} from "../../knowledge/fold-runtime/service.js";
+import { FoldReindexActionError } from "../../knowledge/fold-runtime/reindex.js";
 import {
   countInboxFiles,
   deleteMemorySystem,
@@ -21,7 +22,7 @@ import {
   updateAccessJson,
   type AccessJson,
   type MemorySystemSettings,
-} from "easy/plugin-sdk/easy-knowledge";
+} from "../../knowledge/memory-systems.js";
 import {
   deleteCoordinatedMemory,
   readCoordinatedMemoryState,
@@ -29,14 +30,14 @@ import {
   readCoordinatedMemorySettings,
   triggerCoordinatedSleep,
   writeCoordinatedMemorySettings,
-} from "easy/plugin-sdk/engram";
-import { emitMemorySystemsUpdated } from "easy/plugin-sdk/easy-domain-events";
+} from "../../engram/coordinator-bridge.js";
+import { emitMemorySystemsUpdated } from "../../infra/domain-events/publishers.js";
 import {
   getGlobalMemoryAccess,
   listGlobalMemoryAccesses,
   setGlobalMemoryAccess,
-} from "easy/plugin-sdk/projects";
-import { validateLegacyMemoryAccessUpdate } from "easy/plugin-sdk/easy-knowledge";
+} from "../../projects/memory-access.js";
+import { validateLegacyMemoryAccessUpdate } from "../../knowledge/memory-system-access.js";
 
 /**
  * Register every `memory_systems.*` gateway method. Backs the Memories UI
@@ -67,9 +68,19 @@ function memoryFoldRpcError(error: unknown): {
   return { error: safe.code, message: safe.message };
 }
 
-export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
+/**
+ * Moved from the plugin in plugin-migration chunk 20; the handler bodies are
+ * the plugin's, and all twenty-two keep the WRITE scope they resolved to as
+ * unclassified plugin registrations (`method-scopes.ts`).
+ *
+ * `api.logger` becomes the gateway's own subsystem logger under the same
+ * `memory-systems` prefix the lines already carried.
+ */
+const log = createSubsystemLogger("memory-systems");
+
+export const memorySystemsHandlers: GatewayRequestHandlers = {
   // --- List ---
-  api.registerGatewayMethod("memory_systems.list", async ({ respond }: any) => {
+  "memory_systems.list": async ({ respond }: any) => {
     try {
       const globalAccessByMemory = listGlobalMemoryAccesses();
       const registered = listMemorySystems();
@@ -116,10 +127,10 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to list memory systems" });
     }
-  });
+  },
 
   // --- Get (with file contents for detail view) ---
-  api.registerGatewayMethod("memory_systems.get", async ({ params, respond }: any) => {
+  "memory_systems.get": async ({ params, respond }: any) => {
     const { slug } = (params ?? {}) as { slug?: string };
     if (!slug) { respond(false, { error: "missing slug", message: "slug is required." }); return; }
     try {
@@ -150,10 +161,10 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to get memory system" });
     }
-  });
+  },
 
   // --- Settings get/set ---
-  api.registerGatewayMethod("memory_systems.settings_get", async ({ params, respond }: any) => {
+  "memory_systems.settings_get": async ({ params, respond }: any) => {
     const { slug } = (params ?? {}) as { slug?: string };
     if (!slug) { respond(false, { error: "missing slug" }); return; }
     try {
@@ -164,9 +175,9 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to read settings" });
     }
-  });
+  },
 
-  api.registerGatewayMethod("memory_systems.settings_set", async ({ params, respond }: any) => {
+  "memory_systems.settings_set": async ({ params, respond }: any) => {
     const p = (params ?? {}) as { slug?: string; settings?: MemorySystemSettings };
     if (!p.slug || !p.settings) { respond(false, { error: "slug and settings are required" }); return; }
     try {
@@ -178,9 +189,9 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to write settings" });
     }
-  });
+  },
 
-  api.registerGatewayMethod("memory_systems.sleep_trigger", async ({ params, respond }: any) => {
+  "memory_systems.sleep_trigger": async ({ params, respond }: any) => {
     const { slug } = (params ?? {}) as { slug?: string };
     if (!slug) { respond(false, { error: "missing slug" }); return; }
     try {
@@ -189,10 +200,10 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to trigger sleep" });
     }
-  });
+  },
 
   // --- Register (called by v0.2.2 update + the create-skill once it ships) ---
-  api.registerGatewayMethod("memory_systems.register", async ({ params, respond }: any) => {
+  "memory_systems.register": async ({ params, respond }: any) => {
     const p = (params ?? {}) as {
       slug?: string;
       workspace_path?: string;
@@ -212,17 +223,17 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
         fold_project: p.fold_project ?? null,
         is_legacy_engram: !!p.is_legacy_engram,
       });
-      api.logger.info(`[memory-systems] register slug=${p.slug} system_root=${p.system_root} legacy_engram=${!!p.is_legacy_engram}`);
+      log.info(`[memory-systems] register slug=${p.slug} system_root=${p.system_root} legacy_engram=${!!p.is_legacy_engram}`);
       emitMemorySystemsUpdated(p.slug, { action: "register" });
       respond(true, { ok: true, system: row });
     } catch (err: any) {
-      api.logger.warn(`[memory-systems] register.failed slug=${p.slug}: ${err?.message ?? err}`);
+      log.warn(`[memory-systems] register.failed slug=${p.slug}: ${err?.message ?? err}`);
       respond(false, { message: err?.message ?? "Failed to register memory system" });
     }
-  });
+  },
 
   // --- Update access (toggle r/w/s, edit owners — called by the Access editor) ---
-  api.registerGatewayMethod("memory_systems.update_access", async ({ params, respond }: any) => {
+  "memory_systems.update_access": async ({ params, respond }: any) => {
     const p = (params ?? {}) as { slug?: string; access?: AccessJson; actor?: string };
     if (!p.slug || !p.access) {
       respond(false, { error: "slug and access are required" });
@@ -250,10 +261,10 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to update access" });
     }
-  });
+  },
 
   // --- Explicit global shared-Memory scope ---
-  api.registerGatewayMethod("memory_systems.global_access_get", async ({ params, respond }: any) => {
+  "memory_systems.global_access_get": async ({ params, respond }: any) => {
     const slug = trimOrNull((params ?? {}).slug);
     if (!slug) { respond(false, { error: "slug is required" }); return; }
     try {
@@ -261,9 +272,9 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to read global Memory access" });
     }
-  });
+  },
 
-  api.registerGatewayMethod("memory_systems.global_access_set", async ({ params, respond }: any) => {
+  "memory_systems.global_access_set": async ({ params, respond }: any) => {
     const p = (params ?? {}) as {
       slug?: unknown;
       enabled?: unknown;
@@ -291,10 +302,10 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to update global Memory access" });
     }
-  });
+  },
 
   // --- Set title (rewrites the README H1, the single source of the title) ---
-  api.registerGatewayMethod("memory_systems.set_title", async ({ params, respond }: any) => {
+  "memory_systems.set_title": async ({ params, respond }: any) => {
     const p = (params ?? {}) as { slug?: string; title?: string; actor?: string };
     if (!p.slug || typeof p.title !== "string") {
       respond(false, { error: "slug and title are required" });
@@ -307,15 +318,15 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to set title" });
     }
-  });
+  },
 
   // --- Delete (operator-initiated; default unregisters only, `trash: true`
   //     also moves <root>/ to <workspace>/.trash/memory-systems/<slug>-<ts>/) ---
-  api.registerGatewayMethod("memory_systems.delete", async ({ params, respond }: any) => {
+  "memory_systems.delete": async ({ params, respond }: any) => {
     const { slug, trash } = (params ?? {}) as { slug?: string; trash?: boolean };
     if (!slug) { respond(false, { error: "missing slug" }); return; }
     try {
-      const { getMemorySystem } = await import("easy/plugin-sdk/easy-knowledge");
+      const { getMemorySystem } = await import("../../knowledge/memory-systems.js");
       const row = getMemorySystem(slug);
       if (!row) { respond(false, { message: `memory system not found: ${slug}` }); return; }
       // Coordinator row first, before anything on disk moves: a failure here
@@ -350,10 +361,10 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to delete memory system" });
     }
-  });
+  },
 
   // --- Scan (operator-triggered reconciliation; also runs on a schedule) ---
-  api.registerGatewayMethod("memory_systems.scan", async ({ params, respond }: any) => {
+  "memory_systems.scan": async ({ params, respond }: any) => {
     const p = (params ?? {}) as { workspace_paths?: string[] };
     const paths = Array.isArray(p.workspace_paths) ? p.workspace_paths.filter((x) => typeof x === "string") : [];
     if (paths.length === 0) {
@@ -367,10 +378,10 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to scan for memory systems" });
     }
-  });
+  },
 
   // --- Trash list (UI-driven; enumerates <ws>/.trash/memory-systems/) ---
-  api.registerGatewayMethod("memory_systems.trash_list", async ({ params, respond }: any) => {
+  "memory_systems.trash_list": async ({ params, respond }: any) => {
     const p = (params ?? {}) as { workspace_paths?: string[] };
     const paths = Array.isArray(p.workspace_paths) ? p.workspace_paths.filter((x) => typeof x === "string") : [];
     if (paths.length === 0) {
@@ -383,10 +394,10 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to list trashed memory systems" });
     }
-  });
+  },
 
   // --- Trash purge (permanent delete; rm -rf the trashed directory) ---
-  api.registerGatewayMethod("memory_systems.trash_purge", async ({ params, respond }: any) => {
+  "memory_systems.trash_purge": async ({ params, respond }: any) => {
     const p = (params ?? {}) as { workspace_path?: string; dir_name?: string };
     if (!p.workspace_path || !p.dir_name) {
       respond(false, { error: "workspace_path and dir_name are required" });
@@ -403,12 +414,12 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to purge trashed memory system" });
     }
-  });
+  },
 
   // --- Set the Fold attachment on an existing memory system. Accepts the
   //     full robust binding (slug + UUID + endpoint URL + token-var name).
   //     Passing `fold_project: null` clears the attachment entirely. ---
-  api.registerGatewayMethod("memory_systems.set_fold_project", async ({ params, respond }: any) => {
+  "memory_systems.set_fold_project": async ({ params, respond }: any) => {
     const p = (params ?? {}) as {
       slug?: string;
       fold_project?: string | null;
@@ -437,7 +448,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     // a complete robust binding from this point on.
     if (nextSlug) {
       try {
-        const { getSource } = await import("easy/plugin-sdk/easy-context-sources");
+        const { getSource } = await import("../../context-sources/service.js");
         const source = getSource(`fold:${nextSlug}`);
         if (source) {
           const cfg = source.config as { projectId?: string; url?: string; tokenVar?: string };
@@ -472,17 +483,17 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to set fold_project" });
     }
-  });
+  },
 
   // --- Fold binding health for one system (fix RC-E: the raw row can't say
   //     live/stale/dead/half-bound, so the UI rendered a slug pill for a
   //     corpse). Read-only; live fold call per request — the UI fetches it
   //     for the open detail page only, never for the list. ---
-  api.registerGatewayMethod("memory_systems.fold_status", async ({ params, respond }: any) => {
+  "memory_systems.fold_status": async ({ params, respond }: any) => {
     const { slug } = (params ?? {}) as { slug?: string };
     if (!slug) { respond(false, { error: "missing slug" }); return; }
     try {
-      const { getMemorySystemFoldStatus } = await import("easy/plugin-sdk/easy-fold");
+      const { getMemorySystemFoldStatus } = await import("../../knowledge/fold-manager.js");
       const status = await getMemorySystemFoldStatus(slug);
       if (!status) { respond(false, { error: `memory system not found: ${slug}` }); return; }
       let runtime_id: string | null = null;
@@ -501,9 +512,9 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to get fold status" });
     }
-  });
+  },
 
-  api.registerGatewayMethod("memory_systems.fold_usage", async ({ params, respond }: any) => {
+  "memory_systems.fold_usage": async ({ params, respond }: any) => {
     const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
     if (!slug) { respond(false, { error: "slug_required", message: "slug is required" }); return; }
     const range = params?.range;
@@ -524,12 +535,12 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
         aggregate: result.aggregate,
       });
     } catch (error) {
-      api.logger.warn(`[memory_systems.fold_usage] ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(`[memory_systems.fold_usage] ${error instanceof Error ? error.message : String(error)}`);
       respond(false, memoryFoldRpcError(error));
     }
-  });
+  },
 
-  api.registerGatewayMethod("memory_systems.fold_pause", async ({ params, respond, context }: any) => {
+  "memory_systems.fold_pause": async ({ params, respond, context }: any) => {
     const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
     if (!slug) { respond(false, { error: "slug_required", message: "slug is required" }); return; }
     if (
@@ -556,12 +567,12 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
         totals: result.totals,
       });
     } catch (error) {
-      api.logger.warn(`[memory_systems.fold_pause] ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(`[memory_systems.fold_pause] ${error instanceof Error ? error.message : String(error)}`);
       respond(false, memoryFoldRpcError(error));
     }
-  });
+  },
 
-  api.registerGatewayMethod("memory_systems.fold_resume", async ({ params, respond, context }: any) => {
+  "memory_systems.fold_resume": async ({ params, respond, context }: any) => {
     const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
     if (!slug) { respond(false, { error: "slug_required", message: "slug is required" }); return; }
     try {
@@ -577,12 +588,12 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
         totals: result.totals,
       });
     } catch (error) {
-      api.logger.warn(`[memory_systems.fold_resume] ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(`[memory_systems.fold_resume] ${error instanceof Error ? error.message : String(error)}`);
       respond(false, memoryFoldRpcError(error));
     }
-  });
+  },
 
-  api.registerGatewayMethod("memory_systems.fold_reindex", async ({ params, respond, context }: any) => {
+  "memory_systems.fold_reindex": async ({ params, respond, context }: any) => {
     const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
     if (!slug) { respond(false, { error: "slug_required", message: "slug is required" }); return; }
     try {
@@ -596,22 +607,22 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       emitMemorySystemsUpdated(slug, { action: "fold_reindex" });
       respond(true, result);
     } catch (error) {
-      api.logger.warn(`[memory_systems.fold_reindex] ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(`[memory_systems.fold_reindex] ${error instanceof Error ? error.message : String(error)}`);
       respond(false, memoryFoldRpcError(error));
     }
-  });
+  },
 
   // --- Repair/attach the Fold binding (the UI "Repair binding" button).
   //     Wraps the verify-and-heal attach (stale root → relocate; dead
   //     project → replace; half-binding → row repair; shared/adoptable
   //     roots → adopt) and then triggers + verifies initial indexing. ---
-  api.registerGatewayMethod("memory_systems.attach_fold", async ({ params, respond }: any) => {
+  "memory_systems.attach_fold": async ({ params, respond }: any) => {
     const { slug } = (params ?? {}) as { slug?: string };
     if (!slug) { respond(false, { error: "missing slug" }); return; }
     try {
       const row = getMemorySystem(slug);
       if (!row) { respond(false, { error: `memory system not found: ${slug}` }); return; }
-      const { attachFoldToMemorySystem, ensureMemorySystemIndexed, getMemorySystemFoldStatus } = await import("easy/plugin-sdk/easy-fold");
+      const { attachFoldToMemorySystem, ensureMemorySystemIndexed, getMemorySystemFoldStatus } = await import("../../knowledge/fold-manager.js");
       const project = await attachFoldToMemorySystem(slug);
       if (!project) {
         respond(false, { error: "attach_failed", message: `Fold attach for "${slug}" did not complete — Fold may not be configured on this install.` });
@@ -619,13 +630,13 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       }
       const indexing = await ensureMemorySystemIndexed(slug, { poll: true, timeoutMs: 15_000 });
       const status = await getMemorySystemFoldStatus(slug);
-      api.logger.info(`[memory-systems] attach_fold slug=${slug} project=${project.slug} (${project.id}) indexing=${indexing.status}`);
+      log.info(`[memory-systems] attach_fold slug=${slug} project=${project.slug} (${project.id}) indexing=${indexing.status}`);
       emitMemorySystemsUpdated(slug, { action: "attach_fold" });
       respond(true, { ok: true, system: getMemorySystem(slug), status, indexing });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to attach fold" });
     }
-  });
+  },
 
   // --- UI-facing context search (wraps the agent-side tool's handleSearch
   //     and returns the same markdown the LLM would see). Used by the
@@ -637,7 +648,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
   //     `sources` to the memory's `fold:<project>` source. If the memory
   //     has no Fold project attached, refuse the call so the UI can prompt
   //     the operator to attach one. ---
-  api.registerGatewayMethod("memory_systems.context_search", async ({ params, respond }: any) => {
+  "memory_systems.context_search": async ({ params, respond }: any) => {
     const p = (params ?? {}) as {
       query?: string;
       agent_id?: string;
@@ -665,7 +676,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       return;
     }
     try {
-      const { listSources, getSource } = await import("easy/plugin-sdk/easy-context-sources");
+      const { listSources, getSource } = await import("../../context-sources/service.js");
       // Resolution order:
       //  1. UUID (immutable) — survives slug renames.
       //  2. Slug fallback — works for older attachments that don't carry the
@@ -693,7 +704,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
         });
         return;
       }
-      const { handleSearchWithHits } = await import("easy/plugin-sdk/easy-search");
+      const { handleSearchWithHits } = await import("../../search/context-search.js");
       const { text, hits } = await handleSearchWithHits(p.agent_id || "main", {
         query: p.query,
         limit: p.limit,
@@ -706,7 +717,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       // relative to. Additive: existing consumers keep reading `text`.
       let indexedRoot: string | null = null;
       try {
-        const { indexedRootForSystem } = await import("easy/plugin-sdk/easy-knowledge");
+        const { indexedRootForSystem } = await import("../../knowledge/sandbox-memory-search.js");
         indexedRoot = indexedRootForSystem(row);
       } catch {
         /* best-effort -- links degrade, text/hits still work */
@@ -715,5 +726,5 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "context_search failed" });
     }
-  });
-}
+  },
+};

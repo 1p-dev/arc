@@ -43,7 +43,7 @@ vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
   emitMemorySystemsUpdated: vi.fn(),
 }));
 
-import { registerMemorySystemsRpcs } from "../../plugin/src/rpc/memory-systems.js";
+import { memorySystemsHandlers } from "../../easyclaw/src/gateway/server-methods/memory-systems.js";
 
 describe("Memory sleep RPC coordinator delegation", () => {
   const handlers = new Map<string, (input: any) => Promise<void>>();
@@ -90,12 +90,10 @@ describe("Memory sleep RPC coordinator delegation", () => {
       queuedAt: 123,
       sessionKey: null,
     });
-    registerMemorySystemsRpcs({
-      logger: { info: vi.fn(), warn: vi.fn() },
-      registerGatewayMethod(name: string, handler: (input: any) => Promise<void>) {
-        handlers.set(name, handler);
-      },
-    } as any);
+    // A core handler table now, not a plugin registrar: copy it in.
+    for (const [name, handler] of Object.entries(memorySystemsHandlers)) {
+      handlers.set(name, handler as (input: any) => Promise<void>);
+    }
   });
 
   async function request(name: string, params: Record<string, unknown>) {

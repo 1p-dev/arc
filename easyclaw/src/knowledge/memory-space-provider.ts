@@ -1,15 +1,15 @@
 import { statSync } from "node:fs";
 import * as path from "node:path";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import { MemorySpacePermanentFaultError } from "easy/plugin-sdk/memory-spaces";
+import type { OpenClawPluginApi } from "../plugins/types.js";
+import { MemorySpacePermanentFaultError } from "../memory-spaces/provider.js";
 import type {
   MemorySpaceDescriptor,
   MemorySpacePendingInputs,
   MemorySpaceProvider,
   MemorySpaceSelector,
   MemorySpaceSnapshot,
-} from "easy/plugin-sdk/memory-spaces";
-import { resolveMemorySystemFoldSourceId } from "easy/plugin-sdk/easy-context-sources";
+} from "../memory-spaces/provider.js";
+import { resolveMemorySystemFoldSourceId } from "../context-sources/service.js";
 import {
   getMemorySystem,
   listMemorySystems,
@@ -25,22 +25,24 @@ import {
   resolveZones,
   type MemorySystemRow,
   type PendingWork,
-} from "easy/plugin-sdk/easy-knowledge";
+} from "./memory-systems.js";
 import {
   MEMORY_SPACE_BASELINE_LOCK_PATHS,
   canonicalMemorySpaceRoot,
   maintainMemorySpaceBaseline,
   memorySpaceRootFingerprint,
-} from "easy/plugin-sdk/memory-spaces";
+} from "../memory-spaces/baseline.js";
 import {
   getGlobalMemoryConnection,
   listProjectMemoryConnections,
+} from "../projects/memory-connections.js";
+import {
   listProjects,
   listProjectsForEntity,
-} from "easy/plugin-sdk/projects";
-import { handleSearchWithHits } from "easy/plugin-sdk/easy-search";
-import { workspaceList } from "easy/plugin-sdk/easy-workspaces";
-import type { WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
+} from "../projects/store.js";
+import { handleSearchWithHits } from "../search/context-search.js";
+import { workspaceList } from "../workspaces/manager.js";
+import type { WorkspaceRef } from "../orchestration/types.js";
 import {
   createWorkspaceDirectory,
   deleteWorkspaceDirectory,
@@ -51,7 +53,7 @@ import {
   readWorkspaceFileForDownload,
   searchWorkspace,
   writeWorkspaceFileFromBase64,
-} from "easy/plugin-sdk/easy-workspaces";
+} from "../workspaces/files.js";
 
 const TEXT_MIME_PREFIXES = [
   "text/",

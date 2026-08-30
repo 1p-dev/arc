@@ -57,6 +57,7 @@ import {
 } from "./server-methods/reserved-engram-session.js";
 import { routingHandlers } from "./server-methods/routing.js";
 import { sendHandlers } from "./server-methods/send.js";
+import { memorySystemsHandlers } from "./server-methods/memory-systems.js";
 import { searchEventsHandlers } from "./server-methods/search-events.js";
 import { sessionIndexHandlers } from "./server-methods/session-index.js";
 import { sessionMessagesOpenHandlers } from "./server-methods/session-messages-open.js";
@@ -149,6 +150,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...chatHistoryPageHandlers,
   ...chatMutationHandlers,
   ...chatReportsHandlers,
+  ...memorySystemsHandlers,
   ...searchEventsHandlers,
   ...sessionIndexHandlers,
   ...trashHandlers,

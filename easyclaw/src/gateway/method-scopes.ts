@@ -309,6 +309,38 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // above: it is what these resolved to as unclassified plugin
     // registrations, so listing them keeps the gate identical. Three of the
     // five read only, and classifying those as READ would LOOSEN access.
+    // The Memory Space surface, moved out of the plugin in chunk 20. WRITE for
+    // the same reason as the blocks above: it is what these resolved to as
+    // unclassified plugin registrations. Several read only, and classifying
+    // those as READ would LOOSEN access -- a product decision rather than part
+    // of a move.
+    //
+    // TWENTY-ONE, not twenty-two: `memory_systems.global_access_get` was
+    // already classified READ above and is pinned there by
+    // `method-scopes.test.ts`. Listing it here as well would have moved a live
+    // method from READ to WRITE, which the move must not do; the guard caught
+    // it on the first run.
+    "memory_systems.attach_fold",
+    "memory_systems.context_search",
+    "memory_systems.delete",
+    "memory_systems.fold_pause",
+    "memory_systems.fold_reindex",
+    "memory_systems.fold_resume",
+    "memory_systems.fold_status",
+    "memory_systems.fold_usage",
+    "memory_systems.get",
+    "memory_systems.global_access_set",
+    "memory_systems.list",
+    "memory_systems.register",
+    "memory_systems.scan",
+    "memory_systems.set_fold_project",
+    "memory_systems.set_title",
+    "memory_systems.settings_get",
+    "memory_systems.settings_set",
+    "memory_systems.sleep_trigger",
+    "memory_systems.trash_list",
+    "memory_systems.trash_purge",
+    "memory_systems.update_access",
     "orchestration.events.since",
     "orchestration.events.cursor",
     "search.index.status",

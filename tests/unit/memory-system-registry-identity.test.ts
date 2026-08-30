@@ -182,7 +182,7 @@ describe("memory-system registry identity", () => {
       "../../easyclaw/src/knowledge/memory-systems.js"
     );
     const { createMemorySpaceProvider } = await import(
-      "../../plugin/src/memory-space-provider.js"
+      "../../easyclaw/src/knowledge/memory-space-provider.js"
     );
     const { workspaceCreate } = await import("../../easyclaw/src/workspaces/manager.js");
     const workspacePath = path.join(stateDir, "workspace-alias");
@@ -241,7 +241,7 @@ describe("memory-system registry identity", () => {
   }) => {
     const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const { createMemorySpaceProvider } = await import(
-      "../../plugin/src/memory-space-provider.js"
+      "../../easyclaw/src/knowledge/memory-space-provider.js"
     );
     const {
       sameEngramTargetBinding,

@@ -30,7 +30,6 @@ import { registerAgentManagementRpcs } from "easy/plugin-sdk/easy-agent-manageme
 import { createAgentFromSpec } from "easy/plugin-sdk/easy-forge-creation";
 import { refreshSkillIndex } from "./src/skills-sync.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
-import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerContextConnectionsRpcs } from "./src/rpc/context-connections.js";
 import { registerFoldSourcesRpcs } from "./src/rpc/fold-sources.js";
 import { registerPromptConfigRpcs } from "./src/rpc/prompt-config.js";
@@ -607,7 +606,6 @@ const teamOrchestration = {
       registerStatusRpcs(api);
 
       // memory_systems.* gateway methods (Memories UI + v0.2.2 upgrade hook).
-      registerMemorySystemsRpcs(api);
       registerContextConnectionsRpcs(api);
       registerFoldSourcesRpcs(api);
 
