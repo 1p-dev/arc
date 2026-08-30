@@ -153,10 +153,6 @@ import { bootTime, bootTimeSync, bootRun } from "easy/plugin-sdk/easy-infra";
 // gateway's one-time handler-map snapshot, which is why backup.* surfaced as
 // "unknown method". Keep these eager.
 import {
-  configureSkillApplyRoot,
-  configureSkillRoots,
-  configureSystemNoteApplyRoots,
-  configureSystemSkillRoots,
   registerBackupGatewayMethods,
   startBackupTtlCleaner,
 } from "easy/plugin-sdk/easy-backup";
@@ -628,22 +624,15 @@ const teamOrchestration = {
       // deferred bootRun) so the handlers land in the registry before the gateway
       // takes its one-time handler-map snapshot. registerGatewayMethod dedups a
       // re-register, so running this on every register() pass is safe.
+      // The backup layer resolves its own skill roots from the canon now. This
+      // used to hand it `os.homedir()` + a hard-coded `.openclaw`, which is the
+      // wrong answer wherever EASY_HOME or OPENCLAW_HOME is set or `~/.easy`
+      // exists. Shared-skill export/import targets custom-skills ONLY — bundled
+      // system skills are never exported. System notes (NOTES.md): harvested
+      // from the bundled dirs on legacy (pre two-home migration) instances, but
+      // always RESTORED into custom-skills (the shared notes home) — see
+      // easyclaw/src/backup/apply.ts systemNoteApplier.
       try {
-        const ocDir = nodePath.join(os.homedir(), ".openclaw");
-        const customSkillsDir = nodePath.join(ocDir, "custom-skills");
-        const systemSkillDirs = [
-          nodePath.join(ocDir, "skills"),
-          nodePath.join(ocDir, "skill-data"),
-        ];
-        // Shared-skill export/import targets custom-skills ONLY — bundled system
-        // skills are never exported. System notes (NOTES.md): harvested from the
-        // bundled dirs on legacy (pre two-home migration) instances, but always
-        // RESTORED into custom-skills (the shared notes home) — see
-        // easyclaw/src/backup/apply.ts systemNoteApplier.
-        configureSkillRoots([customSkillsDir]);
-        configureSkillApplyRoot(customSkillsDir);
-        configureSystemSkillRoots(systemSkillDirs);
-        configureSystemNoteApplyRoots(systemSkillDirs);
         registerBackupGatewayMethods(api, { platformVersion: getBuildInfo().commit });
         api.logger?.info?.("[backup] gateway methods registered");
       } catch (err) {

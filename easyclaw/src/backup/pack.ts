@@ -241,29 +241,64 @@ export const projectSkillPacker: EntityPacker = {
 // ---------------------------------------------------------------------------
 
 /**
- * The export-side skill roots are ONE record per process.
+ * The export-side skill roots come from the canon, and are ONE record per
+ * process when a caller overrides them.
  *
- * The plugin registers the backup RPCs through `easy/plugin-sdk/easy-backup`,
- * so the loader's second graph evaluates this module a second time. Held in
- * module scope, boot would configure one copy and any gateway-side caller
- * would read the other's empty arrays -- a shared-skill export that finds
- * nothing and reports success, which is the worst shape a backup bug can take.
+ * They used to be handed in by `plugin/index.ts`, which built them as
+ * `os.homedir()` + a hard-coded `.openclaw` segment. That is the same fact the
+ * gateway's own skill catalogue resolves through `resolveEasyConfigHome()` and
+ * `resolveEasyCustomSkillsDir()` (`agents/skills/catalog/wiring.ts`), so this
+ * reads it from there instead of taking a second answer on trust.
+ *
+ * The override still exists because tests need to point the packer at a
+ * fixture, and it is a record per process for the same reason the rest of this
+ * domain's state is: the plugin reaches this module through
+ * `easy/plugin-sdk/easy-backup`, so it is evaluated in two graphs.
  */
 interface BackupSkillRoots {
-  skillRoots: string[];
-  systemSkillRoots: string[];
+  /** null = not overridden; the canon answers. */
+  skillRoots: string[] | null;
+  systemSkillRoots: string[] | null;
 }
 
 const SKILL_ROOTS_SLOT = Symbol.for("easy.backup.skill-roots");
 
 function skillRootsState(): BackupSkillRoots {
   return resolveGlobalSingleton<BackupSkillRoots>(SKILL_ROOTS_SLOT, () => ({
-    skillRoots: [],
-    systemSkillRoots: [],
+    skillRoots: null,
+    systemSkillRoots: null,
   }));
 }
 
-/** Roots for SHARED custom skills (the "skill" entity). Called at plugin init. */
+/** Where SHARED custom skills live: `<configHome>/custom-skills`. */
+function effectiveSkillRoots(): string[] {
+  return skillRootsState().skillRoots ?? [resolveEasyCustomSkillsDir()];
+}
+
+/**
+ * Where BUNDLED system skills live: `<configHome>/skills` and
+ * `<configHome>/skill-data`, the same two trees skills-sync maintains.
+ */
+function effectiveSystemSkillRoots(): string[] {
+  return (
+    skillRootsState().systemSkillRoots ?? [
+      easyConfigHomePath("skills"),
+      easyConfigHomePath("skill-data"),
+    ]
+  );
+}
+
+/** The roots the shared-skill packer walks. The canon's answer unless overridden. */
+export function backupSkillRoots(): string[] {
+  return effectiveSkillRoots();
+}
+
+/** The bundled system-skill roots the systemNote packer harvests from. */
+export function backupSystemSkillRoots(): string[] {
+  return effectiveSystemSkillRoots();
+}
+
+/** Override the SHARED custom-skill roots (the "skill" entity). Tests only. */
 export function configureSkillRoots(roots: string[]): void {
   skillRootsState().skillRoots = roots.slice();
 }
@@ -277,8 +312,21 @@ export function configureSystemSkillRoots(roots: string[]): void {
   skillRootsState().systemSkillRoots = roots.slice();
 }
 
+/**
+ * Drop both overrides so the canon answers again.
+ *
+ * The state is on a process-wide slot, so `vi.resetModules()` hands a test a
+ * fresh module and the SAME record: without this, one suite's fixture roots
+ * would be another suite's "canon" answer.
+ */
+export function clearBackupSkillRootOverridesForTests(): void {
+  const state = skillRootsState();
+  state.skillRoots = null;
+  state.systemSkillRoots = null;
+}
+
 function findSkillDir(id: string): string | null {
-  for (const root of skillRootsState().skillRoots) {
+  for (const root of effectiveSkillRoots()) {
     const candidate = join(root, id);
     try {
       if (statSync(candidate).isDirectory()) return candidate;
@@ -292,7 +340,7 @@ function findSkillDir(id: string): string | null {
 function listAllSkills(): ListedEntity[] {
   const seen = new Set<string>();
   const out: ListedEntity[] = [];
-  for (const root of skillRootsState().skillRoots) {
+  for (const root of effectiveSkillRoots()) {
     let entries: string[];
     try {
       entries = readdirSync(root);
@@ -316,7 +364,7 @@ function listAllSkills(): ListedEntity[] {
 
 /** Locate a bundled system skill's NOTES.md across the system roots. */
 function findSystemNoteFile(id: string): string | null {
-  for (const root of skillRootsState().systemSkillRoots) {
+  for (const root of effectiveSystemSkillRoots()) {
     const candidate = join(root, id, "NOTES.md");
     try {
       if (statSync(candidate).isFile()) return candidate;
@@ -331,7 +379,7 @@ function findSystemNoteFile(id: string): string | null {
 function listSkillsWithNotes(): ListedEntity[] {
   const seen = new Set<string>();
   const out: ListedEntity[] = [];
-  for (const root of skillRootsState().systemSkillRoots) {
+  for (const root of effectiveSystemSkillRoots()) {
     let entries: string[];
     try {
       entries = readdirSync(root);
@@ -652,7 +700,11 @@ function isSecretPath(relPath: string): boolean {
 // ---------------------------------------------------------------------------
 
 import { readFileSync } from "node:fs";
-import { resolveEasyConfigPath as getConfigPath } from "../canon/paths.js";
+import {
+  easyConfigHomePath,
+  resolveEasyConfigPath as getConfigPath,
+  resolveEasyCustomSkillsDir,
+} from "../canon/paths.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 
 interface OpenClawAgentEntry {

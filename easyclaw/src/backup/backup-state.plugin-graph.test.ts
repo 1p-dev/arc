@@ -29,8 +29,21 @@ import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { configureSkillRoots } from "./pack.js";
-import { configureSkillApplyRoot, configureSystemNoteApplyRoots } from "./apply.js";
+import path from "node:path";
+import {
+  backupSkillRoots,
+  backupSystemSkillRoots,
+  clearBackupSkillRootOverridesForTests,
+  configureSkillRoots,
+  configureSystemSkillRoots,
+} from "./pack.js";
+import {
+  backupSkillApplyRoot,
+  backupSystemNoteApplyRoots,
+  clearBackupApplyRootOverridesForTests,
+  configureSkillApplyRoot,
+  configureSystemNoteApplyRoots,
+} from "./apply.js";
 import {
   configureScheduledTaskAdapter,
   getScheduledTaskAdapter,
@@ -39,14 +52,16 @@ import {
 import { startBackupTtlCleaner, stopBackupTtlCleaner } from "./ttl-cleaner.js";
 
 type PluginSdkBackup = typeof import("../plugin-sdk/easy-backup.js");
+type PluginPack = typeof import("./pack.js");
+type PluginApply = typeof import("./apply.js");
 
 interface BackupSkillRoots {
-  skillRoots: string[];
-  systemSkillRoots: string[];
+  skillRoots: string[] | null;
+  systemSkillRoots: string[] | null;
 }
 interface BackupApplyRoots {
   skillApplyRoot: string | null;
-  systemNoteApplyRoots: string[];
+  systemNoteApplyRoots: string[] | null;
 }
 interface ScheduledTaskAdapterSlot {
   adapter: ScheduledTaskAdapter | null;
@@ -68,9 +83,12 @@ function slot<T>(key: symbol, what: string): T {
 }
 
 let pluginGraph: PluginSdkBackup;
+let pluginPack: PluginPack;
+let pluginApply: PluginApply;
 
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
+  const here = path.dirname(modulePath);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   expect(aliasMap["easy/plugin-sdk/easy-backup"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/easy-backup\.ts$/,
@@ -79,48 +97,84 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
+  // The seam is what the plugin actually imports; the two root modules are
+  // reached through it, so importing them from the SAME jiti instance gives the
+  // same evaluations the seam holds rather than a third graph.
   pluginGraph = (await jiti.import("easy/plugin-sdk/easy-backup")) as PluginSdkBackup;
+  pluginPack = (await jiti.import(path.join(here, "pack.ts"))) as PluginPack;
+  pluginApply = (await jiti.import(path.join(here, "apply.ts"))) as PluginApply;
 }, 180_000);
 
 afterAll(() => {
   stopBackupTtlCleaner();
   configureScheduledTaskAdapter(null);
+  clearBackupSkillRootOverridesForTests();
+  clearBackupApplyRootOverridesForTests();
 });
 
 describe("backup state across the plugin loader's second graph", () => {
   it("is a genuinely separate module evaluation", () => {
     // The control for every case below: if this were the same function object
     // the graphs would not be separate and nothing here would prove anything.
-    expect(pluginGraph.configureSkillRoots).not.toBe(configureSkillRoots);
+    expect(pluginPack.configureSkillRoots).not.toBe(configureSkillRoots);
     expect(pluginGraph.startBackupTtlCleaner).not.toBe(startBackupTtlCleaner);
   });
 
-  it("the plugin graph's configureSkillRoots is visible to this graph's packer", () => {
-    pluginGraph.configureSkillRoots(["/probe/plugin-graph/custom-skills"]);
-    pluginGraph.configureSystemSkillRoots(["/probe/plugin-graph/skills"]);
+  it("both graphs resolve the SAME skill roots from the canon, with no override", () => {
+    // This is what the roots fix buys. They used to be handed in by the
+    // plugin's boot, so only the graph that received them had them; now each
+    // graph asks the canon and the two cannot disagree.
+    clearBackupSkillRootOverridesForTests();
+    clearBackupApplyRootOverridesForTests();
+
+    expect(pluginPack.backupSkillRoots()).toEqual(backupSkillRoots());
+    expect(pluginPack.backupSystemSkillRoots()).toEqual(backupSystemSkillRoots());
+    expect(pluginApply.backupSkillApplyRoot()).toBe(backupSkillApplyRoot());
+    expect(pluginApply.backupSystemNoteApplyRoots()).toEqual(backupSystemNoteApplyRoots());
+
+    // Vacuity guard: the canon really answered rather than both sides agreeing
+    // on an empty list.
+    expect(backupSkillRoots()).toHaveLength(1);
+    expect(backupSystemSkillRoots()).toHaveLength(2);
+  });
+
+  it("an override taken in one graph is the override the other graph reads", () => {
+    pluginPack.configureSkillRoots(["/probe/plugin-graph/custom-skills"]);
+    pluginPack.configureSystemSkillRoots(["/probe/plugin-graph/skills"]);
 
     const roots = slot<BackupSkillRoots>(SKILL_ROOTS_SLOT, "the backup skill roots");
     expect(roots.skillRoots).toEqual(["/probe/plugin-graph/custom-skills"]);
-    expect(roots.systemSkillRoots).toEqual(["/probe/plugin-graph/skills"]);
+    expect(backupSkillRoots()).toEqual(["/probe/plugin-graph/custom-skills"]);
+    expect(backupSystemSkillRoots()).toEqual(["/probe/plugin-graph/skills"]);
 
     // And the reverse direction: this graph writes, the plugin graph reads the
     // same box. One box, two writers, one truth.
     configureSkillRoots(["/probe/gateway-graph/custom-skills"]);
-    expect(roots.skillRoots).toEqual(["/probe/gateway-graph/custom-skills"]);
+    expect(pluginPack.backupSkillRoots()).toEqual(["/probe/gateway-graph/custom-skills"]);
+
+    // Clearing in one graph restores the canon in the other, rather than
+    // leaving a fixture root behind for the next suite to read as "the canon".
+    clearBackupSkillRootOverridesForTests();
+    expect(pluginPack.backupSkillRoots()).toEqual(backupSkillRoots());
+    expect(roots.skillRoots).toBeNull();
   });
 
-  it("the plugin graph's apply roots are visible to this graph's applier", () => {
-    pluginGraph.configureSkillApplyRoot("/probe/plugin-graph/apply");
-    pluginGraph.configureSystemNoteApplyRoots(["/probe/plugin-graph/notes"]);
+  it("the apply-root override is one box across both graphs", () => {
+    pluginApply.configureSkillApplyRoot("/probe/plugin-graph/apply");
+    pluginApply.configureSystemNoteApplyRoots(["/probe/plugin-graph/notes"]);
 
     const roots = slot<BackupApplyRoots>(APPLY_ROOTS_SLOT, "the backup apply roots");
     expect(roots.skillApplyRoot).toBe("/probe/plugin-graph/apply");
-    expect(roots.systemNoteApplyRoots).toEqual(["/probe/plugin-graph/notes"]);
+    expect(backupSkillApplyRoot()).toBe("/probe/plugin-graph/apply");
+    expect(backupSystemNoteApplyRoots()).toEqual(["/probe/plugin-graph/notes"]);
 
     configureSkillApplyRoot("/probe/gateway-graph/apply");
     configureSystemNoteApplyRoots(["/probe/gateway-graph/notes"]);
-    expect(roots.skillApplyRoot).toBe("/probe/gateway-graph/apply");
-    expect(roots.systemNoteApplyRoots).toEqual(["/probe/gateway-graph/notes"]);
+    expect(pluginApply.backupSkillApplyRoot()).toBe("/probe/gateway-graph/apply");
+    expect(pluginApply.backupSystemNoteApplyRoots()).toEqual(["/probe/gateway-graph/notes"]);
+
+    clearBackupApplyRootOverridesForTests();
+    expect(pluginApply.backupSkillApplyRoot()).toBe(backupSkillApplyRoot());
   });
 
   it("an adapter installed in one graph is the adapter the other graph reads", () => {

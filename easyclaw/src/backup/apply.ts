@@ -26,8 +26,10 @@ import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
+  easyConfigHomePath,
   easyStatePath as statePath,
   resolveEasyConfigPath as getConfigPath,
+  resolveEasyCustomSkillsDir,
 } from "../canon/paths.js";
 import {
   getOrchestrationDb as getDb,
@@ -398,14 +400,20 @@ function mergeDirWithUndo(
 // ---------------------------------------------------------------------------
 
 /**
- * The import-side skill roots are ONE record per process, for the reason given
- * over `skillRootsState` in `pack.ts`: the plugin reaches this module through
- * `easy/plugin-sdk/easy-backup`, so it is evaluated in two graphs, and a split
- * would restore an imported skill into an unconfigured root.
+ * The import-side skill roots come from the canon, and are ONE record per
+ * process when a caller overrides them. Same change and same reasons as
+ * `skillRootsState` in `pack.ts`: they used to be handed in by
+ * `plugin/index.ts` as `os.homedir()` + a hard-coded `.openclaw` segment, and
+ * the gateway already resolves that fact through the canon.
+ *
+ * An unconfigured apply root used to be a real state -- the applier threw
+ * "skill apply root not configured" -- and it no longer is, because the canon
+ * always answers. The throw stays for the override path.
  */
 interface BackupApplyRoots {
+  /** null = not overridden; the canon answers. */
   skillApplyRoot: string | null;
-  systemNoteApplyRoots: string[];
+  systemNoteApplyRoots: string[] | null;
 }
 
 const APPLY_ROOTS_SLOT = Symbol.for("easy.backup.apply-roots");
@@ -413,11 +421,36 @@ const APPLY_ROOTS_SLOT = Symbol.for("easy.backup.apply-roots");
 function applyRootsState(): BackupApplyRoots {
   return resolveGlobalSingleton<BackupApplyRoots>(APPLY_ROOTS_SLOT, () => ({
     skillApplyRoot: null,
-    systemNoteApplyRoots: [],
+    systemNoteApplyRoots: null,
   }));
 }
 
-/** Provide the directory where skill folders should be written (called at init). */
+/** Where an imported shared skill is written: `<configHome>/custom-skills`. */
+function effectiveSkillApplyRoot(): string {
+  return applyRootsState().skillApplyRoot ?? resolveEasyCustomSkillsDir();
+}
+
+/** The bundled system-skill trees, used only to check a skill exists here. */
+function effectiveSystemNoteApplyRoots(): string[] {
+  return (
+    applyRootsState().systemNoteApplyRoots ?? [
+      easyConfigHomePath("skills"),
+      easyConfigHomePath("skill-data"),
+    ]
+  );
+}
+
+/** Where an imported shared skill lands. The canon's answer unless overridden. */
+export function backupSkillApplyRoot(): string {
+  return effectiveSkillApplyRoot();
+}
+
+/** The bundled system-skill roots the systemNote applier gates on. */
+export function backupSystemNoteApplyRoots(): string[] {
+  return effectiveSystemNoteApplyRoots();
+}
+
+/** Override the directory imported skill folders are written to. Tests only. */
 export function configureSkillApplyRoot(root: string): void {
   applyRootsState().skillApplyRoot = root;
 }
@@ -425,8 +458,7 @@ export function configureSkillApplyRoot(root: string): void {
 export const skillApplier: EntityApplier = {
   type: "skill",
   exists(id) {
-    const { skillApplyRoot } = applyRootsState();
-    if (!skillApplyRoot) return false;
+    const skillApplyRoot = effectiveSkillApplyRoot();
     try {
       return statSync(join(skillApplyRoot, id)).isDirectory();
     } catch {
@@ -434,10 +466,7 @@ export const skillApplier: EntityApplier = {
     }
   },
   async apply(entity, ctx) {
-    const { skillApplyRoot } = applyRootsState();
-    if (!skillApplyRoot) {
-      throw new Error("skill apply root not configured");
-    }
+    const skillApplyRoot = effectiveSkillApplyRoot();
     if (ctx.resolution === "skip" && this.exists(entity.id)) return false;
     // entity.id comes from a (possibly hostile) manifest and is used as a path
     // segment — guard against traversal out of staging or the skills root.
@@ -541,13 +570,19 @@ export const projectSkillApplier: EntityApplier = {
 
 /** Directories holding bundled system skills (the config home's `skills` and
  *  `skill-data`) — used only to check the skill exists here. */
+export function clearBackupApplyRootOverridesForTests(): void {
+  const state = applyRootsState();
+  state.skillApplyRoot = null;
+  state.systemNoteApplyRoots = null;
+}
+
 export function configureSystemNoteApplyRoots(roots: string[]): void {
   applyRootsState().systemNoteApplyRoots = roots.slice();
 }
 
 /** The system-skill dir for `id` across the apply roots, or null if absent. */
 function findSystemSkillDirForApply(id: string): string | null {
-  for (const root of applyRootsState().systemNoteApplyRoots) {
+  for (const root of effectiveSystemNoteApplyRoots()) {
     const dir = join(root, id);
     try {
       if (statSync(dir).isDirectory()) return dir;
@@ -562,8 +597,7 @@ export const systemNoteApplier: EntityApplier = {
   type: "systemNote",
   exists(id) {
     // Notes live in the shared home now — that's what a restore would touch.
-    const { skillApplyRoot } = applyRootsState();
-    if (!skillApplyRoot) return false;
+    const skillApplyRoot = effectiveSkillApplyRoot();
     try {
       return statSync(join(assertUnder(skillApplyRoot, id), "NOTES.md")).isFile();
     } catch {
@@ -580,10 +614,7 @@ export const systemNoteApplier: EntityApplier = {
     if (!existsSync(srcFile)) return false;
     // Only attach notes for a bundled system skill that exists on this instance.
     if (!findSystemSkillDirForApply(entity.id)) return false;
-    const { skillApplyRoot } = applyRootsState();
-    if (!skillApplyRoot) {
-      throw new Error("skill apply root not configured");
-    }
+    const skillApplyRoot = effectiveSkillApplyRoot();
     const destDir = assertUnder(skillApplyRoot, entity.id);
     const destFile = join(destDir, "NOTES.md");
     const prior = existsSync(destFile) ? readFileSync(destFile) : null;
