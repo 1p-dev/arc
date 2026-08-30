@@ -48,10 +48,10 @@ import {
   normaliseMessageReceivedEvent,
 } from "../../easyclaw/src/flowdown/ingress/trigger-matching.js";
 import {
-  bindFireApi,
+  bindFlowTriggerFire,
   createFlowTriggersSetStateTool,
   createFlowTriggersTestFireTool,
-} from "../../plugin/src/tools/flow-triggers.js";
+} from "../../easyclaw/src/agents/tools/flowdown/flow-triggers.js";
 import { createProject, flowProjectEntityId, setEntityProjects } from "easy/plugin-sdk/projects";
 
 let tmpDir: string;
@@ -2297,10 +2297,13 @@ describe("triggers before an accepted build (disabled until compiled)", () => {
     const activated = JSON.parse(
       (await stateTool.execute("t1", { id: sub.id, state: "active" })).content[0]?.text ?? "{}",
     );
+    // The code and the sentence are separate fields now: `error` is a code in
+    // every refusal these tools return, and the prose has a field of its own.
     expect(activated).toMatchObject({
       ok: false,
-      error: expect.stringMatching(
-        /^no_build: flow 'uncompiled-tool' has no accepted compiled build.*flow_build/,
+      error: "no_build",
+      message: expect.stringMatching(
+        /^flow 'uncompiled-tool' has no accepted compiled build.*flow_build/,
       ),
     });
     const disabled = JSON.parse(
@@ -2329,14 +2332,15 @@ describe("triggers before an accepted build (disabled until compiled)", () => {
     getDb()
       .prepare("UPDATE workspaces SET kind = 'agent', agentId = 'main' WHERE id = ?")
       .run("ws_test");
-    bindFireApi(pluginApi as any);
+    bindFlowTriggerFire(fireCompiledTrigger);
     const fireTool = createFlowTriggersTestFireTool(workspaceDir, { agentId: "main" });
     const viaTool = JSON.parse(
       (await fireTool.execute("f1", { id: sub.id })).content[0]?.text ?? "{}",
     );
     expect(viaTool).toMatchObject({
       ok: false,
-      error: expect.stringMatching(/^no_build: .*Compile and accept the flow/),
+      error: "no_build",
+      message: expect.stringContaining("Compile and accept the flow"),
     });
     expect(listRuns({ workspaceId: "ws_test", flowName: "uncompiled-fire" })).toHaveLength(0);
   });

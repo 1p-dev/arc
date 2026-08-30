@@ -126,13 +126,14 @@ import { createFlowdownCheckCapabilitiesTool } from "easy/plugin-sdk/easy-flowdo
 import { createFlowdownCheckReadinessTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createFlowdownPrepareLocalTestsTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createFlowdownScanScriptsTool } from "easy/plugin-sdk/easy-flowdown-tools";
+import { fireCompiledTrigger } from "./flowTriggerRuntime.js";
 import {
   createFlowTriggersListTool,
   createFlowTriggersUnregisterFlowTool,
   createFlowTriggersSetStateTool,
   createFlowTriggersTestFireTool,
-  bindFireApi as bindFlowTriggersFireApi,
-} from "./tools/flow-triggers.js";
+  bindFlowTriggerFire,
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import { createListFlowsTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createUserPromptTool } from "./tools/user-prompt.js";
 import { createTodoTool } from "./tools/todo.js";
@@ -605,10 +606,10 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createFlowdownScanScriptsTool(ctx.workspaceDir));
 
   // --- Flowdown trigger management (the `flow-triggers` toolset) ---
-  // Bind the plugin api once so flow_triggers_fire can call
-  // fireCompiledTrigger(...). This is module-level state, but the
-  // plugin instance is a singleton so it's fine.
-  bindFlowTriggersFireApi(api);
+  // The tools are the gateway's; `fireCompiledTrigger` is still the plugin's,
+  // so it is injected once here rather than imported across the boundary.
+  // Module-level state, but the plugin instance is a singleton so it's fine.
+  bindFlowTriggerFire(fireCompiledTrigger);
   api.registerTool((ctx: any) => createFlowTriggersListTool(
     ctx.workspaceDir,
     workspaceCallerContext(ctx),

@@ -21,26 +21,21 @@ const workspaces = vi.hoisted(() => ({ require: vi.fn(), listAccessible: vi.fn()
 const subscriptions = vi.hoisted(() => ({ all: vi.fn() }));
 const fire = vi.hoisted(() => ({ run: vi.fn() }));
 
-vi.mock("easy/plugin-sdk/easy-workspaces", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/workspaces/access.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   requireWorkspaceAccess: workspaces.require,
   listAccessibleWorkspaces: workspaces.listAccessible,
 }));
-vi.mock("easy/plugin-sdk/easy-flowdown-tools", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/flowdown/list.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getAllFlowTriggerSubscriptions: subscriptions.all,
 }));
-vi.mock("../../plugin/src/flowTriggerRuntime.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fireCompiledTrigger: fire.run,
-}));
-
 const {
-  bindFireApi,
+  bindFlowTriggerFire,
   createFlowTriggersListTool,
   createFlowTriggersSetStateTool,
   createFlowTriggersTestFireTool,
-} = await import("../../plugin/src/tools/flow-triggers.js");
+} = await import("../../easyclaw/src/agents/tools/flowdown/flow-triggers.js");
 
 const SUBSCRIPTION = {
   id: "sub-1",
@@ -57,11 +52,11 @@ async function payload(tool: any, params: Record<string, unknown>): Promise<Reco
 }
 
 beforeEach(() => {
-  // Binds the vestige 17n left behind. `fireCompiledTrigger` stopped taking the
-  // api in 17n, so nothing downstream reads this -- but the tool still refuses
-  // without it, and these pins are about the fire path, not that guard. The
-  // line goes when the guard does, and the fire cases pass unchanged.
-  bindFireApi({ logger: { info: () => {} } } as any);
+  // The injected dependency, replacing the plugin api the tool used to stash.
+  // Every fire case below is unchanged from the plugin-copy version of this
+  // suite: identical pins passing on both sides is the proof the injection
+  // preserved behaviour.
+  bindFlowTriggerFire(fire.run);
   subscriptions.all.mockResolvedValue([SUBSCRIPTION]);
   workspaces.listAccessible.mockResolvedValue([{ workspace: { id: "ws-1" } }]);
   fire.run.mockResolvedValue({ ok: true, runId: "run-1" });
@@ -75,27 +70,34 @@ afterEach(() => {
 
 describe("a workspace refusal reaching a trigger tool", () => {
   /**
-   * OBSERVED before the split. The layer's `<code>: <sentence>` arrives whole
-   * in `error`, which is where every other refusal in this file puts a bare
-   * code -- so a caller branching on `error` sees prose.
+   * The flipped pin. verify-57 saw the layer's `<code>: <sentence>` arrive
+   * whole in `error` -- the field every refusal this file composes puts a bare
+   * code in, so a caller branching on it got prose. Code and sentence now
+   * travel in their own fields, and the sentence is the layer's own words.
    */
   it.each([
     [
       "another agent's private workspace",
       "workspace_owned_by_another_agent: 'Main' is agent main's private workspace",
+      "workspace_owned_by_another_agent",
+      "'Main' is agent main's private workspace",
     ],
     [
       "a workspace in another project",
       "workspace_in_another_project: 'Bay' belongs to project Acme; this chat is in project Zeta",
+      "workspace_in_another_project",
+      "'Bay' belongs to project Acme; this chat is in project Zeta",
     ],
-  ])("set_state reports %s", async (_label, thrown) => {
+  ])("set_state reports %s", async (_label, thrown, code, sentence) => {
     workspaces.require.mockRejectedValue(new Error(thrown));
     const answer = await payload(
       createFlowTriggersSetStateTool("/w", { agentId: "main" }),
       { id: "sub-1", state: "disabled" },
     );
     expect(answer.ok).toBe(false);
-    expect(answer.error).toBe(thrown);
+    expect(answer.error).toBe(code);
+    expect(answer.message).toBe(sentence);
+    expect(answer.error).not.toContain(" ");
   });
 
   it("list reports it the same way", async () => {
@@ -105,8 +107,11 @@ describe("a workspace refusal reaching a trigger tool", () => {
     const answer = await payload(createFlowTriggersListTool("/w", { agentId: "main" }), {
       workspaceId: "ws-9",
     });
-    expect(answer.ok).toBe(false);
-    expect(answer.error).toContain("workspace_owned_by_another_agent");
+    expect(answer).toMatchObject({
+      ok: false,
+      error: "workspace_owned_by_another_agent",
+      message: "'Main' is agent main's private workspace",
+    });
   });
 
   /** The control: a refusal this file composes itself is a bare code already. */
@@ -130,13 +135,17 @@ describe("firing a trigger", () => {
     expect(answer).toMatchObject({ ok: true, outcome: { ok: true, runId: "run-1" } });
   });
 
-  it("reports the runtime's refusal code and sentence together", async () => {
+  it("reports the runtime's refusal code and sentence in their own fields", async () => {
     workspaces.require.mockResolvedValue({ workspace: { id: "ws-1" } });
     fire.run.mockResolvedValue({ ok: false, code: "no_build", error: "Compile and accept first." });
     const answer = await payload(createFlowTriggersTestFireTool("/w", { agentId: "main" }), {
       id: "sub-1",
     });
-    expect(answer).toMatchObject({ ok: false, error: "no_build: Compile and accept first." });
+    expect(answer).toMatchObject({
+      ok: false,
+      error: "no_build",
+      message: "Compile and accept first.",
+    });
   });
 
   it("refuses without an id, before any access check", async () => {
@@ -147,18 +156,19 @@ describe("firing a trigger", () => {
   });
 
   /**
-   * OBSERVED, and it flips. `fire_api_unbound` guards an argument
-   * `fireCompiledTrigger` no longer takes (17n), so an unbound api can only
-   * produce a false refusal of a fire that would work. Kept until the guard
-   * goes, so the removal is a visible change rather than a silent one.
+   * The flipped pin. `fire_api_unbound` guarded an argument `fireCompiledTrigger`
+   * stopped taking in 17n, so it could only refuse a fire that would have
+   * worked; it is gone. What remains is a boot error, not a per-call refusal:
+   * the injected dependency is REQUIRED, so an unbound one is a wiring fault
+   * that names itself rather than a silent no-op fire tool.
    */
-  it("refuses when no api was bound, though nothing downstream needs one", async () => {
-    bindFireApi(null as any);
+  it("names the wiring fault when the fire dependency was never bound", async () => {
+    bindFlowTriggerFire(undefined as any);
     workspaces.require.mockResolvedValue({ workspace: { id: "ws-1" } });
     const answer = await payload(createFlowTriggersTestFireTool("/w", { agentId: "main" }), {
       id: "sub-1",
     });
-    expect(answer).toMatchObject({ ok: false, error: expect.stringContaining("fire_api_unbound") });
+    expect(answer).toMatchObject({ ok: false, error: "flow_trigger_fire_unbound" });
     expect(fire.run).not.toHaveBeenCalled();
   });
 

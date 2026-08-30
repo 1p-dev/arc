@@ -18,26 +18,30 @@
  *   flow_triggers_fire             manually fire a trigger
  */
 
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import {
   setFlowTriggerState,
   unregisterFlowTriggerStatesForFlow,
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
-} from "easy/plugin-sdk/easy-flowdown-tools";
-import { fireCompiledTrigger } from "../flowTriggerRuntime.js";
+} from "../../../flowdown/store/trigger-registry.js";
 import {
   assertFlowTriggerActivationReady,
   buildChannelMessageTriggerInput,
-  FlowdownIngressInputSchema,
-  getLatestSuccessfulFlowBuild,
-} from "easy/plugin-sdk/easy-flowdown";
-import { getAllFlowTriggerSubscriptions } from "easy/plugin-sdk/easy-flowdown-tools";
+} from "../../../flowdown/ingress/trigger-matching.js";
+import { FlowdownIngressInputSchema } from "../../../flowdown/ingress/contract.js";
+import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
+import { getAllFlowTriggerSubscriptions } from "../../../flowdown/list.js";
+import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,
+  splitWorkspaceRefusal,
   type WorkspaceCallerContext,
-} from "easy/plugin-sdk/easy-workspaces";
+} from "../../../workspaces/access.js";
+
+/** The gateway's own logger. The message text is unchanged; the `[flowdown]
+ *  trigger_admin` prefix it used to carry by hand is now the subsystem. */
+const log = createSubsystemLogger("flowdown").child("trigger-admin");
 
 function parseState(value: unknown): FlowTriggerRuntimeState {
   if (value === "active" || value === "disabled") return value;
@@ -53,6 +57,18 @@ function err(message: string, extra?: Record<string, unknown>) {
       { type: "text", text: JSON.stringify({ ok: false, error: message, ...extra }, null, 2) },
     ],
   };
+}
+
+/**
+ * A caught failure, with the workspaces layer's `<code>: <sentence>` form split
+ * into the two fields it should always have had. `error` is the code slot in
+ * this file -- every refusal it composes itself puts a bare code there -- so a
+ * refusal arriving as one string put prose where a caller branches on a code.
+ * The sentence is the layer's; it is never rewritten here.
+ */
+function caught(error: unknown) {
+  const { code, message } = splitWorkspaceRefusal(error);
+  return err(code, { message });
 }
 
 async function requireSubscription(id: string): Promise<FlowTriggerSubscription> {
@@ -105,7 +121,7 @@ export function createFlowTriggersListTool(
         );
         return ok({ count: subscriptions.length, subscriptions });
       } catch (e) {
-        return err(e instanceof Error ? e.message : String(e));
+        return caught(e);
       }
     },
   };
@@ -217,7 +233,7 @@ export function createFlowTriggersUnregisterFlowTool(
           workspaceIds,
         });
       } catch (e) {
-        return err(e instanceof Error ? e.message : String(e));
+        return caught(e);
       }
     },
   };
@@ -283,7 +299,7 @@ export function createFlowTriggersSetStateTool(
         );
         return ok({ ok: true, subscription: next });
       } catch (e) {
-        return err(e instanceof Error ? e.message : String(e));
+        return caught(e);
       }
     },
   };
@@ -328,18 +344,11 @@ export function createFlowTriggersTestFireTool(
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
-      // fireCompiledTrigger needs the plugin api -- bound at registration time
-      // via FIRE_API_REF (see bindFireApi below).
       try {
         const id = typeof params.id === "string" ? params.id : "";
         if (!id) return err("id is required");
         const subscription = await requireSubscription(id);
         await requireWorkspaceAccess(subscription.workspaceId, context, "manage");
-        const api = FIRE_API_REF.current;
-        if (!api)
-          return err(
-            "fire_api_unbound -- plugin api not set; cannot fire triggers from this context",
-          );
         // For channel triggers, pass `message: <raw inbound>` — the runtime
         // canonicalises via buildChannelMessageTriggerInput so the artifact
         // sees the same shape it sees on real inbound. For non-channel
@@ -356,24 +365,58 @@ export function createFlowTriggersTestFireTool(
           agentId: typeof params.agentId === "string" ? params.agentId : undefined,
         });
         if (!outcome.ok) {
-          return err(
-            `${outcome.code ?? "fire_failed"}: ${outcome.error ?? "the trigger did not fire"}`,
-          );
+          // Same shape as `caught`: the code in `error`, the sentence beside
+          // it. The runtime already returns them separately; joining them here
+          // only to have a caller split them again is how the composite got
+          // into the field in the first place.
+          return err(outcome.code ?? "fire_failed", {
+            message: outcome.error ?? "the trigger did not fire",
+          });
         }
         return ok({ ok: true, outcome });
       } catch (e) {
-        return err(e instanceof Error ? e.message : String(e));
+        return caught(e);
       }
     },
   };
 }
 
-// fireCompiledTrigger needs the plugin api. Tool execute() doesn't receive
-// the api directly, so we stash a reference at registration time. Single
-// process / single plugin instance, so a module-level ref is fine.
-const FIRE_API_REF: { current: OpenClawPluginApi | null } = { current: null };
-export function bindFireApi(api: OpenClawPluginApi) {
-  FIRE_API_REF.current = api;
+/**
+ * `fireCompiledTrigger` is injected because its implementation is still in the
+ * plugin (`flowTriggerRuntime.ts`, lane 17's) and this file is not: a gateway
+ * module cannot import `easy/plugin-sdk/*` without pointing the arrow
+ * backwards. It is a REQUIRED parameter of the binder rather than an optional
+ * one, so a caller that forgets it fails at boot instead of shipping a fire
+ * tool that silently refuses every fire.
+ *
+ * This replaces `bindFireApi`. The subject changed but the shape did not: 17n
+ * took the plugin api off `fireCompiledTrigger`, and the only other thing the
+ * api was used for here was `logger.info`, which is now the gateway's own
+ * subsystem logger.
+ */
+type FireCompiledTrigger = (
+  subscription: FlowTriggerSubscription,
+  params: {
+    reason: string;
+    payload: Record<string, unknown>;
+    trigger?: Record<string, unknown>;
+    agentId?: string;
+    projectId?: string;
+  },
+) => Promise<{ ok: boolean; runId?: string; error?: string; buildId?: string; code?: string }>;
+
+const FIRE_REF: { current: FireCompiledTrigger | null } = { current: null };
+
+export function bindFlowTriggerFire(fire: FireCompiledTrigger): void {
+  FIRE_REF.current = fire;
+}
+
+function fireCompiledTrigger(
+  ...args: Parameters<FireCompiledTrigger>
+): ReturnType<FireCompiledTrigger> {
+  const fire = FIRE_REF.current;
+  if (!fire) throw new Error("flow_trigger_fire_unbound: bindFlowTriggerFire was never called");
+  return fire(...args);
 }
 
 function unregisterResult(params: {
@@ -392,5 +435,5 @@ function unregisterResult(params: {
 }
 
 function logTriggerAdmin(message: string): void {
-  FIRE_API_REF.current?.logger?.info?.(`[flowdown] trigger_admin ${message}`);
+  log.info(message);
 }
