@@ -795,11 +795,11 @@ describe("session_index.setProject RPC", () => {
 
     expect(await call({ sessionKey: " ", projectId: project.id })).toEqual({
       ok: false,
-      payload: { error: "session_key_required" },
+      payload: { error: "session_key_required", message: "sessionKey is required." },
     });
     expect(await call({ sessionKey: "agent:main:aa:rpc", projectId: " " })).toEqual({
       ok: false,
-      payload: { error: "project_id_required" },
+      payload: { error: "project_id_required", message: "projectId is required." },
     });
     expect(await call({ sessionKey: "agent:main:aa:rpc", projectId: "missing" })).toMatchObject({
       ok: false,

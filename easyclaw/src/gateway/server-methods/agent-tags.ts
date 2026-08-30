@@ -35,7 +35,7 @@ export const agentTagsHandlers: GatewayRequestHandlers = {
   "agent-tags.get": ({ params, respond }) => {
     const { agentId } = (params ?? {}) as { agentId?: string };
     if (!agentId) {
-      respond(false, { error: "missing agentId" });
+      respond(false, { error: "missing agentId", message: "agentId is required." });
       return;
     }
     respond(true, { agentId, tags: getAgentTags(agentId) });
@@ -44,7 +44,7 @@ export const agentTagsHandlers: GatewayRequestHandlers = {
   "agent-tags.set": ({ params, respond }) => {
     const { agentId, tags } = (params ?? {}) as { agentId?: string; tags?: string[] };
     if (!agentId) {
-      respond(false, { error: "missing agentId" });
+      respond(false, { error: "missing agentId", message: "agentId is required." });
       return;
     }
     if (!Array.isArray(tags)) {

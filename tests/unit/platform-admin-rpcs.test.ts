@@ -184,11 +184,11 @@ describe("agent-tags.get", () => {
   it("refuses a missing agentId with a stable string", async () => {
     expect(await call("agent-tags.get", {})).toEqual({
       ok: false,
-      payload: { error: "missing agentId" },
+      payload: { error: "missing agentId", message: "agentId is required." },
     });
     expect(await call("agent-tags.get")).toEqual({
       ok: false,
-      payload: { error: "missing agentId" },
+      payload: { error: "missing agentId", message: "agentId is required." },
     });
   });
 
@@ -211,7 +211,7 @@ describe("agent-tags.set", () => {
   it("refuses a missing agentId and a non-array tags value with stable strings", async () => {
     expect(await call("agent-tags.set", { tags: [] })).toEqual({
       ok: false,
-      payload: { error: "missing agentId" },
+      payload: { error: "missing agentId", message: "agentId is required." },
     });
     expect(await call("agent-tags.set", { agentId: "main" })).toEqual({
       ok: false,

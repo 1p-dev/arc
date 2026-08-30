@@ -159,7 +159,7 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
     };
     const { sourceSessionKey } = p;
     if (!sourceSessionKey) {
-      respond(false, { error: "missing sourceSessionKey" });
+      respond(false, { error: "missing sourceSessionKey", message: "sourceSessionKey is required." });
       return;
     }
 

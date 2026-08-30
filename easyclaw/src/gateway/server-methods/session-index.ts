@@ -82,7 +82,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.pin": async ({ params, respond }: any) => {
     const { sessionKey, label } = (params ?? {}) as { sessionKey?: string; label?: string };
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey" });
+      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
     }
     try {
@@ -97,7 +97,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.unpin": async ({ params, respond }: any) => {
     const { sessionKey } = (params ?? {}) as { sessionKey?: string };
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey" });
+      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
     }
     try {
@@ -112,7 +112,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.archive": async ({ params, respond }: any) => {
     const { sessionKey } = (params ?? {}) as { sessionKey?: string };
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey" });
+      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
     }
     try {
@@ -127,11 +127,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.archiveMany": async ({ params, respond }: any) => {
     const sessionKeys = readExactSessionKeys(params);
     if (sessionKeys.length === 0) {
-      respond(false, { error: "session_keys_required" });
+      respond(false, { error: "session_keys_required", message: "sessionKeys is required and must not be empty." });
       return;
     }
     if (sessionKeys.length > MAX_EXACT_SESSION_KEYS) {
-      respond(false, { error: "too_many_session_keys", max: MAX_EXACT_SESSION_KEYS });
+      respond(false, { error: "too_many_session_keys", max: MAX_EXACT_SESSION_KEYS, message: `At most ${MAX_EXACT_SESSION_KEYS} session keys can be given at once.` });
       return;
     }
     try {
@@ -150,7 +150,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.unarchive": async ({ params, respond }: any) => {
     const { sessionKey } = (params ?? {}) as { sessionKey?: string };
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey" });
+      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
     }
     try {
@@ -166,11 +166,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     const sessionKey = typeof params?.sessionKey === "string" ? params.sessionKey.trim() : "";
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
     if (!sessionKey) {
-      respond(false, { error: "session_key_required" });
+      respond(false, { error: "session_key_required", message: "sessionKey is required." });
       return;
     }
     if (!projectId) {
-      respond(false, { error: "project_id_required" });
+      respond(false, { error: "project_id_required", message: "projectId is required." });
       return;
     }
     try {
@@ -186,15 +186,15 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     const sessionKeys = readExactSessionKeys(params);
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
     if (sessionKeys.length === 0) {
-      respond(false, { error: "session_keys_required" });
+      respond(false, { error: "session_keys_required", message: "sessionKeys is required and must not be empty." });
       return;
     }
     if (sessionKeys.length > MAX_EXACT_SESSION_KEYS) {
-      respond(false, { error: "too_many_session_keys", max: MAX_EXACT_SESSION_KEYS });
+      respond(false, { error: "too_many_session_keys", max: MAX_EXACT_SESSION_KEYS, message: `At most ${MAX_EXACT_SESSION_KEYS} session keys can be given at once.` });
       return;
     }
     if (!projectId) {
-      respond(false, { error: "project_id_required" });
+      respond(false, { error: "project_id_required", message: "projectId is required." });
       return;
     }
     try {
@@ -214,11 +214,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     const sessionKey = typeof params?.sessionKey === "string" ? params.sessionKey.trim() : "";
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
     if (!sessionKey) {
-      respond(false, { error: "session_key_required" });
+      respond(false, { error: "session_key_required", message: "sessionKey is required." });
       return;
     }
     if (!projectId) {
-      respond(false, { error: "project_id_required" });
+      respond(false, { error: "project_id_required", message: "projectId is required." });
       return;
     }
     try {
@@ -235,7 +235,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.delete": async ({ params, respond }: any) => {
     const { sessionKey } = (params ?? {}) as { sessionKey?: string };
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey" });
+      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
     }
     respond(false, {
@@ -248,7 +248,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.restore": async ({ params, respond }: any) => {
     const { sessionKey } = (params ?? {}) as { sessionKey?: string };
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey" });
+      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
     }
     try {
@@ -268,7 +268,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.purge": async ({ params, respond }: any) => {
     const { sessionKey } = (params ?? {}) as { sessionKey?: string };
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey" });
+      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
     }
     respond(false, {
@@ -281,7 +281,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.markRead": async ({ params, respond }: any) => {
     const sessionKey = typeof params?.sessionKey === "string" ? params.sessionKey.trim() : "";
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey" });
+      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
     }
     try {
@@ -301,7 +301,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       preview?: Record<string, unknown> | null;
     };
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey" });
+      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
     }
     try {

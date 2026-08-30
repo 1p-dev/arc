@@ -138,7 +138,7 @@ export const trashHandlers: GatewayRequestHandlers = {
       requireSupportedTrashType(params);
       const sessionKey = readTrashKey(params);
       if (!sessionKey) {
-        respond(false, { error: "missing key" });
+        respond(false, { error: "missing key", message: "key is required." });
         return;
       }
       const loadGroup = loadAuthoritativeSessionGroup;
@@ -176,7 +176,7 @@ export const trashHandlers: GatewayRequestHandlers = {
       requireSupportedTrashType(params);
       const sessionKey = readTrashKey(params);
       if (!sessionKey) {
-        respond(false, { error: "missing key" });
+        respond(false, { error: "missing key", message: "key is required." });
         return;
       }
       const verifiedSessionKeys = (
@@ -206,7 +206,7 @@ export const trashHandlers: GatewayRequestHandlers = {
       requireSupportedTrashType(params);
       const sessionKey = readTrashKey(params);
       if (!sessionKey) {
-        respond(false, { error: "missing key" });
+        respond(false, { error: "missing key", message: "key is required." });
         return;
       }
       const sessionKeys = trashChatRestoreTree(sessionKey);
@@ -232,7 +232,7 @@ export const trashHandlers: GatewayRequestHandlers = {
       requireSupportedTrashType(params);
       const sessionKey = readTrashKey(params);
       if (!sessionKey) {
-        respond(false, { error: "missing key" });
+        respond(false, { error: "missing key", message: "key is required." });
         return;
       }
       const subtreeKeys = trashChatSubtreeKeys(sessionKey);
@@ -309,7 +309,7 @@ export const trashHandlers: GatewayRequestHandlers = {
       requireSupportedTrashType(params);
       const sessionKey = readTrashKey(params);
       if (!sessionKey) {
-        respond(false, { error: "missing key" });
+        respond(false, { error: "missing key", message: "key is required." });
         return;
       }
       respond(true, { items: trashChatSubtree(sessionKey) });

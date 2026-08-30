@@ -19,7 +19,10 @@ import {
   type ChatTrashLineageStatus,
   type ChatTrashProofSnapshotV1,
 } from "easy/plugin-sdk/chat-catalog";
-import { resolveGatewayErrorShape } from "../../easyclaw/src/gateway/client.js";
+// The rule moved beside `errorShape` on 2026-08-30 so BOTH readers of a
+// refusal could share it without a new module costing seven seams a module
+// each; it was exported from `gateway/client.js` when this pin was written.
+import { resolveGatewayErrorShape } from "../../easyclaw/src/gateway/protocol/schema/error-codes.js";
 
 const events = vi.hoisted(() => ({
   emitSessionIndexUpdated: vi.fn(),
@@ -322,7 +325,7 @@ describe("pin, unpin, archive", () => {
 
     expect(await call(methods, "session_index.pin", {})).toEqual({
       ok: false,
-      payload: { error: "missing sessionKey" },
+      payload: { error: "missing sessionKey", message: "sessionKey is required." },
     });
     expect(await call(methods, "session_index.pin", { sessionKey, label: "Keep" })).toEqual({
       ok: true,
@@ -339,7 +342,7 @@ describe("pin, unpin, archive", () => {
     expect(events.emitSessionIndexUpdated).toHaveBeenLastCalledWith(sessionKey, { action: "unpin" });
     expect(await call(methods, "session_index.unpin", {})).toEqual({
       ok: false,
-      payload: { error: "missing sessionKey" },
+      payload: { error: "missing sessionKey", message: "sessionKey is required." },
     });
   });
 
@@ -370,7 +373,7 @@ describe("pin, unpin, archive", () => {
     for (const name of ["session_index.archive", "session_index.unarchive"]) {
       expect(await call(methods, name, {})).toEqual({
         ok: false,
-        payload: { error: "missing sessionKey" },
+        payload: { error: "missing sessionKey", message: "sessionKey is required." },
       });
     }
   });
@@ -379,13 +382,13 @@ describe("pin, unpin, archive", () => {
     const methods = install();
     expect(await call(methods, "session_index.archiveMany", { sessionKeys: [] })).toEqual({
       ok: false,
-      payload: { error: "session_keys_required" },
+      payload: { error: "session_keys_required", message: "sessionKeys is required and must not be empty." },
     });
     expect(
       await call(methods, "session_index.archiveMany", {
         sessionKeys: Array.from({ length: 501 }, (_, i) => `agent:main:aa:bulk-${i}`),
       }),
-    ).toEqual({ ok: false, payload: { error: "too_many_session_keys", max: 500 } });
+    ).toEqual({ ok: false, payload: { error: "too_many_session_keys", max: 500, message: "At most 500 session keys can be given at once." } });
 
     insertRow({ sessionKey: "agent:main:aa:bulk-a" });
     const response = await call(methods, "session_index.archiveMany", {
@@ -414,10 +417,10 @@ describe("project assignment", () => {
         sessionKeys: Array.from({ length: 501 }, (_, i) => `agent:main:aa:many-${i}`),
         projectId: project.id,
       }),
-    ).toEqual({ ok: false, payload: { error: "too_many_session_keys", max: 500 } });
+    ).toEqual({ ok: false, payload: { error: "too_many_session_keys", max: 500, message: "At most 500 session keys can be given at once." } });
     expect(
       await call(methods, "session_index.setProjects", { sessionKeys: ["agent:main:aa:x"] }),
-    ).toEqual({ ok: false, payload: { error: "project_id_required" } });
+    ).toEqual({ ok: false, payload: { error: "project_id_required", message: "projectId is required." } });
 
     const started = "agent:main:aa:started";
     insertRow({ sessionKey: started, messageCount: 3 });
@@ -432,11 +435,11 @@ describe("project assignment", () => {
     });
     expect(await call(methods, "session_index.assignInitial", { sessionKey: "", projectId: "x" })).toEqual({
       ok: false,
-      payload: { error: "session_key_required" },
+      payload: { error: "session_key_required", message: "sessionKey is required." },
     });
     expect(await call(methods, "session_index.assignInitial", { sessionKey: "k", projectId: " " })).toEqual({
       ok: false,
-      payload: { error: "project_id_required" },
+      payload: { error: "project_id_required", message: "projectId is required." },
     });
   });
 });
@@ -464,7 +467,7 @@ describe("legacy delete and purge verbs", () => {
     });
     expect(await call(methods, "session_index.delete", {})).toEqual({
       ok: false,
-      payload: { error: "missing sessionKey" },
+      payload: { error: "missing sessionKey", message: "sessionKey is required." },
     });
     expect(sessionIndexGet(sessionKey)).not.toBeNull();
   });
@@ -481,7 +484,7 @@ describe("legacy delete and purge verbs", () => {
     expect(sessionStoreMocks.refreshTitleCache).not.toHaveBeenCalled();
     expect(await call(methods, "session_index.restore", {})).toEqual({
       ok: false,
-      payload: { error: "missing sessionKey" },
+      payload: { error: "missing sessionKey", message: "sessionKey is required." },
     });
   });
 });
@@ -495,7 +498,7 @@ describe("trash.cleanupAbsent and trash.subtree", () => {
     });
     expect(await call(methods, "trash.cleanupAbsent", { type: "chat", key: "  " })).toEqual({
       ok: false,
-      payload: { error: "missing key" },
+      payload: { error: "missing key", message: "key is required." },
     });
     const sessionKey = "agent:main:aa:absent-mismatch";
     insertRow({ sessionKey });
@@ -577,7 +580,7 @@ describe("trash.cleanupAbsent and trash.subtree", () => {
 
     expect(await call(methods, "trash.subtree", { type: "chat" })).toEqual({
       ok: false,
-      payload: { error: "missing key" },
+      payload: { error: "missing key", message: "key is required." },
     });
     const response = await call(methods, "trash.subtree", { type: "chat", key: rootKey });
     expect(response.ok).toBe(true);
@@ -608,7 +611,7 @@ describe("read state", () => {
     expect(events.emitSessionIndexRead).toHaveBeenCalledTimes(1);
     expect(await call(methods, "session_index.markRead", { sessionKey: "" })).toEqual({
       ok: false,
-      payload: { error: "missing sessionKey" },
+      payload: { error: "missing sessionKey", message: "sessionKey is required." },
     });
   });
 
@@ -649,7 +652,7 @@ describe("read state", () => {
     insertRow({ sessionKey });
     expect(await call(methods, "session_index.setCurrentPreview", { preview: {} })).toEqual({
       ok: false,
-      payload: { error: "missing sessionKey" },
+      payload: { error: "missing sessionKey", message: "sessionKey is required." },
     });
     const preview = { kind: "url", url: "https://example.test/a", mode: "wide", workspaceId: "ws-1" };
     expect(await call(methods, "session_index.setCurrentPreview", { sessionKey, preview })).toEqual({
@@ -886,6 +889,8 @@ describe("the assignInitial refusal as a client sees it", () => {
     // `session_key_required` and `project_id_required` answer with `error`
     // alone. An `error` with no `message` beside it is the sentence, so it must
     // never be promoted into the code field.
+    // Deliberately the BARE shape: this is a unit test of the resolver, not of
+    // the handler, and the handler now sends a message beside the code.
     const shape = resolveGatewayErrorShape(undefined, { error: "session_key_required" });
     expect(shape.message).toBe("session_key_required");
     expect(shape.code).toBeUndefined();
