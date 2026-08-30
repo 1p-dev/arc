@@ -27,7 +27,7 @@ import {
   type AgentToolsConfig,
   buildAgentsProfilesResponse,
   readAgentsProfilesDetailFlag,
-} from "./agent-profiles-wire.js";
+} from "easy/plugin-sdk/easy-agent-profiles";
 
 /**
  * Register every gateway method for agent lifecycle management:

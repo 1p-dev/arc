@@ -209,6 +209,10 @@
       "types": "./dist/plugin-sdk/easy-agent-model-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-model-tools.js"
     },
+    "./plugin-sdk/easy-agent-profiles": {
+      "types": "./dist/plugin-sdk/easy-agent-profiles.d.ts",
+      "default": "./dist/plugin-sdk/easy-agent-profiles.js"
+    },
     "./plugin-sdk/easy-agent-provision": {
       "types": "./dist/plugin-sdk/easy-agent-provision.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-provision.js"

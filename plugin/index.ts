@@ -138,7 +138,7 @@ import {
   registerAllOnBoot as registerDynamicToolsOnBoot,
 } from "easy/plugin-sdk/easy-dynamic-tools";
 import { registerEasyVaultReferenceSources } from "./src/vault-reference-sources.js";
-import { registerAgentUsageRpc } from "./src/rpc/agent-usage.js";
+import { registerAgentUsageRpc } from "easy/plugin-sdk/easy-agent-profiles";
 import { onProjectsChanged } from "easy/plugin-sdk/projects";
 import {
   reconcileOrphanProjectLinks,
@@ -487,7 +487,7 @@ const teamOrchestration = {
 
     // Cross-device agent usage tracking (ranks the agent selector + quick-switch
     // row). Recorded from the UI's chat-start path. See src/rpc/agent-usage.ts.
-    registerAgentUsageRpc(api);
+    registerAgentUsageRpc(api.registerGatewayMethod.bind(api));
 
     // Self-heal the hosted branding assets on boot: regenerate the resized
     // logo/favicon/icon set + manifest from the current site settings if the

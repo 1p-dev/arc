@@ -42,7 +42,7 @@ async function setup() {
   const { clearAgentProfileCache } = await import(
     "../../easyclaw/src/agents/agent-registry.js"
   );
-  const { createAgentProfileUpdateTool } = await import("../../plugin/src/tools/agent-profile-update.js");
+  const { createAgentProfileUpdateTool } = await import("../../easyclaw/src/agents/tools/agent-profile-update-tool.js");
   const registerTestAgent = (profile: { agentId: string } & Record<string, unknown>) => {
     const agentDir = path.join(stateDir, "agents", profile.agentId);
     fs.mkdirSync(agentDir, { recursive: true });

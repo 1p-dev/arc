@@ -19,8 +19,8 @@
  * Registered in TOOLS_PROVISIONING (owner tier, never sandbox-reachable).
  */
 
-import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
-import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
+import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 
 function jsonText(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
@@ -66,9 +66,10 @@ export function createAgentProfileUpdateTool() {
         return err("protected_system_agent", "Engram's system profile is fixed.");
       }
 
-      const { getAgentProfile } = await import("easy/plugin-sdk/easy-agents");
-      const { clearAgentProfileCache } = await import("easy/plugin-sdk/agent-runtime");
-      const { persistAgentProfile } = await import("easy/plugin-sdk/easy-agents");
+      const { getAgentProfile } = await import("../registry/profiles.js");
+      const { clearAgentProfileCache } = await import("../agent-registry.js");
+      // `persistAgentProfile` was the seam's name for this.
+      const { writeAgentProfile } = await import("../agent-registry.js");
       const existing = getAgentProfile(agentId);
       if (!existing) return err("not_found", `no agent profile registered for '${agentId}'`);
 
@@ -84,7 +85,7 @@ export function createAgentProfileUpdateTool() {
       }
       let sourceTemplateId: string | undefined;
       if (fromTemplate) {
-        const { listTemplatesLite } = await import("easy/plugin-sdk/easy-templates");
+        const { listTemplatesLite } = await import("../template-registry.js");
         const templates = await listTemplatesLite();
         const t = templates.find((x) => x.id === fromTemplate);
         if (!t) return err("template_not_found", `no gallery pack with id '${fromTemplate}'`);
@@ -117,7 +118,7 @@ export function createAgentProfileUpdateTool() {
       // agent.profile.update RPC.
       const { model: _runtimeOnlyModel, ...persistable } = merged as Record<string, unknown>;
       try {
-        await persistAgentProfile(persistable as any);
+        await writeAgentProfile(persistable as any);
       } catch (e) {
         return jsonText({
           updated: false,

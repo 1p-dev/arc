@@ -18,11 +18,16 @@
  */
 import * as fsp from "fs/promises";
 import * as path from "path";
-import { getStateDir } from "easy/plugin-sdk/easy-paths";
+import { resolveEasyStateDir } from "../../canon/paths.js";
 
-type GatewayApi = {
-  registerGatewayMethod: (method: string, handler: (ctx: any) => any) => void;
-};
+/** How a handler is registered. The plugin passes `api.registerGatewayMethod`. */
+export type RegisterAgentUsageMethod = (
+  method: string,
+  handler: (ctx: {
+    params: any;
+    respond: (ok: boolean, body?: unknown, error?: { code: string; message: string }) => void;
+  }) => unknown,
+) => void;
 
 interface UsageEntry {
   count: number;
@@ -33,7 +38,7 @@ type UsageMap = Record<string, UsageEntry>;
 const KEY = "agentUsage";
 
 function pluginStatePath(): string {
-  return path.join(getStateDir(), "plugin-state.json");
+  return path.join(resolveEasyStateDir(), "plugin-state.json");
 }
 
 async function readPluginState(): Promise<Record<string, unknown>> {
@@ -65,8 +70,8 @@ function parseUsage(raw: unknown): UsageMap {
   return out;
 }
 
-export function registerAgentUsageRpc(api: GatewayApi): void {
-  api.registerGatewayMethod("agent-usage.get", async ({ respond }: any) => {
+export function registerAgentUsageRpc(register: RegisterAgentUsageMethod): void {
+  register("agent-usage.get", async ({ respond }: any) => {
     try {
       const state = await readPluginState();
       respond(true, { usage: parseUsage(state[KEY]) });
@@ -78,7 +83,7 @@ export function registerAgentUsageRpc(api: GatewayApi): void {
     }
   });
 
-  api.registerGatewayMethod("agent-usage.record", async ({ params, respond }: any) => {
+  register("agent-usage.record", async ({ params, respond }: any) => {
     try {
       const agentId = typeof params?.agentId === "string" ? params.agentId.trim() : "";
       if (!agentId) {

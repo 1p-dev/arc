@@ -44,7 +44,7 @@ import {
 } from "easy/plugin-sdk/easy-operator-channel";
 import { createAgentCreateTool } from "easy/plugin-sdk/easy-agent-lifecycle";
 import { createAgentDeleteTool } from "./tools/agent-delete.js";
-import { createAgentProfileUpdateTool } from "./tools/agent-profile-update.js";
+import { createAgentProfileUpdateTool } from "easy/plugin-sdk/easy-agent-profiles";
 import { createAgentForgeTool } from "./tools/agent-forge.js";
 import { createForgePackOpenTool } from "./tools/forge-pack-open.js";
 import { createWhoamiTool, createProvidersInfoTool } from "./tools/whoami.js";

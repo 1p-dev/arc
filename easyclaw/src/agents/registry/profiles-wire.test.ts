@@ -16,7 +16,7 @@ import {
   toAgentRosterProfile,
   type AgentsProfilesDetailResponse,
   type AgentToolsConfig,
-} from "./agent-profiles-wire.js";
+} from "./profiles-wire.js";
 
 const ROSTER_BUDGET_BYTES = 64 * 1024;
 const AGENT_COUNT = 105;
