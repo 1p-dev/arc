@@ -20,28 +20,30 @@ import {
   type ContextSource,
   type ContextSourceProjectResourceScope,
   type ContextSourceResourceSnapshot,
-} from "easy/plugin-sdk/easy-context-sources";
+} from "../context-sources/service.js";
 import {
-  memorySystemScopePoliciesFromConnections,
   resolveEffectiveContextSources,
-  resolveMemorySystemScopePolicies,
   type ContextProjectRelation,
   type ContextSourceSelection,
   type EffectiveContextProjectScope,
   type EffectiveContextSources,
-} from "easy/plugin-sdk/easy-knowledge";
+} from "../knowledge/context-source-resolver.js";
+import {
+  memorySystemScopePoliciesFromConnections,
+  resolveMemorySystemScopePolicies,
+} from "../knowledge/memory-system-access-store.js";
 import {
   flowProjectEntityId,
   listGlobalLinks,
   projectMembershipSet,
   resolveEntityLinks,
-  resolveMemoryConnections,
   type ResolvedEntityLink,
-} from "easy/plugin-sdk/projects";
-import { projectWorkspaceOwnershipById } from "easy/plugin-sdk/easy-projects-scope";
-import { getAgentWorkspaceIdSync } from "easy/plugin-sdk/easy-workspaces";
-import { sessionIndexProjectMembershipSet } from "easy/plugin-sdk/easy-session-index";
-import type { ProjectSearchMembership } from "../rpc/search-membership.js";
+} from "../projects/store.js";
+import { resolveMemoryConnections } from "../projects/memory-connections.js";
+import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
+import { getAgentWorkspaceIdSync } from "../workspaces/manager.js";
+import { sessionIndexProjectMembershipSet } from "../chat-catalog/session-index.js";
+import type { ProjectSearchMembership } from "./project-membership.js";
 
 /**
  * Max dynamic (Fold) sources one search fans out to, and the ceiling on a

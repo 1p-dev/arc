@@ -417,6 +417,10 @@
       "types": "./dist/plugin-sdk/easy-sandbox-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-sandbox-tools.js"
     },
+    "./plugin-sdk/easy-search": {
+      "types": "./dist/plugin-sdk/easy-search.d.ts",
+      "default": "./dist/plugin-sdk/easy-search.js"
+    },
     "./plugin-sdk/easy-session-directives": {
       "types": "./dist/plugin-sdk/easy-session-directives.d.ts",
       "default": "./dist/plugin-sdk/easy-session-directives.js"

@@ -78,7 +78,7 @@ import { sessionIndexProjectMembershipSet } from "easy/plugin-sdk/easy-session-i
 import {
   filterSearchHitsForProject,
   type ProjectSearchMembership,
-} from "../rpc/search-events.js";
+} from "easy/plugin-sdk/easy-search";
 import { projectWorkspaceOwnershipById } from "easy/plugin-sdk/easy-projects-scope";
 import {
   resolveEffectiveContextSources,
@@ -109,10 +109,11 @@ const MAX_SESSION_RESULTS_PER_CHAT = 4;
  */
 const DEFAULT_FOLD_TIMEOUT_MS = 3500;
 /**
- * The project scope and source policy moved to `context-search-scope.ts` so
- * the callers that use this module as a SERVICE can bind it without the
- * provider fan-out. Imported for the fan-out below and re-exported here, so
- * nothing that bound these names through this module had to change.
+ * The project scope and source policy are the gateway's
+ * (`easyclaw/src/search/context-search-scope.ts`), reached through the seam so
+ * the callers that use context_search as a SERVICE can bind them without this
+ * module's provider fan-out. Imported for the fan-out below and re-exported
+ * here, so nothing that bound these names through this module had to change.
  */
 import {
   buildContextSearchResourceScope,
@@ -123,7 +124,7 @@ import {
   projectScopeIncludesFlow,
   resolveContextSearchSources,
   type ProjectContextSearchScope,
-} from "./context-search-scope.js";
+} from "easy/plugin-sdk/easy-search";
 
 export {
   buildContextSearchResourceScope,

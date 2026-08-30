@@ -16,14 +16,15 @@ import { projectMembershipSet } from "easy/plugin-sdk/projects";
 import { sessionIndexProjectMembershipSet } from "easy/plugin-sdk/easy-session-index";
 
 /**
- * The project-membership policy now lives beside the filter it feeds, in
- * `search-membership.ts`. Re-exported here so the two consumers that bind it
- * through this module did not have to change.
+ * The project-membership policy and the filter it feeds are the gateway's
+ * (`easyclaw/src/search/project-membership.ts`), reached through the seam.
+ * Re-exported here so the consumers that bind them through this module did not
+ * have to change.
  */
 import {
   filterSearchHitsForProject,
   type ProjectSearchMembership,
-} from "./search-membership.js";
+} from "easy/plugin-sdk/easy-search";
 
 export { filterSearchHitsForProject, type ProjectSearchMembership };
 
