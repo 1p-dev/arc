@@ -20,7 +20,7 @@
  * engram/inbox/2026-05-18-skills-as-runtime-injection.md.
  */
 
-import type { FlowRun } from "../../../flowdown/lib/types.js";
+import type { FlowRun } from "../../../easyclaw/src/flowdown/lib/types.js";
 import { resolveSkillWithContext } from "easy/plugin-sdk/easy-skills";
 import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 

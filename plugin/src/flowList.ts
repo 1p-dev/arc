@@ -15,8 +15,8 @@
 
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
-import { parseFlow } from "../../flowdown/lib/parser.js";
-import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../../flowdown/lib/types.js";
+import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
+import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../../easyclaw/src/flowdown/lib/types.js";
 import { workspaceList } from "easy/plugin-sdk/easy-workspaces";
 import { buildFlowTriggerSubscriptions, type FlowTriggerSubscription } from "./flowTriggerRegistry.js";
 

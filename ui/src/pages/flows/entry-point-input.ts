@@ -20,7 +20,7 @@
 // resolved" even when `resolve.alias` is correct and `vite build` succeeds --
 // which is exactly how #584 broke the operator's dev server while the build,
 // vitest and tsc were all green. This is the same relative form
-// plugin/src/runtime/flowRunsTool.ts uses to reach flowdown/lib/types.js.
+// plugin/src/runtime/flowRunsTool.ts uses to reach the flowdown lib types.
 import { checkEntryPointInput } from "../../../../flowdown/runtime/js/entry-point-schema.mjs";
 
 export type EntryPointFieldType = "string" | "number" | "integer" | "boolean";

@@ -1,5 +1,5 @@
-import { checkCapabilities } from "../../flowdown/lib/capabilities.js";
-import type { ParsedFlow } from "../../flowdown/lib/types.js";
+import { checkCapabilities } from "../../easyclaw/src/flowdown/lib/capabilities.js";
+import type { ParsedFlow } from "../../easyclaw/src/flowdown/lib/types.js";
 
 import { getAgentProfile, isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import { readAgentToolAllowlist } from "easy/plugin-sdk/easy-tool-visibility";

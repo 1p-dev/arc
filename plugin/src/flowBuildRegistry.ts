@@ -4,7 +4,7 @@ import * as nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { type AcceptanceSmokeResult, newId } from "easy/plugin-sdk/easy-flowdown";
-import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../../flowdown/lib/types.js";
+import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../../easyclaw/src/flowdown/lib/types.js";
 import type { FlowArtifactSpec } from "./flowArtifactRunner.js";
 import { removeFlowBuildArtifactDirectory } from "./flowBuildArtifacts.js";
 

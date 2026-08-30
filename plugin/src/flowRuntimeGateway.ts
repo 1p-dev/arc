@@ -51,8 +51,8 @@ import {
 
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { DEFAULT_FLOW_SHAPE, type FlowRun, type FlowShape } from "../../flowdown/lib/types.js";
-import { parseFlow } from "../../flowdown/lib/parser.js";
+import { DEFAULT_FLOW_SHAPE, type FlowRun, type FlowShape } from "../../easyclaw/src/flowdown/lib/types.js";
+import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
 import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { extractLastAssistantText } from "./subagent-messages.js";

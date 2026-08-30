@@ -7,9 +7,9 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { parseFlow } from "../../flowdown/lib/parser.js";
-import { escalationFor } from "../../flowdown/lib/stepper.js";
-import type { ParsedFlow, FlowStep } from "../../flowdown/lib/types.js";
+import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
+import { escalationFor } from "../../easyclaw/src/flowdown/lib/stepper.js";
+import type { ParsedFlow, FlowStep } from "../../easyclaw/src/flowdown/lib/types.js";
 
 function stepWith(body: string): FlowStep {
   const flow: ParsedFlow = parseFlow(

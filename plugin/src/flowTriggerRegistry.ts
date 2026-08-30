@@ -3,8 +3,8 @@ import nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { Cron } from "croner";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import type { TriggerDeclaration } from "../../flowdown/lib/types.js";
-import { inferTriggerType } from "../../flowdown/lib/triggerInference.js";
+import type { TriggerDeclaration } from "../../easyclaw/src/flowdown/lib/types.js";
+import { inferTriggerType } from "../../easyclaw/src/flowdown/lib/triggerInference.js";
 import {
   computeFlowSourceHash,
   getLatestSuccessfulFlowBuild,

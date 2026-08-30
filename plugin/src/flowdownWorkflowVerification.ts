@@ -1,6 +1,6 @@
 import fs from "node:fs";
 
-import { parseFlow } from "../../flowdown/lib/parser.js";
+import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
 import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
 import {
   classifyFlowdownCompileComplexity,

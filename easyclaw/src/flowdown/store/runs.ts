@@ -20,7 +20,7 @@ import {
   type FlowRunTrigger,
   type FlowEvent,
   type FlowEventKind,
-} from "../../../../flowdown/lib/types.js";
+} from "../lib/types.js";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import { emitFlowRunCancelled, emitFlowRunUpdated } from "../../infra/domain-events/publishers.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";

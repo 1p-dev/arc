@@ -17,7 +17,7 @@ import {
   buildPass2SystemPrompt,
   parsePass2Response,
   resolvePass2SkillCandidates,
-} from "../../flowdown/lib/pass2.js";
+} from "../../easyclaw/src/flowdown/lib/pass2.js";
 
 const SOURCE = `# Flow: semantic-lint-test
 

@@ -50,7 +50,7 @@ export function formatRetryDelay(delayMs: number | null | undefined): string | n
  * Extract maxCount and delayMs from the trailing text of a RETRY line
  * (the part after `**RETRY**`) and return a chip label + tooltip.
  *
- * Kept in sync with the recognised delay forms in `flowdown/lib/parser.ts`:
+ * Kept in sync with the recognised delay forms in `easyclaw/src/flowdown/lib/parser.ts`:
  *   - "with a <N> <unit> gap|delay"
  *   - "<N> <unit>s apart"
  * Units: second, minute, hour.

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { ParsedFlow } from "../../flowdown/lib/types.js";
+import type { ParsedFlow } from "../../easyclaw/src/flowdown/lib/types.js";
 
 import type {
   FlowdownCompileComplexity,

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { FlowRun } from "../../flowdown/lib/types.js";
+import type { FlowRun } from "../../easyclaw/src/flowdown/lib/types.js";
 
 export interface FlowRuntimeGrantLimits {
   maxAgentCalls?: number;

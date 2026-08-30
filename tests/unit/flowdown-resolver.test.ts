@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { resolveFlow, invalidateWorkspaceIndex } from "../../flowdown/lib/resolver.js";
+import { resolveFlow, invalidateWorkspaceIndex } from "../../easyclaw/src/flowdown/lib/resolver.js";
 
 const WORKSPACE_ID = "ws_resolver_test";
 

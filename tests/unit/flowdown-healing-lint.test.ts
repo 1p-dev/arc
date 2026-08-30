@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseFlow } from "../../flowdown/lib/parser.js";
-import { runPass1 } from "../../flowdown/lib/pass1.js";
+import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
+import { runPass1 } from "../../easyclaw/src/flowdown/lib/pass1.js";
 
 function baseFlow(extraSections: string): string {
   return `# Flow: healing-test

@@ -17,7 +17,7 @@ import {
   type VaultUseSession,
 } from "easy/plugin-sdk/vault";
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import type { FlowRun, FlowRunStatus, FlowShape } from "../../flowdown/lib/types.js";
+import type { FlowRun, FlowRunStatus, FlowShape } from "../../easyclaw/src/flowdown/lib/types.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./flowRuntimeLocalBridge.js";
 import { getVaultBrokerControl } from "./vault-broker-control.js";

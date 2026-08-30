@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import nodePath from "node:path";
 import nodeFs from "node:fs";
-import { parseFlow } from "../../../flowdown/lib/parser.js";
-import { checkCapabilities } from "../../../flowdown/lib/capabilities.js";
-import type { CapabilityReport, ParsedFlow } from "../../../flowdown/lib/types.js";
+import { parseFlow } from "../../../easyclaw/src/flowdown/lib/parser.js";
+import { checkCapabilities } from "../../../easyclaw/src/flowdown/lib/capabilities.js";
+import type { CapabilityReport, ParsedFlow } from "../../../easyclaw/src/flowdown/lib/types.js";
 import { resolveAgentFlowPath, resolveFlowPath } from "./flowdown-lint.js";
 import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { listFlowConnectionCapabilities, resolveFlowdownRuntimeJsDir } from "../flowArtifactRunner.js";

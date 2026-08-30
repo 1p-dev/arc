@@ -1,18 +1,25 @@
 /**
  * The gateway's Docker build stage must be able to see every directory the
- * gateway's own sources import.
+ * gateway's own sources import, and everything easyclaw/src imports must be
+ * inside the easyclaw package.
  *
- * This is the guard for a failure that no other rung of the ladder catches. A
- * dev checkout has the whole repository on disk, so a gateway module reaching
- * the sibling `flowdown/` library type-checks, bundles, and passes every test
- * here -- and then fails inside `docker build`, where the `easyclaw-build`
- * stage is `COPY easyclaw/ ./` and nothing else. Twenty-six plugin modules
- * import that library and chunk 17 is moving them, so the trap is one commit
- * away at any time.
+ * Both halves exist because of deploy 40. `easyclaw/src/flowdown/store/runs.ts`
+ * imported the Flowdown compiler library from the repository root; the mai
+ * gateway build failed with TS6059 -- easyclaw's tsconfig sets `outDir` with no
+ * explicit `rootDir`, so TypeScript infers the package as the root and refuses
+ * a source file outside it. Every local check had passed, for two reasons this
+ * file now guards against:
  *
- * Written because the image build cannot be run on the dev box (no daemon), so
- * "build the stage" is not a rung a lane can rely on. This asserts the same
- * property from the Dockerfile text and the import graph, in a second.
+ *   - the ladder ran `node_modules/.bin/tsgo`, which resolves to
+ *     @typescript/native-preview and does NOT report TS6059, while the host
+ *     runs `pnpm tsgo` -> @typescript/native (typescript 7.0.2), which does.
+ *     Two TypeScript builds are installed side by side; only the second is the
+ *     one that ships. A lane's typecheck must be `pnpm typecheck`.
+ *   - nothing asserted the invariant itself.
+ *
+ * The library lives at `easyclaw/src/flowdown/lib` now, so the answer to
+ * "which outside directories does the stage need?" is: none. That is what the
+ * cases below hold in place.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -72,28 +79,20 @@ function outOfPackageImports(): { file: string; specifier: string; target: strin
   return found;
 }
 
-/** Top-level repository directories the build stage puts in the container. */
-const COPIED_INTO_THE_STAGE = new Set(["easyclaw", "flowdown"]);
+/**
+ * Top-level repository directories the build stage puts in the container.
+ * Just the package: `COPY easyclaw/ ./` is the whole of it.
+ */
+const COPIED_INTO_THE_STAGE = new Set(["easyclaw"]);
 
 describe("the easyclaw-build stage carries what easyclaw/src imports", () => {
-  it("copies flowdown/ to the container root, not into /app", () => {
-    // The repository keeps flowdown/ as a sibling of easyclaw/, and the stage
-    // maps easyclaw/ onto /app, so the sibling is /flowdown. `COPY flowdown/ ./`
-    // would put it at /app/flowdown, where the same import does not resolve --
-    // verified by running the gateway type-check against both layouts in a
-    // mirror of the stage (2026-08-29).
+  it("needs no source directory outside the easyclaw package", () => {
+    // The stage is `COPY easyclaw/ ./` and nothing else. It stayed that way by
+    // moving the compiler library inside the package rather than by teaching
+    // the image about a second directory -- one copy fewer in three images.
     const stage = easyclawBuildStage();
-    expect(stage).toMatch(/^COPY flowdown\/ \/flowdown\/$/m);
-    expect(stage).not.toMatch(/^COPY flowdown\/ \.\/$/m);
-  });
-
-  it("copies it before the stage type-checks and builds", () => {
-    const stage = easyclawBuildStage();
-    const copy = stage.indexOf("COPY flowdown/ /flowdown/");
-    const typecheck = stage.indexOf("pnpm typecheck");
-    expect(copy).toBeGreaterThan(-1);
-    expect(typecheck).toBeGreaterThan(-1);
-    expect(copy).toBeLessThan(typecheck);
+    expect(stage).toMatch(/^COPY easyclaw\/ \.\/$/m);
+    expect(stage).not.toMatch(/^COPY flowdown/m);
   });
 
   it("every out-of-package import from easyclaw/src lands in a copied directory", () => {

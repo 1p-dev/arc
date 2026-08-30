@@ -36,17 +36,17 @@
 import { randomUUID } from "crypto";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
-import { parseFlow } from "../../../flowdown/lib/parser.js";
-import { resolveFlow } from "../../../flowdown/lib/resolver.js";
-import { buildBranchMap } from "../../../flowdown/lib/stateMachine.js";
-import { resolveNextIndex, escalationFor } from "../../../flowdown/lib/stepper.js";
+import { parseFlow } from "../../../easyclaw/src/flowdown/lib/parser.js";
+import { resolveFlow } from "../../../easyclaw/src/flowdown/lib/resolver.js";
+import { buildBranchMap } from "../../../easyclaw/src/flowdown/lib/stateMachine.js";
+import { resolveNextIndex, escalationFor } from "../../../easyclaw/src/flowdown/lib/stepper.js";
 import { workspaceFindByLocalPath, workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 import { getRun, listAsks, markCompleted, publishEvent } from "easy/plugin-sdk/easy-flowdown";
 import {
   requireWorkspaceAccess,
   type WorkspaceCallerContext,
 } from "easy/plugin-sdk/easy-workspaces";
-import type { ParsedFlow, FlowStep, FlowBranchInfo } from "../../../flowdown/lib/types.js";
+import type { ParsedFlow, FlowStep, FlowBranchInfo } from "../../../easyclaw/src/flowdown/lib/types.js";
 
 // ---------------------------------------------------------------------------
 // Tool schema

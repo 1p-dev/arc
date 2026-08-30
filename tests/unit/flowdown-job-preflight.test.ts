@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { validateToolArguments } from "../../easyclaw/node_modules/@earendil-works/pi-ai/dist/utils/validation.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { parseFlow } from "../../flowdown/lib/parser.js";
+import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { issueFlowdownJobDispatchPermit } from "../../plugin/src/flowdownDispatchPermitRegistry.js";

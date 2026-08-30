@@ -41,7 +41,7 @@
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import { parseFlow } from "../../../flowdown/lib/parser.js";
+import { parseFlow } from "../../../easyclaw/src/flowdown/lib/parser.js";
 
 import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
 import { getJob, listTasks, recordTaskSession } from "easy/plugin-sdk/easy-jobs";

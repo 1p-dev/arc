@@ -27,10 +27,10 @@ import {
   listEvents,
   listRuns,
 } from "easy/plugin-sdk/easy-flowdown";
-import { parseFlow } from "../../../flowdown/lib/parser.js";
+import { parseFlow } from "../../../easyclaw/src/flowdown/lib/parser.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
-import type { FlowRunStatus, FlowEventKind } from "../../../flowdown/lib/types.js";
+import type { FlowRunStatus, FlowEventKind } from "../../../easyclaw/src/flowdown/lib/types.js";
 import { getSessionProjectId } from "easy/plugin-sdk/projects";
 // The one Entry Point rule, shared with the artifact runtime and the UI (#584).
 import { checkEntryPointInput } from "../../../flowdown/runtime/js/entry-point-schema.mjs";

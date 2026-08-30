@@ -24,15 +24,15 @@
 
     "paths": {
       "@/*": ["./src/*"],
-      "@flowdown/*": ["../flowdown/lib/*"]
+      "@flowdown/*": ["../easyclaw/src/flowdown/lib/*"]
     }
   },
   "include": [
     "src",
-    "../flowdown/lib/types.ts",
-    "../flowdown/lib/parser.ts",
-    "../flowdown/lib/visualGraph.ts",
-    "../flowdown/lib/diffFlow.ts",
+    "../easyclaw/src/flowdown/lib/types.ts",
+    "../easyclaw/src/flowdown/lib/parser.ts",
+    "../easyclaw/src/flowdown/lib/visualGraph.ts",
+    "../easyclaw/src/flowdown/lib/diffFlow.ts",
     "../flowdown/runtime/js/entry-point-schema.d.mts"
   ]
 }

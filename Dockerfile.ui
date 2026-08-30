@@ -29,13 +29,17 @@ RUN --mount=type=cache,target=/root/.npm \
 
 COPY ui/ ./
 
-# The UI imports from `@flowdown/*` which is a Vite + tsconfig alias
-# that resolves to `../flowdown/lib`. In the repo the two directories
-# sit side-by-side so Vite builds locally without extra setup. Inside
-# the Docker build context we only copy the UI folder, so the sibling
-# directory does not exist and the build fails with ENOENT on parser.js.
-# Copy flowdown/lib up one level so the alias resolves to a real path.
-COPY flowdown/lib /build/flowdown/lib
+# The UI imports from `@flowdown/*`, a Vite + tsconfig alias that resolves to
+# `../easyclaw/src/flowdown/lib`. In the repo the directories sit where the
+# alias expects, so Vite builds locally without extra setup. Inside this build
+# context only the UI folder is copied, so the target does not exist and the
+# build fails with ENOENT on parser.js. Copy the library to the path the alias
+# names.
+#
+# It moved there from the repository root on 2026-08-30: a gateway module
+# importing it tripped TypeScript's inferred `rootDir` for the easyclaw
+# package (TS6059) and failed the mai gateway build.
+COPY easyclaw/src/flowdown/lib /build/easyclaw/src/flowdown/lib
 
 # And the shared Entry Point rule, which is NOT under flowdown/lib. #584 made
 # `flowdown/runtime/js/entry-point-schema.mjs` the one validator the RPC gate,

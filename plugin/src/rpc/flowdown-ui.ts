@@ -12,7 +12,7 @@ import { stopArtifactRun } from "../flowArtifactRunner.js";
 import {
   resolveFlow as flowResolverResolve,
   invalidateWorkspaceIndex as flowResolverInvalidate,
-} from "../../../flowdown/lib/resolver.js";
+} from "../../../easyclaw/src/flowdown/lib/resolver.js";
 import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
 
 /**

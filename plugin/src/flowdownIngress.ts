@@ -1,5 +1,5 @@
-import { analyseTriggerText } from "../../flowdown/lib/triggerInference.js";
-import type { ParsedFlow } from "../../flowdown/lib/types.js";
+import { analyseTriggerText } from "../../easyclaw/src/flowdown/lib/triggerInference.js";
+import type { ParsedFlow } from "../../easyclaw/src/flowdown/lib/types.js";
 import {
   type FlowdownIngressExpectation,
   isWildcardSenderSet,

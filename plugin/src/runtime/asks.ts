@@ -15,7 +15,7 @@
 // rt.asks.list is also here as it's the read-side for the same table.
 
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import type { FlowShape } from "../../../flowdown/lib/types.js";
+import type { FlowShape } from "../../../easyclaw/src/flowdown/lib/types.js";
 import { randomUUID } from "node:crypto";
 import {
   createAsk,

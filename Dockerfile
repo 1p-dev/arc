@@ -108,31 +108,6 @@ RUN --mount=type=cache,id=easyclaw-pnpm-store,target=/root/.local/share/pnpm/sto
 
 COPY easyclaw/ ./
 
-# The Flowdown compiler library, for the GATEWAY build -- a fourth copy of it,
-# in a stage of its own, and the path is the whole point.
-#
-# The repository keeps `flowdown/` as a SIBLING of `easyclaw/`, and this stage
-# maps `easyclaw/` onto /app, so a gateway module at
-# /app/src/flowdown/runtime/x.ts reaching `../../../../flowdown/lib/types.js`
-# resolves to **/flowdown/lib/types.js** -- the container root, not /app. The
-# obvious `COPY flowdown/ ./` puts it at /app/flowdown, where that import does
-# not resolve; the target below preserves the repository's geometry exactly.
-#
-# Nothing needs it here yet: no easyclaw/src module imports the library at the
-# time of writing, and the two easyclaw files that look like they do
-# (src/workspaces/tools.ts, src/plugin-sdk/easy-tool-registry.ts) import the
-# gateway's OWN src/flowdown/, a different directory with the same basename.
-# It is here ahead of chunk 17, which moves twenty-six plugin modules that DO
-# import it, because without it those moves type-check and bundle on a dev
-# checkout -- where flowdown/ is simply present -- and fail only here.
-#
-# Build-stage only. `runtime-assets` derives from this stage but the final
-# image copies just /app/{node_modules,dist,package.json,openclaw.mjs} out of
-# it, so /flowdown never ships; the runtime image's own flowdown copies (see
-# the plugin section below) are for the plugin's three relative paths and are
-# untouched by this.
-COPY flowdown/ /flowdown/
-
 # Normalize extension paths now so runtime COPY preserves safe modes
 # without adding a second full extensions layer.
 RUN for dir in /app/extensions /app/.agent /app/.agents; do \
@@ -447,14 +422,30 @@ ENV OPENCLAW_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 # installed in the lockfile-keyed layer above; this COPY merges source over
 # it (plugin/node_modules is excluded from the context by .dockerignore).
 COPY --chown=node:node plugin /app/team-orchestration
-# Flowdown linter lib. Shipped to TWO places because two builds need it at
-# different relative paths (the repo keeps flowdown/lib and flowdown/runtime as
-# siblings; the Docker layout splits them):
-#   - /app/flowdown/lib  — the main plugin bundle's flowdown-lint.ts resolves
-#     `../../flowdown/lib` from /app/team-orchestration/src/tools.
-#   - /app/team-orchestration/flowdown/lib  — a SIBLING of .../flowdown/runtime,
-#     so flowdown/runtime/lib/lint-entry.ts's `../../lib/{parser,pass1,format}.js`
-#     resolves when build.mjs bundles the lint lib.
+# Flowdown compiler library, for the PLUGIN build that runs in this image.
+#
+# The library lives at easyclaw/src/flowdown/lib now -- it moved into the
+# gateway package because TypeScript infers `rootDir` from easyclaw's tsconfig
+# and refuses a source file outside it (TS6059, which failed the mai gateway
+# build on deploy 40 while every local check passed). The two copies that used
+# to sit at /app/flowdown/lib and /app/team-orchestration/flowdown/lib are gone
+# with it: the plugin's own imports are static and esbuild inlines them, and
+# nothing resolves either path any more.
+#
+# TWO copies are still needed, both only for `node scripts/build.mjs` below,
+# and they are two because the Docker layout splits what the repo keeps
+# together -- the same reason the old pair existed:
+#   - /app/easyclaw/src/flowdown/lib  — plugin/src reaches the library at
+#     `../../easyclaw/src/flowdown/lib/*`, which from /app/team-orchestration/src
+#     lands at /app/easyclaw/...
+#   - /app/team-orchestration/easyclaw/src/flowdown/lib  — flowdown/runtime/lib/
+#     lint-entry.ts reaches it at `../../../easyclaw/src/flowdown/lib/*`, which
+#     from /app/team-orchestration/flowdown/runtime/lib lands one level in.
+# esbuild inlines the library into both bundles, so nothing reads these after
+# the build. tests/unit/imports-resolve-inside-the-image.test.ts is what proves
+# the destinations, by resolving each import from where the file sits here.
+COPY --chown=node:node easyclaw/src/flowdown/lib /app/easyclaw/src/flowdown/lib
+COPY --chown=node:node easyclaw/src/flowdown/lib /app/team-orchestration/easyclaw/src/flowdown/lib
 #
 # The runtime now needs the same treatment, for the same reason and a third
 # path. #584 made flowdown/runtime/js/entry-point-schema.mjs the one Entry
@@ -462,10 +453,8 @@ COPY --chown=node:node plugin /app/team-orchestration
 # `../../../flowdown/runtime/js/…`, which from /app/team-orchestration/src/runtime
 # resolves to **/app/flowdown/runtime/js/…** — a path nothing copied, so the
 # v0.3.169 Gateway (Build) failed at esbuild with "Could not resolve". The
-# other eleven out-of-package imports in plugin/src all reach flowdown/lib,
-# which is why only this one broke.
-COPY --chown=node:node flowdown/lib /app/flowdown/lib
-COPY --chown=node:node flowdown/lib /app/team-orchestration/flowdown/lib
+# other out-of-package imports in plugin/src reach the compiler library, which
+# is inside the easyclaw package now, so only this one still needs a copy.
 # Flowdown runtime CLI/SDK used by compiled flow artifacts and providers, and
 # (at /app/flowdown/runtime) the Entry Point rule the plugin bundle imports.
 COPY --chown=node:node flowdown/runtime /app/team-orchestration/flowdown/runtime

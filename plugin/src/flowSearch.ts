@@ -23,7 +23,7 @@
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { newStemmer } from "snowball-stemmers";
-import { parseFlow } from "../../flowdown/lib/parser.js";
+import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
 
 // ---------------------------------------------------------------------------
 // Types

@@ -25,7 +25,7 @@ import {
   getRunTree,
 } from "../../easyclaw/src/flowdown/store/runs.js";
 import type { PlannedTransition } from "../../easyclaw/src/flowdown/store/runs.js";
-import type { FlowRun } from "../../flowdown/lib/types.js";
+import type { FlowRun } from "../../easyclaw/src/flowdown/lib/types.js";
 
 let tmpDb: string;
 
