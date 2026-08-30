@@ -24,7 +24,7 @@ import { describe, expect, it, vi } from "vitest";
 import { installAgentBootstrapHook } from "../../easyclaw/src/agents/prompt/bootstrap-hook.js";
 import { installUnattendedPromiseGuard } from "../../plugin/src/unattended-promise-guard.js";
 import { installSilentExitReminderHook } from "../../plugin/src/silent-exit-reminder.js";
-import { installWorkerLedgerHooks } from "../../plugin/src/hooks/worker-ledger.js";
+import { installWorkerLedgerHooks } from "../../easyclaw/src/jobs/orchestrator/worker-ledger-hooks.js";
 import { installLlmCaptureHooks } from "../../easyclaw/src/sessions/llm-capture-hooks.js";
 import { installPassthroughHook } from "../../easyclaw/src/gateway/passthrough-hooks.js";
 import { installSessionIndexHooks } from "../../easyclaw/src/sessions/session-index-hooks.js";

@@ -9,6 +9,7 @@ import {
   getComponentVersions,
   registerComponentVersionsRpc,
   startComponentVersionRefresh,
+  type ComponentVersions,
 } from "./component-versions.js";
 
 /**
@@ -47,15 +48,26 @@ function slot(): Slot {
   return resolveGlobalSingleton<Slot>(SLOT, () => ({ foldVersion: undefined, searchVersion: undefined, refreshTimer: null }));
 }
 
-/** Drive one refresh through the RPC registrar of either graph; it awaits the refresh by design. */
-async function refreshThrough(register: (api: never) => void): Promise<void> {
+/**
+ * Drive one refresh through the RPC registrar of either graph and return what
+ * it responded; it awaits the refresh by design. Since chunk 22 trimmed the
+ * seam to what boot calls, this RPC is the plugin graph's ONLY read path, and
+ * its payload is that graph's `getComponentVersions()` verbatim.
+ */
+async function refreshThrough(register: (api: never) => void): Promise<ComponentVersions | undefined> {
   let handler: ((ctx: { respond: (ok: boolean, body: unknown) => void }) => Promise<void>) | undefined;
+  let payload: unknown;
   register({
     registerGatewayMethod: (_name: string, fn: typeof handler) => {
       handler = fn;
     },
   } as never);
-  await handler?.({ respond: () => {} });
+  await handler?.({
+    respond: (_ok: boolean, body: unknown) => {
+      payload = body;
+    },
+  });
+  return payload as ComponentVersions | undefined;
 }
 
 describe("the component-versions cache across plugin loader module graphs", () => {
@@ -80,38 +92,43 @@ describe("the component-versions cache across plugin loader module graphs", () =
   });
 
   it("is a second evaluation, not the same module object", () => {
-    expect(pluginGraph.getComponentVersions).not.toBe(getComponentVersions);
-    expect(pluginGraph.buildComponentVersionsSection).not.toBe(buildComponentVersionsSection);
+    expect(pluginGraph.registerComponentVersionsRpc).not.toBe(registerComponentVersionsRpc);
+    expect(pluginGraph.startComponentVersionRefresh).not.toBe(startComponentVersionRefresh);
   });
 
-  it("a refresh driven from the plugin graph (boot's side) is what the gateway graph renders", async () => {
-    // The plugin graph's own mocks are not this file's: jiti compiles its own
-    // copies of fold-manager and search-indexer, so the refresh there reaches
-    // the REAL sources. Seed the slot the way that refresh would, then prove
-    // the gateway's renderer reads it. The reverse direction below drives a
-    // real refresh through this graph and reads through the plugin graph's.
+  it("a seed on the slot is what the gateway renders, and the plugin graph's RPC answers the same view", async () => {
+    // Seed the slot the way a boot-side refresh would, and prove the
+    // gateway's renderer reads it.
     slot().foldVersion = "0.5.50";
     slot().searchVersion = "0.3.174";
     expect(getComponentVersions().fold).toBe("0.5.50");
     expect(buildComponentVersionsSection()).toContain("- Fold: v0.5.50\n- Search: v0.3.174");
-    expect(pluginGraph.getComponentVersions().fold).toBe("0.5.50");
+    // The plugin graph's own mocks are not this file's: jiti compiles its own
+    // copies of fold-manager and search-indexer, so the RPC's refresh there
+    // reaches the REAL sources and may keep or clear the seeded values. The
+    // identity proof is EQUALITY OF VIEWS, robust to either: with one slot
+    // the payload and a fresh gateway read are the same object's fields,
+    // whatever the refresh did; with two slots the gateway would keep this
+    // seed while the plugin answered from its own never-seeded copy.
+    const payload = await refreshThrough(pluginGraph.registerComponentVersionsRpc);
+    expect(payload).toEqual(getComponentVersions());
+    expect(payload?.gateway).toBeTruthy();
   });
 
-  it("a refresh driven through the gateway graph is what the plugin graph's RPC answers", async () => {
+  it("a refresh driven through the gateway graph is one view with the plugin graph's RPC answer", async () => {
     sources.foldVersion = "0.5.51";
     sources.searchVersion = "0.3.175";
     await refreshThrough(registerComponentVersionsRpc);
     expect(getComponentVersions().fold).toBe("0.5.51");
-    // Read through the OTHER graph's function: same slot, same answer.
-    expect(pluginGraph.getComponentVersions().fold).toBe("0.5.51");
-    expect(pluginGraph.getComponentVersions().search).toBe("0.3.175");
-    expect(pluginGraph.buildComponentVersionsSection()).toContain("- Fold: v0.5.51\n- Search: v0.3.175");
+    expect(getComponentVersions().search).toBe("0.3.175");
+    const payload = await refreshThrough(pluginGraph.registerComponentVersionsRpc);
+    expect(payload).toEqual(getComponentVersions());
   });
 
-  it("control: a value the slot does not hold is absent from both graphs", () => {
+  it("control: a value the slot does not hold is absent from both graphs", async () => {
     slot().foldVersion = undefined;
     expect(getComponentVersions().fold).toBeUndefined();
-    expect(pluginGraph.getComponentVersions().fold).toBeUndefined();
+    expect((await refreshThrough(pluginGraph.registerComponentVersionsRpc))?.fold).toBeUndefined();
   });
 
   it("the refresh timer is one per process: a timer held on the slot stops a start from either graph", () => {

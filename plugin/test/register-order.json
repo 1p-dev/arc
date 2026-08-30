@@ -171,10 +171,7 @@
     "before_message_write",
     "message_received",
     "inbound_claim",
-    "message_received",
-    "llm_output",
-    "before_message_write",
-    "before_prompt_build"
+    "message_received"
   ],
   "routes": [
     "/__jobs__",
