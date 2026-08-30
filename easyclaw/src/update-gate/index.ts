@@ -18,6 +18,11 @@ export {
   UPDATE_LOCK_STALE_MS,
 } from "./lock.js";
 export { compareSemver } from "./semver.js";
+// The silent update channel (agent-updates.ts) is deliberately NOT re-exported
+// here: this barrel rides the import graph of every seam that touches the
+// update gate (site_admin, the ACP tools), and the channel's consumers --
+// the update-gate seam's initUpdates and the tests -- import the module
+// directly. Barrel weight is seam weight (plugin-graph-budget.test.ts).
 export { listPendingUpdateVersions, VERSION_UPDATES_DIRNAME } from "./shipped-notes.js";
 export {
   ensureWalkthroughSessionKey,
