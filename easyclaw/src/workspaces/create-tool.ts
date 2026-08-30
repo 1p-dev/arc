@@ -1,10 +1,7 @@
-import { workspaceCreate } from "easy/plugin-sdk/easy-workspaces";
-import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
-import { setProjectLink } from "easy/plugin-sdk/projects";
-import {
-  resolveWorkspaceCallerProjectId,
-  type WorkspaceCallerContext,
-} from "easy/plugin-sdk/easy-workspaces";
+import { workspaceCreate } from "./manager.js";
+import { resolveCreationProjectIds } from "../projects/store.js";
+import { setProjectLink } from "../projects/store.js";
+import { resolveWorkspaceCallerProjectId, type WorkspaceCallerContext } from "./access.js";
 
 export function createWorkspaceCreateTool(context: WorkspaceCallerContext = {}) {
   return {

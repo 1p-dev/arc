@@ -1,9 +1,6 @@
-import { getFoldSourcesService, type FoldSourcesService } from "easy/plugin-sdk/easy-fold";
-import {
-  FoldSourcesError,
-  optionalFoldSourceCredentialRef,
-  rejectLegacyFoldSourceCredentialInput,
-} from "easy/plugin-sdk/easy-fold";
+import { getFoldSourcesService } from "./default-service.js";
+import { type FoldSourcesService } from "./service.js";
+import { FoldSourcesError, optionalFoldSourceCredentialRef, rejectLegacyFoldSourceCredentialInput } from "./types.js";
 
 type ServiceProvider =
   | FoldSourcesService
@@ -105,7 +102,7 @@ export function createFoldSourcesTool(
           ? undefined
           : currentProjectProvider
             ? await currentProjectProvider(sessionKey)
-            : await import("easy/plugin-sdk/projects").then(({ getSessionProjectId }) =>
+            : await import("../../projects/store.js").then(({ getSessionProjectId }) =>
                 getSessionProjectId(sessionKey ?? ""));
         const service = await resolveService(serviceProvider);
         const context = {

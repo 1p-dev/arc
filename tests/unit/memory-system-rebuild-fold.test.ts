@@ -17,7 +17,7 @@ vi.mock("../../easyclaw/src/knowledge/fold-client.js", () => ({
   })),
 }));
 
-import { createMemorySystemRebuildFoldTool } from "../../plugin/src/tools/memory-system-rebuild-fold.js";
+import { createMemorySystemRebuildFoldTool } from "../../easyclaw/src/knowledge/memory-system-rebuild-fold.js";
 
 describe("memory_system_rebuild_fold", () => {
   beforeEach(() => {

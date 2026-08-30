@@ -1,9 +1,4 @@
-import {
-  FoldRuntimeServiceError,
-  getFoldRuntimeService,
-  sanitiseFoldRuntimeError,
-  type FoldRuntimeService,
-} from "easy/plugin-sdk/easy-fold";
+import { FoldRuntimeServiceError, getFoldRuntimeService, sanitiseFoldRuntimeError, type FoldRuntimeService } from "./service.js";
 
 type ServiceProvider =
   | FoldRuntimeService

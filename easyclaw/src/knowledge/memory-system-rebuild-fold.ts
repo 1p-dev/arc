@@ -1,9 +1,6 @@
-import { getMemorySystem } from "easy/plugin-sdk/easy-knowledge";
-import {
-  FoldReindexActionError,
-  reindexFoldProject,
-} from "easy/plugin-sdk/easy-fold";
-import { getFoldClient } from "easy/plugin-sdk/easy-fold";
+import { getMemorySystem } from "./memory-systems.js";
+import { FoldReindexActionError, reindexFoldProject } from "./fold-runtime/reindex.js";
+import { getFoldClient } from "./fold-client.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

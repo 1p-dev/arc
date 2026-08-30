@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FoldSourcesService } from "../../easyclaw/src/knowledge/fold-sources/service.js";
 import { FoldSourcesError } from "../../easyclaw/src/knowledge/fold-sources/types.js";
 import { registerFoldSourcesRpcs } from "../../plugin/src/rpc/fold-sources.js";
-import { createFoldSourcesTool } from "../../plugin/src/tools/fold-sources.js";
+import { createFoldSourcesTool } from "../../easyclaw/src/knowledge/fold-sources/tool.js";
 
 const CAPTURED_REF = {
   source: "vault",

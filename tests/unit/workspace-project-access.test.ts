@@ -46,7 +46,7 @@ import {
   createWorkspaceMoveFileTool,
   createWorkspaceWriteFileTool,
 } from "../../easyclaw/src/workspaces/tools.js";
-import { createWorkspaceCreateTool } from "../../plugin/src/tools/workspace-create.js";
+import { createWorkspaceCreateTool } from "../../easyclaw/src/workspaces/create-tool.js";
 import {
   workspaceCreate,
   workspaceDelete,

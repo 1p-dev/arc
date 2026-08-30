@@ -4,7 +4,7 @@ import { AgentCreateInput, AgentForgeInput, JobCreateInput } from "easy/plugin-s
 import { createContactListsManageTool } from "../../plugin/src/runtime/contactsAgentTools.js";
 import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";
 import { createMemorySystemCreateTool } from "../../easyclaw/src/knowledge/memory-system-create.js";
-import { createWorkspaceCreateTool } from "../../plugin/src/tools/workspace-create.js";
+import { createWorkspaceCreateTool } from "../../easyclaw/src/workspaces/create-tool.js";
 
 /**
  * Everything an agent creates lands in the calling chat's Project, and no

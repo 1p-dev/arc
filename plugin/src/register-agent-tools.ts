@@ -91,13 +91,13 @@ import { createToolsListTool } from "./tools/tools-list.js";
 import { createToolsManageTool } from "./tools/tools-manage.js";
 import { createSaveMemoryTool } from "easy/plugin-sdk/easy-memory";
 import { createMemorySystemCreateTool } from "easy/plugin-sdk/easy-knowledge";
-import { createMemorySystemRebuildFoldTool } from "./tools/memory-system-rebuild-fold.js";
+import { createMemorySystemRebuildFoldTool } from "easy/plugin-sdk/easy-knowledge";
 import { createProjectListTool } from "./tools/project-list.js";
 import { createProjectMembershipTool } from "./tools/project-membership.js";
 import { createContextConnectionsTool } from "./tools/context-connections.js";
-import { createFoldSourcesTool } from "./tools/fold-sources.js";
-import { createFoldStatusTool } from "./tools/fold-status.js";
-import { createFoldIndexingTool } from "./tools/fold-indexing.js";
+import { createFoldSourcesTool } from "easy/plugin-sdk/easy-fold";
+import { createFoldStatusTool } from "easy/plugin-sdk/easy-fold";
+import { createFoldIndexingTool } from "easy/plugin-sdk/easy-fold";
 import { createProjectSessionsTool } from "./tools/project-sessions.js";
 import { createProjectGetTool } from "./tools/project-get.js";
 import { createProjectCurrentTool } from "./tools/project-current.js";
@@ -150,7 +150,7 @@ import {
   createToolSandboxMigrateTool,
 } from "easy/plugin-sdk/easy-dynamic-tools";
 import { createJobWorkspaceRepairTool } from "./tools/job-workspace-repair.js";
-import { createWorkspaceCreateTool } from "./tools/workspace-create.js";
+import { createWorkspaceCreateTool } from "easy/plugin-sdk/easy-workspaces";
 import { ensureAgentWorkspaces } from "easy/plugin-sdk/easy-workspaces";
 import { provisionCoreAgentMemory } from "easy/plugin-sdk/easy-core-agent-memory";
 import {

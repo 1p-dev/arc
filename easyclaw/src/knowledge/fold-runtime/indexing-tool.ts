@@ -1,10 +1,5 @@
-import { FoldReindexActionError } from "easy/plugin-sdk/easy-fold";
-import {
-  FoldRuntimeServiceError,
-  getFoldRuntimeService,
-  sanitiseFoldRuntimeError,
-  type FoldRuntimeService,
-} from "easy/plugin-sdk/easy-fold";
+import { FoldReindexActionError } from "./reindex.js";
+import { FoldRuntimeServiceError, getFoldRuntimeService, sanitiseFoldRuntimeError, type FoldRuntimeService } from "./service.js";
 
 type ServiceProvider =
   | FoldRuntimeService
