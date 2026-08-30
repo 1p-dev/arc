@@ -21,7 +21,8 @@ import {
   onPartUploaded,
   previewImport,
 } from "../../easyclaw/src/backup/import.js";
-import type { Selection } from "../../easyclaw/src/backup/manifest.js";
+import type { MasterManifest, Selection } from "../../easyclaw/src/backup/manifest.js";
+import { listAudit } from "../../easyclaw/src/backup/audit.js";
 
 let tmpDir: string;
 let customDir: string; // source shared custom-skills
@@ -64,6 +65,18 @@ afterEach(() => {
     /* best effort */
   }
 });
+
+/** The authoritative sidecar manifest an export writes beside its parts. */
+function readMasterManifest(exportId: string): MasterManifest {
+  const path = nodePath.join(
+    dataDir(),
+    "backups",
+    "exports",
+    exportId,
+    `export-${exportId}.master-manifest.json`,
+  );
+  return JSON.parse(nodeFs.readFileSync(path, "utf-8")) as MasterManifest;
+}
 
 function runExport(selection: Selection): Promise<ExportRecord> {
   return new Promise((resolve, reject) => {
@@ -148,5 +161,76 @@ describe("shared-skill + system-note backup", () => {
     // Nothing attaches; the note is skipped, not an error.
     expect(result.applied).toBe(0);
     expect(nodeFs.existsSync(nodePath.join(emptySysApply, "sys-skill"))).toBe(false);
+  });
+});
+
+describe("an empty skill directory does not abort the export", () => {
+  // verify-65, live on mai: one empty directory under custom-skills
+  // (`acp-router`) made `backup.export.start` with selection {skills:"all"}
+  // fail outright, so the instance could not be backed up at all. An empty
+  // skill directory is an empty artefact, not a packer failure.
+  it("skips the empty skill, packs the others, and records what it left out", async () => {
+    nodeFs.mkdirSync(nodePath.join(customDir, "empty-skill"), { recursive: true });
+
+    const rec = await runExport({ skills: "all" });
+    expect(rec.status).toBe("ready");
+
+    const master = readMasterManifest(rec.id);
+    // The real skill is in the archive.
+    expect(master.entities.filter((e) => e.type === "skill").map((e) => e.id)).toEqual([
+      "my-skill",
+    ]);
+    // And the empty one is named, with a reason, rather than silently absent.
+    expect(master.skipped).toEqual([
+      { type: "skill", id: "empty-skill", reason: "skill directory is empty: empty-skill" },
+    ]);
+  });
+
+  it("records the skip in the export.ready audit entry, which the status RPC reads", async () => {
+    nodeFs.mkdirSync(nodePath.join(customDir, "empty-skill"), { recursive: true });
+
+    const rec = await runExport({ skills: "all" });
+    const [ready] = listAudit(1, 0, { action: "export.ready", targetId: rec.id });
+
+    expect(ready.details?.skippedCount).toBe(1);
+    expect(ready.details?.skipped).toEqual([
+      { type: "skill", id: "empty-skill", reason: "skill directory is empty: empty-skill" },
+    ]);
+  });
+
+  it("skips it even with skipOnError false, which is the flag that used to decide", async () => {
+    // runExport sets skipOnError:false. Before the fix that flag was the only
+    // thing standing between an empty directory and an aborted export, and it
+    // defaults off -- so the default path was the broken one.
+    nodeFs.mkdirSync(nodePath.join(customDir, "empty-skill"), { recursive: true });
+    await expect(runExport({ skills: "all" })).resolves.toMatchObject({ status: "ready" });
+  });
+
+  it("CONTROL: with no empty directory nothing is skipped", async () => {
+    // The skip is about the empty directory and not a general suppression. If
+    // this case ever reported a skip, the fix would be hiding real failures.
+    nodeFs.mkdirSync(nodePath.join(customDir, "second-skill"), { recursive: true });
+    nodeFs.writeFileSync(
+      nodePath.join(customDir, "second-skill", "SKILL.md"),
+      "# second-skill\nbody\n",
+    );
+
+    const rec = await runExport({ skills: "all" });
+    const master = readMasterManifest(rec.id);
+
+    expect(master.skipped).toBeUndefined();
+    expect(master.entities.filter((e) => e.type === "skill").map((e) => e.id).sort()).toEqual([
+      "my-skill",
+      "second-skill",
+    ]);
+  });
+
+  it("CONTROL: a real packer failure still aborts when skipOnError is false", async () => {
+    // The narrow point of the change: an EMPTY entity is always skipped, a
+    // FAILING one still obeys the flag. Selecting a skill that is not on disk
+    // at all is a failure, not an empty artefact.
+    await expect(runExport({ skills: ["no-such-skill"] })).rejects.toThrow(
+      /skill not found: no-such-skill/,
+    );
   });
 });

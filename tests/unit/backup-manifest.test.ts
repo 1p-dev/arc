@@ -71,6 +71,47 @@ describe("backup manifest helpers", () => {
     expect(isMasterManifestV6(manifest)).toBe(false);
   });
 
+  it("ignores the optional `skipped` section, so an older reader still accepts the archive", () => {
+    // `skipped` records what an export deliberately left out (an empty skill
+    // directory, say). It was added to the v6 manifest without bumping the
+    // schema version, which is only safe because every predicate here is a
+    // PRESENCE check rather than an exhaustive key check -- an older gateway
+    // reading a newer archive ignores the field. This is that claim, pinned:
+    // a backup format is the one place a silent shape change loses data.
+    const manifest = {
+      schemaVersion: 6,
+      partNumber: 1,
+      scope: { kind: "project", projectId: "source-project" },
+      projects: [{
+        sourceId: "source-project",
+        name: "Source",
+        description: null,
+        avatar: null,
+        resourceAccessPolicy: {},
+        defaultWorkspaceSourceId: "ws-1",
+      }],
+      memberships: [],
+      foldSourceConnections: [],
+      globalLinks: [],
+      entities: [],
+      skipped: [{ type: "skill", id: "empty-skill", reason: "skill directory is empty: empty-skill" }],
+    } as unknown as MasterManifest;
+
+    expect(isMasterManifest(manifest)).toBe(true);
+    expect(isMasterManifestV6(manifest)).toBe(true);
+    // V5 admits a v6 manifest by design; V4 is version-exact and correctly
+    // rejects one, which is about the version and not about the new field.
+    expect(isMasterManifestV5(manifest)).toBe(true);
+    expect(isMasterManifestV4(manifest)).toBe(false);
+
+    // Control: the same manifest WITHOUT the field is equally acceptable, so
+    // the assertions above are about the field being ignored rather than about
+    // this fixture happening to be valid.
+    const withoutSkipped = { ...manifest } as Record<string, unknown>;
+    delete withoutSkipped.skipped;
+    expect(isMasterManifestV6(withoutSkipped as unknown as MasterManifest)).toBe(true);
+  });
+
   it("recognises v5 only with Fold intent and global link policy sections", () => {
     const manifest = {
       schemaVersion: 5,

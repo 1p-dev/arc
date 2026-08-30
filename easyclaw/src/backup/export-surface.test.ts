@@ -51,6 +51,7 @@ const APPLY_SURFACE = [
 ];
 
 const PACK_SURFACE = [
+  "EmptyEntityError",
   "agentPacker",
   "assertPortableFlowSourceRoot",
   "backupSkillRoots",

@@ -132,7 +132,18 @@ export function registerBackupGatewayMethods(
       bytes: p.bytes,
       serveToken: p.serveToken,
     }));
-    respond(true, { export: rec, parts });
+    // What the export deliberately left out, read back from the ledger entry
+    // the run wrote. An operator looking at a finished export should be able to
+    // see it is not a complete picture without opening the audit tab: an empty
+    // skill directory is skipped now rather than aborting the whole export, and
+    // a silent skip in a BACKUP is the wrong kind of quiet.
+    const ready = listAudit(1, 0, { action: "export.ready", targetId: id })[0];
+    const skipped = ready?.details?.skipped;
+    respond(true, {
+      export: rec,
+      parts,
+      ...(Array.isArray(skipped) && skipped.length > 0 ? { skipped } : {}),
+    });
   });
 
   api.registerGatewayMethod("backup.export.list", async ({ params, respond }) => {

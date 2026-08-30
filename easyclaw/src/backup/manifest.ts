@@ -233,6 +233,14 @@ export interface MasterManifest {
   globalLinks?: ManifestGlobalLink[];
   entities: ManifestEntity[];
   parts: ManifestPart[];
+  /**
+   * Entities the export deliberately left out, and why. Additive and optional:
+   * an older importer ignores it, and its absence means nothing was skipped.
+   * An operator restoring this archive should be able to see that it is not a
+   * complete picture without going back to the audit log of the instance that
+   * produced it.
+   */
+  skipped?: Array<{ type: string; id: string; reason: string }>;
 }
 
 export interface MasterManifestV2 extends MasterManifest {

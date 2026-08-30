@@ -4,6 +4,26 @@
 // blocking the event loop.
 
 import type { EntityType, ManifestEntity } from "./manifest.js";
+
+/**
+ * An entity that has nothing to pack.
+ *
+ * Distinct from a packer failing: there is no error here, the entity is simply
+ * empty, and an export that aborts over one is refusing to back up an instance
+ * because of a directory nobody has put a file in. The export loop always skips
+ * these and records them, whatever `skipOnError` says -- a flag about tolerating
+ * FAILURES should not decide whether an empty artefact is fatal.
+ */
+export class EmptyEntityError extends Error {
+  constructor(
+    readonly entityType: EntityType,
+    readonly entityId: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "EmptyEntityError";
+  }
+}
 import type { ZipPartWriter } from "./zip-stream.js";
 
 /** Yield control to the event loop so we don't block for seconds. */

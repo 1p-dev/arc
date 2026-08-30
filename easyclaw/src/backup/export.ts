@@ -17,7 +17,7 @@ import {
   type PartManifest,
   type Selection,
 } from "./manifest.js";
-import { getPacker } from "./pack.js";
+import { EmptyEntityError, getPacker } from "./pack.js";
 import {
   captureExportProjectGraph,
   filterGraphToExportedEntities,
@@ -176,6 +176,14 @@ async function runExport(
       });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
+      // An empty entity is skipped whatever the flags say. `skipOnError` is
+      // about tolerating a packer that FAILED; nothing failed here, and an
+      // export that aborts over an empty directory refuses to back up the
+      // instance for a reason the operator cannot act on from the message.
+      if (err instanceof EmptyEntityError) {
+        skipped.push({ type: resolvedEntity.type, id: resolvedEntity.id, reason });
+        continue;
+      }
       if (options.flags.skipOnError &&
           !requiredDefaultWorkspaceKeys.has(`${resolvedEntity.type}:${resolvedEntity.id}`)) {
         skipped.push({ type: resolvedEntity.type, id: resolvedEntity.id, reason });
@@ -235,6 +243,7 @@ async function runExport(
     globalLinks: exportedGraph.globalLinks,
     foldSourceConnections: exportedGraph.foldSourceConnections,
     entities,
+    ...(skipped.length > 0 ? { skipped } : {}),
     parts: [],
   };
   await writer.append("manifest.json", JSON.stringify(master, null, 2));

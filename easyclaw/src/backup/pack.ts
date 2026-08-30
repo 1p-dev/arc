@@ -36,6 +36,7 @@ export type {
   ListedEntity,
   PackContext,
 } from "./pack-types.js";
+export { EmptyEntityError } from "./pack-types.js";
 export type { PortableFlowTriggerState } from "./pack-flows.js";
 
 // `isSecretPath` is deliberately NOT re-exported: it was private to pack.ts

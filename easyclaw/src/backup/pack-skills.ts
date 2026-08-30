@@ -20,6 +20,7 @@ import {
 import { depId } from "./manifest.js";
 import { sha256Buffer } from "./zip-stream.js";
 import { isSecretPath, walkFiles, walkFilesAsync } from "./pack-files.js";
+import { EmptyEntityError } from "./pack-types.js";
 import type { EntityPacker, ListContext, ListedEntity, PackContext } from "./pack-types.js";
 
 export function projectSkillArchiveBase(ref: ProjectSkillRef): string {
@@ -304,7 +305,11 @@ export const skillPacker: EntityPacker = {
       }
     }
     if (!anyFile) {
-      throw new Error(`skill directory is empty: ${id}`);
+      // Not a failure: an empty skill directory is an empty artefact. It used
+      // to throw a plain Error, which aborted the WHOLE export -- one stray
+      // empty directory under custom-skills and an instance could not be backed
+      // up at all (verify-65 on mai: `acp-router`).
+      throw new EmptyEntityError("skill", id, `skill directory is empty: ${id}`);
     }
     return {
       type: "skill",
