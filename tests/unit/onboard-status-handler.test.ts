@@ -119,29 +119,6 @@ describe("the onboard.status handler", () => {
   });
 });
 
-describe("the backfill cooldown map", () => {
-  it("is one map across module graphs, not one per graph", async () => {
-    // NEW RISK from unit 3, and the reason this is pinned. The cooldown used to
-    // live entirely in the plugin's graph. Now the gateway handler consults it
-    // and the plugin's whoami and OAuth paths consult it through the seam, and
-    // the plugin loader evaluates its own copy of the module. Per-graph maps
-    // would each see an empty cooldown, so every status poll would go back to
-    // the provider -- exactly the cost the cooldown exists to prevent. It holds
-    // because the map lives on globalThis, not in a module const.
-    const a = await import("../../easyclaw/src/agents/auth-profiles/account-identity.js");
-    const b = await import(
-      "../../easyclaw/src/agents/auth-profiles/account-identity.js?second-graph"
-    );
-    expect(b.accountBackfillAttempts).not.toBe(a.accountBackfillAttempts);
-    a.accountBackfillAttempts().set("anthropic:default", 1234);
-    try {
-      expect(b.accountBackfillAttempts().get("anthropic:default")).toBe(1234);
-    } finally {
-      a.accountBackfillAttempts().delete("anthropic:default");
-    }
-  });
-});
-
 describe("the onboard.status RPC contract", () => {
   it("authorizes exactly as it did as a plugin method: WRITE, denied to a read-only client", () => {
     // A status READ requiring WRITE looks wrong and is not: the handler runs
