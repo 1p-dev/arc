@@ -1,0 +1,70 @@
+/**
+ * The `sessionOverrides` bag `chat.appendMessage` accepts on a start-turn, and
+ * its validation.
+ *
+ * Split out of `chat-append.ts` by plugin-migration chunk 09 series B, bodies
+ * verbatim by line range. Seven keys, six refusal sentences, and every one of
+ * those sentences is what a caller renders -- none of the five UI call sites
+ * branches on the error code.
+ */
+
+export type ChatSessionOverrides = {
+  model?: string | null;
+  thinkingLevel?: string | null;
+  fastMode?: boolean | null;
+  verboseLevel?: string | null;
+  reasoningLevel?: string | null;
+  responseUsage?: "off" | "tokens" | "full" | "on" | null;
+  elevatedLevel?: string | null;
+};
+
+const CHAT_SESSION_OVERRIDE_KEYS = new Set<keyof ChatSessionOverrides>([
+  "model",
+  "thinkingLevel",
+  "fastMode",
+  "verboseLevel",
+  "reasoningLevel",
+  "responseUsage",
+  "elevatedLevel",
+]);
+
+export function parseChatSessionOverrides(
+  raw: unknown,
+): { ok: true; value?: ChatSessionOverrides } | { ok: false; message: string } {
+  if (raw === undefined) return { ok: true };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, message: "sessionOverrides must be an object" };
+  }
+  const parsed: ChatSessionOverrides = {};
+  for (const [rawKey, value] of Object.entries(raw)) {
+    const key = rawKey as keyof ChatSessionOverrides;
+    if (!CHAT_SESSION_OVERRIDE_KEYS.has(key)) {
+      return { ok: false, message: `sessionOverrides contains an unsupported field: ${rawKey}` };
+    }
+    if (key === "fastMode") {
+      if (value !== null && typeof value !== "boolean") {
+        return { ok: false, message: "sessionOverrides.fastMode must be a boolean or null" };
+      }
+    } else if (key === "responseUsage") {
+      if (
+        value !== null &&
+        value !== "off" &&
+        value !== "tokens" &&
+        value !== "full" &&
+        value !== "on"
+      ) {
+        return {
+          ok: false,
+          message: "sessionOverrides.responseUsage must be off, tokens, full, on, or null",
+        };
+      }
+    } else if (value !== null && (typeof value !== "string" || value.length === 0)) {
+      return {
+        ok: false,
+        message: `sessionOverrides.${key} must be a non-empty string or null`,
+      };
+    }
+    (parsed as Record<string, unknown>)[key] = value;
+  }
+  return { ok: true, value: parsed };
+}

@@ -12,6 +12,10 @@
  * inside `withPluginRuntimeGatewayRequestScope`, and `deliver` resolves the
  * model-override authority from that scope -- so the same request reaches the
  * same decision through the same object.
+ *
+ * The entry point. `chat-append/session-overrides.ts` holds the start-turn
+ * override bag and its validation; `chat-append/inline-user-turn.ts` holds the
+ * 30 KiB rejection envelope and its reader.
  */
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { loadConfig } from "../../config/config.js";
@@ -33,6 +37,15 @@ import {
 } from "../../sessions/transcript-append.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import type { GatewayRequestHandlers } from "./types.js";
+import {
+  formatInlineUserTurnRejection,
+  getInlineUserTurnRejection,
+  extractInlineUserTextForLimit,
+  INLINE_USER_TURN_REJECTED_CODE,
+  readInlineUserTurnRejection,
+  respondInlineUserTurnRejection,
+} from "./chat-append/inline-user-turn.js";
+import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
 
 /**
  * The durable session-input queue, resolved late. The proxy reads the process
@@ -41,162 +54,7 @@ import type { GatewayRequestHandlers } from "./types.js";
  */
 const sessionInput = createPluginRuntime({ allowGatewaySessionInputBinding: true }).sessionInput;
 
-type ChatSessionOverrides = {
-  model?: string | null;
-  thinkingLevel?: string | null;
-  fastMode?: boolean | null;
-  verboseLevel?: string | null;
-  reasoningLevel?: string | null;
-  responseUsage?: "off" | "tokens" | "full" | "on" | null;
-  elevatedLevel?: string | null;
-};
-
 type DurableChatAttachmentRef = Omit<ChatAttachmentManifestRef, "origin">;
-
-const CHAT_SESSION_OVERRIDE_KEYS = new Set<keyof ChatSessionOverrides>([
-  "model",
-  "thinkingLevel",
-  "fastMode",
-  "verboseLevel",
-  "reasoningLevel",
-  "responseUsage",
-  "elevatedLevel",
-]);
-
-const INLINE_USER_TURN_REJECTED_CODE = "inline_user_turn_rejected";
-const INLINE_USER_TURN_LIMIT_BYTES = 30 * 1024;
-
-type InlineUserTurnRejection = {
-  attemptedBytes: number;
-  limitBytes: number;
-};
-
-function isValidAttachmentManifestBody(raw: string): boolean {
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return (
-      Array.isArray(parsed) &&
-      parsed.every(
-        (item) =>
-          item !== null &&
-          typeof item === "object" &&
-          !Array.isArray(item) &&
-          typeof (item as Record<string, unknown>).workspaceId === "string" &&
-          typeof (item as Record<string, unknown>).path === "string" &&
-          typeof (item as Record<string, unknown>).fileName === "string" &&
-          typeof (item as Record<string, unknown>).mimeType === "string" &&
-          typeof (item as Record<string, unknown>).size === "number",
-      )
-    );
-  } catch {
-    return false;
-  }
-}
-
-function extractInlineUserTextForLimit(text: string): string {
-  const manifestPattern = /\s*<chat-attachments>([\s\S]*?)<\/chat-attachments>\s*/g;
-  return text.replace(manifestPattern, (match, body: string) =>
-    isValidAttachmentManifestBody(body.trim()) ? "" : match,
-  );
-}
-
-function getInlineUserTurnRejection(text: string): InlineUserTurnRejection | undefined {
-  const attemptedBytes = Buffer.byteLength(text, "utf8");
-  return attemptedBytes > INLINE_USER_TURN_LIMIT_BYTES
-    ? { attemptedBytes, limitBytes: INLINE_USER_TURN_LIMIT_BYTES }
-    : undefined;
-}
-
-function formatInlineUserTurnRejection(rejection: InlineUserTurnRejection): string {
-  return `Attempted inline text: ${rejection.attemptedBytes} UTF-8 bytes. Limit: ${rejection.limitBytes} bytes. Cut the long text, then paste it into the composer again so Easy adds it as a pasted-text attachment.`;
-}
-
-function respondInlineUserTurnRejection(
-  respond: (ok: boolean, payload: Record<string, unknown>) => void,
-  rejection: InlineUserTurnRejection,
-): void {
-  respond(false, {
-    error: INLINE_USER_TURN_REJECTED_CODE,
-    message: formatInlineUserTurnRejection(rejection),
-    details: {
-      inlineUserTurnRejected: true,
-      code: INLINE_USER_TURN_REJECTED_CODE,
-      attemptedBytes: rejection.attemptedBytes,
-      limitBytes: rejection.limitBytes,
-    },
-  });
-}
-
-function readInlineUserTurnRejection(
-  error: unknown,
-): { message: string; attemptedBytes: number; limitBytes: number } | undefined {
-  if (!error || typeof error !== "object" || Array.isArray(error)) return undefined;
-  const record = error as Record<string, unknown>;
-  if (record.code !== INLINE_USER_TURN_REJECTED_CODE) return undefined;
-  const details = record.details;
-  if (!details || typeof details !== "object" || Array.isArray(details)) return undefined;
-  const attemptedBytes = (details as Record<string, unknown>).attemptedBytes;
-  const limitBytes = (details as Record<string, unknown>).limitBytes;
-  if (
-    typeof attemptedBytes !== "number" ||
-    !Number.isSafeInteger(attemptedBytes) ||
-    attemptedBytes < 0 ||
-    typeof limitBytes !== "number" ||
-    !Number.isSafeInteger(limitBytes) ||
-    limitBytes < 0
-  ) {
-    return undefined;
-  }
-  return {
-    message:
-      typeof record.message === "string" && record.message.trim()
-        ? record.message
-        : "Inline user text is too large.",
-    attemptedBytes,
-    limitBytes,
-  };
-}
-
-function parseChatSessionOverrides(
-  raw: unknown,
-): { ok: true; value?: ChatSessionOverrides } | { ok: false; message: string } {
-  if (raw === undefined) return { ok: true };
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { ok: false, message: "sessionOverrides must be an object" };
-  }
-  const parsed: ChatSessionOverrides = {};
-  for (const [rawKey, value] of Object.entries(raw)) {
-    const key = rawKey as keyof ChatSessionOverrides;
-    if (!CHAT_SESSION_OVERRIDE_KEYS.has(key)) {
-      return { ok: false, message: `sessionOverrides contains an unsupported field: ${rawKey}` };
-    }
-    if (key === "fastMode") {
-      if (value !== null && typeof value !== "boolean") {
-        return { ok: false, message: "sessionOverrides.fastMode must be a boolean or null" };
-      }
-    } else if (key === "responseUsage") {
-      if (
-        value !== null &&
-        value !== "off" &&
-        value !== "tokens" &&
-        value !== "full" &&
-        value !== "on"
-      ) {
-        return {
-          ok: false,
-          message: "sessionOverrides.responseUsage must be off, tokens, full, on, or null",
-        };
-      }
-    } else if (value !== null && (typeof value !== "string" || value.length === 0)) {
-      return {
-        ok: false,
-        message: `sessionOverrides.${key} must be a non-empty string or null`,
-      };
-    }
-    (parsed as Record<string, unknown>)[key] = value;
-  }
-  return { ok: true, value: parsed };
-}
 
 export const chatAppendHandlers: GatewayRequestHandlers = {
   "chat.deliveryStatus": async ({ params, respond }: any) => {
