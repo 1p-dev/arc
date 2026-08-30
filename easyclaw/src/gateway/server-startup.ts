@@ -27,6 +27,7 @@ import { loadInternalHooks } from "../hooks/loader.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import type { loadOpenClawPlugins } from "../plugins/loader.js";
 import { type PluginServicesHandle, startPluginServices } from "../plugins/services.js";
+import { installGatewayVoiceRuntime } from "../voice/gateway-install.js";
 import { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import {
   scheduleRestartSentinelWake,
@@ -105,6 +106,20 @@ export async function startGatewaySidecars(params: {
   // discovery=true providers (ollama/vllm/etc.) get their models fetched so they
   // resolve via the per-run registry. No-op when there are none; never blocks boot.
   startProviderDiscovery();
+
+  // Voice: the prime runner over the gateway subagent runtime, and the
+  // tunnel (plugin-migration chunk 23; the plugin used to do both at its own
+  // boot). Before the channels and services so a call arriving early still
+  // finds the runner configured.
+  try {
+    installGatewayVoiceRuntime({
+      info: (msg) => params.logChannels.info(msg),
+      warn: (msg) => params.log.warn(msg),
+      error: (msg) => params.logChannels.error(msg),
+    });
+  } catch (err) {
+    params.log.warn(`voice runtime install failed (voice calls degraded): ${String(err)}`);
+  }
 
   // Start OpenClaw browser control server (unless disabled via config).
   let browserControl: Awaited<ReturnType<typeof startBrowserControlServerIfEnabled>> = null;

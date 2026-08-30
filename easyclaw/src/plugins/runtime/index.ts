@@ -246,6 +246,33 @@ export function clearGatewayConnectionsRuntime(): void {
 }
 
 /**
+ * The gateway's own accessors over the same slots (plugin-migration chunk 23).
+ * The late-binding proxies below serve PLUGIN runtimes; a gateway module that
+ * used to receive these through a plugin's `api.runtime` reads the slot
+ * directly instead -- same state, same one-per-process guarantee -- and a call
+ * before gateway startup fails with the same unavailable message the proxies
+ * would give.
+ */
+function requireGatewayRuntime<T>(value: T | undefined, what: string): T {
+  if (!value) {
+    throw new Error(`Plugin runtime ${what} is only available while the gateway is running.`);
+  }
+  return value;
+}
+
+export function getGatewaySubagentRuntime(): PluginRuntime["subagent"] {
+  return requireGatewayRuntime(gatewaySubagentState.subagent, "subagent");
+}
+
+export function getGatewaySessionInputRuntime(): PluginRuntime["sessionInput"] {
+  return requireGatewayRuntime(gatewaySubagentState.sessionInput, "sessionInput");
+}
+
+export function getGatewayConnectionsRuntime(): PluginRuntime["connections"] {
+  return requireGatewayRuntime(gatewaySubagentState.connections, "connections");
+}
+
+/**
  * Create a late-binding subagent that resolves to:
  * 1. An explicitly provided subagent (from runtimeOptions), OR
  * 2. The process-global gateway subagent whenever one has been registered, OR

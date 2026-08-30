@@ -23,7 +23,6 @@ import { installWorkerLedgerHooks } from "easy/plugin-sdk/easy-jobs-orchestratio
 // RPC groups (one module per `<namespace>.*`)
 import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";
 import { registerJobRpcs } from "easy/plugin-sdk/easy-jobs-orchestration";
-import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
 import { registerFlowdownUiRpcs } from "easy/plugin-sdk/easy-flowdown-tools";
 import { removeProjectAvatarImage } from "easy/plugin-sdk/easy-project-avatars";
 
@@ -477,8 +476,9 @@ const teamOrchestration = {
       }
     })();
 
-    // Voice tunnel setup + every voice.* gateway method moved to src/rpc/voice.ts.
-    installVoiceTunnelAndRpcs(api);
+    // The voice prime runner and tunnel are the gateway's
+    // (easyclaw/src/voice/gateway-install.ts via startGatewaySidecars, chunk 23);
+    // every voice.* gateway method has been core since chunk 12.
 
     // agent-usage.* are core gateway handlers
     // (easyclaw/src/agents/usage/rpc.ts via server-methods.ts, chunk 23).

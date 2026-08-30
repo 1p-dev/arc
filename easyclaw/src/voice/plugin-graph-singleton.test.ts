@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -36,8 +36,10 @@ import {
  */
 
 type PluginSdkVoice = typeof import("../plugin-sdk/easy-voice.js");
+type VoiceSessionsModule = typeof import("./sessions.js");
 
 let pluginGraph: PluginSdkVoice;
+let pluginGraphSessions: VoiceSessionsModule;
 let stateDir: string;
 let previousStateDir: string | undefined;
 
@@ -61,6 +63,13 @@ beforeAll(async () => {
     tryNative: false,
   });
   pluginGraph = (await jiti.import("easy/plugin-sdk/easy-voice")) as PluginSdkVoice;
+  // The prime-runtime configurator left the seam with chunk 23's leaf series;
+  // the cross-graph registry concern is unchanged, so the proof compiles the
+  // sessions MODULE by path in the same jiti -- the second evaluation any
+  // transitive plugin-graph import gets.
+  pluginGraphSessions = (await jiti.import(
+    join(dirname(modulePath), "sessions.ts"),
+  )) as VoiceSessionsModule;
 });
 
 afterAll(() => {
@@ -126,7 +135,7 @@ describe("voice state across plugin loader module graphs", () => {
     // The order that used to break it: the usable runner first, the hook-only
     // evaluation's second, and the prime issued from the hook-only side.
     configureVoicePrimeRuntime(gatewayRun);
-    pluginGraph.configureVoicePrimeRuntime(hookOnlyRun);
+    pluginGraphSessions.configureVoicePrimeRuntime(hookOnlyRun);
 
     const session = pluginGraph.startVoiceSession({ sessionKey, callId });
     try {
