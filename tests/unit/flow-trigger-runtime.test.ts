@@ -38,7 +38,7 @@ import {
   resolveAcceptedBuildTriggerState,
   runFlowBuild,
 } from "../../plugin/src/flowRuntimeGateway.js";
-import { commitAcceptedFlowBuild } from "../../plugin/src/runtime/flowBuildCommit.js";
+import { commitAcceptedFlowBuild } from "../../easyclaw/src/flowdown/builds/commit.js";
 import { fireCompiledTrigger } from "../../easyclaw/src/flowdown/runtime/trigger-fire.js";
 import { registerFlowTriggerGateway } from "../../plugin/src/flowTriggerRuntime.js";
 import {

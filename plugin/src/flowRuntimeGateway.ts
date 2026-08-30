@@ -80,7 +80,7 @@ import {
   validateEntryPointSchema,
   readEntryPointFromManifest,
   collectGroundedAcceptanceWarnings,
-} from "./runtime/recipientGate.js";
+} from "easy/plugin-sdk/easy-flowdown";
 
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
@@ -126,7 +126,7 @@ import {
   resolveSkillsForRun,
   buildSkillsPreamble,
 } from "./runtime/skills-injection.js";
-import { commitAcceptedFlowBuild } from "./runtime/flowBuildCommit.js";
+import { commitAcceptedFlowBuild } from "easy/plugin-sdk/easy-flowdown";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;

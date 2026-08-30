@@ -29,7 +29,7 @@ import {
   readEntryPointFromManifest,
   collectRecipientWarnings,
   collectGroundingWarnings,
-} from "../../plugin/src/runtime/recipientGate.js";
+} from "../../easyclaw/src/flowdown/runtime/recipient-gate.js";
 
 let dir: string;
 let tmpDb: string;

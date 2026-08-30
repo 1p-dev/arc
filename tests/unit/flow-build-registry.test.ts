@@ -24,7 +24,7 @@ import {
 import {
   commitAcceptedFlowBuild,
   commitFlowBuildAndTriggerState,
-} from "../../plugin/src/runtime/flowBuildCommit.js";
+} from "../../easyclaw/src/flowdown/builds/commit.js";
 
 let tmpDir: string;
 let buildsRoot: string;
