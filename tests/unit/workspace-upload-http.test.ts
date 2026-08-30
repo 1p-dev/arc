@@ -63,7 +63,7 @@ vi.mock("../../plugin/src/pptx-preview.js", () => ({
   renderPowerPointPreviewPdf: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/vault.js", () => ({
+vi.mock("../../easyclaw/src/vault/secret-transport.js", () => ({
   ttlForAgent: vi.fn(),
   vaultInvalidate: vi.fn(),
   vaultStore: vi.fn(),

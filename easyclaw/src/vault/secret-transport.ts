@@ -14,16 +14,38 @@
  *   2. Vault returns an opaque token
  *   3. UI sends the token as the form answer (the agent never sees plaintext)
  *   4. A trusted setup component calls `vaultResolve(token)` server-side
+ *
+ * The store and its sweep timer are held on one process-wide slot: the HTTP
+ * handler that stores a token and the component that resolves it can sit in
+ * different module graphs while the plugin loader still evaluates this module
+ * a second time, and two maps would make every token "unknown" in the graph
+ * that did not mint it. Proven by `secret-transport.plugin-graph-singleton.test.ts`.
  */
 
 import { randomUUID } from "crypto";
+import { getAllAgentOwners } from "../agents/sandbox/ownership.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 interface VaultEntry {
   value: string;
   expiresAt: number;
 }
 
-const store = new Map<string, VaultEntry>();
+type SecretTransportState = {
+  store: Map<string, VaultEntry>;
+  sweepTimer: ReturnType<typeof setInterval> | null;
+};
+
+const SECRET_TRANSPORT_STATE_KEY: unique symbol = Symbol.for(
+  "easy.vault.secret-transport",
+) as unknown as typeof SECRET_TRANSPORT_STATE_KEY;
+
+const state = resolveGlobalSingleton<SecretTransportState>(SECRET_TRANSPORT_STATE_KEY, () => ({
+  store: new Map<string, VaultEntry>(),
+  sweepTimer: null,
+}));
+
+const store = state.store;
 
 const DEFAULT_TTL_MS = 60 * 60 * 1000; // 1 hour (non-owner / sandbox)
 /**
@@ -42,11 +64,10 @@ const OWNER_TTL_MS = 24 * 60 * 60 * 1000;  // 24 hours
 const SWEEP_INTERVAL_MS = 30 * 1000;  // sweep every 30s
 
 // Periodic sweep of expired entries
-let sweepTimer: ReturnType<typeof setInterval> | null = null;
 
 function ensureSweep() {
-  if (sweepTimer) return;
-  sweepTimer = setInterval(() => {
+  if (state.sweepTimer) return;
+  state.sweepTimer = setInterval(() => {
     const now = Date.now();
     for (const [token, entry] of store) {
       if (now >= entry.expiresAt) {
@@ -54,14 +75,14 @@ function ensureSweep() {
       }
     }
     // Stop the sweep timer when the store is empty
-    if (store.size === 0 && sweepTimer) {
-      clearInterval(sweepTimer);
-      sweepTimer = null;
+    if (store.size === 0 && state.sweepTimer) {
+      clearInterval(state.sweepTimer);
+      state.sweepTimer = null;
     }
   }, SWEEP_INTERVAL_MS);
   // Don't let the sweep timer keep the process alive
-  if (sweepTimer && typeof sweepTimer === "object" && "unref" in sweepTimer) {
-    sweepTimer.unref();
+  if (state.sweepTimer && typeof state.sweepTimer === "object" && "unref" in state.sweepTimer) {
+    state.sweepTimer.unref();
   }
 }
 
@@ -92,15 +113,10 @@ export function ttlForAgent(agentId: string | null | undefined): number {
   if (!agentId) return DEFAULT_TTL_MS;
   if (agentId === "main") return OWNER_TTL_MS;
   try {
-    // Lazy require, kept lazy on purpose: the catch below is the fail-open
-    // path for "the ownership module is not loaded yet", and a static import
-    // would make it unreachable. Any agent recorded as an owner of another
-    // agent is trusted with the longer TTL (they'll be setting up
-    // channel/tool bindings on the agents they own).
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { getAllAgentOwners } = require(
-      "easy/plugin-sdk/easy-agents",
-    ) as typeof import("easy/plugin-sdk/easy-agents");
+    // Any agent recorded as an owner of another agent is trusted with the
+    // longer TTL (they'll be setting up channel/tool bindings on the agents
+    // they own). The catch is the fail-open path: an owner map that cannot
+    // be read means non-owner.
     const owners: Record<string, string> = getAllAgentOwners();
     if (Object.values(owners).includes(agentId)) return OWNER_TTL_MS;
   } catch {
@@ -128,9 +144,9 @@ export function vaultResolve(token: string): string | null {
 /** Explicitly invalidate a token without resolving or returning its value. */
 export function vaultInvalidate(token: string): boolean {
   const removed = store.delete(token);
-  if (store.size === 0 && sweepTimer) {
-    clearInterval(sweepTimer);
-    sweepTimer = null;
+  if (store.size === 0 && state.sweepTimer) {
+    clearInterval(state.sweepTimer);
+    state.sweepTimer = null;
   }
   return removed;
 }

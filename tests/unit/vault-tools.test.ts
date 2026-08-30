@@ -21,7 +21,7 @@ import { createOcVaultTool } from "../../easyclaw/src/agents/tools/oc-vault-tool
 import type { askOperator } from "../../easyclaw/src/channels/operator/registry.js";
 import { resolveToolVisibility } from "../../plugin/src/tools-visibility.js";
 import { createVaultAgentContext, createVaultOperatorContext } from "../../easyclaw/src/vault/access.js";
-import { vaultClear, vaultInvalidate, vaultResolve, vaultStore } from "../../plugin/src/vault.js";
+import { vaultClear, vaultInvalidate, vaultResolve, vaultStore } from "../../easyclaw/src/vault/secret-transport.js";
 
 type ToolResult = {
   content: Array<{ type: string; text: string }>;
