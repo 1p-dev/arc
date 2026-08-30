@@ -1,0 +1,50 @@
+// Split out of import.ts (chunk 21). Bodies verbatim by line range.
+//
+// What a preview reports and what an apply is told to do.
+
+import type { EntityType, ManifestProject } from "./manifest.js";
+import type { CollisionResolution } from "./apply.js";
+import type { ImportPlan, ProjectMappingProposal } from "./planner.js";
+
+export interface EntityDiff {
+  type: EntityType;
+  id: string;
+  name: string;
+  action: "new" | "collision" | "missing_dep";
+  missing?: string[]; // for missing_dep
+  addedBy?: "selection" | "dependency";
+  dependencyReason?: string;
+}
+
+export interface ImportDiff {
+  platformVersionOk: boolean;
+  schemaVersionOk: boolean;
+  exportId: string;
+  partCount: number;
+  entities: EntityDiff[];
+  schemaVersion: number;
+  projectMappings: ProjectMappingProposal[];
+  requiresTargetProject: boolean;
+  projects: ManifestProject[];
+}
+
+export interface ImportResolution {
+  /** Per-entity resolution keyed by `<type>:<id>`. */
+  perEntity: Record<string, CollisionResolution>;
+  /** What to do about missing deps. V2 never creates fake stubs. */
+  missingDeps: "abort" | "skip";
+  /** Optional logical subset. Dependencies are closure-added by the planner. */
+  selectedEntityKeys?: string[];
+  /** Confirmed source-project to target-project mappings. */
+  projectIdMap?: Record<string, string>;
+  projectCreateNames?: Record<string, string>;
+  /** Reviewed source logical key to target entity id mappings. */
+  entityIdMap?: Record<string, string>;
+  /** V1 fallback project for project-linked resources. */
+  targetProjectId?: string;
+  /** Existing resources only join mapped projects when explicitly selected. */
+  linkExistingToProjects?: string[];
+  /** Server-generated plan the operator reviewed. Apply rejects target drift. */
+  expectedPlan?: ImportPlan;
+}
+
