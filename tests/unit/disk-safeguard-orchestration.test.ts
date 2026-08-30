@@ -148,6 +148,36 @@ describe("disk safeguard orchestration stop", () => {
     );
   });
 
+  it("subscribes ONCE however many register passes the plugin gets", async () => {
+    // The plugin's register() runs several times per process, and this
+    // handler subscribes synchronously now. Two subscriptions would stop two
+    // jobs twice for one episode; a throw on the second pass would take the
+    // boot down (deploy 63). Neither: the latch is taken before subscribing,
+    // so a repeat is a no-op.
+    let subscribers = 0;
+    mocks.onDiskSafeguardChange.mockImplementation(
+      (callback: (event: Record<string, unknown>) => void) => {
+        subscribers += 1;
+        subscriber = callback;
+        return () => undefined;
+      },
+    );
+    let subscriber: ((event: Record<string, unknown>) => void) | undefined;
+    mocks.listJobs.mockResolvedValue([{ id: "job-1", status: "active" }]);
+
+    startDiskSafeguardOrchestrationHandler(api);
+    expect(() => startDiskSafeguardOrchestrationHandler(api)).not.toThrow();
+    startDiskSafeguardOrchestrationHandler(api);
+    startDiskSafeguardOrchestrationHandler(api);
+
+    expect(subscribers).toBe(1);
+
+    // The control: the one subscription still works, so the guard did not
+    // simply drop the handler on the floor.
+    subscriber?.({ transition: "entered", episodeId: "disk-passes" });
+    await vi.waitFor(() => expect(mocks.cancelExecute).toHaveBeenCalledTimes(1));
+  });
+
   it("handles a safeguard that was already active when the handler subscribed", async () => {
     mocks.listJobs.mockResolvedValue([{ id: "job-1", status: "active" }]);
     mocks.getDiskSafeguardStatus.mockReturnValue({ active: true, episodeId: "disk-boot" });

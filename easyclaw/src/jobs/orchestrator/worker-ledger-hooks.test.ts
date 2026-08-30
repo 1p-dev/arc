@@ -190,6 +190,11 @@ describe("the startup sweep", () => {
   });
 
   it("runs the sweep ONCE per process, however often the hooks are installed", () => {
+    // The plugin's register() runs several times per process. A second pass
+    // must be a no-op here, never an error: a throw out of register takes the
+    // whole boot down (deploy 63).
+    installWorkerLedgerHooks(fakeApi().api);
+    expect(() => installWorkerLedgerHooks(fakeApi().api)).not.toThrow();
     installWorkerLedgerHooks(fakeApi().api);
     installWorkerLedgerHooks(fakeApi().api);
 
