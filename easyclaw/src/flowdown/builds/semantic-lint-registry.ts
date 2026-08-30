@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-
-import type { LintResult } from "../lib/types.js";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import type { LintResult } from "../lib/types.js";
 
 export type FlowdownSemanticLintStatus = "pending" | "pass" | "fail" | "incomplete";
 
@@ -90,9 +89,7 @@ export function completeFlowdownSemanticLint(input: {
 }): void {
   const results = input.results ?? [];
   const status =
-    input.status === "pass" &&
-    (results.length === 0 ||
-      results.some(invalidStoredPassResult))
+    input.status === "pass" && (results.length === 0 || results.some(invalidStoredPassResult))
       ? "incomplete"
       : input.status;
   getDb()
@@ -167,9 +164,7 @@ function storedRecord(row: Record<string, unknown>): FlowdownSemanticLintRecord 
       : "incomplete";
   if (
     status === "pass" &&
-    (!resultsValid ||
-      results.length === 0 ||
-      results.some(invalidStoredPassResult))
+    (!resultsValid || results.length === 0 || results.some(invalidStoredPassResult))
   ) {
     status = "incomplete";
   }

@@ -115,8 +115,9 @@ describe("deriveFlowdownOperatorPreflightToken", () => {
    * gets a different token and a `permit_stale` refusal rather than a match.
    */
   it("is case-sensitive in its inputs (observed, not a normaliser)", () => {
-    expect(deriveFlowdownOperatorPreflightToken(SOURCE_HASH.toUpperCase(), REVIEW_HASH))
-      .not.toBe(deriveFlowdownOperatorPreflightToken(SOURCE_HASH, REVIEW_HASH));
+    expect(deriveFlowdownOperatorPreflightToken(SOURCE_HASH.toUpperCase(), REVIEW_HASH)).not.toBe(
+      deriveFlowdownOperatorPreflightToken(SOURCE_HASH, REVIEW_HASH),
+    );
   });
 });
 

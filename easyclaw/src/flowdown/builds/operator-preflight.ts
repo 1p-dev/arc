@@ -1,14 +1,13 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { ParsedFlow } from "../lib/types.js";
-
 import type {
   FlowdownCompileComplexity,
   FlowdownJobDispatchPermit,
   FlowdownOperatorPreflightPermit,
   FlowdownPrebuildReadinessRecord,
 } from "../../orchestration/types.js";
+import type { ParsedFlow } from "../lib/types.js";
 
 export const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
 
@@ -17,15 +16,10 @@ export const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
  * intentionally conservative: a flow is simple only when no architectural
  * signal from the coordinator contract is present.
  */
-export function classifyFlowdownCompileComplexity(
-  flow: ParsedFlow,
-): FlowdownCompileComplexity {
+export function classifyFlowdownCompileComplexity(flow: ParsedFlow): FlowdownCompileComplexity {
   const signals: string[] = [];
-  const triggerCount = flow.triggers.length > 0
-    ? flow.triggers.length
-    : flow.trigger.trim()
-      ? 1
-      : 0;
+  const triggerCount =
+    flow.triggers.length > 0 ? flow.triggers.length : flow.trigger.trim() ? 1 : 0;
   const entryCount = triggerCount + (flow.entryPoint ? 1 : 0);
   if (entryCount !== 1) signals.push("entry_path_count_not_one");
 
@@ -52,17 +46,25 @@ export function classifyFlowdownCompileComplexity(
     signals.push("independently_failing_branches");
   }
 
-  if (/\bpersistent webhook\b|\bwebhook\b.{0,40}\b(register|revoke|rotate|lifecycle|ownership)\b/iu.test(source)) {
+  if (
+    /\bpersistent webhook\b|\bwebhook\b.{0,40}\b(register|revoke|rotate|lifecycle|ownership)\b/iu.test(
+      source,
+    )
+  ) {
     signals.push("persistent_webhook_lifecycle");
   }
 
-  const externalMutationLines = steps.flatMap((step) => step.bodyLines)
+  const externalMutationLines = steps
+    .flatMap((step) => step.bodyLines)
     .map((line) => line.text)
     .filter((line) =>
-      /\b(send|post|publish|create|update|delete|remove|write|charge|refund|register|enable|disable|invite|book|cancel)\b/iu.test(line));
+      /\b(send|post|publish|create|update|delete|remove|write|charge|refund|register|enable|disable|invite|book|cancel)\b/iu.test(
+        line,
+      ),
+    );
   if (
-    externalMutationLines.length > 0
-    && /\b(compensat(?:e|ion)|roll\s*back|undo|strict ordering|only after)\b/iu.test(source)
+    externalMutationLines.length > 0 &&
+    /\b(compensat(?:e|ion)|roll\s*back|undo|strict ordering|only after)\b/iu.test(source)
   ) {
     signals.push("irreversible_effect_ordering_or_compensation");
   }
@@ -98,7 +100,12 @@ export type FlowdownPreflightVerification =
     }
   | {
       ok: false;
-      reason: "invalid_flow_path" | "source_unavailable" | "preflight_incomplete" | "permit_invalid" | "permit_stale";
+      reason:
+        | "invalid_flow_path"
+        | "source_unavailable"
+        | "preflight_incomplete"
+        | "permit_invalid"
+        | "permit_stale";
       message: string;
       current?: FlowdownOperatorPreflight;
     };
@@ -169,19 +176,16 @@ export function inspectFlowdownOperatorPreflight(
     block.match(/^- Review SHA-256:\s*`?([a-f0-9]{64})`?\s*$/im)?.[1]?.toLowerCase() ?? null;
   const complete = /^- Status:\s*complete\s*$/im.test(block);
   const noUnresolvedInputs = /^- Unresolved operator inputs:\s*none\s*$/im.test(block);
-  const status: FlowdownOperatorPreflight["status"] = !block
-    || !recordedSourceHash
-    || !recordedReviewHash
-    || !complete
-    ? "missing"
-    : recordedSourceHash !== sourceHash || recordedReviewHash !== reviewHash
-      ? "stale"
-      : !noUnresolvedInputs
-        ? "unresolved"
-        : "complete";
-  const token = status === "complete"
-    ? deriveFlowdownOperatorPreflightToken(sourceHash, reviewHash)
-    : null;
+  const status: FlowdownOperatorPreflight["status"] =
+    !block || !recordedSourceHash || !recordedReviewHash || !complete
+      ? "missing"
+      : recordedSourceHash !== sourceHash || recordedReviewHash !== reviewHash
+        ? "stale"
+        : !noUnresolvedInputs
+          ? "unresolved"
+          : "complete";
+  const token =
+    status === "complete" ? deriveFlowdownOperatorPreflightToken(sourceHash, reviewHash) : null;
   return {
     version: 1,
     status,
@@ -213,7 +217,8 @@ export function verifyFlowdownOperatorPreflightPermit(
     return {
       ok: false,
       reason: "source_unavailable",
-      message: "The Flowdown source cannot be read. Complete pre-flight again in the build chat before dispatch.",
+      message:
+        "The Flowdown source cannot be read. Complete pre-flight again in the build chat before dispatch.",
     };
   }
 
@@ -224,7 +229,8 @@ export function verifyFlowdownOperatorPreflightPermit(
     return {
       ok: false,
       reason: "source_unavailable",
-      message: "The Flowdown review cannot be read. Complete pre-flight again in the build chat before dispatch.",
+      message:
+        "The Flowdown review cannot be read. Complete pre-flight again in the build chat before dispatch.",
     };
   }
 
@@ -238,29 +244,31 @@ export function verifyFlowdownOperatorPreflightPermit(
   }
 
   if (
-    !permit
-    || permit.version !== 1
-    || typeof permit.sourceHash !== "string"
-    || typeof permit.reviewHash !== "string"
-    || typeof permit.token !== "string"
+    !permit ||
+    permit.version !== 1 ||
+    typeof permit.sourceHash !== "string" ||
+    typeof permit.reviewHash !== "string" ||
+    typeof permit.token !== "string"
   ) {
     return {
       ok: false,
       reason: "permit_invalid",
-      message: "A structured operator pre-flight permit from flowdown_check_capabilities is required before dispatch.",
+      message:
+        "A structured operator pre-flight permit from flowdown_check_capabilities is required before dispatch.",
       current,
     };
   }
 
   if (
-    permit.sourceHash !== current.sourceHash
-    || permit.reviewHash !== current.reviewHash
-    || permit.token !== current.token
+    permit.sourceHash !== current.sourceHash ||
+    permit.reviewHash !== current.reviewHash ||
+    permit.token !== current.token
   ) {
     return {
       ok: false,
       reason: "permit_stale",
-      message: "The Flowdown source or review changed after operator pre-flight. Return to the build chat and issue a current permit before dispatch.",
+      message:
+        "The Flowdown source or review changed after operator pre-flight. Return to the build chat and issue a current permit before dispatch.",
       current,
     };
   }
@@ -273,14 +281,14 @@ export function verifyFlowdownPrebuildReadinessRecord(
   sourceHash: string,
 ): FlowdownReadinessVerification {
   if (
-    !readiness
-    || readiness.version !== 1
-    || !/^[a-f0-9]{64}$/i.test(readiness.reportId ?? "")
-    || typeof readiness.sourceHash !== "string"
-    || !/^[a-f0-9]{64}$/i.test(readiness.ingressContractDigest ?? "")
-    || typeof readiness.readyForBuild !== "boolean"
-    || typeof readiness.generatedAt !== "string"
-    || !Number.isFinite(Date.parse(readiness.generatedAt))
+    !readiness ||
+    readiness.version !== 1 ||
+    !/^[a-f0-9]{64}$/i.test(readiness.reportId ?? "") ||
+    typeof readiness.sourceHash !== "string" ||
+    !/^[a-f0-9]{64}$/i.test(readiness.ingressContractDigest ?? "") ||
+    typeof readiness.readyForBuild !== "boolean" ||
+    typeof readiness.generatedAt !== "string" ||
+    !Number.isFinite(Date.parse(readiness.generatedAt))
   ) {
     return {
       ok: false,
@@ -323,36 +331,36 @@ export function verifyFlowdownJobDispatchPermit(
   readinessRequired: boolean,
 ): FlowdownDispatchPermitVerification {
   if (
-    !permit
-    || permit.version !== 1
-    || permit.capabilitiesReady !== true
-    || !/^[a-f0-9]{64}$/i.test(permit.sourceHash ?? "")
-    || !/^[a-f0-9]{64}$/i.test(permit.reviewHash ?? "")
-    || !/^[a-f0-9]{64}$/i.test(permit.capabilityReportDigest ?? "")
-    || typeof permit.externalIngress !== "boolean"
-    || (
-      readinessRequired
-        ? !/^[a-f0-9]{64}$/i.test(permit.readinessReportId ?? "")
-        : permit.readinessReportId !== null
-    )
-    || !/^[a-f0-9]{64}$/i.test(permit.token ?? "")
+    !permit ||
+    permit.version !== 1 ||
+    permit.capabilitiesReady !== true ||
+    !/^[a-f0-9]{64}$/i.test(permit.sourceHash ?? "") ||
+    !/^[a-f0-9]{64}$/i.test(permit.reviewHash ?? "") ||
+    !/^[a-f0-9]{64}$/i.test(permit.capabilityReportDigest ?? "") ||
+    typeof permit.externalIngress !== "boolean" ||
+    (readinessRequired
+      ? !/^[a-f0-9]{64}$/i.test(permit.readinessReportId ?? "")
+      : permit.readinessReportId !== null) ||
+    !/^[a-f0-9]{64}$/i.test(permit.token ?? "")
   ) {
     return {
       ok: false,
       reason: "dispatch_permit_required",
-      message: "A final dispatch permit from a ready flowdown_check_capabilities result is required.",
+      message:
+        "A final dispatch permit from a ready flowdown_check_capabilities result is required.",
     };
   }
   if (
-    permit.sourceHash !== current.sourceHash
-    || permit.reviewHash !== current.reviewHash
-    || permit.externalIngress !== externalIngress
-    || (readinessRequired && permit.readinessReportId !== readiness?.reportId)
+    permit.sourceHash !== current.sourceHash ||
+    permit.reviewHash !== current.reviewHash ||
+    permit.externalIngress !== externalIngress ||
+    (readinessRequired && permit.readinessReportId !== readiness?.reportId)
   ) {
     return {
       ok: false,
       reason: "dispatch_permit_stale",
-      message: "The Flowdown dispatch permit does not match the current source, review and readiness result.",
+      message:
+        "The Flowdown dispatch permit does not match the current source, review and readiness result.",
     };
   }
   return {

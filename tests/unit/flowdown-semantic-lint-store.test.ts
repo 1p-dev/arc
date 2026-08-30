@@ -138,9 +138,10 @@ describe("semantic lint registry: the lookup key", () => {
 
   it("does not match a record from another Workspace", () => {
     startFlowdownSemanticLint(key());
-    expect(
-      inspectCurrentFlowdownSemanticLint({ ...key(), workspaceId: "ws-2" }),
-    ).toMatchObject({ status: "missing", id: null });
+    expect(inspectCurrentFlowdownSemanticLint({ ...key(), workspaceId: "ws-2" })).toMatchObject({
+      status: "missing",
+      id: null,
+    });
   });
 
   it("returns the newest record when a flow is linted twice under one key", () => {
