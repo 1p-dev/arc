@@ -4,7 +4,7 @@ import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEasySessionTranscriptHeader } from "../config/sessions/transcript-header.js";
-import { appendTranscriptMessage } from "./session-transcript.js";
+import { appendTranscriptMessage } from "./transcript-append.js";
 
 const tempDirs: string[] = [];
 

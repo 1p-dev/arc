@@ -329,10 +329,6 @@
       "types": "./dist/plugin-sdk/easy-forge-creation.d.ts",
       "default": "./dist/plugin-sdk/easy-forge-creation.js"
     },
-    "./plugin-sdk/easy-forge-pack-source": {
-      "types": "./dist/plugin-sdk/easy-forge-pack-source.d.ts",
-      "default": "./dist/plugin-sdk/easy-forge-pack-source.js"
-    },
     "./plugin-sdk/easy-forge-spec": {
       "types": "./dist/plugin-sdk/easy-forge-spec.d.ts",
       "default": "./dist/plugin-sdk/easy-forge-spec.js"
@@ -461,10 +457,6 @@
       "types": "./dist/plugin-sdk/easy-search.d.ts",
       "default": "./dist/plugin-sdk/easy-search.js"
     },
-    "./plugin-sdk/easy-session-files": {
-      "types": "./dist/plugin-sdk/easy-session-files.d.ts",
-      "default": "./dist/plugin-sdk/easy-session-files.js"
-    },
     "./plugin-sdk/easy-session-index": {
       "types": "./dist/plugin-sdk/easy-session-index.d.ts",
       "default": "./dist/plugin-sdk/easy-session-index.js"
@@ -496,10 +488,6 @@
     "./plugin-sdk/easy-templates": {
       "types": "./dist/plugin-sdk/easy-templates.d.ts",
       "default": "./dist/plugin-sdk/easy-templates.js"
-    },
-    "./plugin-sdk/easy-todos": {
-      "types": "./dist/plugin-sdk/easy-todos.d.ts",
-      "default": "./dist/plugin-sdk/easy-todos.js"
     },
     "./plugin-sdk/easy-tool-registry": {
       "types": "./dist/plugin-sdk/easy-tool-registry.d.ts",
@@ -820,10 +808,6 @@
     "./plugin-sdk/self-hosted-provider-setup": {
       "types": "./dist/plugin-sdk/self-hosted-provider-setup.d.ts",
       "default": "./dist/plugin-sdk/self-hosted-provider-setup.js"
-    },
-    "./plugin-sdk/session-transcript": {
-      "types": "./dist/plugin-sdk/session-transcript.d.ts",
-      "default": "./dist/plugin-sdk/session-transcript.js"
     },
     "./plugin-sdk/setup": {
       "types": "./dist/plugin-sdk/setup.d.ts",

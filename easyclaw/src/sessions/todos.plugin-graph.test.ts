@@ -3,7 +3,9 @@
  * with its own jiti instance, so outside a dist runtime `sessions/todos.ts` is
  * evaluated a SECOND time in a registry of its own. That second graph is not
  * hypothetical: the `todo` agent tool reaches this module through the
- * `easy-todos` seam, while the `todo.get` gateway method imports it directly.
+ * `easy-session-tools` seam (chunk 22 series 3; it rode `easy-todos` until the
+ * tool became gateway code), while the `todo.get` gateway method imports it
+ * directly.
  * So in a live process the tool's edit runs in the plugin's graph and the web
  * card's read runs in core's.
  *
@@ -27,7 +29,7 @@ import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/s
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { todoResult, todoService } from "./todos.js";
 
-type PluginSdkTodos = typeof import("../plugin-sdk/easy-todos.js");
+type PluginSdkTodos = typeof import("./todos.js");
 type SessionsDbModule = typeof import("../config/sessions/sessions-db.js");
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -57,14 +59,16 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(fileURLToPath(import.meta.url));
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of this module in its graph.
-  expect(aliasMap["easy/plugin-sdk/easy-todos"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-todos\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/easy-session-tools"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/easy-session-tools\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-todos")) as PluginSdkTodos;
+  // The seam died with its last plugin consumer; the second copy is compiled
+  // by path in the loader's jiti, exactly as sessions-db is below.
+  pluginGraph = (await jiti.import(path.join(HERE, "todos.ts"))) as PluginSdkTodos;
 
   // Under vitest the sessions store defaults to `:memory:`, one per module
   // graph, so the two graphs would never see each other's rows and every case
