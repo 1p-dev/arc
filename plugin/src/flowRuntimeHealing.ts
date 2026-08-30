@@ -7,9 +7,9 @@ import {
   getRun,
   listEvents,
   newId,
+  takeCallerInputRefusal,
 } from "easy/plugin-sdk/easy-flowdown";
 import { extractLastAssistantText } from "./subagent-messages.js";
-import { takeCallerInputRefusal } from "./flowRuntimeLocalBridge.js";
 import { notifyOperator } from "./runtime/askHuman.js";
 import {
   createLoopbackGatewaySubagentBackend,

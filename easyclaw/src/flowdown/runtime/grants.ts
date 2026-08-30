@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { FlowRun } from "../../easyclaw/src/flowdown/lib/types.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import type { FlowRun } from "../lib/types.js";
 
 export interface FlowRuntimeGrantLimits {
   maxAgentCalls?: number;
@@ -81,7 +82,23 @@ const DEFAULT_LIMITS: Required<FlowRuntimeGrantLimits> = {
 
 const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
 
-const grants = new Map<string, FlowRuntimeGrant>();
+/**
+ * The live grants, held on a global slot rather than at module scope.
+ *
+ * A grant is minted where the artifact is started and validated where its
+ * HTTP callback lands. Through the seam this module is evaluated twice, and
+ * the two halves are on opposite sides of that line today: the artifact runner
+ * and the provider supervisor mint, the local bridge validates. Two maps means
+ * every callback the artifact makes is answered 401 "grant is missing or
+ * expired" against a grant that was minted seconds earlier and is perfectly
+ * valid -- the artifact fails with an auth error nobody can reproduce by
+ * looking at the grant.
+ */
+const RUNTIME_GRANTS_KEY = Symbol.for("easy.flowdown.runtime.grants");
+
+function grantMap(): Map<string, FlowRuntimeGrant> {
+  return resolveGlobalSingleton(RUNTIME_GRANTS_KEY, () => new Map<string, FlowRuntimeGrant>());
+}
 
 export function createFlowRuntimeGrant(
   run: FlowRun,
@@ -102,12 +119,12 @@ export function createFlowRuntimeGrant(
       agentCalls: 0,
     },
   };
-  grants.set(grant.id, grant);
+  grantMap().set(grant.id, grant);
   return grant;
 }
 
 export function revokeFlowRuntimeGrant(grantId: string): void {
-  grants.delete(grantId);
+  grantMap().delete(grantId);
 }
 
 export function validateFlowRuntimeGrant(params: {
@@ -116,12 +133,12 @@ export function validateFlowRuntimeGrant(params: {
   payload: Record<string, unknown>;
 }): { ok: true; grant: FlowRuntimeGrant } | { ok: false; status: number; message: string } {
   cleanupExpiredFlowRuntimeGrants();
-  const grant = grants.get(params.grantId);
+  const grant = grantMap().get(params.grantId);
   if (!grant) {
     return { ok: false, status: 401, message: "runtime grant is missing or expired" };
   }
   if (Date.now() > grant.expiresAt) {
-    grants.delete(grant.id);
+    grantMap().delete(grant.id);
     return { ok: false, status: 401, message: "runtime grant expired" };
   }
   if (!grant.allowedMethods.has(params.method)) {
@@ -162,7 +179,7 @@ export function validateFlowRuntimeGrant(params: {
 
 function cleanupExpiredFlowRuntimeGrants(): void {
   const now = Date.now();
-  for (const [id, grant] of grants) {
-    if (grant.expiresAt <= now) grants.delete(id);
+  for (const [id, grant] of grantMap()) {
+    if (grant.expiresAt <= now) grantMap().delete(id);
   }
 }

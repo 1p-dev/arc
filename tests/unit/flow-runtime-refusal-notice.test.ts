@@ -23,7 +23,7 @@ vi.mock("../../plugin/src/runtime/askHuman.js", () => ({
 }));
 
 const { requestFlowRunHealing } = await import("../../plugin/src/flowRuntimeHealing.js");
-const { recordCallerInputRefusalForTests } = await import("../../plugin/src/flowRuntimeLocalBridge.js");
+const { recordCallerInputRefusalForTests } = await import("../../easyclaw/src/flowdown/runtime/local-bridge.js");
 
 let tmpDir: string;
 

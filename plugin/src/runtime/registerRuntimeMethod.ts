@@ -17,7 +17,7 @@
 // gateway from the SDK.
 
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import { registerFlowRuntimeLocalBridgeHandlers } from "../flowRuntimeLocalBridge.js";
+import { registerFlowRuntimeLocalBridgeHandlers } from "easy/plugin-sdk/easy-flowdown";
 
 export type PrimitiveHandler = (params: Record<string, unknown>) => Promise<unknown>;
 

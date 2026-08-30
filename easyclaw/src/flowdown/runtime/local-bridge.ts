@@ -1,6 +1,7 @@
 import http from "node:http";
-import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";
-import { validateFlowProviderGrant } from "./flowProviderGrants.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { validateFlowRuntimeGrant } from "./grants.js";
+import { validateFlowProviderGrant } from "./provider-grants.js";
 
 export type FlowRuntimeMethodHandler = (params: Record<string, unknown>) => Promise<unknown>;
 
@@ -10,9 +11,42 @@ interface BridgeState {
   handlers: Map<string, FlowRuntimeMethodHandler>;
 }
 
-let bridge: BridgeState | null = null;
-let starting: Promise<BridgeState> | null = null;
-const registeredHandlers = new Map<string, FlowRuntimeMethodHandler>();
+/**
+ * ONE bridge per process, and every piece of its state with it.
+ *
+ * The bridge is a real HTTP server that a compiled flow artifact -- a separate
+ * OS process -- calls back into. Through the seam this module is evaluated
+ * twice, and the halves sit on opposite sides of that line: the artifact runner
+ * and the provider supervisor start it and register handlers, while the runtime
+ * gateway and the healing sweep read what it recorded.
+ *
+ * Split, every part fails differently and none of them loudly. Two `bridge`
+ * slots means a SECOND HTTP server on a second port, so the endpoint handed to
+ * the artifact belongs to a server with no handlers -- every callback answers
+ * "unknown method". Two `starting` latches means the start race the latch
+ * exists to prevent happens anyway. Two handler maps means a method registered
+ * in one graph is missing in the other. And two refusal maps means the bridge
+ * records a caller-input refusal that healing never sees, so a run that asked
+ * for a chat that does not exist gets a healing pass costing minutes to
+ * conclude what the 422 already said (#599).
+ */
+interface LocalBridgeState {
+  bridge: BridgeState | null;
+  starting: Promise<BridgeState> | null;
+  registeredHandlers: Map<string, FlowRuntimeMethodHandler>;
+  callerInputRefusals: Map<string, { error: string; message: string }>;
+}
+
+const LOCAL_BRIDGE_KEY = Symbol.for("easy.flowdown.runtime.local-bridge");
+
+function bridgeState(): LocalBridgeState {
+  return resolveGlobalSingleton<LocalBridgeState>(LOCAL_BRIDGE_KEY, () => ({
+    bridge: null,
+    starting: null,
+    registeredHandlers: new Map(),
+    callerInputRefusals: new Map(),
+  }));
+}
 
 /**
  * The last caller-input refusal the bridge answered, per run (#599).
@@ -26,7 +60,10 @@ const registeredHandlers = new Map<string, FlowRuntimeMethodHandler>();
  * In memory on purpose: the bridge and the run live in one process, and if that
  * process is gone so is the run. Bounded by deletion on read.
  */
-const callerInputRefusals = new Map<string, { error: string; message: string }>();
+// Storage lives on the process-wide slot above; this is the accessor.
+function callerInputRefusalMap(): Map<string, { error: string; message: string }> {
+  return bridgeState().callerInputRefusals;
+}
 
 /** Test seam: record a refusal as the bridge's catch would, so the
  *  bridge-records-then-healing-reads path can be exercised whole. */
@@ -34,23 +71,24 @@ export function recordCallerInputRefusalForTests(
   runId: string,
   refusal: { error: string; message: string },
 ): void {
-  callerInputRefusals.set(runId, refusal);
+  callerInputRefusalMap().set(runId, refusal);
 }
 
 /** Read and clear the refusal recorded for a run, if any. */
 export function takeCallerInputRefusal(runId: string): { error: string; message: string } | null {
-  const found = callerInputRefusals.get(runId) ?? null;
-  if (found) callerInputRefusals.delete(runId);
+  const found = callerInputRefusalMap().get(runId) ?? null;
+  if (found) callerInputRefusalMap().delete(runId);
   return found;
 }
 
 export function registerFlowRuntimeLocalBridgeHandlers(
   handlers: Map<string, FlowRuntimeMethodHandler>,
 ): void {
+  const state = bridgeState();
   for (const [method, handler] of handlers) {
-    registeredHandlers.set(method, handler);
+    state.registeredHandlers.set(method, handler);
   }
-  if (bridge) bridge.handlers = registeredHandlers;
+  if (state.bridge) state.bridge.handlers = state.registeredHandlers;
 }
 
 export function startFlowRuntimeLocalBridge(
@@ -58,14 +96,15 @@ export function startFlowRuntimeLocalBridge(
   logger?: { warn?: (message: string) => void; info?: (message: string) => void },
 ): Promise<string> {
   registerFlowRuntimeLocalBridgeHandlers(handlers);
-  if (bridge) {
-    bridge.handlers = registeredHandlers;
-    return Promise.resolve(bridge.endpoint);
+  const state = bridgeState();
+  if (state.bridge) {
+    state.bridge.handlers = state.registeredHandlers;
+    return Promise.resolve(state.bridge.endpoint);
   }
-  if (starting) {
-    return starting.then((state) => {
-      state.handlers = registeredHandlers;
-      return state.endpoint;
+  if (state.starting) {
+    return state.starting.then((started) => {
+      started.handlers = state.registeredHandlers;
+      return started.endpoint;
     });
   }
 
@@ -83,21 +122,27 @@ export function startFlowRuntimeLocalBridge(
         const body = await readRequestBody(req);
         const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
         const method = typeof parsed.method === "string" ? parsed.method : "";
-        const params = isPlainObject(parsed.params) ? parsed.params as Record<string, unknown> : {};
+        const params = isPlainObject(parsed.params)
+          ? (parsed.params as Record<string, unknown>)
+          : {};
         requestRunId = typeof params.runId === "string" ? params.runId : null;
-        const grantId = typeof req.headers["x-flowdown-grant"] === "string"
-          ? req.headers["x-flowdown-grant"]
-          : typeof params.capabilityGrant === "string"
-            ? params.capabilityGrant
-            : "";
+        const grantId =
+          typeof req.headers["x-flowdown-grant"] === "string"
+            ? req.headers["x-flowdown-grant"]
+            : typeof params.capabilityGrant === "string"
+              ? params.capabilityGrant
+              : "";
         const grantCheck = validateBridgeGrant({ grantId, method, payload: params });
         if (!grantCheck.ok) {
           writeJson(res, grantCheck.status, { ok: false, error: { message: grantCheck.message } });
           return;
         }
-        const handler = bridge?.handlers.get(method);
+        const handler = bridgeState().bridge?.handlers.get(method);
         if (!handler) {
-          writeJson(res, 404, { ok: false, error: { message: `unknown runtime method: ${method}` } });
+          writeJson(res, 404, {
+            ok: false,
+            error: { message: `unknown runtime method: ${method}` },
+          });
           return;
         }
         const payload = await handler({
@@ -121,7 +166,7 @@ export function startFlowRuntimeLocalBridge(
         const mapped = classifyBridgeThrow(err);
         if (mapped.status >= 400 && mapped.status < 500 && mapped.error.error) {
           if (requestRunId) {
-            callerInputRefusals.set(requestRunId, {
+            callerInputRefusalMap().set(requestRunId, {
               error: mapped.error.error,
               message: mapped.error.message,
             });
@@ -138,18 +183,19 @@ export function startFlowRuntimeLocalBridge(
         reject(new Error("flow runtime bridge did not bind to a TCP port"));
         return;
       }
-      bridge = {
+      const started: BridgeState = {
         server,
         endpoint: `http://127.0.0.1:${address.port}`,
-        handlers: registeredHandlers,
+        handlers: state.registeredHandlers,
       };
-      logger?.info?.(`[flow-runtime] local bridge listening on ${bridge.endpoint}`);
-      resolve(bridge);
+      state.bridge = started;
+      logger?.info?.(`[flow-runtime] local bridge listening on ${started.endpoint}`);
+      resolve(started);
     });
   });
 
-  starting = pending.finally(() => {
-    starting = null;
+  state.starting = pending.finally(() => {
+    state.starting = null;
   });
 
   return pending.then((state) => state.endpoint);
@@ -195,12 +241,14 @@ export function classifyBridgeThrow(err: unknown): {
 }
 
 function isErrorEnvelope(value: unknown): value is { error: string; message: string } {
-  return !!value
-    && typeof value === "object"
-    && !Array.isArray(value)
-    && typeof (value as { error?: unknown }).error === "string"
-    && typeof (value as { message?: unknown }).message === "string"
-    && !("correlationId" in (value as object));
+  return (
+    !!value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    typeof (value as { error?: unknown }).error === "string" &&
+    typeof (value as { message?: unknown }).message === "string" &&
+    !("correlationId" in (value as object))
+  );
 }
 
 function validateBridgeGrant(params: {
@@ -218,12 +266,13 @@ function validateBridgeGrant(params: {
 export function getFlowRuntimeLocalBridgeHandlerForTests(
   method: string,
 ): FlowRuntimeMethodHandler | undefined {
-  return registeredHandlers.get(method);
+  return bridgeState().registeredHandlers.get(method);
 }
 
 export async function getFlowRuntimeLocalBridgeEndpoint(): Promise<string> {
-  if (bridge) return bridge.endpoint;
-  if (starting) return (await starting).endpoint;
+  const state = bridgeState();
+  if (state.bridge) return state.bridge.endpoint;
+  if (state.starting) return (await state.starting).endpoint;
   throw new Error("flow runtime local bridge has not been started");
 }
 

@@ -13,8 +13,8 @@ import {
   setFlowRuntimeCredentialExecutor,
   validateJsonSchema,
 } from "../../plugin/src/flowRuntimeGateway.js";
-import { createFlowRuntimeGrant } from "../../plugin/src/flowRuntimeGrants.js";
-import { getFlowRuntimeLocalBridgeHandlerForTests } from "../../plugin/src/flowRuntimeLocalBridge.js";
+import { createFlowRuntimeGrant } from "../../easyclaw/src/flowdown/runtime/grants.js";
+import { getFlowRuntimeLocalBridgeHandlerForTests } from "../../easyclaw/src/flowdown/runtime/local-bridge.js";
 import { buildAcceptanceAgentFixtureEnvironment } from "../../easyclaw/src/flowdown/builds/acceptance.js";
 import { registerCoreVerbs } from "../../plugin/src/runtime/verbs.js";
 import { setFlowBuildArtifactRootForTests } from "../../plugin/src/flowBuildArtifacts.js";

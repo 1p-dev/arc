@@ -17,8 +17,9 @@ import { FLOWDOWN_VAULT_BINDINGS_ENV } from "./flowArtifactRunner.js";
 import {
   createFlowProviderGrant,
   FLOW_PROVIDER_ALLOWED_METHODS,
+  getFlowRuntimeLocalBridgeEndpoint,
   revokeFlowProviderGrant,
-} from "./flowProviderGrants.js";
+} from "easy/plugin-sdk/easy-flowdown";
 import {
   flowProviderRuntimePrincipalId,
   openFlowProviderVaultInvocation,
@@ -36,7 +37,6 @@ import {
   type FlowProvider,
   type FlowProviderRun,
 } from "easy/plugin-sdk/easy-flowdown-tools";
-import { getFlowRuntimeLocalBridgeEndpoint } from "./flowRuntimeLocalBridge.js";
 
 export interface StartFlowProviderParams {
   providerId: string;

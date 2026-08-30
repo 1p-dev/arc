@@ -12,7 +12,7 @@ import {
   setFlowProviderSupervisorRuntimeForTests,
   type FlowProviderSupervisorRuntimeDependencies,
 } from "../../plugin/src/flowProviderSupervisor.js";
-import { FLOW_PROVIDER_ALLOWED_METHODS } from "../../plugin/src/flowProviderGrants.js";
+import { FLOW_PROVIDER_ALLOWED_METHODS } from "../../easyclaw/src/flowdown/runtime/provider-grants.js";
 import {
   registerFlowRuntimeGateway,
   setFlowRuntimeCredentialExecutor,

@@ -31,6 +31,7 @@ import {
   createFlowBuild,
   FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
   FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
+  type FlowRuntimeMethodHandler,
   getFlowBuild,
   getLatestSuccessfulFlowBuild,
   getRun,
@@ -44,7 +45,9 @@ import {
   resolveAcceptanceRuntimeFixtures,
   resolveAcceptanceSmokeCases,
   saveRunResult,
+  startFlowRuntimeLocalBridge,
   summariseAcceptanceResult,
+  validateFlowRuntimeGrant,
 } from "easy/plugin-sdk/easy-flowdown";
 import {
   validateRecipientShapes,
@@ -58,13 +61,8 @@ import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { DEFAULT_FLOW_SHAPE, type FlowRun, type FlowShape } from "../../easyclaw/src/flowdown/lib/types.js";
 import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
-import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { extractLastAssistantText } from "./subagent-messages.js";
-import {
-  startFlowRuntimeLocalBridge,
-  type FlowRuntimeMethodHandler,
-} from "./flowRuntimeLocalBridge.js";
 import {
   FLOWDOWN_VAULT_BINDINGS_ENV,
   FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV,

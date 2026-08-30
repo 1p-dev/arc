@@ -32,7 +32,7 @@ import {
   startFlowProvider,
   stopFlowProviderRun,
 } from "./flowProviderSupervisor.js";
-import { registerFlowRuntimeLocalBridgeHandlers } from "./flowRuntimeLocalBridge.js";
+import { registerFlowRuntimeLocalBridgeHandlers } from "easy/plugin-sdk/easy-flowdown";
 import {
   fireCompiledTrigger,
   getAllFlowTriggerSubscriptions,

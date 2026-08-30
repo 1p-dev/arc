@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { classifyBridgeThrow } from "./flowRuntimeLocalBridge.js";
+import { classifyBridgeThrow } from "./local-bridge.js";
 
 // #597. The bridge mapped every handler throw to HTTP 500, so a permanent
 // caller-input error -- SessionInputTargetNotFoundError, "the target chat does
