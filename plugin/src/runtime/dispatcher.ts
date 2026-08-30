@@ -45,14 +45,94 @@ const SWEEP_INTERVAL_MS = 10_000;
 export function startDispatcher(api: OpenClawPluginApi): void {
   _api = api;
 
-  // Subscribe-once guard. EasyClaw re-evaluates the plugin module per
-  // context (hook / gateway / per-agent — see plugin/src/boot/init.ts),
-  // and the bus from getInternalBus() is globalThis-shared. Without this
-  // guard each re-eval added another `runtime_v4.event` listener, so
-  // every published event fanned out to N listeners — each running a
-  // full listOpenWaits SQLite scan. Past ~50 listeners node fired
-  // MaxListenersExceededWarning and the event loop stalled enough to
-  // freeze chat by mid-session.
+  // The two hooks register on EVERY pass, never behind the one-shot guard
+  // below: a hook lives in the registry that registered it, only the ACTIVE
+  // registry's runner dispatches, and the loader registers once per process
+  // now (2026-08-30) -- so there is no fan-out to guard against, and a guard
+  // here is a silent loss instead: the one registry pass that skipped them
+  // (a rebuild after a runtime plugin install, an activation after a
+  // snapshot-first build) would drop ask completion and auto-touch with
+  // nothing logged. The BUS subscription stays one-shot, because the bus is
+  // process-shared and each extra listener really did fan out (the
+  // MaxListenersExceededWarning freeze this guard was added for).
+  // Flow Runtime v4 -- outbound auto-touch (SURFACE.md § 7). When the
+  // assistant produces a non-empty outbound on a session that owns open
+  // pending asks, reset their idle deadlines. The outbound counterpart to the
+  // inbound auto-touch in the message_received handler below; without it an
+  // ask whose host is doing all the talking would idle-time-out
+  // mid-conversation. Best-effort only: it observes the write and returns
+  // nothing, so its position in the before_message_write chain is
+  // irrelevant, and a failure is logged but never blocks the write.
+  (api as any).on?.("before_message_write", (event: any, ctx: any) => {
+    const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
+    const msg = event?.message;
+    if (!sessionKey || !msg || msg.role !== "assistant") return;
+    const text = typeof msg.content === "string"
+      ? msg.content
+      : Array.isArray(msg.content)
+        ? msg.content
+            .filter((p: any) => p?.type === "text" && typeof p.text === "string")
+            .map((p: any) => p.text)
+            .join("\n")
+        : "";
+    if (!text.trim()) return;
+    try {
+      autoTouchForSession(sessionKey);
+    } catch (err) {
+      api.logger.warn(`[runtime auto-touch] outbound: ${(err as Error).message}`);
+    }
+  });
+
+  (api as any).on?.("message_received", async (event: unknown, context: unknown) => {
+    const e = normaliseChannelMessage(event, context);
+    if (!e) return;
+    // Inbound enrichment: attach contact info (if the sender's address
+    // is in the contacts directory) so flows/agents see "from Alice
+    // (customer)" rather than just an opaque channel address.
+    enrichInboundWithContact(e);
+
+    // FIRST: check whether this inbound is the reply to a pending ask.
+    // Per planning/flowdown-v5/SKELETON.md, `ask` is "send + await
+    // matching inbound on the destination conversation". If there's an
+    // open ask whose resolved destination matches this inbound's
+    // (channel, accountId, senderAddress), the inbound IS the reply —
+    // we complete the ask and DO NOT also fire normal channel.message
+    // triggers on the same message (that would double-process).
+    try {
+      const completed = await tryCompletePendingAskFromInbound(api, e);
+      if (completed) {
+        api.logger?.info?.(
+          `[runtime ask_human] inbound completed ask correlationId=${completed.correlationId} ` +
+          `runId=${completed.ownerRunId} from=${(e.payload as { senderId?: string }).senderId}`,
+        );
+        // Publish ask.completed so the awaiting run's matcher fires.
+        return; // skip channel.message dispatch — this message was a reply.
+      }
+    } catch (err) {
+      api.logger?.warn?.(`[runtime ask-match] ${(err as Error).message}`);
+    }
+
+    // Auto-touch any open asks bound to the session that owns this
+    // inbound conversation. The host LLM hasn't acted on the ask yet
+    // (it'll see the inbound on its next turn), but the operator IS
+    // engaging with the conversation — so idleDeadline should reset.
+    // SURFACE.md § 7.
+    try {
+      autoTouchForInbound(e);
+    } catch (err) {
+      api.logger?.warn?.(`[runtime auto-touch] ${(err as Error).message}`);
+    }
+    void dispatch(e);
+  });
+
+
+  // Subscribe-once guard for the BUS only. The bus from getInternalBus() is
+  // globalThis-shared, so before the loader registered once per process each
+  // re-evaluation added another `runtime_v4.event` listener and every
+  // published event fanned out to N listeners -- each running a full
+  // listOpenWaits SQLite scan. Past ~50 listeners node fired
+  // MaxListenersExceededWarning and the event loop stalled enough to freeze
+  // chat by mid-session. The api hooks above are deliberately NOT in here.
   if (!(globalThis as any).__dispatcherV4Started) {
     (globalThis as any).__dispatcherV4Started = true;
 
@@ -72,75 +152,6 @@ export function startDispatcher(api: OpenClawPluginApi): void {
     // Listen for EXTERNAL events. Today only channel.message is in scope;
     // additional event types (channel.reaction, etc.) become matchable here
     // as their plugins surface them.
-    // Flow Runtime v4 -- outbound auto-touch (SURFACE.md § 7). When the
-    // assistant produces a non-empty outbound on a session that owns open
-    // pending asks, reset their idle deadlines. The outbound counterpart to the
-    // inbound auto-touch in the message_received handler below; without it an
-    // ask whose host is doing all the talking would idle-time-out
-    // mid-conversation. Best-effort only: it observes the write and returns
-    // nothing, so its position in the before_message_write chain is
-    // irrelevant, and a failure is logged but never blocks the write.
-    (api as any).on?.("before_message_write", (event: any, ctx: any) => {
-      const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
-      const msg = event?.message;
-      if (!sessionKey || !msg || msg.role !== "assistant") return;
-      const text = typeof msg.content === "string"
-        ? msg.content
-        : Array.isArray(msg.content)
-          ? msg.content
-              .filter((p: any) => p?.type === "text" && typeof p.text === "string")
-              .map((p: any) => p.text)
-              .join("\n")
-          : "";
-      if (!text.trim()) return;
-      try {
-        autoTouchForSession(sessionKey);
-      } catch (err) {
-        api.logger.warn(`[runtime auto-touch] outbound: ${(err as Error).message}`);
-      }
-    });
-
-    (api as any).on?.("message_received", async (event: unknown, context: unknown) => {
-      const e = normaliseChannelMessage(event, context);
-      if (!e) return;
-      // Inbound enrichment: attach contact info (if the sender's address
-      // is in the contacts directory) so flows/agents see "from Alice
-      // (customer)" rather than just an opaque channel address.
-      enrichInboundWithContact(e);
-
-      // FIRST: check whether this inbound is the reply to a pending ask.
-      // Per planning/flowdown-v5/SKELETON.md, `ask` is "send + await
-      // matching inbound on the destination conversation". If there's an
-      // open ask whose resolved destination matches this inbound's
-      // (channel, accountId, senderAddress), the inbound IS the reply —
-      // we complete the ask and DO NOT also fire normal channel.message
-      // triggers on the same message (that would double-process).
-      try {
-        const completed = await tryCompletePendingAskFromInbound(api, e);
-        if (completed) {
-          api.logger?.info?.(
-            `[runtime ask_human] inbound completed ask correlationId=${completed.correlationId} ` +
-            `runId=${completed.ownerRunId} from=${(e.payload as { senderId?: string }).senderId}`,
-          );
-          // Publish ask.completed so the awaiting run's matcher fires.
-          return; // skip channel.message dispatch — this message was a reply.
-        }
-      } catch (err) {
-        api.logger?.warn?.(`[runtime ask-match] ${(err as Error).message}`);
-      }
-
-      // Auto-touch any open asks bound to the session that owns this
-      // inbound conversation. The host LLM hasn't acted on the ask yet
-      // (it'll see the inbound on its next turn), but the operator IS
-      // engaging with the conversation — so idleDeadline should reset.
-      // SURFACE.md § 7.
-      try {
-        autoTouchForInbound(e);
-      } catch (err) {
-        api.logger?.warn?.(`[runtime auto-touch] ${(err as Error).message}`);
-      }
-      void dispatch(e);
-    });
   }
 
   // Start the sweep tick for timer-based wakes and ask deadline timeouts.
