@@ -13,7 +13,7 @@ import type {
   VaultMigrationScanResult,
 } from "./types.js";
 
-type ConfigMigrationRuntime = {
+export type ConfigMigrationRuntime = {
   service: VaultService;
   context: VaultAuthorizationContext;
   config: OpenClawConfig;

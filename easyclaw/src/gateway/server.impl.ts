@@ -96,6 +96,7 @@ import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
 import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/diagnostic.js";
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
 import { runEasyMigrations } from "../migrations/index.js";
+import { registerVaultMigrationEntryPointsFromBoot } from "../vault/migration/register.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
@@ -982,6 +983,15 @@ async function startOwnedGatewayServer(
   // state. Gateway process only and fail-closed; a no-op while the registry is
   // empty. See src/migrations/README.md.
   runEasyMigrations();
+  // The four vault migration entry points, registered by NAME before anything
+  // can ask for them. `oc_vault_manage` reaches them through
+  // `vault/migration/registry.ts` rather than importing them, which is what
+  // keeps `secrets/apply.ts` and the bundled extensions out of the import graph
+  // of every seam that reaches the tool. The handlers are lazy, so this costs
+  // one tiny module at boot and loads the migrations on first use, exactly as
+  // before. It sits here, above `before-plugins`, because a plugin-registered
+  // tool must never be able to run a migration action before the wiring exists.
+  registerVaultMigrationEntryPointsFromBoot();
   const emptyPluginRegistry = createEmptyPluginRegistry();
   let pluginRegistry = emptyPluginRegistry;
   let baseGatewayMethods = baseMethods;

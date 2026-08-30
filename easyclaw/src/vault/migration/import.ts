@@ -24,7 +24,7 @@ import type {
   VaultMigrationScanResult,
 } from "./types.js";
 
-type MigrationRuntime = ProviderCredentialDiscoveryInput & {
+export type MigrationRuntime = ProviderCredentialDiscoveryInput & {
   service: VaultService;
   context: VaultAuthorizationContext;
   now?: () => number;
