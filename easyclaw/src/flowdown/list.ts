@@ -198,3 +198,17 @@ export async function listFlows(
 
   return out;
 }
+
+/**
+ * Every trigger subscription across the flows a workspace can see.
+ *
+ * Moved here from `plugin/src/flowTriggerRuntime.ts` by chunk 18. It is a
+ * flat-map over `listFlows` and needs nothing else that file has, so it was the
+ * single edge holding `vault-reference-sources.ts` in the plugin. It lives
+ * beside the function it wraps; `flowTriggerRuntime.ts` re-exports it so its own
+ * call sites and the eight other plugin importers are unchanged.
+ */
+export async function getAllFlowTriggerSubscriptions(params: { workspaceId?: string } = {}): Promise<FlowTriggerSubscription[]> {
+  const flows = await listFlows({ workspaceId: params.workspaceId });
+  return flows.flatMap((flow) => flow.triggers);
+}

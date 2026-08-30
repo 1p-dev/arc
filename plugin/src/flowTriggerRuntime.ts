@@ -12,7 +12,7 @@ import {
   publishEvent,
 } from "easy/plugin-sdk/easy-flowdown";
 import { startArtifactRun } from "./flowArtifactRunner.js";
-import { listFlows } from "easy/plugin-sdk/easy-flowdown-tools";
+import { getAllFlowTriggerSubscriptions, listFlows } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   defaultFlowTriggerRegistrationState,
   disableFlowTriggers,
@@ -493,10 +493,11 @@ export async function fireCompiledTrigger(
   }
 }
 
-export async function getAllFlowTriggerSubscriptions(params: { workspaceId?: string } = {}): Promise<FlowTriggerSubscription[]> {
-  const flows = await listFlows({ workspaceId: params.workspaceId });
-  return flows.flatMap((flow) => flow.triggers);
-}
+// Moved to easyclaw/src/flowdown/list.ts by chunk 18 (it is a flat-map over
+// listFlows and needed nothing else here). Imported for this file's own six
+// call sites and re-exported so the eight plugin importers stay unchanged.
+// `export { x } from` alone would not bind it locally.
+export { getAllFlowTriggerSubscriptions };
 
 async function requireSubscription(id: string): Promise<FlowTriggerSubscription> {
   const subscription = (await getAllFlowTriggerSubscriptions()).find((entry) => entry.id === id || entry.subscriptionId === id);
