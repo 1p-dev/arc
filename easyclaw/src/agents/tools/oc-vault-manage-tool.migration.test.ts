@@ -74,10 +74,20 @@ function operatorTool() {
 
 const EMPTY_SCAN = { candidates: [], summary: {} } as never;
 
+/** The tool's execute returns a union; this is the shape both halves share. */
+type ToolResult = {
+  content: Array<{ type: string; text: string }>;
+  isError?: boolean;
+};
+
+async function run(action: string): Promise<ToolResult> {
+  return (await operatorTool().execute("operator-ui", { action })) as ToolResult;
+}
+
 describe("oc_vault_manage reaches the migrations through the registry", () => {
   it("delegates migration_status to the registered entry points", async () => {
-    const scanProviderEnvironment = vi.fn(async () => EMPTY_SCAN);
-    const scanOpenClawConfig = vi.fn(async () => EMPTY_SCAN);
+    const scanProviderEnvironment = vi.fn(async (_runtime: unknown) => EMPTY_SCAN);
+    const scanOpenClawConfig = vi.fn(async (_runtime: unknown) => EMPTY_SCAN);
     registerVaultMigrationEntryPoints({
       scanProviderEnvironment,
       scanOpenClawConfig,
@@ -85,14 +95,14 @@ describe("oc_vault_manage reaches the migrations through the registry", () => {
       importOpenClawConfig: vi.fn() as never,
     });
 
-    const result = await operatorTool().execute("operator-ui", { action: "migration_status" });
+    const result = await run("migration_status");
 
     expect(result.isError).not.toBe(true);
     expect(scanProviderEnvironment).toHaveBeenCalledTimes(1);
     expect(scanOpenClawConfig).toHaveBeenCalledTimes(1);
     // The runtime it hands over is the live vault service and the operator's own
     // authorization, not a fabricated one.
-    const handedOver = scanProviderEnvironment.mock.calls[0]?.[0] as {
+    const handedOver = scanProviderEnvironment.mock.calls[0]?.[0] as unknown as {
       service?: unknown;
       context?: { principalType?: string; operator?: boolean };
     };
@@ -104,7 +114,7 @@ describe("oc_vault_manage reaches the migrations through the registry", () => {
   it("refuses loudly when boot never registered, instead of reporting nothing to migrate", async () => {
     clearVaultMigrationEntryPointsForTests();
 
-    const result = await operatorTool().execute("operator-ui", { action: "migration_status" });
+    const result = await run("migration_status");
 
     // The dangerous outcome is a clean status saying there is nothing to
     // migrate. It must be an error the operator can act on.

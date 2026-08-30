@@ -6,7 +6,10 @@ import {
   type VaultProjectIdResolver,
   type VaultToolContext,
 } from "../../vault/access.js";
-import { getVaultBrokerControl, type VaultBrokerControlClient } from "../../vault/broker-control.js";
+import {
+  getVaultBrokerControl,
+  type VaultBrokerControlClient,
+} from "../../vault/broker-control.js";
 import { getVaultInstallationProfile } from "../../vault/installation-profile.js";
 import { AUTOMATIC_VAULT_BOOT_MIGRATION_ID } from "../../vault/migration/ids.js";
 // By NAME, never by import: naming `vault/migration/{config,import}.js` here
@@ -31,175 +34,25 @@ import {
   type VaultAccessMode,
   type VaultAction,
   type VaultItemKind,
-  type VaultItemMetadata,
-  type VaultItemProvenance,
   type VaultPrincipalType,
-  type VaultRef,
-  type VaultStoredItem,
 } from "../../vault/types.js";
 import {
   AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID,
   importLegacyUserPromptCredentials,
   scanLegacyUserPromptCredentials,
 } from "../../vault/user-prompt-credential-migration.js";
-
-const VAULT_ACTIONS = ["discover", "use", "read", "manage", "share", "delete"] as const;
-const VAULT_PRINCIPAL_TYPES = [
-  "operator",
-  "main-agent",
-  "agent",
-  "project",
-  "trusted-agents",
-  "integration",
-] as const;
-
-const VAULT_REF_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["source", "provider", "id"],
-  properties: {
-    source: { type: "string", const: "vault" },
-    provider: { type: "string", const: "easy" },
-    id: { type: "string", minLength: 1, maxLength: 200 },
-  },
-} as const;
-
-const PROVENANCE_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["sourceType"],
-  properties: {
-    sourceType: { type: "string" },
-    sourceId: { type: "string" },
-    sourceName: { type: "string" },
-    provider: { type: "string" },
-    accountHint: { type: "string" },
-    consumers: { type: "array", items: { type: "string" } },
-    precedence: { type: "integer" },
-    importedAt: { type: "integer" },
-    conflictGroupId: { type: "string" },
-    duplicateOf: { type: "string" },
-  },
-} as const;
-
-const METADATA_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["kind", "title"],
-  properties: {
-    kind: { type: "string", enum: [...VAULT_ITEM_KINDS] },
-    exposure: { type: "string", enum: ["secure-only", "legacy-exposed"] },
-    title: { type: "string", minLength: 1 },
-    description: { type: "string" },
-    tags: { type: "array", items: { type: "string" }, maxItems: 100 },
-    aliases: { type: "array", items: { type: "string" }, maxItems: 100 },
-    provenance: PROVENANCE_SCHEMA,
-  },
-} as const;
-
-function nonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const normalized = value.trim();
-  return normalized || undefined;
-}
-
-function stringArray(value: unknown): string[] | undefined {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
-    return undefined;
-  }
-  return [...new Set(value.map((entry) => entry.trim()).filter(Boolean))];
-}
-
-function parseRef(value: unknown): VaultRef | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const candidate = value as Record<string, unknown>;
-  const id = nonEmptyString(candidate.id);
-  if (candidate.source !== "vault" || candidate.provider !== "easy" || !id) return undefined;
-  return { source: "vault", provider: "easy", id };
-}
-
-function parseProvenance(value: unknown): VaultItemProvenance | undefined {
-  if (value === undefined) return undefined;
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const input = value as Record<string, unknown>;
-  const sourceType = nonEmptyString(input.sourceType);
-  if (!sourceType) return undefined;
-  return {
-    sourceType,
-    sourceId: nonEmptyString(input.sourceId),
-    sourceName: nonEmptyString(input.sourceName),
-    provider: nonEmptyString(input.provider),
-    accountHint: nonEmptyString(input.accountHint),
-    consumers: stringArray(input.consumers),
-    precedence: typeof input.precedence === "number" ? input.precedence : undefined,
-    importedAt: typeof input.importedAt === "number" ? input.importedAt : undefined,
-    conflictGroupId: nonEmptyString(input.conflictGroupId),
-    duplicateOf: nonEmptyString(input.duplicateOf),
-  };
-}
-
-function parseMetadata(value: unknown): VaultItemMetadata | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const input = value as Record<string, unknown>;
-  const kind = nonEmptyString(input.kind);
-  const title = nonEmptyString(input.title);
-  const tags = stringArray(input.tags);
-  const aliases = stringArray(input.aliases);
-  if (!kind || !VAULT_ITEM_KINDS.includes(kind as VaultItemKind) || !title || !tags || !aliases) {
-    return undefined;
-  }
-  const provenance = parseProvenance(input.provenance);
-  if (input.provenance !== undefined && !provenance) return undefined;
-  return {
-    kind: kind as VaultItemKind,
-    exposure:
-      input.exposure === "secure-only" || input.exposure === "legacy-exposed"
-        ? input.exposure
-        : undefined,
-    title,
-    description: nonEmptyString(input.description),
-    tags,
-    aliases,
-    provenance,
-  };
-}
-
-function publicItem(item: VaultStoredItem) {
-  return {
-    ref: { source: "vault" as const, provider: "easy" as const, id: item.id },
-    projectId: item.projectId,
-    accessMode: item.accessMode,
-    creator: item.creator,
-    status: item.status,
-    currentVersion: item.currentVersion,
-    materialFingerprint: item.materialFingerprint,
-    createdAt: item.createdAt,
-    updatedAt: item.updatedAt,
-    expiresAt: item.expiresAt,
-    metadata: item.metadata,
-  };
-}
-
-function jsonResult(value: unknown) {
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }],
-  };
-}
-
-type ManagementError =
-  | "invalid_request"
-  | "access_denied"
-  | "item_in_use"
-  | "reference_check_failed"
-  | "vault_unavailable";
-
-function errorResult(error: ManagementError, details: Record<string, unknown> = {}) {
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify({ ok: false, error, ...details }) }],
-    isError: true,
-  };
-}
+import {
+  METADATA_SCHEMA,
+  nonEmptyString,
+  parseMetadata,
+  parseRef,
+  publicItem,
+  stringArray,
+  VAULT_ACTIONS,
+  VAULT_PRINCIPAL_TYPES,
+  VAULT_REF_SCHEMA,
+} from "./oc-vault-manage-tool.params.js";
+import { errorResult, jsonResult } from "./oc-vault-manage-tool.results.js";
 
 type OcVaultManageDependencies = {
   broker?: Pick<VaultBrokerControlClient, "revoke">;
