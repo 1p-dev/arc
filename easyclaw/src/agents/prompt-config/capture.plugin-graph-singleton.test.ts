@@ -1,3 +1,4 @@
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -20,17 +21,19 @@ import { captureCacheKey, getLlmInputCache, setLlmInputCapture } from "./capture
  * engram/concepts/problems/openclaw-plugin-double-evaluation.md and is left
  * exactly as it was -- a documented contract, changed for no benefit.
  *
- * The interning pool was NOT global, and the move behind
- * `easy/plugin-sdk/easy-prompt-capture` is what makes that matter: two graphs
- * would keep two pools, so each would hold its own copy of the same ~200KB
- * system prompt and half the retention fix would be undone. It is on
- * `resolveGlobalSingleton` now.
+ * The interning pool was NOT global, and the plugin loader's second graph is
+ * what makes that matter: two graphs would keep two pools, so each would hold
+ * its own copy of the same ~200KB system prompt and half the retention fix
+ * would be undone. It is on `resolveGlobalSingleton` now. The
+ * `easy-prompt-capture` seam died with chunk 23's cutover (no plugin consumer
+ * left), so this proof compiles the module BY PATH in the loader's jiti --
+ * the same second evaluation any transitive plugin-graph import gets.
  *
  * Pooling equal strings is unobservable in JavaScript, so the pool's identity
  * is asserted structurally (one object under the well-known symbol) while the
  * cache -- which IS observable -- is driven from both directions.
  */
-type PluginSdkCapture = typeof import("../../plugin-sdk/easy-prompt-capture.js");
+type PluginSdkCapture = typeof import("./capture.js");
 
 const POOL_SYMBOL = Symbol.for("easy.prompt-capture.interned-system-prompts.v1");
 let pluginGraph: PluginSdkCapture;
@@ -57,7 +60,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-prompt-capture")) as PluginSdkCapture;
+  pluginGraph = (await jiti.import(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "capture.ts"),
+  )) as PluginSdkCapture;
 });
 
 afterEach(() => {

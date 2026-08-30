@@ -9,7 +9,7 @@ import { getAgentProfile } from "../../easyclaw/src/agents/registry/profiles.js"
 import { getStateDir } from "easy/plugin-sdk/easy-paths";
 import { setAgentToolConfig } from "easy/plugin-sdk/easy-tool-registry";
 import { teardownAgentRegistration } from "../../easyclaw/src/agents/registry/delete.js";
-import { registerPromptConfigRpcs } from "../../plugin/src/rpc/prompt-config.js";
+import { promptConfigHandlers } from "../../easyclaw/src/agents/prompt-config/rpc.js";
 import { createAgentCreateTool } from "../../easyclaw/src/agents/registry/create.js";
 import { createAvatarSetTool } from "../../easyclaw/src/agents/tools/avatar-set-tool.js";
 import { setAgentVoiceConfig } from "../../easyclaw/src/voice/config.js";
@@ -128,12 +128,10 @@ describe("reserved Engram agent configuration", () => {
   });
 
   it("refuses every prompt-config write path, including copy", async () => {
-    const handlers = new Map<string, (context: any) => Promise<void> | void>();
-    registerPromptConfigRpcs({
-      registerGatewayMethod: (name: string, handler: (context: any) => Promise<void> | void) => {
-        handlers.set(name, handler);
-      },
-    } as any);
+    // Core handlers since chunk 23's cutover: the map is the registration.
+    const handlers = new Map<string, (context: any) => Promise<void> | void>(
+      Object.entries(promptConfigHandlers),
+    );
 
     for (const [method, params] of [
       ["prompt-config.set", { agentId: "engram", config: { version: 2 } }],

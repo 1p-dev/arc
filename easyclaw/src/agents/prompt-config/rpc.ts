@@ -36,6 +36,7 @@ import {
   readPromptConfig,
   writePromptConfig,
 } from "./config.js";
+import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
 import { captureCacheKey, getLlmInputCache, loadCaptureFromDisk } from "./capture.js";
 import { resolveRoleHint, resolveSkillsRoleHint } from "./roles.js";
@@ -60,18 +61,17 @@ import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
  * The last two read from the prompt-capture machinery (shared with the
  * llm_input hooks) via `getLlmInputCache()` + `loadCaptureFromDisk`.
  */
-/** How a handler is registered. The plugin passes `api.registerGatewayMethod`. */
-export type RegisterGatewayMethod = (
-  method: string,
-  handler: (ctx: { params: any; respond: (ok: boolean, body: unknown) => void }) => unknown,
-) => void;
-
-export function registerPromptConfigRpcs(register: RegisterGatewayMethod): void {
+/**
+ * Core handlers since plugin-migration chunk 23 (cutover batch 1); the bodies
+ * are the registrar's, verbatim. All nine resolve to the WRITE default they
+ * resolved to as plugin registrations.
+ */
+export const promptConfigHandlers: GatewayRequestHandlers = {
   // system-prompt is the only handler in this group that doesn't take an
   // agentId-tied workspace lookup -- it just reads the latest capture for
   // the requested agentId. Lives here because the UI calls it from the
   // same prompt-config panel as the rest.
-  register("prompt-config.system-prompt", async ({ params, respond }: any) => {
+  "prompt-config.system-prompt": async ({ params, respond }: any) => {
     const agentId = params?.agentId;
     if (!agentId) return respond(false, { error: "missing_agent_id" });
     // Optional sessionKey: when supplied, returns THAT session's capture
@@ -110,9 +110,9 @@ export function registerPromptConfigRpcs(register: RegisterGatewayMethod): void 
       inputTokens: cached.inputTokens ?? null,
       outputTokens: cached.outputTokens ?? null,
     });
-  });
+  },
 
-  register("prompt-config.get", async ({ params, respond }: any) => {
+  "prompt-config.get": async ({ params, respond }: any) => {
     const agentId = params?.agentId;
     if (!agentId) return respond(false, { error: "missing_agent_id" });
     const workspaceDir = await resolveAgentWorkspaceDir(agentId);
@@ -133,9 +133,9 @@ export function registerPromptConfigRpcs(register: RegisterGatewayMethod): void 
       isDefault: !config,
       availableFiles,
     });
-  });
+  },
 
-  register("prompt-config.set", async ({ params, respond }: any) => {
+  "prompt-config.set": async ({ params, respond }: any) => {
     const { agentId, config } = (params ?? {}) as { agentId?: string; config?: PromptConfig };
     if (!agentId) return respond(false, { error: "missing_agent_id" });
     if (agentId === ENGRAM_AGENT_ID) return respond(false, { error: "protected_system_agent", message: "Engram's base prompt is fixed." });
@@ -147,14 +147,14 @@ export function registerPromptConfigRpcs(register: RegisterGatewayMethod): void 
     } catch (err) {
       respond(false, { error: "write_failed", message: err instanceof Error ? err.message : String(err) });
     }
-  });
+  },
 
-  register("prompt-config.defaults", async ({ respond }: any) => {
+  "prompt-config.defaults": async ({ respond }: any) => {
     respond(true, { defaults: DEFAULT_CONFIGS });
-  });
+  },
 
   /** Get the default skill lists for an agent (for UI "reset to defaults"). */
-  register("prompt-config.skill-defaults", async ({ params, respond }: any) => {
+  "prompt-config.skill-defaults": async ({ params, respond }: any) => {
     const agentId = params?.agentId;
     if (!agentId) return respond(false, { error: "missing_agent_id" });
     const skillsRole = resolveSkillsRoleHint(agentId);
@@ -162,10 +162,10 @@ export function registerPromptConfigRpcs(register: RegisterGatewayMethod): void 
       forceLoaded: getDefaultForceLoadedSkills(skillsRole),
       hinted: getDefaultHintedSkills(skillsRole),
     });
-  });
+  },
 
   /** Update only the skills config within an agent's prompt-config.json. */
-  register("prompt-config.update-skills", async ({ params, respond }: any) => {
+  "prompt-config.update-skills": async ({ params, respond }: any) => {
     const { agentId, skills } = (params ?? {}) as { agentId?: string; skills?: { forceLoaded: string[]; hinted: string[] } };
     if (!agentId) return respond(false, { error: "missing_agent_id" });
     if (agentId === ENGRAM_AGENT_ID) return respond(false, { error: "protected_system_agent", message: "Engram does not load configurable skills." });
@@ -179,9 +179,9 @@ export function registerPromptConfigRpcs(register: RegisterGatewayMethod): void 
     } catch (err) {
       respond(false, { error: "write_failed", message: err instanceof Error ? err.message : String(err) });
     }
-  });
+  },
 
-  register("prompt-config.preview", async ({ params, respond }: any) => {
+  "prompt-config.preview": async ({ params, respond }: any) => {
     const agentId = params?.agentId;
     if (!agentId) return respond(false, { error: "missing_agent_id" });
     const workspaceDir = await resolveAgentWorkspaceDir(agentId);
@@ -232,9 +232,9 @@ export function registerPromptConfigRpcs(register: RegisterGatewayMethod): void 
     if (config.plugin.appendText) sections.push({ name: "Append Text", chars: config.plugin.appendText.length, enabled: true });
 
     respond(true, { agentId, sections, config });
-  });
+  },
 
-  register("prompt-config.copy", async ({ params, respond }: any) => {
+  "prompt-config.copy": async ({ params, respond }: any) => {
     const { fromAgentId, toAgentId } = (params ?? {}) as { fromAgentId?: string; toAgentId?: string };
     if (!fromAgentId || !toAgentId) return respond(false, { error: "missing_agent_ids" });
     if (toAgentId === ENGRAM_AGENT_ID) {
@@ -253,9 +253,9 @@ export function registerPromptConfigRpcs(register: RegisterGatewayMethod): void 
     } catch (err) {
       respond(false, { error: "write_failed", message: err instanceof Error ? err.message : String(err) });
     }
-  });
+  },
 
-  register("prompt-config.inspect", async ({ params, respond }: any) => {
+  "prompt-config.inspect": async ({ params, respond }: any) => {
     const agentId = params?.agentId;
     if (!agentId) return respond(false, { error: "missing_agent_id" });
     const workspaceDir = await resolveAgentWorkspaceDir(agentId);
@@ -326,5 +326,5 @@ export function registerPromptConfigRpcs(register: RegisterGatewayMethod): void 
     } : null;
 
     respond(true, { agentId, sections, config, basePromptMode: config.basePrompt.mode, baseSystemPrompt });
-  });
-}
+  },
+};

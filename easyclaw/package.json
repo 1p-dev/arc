@@ -433,10 +433,6 @@
       "types": "./dist/plugin-sdk/easy-projects-scope.d.ts",
       "default": "./dist/plugin-sdk/easy-projects-scope.js"
     },
-    "./plugin-sdk/easy-prompt-capture": {
-      "types": "./dist/plugin-sdk/easy-prompt-capture.d.ts",
-      "default": "./dist/plugin-sdk/easy-prompt-capture.js"
-    },
     "./plugin-sdk/easy-prompt-config": {
       "types": "./dist/plugin-sdk/easy-prompt-config.d.ts",
       "default": "./dist/plugin-sdk/easy-prompt-config.js"

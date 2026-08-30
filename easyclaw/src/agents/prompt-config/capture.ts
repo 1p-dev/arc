@@ -5,8 +5,9 @@
  * per-session file plus the agent-level "latest"), and the cache is bounded so
  * an evicted entry is simply read back.
  *
- * Moved out of `plugin/src/prompt-capture.ts` by chunk 13; plugin code reaches
- * it through `easy/plugin-sdk/easy-prompt-capture`. It resolved the workspace
+ * Moved out of `plugin/src/prompt-capture.ts` by chunk 13; the seam that
+ * carried it (`easy-prompt-capture`) died with chunk 23's cutover, its last
+ * plugin consumer. It resolved the workspace
  * through `role-resolvers.ts`'s re-export before the move and now uses the
  * workspace authority directly -- same function, one hop fewer.
  */
