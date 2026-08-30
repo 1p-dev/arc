@@ -17,11 +17,8 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
+import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../../../workspaces/access.js";
 import { workspaceGet } from "../../../workspaces/manager.js";
-import {
-  requireWorkspaceAccess,
-  type WorkspaceCallerContext,
-} from "../../../workspaces/access.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -56,18 +53,22 @@ function bulletList(items: string[] | undefined, fallback: string): string {
 
 function packageList(items: PackageEntry[] | undefined): string {
   if (!items || items.length === 0) return "_No external npm packages besides Flowdown CLI._";
-  return items.map((p) => {
-    const why = p.why ? ` — ${p.why.trim()}` : "";
-    return `- \`${p.name}\`${why}`;
-  }).join("\n");
+  return items
+    .map((p) => {
+      const why = p.why ? ` — ${p.why.trim()}` : "";
+      return `- \`${p.name}\`${why}`;
+    })
+    .join("\n");
 }
 
 function credentialList(items: CredentialEntry[] | undefined): string {
   if (!items || items.length === 0) return "_None._";
-  return items.map((c) => {
-    const why = c.why ? ` — ${c.why.trim()}` : "";
-    return `- \`${c.name}\`${why}`;
-  }).join("\n");
+  return items
+    .map((c) => {
+      const why = c.why ? ` — ${c.why.trim()}` : "";
+      return `- \`${c.name}\`${why}`;
+    })
+    .join("\n");
 }
 
 function pitfallBlock(items: PitfallEntry[] | undefined): string {
@@ -91,9 +92,7 @@ function pitfallBlock(items: PitfallEntry[] | undefined): string {
 }
 
 function renderNotes(input: NotesInput, name: string, isProvider: boolean): string {
-  const heading = isProvider
-    ? `# Provider Notes: ${name}`
-    : `# Compilation Notes: ${name}`;
+  const heading = isProvider ? `# Provider Notes: ${name}` : `# Compilation Notes: ${name}`;
   const now = new Date().toISOString();
 
   return [
@@ -122,9 +121,7 @@ function renderNotes(input: NotesInput, name: string, isProvider: boolean): stri
     "## Pitfalls",
     "",
     pitfallBlock(input.pitfalls),
-    ...(input.notes && input.notes.trim()
-      ? ["", "## Notes", "", input.notes.trim()]
-      : []),
+    ...(input.notes && input.notes.trim() ? ["", "## Notes", "", input.notes.trim()] : []),
     "",
   ].join("\n");
 }
@@ -144,28 +141,34 @@ export function createFlowCompilationNotesTool(
       properties: {
         flowName: {
           type: "string",
-          description: "Flow name (the directory under flows/). Required when writing compilation-notes.md.",
+          description:
+            "Flow name (the directory under flows/). Required when writing compilation-notes.md.",
         },
         providerName: {
           type: "string",
-          description: "Provider name (the directory under trigger-providers/). Required when writing provider-notes.md. Set `kind: \"provider\"` too.",
+          description:
+            'Provider name (the directory under trigger-providers/). Required when writing provider-notes.md. Set `kind: "provider"` too.',
         },
         kind: {
           type: "string",
           enum: ["flow", "provider"],
-          description: "Whether this is a flow or a provider. Defaults to \"flow\" if flowName is set, \"provider\" if providerName is set.",
+          description:
+            'Whether this is a flow or a provider. Defaults to "flow" if flowName is set, "provider" if providerName is set.',
         },
         workspaceId: {
           type: "string",
-          description: "Workspace id, used to resolve the on-disk path. If omitted, the tool falls back to the workspace the agent is in.",
+          description:
+            "Workspace id, used to resolve the on-disk path. If omitted, the tool falls back to the workspace the agent is in.",
         },
         sourceHash: {
           type: "string",
-          description: "Hash of the source file (FLOW.md or PROVIDER.md) this compile was made against. Lets future compiles see whether notes are still aligned with current source.",
+          description:
+            "Hash of the source file (FLOW.md or PROVIDER.md) this compile was made against. Lets future compiles see whether notes are still aligned with current source.",
         },
         packages: {
           type: "array",
-          description: "npm packages the artifact uses, with a short reason for each. e.g. `[{ name: \"imapflow\", why: \"IMAP APPEND-to-Drafts\" }, { name: \"nodemailer\", why: \"compose RFC 5322\" }]`.",
+          description:
+            'npm packages the artifact uses, with a short reason for each. e.g. `[{ name: "imapflow", why: "IMAP APPEND-to-Drafts" }, { name: "nodemailer", why: "compose RFC 5322" }]`.',
           items: {
             type: "object",
             required: ["name"],
@@ -177,7 +180,8 @@ export function createFlowCompilationNotesTool(
         },
         credentials: {
           type: "array",
-          description: "Stable catalogue connection references or direct broker-binding names used by the artifact. Never include secret values, descriptors, credential files or raw environment keys.",
+          description:
+            "Stable catalogue connection references or direct broker-binding names used by the artifact. Never include secret values, descriptors, credential files or raw environment keys.",
           items: {
             type: "object",
             required: ["name"],
@@ -189,17 +193,20 @@ export function createFlowCompilationNotesTool(
         },
         samples: {
           type: "array",
-          description: "Paths to sample events the artifact relies on, relative to the flow / provider directory. e.g. `[\"sample-events/channel.message.json\"]`.",
+          description:
+            'Paths to sample events the artifact relies on, relative to the flow / provider directory. e.g. `["sample-events/channel.message.json"]`.',
           items: { type: "string" },
         },
         decisions: {
           type: "array",
-          description: "Reusable decisions for future compiles: send route, polling interval, retry policy, operator-specific quirks. One per item, short sentences.",
+          description:
+            "Reusable decisions for future compiles: send route, polling interval, retry policy, operator-specific quirks. One per item, short sentences.",
           items: { type: "string" },
         },
         pitfalls: {
           type: "array",
-          description: "Failure modes and how to handle them. `safe_to_heal` means runtime healing may auto-correct; `warn_operator` means stop and ask.",
+          description:
+            "Failure modes and how to handle them. `safe_to_heal` means runtime healing may auto-correct; `warn_operator` means stop and ask.",
           items: {
             type: "object",
             required: ["kind", "description"],
@@ -211,7 +218,8 @@ export function createFlowCompilationNotesTool(
         },
         notes: {
           type: "string",
-          description: "Optional freeform appendix for anything else that doesn't fit the structured fields. Keep it short.",
+          description:
+            "Optional freeform appendix for anything else that doesn't fit the structured fields. Keep it short.",
         },
       },
     },
@@ -223,7 +231,8 @@ export function createFlowCompilationNotesTool(
         }
 
         const flowName = typeof input.flowName === "string" ? input.flowName.trim() : "";
-        const providerName = typeof input.providerName === "string" ? input.providerName.trim() : "";
+        const providerName =
+          typeof input.providerName === "string" ? input.providerName.trim() : "";
         if (!flowName && !providerName) {
           return err("invalid_input", "either flowName or providerName must be set");
         }
@@ -231,9 +240,8 @@ export function createFlowCompilationNotesTool(
           return err("invalid_input", "set flowName OR providerName, not both");
         }
 
-        const kind: "flow" | "provider" = (input.kind === "provider" || (!flowName && providerName))
-          ? "provider"
-          : "flow";
+        const kind: "flow" | "provider" =
+          input.kind === "provider" || (!flowName && providerName) ? "provider" : "flow";
         const name = kind === "provider" ? providerName : flowName;
         if (name === "." || name === ".." || /[\\/\0]/.test(name)) {
           return err("invalid_input", `${kind} name must be a single directory name`);
@@ -250,18 +258,18 @@ export function createFlowCompilationNotesTool(
             return err("workspace_not_found", "workspace_not_found_or_inaccessible");
           }
           try {
-            workspaceRoot = (await requireWorkspaceAccess(
-              ws.id,
-              callerContext,
-              "manage",
-            )).workspace.localPath;
+            workspaceRoot = (await requireWorkspaceAccess(ws.id, callerContext, "manage")).workspace
+              .localPath;
           } catch (error) {
             return err("workspace_access_denied", (error as Error).message);
           }
         }
         if (!workspaceRoot) workspaceRoot = workspaceDir ?? null;
         if (!workspaceRoot) {
-          return err("no_workspace", "could not resolve workspace path; pass workspaceId or run inside a workspace");
+          return err(
+            "no_workspace",
+            "could not resolve workspace path; pass workspaceId or run inside a workspace",
+          );
         }
 
         const dir = path.join(workspaceRoot, subdir, name);

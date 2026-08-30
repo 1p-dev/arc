@@ -34,22 +34,19 @@
  */
 
 import { randomUUID } from "crypto";
-import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { resolveFlow } from "../../../flowdown/lib/resolver.js";
 import { buildBranchMap } from "../../../flowdown/lib/stateMachine.js";
 import { resolveNextIndex, escalationFor } from "../../../flowdown/lib/stepper.js";
-import { workspaceFindByLocalPath, workspaceGet } from "../../../workspaces/manager.js";
+import type { ParsedFlow, FlowStep, FlowBranchInfo } from "../../../flowdown/lib/types.js";
 import { publishEvent } from "../../../flowdown/runtime/event-bus.js";
 import { listAsks, markCompleted } from "../../../flowdown/runtime/pending-asks.js";
 import { getRun } from "../../../flowdown/store/runs.js";
-import {
-  requireWorkspaceAccess,
-  type WorkspaceCallerContext,
-} from "../../../workspaces/access.js";
-import type { ParsedFlow, FlowStep, FlowBranchInfo } from "../../../flowdown/lib/types.js";
+import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
+import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../../../workspaces/access.js";
+import { workspaceFindByLocalPath, workspaceGet } from "../../../workspaces/manager.js";
 
 // ---------------------------------------------------------------------------
 // Tool schema
@@ -114,9 +111,9 @@ export const FlowStepInput = {
 // ---------------------------------------------------------------------------
 
 interface StepShow {
-  lastFullTurn: number;   // run.turn when this step was last injected in FULL
-  lastFullAt: number;     // Date.now() when last injected in full
-  visits: number;         // how many times we've briefed this step
+  lastFullTurn: number; // run.turn when this step was last injected in FULL
+  lastFullAt: number; // Date.now() when last injected in full
+  visits: number; // how many times we've briefed this step
 }
 
 interface InlineRun {
@@ -125,12 +122,12 @@ interface InlineRun {
   flowFileContent: string;
   inputs: Record<string, unknown>;
   currentStepIndex: number;
-  stepResults: Record<string, unknown>;   // step name → result
-  stepAttempts: Record<string, number>;   // step name → attempt count
+  stepResults: Record<string, unknown>; // step name → result
+  stepAttempts: Record<string, number>; // step name → attempt count
   status: "running" | "completed" | "stopped" | "failed";
   startedAt: string;
-  turn: number;                           // monotonic briefing counter (proxy for "text passed")
-  stepShows: Record<string, StepShow>;    // step name → when it was last shown in full
+  turn: number; // monotonic briefing counter (proxy for "text passed")
+  stepShows: Record<string, StepShow>; // step name → when it was last shown in full
 }
 
 // The conductor keeps the agent in sync without re-priming every step. A step is
@@ -139,8 +136,8 @@ interface InlineRun {
 // happened (intervening steps OR wall-clock) it's re-injected in full to re-anchor.
 // See planning/flowdown-v6/conductor.md. Both thresholds are deliberately loose —
 // this is a drift nudge, not a guarantee.
-const RESHOW_AFTER_STEPS = 3;            // re-show full after this many intervening briefings
-const RESHOW_AFTER_MS = 2 * 60_000;      // ...or this much wall-clock since the last full show
+const RESHOW_AFTER_STEPS = 3; // re-show full after this many intervening briefings
+const RESHOW_AFTER_MS = 2 * 60_000; // ...or this much wall-clock since the last full show
 
 /**
  * Process-scoped runs. They live only for the duration of the process -- but
@@ -255,7 +252,8 @@ async function handleStart(
   // `workspaceId` (id or slug) overrides — so the loop can be driven from a
   // context without an agent workspace (cross-workspace, or a test harness),
   // mirroring flow_runs_start's workspaceId param.
-  const explicitWorkspaceId = typeof params.workspaceId === "string" ? params.workspaceId.trim() : "";
+  const explicitWorkspaceId =
+    typeof params.workspaceId === "string" ? params.workspaceId.trim() : "";
   let workspace = explicitWorkspaceId
     ? await workspaceGet(explicitWorkspaceId)
     : await workspaceFindByLocalPath(workspaceDir);
@@ -535,7 +533,8 @@ function buildStepBriefing(run: InlineRun, opts: { forceFull?: boolean } = {}) {
       status: "running",
       progress: `Step ${stepNumber} of ${totalSteps}`,
       step: step.name,
-      reminder: `Do step "${step.name}"${step.hint ? ` — ${step.hint}` : ""}. ` +
+      reminder:
+        `Do step "${step.name}"${step.hint ? ` — ${step.hint}` : ""}. ` +
         "(You already have the full step above; call flow_step with action:'whereami' if you need it re-shown.)",
       ...(branches ? { branches: formatBranches(branches) } : {}),
       scope: buildScopeGuidance(step, nextStep, branches),
@@ -543,9 +542,10 @@ function buildStepBriefing(run: InlineRun, opts: { forceFull?: boolean } = {}) {
   }
 
   // FULL: first reach of a step, or a re-anchor after enough has happened.
-  const onError = step.keywords.ON_ERROR.length > 0
-    ? step.keywords.ON_ERROR.map((k) => k.handler ?? k.text).join("\n")
-    : null;
+  const onError =
+    step.keywords.ON_ERROR.length > 0
+      ? step.keywords.ON_ERROR.map((k) => k.handler ?? k.text).join("\n")
+      : null;
 
   const briefing: Record<string, unknown> = {
     runId: run.id,
@@ -570,9 +570,7 @@ function buildStepBriefing(run: InlineRun, opts: { forceFull?: boolean } = {}) {
     ...(branches ? { branches: formatBranches(branches) } : {}),
 
     // Context from previous steps
-    ...(Object.keys(run.stepResults).length > 0
-      ? { previousResults: run.stepResults }
-      : {}),
+    ...(Object.keys(run.stepResults).length > 0 ? { previousResults: run.stepResults } : {}),
 
     // Inputs
     ...(Object.keys(run.inputs).length > 0 ? { inputs: run.inputs } : {}),
@@ -596,20 +594,20 @@ function buildScopeGuidance(
   if (branches && branches.length > 0) {
     parts.push(
       "This step has branching (IF/ELSE). Evaluate the condition, " +
-      "take the matching branch, then call flow_step with action:'branch' " +
-      "and the branchId from the branches map.",
+        "take the matching branch, then call flow_step with action:'branch' " +
+        "and the branchId from the branches map.",
     );
   }
 
   if (nextStep) {
     parts.push(
       `Do NOT do "${nextStep.name}" yet -- that is the next step. ` +
-      "Complete this step first, then call flow_step to advance.",
+        "Complete this step first, then call flow_step to advance.",
     );
   } else {
     parts.push(
       "This is the last step. When done, call flow_step with " +
-      "action:'complete' (or action:'return' with a final result).",
+        "action:'complete' (or action:'return' with a final result).",
     );
   }
 
@@ -752,7 +750,10 @@ function handleConductorReport(action: string, params: Record<string, unknown>) 
   const open = listAsks({ ownerRunId: runId }).filter((a) => !terminal.has(a.status));
   const ask = open[0] ?? null;
   if (!ask) {
-    return err("no_open_step", `Run '${runId}' has no open step awaiting a report (it may have finished or not yet injected).`);
+    return err(
+      "no_open_step",
+      `Run '${runId}' has no open step awaiting a report (it may have finished or not yet injected).`,
+    );
   }
 
   const payload: Record<string, unknown> = {
@@ -765,7 +766,12 @@ function handleConductorReport(action: string, params: Record<string, unknown>) 
   };
 
   markCompleted(ask.correlationId, payload);
-  publishEvent({ type: "ask.completed", source: "tool:flow_step", correlationId: ask.correlationId, payload });
+  publishEvent({
+    type: "ask.completed",
+    source: "tool:flow_step",
+    correlationId: ask.correlationId,
+    payload,
+  });
 
   return ok({ runId, conductor: true, reported: action, correlationId: ask.correlationId });
 }

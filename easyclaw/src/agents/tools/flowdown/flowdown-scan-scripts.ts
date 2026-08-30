@@ -1,6 +1,6 @@
-import nodePath from "node:path";
 import nodeFs from "node:fs";
 import * as nodeOs from "node:os";
+import nodePath from "node:path";
 
 /**
  * flowdown_scan_scripts -- deterministic static scan of helper scripts
@@ -45,10 +45,15 @@ export const FlowdownScanScriptsInput = {
 };
 
 interface Finding {
-  script: string;            // absolute path
-  line: number;              // 1-indexed
-  kind: "hardcoded_user_home" | "external_skill_ref" | "external_skill_path" | "hardcoded_abs_binary" | "bare_binary_call";
-  match: string;             // the matched substring
+  script: string; // absolute path
+  line: number; // 1-indexed
+  kind:
+    | "hardcoded_user_home"
+    | "external_skill_ref"
+    | "external_skill_path"
+    | "hardcoded_abs_binary"
+    | "bare_binary_call";
+  match: string; // the matched substring
   severity: "error" | "warning";
   suggestion: string;
 }
@@ -66,7 +71,7 @@ const SCRIPT_EXTS = new Set([".sh", ".bash", ".py", ".mjs", ".js", ".ts"]);
 //   (Check 4 from the pre-flight contract).
 
 const BARE_BINARY_BLOCKLIST = new Set([
-  "zd",        // zendesk skill's CLI
+  "zd", // zendesk skill's CLI
   // Add more as we encounter them. Each entry is a binary that's
   // NOT on the default PATH and is provided by a workspace-installed
   // skill or external setup step.
@@ -95,7 +100,9 @@ function scanLine(line: string, lineNum: number, scriptPath: string): Finding[] 
 
   // 2. External skill references: ~/.openclaw/skills/<name>/...
   //    or $HOME/.openclaw/skills/<name>/... or absolute /<...>/.openclaw/skills/<name>/...
-  const skillRefMatch = line.match(/(?:[~$]HOME|~|\/[^\s'"`)]*?)\/\.openclaw\/skills\/([a-zA-Z0-9_-]+)\/([^\s'"`)]+)/);
+  const skillRefMatch = line.match(
+    /(?:[~$]HOME|~|\/[^\s'"`)]*?)\/\.openclaw\/skills\/([a-zA-Z0-9_-]+)\/([^\s'"`)]+)/,
+  );
   if (skillRefMatch) {
     findings.push({
       script: scriptPath,
@@ -155,8 +162,11 @@ function scanLine(line: string, lineNum: number, scriptPath: string): Finding[] 
 function walkScriptsDir(dir: string): string[] {
   const out: string[] = [];
   let entries: nodeFs.Dirent[];
-  try { entries = nodeFs.readdirSync(dir, { withFileTypes: true }); }
-  catch { return out; }
+  try {
+    entries = nodeFs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
   for (const e of entries) {
     const full = nodePath.join(dir, e.name);
     if (e.isFile()) {
@@ -174,8 +184,11 @@ function scanScripts(scriptPaths: string[]): { findings: Finding[]; scanned: num
   let scanned = 0;
   for (const p of scriptPaths) {
     let content: string;
-    try { content = nodeFs.readFileSync(p, "utf8"); }
-    catch { continue; }
+    try {
+      content = nodeFs.readFileSync(p, "utf8");
+    } catch {
+      continue;
+    }
     scanned++;
     const lines = content.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
@@ -205,17 +218,23 @@ export function createFlowdownScanScriptsTool(workspaceDir: string) {
       }
       // Resolve relative to workspace if not absolute; allow either
       // the flow dir or the FLOW.md file path.
-      const resolved = nodePath.isAbsolute(rawPath) ? rawPath : nodePath.join(workspaceDir, rawPath);
+      const resolved = nodePath.isAbsolute(rawPath)
+        ? rawPath
+        : nodePath.join(workspaceDir, rawPath);
       let flowDir = resolved;
       try {
         const stat = nodeFs.statSync(resolved);
         if (stat.isFile()) flowDir = nodePath.dirname(resolved);
       } catch {
-        return { content: [{ type: "text", text: JSON.stringify({ error: "not_found", path: resolved }) }] };
+        return {
+          content: [{ type: "text", text: JSON.stringify({ error: "not_found", path: resolved }) }],
+        };
       }
 
       const scriptDirs = [nodePath.join(flowDir, "scripts")];
-      const extra = Array.isArray(params.extraScriptDirs) ? params.extraScriptDirs as string[] : [];
+      const extra = Array.isArray(params.extraScriptDirs)
+        ? (params.extraScriptDirs as string[])
+        : [];
       for (const d of extra) {
         scriptDirs.push(nodePath.isAbsolute(d) ? d : nodePath.join(workspaceDir, d));
       }
@@ -234,17 +253,23 @@ export function createFlowdownScanScriptsTool(workspaceDir: string) {
       void nodeOs;
 
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            flowDir,
-            scriptsScanned: scanned,
-            errorCount,
-            warningCount,
-            passed,
-            findings,
-          }, null, 2),
-        }],
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                flowDir,
+                scriptsScanned: scanned,
+                errorCount,
+                warningCount,
+                passed,
+                findings,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
       };
     },
   };
