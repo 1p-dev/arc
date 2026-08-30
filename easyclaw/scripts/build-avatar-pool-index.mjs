@@ -13,11 +13,11 @@
  * `pool:<slug>` to the sibling `<slug>.webp` on demand. Keeping image bytes out
  * of the index is deliberate (see agent-avatar-inline-bloat.md).
  *
- * Runs as a prebuild step by `npm run build` / `build:index` and by
- * `scripts/build.mjs` (the Docker path that bypasses npm).
- *
  * Usage:
- *   node plugin/scripts/build-avatar-pool-index.mjs
+ *   node easyclaw/scripts/build-avatar-pool-index.mjs   (or `pnpm build:asset-indexes`)
+ *
+ * A gateway build step (chunk 23): run it when the pool or catalogue changes
+ * and commit the regenerated index. Neither build line runs it in the image.
  */
 
 import * as fs from "fs/promises";
@@ -27,21 +27,21 @@ import * as path from "path";
 import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const pluginRoot = path.resolve(__dirname, "..");
-const repoRoot = path.resolve(pluginRoot, "..");
+// A GATEWAY build step since plugin-migration chunk 23 (verify-61 item 2): the
+// avatar assets have been the gateway's since chunk 13, so the generator now
+// lives beside them. It still reads the repo-level planning catalogue -- a
+// dev-checkout input, which is exactly why neither build line runs this in
+// the image: the output is committed, and regeneration happens where the
+// catalogue exists.
+const easyclawRoot = path.resolve(__dirname, "..");
+const repoRoot = path.resolve(easyclawRoot, "..");
 const cataloguePath = path.join(
   repoRoot,
   "planning",
   "agent-template-catalogue",
   "avatar-gender-pool.json",
 );
-// The avatar assets became GATEWAY assets on 2026-08-29 (chunk 13): the tree
-// is `easyclaw/assets/avatars/` with the pool nested at `avatars/pool/`, copied
-// into `easyclaw/dist/` by both build lines and located at runtime by
-// `easyclaw/src/canon/avatar-assets.ts`. This generator still lives in the
-// plugin because it reads the planning catalogue, but it writes where the
-// assets now are.
-const avatarAssetsDir = path.join(repoRoot, "easyclaw", "assets", "avatars");
+const avatarAssetsDir = path.join(easyclawRoot, "assets", "avatars");
 const poolDir = path.join(avatarAssetsDir, "pool");
 const outPath = path.join(poolDir, "index.json");
 
@@ -49,17 +49,25 @@ let manifest;
 try {
   manifest = JSON.parse(await fs.readFile(cataloguePath, "utf-8"));
 } catch {
-  console.warn(
-    `Avatar pool index: catalogue not found at ${path.relative(repoRoot, cataloguePath)}; writing empty index.`,
+  // Refuse rather than write an empty index: the output is COMMITTED, and a
+  // run from a tree without the catalogue (an image build, a partial checkout)
+  // silently clobbering it with `[]` is how a regen step becomes a delete
+  // step. The old behaviour did exactly that.
+  console.error(
+    `Avatar pool index: catalogue not found at ${path.relative(repoRoot, cataloguePath)}; refusing to overwrite the committed index.`,
   );
-  manifest = { avatars: [] };
+  process.exit(1);
 }
 
 // Exclude any pool image a catalogue pack already wears as its avatar --
 // the pool is for NEW agents, and offering a face that's already a pack
 // persona would duplicate it. Matching is by content hash, so a pack
 // adopting a pool avatar later drops it from browse on the next rebuild.
-const packsDir = path.join(pluginRoot, "templates", "packs");
+// The pack avatars are CONTENT and stay with the plugin until ruling R4 moves
+// them to easyclaw/assets at the end of the migration; this reach follows the
+// committed packs wherever they live. Absent packs (a gateway-only checkout)
+// simply exclude nothing.
+const packsDir = path.join(repoRoot, "plugin", "templates", "packs");
 const reservedHashes = new Set();
 if (existsSync(packsDir)) {
   for (const id of readdirSync(packsDir)) {
@@ -126,7 +134,7 @@ await fs.mkdir(poolDir, { recursive: true });
 await fs.writeFile(outPath, JSON.stringify({ count: kept.length, avatars: kept }, null, 2) + "\n", "utf8");
 
 console.log(
-  `Avatar pool index built: ${kept.length} avatars -> ${path.relative(pluginRoot, outPath)}` +
+  `Avatar pool index built: ${kept.length} avatars -> ${path.relative(repoRoot, outPath)}` +
     (missing ? ` (${missing} catalogue entries had no image, skipped)` : "") +
     (usedByPacks ? ` (${usedByPacks} excluded: face reserved by a pack or core agent)` : ""),
 );

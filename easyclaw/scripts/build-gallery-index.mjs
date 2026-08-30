@@ -17,9 +17,10 @@
  * this index only covers bundled templates.
  *
  * Usage:
- *   node plugin/scripts/build-gallery-index.mjs
+ *   node easyclaw/scripts/build-gallery-index.mjs   (or `pnpm build:asset-indexes`)
  *
- * Called automatically as a prebuild step by `npm run build`.
+ * A gateway build step (chunk 23): run it when the bundled packs change and
+ * commit the regenerated index. Neither build line runs it in the image.
  */
 
 import * as esbuild from "esbuild";
@@ -30,12 +31,16 @@ import { tmpdir } from "os";
 import { createRequire } from "module";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const pluginRoot = path.resolve(__dirname, "..");
-// The registry is the gateway's since chunk 08. This script still builds the
-// index that ships inside the plugin, so it reaches across for the source.
-const registrySrc = path.join(
-  pluginRoot, "..", "easyclaw", "src", "agents", "template-registry.ts",
-);
+// A GATEWAY build step since plugin-migration chunk 23 (verify-61 item 2): the
+// registry and the truncation helper it bundles are the gateway's own sources,
+// package-internal from here. The one remaining cross-package reach is the
+// CONTENT -- `plugin/templates/` stays with the plugin until ruling R4 moves
+// it to `easyclaw/assets/` at the end of the migration, and this script
+// follows the committed index wherever the packs live. The plugin's builds no
+// longer run this: the output is committed, so the image never needs it.
+const easyclawRoot = path.resolve(__dirname, "..");
+const pluginRoot = path.resolve(easyclawRoot, "..", "plugin");
+const registrySrc = path.join(easyclawRoot, "src", "agents", "template-registry.ts");
 // Output override, for the test that proves the build cannot pick up a
 // developer's own templates. Nothing in the product sets it.
 const outputPath =
@@ -99,7 +104,7 @@ const stubEasyPathsPlugin = {
 // the bytes of the index this script writes depend on the real implementation.
 // Resolve the seam at the gateway's own module instead; esbuild bundles the one
 // leaf it needs and tree-shakes the rest of the seam.
-const easyInfraSrc = path.join(pluginRoot, "..", "easyclaw", "src", "plugin-sdk", "easy-infra.ts");
+const easyInfraSrc = path.join(easyclawRoot, "src", "plugin-sdk", "easy-infra.ts");
 const realEasyInfraPlugin = {
   name: "real-easy-infra-at-build-time",
   setup(build) {

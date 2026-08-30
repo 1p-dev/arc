@@ -752,7 +752,7 @@ const cache = resolveGlobalSingleton<TemplateCacheState>(
 );
 
 /** Path to the pre-built bundled-gallery index. Produced at build time by
- *  `plugin/scripts/build-gallery-index.mjs`. Lives next to the bundled
+ * `easyclaw/scripts/build-gallery-index.mjs` (a gateway build step since chunk 23). Lives next to the bundled
  *  templates so it ships inside the plugin zip. */
 function galleryIndexPath(): string {
   return path.join(bundledTemplatesDir(), "packs", "_gallery-index.json");
