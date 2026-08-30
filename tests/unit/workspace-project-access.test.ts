@@ -55,7 +55,7 @@ import {
   workspaceUpdate,
 } from "../../easyclaw/src/workspaces/manager.js";
 import { createFlowdownLintTool } from "../../plugin/src/tools/flowdown-lint.js";
-import { createFlowCompilationNotesTool } from "../../plugin/src/tools/flow-compilation-notes.js";
+import { createFlowCompilationNotesTool } from "../../easyclaw/src/agents/tools/flowdown/flow-compilation-notes.js";
 import { createSaveMemoryTool } from "../../easyclaw/src/agents/memory/save-memory.js";
 import { setProjectMemoryAccess } from "../../easyclaw/src/projects/memory-access.js";
 import type { Workspace } from "easy/plugin-sdk/easy-orchestration";

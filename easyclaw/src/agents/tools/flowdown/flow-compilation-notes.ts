@@ -17,11 +17,11 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
+import { workspaceGet } from "../../../workspaces/manager.js";
 import {
   requireWorkspaceAccess,
   type WorkspaceCallerContext,
-} from "easy/plugin-sdk/easy-workspaces";
+} from "../../../workspaces/access.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

@@ -1,7 +1,6 @@
 import nodePath from "node:path";
 import nodeFs from "node:fs";
 import * as nodeOs from "node:os";
-import { resolveFlowPath } from "./flowdown-lint.js";
 
 /**
  * flowdown_scan_scripts -- deterministic static scan of helper scripts

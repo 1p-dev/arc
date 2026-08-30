@@ -5,7 +5,8 @@
  * `resolveNext`; between them the whole in-memory run -- start, advance, branch,
  * fail, retry, return, stop, whereami and the briefing itself -- was unpinned.
  *
- * Chunk 17, lane 17B. Written green against `plugin/src/tools/flow-step.ts`,
+ * Chunk 17, lane 17B. Written green against the module in `plugin/src`, then repointed with it at
+ * `easyclaw/src/agents/tools/flowdown/flow-step.ts`,
  * then repointed with it at `easyclaw/src/agents/tools/flowdown/flow-step.ts`.
  *
  * What these pin is the CONDUCTOR CONTRACT: the harness owns control flow and
@@ -35,7 +36,7 @@ vi.mock("../../easyclaw/src/workspaces/access.js", async (importOriginal) => ({
   requireWorkspaceAccess,
 }));
 
-import { createFlowStepTool } from "../../plugin/src/tools/flow-step.js";
+import { createFlowStepTool } from "../../easyclaw/src/agents/tools/flowdown/flow-step.js";
 
 let workspaceDir: string;
 
@@ -497,7 +498,7 @@ describe("flow_step: the run-lookup refusals are unreachable (observed defect)",
   it("names both unreachable codes in the source, so a fix has something to flip", async () => {
     const { readFileSync } = await import("node:fs");
     const source = readFileSync(
-      new URL("../../plugin/src/tools/flow-step.ts", import.meta.url),
+      new URL("../../easyclaw/src/agents/tools/flowdown/flow-step.ts", import.meta.url),
       "utf-8",
     );
     expect(source).toContain('err("missing_run_id"');

@@ -34,19 +34,22 @@
  */
 
 import { randomUUID } from "crypto";
+import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
-import { parseFlow } from "../../../easyclaw/src/flowdown/lib/parser.js";
-import { resolveFlow } from "../../../easyclaw/src/flowdown/lib/resolver.js";
-import { buildBranchMap } from "../../../easyclaw/src/flowdown/lib/stateMachine.js";
-import { resolveNextIndex, escalationFor } from "../../../easyclaw/src/flowdown/lib/stepper.js";
-import { workspaceFindByLocalPath, workspaceGet } from "easy/plugin-sdk/easy-workspaces";
-import { getRun, listAsks, markCompleted, publishEvent } from "easy/plugin-sdk/easy-flowdown";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
+import { resolveFlow } from "../../../flowdown/lib/resolver.js";
+import { buildBranchMap } from "../../../flowdown/lib/stateMachine.js";
+import { resolveNextIndex, escalationFor } from "../../../flowdown/lib/stepper.js";
+import { workspaceFindByLocalPath, workspaceGet } from "../../../workspaces/manager.js";
+import { publishEvent } from "../../../flowdown/runtime/event-bus.js";
+import { listAsks, markCompleted } from "../../../flowdown/runtime/pending-asks.js";
+import { getRun } from "../../../flowdown/store/runs.js";
 import {
   requireWorkspaceAccess,
   type WorkspaceCallerContext,
-} from "easy/plugin-sdk/easy-workspaces";
-import type { ParsedFlow, FlowStep, FlowBranchInfo } from "../../../easyclaw/src/flowdown/lib/types.js";
+} from "../../../workspaces/access.js";
+import type { ParsedFlow, FlowStep, FlowBranchInfo } from "../../../flowdown/lib/types.js";
 
 // ---------------------------------------------------------------------------
 // Tool schema
@@ -139,8 +142,37 @@ interface InlineRun {
 const RESHOW_AFTER_STEPS = 3;            // re-show full after this many intervening briefings
 const RESHOW_AFTER_MS = 2 * 60_000;      // ...or this much wall-clock since the last full show
 
-/** Session-scoped runs. These live only for the duration of the process. */
-const activeRuns = new Map<string, InlineRun>();
+/**
+ * Process-scoped runs. They live only for the duration of the process -- but
+ * they must live ONCE in it.
+ *
+ * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
+ * with its own jiti instance, so outside a dist runtime this module is
+ * evaluated a second time in a graph of its own: `register-agent-tools.ts`
+ * builds the tool through `easy/plugin-sdk/easy-flowdown-tools` while the
+ * gateway's own callers reach it directly. A module-scoped Map would split into
+ * two, and the split is silent in the worst way: `start` mints a runId against
+ * one map and the agent's next `complete` looks it up in the other, finds
+ * nothing, and answers as though the run had been forgotten -- an agent told to
+ * begin again halfway through a flow it was walking correctly.
+ *
+ * One map, on a global symbol, proved from both graphs by
+ * `easy-flowdown-tools.plugin-graph-singleton.test.ts`.
+ */
+const ACTIVE_RUNS_KEY = Symbol.for("easy.flowdown.tools.flow-step.active-runs");
+
+function activeRunMap(): Map<string, InlineRun> {
+  return resolveGlobalSingleton(ACTIVE_RUNS_KEY, () => new Map<string, InlineRun>());
+}
+
+/**
+ * Kept OFF the seam and out of the product: `vi.resetModules()` hands a test a
+ * fresh module but the SAME singleton, so a suite that needs an empty map needs
+ * an explicit way to ask for one.
+ */
+export function clearActiveFlowStepRunsForTests(): void {
+  activeRunMap().clear();
+}
 
 // ---------------------------------------------------------------------------
 // Tool factory
@@ -286,7 +318,7 @@ async function handleStart(
     turn: 0,
     stepShows: {},
   };
-  activeRuns.set(runId, run);
+  activeRunMap().set(runId, run);
 
   return ok(buildStepBriefing(run));
 }
@@ -307,7 +339,7 @@ function handleAdvance(params: Record<string, unknown>) {
   if (nextIndex === null) {
     // Flow completed naturally (fell off the end)
     run.status = "completed";
-    activeRuns.delete(run.id);
+    activeRunMap().delete(run.id);
     return ok({
       status: "completed",
       message: "Flow completed -- all steps done.",
@@ -318,7 +350,7 @@ function handleAdvance(params: Record<string, unknown>) {
   if (nextIndex === -1) {
     // STOP was reached
     run.status = "stopped";
-    activeRuns.delete(run.id);
+    activeRunMap().delete(run.id);
     return ok({
       status: "stopped",
       message: "Flow stopped (STOP keyword reached).",
@@ -329,7 +361,7 @@ function handleAdvance(params: Record<string, unknown>) {
   if (nextIndex === -2) {
     // RETURN was reached (handled in handleReturn, but can also come from branch actions)
     run.status = "completed";
-    activeRuns.delete(run.id);
+    activeRunMap().delete(run.id);
     return ok({
       status: "completed",
       message: "Flow completed via RETURN.",
@@ -401,7 +433,7 @@ function handleFail(params: Record<string, unknown>) {
   // Check for flow-level error handler
   if (run.flow.onFlowError) {
     run.status = "failed";
-    activeRuns.delete(run.id);
+    activeRunMap().delete(run.id);
     return ok({
       status: "failed",
       step: currentStep.name,
@@ -416,7 +448,7 @@ function handleFail(params: Record<string, unknown>) {
 
   // No error handling at all
   run.status = "failed";
-  activeRuns.delete(run.id);
+  activeRunMap().delete(run.id);
   return ok({
     status: "failed",
     step: currentStep.name,
@@ -432,7 +464,7 @@ function handleReturn(params: Record<string, unknown>) {
 
   const result = params.result ?? null;
   run.status = "completed";
-  activeRuns.delete(run.id);
+  activeRunMap().delete(run.id);
   return ok({
     status: "completed",
     message: "Flow completed via RETURN.",
@@ -447,7 +479,7 @@ function handleStop(params: Record<string, unknown>) {
 
   const reason = typeof params.reason === "string" ? params.reason : "stopped by agent";
   run.status = "stopped";
-  activeRuns.delete(run.id);
+  activeRunMap().delete(run.id);
   return ok({
     status: "stopped",
     reason,
@@ -652,7 +684,7 @@ export function resolveNext(
 function getRunOrFail(params: Record<string, unknown>): InlineRun | { error: string; content: unknown[] } {
   const runId = typeof params.runId === "string" ? params.runId : "";
   if (!runId) return err("missing_run_id", "runId is required for this action.") as any;
-  const run = activeRuns.get(runId);
+  const run = activeRunMap().get(runId);
   if (!run) return err("run_not_found", `No active inline run with id ${runId}.`) as any;
   return run;
 }
@@ -669,7 +701,7 @@ function getRunOrFail(params: Record<string, unknown>): InlineRun | { error: str
  */
 function isConductorRun(params: Record<string, unknown>): boolean {
   const runId = typeof params.runId === "string" ? params.runId : "";
-  if (!runId || activeRuns.has(runId)) return false;
+  if (!runId || activeRunMap().has(runId)) return false;
   const run = getRun(runId);
   return !!run && (run as { shape?: string }).shape === "llm-stepped";
 }

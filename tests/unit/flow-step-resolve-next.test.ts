@@ -15,7 +15,7 @@
 import { describe, it, expect } from "vitest";
 import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
 import { buildBranchMap } from "../../easyclaw/src/flowdown/lib/stateMachine.js";
-import { resolveNext } from "../../plugin/src/tools/flow-step.js";
+import { resolveNext } from "../../easyclaw/src/agents/tools/flowdown/flow-step.js";
 import type { ParsedFlow, FlowStep } from "../../easyclaw/src/flowdown/lib/types.js";
 
 function makeRun(flow: ParsedFlow, currentStepIndex: number) {

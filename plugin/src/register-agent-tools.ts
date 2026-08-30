@@ -120,11 +120,11 @@ import {
 import { createSkillsRefreshTool } from "./tools/skills-refresh.js";
 import { createSkillsLoadTool } from "./tools/skills-load.js";
 import { createFlowdownLintTool } from "./tools/flowdown-lint.js";
-import { createFlowCompilationNotesTool } from "./tools/flow-compilation-notes.js";
+import { createFlowCompilationNotesTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createFlowdownCheckCapabilitiesTool } from "./tools/flowdown-check-capabilities.js";
 import { createFlowdownCheckReadinessTool } from "./tools/flowdown-check-readiness.js";
 import { createFlowdownPrepareLocalTestsTool } from "./tools/flowdown-prepare-local-tests.js";
-import { createFlowdownScanScriptsTool } from "./tools/flowdown-scan-scripts.js";
+import { createFlowdownScanScriptsTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   createFlowTriggersListTool,
   createFlowTriggersUnregisterFlowTool,

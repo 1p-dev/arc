@@ -2,7 +2,8 @@
  * Characterisation pins for `flowdown_scan_scripts`, which had NO test at all --
  * no suite in any lane named the tool, the factory or the module.
  *
- * Chunk 17, lane 17B. Written green against `plugin/src/tools/flowdown-scan-scripts.ts`,
+ * Chunk 17, lane 17B. Written green against the module in `plugin/src`, then repointed with it at
+ * `easyclaw/src/agents/tools/flowdown/flowdown-scan-scripts.ts`,
  * then repointed with it at `easyclaw/src/agents/tools/flowdown/flowdown-scan-scripts.ts`.
  *
  * The tool is a compile gate: the compiler skill tells the worker it MUST run
@@ -26,7 +27,7 @@ import { join } from "node:path";
 import {
   FlowdownScanScriptsInput,
   createFlowdownScanScriptsTool,
-} from "../../plugin/src/tools/flowdown-scan-scripts.js";
+} from "../../easyclaw/src/agents/tools/flowdown/flowdown-scan-scripts.js";
 
 type Finding = {
   script: string;

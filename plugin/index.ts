@@ -86,7 +86,7 @@ import {
 import { createFlowBuildTool as createFlowBuildToolV4 } from "./src/runtime/flowBuildTool.js";
 import { createFlowPatchTool } from "./src/runtime/flowPatchTool.js";
 import { createFlowInstantiateTool } from "./src/runtime/flowInstantiateTool.js";
-import { createFlowStepTool } from "./src/tools/flow-step.js";
+import { createFlowStepTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createFlowResponseTool } from "./src/runtime/flowResponseTool.js";
 // The sessions domain is gateway-owned (easyclaw src/sessions, src/chat-catalog,
 // src/agents/tools/sessions); the plugin still registers its hooks and tools
