@@ -56,7 +56,20 @@ apps/ios/build
 
 # large app trees not needed for CLI build
 apps/
-assets/
+# assets: excluded except the five trees `pnpm build:docker` stages into dist
+# (mirrors the root .dockerignore; the guard test
+# tests/unit/dockerignore-asset-reincludes.test.ts holds both files).
+assets/*
+!assets/engram/
+!assets/engram/**
+!assets/compaction/
+!assets/compaction/**
+!assets/jobs/
+!assets/jobs/**
+!assets/workspace-templates/
+!assets/workspace-templates/**
+!assets/avatars/
+!assets/avatars/**
 Peekaboo/
 Swabble/
 Core/

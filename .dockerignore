@@ -89,6 +89,21 @@ easyclaw/vendor/
 !easyclaw/assets/compaction/
 !easyclaw/assets/compaction/**
 
+# The coordinator job prompts, the workspace templates and the bundled avatars
+# are staged into dist by `pnpm build:docker` (copy-job-prompt-assets.ts,
+# copy-workspace-template-assets.ts), so the easyclaw-build stage needs them in
+# the context exactly as it needs engram's and the compactor's. These come
+# AFTER the `easyclaw/**/*.png`-style media excludes above deliberately: the
+# last matching rule wins, so the avatar images survive.
+# tests/unit/dockerignore-asset-reincludes.test.ts fails if a build-consumed
+# assets dir loses its re-include.
+!easyclaw/assets/jobs/
+!easyclaw/assets/jobs/**
+!easyclaw/assets/workspace-templates/
+!easyclaw/assets/workspace-templates/**
+!easyclaw/assets/avatars/
+!easyclaw/assets/avatars/**
+
 # node_modules is reinstalled inside the image, so a vendored copy is never
 # needed in the build context -- and some vendored ones carry broken pnpm
 # `file:` symlinks that buildkit rejects ("invalid file request").
