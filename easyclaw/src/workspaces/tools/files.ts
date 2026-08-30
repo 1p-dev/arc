@@ -1,0 +1,784 @@
+/**
+ * `workspaces/tools.ts`, split by responsibility (chunk 08). Bodies are
+ * verbatim from the module that moved; `tools.ts` re-exports these so no
+ * consumer and no seam entry changed.
+ */
+
+import {
+  flowdownCompilePlanLockMessage,
+  lockKeyFor,
+  resolveAccessibleRef,
+  revalidateWorkspaceCommit,
+  rewriteScope,
+  withWorkspaceFileLocks,
+  workspaceFileLock,
+} from "./shared.js";
+import * as path from "path";
+import { resolveSessionProjectWorkspace } from "../../agents/session-project-workspace.js";
+import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.js";
+import { getJob, getJobIdForSession, updatePlanTimestampForWorkspace } from "../../jobs/store/jobs.js";
+import type { WorkspaceRef } from "../../orchestration/types.js";
+import {
+  jsonToolResult as ok,
+  jsonToolResultWithBlocks as okWithBlocks,
+  toolErrorResult as err,
+} from "../../agents/tools/registry/tool-result.js";
+import {
+  WorkspaceEditFileInput,
+  WorkspaceDeleteFileInput,
+  WorkspaceListFilesInput,
+  WorkspaceMoveFileInput,
+  WorkspacePreviewInput,
+  WorkspaceReadFileInput,
+  WorkspaceSearchInput,
+  WorkspaceShowInput,
+  WorkspaceWriteFileInput,
+} from "../../agents/tools/registry/tool-schemas.js";
+import {
+  buildToolPayloadWarning,
+  classifyToolPayload,
+  clearFullRewrites,
+  formatPayloadBytes as formatBytes,
+  recordFullRewrite,
+} from "../../plugin-sdk/tool-payload-bounds.js";
+import { buildFileToolContent, isTextMime } from "../../plugin-sdk/tool-file-content.js";
+import {
+  listAccessibleWorkspaces,
+  isPathWithinWorkspace,
+  requireWorkspaceBasePathAccess,
+  requireWorkspaceAccess,
+  requireWorkspaceFileAccess,
+  resolveWorkspaceCallerProjectId,
+  type WorkspaceAccessRequirement,
+  type WorkspaceCallerContext,
+} from "../access.js";
+import {
+  deleteWorkspaceFile,
+  listWorkspaceDirectory,
+  moveWorkspaceFile,
+  readWorkspaceFileBounded,
+  searchWorkspace,
+  writeWorkspaceFileFromPath,
+  writeWorkspaceFileFromText,
+  WORKSPACE_TOOL_INLINE_BYTE_LIMIT,
+} from "../files.js";
+import {
+  ensureDefaultWorkspace,
+  workspaceDelete,
+  workspaceMountList,
+  workspaceUpdate,
+} from "../manager.js";
+import { mountShadowConflict } from "../mount-shadow.js";
+
+// ---------------------------------------------------------------------------
+// workspace_list_files — list directory contents
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceListFilesTool(context: WorkspaceCallerContext = {}) {
+  return {
+    name: "workspace_list_files",
+    label: "List Workspace Files",
+    description: "List files and directories in a workspace.",
+    parameters: WorkspaceListFilesInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId, basePath, path: relPath } = params as { workspaceId: string; basePath?: string; path?: string };
+      try {
+        const resolved = await resolveAccessibleRef(
+          workspaceId,
+          basePath,
+          context,
+          "use",
+          relPath ?? ".",
+        );
+        const result = await listWorkspaceDirectory(resolved.ref, relPath, false);
+        return ok(result.entries);
+      } catch (error) {
+        return err("workspace_list_files_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_read_file — read file contents
+// ---------------------------------------------------------------------------
+
+// Two failure modes hit on llm-stepped flow starts:
+//   A. Agent reads FLOW.md and executes the steps inline (calling RUN SKILL /
+//      RUN HELPER targets directly), bypassing the harness. No flow_runs row.
+//   B. Agent reads FLOW.md, claims "already done" with a fake inline_<hex>
+//      run id, never calls flow_step. No flow_runs row.
+// Both are "didn't engage flow_step" — and both start with a FLOW.md read.
+// So whenever workspace_read_file serves an llm-stepped FLOW.md, attach a
+// short harnessReminder pointing at the right path. Authoring/discussion
+// reads see it too (harmless context aligning with the skill); freelance
+// attempts get corrected at the earliest possible moment.
+function detectLlmSteppedFlowMd(relPath: string, content: string): boolean {
+  if (!relPath) return false;
+  // Match the file name as the final segment regardless of separator style
+  // (the same call accepts `flows/<name>/FLOW.md` and absolute paths).
+  const name = relPath.split(/[/\\]/).pop()?.toUpperCase() ?? "";
+  if (name !== "FLOW.MD") return false;
+  // Parse `## Shape` section value. Accept backticks/whitespace.
+  // The shape line is on its own bullet/line after the heading.
+  const m = content.match(/^##\s+Shape\s*\n+\s*`?([a-z-]+)`?\s*$/im);
+  return m ? m[1].toLowerCase() === "llm-stepped" : false;
+}
+
+function buildHarnessReminder(flowName: string | null): string {
+  const nameSnippet = flowName ? `"${flowName}"` : "<flow-name>";
+  return (
+    "This FLOW.md declares `shape: llm-stepped`. Do NOT execute the steps inline by calling RUN SKILL / RUN HELPER targets directly — that bypasses the harness, leaves no `flow_runs` row, and gives up the StepBriefing scope anti-drift + durability across compaction. To run it, drive it via `flow_step`:\n" +
+    `  1. tools_load({toolsets:["flow-runs"]}) — loading auto-continues and the schemas attach on the NEXT turn (platform invariant — see nano-tool-naming).\n` +
+    `  2. flow_step({action:"start", flowName:${nameSnippet}}) IMMEDIATELY on the next turn, before anything else.\n` +
+    `  3. Loop: do the step, flow_step({action:"complete", runId, result}), receive next StepBriefing, repeat.\n` +
+    "If you find yourself reading FLOW.md to 'figure out what to do' — stop, start the harness instead. If you're authoring/discussing the flow (not running it), this reminder is harmless context. See llm-stepped-flow-router + flowdown-executor skills."
+  );
+}
+
+function flowNameFromPath(relPath: string): string | null {
+  // Expect a path like `flows/<flow-name>/FLOW.md` (with possible basePath
+  // prefix already trimmed). Pick the segment immediately preceding FLOW.md.
+  const parts = relPath.split(/[/\\]/);
+  const idx = parts.findIndex((p) => p.toUpperCase() === "FLOW.MD");
+  if (idx <= 0) return null;
+  return parts[idx - 1] || null;
+}
+
+export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}) {
+  return {
+    name: "workspace_read_file",
+    label: "Read Workspace File",
+    description:
+      "Read a file from a workspace. Text comes back as text, an image comes back as an image you can see, and any other binary as base64.",
+    parameters: WorkspaceReadFileInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId, basePath, path: relPath } = params as { workspaceId: string; basePath?: string; path: string };
+      try {
+        const resolved = await resolveAccessibleRef(
+          workspaceId,
+          basePath,
+          context,
+          "use",
+          relPath,
+        );
+        const ref = resolved.ref;
+        const result = await readWorkspaceFileBounded(ref, relPath);
+
+        const linkPath = resolved.basePath ? `${resolved.basePath}/${relPath}` : relPath;
+        const workspaceLink = `[${result.fileName}](workspace://${resolved.workspaceId}/${linkPath})`;
+        const isText = isTextMime(result.mimeType);
+
+        // Too large to hand back inline: return the reference instead of the
+        // bytes. The file itself is the store, so the workspace:// link IS the
+        // durable handle -- no copy is made and nothing is lost. Reading the
+        // whole thing would cost the gateway several times the file size in
+        // off-heap memory to produce content that gets truncated downstream
+        // anyway.
+        if (result.truncated) {
+          return ok({
+            fileName: result.fileName,
+            mimeType: result.mimeType,
+            size: result.size,
+            sha256: result.sha256,
+            encoding: "reference",
+            truncated: true,
+            workspaceLink,
+            preview: isText
+              ? result.bytes.toString("utf-8")
+              : result.bytes.toString("base64"),
+            message:
+              `File is ${formatBytes(result.size)}, above the ${formatBytes(WORKSPACE_TOOL_INLINE_BYTE_LIMIT)} inline limit, ` +
+              "so a reference and a short preview are returned instead of the content.",
+            hint:
+              "The file is intact on disk and the workspaceLink above works normally -- use it to share or embed the file. " +
+              "To work with the bytes, pass this file's path to a CLI tool, or use workspace_search to locate the section you need. " +
+              "Do not re-request this file expecting inline content.",
+          });
+        }
+
+        // Shared with the coding `read` tool, so the two cannot disagree about
+        // what a file is. An image comes back as an image block rather than
+        // base64 text: the bytes travel once, and the model can see them.
+        const fileContent = await buildFileToolContent({
+          bytes: result.bytes,
+          mimeType: result.mimeType,
+          fileName: result.fileName,
+          label: linkPath,
+        });
+
+        // An image is not warned about by size: the sanitiser caps what
+        // actually reaches the model, and the advice to search for "the
+        // section you need" makes no sense for a picture.
+        const readWarning =
+          fileContent.kind === "image"
+            ? undefined
+            : buildToolPayloadWarning({
+                bytes: result.size,
+                kind: isText ? "text" : "base64",
+                situation: "read",
+                path: linkPath,
+              });
+
+        const response: Record<string, unknown> = {
+          fileName: result.fileName,
+          mimeType: fileContent.mimeType,
+          size: result.size,
+          encoding: fileContent.encoding,
+          workspaceLink,
+          ...(readWarning ? { payloadNote: readWarning } : {}),
+          content: fileContent.payloadText,
+        };
+        if (
+          fileContent.kind === "text" &&
+          detectLlmSteppedFlowMd(linkPath, fileContent.payloadText)
+        ) {
+          response.harnessReminder = buildHarnessReminder(flowNameFromPath(linkPath));
+        }
+        return fileContent.blocks.length > 0
+          ? okWithBlocks(response, fileContent.blocks)
+          : ok(response);
+      } catch (error) {
+        return err("workspace_read_file_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_write_file — write/overwrite a file
+// ---------------------------------------------------------------------------
+
+/**
+ * Protected paths a sandboxed agent cannot write to its own workspace.
+ * KNOWLEDGE/ is owner-maintained; SUGGESTIONS.md is append-only via the
+ * suggestion_record tool. Enforced in workspace_write_file below.
+ */
+function isProtectedSandboxPath(relPath: string): boolean {
+  const normalised = relPath.replace(/^\.?\//, "").toLowerCase();
+  if (normalised === "suggestions.md") return true;
+  if (normalised === "agents.md" || normalised === "role.md") return true;
+  if (normalised.startsWith("knowledge/")) return true;
+  return false;
+}
+
+export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {}) {
+  return {
+    name: "workspace_write_file",
+    label: "Write Workspace File",
+    description:
+      "Write a file to a workspace and get a workspace:// link to share with the user. Use this to CREATE a new file or for total rewrites of an existing file. For partial changes to an existing file (renaming an identifier, tweaking one section, fixing a line), use `workspace_edit_file` instead -- it sends only the substring you're changing, which is far cheaper in tokens and bandwidth than re-sending the whole file. The UI renders workspace:// links as clickable cards that open a full viewer with video player, audio player, PDF viewer, etc. Creates parent directories automatically.",
+    parameters: WorkspaceWriteFileInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId: rawWsId, basePath: rawBasePath, path: relPath, content, source_path: sourcePath, temp } = params as {
+        workspaceId?: string;
+        basePath?: string;
+        path: string;
+        content?: string;
+        source_path?: string;
+        temp?: boolean;
+      };
+
+      if (!content && !sourcePath) return err("missing_content", "Either content or source_path is required.");
+      if (content && sourcePath) return err("invalid_params", "Provide content or source_path, not both.");
+
+      // Protected paths: a sandboxed agent writing into its OWN workspace is
+      // blocked from touching identity / knowledge / suggestions files.
+      // AGENTS.md / ROLE.md / KNOWLEDGE/ are owner-maintained; SUGGESTIONS.md
+      // is append-only via suggestion_record (not workspace_write_file).
+      // The owner (main) writing into a sandboxed agent's workspace goes
+      // through sandbox_agent_edit, not this tool directly.
+      if (context.agentId && relPath) {
+        try {
+          const { isAgentSandboxed } = await import("../../agents/sandbox/sandboxed-agents.js");
+          if (isAgentSandboxed(context.agentId) && isProtectedSandboxPath(relPath)) {
+            return err(
+              "protected_path",
+              `'${relPath}' is owner-maintained. Use suggestion_record to note things you'd like changed; your owner maintains AGENTS.md / ROLE.md / KNOWLEDGE/.`,
+            );
+          }
+        } catch {
+          // Fail open: if the sandbox check errors, allow the write. The
+          // owner-only edit path is the real security boundary; this is
+          // an ergonomic guardrail for sandboxed agents.
+        }
+      }
+
+      try {
+        let effectiveWsId: string;
+        let effectiveBasePath: string | undefined;
+
+        if (temp) {
+          // Route to default workspace's tmp/ folder
+          const defaultWs = await ensureDefaultWorkspace();
+          effectiveWsId = defaultWs.id;
+          effectiveBasePath = "tmp";
+        } else {
+          // A session that belongs to a project writes into that project's
+          // workspace unless it names another one. Same resolver exec defaults
+          // through, so both tools land a file in the same place (#615).
+          const sessionWorkspaceId = rawWsId
+            ? undefined
+            : resolveSessionProjectWorkspace(context.sessionKey ?? "")?.workspaceId;
+          const chosenWsId = rawWsId || sessionWorkspaceId;
+          if (!chosenWsId)
+            return err("missing_workspace_id", "workspaceId is required when temp is not set.");
+          effectiveWsId = chosenWsId;
+          effectiveBasePath = rawBasePath;
+        }
+
+        const resolved = await resolveAccessibleRef(
+          effectiveWsId,
+          effectiveBasePath,
+          context,
+          "manage",
+          relPath,
+        );
+        effectiveWsId = resolved.workspaceId;
+        effectiveBasePath = resolved.basePath;
+        const ref = resolved.ref;
+        const planLockMessage = await flowdownCompilePlanLockMessage(
+          context,
+          [{ ref, relPath }],
+        );
+        if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
+
+        // A job-scoped write whose path names a mounted folder would land beside
+        // the mount rather than in it, and nothing downstream would say so: the
+        // sync keeps reporting success for the empty folder it watches. Refuse
+        // it before anything is written, and name the call that works.
+        if (effectiveBasePath && relPath.includes("/")) {
+          let conflict: string | undefined;
+          try {
+            conflict = mountShadowConflict({
+              workspaceRoot: resolved.workspaceRoot,
+              basePath: effectiveBasePath,
+              relativePath: relPath,
+              mounts: await workspaceMountList(effectiveWsId),
+            });
+          } catch {
+            // Never block a write because the mount lookup itself failed.
+          }
+          if (conflict) return err("cloud_sync_folder_shadowed", conflict);
+        }
+
+        // Hold the per-file lock across the actual write so a blind overwrite
+        // can't land between an in-flight workspace_edit_file's read and write
+        // (which would silently clobber the edit). Same key as the edit tool,
+        // so write-vs-edit and write-vs-write on one file serialise.
+        const lockKey = lockKeyFor(ref, relPath ?? "");
+        let result: { path: string; size: number; modifiedAt: string };
+        if (sourcePath) {
+          // Copy the file without reading it into this process. Previously this
+          // was readFile + Buffer.from, holding two full copies of the payload
+          // off-heap; a 500 MB asset cost the gateway a gigabyte. copyFile is
+          // kernel-side, so the cost is now independent of file size. This is
+          // the path an agent uses to save a large generated asset.
+          result = await workspaceFileLock.enqueue(lockKey, () =>
+            writeWorkspaceFileFromPath(
+              ref,
+              relPath,
+              sourcePath,
+              true,
+              revalidateWorkspaceCommit,
+            ),
+          );
+        } else {
+          // Write the string straight through as UTF-8. The old path went
+          // string -> Buffer -> base64 string -> Buffer, roughly 3.3x the
+          // payload in transient off-heap allocation for an identical result.
+          result = await workspaceFileLock.enqueue(lockKey, () =>
+            writeWorkspaceFileFromText(
+              ref,
+              relPath,
+              content!,
+              true,
+              revalidateWorkspaceCommit,
+            ),
+          );
+        }
+
+        // Update planUpdatedAt when plan.md is written. Two shapes accepted:
+        //   relPath === "plan.md"            -> workspace-root plan.md (legacy)
+        //   relPath ends with "/plan.md"    -> job-scoped plan.md
+        // The matching basePath is the directory portion before /plan.md
+        // (empty string for the legacy case). The base workspace URI is
+        // resolved without effectiveBasePath since that's what the job's
+        // workspaces[0].uri stores.
+        if (!temp && (relPath === "plan.md" || relPath.endsWith("/plan.md"))) {
+          const baseRef: WorkspaceRef = {
+            provider: "local",
+            uri: resolved.workspaceRoot,
+          };
+          const planBasePath = relPath === "plan.md"
+            ? (effectiveBasePath ?? "")
+            : (effectiveBasePath ? `${effectiveBasePath}/${relPath.slice(0, -"/plan.md".length)}` : relPath.slice(0, -"/plan.md".length));
+          updatePlanTimestampForWorkspace(baseRef.uri, planBasePath).catch(() => {});
+        }
+
+        // Build a workspace:// markdown link agents can paste into messages
+        const linkPath = effectiveBasePath ? `${effectiveBasePath}/${relPath}` : relPath;
+        emitWorkspaceFilesUpdated(effectiveWsId, { action: "write", path: linkPath });
+        const workspaceLink = `[${path.basename(relPath)}](workspace://${effectiveWsId}/${linkPath})`;
+
+        // Advisory only -- the write has already succeeded. This points at the
+        // cheaper tool for what just happened; it never blocks or changes it.
+        const consecutiveRewrites = recordFullRewrite(rewriteScope(context), linkPath);
+        const payloadWarning = buildToolPayloadWarning({
+          bytes: result.size,
+          kind: content ? classifyToolPayload(content) : "base64",
+          situation: "write",
+          path: linkPath,
+          consecutiveRewrites,
+        });
+
+        return ok({
+          path: result.path,
+          size: result.size,
+          modifiedAt: result.modifiedAt,
+          workspaceLink,
+          ...(payloadWarning ? { payloadNote: payloadWarning } : {}),
+          message: `File written: ${result.path}`,
+          hint: "ALWAYS use the workspaceLink above when referencing this file in messages -- it renders as a clickable card in the UI. For media files (video, audio, images), also add an inline player using <video controls src=\"workspace://WORKSPACE_ID/PATH\"> or <audio controls src=\"workspace://WORKSPACE_ID/PATH\">. Before sending any message, check for bare file names (e.g. 'report.md') and replace them with workspace links.",
+        });
+      } catch (error) {
+        return err("workspace_write_file_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_edit_file — surgical string-replacement edit (cheaper than rewrite)
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}) {
+  return {
+    name: "workspace_edit_file",
+    label: "Edit Workspace File",
+    description:
+      "Edit an existing workspace text file by exact string replacement. Far cheaper than rewriting the whole file with workspace_write_file -- only send the substring you're changing plus its replacement. Prefer this over workspace_write_file for ANY modification to an existing file. Use workspace_write_file only to CREATE new files or for total rewrites. old_string must match the file VERBATIM (whitespace included) and must be unique unless replace_all is set. Returns the updated workspace link + the count of replacements.",
+    parameters: WorkspaceEditFileInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const {
+        workspaceId: rawWsId,
+        basePath: rawBasePath,
+        path: relPath,
+        old_string: oldString,
+        new_string: newString,
+        replace_all: replaceAll,
+      } = params as {
+        workspaceId?: string;
+        basePath?: string;
+        path: string;
+        old_string: string;
+        new_string: string;
+        replace_all?: boolean;
+      };
+
+      // Same default as workspace_write_file: the file an agent just wrote
+      // into its project workspace must be editable without it having to go
+      // and find an id, or it will reach for the one it knows -- its own (#615).
+      const chosenWsId =
+        rawWsId || resolveSessionProjectWorkspace(context.sessionKey ?? "")?.workspaceId;
+      if (!chosenWsId) return err("missing_workspace_id", "workspaceId is required.");
+      if (!relPath) return err("missing_path", "path is required.");
+      if (typeof oldString !== "string") return err("missing_old_string", "old_string is required.");
+      if (typeof newString !== "string") return err("missing_new_string", "new_string is required.");
+      if (oldString === newString) {
+        return err("noop", "old_string and new_string are identical -- nothing to do.");
+      }
+      if (oldString.length === 0) {
+        return err("empty_old_string", "old_string cannot be empty. Use workspace_write_file to create a new file.");
+      }
+
+      // Protected paths: same rule as workspace_write_file. Sandboxed agents
+      // can't touch their own identity/knowledge/suggestions files via edit
+      // either.
+      if (context.agentId) {
+        try {
+          const { isAgentSandboxed } = await import("../../agents/sandbox/sandboxed-agents.js");
+          if (isAgentSandboxed(context.agentId) && isProtectedSandboxPath(relPath)) {
+            return err(
+              "protected_path",
+              `'${relPath}' is owner-maintained. Use suggestion_record to note things you'd like changed.`,
+            );
+          }
+        } catch { /* fail open, same as write */ }
+      }
+
+      // Resolve the ref BEFORE taking the lock so the key is the canonical
+      // absolute path (folds away basePath/path-split aliases of one file).
+      let ref: WorkspaceRef;
+      let effectiveWorkspaceId: string;
+      let effectiveBasePath: string | undefined;
+      try {
+        const resolved = await resolveAccessibleRef(
+          chosenWsId,
+          rawBasePath,
+          context,
+          "manage",
+          relPath,
+        );
+        ref = resolved.ref;
+        effectiveWorkspaceId = resolved.workspaceId;
+        effectiveBasePath = resolved.basePath;
+        const planLockMessage = await flowdownCompilePlanLockMessage(
+          context,
+          [{ ref, relPath }],
+        );
+        if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
+      } catch (error) {
+        return err("workspace_edit_file_failed", (error as Error).message);
+      }
+
+      return workspaceFileLock.enqueue(lockKeyFor(ref, relPath), async () => {
+        try {
+          // Read current content as UTF-8. (Binary files are out of scope for
+          // this tool; an edit on a binary file would corrupt it on round-trip.
+          // We do not try to detect that here -- the agent should only point
+          // this tool at text files.)
+          //
+          // A string replacement needs the whole file in memory, so this is
+          // bounded rather than streamed: past the inline limit the edit is
+          // refused instead of silently costing multiples of the file size.
+          let current: string;
+          try {
+            const fileResult = await readWorkspaceFileBounded(ref, relPath);
+            if (fileResult.truncated) {
+              return err(
+                "file_too_large_to_edit",
+                `'${relPath}' is ${formatBytes(fileResult.size)}, above the ${formatBytes(WORKSPACE_TOOL_INLINE_BYTE_LIMIT)} limit for in-memory editing. ` +
+                  "A string replacement needs the whole file in memory. Edit it with a CLI tool (sed, python) against the file path instead.",
+              );
+            }
+            current = fileResult.bytes.toString("utf-8");
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e);
+            if (msg === "workspace_path_not_file" || msg === "workspace_path_outside") {
+              return err("file_not_found", `Cannot edit '${relPath}' (in: ${ref.uri}): ${msg}`);
+            }
+            return err("read_failed", `Could not read '${relPath}' (in: ${ref.uri}): ${msg}`);
+          }
+
+          // Count occurrences. indexOf-based scan avoids regex escaping pitfalls
+          // and is fine for the file sizes this tool handles.
+          let count = 0;
+          let pos = 0;
+          while (true) {
+            const idx = current.indexOf(oldString, pos);
+            if (idx === -1) break;
+            count += 1;
+            pos = idx + oldString.length;
+          }
+
+          if (count === 0) {
+            return err(
+              "not_found",
+              `old_string not found in '${relPath}' (resolved base: ${ref.uri}). If working in a job basePath, ensure basePath is included in this call. Whitespace and line endings must match exactly -- read the file first to copy the substring verbatim.`,
+            );
+          }
+          if (count > 1 && !replaceAll) {
+            return err(
+              "not_unique",
+              `old_string occurs ${count} times in '${relPath}'. Either add more surrounding context to make it unique, or pass replace_all:true to replace every occurrence.`,
+            );
+          }
+
+          const updated = replaceAll
+            ? current.split(oldString).join(newString)
+            : current.replace(oldString, newString);
+
+          const replacements = replaceAll ? count : 1;
+
+          const result = await writeWorkspaceFileFromText(
+            ref,
+            relPath,
+            updated,
+            true,
+            revalidateWorkspaceCommit,
+          );
+
+          const linkPath = effectiveBasePath ? `${effectiveBasePath}/${relPath}` : relPath;
+          emitWorkspaceFilesUpdated(effectiveWorkspaceId, { action: "write", path: linkPath });
+          const workspaceLink = `[${path.basename(relPath)}](workspace://${effectiveWorkspaceId}/${linkPath})`;
+          // A surgical edit is the behaviour the rewrite warning asks for, so
+          // it resets the streak rather than counting toward it.
+          clearFullRewrites(rewriteScope(context), linkPath);
+
+          return ok({
+            path: result.path,
+            size: result.size,
+            modifiedAt: result.modifiedAt,
+            replacements,
+            replaceAll: !!replaceAll,
+            workspaceLink,
+            message: `Edited ${result.path} (${replacements} replacement${replacements === 1 ? "" : "s"}).`,
+          });
+        } catch (error) {
+          return err("workspace_edit_file_failed", (error as Error).message);
+        }
+      });
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_move_file — move or rename one file in the guarded subtree
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}) {
+  return {
+    name: "workspace_move_file",
+    label: "Move Workspace File",
+    description:
+      "Move or rename one regular file inside the same guarded Workspace subtree. The destination is an exact relative file path; existing files, directories and symlinks are refused.",
+    parameters: WorkspaceMoveFileInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId, basePath, path: relPath, destinationPath } = params as {
+        workspaceId: string;
+        basePath?: string;
+        path: string;
+        destinationPath: string;
+      };
+      try {
+        const source = await resolveAccessibleRef(
+          workspaceId,
+          basePath,
+          context,
+          "manage",
+          relPath,
+        );
+        const destination = await resolveAccessibleRef(
+          workspaceId,
+          basePath,
+          context,
+          "manage",
+          destinationPath,
+        );
+        if (source.workspaceId !== destination.workspaceId || source.ref.uri !== destination.ref.uri) {
+          throw new Error("workspace_move_must_stay_in_guarded_subtree");
+        }
+        const planLockMessage = await flowdownCompilePlanLockMessage(
+          context,
+          [
+            { ref: source.ref, relPath },
+            { ref: destination.ref, relPath: destinationPath },
+          ],
+        );
+        if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
+        const result = await withWorkspaceFileLocks(
+          [lockKeyFor(source.ref, relPath), lockKeyFor(source.ref, destinationPath)],
+          () => moveWorkspaceFile(
+            source.ref,
+            relPath,
+            destinationPath,
+            revalidateWorkspaceCommit,
+          ),
+        );
+        const from = source.basePath ? `${source.basePath}/${result.from}` : result.from;
+        const movedTo = source.basePath ? `${source.basePath}/${result.path}` : result.path;
+        emitWorkspaceFilesUpdated(source.workspaceId, {
+          action: "move",
+          from,
+          path: movedTo,
+        });
+        return ok({
+          from: result.from,
+          path: result.path,
+          workspaceLink: `[${path.basename(result.path)}](workspace://${source.workspaceId}/${movedTo})`,
+          message: `File moved: ${result.from} -> ${result.path}`,
+        });
+      } catch (error) {
+        return err("workspace_move_file_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_delete_file — delete one file in the guarded subtree
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = {}) {
+  return {
+    name: "workspace_delete_file",
+    label: "Delete Workspace File",
+    description:
+      "Delete one regular file from a guarded Workspace subtree. Directories and symlinks are refused. Use only after the file's useful content has been preserved elsewhere.",
+    parameters: WorkspaceDeleteFileInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId, basePath, path: relPath } = params as {
+        workspaceId: string;
+        basePath?: string;
+        path: string;
+      };
+      try {
+        const resolved = await resolveAccessibleRef(
+          workspaceId,
+          basePath,
+          context,
+          "manage",
+          relPath,
+        );
+        const planLockMessage = await flowdownCompilePlanLockMessage(
+          context,
+          [{ ref: resolved.ref, relPath }],
+        );
+        if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
+        const result = await workspaceFileLock.enqueue(lockKeyFor(resolved.ref, relPath), () =>
+          deleteWorkspaceFile(resolved.ref, relPath, revalidateWorkspaceCommit),
+        );
+        const deletedPath = resolved.basePath
+          ? `${resolved.basePath}/${result.path}`
+          : result.path;
+        emitWorkspaceFilesUpdated(resolved.workspaceId, {
+          action: "delete",
+          path: deletedPath,
+        });
+        return ok({
+          deleted: true,
+          path: result.path,
+          message: `File deleted: ${result.path}`,
+        });
+      } catch (error) {
+        return err("workspace_delete_file_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_search — search files by name and content
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceSearchTool(context: WorkspaceCallerContext = {}) {
+  return {
+    name: "workspace_search",
+    label: "Search Workspace",
+    description:
+      "Search for files by name or content within a workspace. Returns matching file paths with snippets.",
+    parameters: WorkspaceSearchInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId, basePath, query, path: relPath } = params as {
+        workspaceId: string;
+        basePath?: string;
+        query: string;
+        path?: string;
+      };
+      try {
+        const resolved = await resolveAccessibleRef(
+          workspaceId,
+          basePath,
+          context,
+          "use",
+          relPath ?? ".",
+        );
+        const result = await searchWorkspace(resolved.ref, query, relPath, 50);
+        return ok(result.hits);
+      } catch (error) {
+        return err("workspace_search_failed", (error as Error).message);
+      }
+    },
+  };
+}
