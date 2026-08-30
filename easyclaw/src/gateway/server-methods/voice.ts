@@ -117,9 +117,11 @@ function defaultVoiceModel(provider: string, kind: "stt" | "tts"): string | unde
  *   - per-agent config: voice.config.get / .set
  *   - tunnel introspection: voice.tunnel.status / .ping
  *
- * The tunnel client is cached on `globalThis.__voiceTunnelClient` because
- * EasyClaw evaluates the plugin module multiple times (hook context vs
- * gateway context); without the guard we'd open one tunnel per evaluation.
+ * The tunnel client lives on the process-wide slot `voice/tunnel-slot.ts`
+ * holds (Symbol.for("easy.voice.tunnel-client")), because the plugin loader
+ * evaluates its modules more than once; without the guard we'd open one
+ * tunnel per evaluation. It was `globalThis.__voiceTunnelClient` before
+ * chunk 12; a reader still on that key sees nothing (chunk 22's F1).
  *
  * All handlers depend on `stateDir` (where credentials and per-agent voice
  * config are persisted), so it's passed in rather than re-resolved.

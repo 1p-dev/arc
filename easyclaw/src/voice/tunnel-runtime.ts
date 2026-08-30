@@ -11,9 +11,9 @@
 import * as fs from "node:fs";
 
 import { resolveEasyConfigPath, resolveEasyStateDir } from "../canon/paths.js";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getVoiceBotUrl } from "./config.js";
 import { VoiceTunnelClient } from "./tunnel.js";
+import { voiceTunnelSlot } from "./tunnel-slot.js";
 
 type TunnelLogger = {
   info: (msg: string, ...args: unknown[]) => void;
@@ -21,12 +21,7 @@ type TunnelLogger = {
   error: (msg: string, ...args: unknown[]) => void;
 };
 
-type VoiceTunnelState = { client: VoiceTunnelClient | null };
-
-const tunnelState = resolveGlobalSingleton<VoiceTunnelState>(
-  Symbol.for("easy.voice.tunnel-client"),
-  () => ({ client: null }),
-);
+const tunnelState = voiceTunnelSlot();
 
 /**
  * The token the tunnel authenticates with. Env wins; the config file is the

@@ -128,11 +128,11 @@ describe("the ## Component versions block", () => {
     );
   });
 
-  it("reads the Voice version from globalThis.__voiceTunnelClient, which the gateway no longer sets (F1, pinned as found)", async () => {
-    // The live client sits on the voice domain's process-wide slot since chunk
-    // 12; the reader still looks at the old globalThis key. So a connected
-    // tunnel contributes no line today. The control proves the read path: the
-    // old key does produce the line. The flagged fix flips this pin.
+  it("reads the Voice version from the voice domain's tunnel slot, never the retired globalThis key ([BEHAVIOUR] F1)", async () => {
+    // The live client has sat on the voice domain's process-wide slot since
+    // chunk 12; until chunk 22 the reader still looked at the old globalThis
+    // key, so a connected tunnel contributed no line. Now the slot produces
+    // the line and the old key is inert (the control).
     const slot = resolveGlobalSingleton<{ client: unknown }>(
       Symbol.for("easy.voice.tunnel-client"),
       () => ({ client: null }),
@@ -140,12 +140,15 @@ describe("the ## Component versions block", () => {
     const previous = slot.client;
     slot.client = { status: () => ({ voiceBotVersion: "1.2.3" }) };
     try {
-      expect(getComponentVersions().voice).toBeUndefined();
-      expect(buildComponentVersionsSection()).not.toContain("- Voice:");
+      expect(getComponentVersions().voice).toBe("1.2.3");
+      expect(buildComponentVersionsSection()).toContain("\n- Voice: v1.2.3\n- Search: v");
 
       (globalThis as any).__voiceTunnelClient = { status: () => ({ voiceBotVersion: "9.9.9" }) };
-      expect(getComponentVersions().voice).toBe("9.9.9");
-      expect(buildComponentVersionsSection()).toContain("\n- Voice: v9.9.9\n- Search: v");
+      expect(getComponentVersions().voice).toBe("1.2.3");
+
+      slot.client = null;
+      expect(getComponentVersions().voice).toBeUndefined();
+      expect(buildComponentVersionsSection()).not.toContain("- Voice:");
     } finally {
       slot.client = previous;
       delete (globalThis as any).__voiceTunnelClient;

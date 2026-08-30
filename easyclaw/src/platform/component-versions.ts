@@ -7,7 +7,7 @@
  *
  *   - Gateway ← resolvePlatformVersion() (see below)
  *   - Fold    ← foldHealth() `.version`
- *   - Voice   ← VoiceTunnelClient.status().voiceBotVersion
+ *   - Voice   ← the tunnel slot's client, status().voiceBotVersion
  *   - Search  ← getSearchIndexerStatus() `.version`
  *
  * Gateway and the orchestration plugin ship from one repo and one running
@@ -56,6 +56,7 @@ import type { OpenClawPluginApi } from "../plugins/types.js";
 import { foldHealth, foldStatus } from "../knowledge/fold-manager.js";
 import { getSearchIndexerStatus } from "../search/search-indexer.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { voiceTunnelSlot } from "../voice/tunnel-slot.js";
 import { getEasyBuildInfo as getBuildInfo } from "./build-info.js";
 
 // The plugin bundle is CommonJS, so the package probe below always had a live
@@ -179,11 +180,10 @@ function resolvePlatformVersion(): string {
 
 function readVoiceVersion(): string | undefined {
   try {
-    const client = (globalThis as any).__voiceTunnelClient as
-      | { status: () => { voiceBotVersion: string | null } }
-      | null
-      | undefined;
-    const v = client?.status?.()?.voiceBotVersion;
+    // The client sits on the voice domain's slot (chunk 12). This read looked
+    // at `globalThis.__voiceTunnelClient` until chunk 22, a key nothing has
+    // set since the client moved, so the Voice line had been silently absent.
+    const v = voiceTunnelSlot().client?.status?.()?.voiceBotVersion;
     return typeof v === "string" && v.length > 0 ? v : undefined;
   } catch {
     return undefined;
