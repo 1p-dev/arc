@@ -38,7 +38,9 @@ import {
   type AccessJson,
   type MemorySystemSettings,
 } from "../../knowledge/memory-systems.js";
-import { easyWorkspaceDir, resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { loadConfig } from "../../config/config.js";
+import { resolveAgentWorkspaceDir } from "../agent-scope.js";
 import {
   getAgentWorkspacePathSync,
   workspaceFindByLocalPath,
@@ -150,10 +152,32 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   // V2 placement: the agent's PRIMARY memory lives inside the agent's OWN
   // workspace at `<agent-ws>/memory` (system_root), Fold-indexed content at
   // `<agent-ws>/memory/memory/`. Resolve the agent's REGISTERED workspace path
-  // (core agents like `coordinator` aren't under `workspaces/<id>`); fall back
-  // to the conventional path only if it isn't registered yet. Existing installs
-  // never reach here (idempotency skips above), so their memories stay put.
-  const agentWs = getAgentWorkspacePathSync(spec.ownerAgent) ?? easyWorkspaceDir(spec.ownerAgent);
+  // (core agents like `coordinator` aren't under `workspaces/<id>`); before a
+  // registration exists (early bootstrap), ask the CONFIG through the same
+  // resolver the runtime uses -- never a convention. The convention diverges
+  // exactly when the trees diverge: with `EASY_HOME` pointing at an alt tree,
+  // `easyWorkspaceDir(id)` provisioned main's Memory Space under the alt tree
+  // while the config's literal workspace kept the agent in the default tree --
+  // a memory the agent never reads (verify-61 item 4). Refuse loudly rather
+  // than guess when even the config cannot answer: the caller warns per spec
+  // and the next boot retries. Existing installs never reach here (idempotency
+  // skips above), so their memories stay put.
+  const agentWs =
+    getAgentWorkspacePathSync(spec.ownerAgent) ??
+    (() => {
+      try {
+        const fromConfig = resolveAgentWorkspaceDir(loadConfig(), spec.ownerAgent);
+        log.info(
+          `[memory-systems] core-memory: ${spec.ownerAgent} has no registered workspace yet; ` +
+            `provisioning at the config-resolved workspace ${fromConfig}`,
+        );
+        return fromConfig;
+      } catch (err) {
+        throw new Error(
+          `core_memory_workspace_unresolved:${spec.ownerAgent}: no registered workspace and the config could not answer (${String(err)})`,
+        );
+      }
+    })();
   const workspace = agentWs; // already-registered container
   const systemRoot = path.join(agentWs, "memory"); // the memory system root
   const systemDir = path.join(systemRoot, "system");

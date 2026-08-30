@@ -9,6 +9,7 @@ const mem = vi.hoisted(() => ({
   registerMemorySystem: vi.fn(),
   attachFold: vi.fn(async () => {}),
   workspacePath: vi.fn((_id: string) => undefined as string | undefined),
+  config: {} as Record<string, unknown>,
 }));
 
 // Doubles follow the code: the moved module imports these gateway modules
@@ -31,6 +32,10 @@ vi.mock("../../easyclaw/src/knowledge/fold-manager.js", async (importOriginal) =
 vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   emitMemorySystemsUpdated: vi.fn(),
+}));
+vi.mock("../../easyclaw/src/config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  loadConfig: () => mem.config,
 }));
 
 import { provisionCoreAgentMemory } from "../../easyclaw/src/agents/memory/core-provision.js";
@@ -56,9 +61,14 @@ const log = { info: vi.fn(), warn: vi.fn() };
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "core-memory-"));
-  for (const key of ["HOME", "OPENCLAW_STATE_DIR"]) savedEnv.set(key, process.env[key]);
+  for (const key of ["HOME", "OPENCLAW_STATE_DIR", "EASY_HOME", "OPENCLAW_HOME"]) {
+    savedEnv.set(key, process.env[key]);
+  }
+  delete process.env.EASY_HOME;
+  delete process.env.OPENCLAW_HOME;
   process.env.HOME = home;
   process.env.OPENCLAW_STATE_DIR = path.join(home, ".openclaw");
+  mem.config = {};
   log.info.mockReset();
   log.warn.mockReset();
   mem.getMemorySystem.mockReset().mockReturnValue(undefined);
@@ -127,5 +137,46 @@ describe("core-agent memory provisioning", () => {
     await expect(provisionCoreAgentMemory(log)).resolves.toBeUndefined();
     expect(calls).toBeGreaterThan(1);
     expect(log.warn.mock.calls.some(([m]) => String(m).includes("disk full"))).toBe(true);
+  });
+
+  it("follows the config's workspace before a registration exists, never the EASY_HOME convention (verify-61 item 4)", async () => {
+    // The incident: EASY_HOME pointed at an alt tree, main had no registered
+    // workspace row yet at boot, and the old `easyWorkspaceDir(id)` fallback
+    // provisioned main's Memory Space under `<alt>/.openclaw/workspaces/main`
+    // while the config's literal workspace kept the REAL workspace in the
+    // default tree -- a memory the agent never reads.
+    const altHome = path.join(home, "alt-tree");
+    fs.mkdirSync(path.join(altHome, ".openclaw"), { recursive: true });
+    process.env.EASY_HOME = altHome;
+    const realWs = path.join(home, "real-tree", "workspaces", "main");
+    mem.config = { agents: { defaults: { workspace: realWs } } };
+    // Early bootstrap: nothing registered for anyone.
+    mem.workspacePath.mockReturnValue(undefined);
+
+    await provisionCoreAgentMemory(log);
+
+    // Main's memory landed inside the config-resolved workspace...
+    expect(fs.existsSync(path.join(realWs, "memory", "README.md"))).toBe(true);
+    // ...and NOTHING was provisioned under the EASY_HOME convention tree.
+    expect(fs.existsSync(path.join(altHome, ".openclaw", "workspaces"))).toBe(false);
+    // The config rung says so out loud, so an alt-tree boot is diagnosable.
+    expect(
+      log.info.mock.calls.some(([m]) => String(m).includes("config-resolved workspace")),
+    ).toBe(true);
+  });
+
+  it("refuses loudly when neither a registration nor the config can answer", async () => {
+    mem.workspacePath.mockReturnValue(undefined);
+    const explode = () => {
+      throw new Error("config unreadable");
+    };
+    mem.config = new Proxy({}, { get: explode, ownKeys: explode }) as Record<string, unknown>;
+
+    // The per-spec catch keeps boot alive; the warn names the refusal.
+    await expect(provisionCoreAgentMemory(log)).resolves.toBeUndefined();
+    expect(
+      log.warn.mock.calls.some(([m]) => String(m).includes("core_memory_workspace_unresolved")),
+    ).toBe(true);
+    expect(mem.registerMemorySystem).not.toHaveBeenCalled();
   });
 });
