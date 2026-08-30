@@ -38,7 +38,6 @@ import {
 } from "easy/plugin-sdk/easy-voice";
 import { isPowerPointPath, renderPowerPointPreviewPdf } from "./pptx-preview.js";
 import { ttlForAgent, vaultInvalidate, vaultStore } from "./vault.js";
-import { createOcVaultManageTool } from "./tools/oc-vault-manage.js";
 import { readSiteSettings } from "easy/plugin-sdk/easy-site-settings";
 import { readBrandingIndex } from "easy/plugin-sdk/easy-branding";
 import {
@@ -54,6 +53,7 @@ import {
   type VaultStoredItem,
 } from "easy/plugin-sdk/vault";
 import {
+  createOcVaultManageTool,
   InvalidCredentialNameError,
   isDirectLoopbackVaultImport,
   resolveDefaultAgentId,

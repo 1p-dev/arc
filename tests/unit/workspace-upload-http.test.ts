@@ -75,7 +75,7 @@ vi.mock("../../easyclaw/src/vault/user-prompt-vault.js", () => ({
   saveUserPromptVaultCredential: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/tools/oc-vault-manage.js", () => ({
+vi.mock("../../easyclaw/src/agents/tools/oc-vault-manage-tool.js", () => ({
   createOcVaultManageTool: vi.fn(),
 }));
 

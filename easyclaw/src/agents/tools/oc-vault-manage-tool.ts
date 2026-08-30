@@ -1,40 +1,47 @@
+import { cancelOperatorRequestByDedupeKey } from "../../channels/operator/registry.js";
 import {
-  AUTOMATIC_VAULT_BOOT_MIGRATION_ID,
-  VAULT_ITEM_KINDS,
-  VaultAccessDeniedError,
-  VaultItemInUseError,
-  VaultReferenceCheckError,
-  getVaultRuntimeStatus,
-  getVaultInstallationProfile,
-  getVaultService,
-  importOpenClawConfigMigration,
-  importProviderEnvironmentMigration,
-  isVaultMigrationComplete,
-  reloadVaultKeyProviderFromEnvironment,
-  scanOpenClawConfigMigration,
-  scanProviderEnvironmentMigration,
-  type VaultAction,
-  type VaultAccessMode,
-  type VaultItemKind,
-  type VaultItemMetadata,
-  type VaultItemProvenance,
-  type VaultItemReference,
-  type VaultPrincipalType,
-  type VaultRef,
-  type VaultStoredItem,
-} from "easy/plugin-sdk/vault";
-import {
-  AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID,
   createVaultOperatorContext,
-  importLegacyUserPromptCredentials,
   isVaultManagementSurfaceAllowed,
-  scanLegacyUserPromptCredentials,
   validateVaultAccessRequestIdentities,
   type VaultProjectIdResolver,
   type VaultToolContext,
-} from "easy/plugin-sdk/easy-vault-tools";
-import { cancelOperatorRequestByDedupeKey } from "easy/plugin-sdk/easy-operator-channel";
-import { getVaultBrokerControl, type VaultBrokerControlClient } from "easy/plugin-sdk/easy-flowdown-tools";
+} from "../../vault/access.js";
+import { getVaultBrokerControl, type VaultBrokerControlClient } from "../../vault/broker-control.js";
+import { getVaultInstallationProfile } from "../../vault/installation-profile.js";
+import { AUTOMATIC_VAULT_BOOT_MIGRATION_ID } from "../../vault/migration/ids.js";
+// By NAME, never by import: naming `vault/migration/{config,import}.js` here
+// would put `secrets/apply.ts` and the bundled extensions into the import graph
+// of every seam that reaches this tool. See vault/migration/registry.ts.
+import {
+  importOpenClawConfigMigration,
+  importProviderEnvironmentMigration,
+  scanOpenClawConfigMigration,
+  scanProviderEnvironmentMigration,
+} from "../../vault/migration/registry.js";
+import { VaultReferenceCheckError, type VaultItemReference } from "../../vault/references.js";
+import {
+  getVaultRuntimeStatus,
+  getVaultService,
+  isVaultMigrationComplete,
+  reloadVaultKeyProviderFromEnvironment,
+} from "../../vault/runtime.js";
+import { VaultAccessDeniedError, VaultItemInUseError } from "../../vault/service.js";
+import {
+  VAULT_ITEM_KINDS,
+  type VaultAccessMode,
+  type VaultAction,
+  type VaultItemKind,
+  type VaultItemMetadata,
+  type VaultItemProvenance,
+  type VaultPrincipalType,
+  type VaultRef,
+  type VaultStoredItem,
+} from "../../vault/types.js";
+import {
+  AUTOMATIC_USER_PROMPT_VAULT_MIGRATION_ID,
+  importLegacyUserPromptCredentials,
+  scanLegacyUserPromptCredentials,
+} from "../../vault/user-prompt-credential-migration.js";
 
 const VAULT_ACTIONS = ["discover", "use", "read", "manage", "share", "delete"] as const;
 const VAULT_PRINCIPAL_TYPES = [
