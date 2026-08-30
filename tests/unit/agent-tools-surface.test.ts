@@ -1,0 +1,116 @@
+/**
+ * Plugin-migration chunk 22 series 3: the surface of the 18 tools before they
+ * move. A tool's name, label, parameter schema and description are its whole
+ * contract with the model -- the description is prompt-visible byte for byte --
+ * so each is pinned here (descriptions by sha256: a verbatim move keeps the
+ * hash; any edit fails the pin and is a deliberate, flagged change).
+ */
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import { createActiveRunsTool } from "../../plugin/src/tools/active-runs.js";
+import { createChatInfoTool } from "../../plugin/src/tools/chat-info.js";
+import { createEnvInfoTool } from "../../plugin/src/tools/env-info.js";
+import { createForgePackOpenTool } from "../../plugin/src/tools/forge-pack-open.js";
+import { createFlushModelCachesTool } from "../../plugin/src/tools/model-cache-flush.js";
+import { createOnboardingCompleteTool } from "../../plugin/src/tools/onboarding-complete.js";
+import { createProjectAdminTool } from "../../plugin/src/tools/project-admin.js";
+import { createProjectCurrentTool } from "../../plugin/src/tools/project-current.js";
+import { createProjectGetTool } from "../../plugin/src/tools/project-get.js";
+import { createProjectListTool } from "../../plugin/src/tools/project-list.js";
+import { createProjectMembershipTool } from "../../plugin/src/tools/project-membership.js";
+import { createProjectSessionsTool } from "../../plugin/src/tools/project-sessions.js";
+import { createProjectSkillsAdminTool } from "../../plugin/src/tools/project-skills-admin.js";
+import { createProjectSkillsTool } from "../../plugin/src/tools/project-skills.js";
+import { createSubagentRunsTool } from "../../plugin/src/tools/subagent-runs.js";
+import { createSuggestionRecordTool } from "../../plugin/src/tools/suggestion-record.js";
+import { createTodoTool } from "../../plugin/src/tools/todo.js";
+import { createUserPromptTool } from "../../plugin/src/tools/user-prompt.js";
+
+const KEY = "agent:main:aa:k";
+
+/** Every factory, constructed the way its registration site constructs it. */
+const FACTORIES: Record<string, () => any> = {
+  active_runs: () => createActiveRunsTool(),
+  chat_info: () => createChatInfoTool({ sessionKey: KEY }),
+  env_info: () => createEnvInfoTool(),
+  forge_pack_open: () => createForgePackOpenTool(),
+  model_cache_flush: () => createFlushModelCachesTool(),
+  onboarding_complete: () => createOnboardingCompleteTool("main", KEY),
+  project_admin: () => createProjectAdminTool({ repairRequiredAgentResources: async () => ({ ok: true }) } as any),
+  project_current: () => createProjectCurrentTool(KEY),
+  project_get: () => createProjectGetTool(KEY),
+  project_list: () => createProjectListTool(),
+  project_membership: () => createProjectMembershipTool(KEY),
+  project_sessions: () => createProjectSessionsTool(),
+  project_skills_admin: () => createProjectSkillsAdminTool(KEY),
+  project_skills: () => createProjectSkillsTool(KEY),
+  subagent_runs: () => createSubagentRunsTool(),
+  suggestion_record: () => createSuggestionRecordTool("main", "/tmp/ws", {} as any),
+  todo: () => createTodoTool({ sessionKey: KEY, agentId: "main" }),
+  user_prompt: () => createUserPromptTool(),
+};
+
+function sha(text: string): string {
+  return createHash("sha256").update(text, "utf-8").digest("hex").slice(0, 16);
+}
+
+// The pin lives beside this file; UPDATE_TOOL_SURFACE=1 rewrites it after a
+// deliberate surface change (the register-order.json mechanism). A move must
+// keep every byte, so the pin holds across it untouched.
+const PIN_FILE = resolve(import.meta.dirname, "agent-tools-surface.json");
+
+describe("the 18 tools' surface", () => {
+  const tools = Object.entries(FACTORIES).map(([key, make]) => {
+    const t = make();
+    return { key, t };
+  });
+
+  it("constructs each factory the way its registration site does", () => {
+    for (const { key, t } of tools) {
+      expect(typeof t.name, key).toBe("string");
+      expect(typeof t.description, key).toBe("string");
+      expect(typeof t.execute, key).toBe("function");
+    }
+  });
+
+  it("the tool-name set is exactly the pinned set", () => {
+    expect(tools.map(({ t }) => t.name).toSorted()).toEqual([
+      "chat_info",
+      "env_info",
+      "forge_pack_open",
+      "oc_active_runs",
+      "oc_flush_model_caches",
+      "oc_subagent_runs",
+      "onboarding_complete",
+      "project_admin",
+      "project_current",
+      "project_get",
+      "project_list",
+      "project_membership",
+      "project_sessions",
+      "project_skills",
+      "project_skills_admin",
+      "suggestion_record",
+      "todo",
+      "user_prompt",
+    ]);
+  });
+
+  it("labels, description bytes (by hash) and parameter keys hold per tool (UPDATE_TOOL_SURFACE=1 rewrites)", () => {
+    const actual = Object.fromEntries(
+      tools
+        .map(({ t }) => [
+          t.name,
+          [t.label ?? "", sha(t.description), Object.keys(t.parameters?.properties ?? {}).toSorted()],
+        ])
+        .sort(([a], [b]) => String(a).localeCompare(String(b))),
+    );
+    if (process.env.UPDATE_TOOL_SURFACE === "1" || !existsSync(PIN_FILE)) {
+      writeFileSync(PIN_FILE, `${JSON.stringify(actual, null, 2)}\n`, "utf-8");
+    }
+    expect(actual).toEqual(JSON.parse(readFileSync(PIN_FILE, "utf-8")));
+  });
+});

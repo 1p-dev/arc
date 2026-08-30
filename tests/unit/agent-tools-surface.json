@@ -1,0 +1,155 @@
+{
+  "chat_info": [
+    "Current chat info",
+    "bc8e43aa79232a31",
+    []
+  ],
+  "env_info": [
+    "Instance / environment info",
+    "04ee8855265f34c8",
+    []
+  ],
+  "forge_pack_open": [
+    "Open Pack (read)",
+    "88154687c4559a1d",
+    [
+      "packId"
+    ]
+  ],
+  "oc_active_runs": [
+    "Active runs",
+    "0695784aef9ba415",
+    [
+      "sessionKey"
+    ]
+  ],
+  "oc_flush_model_caches": [
+    "Flush Model & Provider Caches",
+    "c7face6d91e0f1bf",
+    []
+  ],
+  "oc_subagent_runs": [
+    "Subagent runs",
+    "617ec93cdb5c1146",
+    [
+      "includeEnded",
+      "requesterSessionKey"
+    ]
+  ],
+  "onboarding_complete": [
+    "Complete Onboarding",
+    "55bb13493c0aed94",
+    [
+      "emoji",
+      "name"
+    ]
+  ],
+  "project_admin": [
+    "Manage Projects",
+    "464ba547cab493d0",
+    [
+      "action",
+      "avatar_kind",
+      "avatar_value",
+      "description",
+      "name",
+      "project",
+      "workspace"
+    ]
+  ],
+  "project_current": [
+    "Current Project",
+    "da322a2a69ffb676",
+    [
+      "project"
+    ]
+  ],
+  "project_get": [
+    "Inspect Project",
+    "72ae8823d78ed1eb",
+    [
+      "entity_type",
+      "project"
+    ]
+  ],
+  "project_list": [
+    "List Projects",
+    "b51cd0b2006a64bb",
+    []
+  ],
+  "project_membership": [
+    "Project Membership",
+    "2c5fd0b6bf99279b",
+    [
+      "action",
+      "entity_id",
+      "entity_type",
+      "project",
+      "projects"
+    ]
+  ],
+  "project_sessions": [
+    "Project Chats",
+    "b3719e9864901a01",
+    [
+      "action",
+      "dry_run",
+      "project",
+      "session_keys"
+    ]
+  ],
+  "project_skills": [
+    "Project Skills",
+    "d192ad7be5077124",
+    [
+      "action",
+      "project",
+      "skill"
+    ]
+  ],
+  "project_skills_admin": [
+    "Manage Project Skills",
+    "46ff92103bbaf434",
+    [
+      "action",
+      "destination_library",
+      "destination_project",
+      "destination_skill",
+      "files",
+      "library",
+      "project",
+      "skill",
+      "trash_id",
+      "visibility"
+    ]
+  ],
+  "suggestion_record": [
+    "Record a suggestion for review",
+    "55874f66cc329f3b",
+    [
+      "kind",
+      "observation",
+      "topic"
+    ]
+  ],
+  "todo": [
+    "Conversation TODOs",
+    "fe299b6681887927",
+    [
+      "action",
+      "expectedRevision",
+      "items"
+    ]
+  ],
+  "user_prompt": [
+    "Ask User",
+    "8c130bfed0768367",
+    [
+      "description",
+      "fields",
+      "skippable",
+      "submitLabel",
+      "title"
+    ]
+  ]
+}
