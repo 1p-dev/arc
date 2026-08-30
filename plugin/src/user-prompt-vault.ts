@@ -14,7 +14,7 @@ import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import {
   assertValidUserPromptCredentialName,
   InvalidCredentialNameError,
-} from "./user-prompt-credentials.js";
+} from "easy/plugin-sdk/easy-vault-tools";
 
 const USER_PROMPT_TAG = "user-prompt";
 const USER_SUPPLIED_TAG = "user-supplied";

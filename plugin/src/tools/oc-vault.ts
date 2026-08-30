@@ -34,7 +34,7 @@ import {
   generateVaultSecretValue,
   parseVaultGenerateSpec,
   type VaultGenerateSpec,
-} from "../vault-generate.js";
+} from "easy/plugin-sdk/easy-vault-tools";
 import {
   InvalidCredentialNameError,
   saveAgentImportedVaultCredential,

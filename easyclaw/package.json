@@ -473,6 +473,10 @@
       "types": "./dist/plugin-sdk/easy-tool-visibility.d.ts",
       "default": "./dist/plugin-sdk/easy-tool-visibility.js"
     },
+    "./plugin-sdk/easy-vault-tools": {
+      "types": "./dist/plugin-sdk/easy-vault-tools.d.ts",
+      "default": "./dist/plugin-sdk/easy-vault-tools.js"
+    },
     "./plugin-sdk/easy-voice": {
       "types": "./dist/plugin-sdk/easy-voice.d.ts",
       "default": "./dist/plugin-sdk/easy-voice.js"

@@ -7,7 +7,7 @@ import {
   type VaultMigrationClaim,
   type VaultService,
 } from "easy/plugin-sdk/vault";
-import { credentialsRoot, USER_PROMPT_CREDENTIAL_NAME_RE } from "./user-prompt-credentials.js";
+import { credentialsRoot, USER_PROMPT_CREDENTIAL_NAME_RE } from "easy/plugin-sdk/easy-vault-tools";
 import { saveUserPromptVaultCredential, userPromptVaultSourceId } from "./user-prompt-vault.js";
 
 const MAX_LEGACY_CREDENTIAL_BYTES = 1024 * 1024;

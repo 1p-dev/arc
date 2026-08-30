@@ -66,8 +66,11 @@ import {
   vaultAgentImportStore,
   vaultCaptureStore,
 } from "./vault-capture.js";
-import { vaultCorsHeaders, vaultRequestOrigin } from "./vault-cors.js";
-import { isDirectLoopbackVaultImport } from "./vault-import-http.js";
+import {
+  isDirectLoopbackVaultImport,
+  vaultCorsHeaders,
+  vaultRequestOrigin,
+} from "easy/plugin-sdk/easy-vault-tools";
 
 const { join, extname, resolve, sep, basename } = path;
 

@@ -20,7 +20,7 @@ import { createVaultAgentContext } from "./vault-access.js";
 import { getProject } from "easy/plugin-sdk/projects";
 import { getVaultBrokerControl } from "./vault-broker-control.js";
 import { vaultAgentImportStore, type VaultAgentImportStore } from "./vault-capture.js";
-import { assertValidUserPromptCredentialName } from "./user-prompt-credentials.js";
+import { assertValidUserPromptCredentialName } from "easy/plugin-sdk/easy-vault-tools";
 
 type VaultExecUseDependencies = {
   getService?: typeof getVaultService;

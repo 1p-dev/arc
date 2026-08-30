@@ -116,12 +116,12 @@ vi.mock("../../plugin/src/vault-capture.js", () => ({
   vaultCaptureStore: { consume: mocks.vaultCaptureStoreConsume },
 }));
 
-vi.mock("../../plugin/src/vault-cors.js", () => ({
+vi.mock("../../easyclaw/src/vault/cors.js", () => ({
   vaultCorsHeaders: mocks.vaultCorsHeaders,
   vaultRequestOrigin: mocks.vaultRequestOrigin,
 }));
 
-vi.mock("../../plugin/src/vault-import-http.js", () => ({
+vi.mock("../../easyclaw/src/vault/import-http.js", () => ({
   isDirectLoopbackVaultImport: vi.fn(),
 }));
 

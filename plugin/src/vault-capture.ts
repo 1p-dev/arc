@@ -5,7 +5,7 @@ import {
   type VaultItemKind,
   type VaultItemMetadata,
 } from "easy/plugin-sdk/vault";
-import { USER_PROMPT_CREDENTIAL_NAME_RE } from "./user-prompt-credentials.js";
+import { USER_PROMPT_CREDENTIAL_NAME_RE } from "easy/plugin-sdk/easy-vault-tools";
 
 export const VAULT_CAPTURE_MAX_BYTES = 1024 * 1024;
 export const VAULT_CAPTURE_TTL_MS = 2 * 60 * 1000;

@@ -110,12 +110,12 @@ vi.mock("../../plugin/src/vault-capture.js", () => ({
   vaultCaptureStore: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/vault-cors.js", () => ({
+vi.mock("../../easyclaw/src/vault/cors.js", () => ({
   vaultCorsHeaders: vi.fn(),
   vaultRequestOrigin: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/vault-import-http.js", () => ({
+vi.mock("../../easyclaw/src/vault/import-http.js", () => ({
   isDirectLoopbackVaultImport: vi.fn(),
 }));
 

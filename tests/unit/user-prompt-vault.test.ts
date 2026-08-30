@@ -18,7 +18,7 @@ import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js
 import { VaultService } from "../../easyclaw/src/vault/service.js";
 import { VaultStore } from "../../easyclaw/src/vault/store.js";
 import type { VaultAuthorizationContext } from "../../easyclaw/src/vault/types.js";
-import { InvalidCredentialNameError } from "../../plugin/src/user-prompt-credentials.js";
+import { InvalidCredentialNameError } from "../../easyclaw/src/vault/user-prompt-credentials.js";
 import {
   agentImportedVaultSourceId,
   saveAgentImportedVaultCredential,

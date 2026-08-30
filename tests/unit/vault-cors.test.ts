@@ -3,7 +3,7 @@ import {
   VAULT_ALLOW_LOOPBACK_ORIGINS_ENV,
   vaultCorsHeaders,
   vaultRequestOrigin,
-} from "../../plugin/src/vault-cors.js";
+} from "../../easyclaw/src/vault/cors.js";
 
 const originalFlag = process.env[VAULT_ALLOW_LOOPBACK_ORIGINS_ENV];
 

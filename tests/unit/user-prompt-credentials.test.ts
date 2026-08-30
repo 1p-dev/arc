@@ -22,7 +22,7 @@ import {
   saveUserPromptCredential,
   USER_PROMPT_CREDENTIAL_NAME_RE,
   assertValidUserPromptCredentialName,
-} from "../../plugin/src/user-prompt-credentials.js";
+} from "../../easyclaw/src/vault/user-prompt-credentials.js";
 
 const PLACEHOLDER = "not-a-real-secret-0000";
 

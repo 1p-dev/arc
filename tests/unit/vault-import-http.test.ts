@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { describe, expect, it } from "vitest";
-import { isDirectLoopbackVaultImport } from "../../plugin/src/vault-import-http.js";
+import { isDirectLoopbackVaultImport } from "../../easyclaw/src/vault/import-http.js";
 
 function request(overrides: {
   remoteAddress?: string;
