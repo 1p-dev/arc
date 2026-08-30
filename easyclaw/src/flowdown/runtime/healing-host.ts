@@ -16,9 +16,23 @@
  * while gateway-side callers read another, and healing would look
  * unregistered on a system that had registered it.
  *
- * First call wins. Registration happens once at boot, and a second registration
- * would mean two plugins claiming the same capability -- silently replacing the
- * first is the harder failure to see, so it is refused instead.
+ * First call wins, and a later call in the same process is a NO-OP.
+ *
+ * It refused a second registration until 2026-08-30, on the reasoning that two
+ * plugins claiming the capability should not silently replace one another.
+ * That reasoning was wrong about the shape of a boot: the plugin's `register()`
+ * runs more than once per process -- once per distinct loader cache key, plus
+ * the provider-snapshot pass -- so the second call is the SAME plugin
+ * registering again, 400 ms later. Throwing there failed `register()`, and a
+ * critical plugin that fails to register exits the gateway by design; deploy 63
+ * took mai down for eight minutes.
+ *
+ * There is no version of this that can tell the two situations apart. Every
+ * pass builds a fresh closure over its own `api`, so "the same host" cannot be
+ * object identity, and nothing else distinguishes a re-register from a rival.
+ * Between silently keeping the first host and refusing a boot, keeping the
+ * first host is plainly right: the hosts are equivalent, and the first one is
+ * already the one every caller has been reading.
  */
 
 import type { createPluginSubagentBackend } from "../../gateway/loopback/subagent-backend.js";
@@ -54,18 +68,16 @@ function slot(): HostSlot {
 }
 
 /**
- * Register the healing host. Called once, from plugin boot, with the plugin
- * api closed over. First call wins: a second registration is refused by name
- * rather than silently replacing the first.
+ * Register the healing host, from plugin boot, with the plugin api closed over.
+ * Safe to call on every `register()` pass: the first host wins and later calls
+ * in the same process do nothing.
  */
 export function registerFlowRuntimeHealingHost(host: FlowRuntimeHealingHost): void {
   const current = slot();
-  if (current.host) {
-    throw new Error(
-      "flow runtime healing host is already registered; a second registration would " +
-        "replace the first silently, so it is refused",
-    );
-  }
+  // Idempotent within a process: `register()` runs several times per boot and
+  // each pass calls this. Keeping the first host is not merely tolerable, it is
+  // what the callers have already been reading.
+  if (current.host) return;
   current.host = host;
 }
 

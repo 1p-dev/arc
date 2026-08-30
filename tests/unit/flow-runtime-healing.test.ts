@@ -8,6 +8,7 @@ import { createRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js
 import { requestFlowRunHealing } from "../../plugin/src/flowRuntimeHealing.js";
 import {
   clearFlowRuntimeHealingHostForTests,
+  getFlowRuntimeHealingHost,
   registerFlowRuntimeHealingHost,
 } from "../../easyclaw/src/flowdown/runtime/healing-host.js";
 import { createPluginSubagentBackend } from "easy/plugin-sdk/easy-gateway";
@@ -272,5 +273,41 @@ describe("healing with no host registered", () => {
 
     expect(kinds(run.id)).toContain("healing_requested");
     expect(kinds(run.id)).not.toContain("healing_unavailable");
+  });
+});
+
+describe("registering the healing host more than once in a process", () => {
+  /**
+   * `register()` runs several times per boot. Until 2026-08-30 the second
+   * registration threw, `register()` failed, and the gateway exited by design
+   * for a critical plugin: deploy 63, mai down for eight minutes.
+   */
+  it("keeps the first host and does not throw", () => {
+    clearFlowRuntimeHealingHostForTests();
+    const notices: string[] = [];
+    const first = {
+      createSubagentBackend: () => {
+        throw new Error("not called");
+      },
+      notifyOperator: async (message: string) => {
+        notices.push(message);
+      },
+      warn: () => {},
+    };
+    registerFlowRuntimeHealingHost(first);
+
+    expect(() =>
+      registerFlowRuntimeHealingHost({
+        createSubagentBackend: () => {
+          throw new Error("second host must not be used");
+        },
+        notifyOperator: async () => {
+          notices.push("second");
+        },
+        warn: () => {},
+      }),
+    ).not.toThrow();
+
+    expect(getFlowRuntimeHealingHost()).toBe(first);
   });
 });
