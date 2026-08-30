@@ -70,7 +70,7 @@ export async function releaseClaimsForTerminalWorker(params: {
     params.hookOutcome !== undefined
     && workerStatusFromHookOutcome(params.hookOutcome) === "failed";
 
-  const released: Array<{ jobId: string; taskId: string; reason: string }> = [];
+  const released: Array<{ jobId: string; taskId: string; title: string; reason: string }> = [];
 
   for (const task of claimed) {
     // When the row IS about this task the narrow contract above stands
@@ -93,7 +93,7 @@ export async function releaseClaimsForTerminalWorker(params: {
       agentId: task.assignedTo ?? "worker",
       message: reason.slice(0, 200),
     });
-    released.push({ jobId: task.jobId, taskId: task.id, reason });
+    released.push({ jobId: task.jobId, taskId: task.id, title: task.title, reason });
     log.warn(
       { evt: "task-released-on-worker-terminal", job: task.jobId, task: task.id, session: sessionKey },
       reason.slice(0, 200),
@@ -107,16 +107,23 @@ export async function releaseClaimsForTerminalWorker(params: {
   // Wake the coordinator with the TRUE reason, now, rather than leaving it to
   // discover a mislabelled reset a quarter of an hour later. Best-effort: a
   // wake failure must not strand the release that already happened.
-  for (const { jobId, taskId, reason } of released) {
+  //
+  // The wake is fire-and-forget (it schedules its own delivery and returns
+  // void), so there is nothing to await here; the try/catch covers the
+  // synchronous part, which is the auto-bump mark that stops the coordinator
+  // being told twice.
+  for (const { jobId, taskId, title, reason } of released) {
     try {
-      await wakeCoordinatorForTaskEvent({
+      wakeCoordinatorForTaskEvent({
         jobId,
         taskId,
-        event: "failed",
+        taskTitle: title,
+        eventType: "failed",
         reason,
         workerSessionKey: sessionKey,
-        ...(params.deliver ? { deliver: params.deliver } : {}),
-      } as never);
+        ...(params.deliver ? { sessionInputDeliver: params.deliver } : {}),
+        logger: log,
+      });
     } catch (err) {
       log.warn(
         { evt: "task-released-wake-failed", job: jobId, task: taskId },

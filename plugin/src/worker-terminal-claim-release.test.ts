@@ -365,33 +365,27 @@ describe("2666 a reused worker that dies still releases the task it held", () =>
 });
 
 /**
- * The wake half of #502, which does NOT work.
+ * The wake half of #502.
  *
- * `releaseClaimsForTerminalWorker` ends with "wake the coordinator with the
+ * `releaseClaimsForTerminalWorker` ends by waking the coordinator with the
  * TRUE reason, now, rather than leaving it to discover a mislabelled reset a
- * quarter of an hour later". It has never done so. The call was written with
+ * quarter of an hour later. For two releases it did not: the call passed
  * `event`/`deliver` where `wakeCoordinatorForTaskEvent` takes
  * `eventType`/`sessionInputDeliver`, with no `taskTitle` and no `logger`, and
- * an `as never` cast on the argument silenced every one of those type errors
- * (introduced with the feature in e5aa4788b, unchanged since). At runtime the
- * wake takes its "no session input" branch and dereferences the `logger` it
- * was never given, so it throws before it can deliver anything -- straight
- * into the caller's best-effort catch, which logs `task-released-wake-failed`
- * and moves on.
+ * an `as never` cast on the argument silenced all four type errors. At runtime
+ * the wake took its "no session input" branch and dereferenced the logger it
+ * was never given, so it threw before delivering anything, straight into the
+ * caller's best-effort catch. The release landed; the coordinator waited for
+ * the orchestrator's ~2-minute stale-active path instead of ~5 seconds --
+ * exactly the delay the wake was added to remove. Issue #652.
  *
- * Net effect: the release itself lands, and the coordinator still waits for
- * the orchestrator's ~2-minute stale-active path, which is exactly the delay
- * the wake was added to remove.
- *
- * These pin what happens TODAY so the fix commit flips them. Recorded in the
- * chunk 19 LOG; not fixed inside a move.
+ * These were pinned as the defect first, then flipped here.
  */
-describe("#502 the coordinator wake on release (defect, pinned as it stands)", () => {
+describe("#502 the coordinator wake on release", () => {
   const COORDINATOR = "agent:coordinator:502:run-502";
 
   function arrangeWithCoordinator(): void {
     arrangeClaimedTask();
-    // Give the wake a real target, so nothing else can explain its silence.
     getDb()
       .prepare(
         `INSERT INTO runs (id, jobId, instruction, createdAt, status, "order", coordinatorSessionKey)
@@ -400,10 +394,16 @@ describe("#502 the coordinator wake on release (defect, pinned as it stands)", (
       .run(JOB, new Date().toISOString(), COORDINATOR);
   }
 
-  it("does not deliver anything to the coordinator", async () => {
+  /** The wake schedules its delivery with setImmediate; let it land. */
+  const settle = () => new Promise<void>((resolve) => setImmediate(() => setImmediate(resolve)));
+
+  it("delivers the failure to the coordinator, with the worker's true reason", async () => {
     arrangeWithCoordinator();
-    const deliver = vi.fn(async () => ({ deliveryId: "d", status: "queued" as const }));
-    // The hook's own order: ledger verdict first, then the release reads it.
+    const sent: Array<{ sessionKey: string; input: { text: string } }> = [];
+    const deliver = vi.fn(async (params: { sessionKey: string; input: { text: string } }) => {
+      sent.push(params);
+      return { deliveryId: "d", status: "queued" as const };
+    });
     markWorkerEndedFromHook({
       targetSessionKey: WORKER_SESSION,
       runId: "run-502",
@@ -417,16 +417,19 @@ describe("#502 the coordinator wake on release (defect, pinned as it stands)", (
       hookError: TERMINAL_ERROR,
       deliver,
     });
+    await settle();
 
-    // The control: the release DID happen, so the wake's silence is the
-    // defect and not an untaken code path.
     expect(released).toEqual([{ jobId: JOB, taskId: TASK }]);
-    expect(deliver).not.toHaveBeenCalled();
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(sent[0]!.sessionKey).toBe(COORDINATOR);
+    expect(sent[0]!.input.text).toContain("[[oc:task-event]]");
+    expect(sent[0]!.input.text).toContain("ModelFallbackFailureError");
+    // The failed-event guidance, so the coordinator walks the recovery ladder
+    // rather than retrying straight back into the exhausted provider.
+    expect(sent[0]!.input.text).toContain("Follow the recovery ladder");
   });
 
-  it("does not suppress the worker's run-end announce either", async () => {
-    // The wake marks auto-bump on the worker so the coordinator is not told
-    // twice. It throws before reaching that line, so the mark is never set.
+  it("suppresses the worker's run-end announce, so the coordinator is told once", async () => {
     arrangeWithCoordinator();
     clearAutoBumpPending(WORKER_SESSION);
     markWorkerEndedFromHook({
@@ -440,8 +443,28 @@ describe("#502 the coordinator wake on release (defect, pinned as it stands)", (
       workerSessionKey: WORKER_SESSION,
       hookOutcome: "error",
       hookError: TERMINAL_ERROR,
+      deliver: vi.fn(async () => ({ deliveryId: "d", status: "queued" as const })),
     });
 
-    expect(peekAutoBumpPending(WORKER_SESSION)).toBe(false);
+    expect(peekAutoBumpPending(WORKER_SESSION)).toBe(true);
+  });
+
+  it("does not wake anyone when nothing was released", async () => {
+    // The control: the wake rides the release, so a worker that ended with no
+    // claim to free must not nudge a coordinator about nothing.
+    arrangeWithCoordinator();
+    getDb().prepare(`UPDATE tasks SET status = 'done' WHERE id = ?`).run(TASK);
+    const deliver = vi.fn(async () => ({ deliveryId: "d", status: "queued" as const }));
+
+    const released = await releaseClaimsForTerminalWorker({
+      workerSessionKey: WORKER_SESSION,
+      hookOutcome: "error",
+      hookError: TERMINAL_ERROR,
+      deliver,
+    });
+    await settle();
+
+    expect(released).toEqual([]);
+    expect(deliver).not.toHaveBeenCalled();
   });
 });
