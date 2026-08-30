@@ -86,7 +86,7 @@ export type AgentManagementHost = {
  *   - `agent.sandbox.list` — cheap sandbox-agent id list for UI overlays
  *   - `agent.templates.list / .get` — gallery + per-template detail
  *   - `agent.createFromTemplate` — wraps agent_create with template body
- *   - `forge.session.activate / .state / .deactivate` — Forge UI session state
+ *   - `forge.session.activate / .deactivate` — Forge UI session state
  *   - `flowEditor.session.activate` — pre-load flowdown skill for editor
  *   - `agent.forge.commit` — the big one (~400 lines): commit an AgentDraft,
  *     creating workspace + ROLE.md + KNOWLEDGE + skills + tags + skill install

@@ -467,8 +467,8 @@ export function registerSkillsRpcs(
 }
 
 /**
- * Core handlers since plugin-migration chunk 23 (cutover batch 1): the nine
- * skills.* and project.skills.* names in one map, bodies verbatim through the
+ * Core handlers since plugin-migration chunk 23 (cutover batch 1): the
+ * thirteen skills.* and project.skills.* names in one map, bodies verbatim through the
  * registrar above. `deps` exists for the contract suites; production takes
  * the defaults -- the canon's bundled root (the roots step), the gateway's
  * own workspace resolver and a subsystem logger.

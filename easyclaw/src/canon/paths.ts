@@ -86,9 +86,11 @@ export function resolveEasyConfigPath(env: Env = process.env): string {
 
 /**
  * The config home under the effective home (`EASY_HOME`, else `OPENCLAW_HOME`,
- * else HOME, else the OS home): an existing `~/.easy`, else `~/.openclaw`. NOT
- * the state dir: on a k8s tenant the two diverge, and mixing them up stays
- * invisible until it reaches one.
+ * else HOME, else the OS home): an existing `~/.openclaw` first, `~/.easy`
+ * only when it alone exists, `~/.openclaw` again when neither does
+ * (`config-path.ts`'s resolvePreferredConfigHome). NOT the state dir: on a
+ * k8s tenant the two diverge, and mixing them up stays invisible until it
+ * reaches one.
  */
 export function resolveEasyConfigHome(
   env: Env = process.env,
