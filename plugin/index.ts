@@ -22,7 +22,7 @@ import { installWorkerLedgerHooks } from "easy/plugin-sdk/easy-jobs-orchestratio
 
 // RPC groups (one module per `<namespace>.*`)
 import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";
-import { registerJobRpcs } from "./src/rpc/job.js";
+import { registerJobRpcs } from "easy/plugin-sdk/easy-jobs-orchestration";
 import { registerAgentManagementRpcs } from "easy/plugin-sdk/easy-agent-management";
 import { createAgentFromSpec } from "easy/plugin-sdk/easy-forge-creation";
 import { refreshSkillIndex } from "./src/skills-sync.js";

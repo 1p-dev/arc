@@ -1,73 +1,32 @@
 import { randomUUID } from "crypto";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
+import type { OpenClawPluginApi } from "../plugins/types.js";
+import { getTaggedLogger } from "../logging/tagged-log.js";
 
-import type { MailboxMessage, Run, WorkspaceRef } from "easy/plugin-sdk/easy-orchestration";
-import {
-  appendActivity,
-  appendJobRunId,
-  buildActivity,
-  clearJobs,
-  deleteJob,
-  deleteRun,
-  getJob,
-  insertRun,
-  listActivities,
-  countActiveRuns,
-  listJobs,
-  listJobSessions,
-  listJobsPaged,
-  listMessages,
-  listRuns,
-  listTasks,
-  listTasksByAgent,
-  listJobsView,
-  type JobView,
-  saveJob,
-  saveMessages,
-  saveTasks,
-  toJobSummary,
-  updateRun,
-} from "easy/plugin-sdk/easy-jobs";
-import {
-  backfillRunSessionKeys,
-  buildJobResumePrompt,
-  clearOperatorAttention,
-  deriveRunStatus,
-  ensureJobWorkspace,
-  ensureJobWorkspaceSelection,
-  makeCoordinationSessionKey,
-  normaliseLocalPath,
-  resumeBudgetExhausted,
-  workspaceErrorMessage,
-  orderJobRuns,
-} from "easy/plugin-sdk/easy-jobs-core";
-import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
-import { resumeJob } from "easy/plugin-sdk/easy-jobs-orchestration";
-import { createTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
-import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
-import {
-  workspaceFindByLocalPath,
-  ensureNamedWorkspaceForLocalPath,
-} from "easy/plugin-sdk/easy-workspaces";
-import {
-  listWorkspaceDirectory,
-  readWorkspaceFileForDownload,
-  searchWorkspace,
-  writeWorkspaceFileFromBase64,
-  maybeRecordUpload,
-  base64ByteLength,
-} from "easy/plugin-sdk/easy-workspaces";
-import {
-  emitJobDeleted,
-  emitJobUpdated,
-  emitWorkspaceFilesUpdated,
-} from "easy/plugin-sdk/easy-domain-events";
-import { findOwningWorkspaceIdForLocalPath } from "easy/plugin-sdk/easy-search";
-import { createTaskAddTool } from "easy/plugin-sdk/easy-job-tools";
-import { projectMembershipSet } from "easy/plugin-sdk/projects";
-import { projectIdsForJobNotifications } from "easy/plugin-sdk/easy-operator-channel";
+import type { MailboxMessage, Run, WorkspaceRef } from "../orchestration/types.js";
+import { appendActivity, buildActivity, listActivities } from "./store/activities.js";
+import { listJobsView, type JobView } from "./store/job-views.js";
+import { clearJobs, deleteJob, deleteRun, getJob, countActiveRuns, listJobs, listJobsPaged, saveJob, toJobSummary } from "./store/jobs.js";
+import { listMessages, saveMessages } from "./store/mailbox.js";
+import { appendJobRunId, insertRun, listRuns, updateRun } from "./store/runs.js";
+import { listJobSessions } from "./store/task-sessions.js";
+import { listTasks, listTasksByAgent, saveTasks } from "./store/tasks.js";
+import { backfillRunSessionKeys, ensureJobWorkspace, ensureJobWorkspaceSelection, makeCoordinationSessionKey, normaliseLocalPath, workspaceErrorMessage } from "./model/coordination-context.js";
+import { buildJobResumePrompt } from "./model/prompt.js";
+import { orderJobRuns } from "./model/run-order.js";
+import { clearOperatorAttention, deriveRunStatus, resumeBudgetExhausted } from "./model/safety.js";
+import { withJobLock } from "./orchestrator/job-mutex.js";
+import { resumeJob } from "./orchestrator/orchestrator.js";
+import { createTaggedLogger } from "../logging/tagged-log.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { getEasyBuildInfo as getBuildInfo } from "../platform/build-info.js";
+import { workspaceFindByLocalPath, ensureNamedWorkspaceForLocalPath } from "../workspaces/manager.js";
+import { listWorkspaceDirectory, readWorkspaceFileForDownload, searchWorkspace, writeWorkspaceFileFromBase64 } from "../workspaces/files.js";
+import { maybeRecordUpload, base64ByteLength } from "../workspaces/large-upload-tracker.js";
+import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
+import { findOwningWorkspaceIdForLocalPath } from "../search/search-documents.js";
+import { createTaskAddTool } from "../agents/tools/jobs/task-add.js";
+import { projectMembershipSet } from "../projects/store.js";
+import { projectIdsForJobNotifications } from "../projects/notification-projects.js";
 
 /**
  * Register every `job.*` gateway method plus the closely-related `agent.tasks`

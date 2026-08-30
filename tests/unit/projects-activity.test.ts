@@ -10,7 +10,7 @@ import {
   projectIdsForJobNotifications,
   projectIdForOperatorRequest,
 } from "../../easyclaw/src/projects/notification-projects.js";
-import { filterOperatorInboxJobsByProject } from "../../plugin/src/rpc/job.js";
+import { filterOperatorInboxJobsByProject } from "../../easyclaw/src/jobs/rpc-job.js";
 
 let directory: string;
 
