@@ -18,6 +18,27 @@
  * refused by name, as at registration; and a genuinely different set of
  * discovery inputs (another workspace) is a second registration, which is the
  * control that the counter counts.
+ *
+ * THE NAMED EXTRA REGISTRATIONS (verify-67 D1, 2026-08-30). A boot may run
+ * more than one full register() and still be by design; each has a pin here:
+ *   1. an activating caller after a snapshot-first build whose globals were
+ *      suppressed (the rebuild that installs them);
+ *   2. an activating caller with `cache: false` (fresh discovery after a
+ *      runtime install);
+ *   3. the deferred-configured-channel full load: the gateway's boot pass
+ *      loads with `preferSetupRuntimeForChannelPlugins: true` so configured
+ *      channel plugins register setup-runtime and listen comes up fast, and
+ *      the reload before sidecars (`server.impl.ts`, "the last full wiring")
+ *      passes the flag as false. The flag decides each candidate's
+ *      registrationMode, mode is baked into a generation's shared records, so
+ *      the two loads are two generations BY KEY and the reload is a full
+ *      register() -- the third `[plugin] build:` on a boot with configured
+ *      channels, landing wherever the concurrent bootTime steps happen to be
+ *      (on mai, inside the sandbox-cli step; adjacency, not causation --
+ *      `agent create --no-register` leaves openclaw.json alone by design).
+ *      Collapsing it to an in-place mode upgrade of just the channel
+ *      candidates is possible but is registry surgery on shared records;
+ *      recorded, not done, while the plugin path is being retired.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -334,5 +355,33 @@ describe("the plugin loader registers each plugin once per process", () => {
     const handle = await startPluginServices({ registry: served as any, config: {} as any });
     expect(registers(svc.startCounter)).toBe(1);
     await handle.stop();
+  });
+
+  it("treats the deferred-channel reload as its own generation: the named third registration", () => {
+    // The gateway's boot pass prefers setup-runtime for configured channel
+    // plugins (listen first), and the reload before sidecars asks for the full
+    // modes. The flag decides each candidate's registrationMode and mode is
+    // baked into a generation's shared records, so the reload is a second
+    // full register() BY KEY -- for every plugin, channel or not. This is
+    // verify-67's D1, attributed: the third `[plugin] build:` on a boot with
+    // configured channels comes from this call shape, and it is stable -- a
+    // repeat of the reload's own shape registers nothing further.
+    const { file, counter } = writeCountingPlugin(path.join(root, "deferred"), "deferred");
+    const config = { plugins: { load: { paths: [file] }, allow: ["deferred"] } };
+
+    const bootPass = loadOpenClawPlugins({ config, preferSetupRuntimeForChannelPlugins: true });
+    expect(registers(counter)).toBe(1);
+
+    const reload = loadOpenClawPlugins({ config });
+    expect(registers(counter)).toBe(2);
+    expect(reload).not.toBe(bootPass);
+    // The reload's generation is what the gateway serves from here on.
+    expect(getActivePluginRegistry()).toBe(reload);
+
+    // Stable: the reload's shape again -- and the boot shape again -- register
+    // nothing further; both generations stand.
+    loadOpenClawPlugins({ config });
+    loadOpenClawPlugins({ config, preferSetupRuntimeForChannelPlugins: true });
+    expect(registers(counter)).toBe(2);
   });
 });
