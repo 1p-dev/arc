@@ -9,7 +9,7 @@ import {
   saveMessages,
   updateRun,
 } from "easy/plugin-sdk/easy-jobs";
-import { withJobLock } from "../job-mutex.js";
+import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
 import {
   classifyTerminal,
   clearOperatorAttention,

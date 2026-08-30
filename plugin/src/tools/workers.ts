@@ -5,7 +5,7 @@ import {
   markWorkerTerminal,
   type ListWorkerRunsParams,
 } from "easy/plugin-sdk/easy-jobs";
-import { terminationStateFromStops } from "./termination-state.js";
+import { terminationStateFromStops } from "easy/plugin-sdk/easy-jobs-core";
 
 type SubagentRunFn = (params: {
   sessionKey: string;

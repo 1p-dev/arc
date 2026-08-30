@@ -25,7 +25,7 @@ import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
 import { createWorkerCancelTool } from "../../plugin/src/tools/workers.js";
 import { recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
 import { saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
-import { terminationStateFromStops } from "../../plugin/src/tools/termination-state.js";
+import { terminationStateFromStops } from "easy/plugin-sdk/easy-jobs-core";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-termination-contract";

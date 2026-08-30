@@ -15,14 +15,14 @@ import {
   updateTaskFields,
   updateRun,
 } from "easy/plugin-sdk/easy-jobs";
-import { withJobLock } from "./job-mutex.js";
-import { resolveJobOperatorSession } from "./job-operator-address.js";
+import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
 import {
   buildJobResumePrompt,
   classifyTerminal,
   clearOperatorAttention,
   ensureJobWorkspace,
   makeCoordinationSessionKey,
+  resolveJobOperatorSession,
   resolveMaxResumeAttempts,
   resumeBudgetExhausted,
   transcriptAgeMs,

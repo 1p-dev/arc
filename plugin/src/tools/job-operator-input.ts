@@ -24,9 +24,9 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { resolveJobOperatorSession } from "../job-operator-address.js";
+import { resolveJobOperatorSession } from "easy/plugin-sdk/easy-jobs-core";
 
-import { withJobLock } from "../job-mutex.js";
+import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
 import {
   getJob,
   listActivities,

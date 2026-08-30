@@ -8,10 +8,14 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { appendJobRunId, getJob, insertRun, saveJob } from "easy/plugin-sdk/easy-jobs";
-import { reactivateJobIfNeeded } from "../../plugin/src/tools/reactivate-job.js";
-import type { Job, Run } from "easy/plugin-sdk/easy-orchestration";
+import {
+  closeOrchestrationDb as closeDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { getJob, saveJob } from "../store/jobs.js";
+import { appendJobRunId, insertRun } from "../store/runs.js";
+import { reactivateJobIfNeeded } from "./reactivate.js";
+import type { Job, Run } from "../../orchestration/types.js";
 
 function mkJob(over: Partial<Job> = {}): Job {
   return {

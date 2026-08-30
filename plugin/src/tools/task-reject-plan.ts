@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { TaskRejectPlanInput } from "easy/plugin-sdk/easy-tool-registry";
 import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, updateTaskFields } from "easy/plugin-sdk/easy-jobs";
-import { planLifecycleRejection } from "./task-plan-routing.js";
+import { planLifecycleRejection } from "easy/plugin-sdk/easy-jobs-core";
 import type { MailboxMessage } from "easy/plugin-sdk/easy-orchestration";
 
 export function createTaskRejectPlanTool(agentId?: string) {

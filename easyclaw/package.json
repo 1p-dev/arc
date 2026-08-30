@@ -357,6 +357,10 @@
       "types": "./dist/plugin-sdk/easy-jobs-core.d.ts",
       "default": "./dist/plugin-sdk/easy-jobs-core.js"
     },
+    "./plugin-sdk/easy-jobs-orchestration": {
+      "types": "./dist/plugin-sdk/easy-jobs-orchestration.d.ts",
+      "default": "./dist/plugin-sdk/easy-jobs-orchestration.js"
+    },
     "./plugin-sdk/easy-knowledge": {
       "types": "./dist/plugin-sdk/easy-knowledge.d.ts",
       "default": "./dist/plugin-sdk/easy-knowledge.js"

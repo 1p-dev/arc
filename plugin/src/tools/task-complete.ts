@@ -9,9 +9,10 @@ import {
   classifyTerminal,
   clearOperatorAttention,
   hasPendingOperatorWork,
+  authoriseTaskMutation,
+  refusedContent,
 } from "easy/plugin-sdk/easy-jobs-core";
-import { withJobLock } from "../job-mutex.js";
-import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
+import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
 import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
 import { markWorkerTerminal, workerCancellationRequested } from "easy/plugin-sdk/easy-jobs";
 

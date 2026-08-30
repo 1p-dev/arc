@@ -6,8 +6,8 @@ import {
   deriveRunStatus,
   MAX_LISTED_PLAN_ITEMS,
   readJobPlanProgress,
+  orderJobRuns,
 } from "easy/plugin-sdk/easy-jobs-core";
-import { orderJobRuns } from "../job-runs.js";
 import {
   ENGAGEMENT_WINDOW_MS,
   lastOperatorMessageMs,

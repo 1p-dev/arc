@@ -474,7 +474,7 @@ describe("agent tool allowlists", () => {
 
     it("HAS worker-side task verbs (the worker's own lane)", () => {
       // task_add stays on workers despite being coord-typical: the lane
-      // guard in plugin/src/tools/task-authorise.ts refuses cross-lane
+      // guard in easyclaw/src/jobs/model/task-authorise.ts refuses cross-lane
       // adds server-side, and within-lane no worker skill calls task_add.
       for (const t of ["task_complete", "task_fail", "task_drop", "task_link_session"]) {
         expect(WORKER_TOOLS).toContain(t);

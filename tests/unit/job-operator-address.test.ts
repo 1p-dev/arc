@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { buildJobCancellationTurn, buildJobCompletionTurn } from "../../plugin/src/job-completion-turn.js";
-import { resolveJobOperatorSession } from "../../plugin/src/job-operator-address.js";
+import { resolveJobOperatorSession } from "easy/plugin-sdk/easy-jobs-core";
 import { getJob, saveJob } from "easy/plugin-sdk/easy-jobs";
 import { createJobProvideInputTool, createJobRequestInputTool } from "../../plugin/src/tools/job-operator-input.js";
 import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";

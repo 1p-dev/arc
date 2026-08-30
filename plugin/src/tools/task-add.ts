@@ -1,11 +1,10 @@
 import { randomUUID } from "crypto";
 import { TaskAddInput } from "easy/plugin-sdk/easy-tool-registry";
 import { appendActivity, buildActivity, getJob, listRuns, listTasks, insertRun, updateRun, appendJobRunId, insertTask } from "easy/plugin-sdk/easy-jobs";
-import { withJobLock } from "../job-mutex.js";
+import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { authoriseRunMutation, refusedContent } from "./task-authorise.js";
+import { authoriseRunMutation, refusedContent, reactivateJobIfNeeded } from "easy/plugin-sdk/easy-jobs-core";
 import type { Run, Task } from "easy/plugin-sdk/easy-orchestration";
-import { reactivateJobIfNeeded } from "./reactivate-job.js";
 
 const log = getTaggedLogger("task-add");
 

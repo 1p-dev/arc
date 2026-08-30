@@ -40,8 +40,9 @@ import {
   normaliseLocalPath,
   resumeBudgetExhausted,
   workspaceErrorMessage,
+  orderJobRuns,
 } from "easy/plugin-sdk/easy-jobs-core";
-import { withJobLock } from "../job-mutex.js";
+import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
 import { resumeJob } from "../orchestrator.js";
 import { createTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
@@ -67,7 +68,6 @@ import { findOwningWorkspaceIdForLocalPath } from "easy/plugin-sdk/easy-search";
 import { createTaskAddTool } from "../tools/task-add.js";
 import { projectMembershipSet } from "easy/plugin-sdk/projects";
 import { projectIdsForJobNotifications } from "easy/plugin-sdk/easy-operator-channel";
-import { orderJobRuns } from "../job-runs.js";
 
 /**
  * Register every `job.*` gateway method plus the closely-related `agent.tasks`

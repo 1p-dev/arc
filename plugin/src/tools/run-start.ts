@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { RunStartInput, COORDINATOR_AGENT_ID } from "easy/plugin-sdk/easy-tool-registry";
 import { getJob, listRuns, saveJob, updateRun, saveTasks, listTasks, appendActivity, buildActivity, appendJobRunId } from "easy/plugin-sdk/easy-jobs";
-import { withJobLock } from "../job-mutex.js";
+import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
 import { makeCoordinationSessionKey } from "easy/plugin-sdk/easy-jobs-core";
 import type { Run, Task } from "easy/plugin-sdk/easy-orchestration";
 

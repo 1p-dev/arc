@@ -12,11 +12,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import {
-  planLifecycleRejection,
-  type PlanLifecycleAction,
-} from "../../plugin/src/tools/task-plan-routing.js";
-import type { Task } from "easy/plugin-sdk/easy-orchestration";
+import { planLifecycleRejection, type PlanLifecycleAction } from "./plan-routing.js";
+import type { Task } from "../../orchestration/types.js";
 
 const STATUSES: Task["status"][] = [
   "pending",

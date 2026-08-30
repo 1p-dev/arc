@@ -12,22 +12,22 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { saveJob, saveRuns } from "easy/plugin-sdk/easy-jobs";
-import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
-
 import {
-  authoriseRunMutation,
-  authoriseTaskMutation,
-  refusedContent,
-} from "../../plugin/src/tools/task-authorise.js";
+  closeOrchestrationDb as closeDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { saveJob } from "../store/jobs.js";
+import { saveRuns } from "../store/runs.js";
+import type { Job, Run, Task } from "../../orchestration/types.js";
+
+import { authoriseRunMutation, authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import {
   dropTempStore,
   makeTempStoreDir,
   mkJob,
   mkRun,
   mkTask,
-} from "../../easyclaw/src/jobs/store/store-test-support.js";
+} from "../store/store-test-support.js";
 
 const JOB = "job-lane-guard";
 const COORD = "agent:coord:job-lane-guard:run-1";
@@ -45,7 +45,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   closeDb();
-  setDbPathForTests(undefined);
+  setDbPathForTests(null);
   dropTempStore(dir);
   dir = undefined;
 });

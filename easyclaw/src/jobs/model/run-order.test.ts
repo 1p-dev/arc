@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { orderJobRuns } from "../../plugin/src/job-runs.js";
-import type { Run } from "easy/plugin-sdk/easy-orchestration";
+import { orderJobRuns } from "./run-order.js";
+import type { Run } from "../../orchestration/types.js";
 
 function run(id: string, createdAt: string): Run {
   return {

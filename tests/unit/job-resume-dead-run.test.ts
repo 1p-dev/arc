@@ -250,7 +250,7 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     // touching the runs and tasks underneath, which is the exact state that
     // made the old revive gate skip and the resume dead-end.
     const { createJobCancelTool } = await import("../../plugin/src/tools/job-cancel.js");
-    const { reactivateJobIfNeeded } = await import("../../plugin/src/tools/reactivate-job.js");
+    const { reactivateJobIfNeeded } = await import("easy/plugin-sdk/easy-jobs-core");
     const { createJobResumeTool } = await import("../../plugin/src/tools/job-resume.js");
     const { listTasks } = await import("easy/plugin-sdk/easy-jobs");
 

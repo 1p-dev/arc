@@ -1,6 +1,6 @@
-import { saveJob } from "easy/plugin-sdk/easy-jobs";
-import { clearOperatorAttention, clearTerminalNotifications } from "easy/plugin-sdk/easy-jobs-core";
-import type { Job } from "easy/plugin-sdk/easy-orchestration";
+import { saveJob } from "../store/jobs.js";
+import { clearOperatorAttention, clearTerminalNotifications } from "./safety.js";
+import type { Job } from "../../orchestration/types.js";
 
 /**
  * Re-open a non-active job because new work (a follow-up / revision task or a

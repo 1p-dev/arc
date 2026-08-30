@@ -29,7 +29,7 @@
 // configured. It told the caller to set the value that was already failing.
 //
 // So this module owns exec's host routing as one pure function (context in,
-// decision out), following plugin/src/tools/task-plan-routing.ts and the rule
+// decision out), following easyclaw/src/jobs/model/plan-routing.ts and the rule
 // that fix drew out: a refusal an agent drives is a routing decision, not an
 // error message. Every refusal names a next action, and the contradiction is
 // its own named condition so the caller escalates instead of retrying.

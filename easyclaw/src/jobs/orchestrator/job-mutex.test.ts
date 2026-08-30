@@ -13,7 +13,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { withJobLock } from "../../plugin/src/job-mutex.js";
+import { withJobLock } from "./job-mutex.js";
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 

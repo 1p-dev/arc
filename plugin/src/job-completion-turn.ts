@@ -1,5 +1,5 @@
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
-import { resolveJobOperatorSession } from "./job-operator-address.js";
+import { resolveJobOperatorSession } from "easy/plugin-sdk/easy-jobs-core";
 
 export type SessionInputDeliver = (params: {
   sessionKey: string;

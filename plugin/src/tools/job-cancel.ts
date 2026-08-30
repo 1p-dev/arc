@@ -18,7 +18,7 @@ import {
   type JobCancellationTurnResult,
   type SessionInputDeliver,
 } from "../job-completion-turn.js";
-import { terminationStateFromStops } from "./termination-state.js";
+import { terminationStateFromStops } from "easy/plugin-sdk/easy-jobs-core";
 
 /**
  * Why a target was never signalled when the caller wired no way to signal it.
