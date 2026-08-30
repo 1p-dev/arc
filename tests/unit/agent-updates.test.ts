@@ -13,8 +13,8 @@
  * agent notes to every agent that has not had them), the `applied_updates`
  * record that survives a re-scan, completion moving a note under `completed/`
  * with a timestamp prefix (a system note at once, an agent note once no agent
- * is still waiting for it), the empty answers, and the boot-time directory
- * creation as it stands today.
+ * is still waiting for it), the empty answers, and that boot fabricates no
+ * directories (ruling R7, 2026-08-30).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
@@ -143,10 +143,17 @@ describe("the silent update channel", () => {
     expect(await consumeUpdatesForAgent("main", true)).toBeUndefined();
   });
 
-  it("creates the updates tree at boot (the behaviour as it stands; retired in the R7 commit)", async () => {
+  it("fabricates no directories at boot (R7); completion still creates completed/", async () => {
+    // Nothing ships an updates tree, so a boot over an absent one must leave
+    // the filesystem exactly as it found it.
     await initUpdates(["main"], log, updatesDir);
-    for (const dir of ["system", "agent", "system/completed", "agent/completed"]) {
-      expect(fs.existsSync(path.join(updatesDir, dir)), dir).toBe(true);
-    }
+    expect(fs.existsSync(updatesDir)).toBe(false);
+    expect(hasPendingUpdates()).toBe(false);
+    // Control that the fixture root is writable at all, so the assertion
+    // above cannot pass by permission accident.
+    fs.mkdirSync(path.join(root, "control"));
+    expect(fs.existsSync(path.join(root, "control"))).toBe(true);
+    // Completion-time creation is untouched: delivering a note still moves it
+    // under completed/ (pinned above in the delivery case).
   });
 });

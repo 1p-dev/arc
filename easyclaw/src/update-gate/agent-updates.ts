@@ -118,13 +118,6 @@ function recordApplied(filename: string, type: UpdateType, agentId: string): voi
 
 // ── Scanning ─────────────────────────────────────────────────────────
 
-async function ensureDirs(): Promise<void> {
-  for (const type of ["system", "agent"] as UpdateType[]) {
-    await fs.mkdir(typeDir(type), { recursive: true });
-    await fs.mkdir(completedDir(type), { recursive: true });
-  }
-}
-
 async function scanDir(type: UpdateType): Promise<PendingUpdate[]> {
   const dir = typeDir(type);
   let entries: string[];
@@ -201,7 +194,11 @@ export async function initUpdates(
 ): Promise<void> {
   if (log) state.logger = log;
   state.updatesDir = updatesRoot;
-  await ensureDirs();
+  // No boot mkdir (ruling R7, 2026-08-30): nothing ships an updates tree, so
+  // the old ensureDirs only fabricated empty {system,agent}/completed
+  // directories under the resolved bundled-plugin dir on every boot, a path
+  // that is not this module's to write on an image. A missing tree scans as
+  // nothing pending; completion still creates completed/ when it moves a note.
 
   const allSystemUpdates = await scanDir("system");
   const allAgentUpdates = await scanDir("agent");
