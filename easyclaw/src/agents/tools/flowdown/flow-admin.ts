@@ -31,18 +31,21 @@ export function createListFlowsTool(context: WorkspaceCallerContext = {}) {
     parameters: ListFlowsInput,
     async execute(_id: string, params: Record<string, unknown>) {
       try {
-        const requestedWorkspaceId = typeof params.workspaceId === "string"
-          ? params.workspaceId.trim() || undefined
-          : undefined;
+        const requestedWorkspaceId =
+          typeof params.workspaceId === "string"
+            ? params.workspaceId.trim() || undefined
+            : undefined;
         const resolvedWorkspaceId = requestedWorkspaceId
           ? (await requireWorkspaceAccess(requestedWorkspaceId, context, "use")).workspace.id
           : undefined;
         const allowedWorkspaceIds = resolvedWorkspaceId
           ? new Set([resolvedWorkspaceId])
           : new Set((await listAccessibleWorkspaces(context)).map(({ workspace }) => workspace.id));
-        const flows = (await listFlows({
-          workspaceId: resolvedWorkspaceId,
-        })).filter((flow) => allowedWorkspaceIds.has(flow.workspaceId));
+        const flows = (
+          await listFlows({
+            workspaceId: resolvedWorkspaceId,
+          })
+        ).filter((flow) => allowedWorkspaceIds.has(flow.workspaceId));
         return ok({ count: flows.length, flows: flows.map(slim) });
       } catch (e) {
         return err("list_failed", e instanceof Error ? e.message : String(e));

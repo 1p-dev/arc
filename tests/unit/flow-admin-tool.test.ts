@@ -29,7 +29,10 @@ vi.mock("../../easyclaw/src/workspaces/access.js", async (importOriginal) => ({
   listAccessibleWorkspaces,
 }));
 
-import { createListFlowsTool, ListFlowsInput } from "../../easyclaw/src/agents/tools/flowdown/flow-admin.js";
+import {
+  createListFlowsTool,
+  ListFlowsInput,
+} from "../../easyclaw/src/agents/tools/flowdown/flow-admin.js";
 
 const flow = (name: string, workspaceId: string) => ({
   name,

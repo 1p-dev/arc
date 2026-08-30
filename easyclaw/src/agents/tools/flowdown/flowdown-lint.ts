@@ -1,30 +1,15 @@
-import nodePath from "node:path";
-import type { PluginRuntime } from "../../../plugins/runtime/types.js";
-import {
-  easyConfigHomePath as configHomePath,
-  resolveEasyConfigHome as getConfigHome,
-} from "../../../canon/paths.js";
 import nodeFs from "node:fs";
-import { parseFlow } from "../../../flowdown/lib/parser.js";
-import { runPass1 } from "../../../flowdown/lib/pass1.js";
-import type { ParsedFlow, LintResult } from "../../../flowdown/lib/types.js";
-import { formatJSON } from "../../../flowdown/lib/format.js";
-import { buildPass2SystemPrompt, parsePass2Response } from "../../../flowdown/lib/pass2.js";
-import { workspaceGet } from "../../../workspaces/manager.js";
+import nodePath from "node:path";
 import { getAllAgentProfiles } from "../../../agents/registry/profiles.js";
 import { isAgentSandboxed } from "../../../agents/sandbox/sandboxed-agents.js";
-import { listProjectSkills } from "../../../projects/skills-store.js";
 import {
   resolveActiveProjectId,
   type SkillResolutionContext,
 } from "../../../agents/skills/resolution.js";
-import { listTools as listRegisteredTools } from "../registry/catalog.js";
 import {
-  isPathWithinWorkspace,
-  requireWorkspacePathAccess,
-  type WorkspaceCallerContext,
-} from "../../../workspaces/access.js";
-import { resolveWorkspaceIdForLocalPathSync } from "../../../jobs/model/coordination-context.js";
+  easyConfigHomePath as configHomePath,
+  resolveEasyConfigHome as getConfigHome,
+} from "../../../canon/paths.js";
 import { inspectFlowdownOperatorPreflight } from "../../../flowdown/builds/operator-preflight.js";
 import {
   completeFlowdownSemanticLint,
@@ -33,6 +18,21 @@ import {
   type FlowdownSemanticLintRecord,
   type FlowdownSemanticLintStatus,
 } from "../../../flowdown/builds/semantic-lint-registry.js";
+import { formatJSON } from "../../../flowdown/lib/format.js";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
+import { runPass1 } from "../../../flowdown/lib/pass1.js";
+import { buildPass2SystemPrompt, parsePass2Response } from "../../../flowdown/lib/pass2.js";
+import type { ParsedFlow, LintResult } from "../../../flowdown/lib/types.js";
+import { resolveWorkspaceIdForLocalPathSync } from "../../../jobs/model/coordination-context.js";
+import type { PluginRuntime } from "../../../plugins/runtime/types.js";
+import { listProjectSkills } from "../../../projects/skills-store.js";
+import {
+  isPathWithinWorkspace,
+  requireWorkspacePathAccess,
+  type WorkspaceCallerContext,
+} from "../../../workspaces/access.js";
+import { workspaceGet } from "../../../workspaces/manager.js";
+import { listTools as listRegisteredTools } from "../registry/catalog.js";
 
 type FlowdownLintRuntime = Pick<PluginRuntime, "preparedAgentTask">;
 
@@ -44,15 +44,15 @@ type FlowdownLintRuntime = Pick<PluginRuntime, "preparedAgentTask">;
  * when a new channel plugin ships.
  */
 const KNOWN_CHANNEL_KINDS = [
-  "operator",   // resolves through the contacts directory + urgency
-  "email",      // IMAP/SMTP, channel-plugin layer
-  "telegram",   // Telegram bot
-  "whatsapp",   // WhatsApp Business
-  "slack",      // Slack
-  "web",        // in-app web channel (generic browser delivery)
-  "webhook",    // HTTP push
-  "session",    // bound LLM session (mediator pattern)
-  "contact",    // resolved via contacts directory
+  "operator", // resolves through the contacts directory + urgency
+  "email", // IMAP/SMTP, channel-plugin layer
+  "telegram", // Telegram bot
+  "whatsapp", // WhatsApp Business
+  "slack", // Slack
+  "web", // in-app web channel (generic browser delivery)
+  "webhook", // HTTP push
+  "session", // bound LLM session (mediator pattern)
+  "contact", // resolved via contacts directory
 ];
 
 /**
@@ -60,7 +60,7 @@ const KNOWN_CHANNEL_KINDS = [
  * same reason as channels. Most flows never reference these directly.
  */
 const KNOWN_SERVICE_KINDS = [
-  "job-runner",  // implicit when a flow uses RUN JOB
+  "job-runner", // implicit when a flow uses RUN JOB
 ];
 
 /**
@@ -102,17 +102,25 @@ export async function listInstalledSkillNames(
         roots.push(configHomePath(e.name));
       }
     }
-  } catch { /* no .openclaw dir; nothing to add */ }
+  } catch {
+    /* no .openclaw dir; nothing to add */
+  }
 
   for (const root of roots) {
     let entries: nodeFs.Dirent[];
-    try { entries = nodeFs.readdirSync(root, { withFileTypes: true }); }
-    catch { continue; }
+    try {
+      entries = nodeFs.readdirSync(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
     for (const e of entries) {
       if (!e.isDirectory() || e.name.startsWith(".")) continue;
       const skillFile = nodePath.join(root, e.name, "SKILL.md");
-      try { if (nodeFs.existsSync(skillFile)) seen.add(e.name.toLowerCase()); }
-      catch { /* skip */ }
+      try {
+        if (nodeFs.existsSync(skillFile)) seen.add(e.name.toLowerCase());
+      } catch {
+        /* skip */
+      }
     }
   }
 
@@ -206,7 +214,8 @@ export const FlowdownLintInput = {
     },
     workspaceId: {
       type: "string",
-      description: "Optional Workspace id or slug. Relative paths resolve inside it and its project access is enforced.",
+      description:
+        "Optional Workspace id or slug. Relative paths resolve inside it and its project access is enforced.",
     },
     flowsDir: {
       type: "string",
@@ -268,13 +277,21 @@ function findFlowFiles(target: string): string[] {
       const out: string[] = [];
       const visit = (dir: string) => {
         let entries: nodeFs.Dirent[];
-        try { entries = nodeFs.readdirSync(dir, { withFileTypes: true }); }
-        catch { return; }
+        try {
+          entries = nodeFs.readdirSync(dir, { withFileTypes: true });
+        } catch {
+          return;
+        }
         for (const e of entries) {
           const full = nodePath.join(dir, e.name);
           if (e.isFile() && e.name === "FLOW.md") {
             out.push(full);
-          } else if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "scripts" && e.name !== "node_modules") {
+          } else if (
+            e.isDirectory() &&
+            !e.name.startsWith(".") &&
+            e.name !== "scripts" &&
+            e.name !== "node_modules"
+          ) {
             visit(full);
           }
         }
@@ -282,7 +299,9 @@ function findFlowFiles(target: string): string[] {
       visit(target);
       return out;
     }
-  } catch { /* empty result */ }
+  } catch {
+    /* empty result */
+  }
   return [];
 }
 
@@ -306,7 +325,13 @@ function lintFile(
   availableToolIds: string[] | undefined,
   availableChannelIds: string[] | undefined,
   availableServiceIds: string[] | undefined,
-): { filename: string; flow: ParsedFlow; pass1Results: LintResult[]; errors: number; warnings: number } {
+): {
+  filename: string;
+  flow: ParsedFlow;
+  pass1Results: LintResult[];
+  errors: number;
+  warnings: number;
+} {
   const content = nodeFs.readFileSync(filePath, "utf-8");
   const filename = nodePath.basename(filePath);
   const flow = parseFlow(content, filename);
@@ -332,7 +357,13 @@ function lintFile(
 }
 
 function semanticStatus(results: LintResult[]): Exclude<FlowdownSemanticLintStatus, "pending"> {
-  if (results.some((result) => result.rule === "Z1" && (result.status === "error" || result.status === "warning"))) return "incomplete";
+  if (
+    results.some(
+      (result) =>
+        result.rule === "Z1" && (result.status === "error" || result.status === "warning"),
+    )
+  )
+    return "incomplete";
   const flowRuleResults = results.filter((result) => result.rule !== "Z1");
   if (flowRuleResults.some((result) => result.status === "error")) return "fail";
   if (flowRuleResults.some((result) => result.status === "skip")) return "incomplete";
@@ -371,7 +402,12 @@ function semanticResultOutput(input: {
   pass1Results: LintResult[];
   record: FlowdownSemanticLintRecord;
 }) {
-  const output = formatJSON(input.filename, input.flow, input.pass1Results, input.record.results) as unknown as Record<string, unknown>;
+  const output = formatJSON(
+    input.filename,
+    input.flow,
+    input.pass1Results,
+    input.record.results,
+  ) as unknown as Record<string, unknown>;
   return {
     ...output,
     semanticLint: {
@@ -381,8 +417,11 @@ function semanticResultOutput(input: {
       reviewHash: input.record.reviewHash,
       error: input.record.error,
     },
-    ...(input.record.status === "pending" ? { result: "PENDING" }
-      : input.record.status === "incomplete" ? { result: "INCOMPLETE" } : {}),
+    ...(input.record.status === "pending"
+      ? { result: "PENDING" }
+      : input.record.status === "incomplete"
+        ? { result: "INCOMPLETE" }
+        : {}),
   };
 }
 
@@ -401,7 +440,10 @@ function startSemanticLintTask(input: {
       loadText: () => {
         const content = nodeFs.readFileSync(input.record.flowPath, "utf8");
         const current = inspectFlowdownOperatorPreflight(input.record.flowPath, content);
-        if (current.sourceHash !== input.record.sourceHash || current.reviewHash !== input.record.reviewHash) {
+        if (
+          current.sourceHash !== input.record.sourceHash ||
+          current.reviewHash !== input.record.reviewHash
+        ) {
           throw new Error("semantic_lint_source_changed_before_review");
         }
         return content;
@@ -412,11 +454,16 @@ function startSemanticLintTask(input: {
       loadText: () => {
         const flowContent = nodeFs.readFileSync(input.record.flowPath, "utf8");
         const current = inspectFlowdownOperatorPreflight(input.record.flowPath, flowContent);
-        if (current.sourceHash !== input.record.sourceHash || current.reviewHash !== input.record.reviewHash) {
+        if (
+          current.sourceHash !== input.record.sourceHash ||
+          current.reviewHash !== input.record.reviewHash
+        ) {
           throw new Error("semantic_lint_source_changed_before_review");
         }
         const reviewPath = nodePath.join(nodePath.dirname(input.record.flowPath), "REVIEW.md");
-        return nodeFs.existsSync(reviewPath) ? nodeFs.readFileSync(reviewPath, "utf8") : "(no REVIEW.md exists)";
+        return nodeFs.existsSync(reviewPath)
+          ? nodeFs.readFileSync(reviewPath, "utf8")
+          : "(no REVIEW.md exists)";
       },
     },
     { name: "PASS-1.json", text: JSON.stringify(input.pass1Results) },
@@ -426,7 +473,12 @@ function startSemanticLintTask(input: {
       "Flowdown semantic lint completed. Continue the build-chat lint step from this result.",
       JSON.stringify(semanticResultOutput({ ...input, record }), null, 2),
     ].join("\n\n"),
-    severity: record.status === "fail" ? "error" as const : record.status === "incomplete" ? "warn" as const : "info" as const,
+    severity:
+      record.status === "fail"
+        ? ("error" as const)
+        : record.status === "incomplete"
+          ? ("warn" as const)
+          : ("info" as const),
     data: {
       semanticLintId: record.id,
       semanticStatus: record.status,
@@ -437,26 +489,31 @@ function startSemanticLintTask(input: {
 
   let challengeResults: LintResult[] | null = null;
   let challengeError: string | null = null;
-  const challengePromise = input.runtime.preparedAgentTask.run({
-    taskId: `${input.record.id}-challenge`,
-    targetSessionKey: input.targetSessionKey,
-    sourceTool: "flowdown_lint",
-    idempotencyKey: `flowdown-lint:${input.record.id}:challenge`,
-    agentId: "passthrough",
-    suppressResultDelivery: true,
-    prompt: `${prompt}\n\nPerform an independent challenge review of the attached FLOW.md, REVIEW.md and PASS-1.json. Evaluate the rules in reverse order, try to falsify a pass with concrete source evidence, and return only the required lint result lines. Do not assume that a problem exists.`,
-    attachments: attachments(),
-    prepareResult: ({ text }) => {
-      challengeResults = parsePass2Response(text);
-      return { text: "Independent semantic review collected." };
-    },
-    prepareError: ({ error }) => {
+  const challengePromise = input.runtime.preparedAgentTask
+    .run({
+      taskId: `${input.record.id}-challenge`,
+      targetSessionKey: input.targetSessionKey,
+      sourceTool: "flowdown_lint",
+      idempotencyKey: `flowdown-lint:${input.record.id}:challenge`,
+      agentId: "passthrough",
+      suppressResultDelivery: true,
+      prompt: `${prompt}\n\nPerform an independent challenge review of the attached FLOW.md, REVIEW.md and PASS-1.json. Evaluate the rules in reverse order, try to falsify a pass with concrete source evidence, and return only the required lint result lines. Do not assume that a problem exists.`,
+      attachments: attachments(),
+      prepareResult: ({ text }) => {
+        challengeResults = parsePass2Response(text);
+        return { text: "Independent semantic review collected." };
+      },
+      prepareError: ({ error }) => {
+        challengeError = error instanceof Error ? error.message : String(error);
+        return {
+          text: "Independent semantic review could not complete.",
+          severity: "warn" as const,
+        };
+      },
+    })
+    .catch((error) => {
       challengeError = error instanceof Error ? error.message : String(error);
-      return { text: "Independent semantic review could not complete.", severity: "warn" as const };
-    },
-  }).catch((error) => {
-    challengeError = error instanceof Error ? error.message : String(error);
-  });
+    });
 
   return input.runtime.preparedAgentTask.start({
     taskId: input.record.id,
@@ -479,13 +536,24 @@ function startSemanticLintTask(input: {
         ? null
         : challengeError || "semantic_lint_challenge_result_missing";
       const completedAt = Date.now();
-      completeFlowdownSemanticLint({ id: input.record.id, status, results, error, now: completedAt });
+      completeFlowdownSemanticLint({
+        id: input.record.id,
+        status,
+        results,
+        error,
+        now: completedAt,
+      });
       return prepare({ ...input.record, status, results, error, completedAt });
     },
     prepareError: ({ error }) => {
       const message = error instanceof Error ? error.message : String(error);
       const completedAt = Date.now();
-      completeFlowdownSemanticLint({ id: input.record.id, status: "incomplete", error: message, now: completedAt });
+      completeFlowdownSemanticLint({
+        id: input.record.id,
+        status: "incomplete",
+        error: message,
+        now: completedAt,
+      });
       return prepare({ ...input.record, status: "incomplete", error: message, completedAt });
     },
   });
@@ -515,7 +583,17 @@ export function createFlowdownLintTool(
     async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
       const rawPath = params.path as string;
       if (!rawPath) {
-        return { content: [{ type: "text", text: JSON.stringify({ error: "missing_path", message: "path parameter is required" }) }] };
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "missing_path",
+                message: "path parameter is required",
+              }),
+            },
+          ],
+        };
       }
 
       let resolved: string;
@@ -531,36 +609,56 @@ export function createFlowdownLintTool(
         resolved = target.resolved;
         skillWorkspaceDir = target.workspaceRoot;
         if (typeof params.flowsDir === "string" && params.flowsDir.trim()) {
-          flowsDir = (await resolveAgentFlowPath({
-            rawPath: params.flowsDir,
-            workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
-            workspaceDir,
-            context: callerContext,
-          })).resolved;
+          flowsDir = (
+            await resolveAgentFlowPath({
+              rawPath: params.flowsDir,
+              workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
+              workspaceDir,
+              context: callerContext,
+            })
+          ).resolved;
         }
       } catch (error) {
-        return { content: [{ type: "text", text: JSON.stringify({
-          error: "workspace_access_failed",
-          message: (error as Error).message,
-        }) }] };
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "workspace_access_failed",
+                message: (error as Error).message,
+              }),
+            },
+          ],
+        };
       }
 
       const files = findFlowFiles(resolved);
       if (files.length === 0) {
-        return { content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `No .flow.md files found at "${rawPath}"` }) }] };
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "not_found",
+                message: `No .flow.md files found at "${rawPath}"`,
+              }),
+            },
+          ],
+        };
       }
 
       let allFlows: ParsedFlow[] | null = null;
       if (files.length > 1) {
-        allFlows = files.map((f) => parseFlow(nodeFs.readFileSync(f, "utf-8"), nodePath.basename(f)));
+        allFlows = files.map((f) =>
+          parseFlow(nodeFs.readFileSync(f, "utf-8"), nodePath.basename(f)),
+        );
       }
 
       // R2 + R6 + R7: catalogs of skills / agents / tools / channels /
       // services the runtime knows about. Computed once per tool
       // invocation; cheap.
-      const sessionKey = typeof ctx?.sessionKey === "string"
-        ? ctx.sessionKey
-        : registrationSessionKey;
+      const sessionKey =
+        typeof ctx?.sessionKey === "string" ? ctx.sessionKey : registrationSessionKey;
       const availableSkillIds = await listInstalledSkillNames(skillWorkspaceDir, {
         sessionKey,
         workspaceDir: skillWorkspaceDir,
@@ -573,14 +671,29 @@ export function createFlowdownLintTool(
       const availableServiceIds = KNOWN_SERVICE_KINDS;
 
       const results = files.map((f) =>
-        lintFile(f, flowsDir || defaultFlowsDir(f), allFlows, availableSkillIds, availableAgentIds, availableToolIds, availableChannelIds, availableServiceIds),
+        lintFile(
+          f,
+          flowsDir || defaultFlowsDir(f),
+          allFlows,
+          availableSkillIds,
+          availableAgentIds,
+          availableToolIds,
+          availableChannelIds,
+          availableServiceIds,
+        ),
       );
 
-      const workspaceId = resolveWorkspaceIdForLocalPathSync(skillWorkspaceDir)
-        ?? (typeof params.workspaceId === "string" ? params.workspaceId.trim() : "");
+      const workspaceId =
+        resolveWorkspaceIdForLocalPathSync(skillWorkspaceDir) ??
+        (typeof params.workspaceId === "string" ? params.workspaceId.trim() : "");
       const output = results.map((result, index) => {
         const filePath = files[index];
-        const base = formatJSON(result.filename, result.flow, result.pass1Results, null) as unknown as Record<string, unknown>;
+        const base = formatJSON(
+          result.filename,
+          result.flow,
+          result.pass1Results,
+          null,
+        ) as unknown as Record<string, unknown>;
         if (result.pass1Results.some((entry) => entry.status === "error")) {
           return {
             ...base,
@@ -589,7 +702,10 @@ export function createFlowdownLintTool(
             result: "FAIL",
           };
         }
-        const preflight = inspectFlowdownOperatorPreflight(filePath, nodeFs.readFileSync(filePath, "utf8"));
+        const preflight = inspectFlowdownOperatorPreflight(
+          filePath,
+          nodeFs.readFileSync(filePath, "utf8"),
+        );
         const current = inspectCurrentFlowdownSemanticLint({
           sourceHash: preflight.sourceHash,
           reviewHash: preflight.reviewHash,
@@ -664,16 +780,16 @@ export function createFlowdownLintTool(
 export async function handleFlowdownLint({ params, respond }: any) {
   const rawPath = params?.path as string | undefined;
   const workspaceId = params?.workspaceId as string | undefined;
-  const projectId = typeof params?.projectId === "string"
-    ? params.projectId.trim() || undefined
-    : undefined;
+  const projectId =
+    typeof params?.projectId === "string" ? params.projectId.trim() || undefined : undefined;
   if (!rawPath) return respond(false, { error: "missing_path" });
 
   const resolved = await resolveFlowPath(rawPath, workspaceId);
   const flowsDir = (params.flowsDir as string | undefined) || undefined;
 
   const files = findFlowFiles(resolved);
-  if (files.length === 0) return respond(false, { error: "not_found", message: `No .flow.md files at "${resolved}"` });
+  if (files.length === 0)
+    return respond(false, { error: "not_found", message: `No .flow.md files at "${resolved}"` });
 
   let allFlows: ParsedFlow[] | null = null;
   if (files.length > 1) {
@@ -689,7 +805,9 @@ export async function handleFlowdownLint({ params, respond }: any) {
     try {
       const ws = await workspaceGet(workspaceId);
       if (ws?.localPath) skillSearchRoot = ws.localPath;
-    } catch { /* fall back to derived */ }
+    } catch {
+      /* fall back to derived */
+    }
   }
   const availableSkillIds = await listInstalledSkillNames(skillSearchRoot, { projectId });
   const availableAgentIds = getAllAgentProfiles().map((p) => p.agentId);
@@ -698,12 +816,22 @@ export async function handleFlowdownLint({ params, respond }: any) {
   const availableServiceIds = KNOWN_SERVICE_KINDS;
 
   const results = files.map((f) =>
-    lintFile(f, flowsDir || defaultFlowsDir(f), allFlows, availableSkillIds, availableAgentIds, availableToolIds, availableChannelIds, availableServiceIds),
+    lintFile(
+      f,
+      flowsDir || defaultFlowsDir(f),
+      allFlows,
+      availableSkillIds,
+      availableAgentIds,
+      availableToolIds,
+      availableChannelIds,
+      availableServiceIds,
+    ),
   );
 
-  const output = results.length === 1
-    ? formatJSON(results[0].filename, results[0].flow, results[0].pass1Results, null)
-    : results.map((r) => formatJSON(r.filename, r.flow, r.pass1Results, null));
+  const output =
+    results.length === 1
+      ? formatJSON(results[0].filename, results[0].flow, results[0].pass1Results, null)
+      : results.map((r) => formatJSON(r.filename, r.flow, r.pass1Results, null));
 
   respond(true, output);
 }

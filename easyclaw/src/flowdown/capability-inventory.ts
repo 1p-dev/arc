@@ -1,13 +1,12 @@
-import { checkCapabilities } from "./lib/capabilities.js";
-import type { ParsedFlow } from "./lib/types.js";
-
 import { getAgentProfile } from "../agents/registry/profiles.js";
 import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import { resolveSkillWithContext } from "../agents/skills/resolution.js";
 import { readAgentToolAllowlist } from "../agents/tools/policy/allowlist.js";
+import { getTool } from "../agents/tools/registry/catalog.js";
+import { checkCapabilities } from "./lib/capabilities.js";
+import type { ParsedFlow } from "./lib/types.js";
 import { listFlows } from "./list.js";
 import { listFlowProviders, type FlowProvider } from "./store/provider-registry.js";
-import { resolveSkillWithContext } from "../agents/skills/resolution.js";
-import { getTool } from "../agents/tools/registry/catalog.js";
 
 export type FlowdownCapabilityInventoryContext = {
   workspaceDir: string;
@@ -38,33 +37,33 @@ export async function resolveFlowdownCapabilityInventory(
 ): Promise<string[]> {
   const candidates = capabilityCandidates(flow);
   const requested = requestedFilter(context.requested);
-  const relevant = requested
-    ? candidates.filter((candidate) => requested(candidate))
-    : candidates;
+  const relevant = requested ? candidates.filter((candidate) => requested(candidate)) : candidates;
 
   const needsTools = relevant.some((candidate) => candidate.kind === "tool");
-  const toolAllowlist = needsTools && context.agentId
-    ? await readAgentToolAllowlist(context.agentId)
-    : null;
+  const toolAllowlist =
+    needsTools && context.agentId ? await readAgentToolAllowlist(context.agentId) : null;
 
-  const needsProviders = relevant.some((candidate) =>
-    candidate.kind === "channel" || candidate.kind === "provider");
-  const providers = needsProviders && context.workspaceId
-    ? listFlowProviders({ workspaceId: context.workspaceId, state: "active" })
-    : [];
+  const needsProviders = relevant.some(
+    (candidate) => candidate.kind === "channel" || candidate.kind === "provider",
+  );
+  const providers =
+    needsProviders && context.workspaceId
+      ? listFlowProviders({ workspaceId: context.workspaceId, state: "active" })
+      : [];
 
   const needsFlows = relevant.some((candidate) => candidate.kind === "flow");
-  const flows = needsFlows && context.workspaceId
-    ? await listFlows({ workspaceId: context.workspaceId })
-    : [];
+  const flows =
+    needsFlows && context.workspaceId ? await listFlows({ workspaceId: context.workspaceId }) : [];
 
   const available: string[] = [];
   for (const candidate of relevant) {
-    if (await isAuthoritativelyAvailable(candidate, context, {
-      toolAllowlist,
-      providers,
-      flowNames: new Set(flows.map((entry) => entry.name.toLowerCase())),
-    })) {
+    if (
+      await isAuthoritativelyAvailable(candidate, context, {
+        toolAllowlist,
+        providers,
+        flowNames: new Set(flows.map((entry) => entry.name.toLowerCase())),
+      })
+    ) {
       available.push(candidate.id);
     }
   }
@@ -84,11 +83,7 @@ function requestedFilter(
   requested: string[] | undefined,
 ): ((candidate: CapabilityCandidate) => boolean) | null {
   if (requested === undefined) return null;
-  const values = new Set(
-    requested
-      .map((value) => value.trim().toLowerCase())
-      .filter(Boolean),
-  );
+  const values = new Set(requested.map((value) => value.trim().toLowerCase()).filter(Boolean));
   return (candidate) =>
     values.has(candidate.id.toLowerCase()) || values.has(candidate.name.toLowerCase());
 }
@@ -108,13 +103,15 @@ async function isAuthoritativelyAvailable(
 
   if (kind === "skill") {
     try {
-      return Boolean(await resolveSkillWithContext(name, {
-        workspaceDir: context.workspaceDir,
-        agentId: context.agentId,
-        sessionKey: context.sessionKey,
-        projectId: context.projectId,
-        sandbox: context.agentId ? isAgentSandboxed(context.agentId) : false,
-      }));
+      return Boolean(
+        await resolveSkillWithContext(name, {
+          workspaceDir: context.workspaceDir,
+          agentId: context.agentId,
+          sessionKey: context.sessionKey,
+          projectId: context.projectId,
+          sandbox: context.agentId ? isAgentSandboxed(context.agentId) : false,
+        }),
+      );
     } catch {
       return false;
     }
@@ -129,16 +126,20 @@ async function isAuthoritativelyAvailable(
     // ASK OPERATOR always has the durable in-app request path. External
     // channels still require a live adapter-backed provider row.
     if (normalisedName === "operator") return true;
-    return inventory.providers.some((provider) =>
-      provider.kind === "channel-message"
-      && provider.managedBy === "channel-adapter"
-      && providerChannel(provider) === normalisedName);
+    return inventory.providers.some(
+      (provider) =>
+        provider.kind === "channel-message" &&
+        provider.managedBy === "channel-adapter" &&
+        providerChannel(provider) === normalisedName,
+    );
   }
 
   if (kind === "provider") {
-    return inventory.providers.some((provider) =>
-      provider.id.toLowerCase() === normalisedName
-      || provider.name.toLowerCase() === normalisedName);
+    return inventory.providers.some(
+      (provider) =>
+        provider.id.toLowerCase() === normalisedName ||
+        provider.name.toLowerCase() === normalisedName,
+    );
   }
 
   if (kind === "service") return normalisedName === "job-runner";
