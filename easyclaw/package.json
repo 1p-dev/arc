@@ -253,6 +253,10 @@
       "types": "./dist/plugin-sdk/easy-config.d.ts",
       "default": "./dist/plugin-sdk/easy-config.js"
     },
+    "./plugin-sdk/easy-context-connections": {
+      "types": "./dist/plugin-sdk/easy-context-connections.d.ts",
+      "default": "./dist/plugin-sdk/easy-context-connections.js"
+    },
     "./plugin-sdk/easy-context-sources": {
       "types": "./dist/plugin-sdk/easy-context-sources.d.ts",
       "default": "./dist/plugin-sdk/easy-context-sources.js"

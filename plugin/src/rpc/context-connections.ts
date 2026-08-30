@@ -1,6 +1,6 @@
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
-import { getContextConnectionsService } from "../context-connections/default-service.js";
+import { getContextConnectionsService } from "easy/plugin-sdk/easy-context-connections";
 import type { ContextConnectionsService } from "easy/plugin-sdk/easy-context-sources";
 import {
   ContextConnectionsError,

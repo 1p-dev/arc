@@ -1,6 +1,6 @@
-import { getContextConnectionsService } from "../context-connections/default-service.js";
-import type { ContextConnectionsService } from "easy/plugin-sdk/easy-context-sources";
-import { ContextConnectionsError } from "easy/plugin-sdk/easy-context-sources";
+import { getContextConnectionsService } from "./default-service.js";
+import type { ContextConnectionsService } from "./service.js";
+import { ContextConnectionsError } from "./types.js";
 
 type ServiceProvider =
   | ContextConnectionsService
@@ -63,7 +63,7 @@ function slimPreviewForTool(
  */
 async function listUnmanagedResources(kind?: string, limit = 25, query?: string) {
   const [{ listUnmanageableResources, getProject }, { isDirectProjectResourceLinkable }] =
-    await Promise.all([import("easy/plugin-sdk/projects"), import("easy/plugin-sdk/easy-projects-scope")]);
+    await Promise.all([import("../projects/store.js"), import("../projects/workspace-scope.js")]);
   const wanted = kind === "workspaces" ? "workspace" : kind === "memory_spaces" ? "memory" : null;
   if (kind && !wanted) {
     throw new ContextConnectionsError("invalid_kind", "Use kind:workspaces or kind:memory_spaces.");
@@ -112,9 +112,9 @@ async function listUnmanagedResources(kind?: string, limit = 25, query?: string)
 async function resourceNames(includeWorkspaces: boolean): Promise<Map<string, string>> {
   const names = new Map<string, string>();
   const [{ listMemorySystems }, workspaces] = await Promise.all([
-    import("easy/plugin-sdk/easy-knowledge"),
+    import("../knowledge/memory-systems.js"),
     includeWorkspaces
-      ? import("easy/plugin-sdk/easy-workspaces").then(({ workspaceList }) => workspaceList())
+      ? import("../workspaces/manager.js").then(({ workspaceList }) => workspaceList())
       : Promise.resolve([]),
   ]);
   for (const workspace of workspaces) names.set(workspace.id, workspace.name);
@@ -197,7 +197,7 @@ export function createContextConnectionsTool(
         const action = typeof raw.action === "string" ? raw.action : "";
         const currentProjectId = currentProjectProvider
           ? await currentProjectProvider(sessionKey)
-          : await import("easy/plugin-sdk/projects").then(({ getSessionProjectId }) =>
+          : await import("../projects/store.js").then(({ getSessionProjectId }) =>
               getSessionProjectId(sessionKey ?? ""));
         const context = {
           actor: callerAgentId || "agent",

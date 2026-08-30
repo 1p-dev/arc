@@ -94,7 +94,7 @@ import { createMemorySystemCreateTool } from "easy/plugin-sdk/easy-knowledge";
 import { createMemorySystemRebuildFoldTool } from "easy/plugin-sdk/easy-knowledge";
 import { createProjectListTool } from "./tools/project-list.js";
 import { createProjectMembershipTool } from "./tools/project-membership.js";
-import { createContextConnectionsTool } from "./tools/context-connections.js";
+import { createContextConnectionsTool } from "easy/plugin-sdk/easy-context-connections";
 import { createFoldSourcesTool } from "easy/plugin-sdk/easy-fold";
 import { createFoldStatusTool } from "easy/plugin-sdk/easy-fold";
 import { createFoldIndexingTool } from "easy/plugin-sdk/easy-fold";

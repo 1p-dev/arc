@@ -190,8 +190,8 @@ export {
  * not through the store: an agent's primary Memory Space cannot be scoped
  * separately, and a global `manage` link needs explicit confirmation. A caller
  * that reached the store rows directly would be a caller neither rule applies
- * to. Leaves with `context-connections/default-service.ts` (chunk 20) and
- * `rpc/memory-systems.ts`.
+ * to. `context-connections/default-service.ts` took its copy into the gateway
+ * with chunk 20; this seam dies with `rpc/memory-systems.ts`.
  */
 export {
   getGlobalMemoryAccess,

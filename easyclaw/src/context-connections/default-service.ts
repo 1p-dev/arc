@@ -3,13 +3,29 @@ import {
   type ConnectionProjectLink,
   type ConnectionSourceRecord,
   type ContextConnectionsService,
-} from "easy/plugin-sdk/easy-context-sources";
-import { projectWorkspaceOwnershipById } from "easy/plugin-sdk/easy-projects-scope";
+} from "./service.js";
+import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
-let singleton: Promise<ContextConnectionsService> | undefined;
+/**
+ * The wiring is built once and shared. It has to be a `resolveGlobalSingleton`
+ * slot rather than a module variable: the plugin loader compiles
+ * `easy/plugin-sdk/easy-context-connections` in a registry of its own, so this
+ * module is evaluated TWICE, and a module-scoped promise would give the
+ * plugin's RPC handlers and its tool factory a second service over the same
+ * stores. Nothing here caches store rows, so two would answer alike today --
+ * and would stop doing so the first time anything in the wiring remembers
+ * something, which is exactly the bug that does not announce itself.
+ */
+const SERVICE_STATE_KEY = Symbol.for("easy.context-connections.default-service");
+
+const state = resolveGlobalSingleton<{ service: Promise<ContextConnectionsService> | undefined }>(
+  SERVICE_STATE_KEY,
+  () => ({ service: undefined }),
+);
 
 async function sourceRecords(): Promise<ConnectionSourceRecord[]> {
-  const { getContextSourceResourceSourceIds, listSources } = await import("easy/plugin-sdk/easy-context-sources");
+  const { getContextSourceResourceSourceIds, listSources } = await import("../context-sources/service.js");
   const sources = listSources();
   const resourceDerivedSourceIds = getContextSourceResourceSourceIds(sources);
   return sources.map((source) => ({
@@ -24,8 +40,8 @@ async function sourceRecords(): Promise<ConnectionSourceRecord[]> {
 
 async function buildDefaultService(): Promise<ContextConnectionsService> {
   const [{ DEFAULT_PROJECT_ID, PASSTHROUGH_AGENT_ID }, { MAX_SEARCH_SOURCES }] = await Promise.all([
-    import("easy/plugin-sdk/projects"),
-    import("../tools/context-search.js"),
+    import("../projects/store.js"),
+    import("../search/context-search-scope.js"),
   ]);
 
   return createContextConnectionsService({
@@ -35,12 +51,12 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     sourceLimit: MAX_SEARCH_SOURCES,
 
     async resolveProject(value) {
-      const { resolveProjectIdByIdOrName } = await import("easy/plugin-sdk/projects");
+      const { resolveProjectIdByIdOrName } = await import("../projects/store.js");
       return resolveProjectIdByIdOrName(value);
     },
 
     async listProjects() {
-      const { listProjects } = await import("easy/plugin-sdk/projects");
+      const { listProjects } = await import("../projects/store.js");
       return listProjects().map((project) => ({
         id: project.id,
         name: project.name,
@@ -51,7 +67,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     async listProjectLinks(projectId, entityType) {
       if (entityType === "memory") {
         const { listGlobalMemoryConnections, listProjectMemoryConnections } =
-          await import("easy/plugin-sdk/projects");
+          await import("../projects/memory-connections.js");
         const links = new Map<string, {
           entityId: string;
           access: "use" | "manage";
@@ -95,7 +111,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
         return [...links.values()];
       }
 
-      const { listGlobalLinks, listLinksForProject } = await import("easy/plugin-sdk/projects");
+      const { listGlobalLinks, listLinksForProject } = await import("../projects/store.js");
       const direct: ConnectionProjectLink[] = listLinksForProject(projectId, entityType).map((link) => {
         const mutable = (link as typeof link & { mutable?: boolean }).mutable !== false;
         return {
@@ -135,7 +151,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async listProjectsForEntity(entityType, entityId) {
-      const { listProjectsForEntity } = await import("easy/plugin-sdk/projects");
+      const { listProjectsForEntity } = await import("../projects/store.js");
       return listProjectsForEntity(entityType, entityId).map((project) => ({
         id: project.id,
         name: project.name,
@@ -144,42 +160,42 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async setEntityProjects(entityType, entityId, projectIds) {
-      const { setEntityProjects } = await import("easy/plugin-sdk/projects");
+      const { setEntityProjects } = await import("../projects/store.js");
       setEntityProjects(entityType, entityId, projectIds);
     },
 
     async setProjectResourceLink(entityType, entityId, projectId, linkPolicy) {
       if (entityType === "memory") {
-        const { setProjectMemoryAccess } = await import("easy/plugin-sdk/projects");
+        const { setProjectMemoryAccess } = await import("../projects/memory-access.js");
         setProjectMemoryAccess({ projectId, memoryId: entityId, linkPolicy });
         return;
       }
-      const { setProjectLink } = await import("easy/plugin-sdk/projects");
+      const { setProjectLink } = await import("../projects/store.js");
       setProjectLink({ projectId, entityType, entityId, access: linkPolicy });
     },
 
     async deleteProjectResourceLink(entityType, entityId, projectId) {
       if (entityType === "memory") {
-        const { removeProjectMemoryAccess } = await import("easy/plugin-sdk/projects");
+        const { removeProjectMemoryAccess } = await import("../projects/memory-access.js");
         return removeProjectMemoryAccess(projectId, entityId);
       }
-      const { deleteProjectLink } = await import("easy/plugin-sdk/projects");
+      const { deleteProjectLink } = await import("../projects/store.js");
       return deleteProjectLink(projectId, entityType, entityId);
     },
 
     async getGlobalResourceLink(entityType, entityId) {
       if (entityType === "memory") {
-        const { getGlobalMemoryAccess } = await import("easy/plugin-sdk/projects");
+        const { getGlobalMemoryAccess } = await import("../projects/memory-access.js");
         return getGlobalMemoryAccess(entityId);
       }
-      const { getGlobalLink } = await import("easy/plugin-sdk/projects");
+      const { getGlobalLink } = await import("../projects/store.js");
       const link = getGlobalLink("workspace", entityId);
       return { enabled: link !== null, linkPolicy: link?.access ?? "use" };
     },
 
     async setGlobalResourceLink(entityType, entityId, enabled, linkPolicy, confirmGlobalWrite) {
       if (entityType === "memory") {
-        const { setGlobalMemoryAccess } = await import("easy/plugin-sdk/projects");
+        const { setGlobalMemoryAccess } = await import("../projects/memory-access.js");
         setGlobalMemoryAccess({
           memoryId: entityId,
           enabled,
@@ -188,7 +204,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
         });
         return;
       }
-      const { deleteGlobalLink, setGlobalLink } = await import("easy/plugin-sdk/projects");
+      const { deleteGlobalLink, setGlobalLink } = await import("../projects/store.js");
       if (!enabled) {
         deleteGlobalLink("workspace", entityId);
         return;
@@ -200,7 +216,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async listAgents() {
-      const { getAllAgentProfiles } = await import("easy/plugin-sdk/easy-agents");
+      const { getAllAgentProfiles } = await import("../agents/registry/profiles.js");
       return getAllAgentProfiles().map((profile) => ({
         id: profile.agentId,
         name: profile.name,
@@ -209,14 +225,14 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async isAgentSandboxed(agentId) {
-      const { isAgentSandboxed } = await import("easy/plugin-sdk/easy-agents");
+      const { isAgentSandboxed } = await import("../agents/sandbox/sandboxed-agents.js");
       return isAgentSandboxed(agentId);
     },
 
     async listMemories() {
       const [{ listMemorySystems }, { listSources, resolveMemorySystemFoldSourceId }] = await Promise.all([
-        import("easy/plugin-sdk/easy-knowledge"),
-        import("easy/plugin-sdk/easy-context-sources"),
+        import("../knowledge/memory-systems.js"),
+        import("../context-sources/service.js"),
       ]);
       const sources = listSources();
       return listMemorySystems().map((memory) => ({
@@ -233,8 +249,8 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
 
     async listWorkspaces() {
       const [{ workspaceList }, { listSources, sourceFoldProjectId }] = await Promise.all([
-        import("easy/plugin-sdk/easy-workspaces"),
-        import("easy/plugin-sdk/easy-context-sources"),
+        import("../workspaces/manager.js"),
+        import("../context-sources/service.js"),
       ]);
       const sourceIdByFoldProjectId = new Map<string, string>();
       for (const source of listSources()) {
@@ -261,7 +277,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     listSources: sourceRecords,
 
     async listProjectSkills(projectId) {
-      const { listProjectSkills } = await import("easy/plugin-sdk/projects");
+      const { listProjectSkills } = await import("../projects/skills-store.js");
       return (await listProjectSkills(projectId)).map((skill) => ({
         name: skill.name,
         library: skill.library,
@@ -270,7 +286,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async listProjectSourceLinks(projectId) {
-      const { getProjectSources } = await import("easy/plugin-sdk/easy-context-sources");
+      const { getProjectSources } = await import("../context-sources/service.js");
       return getProjectSources(projectId).map((link) => ({
         sourceId: link.sourceId,
         mutable: true,
@@ -279,12 +295,12 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async getProjectSourceIds(projectId) {
-      const { getProjectSourceIds } = await import("easy/plugin-sdk/easy-context-sources");
+      const { getProjectSourceIds } = await import("../context-sources/service.js");
       return getProjectSourceIds(projectId);
     },
 
     async setProjectSourceIds(projectId, sourceIds) {
-      const { setProjectSources } = await import("easy/plugin-sdk/easy-context-sources");
+      const { setProjectSources } = await import("../context-sources/service.js");
       setProjectSources(projectId, sourceIds);
     },
 
@@ -293,8 +309,8 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
         { buildProjectContextSearchScope, resolveContextSearchSources },
         { listSources },
       ] = await Promise.all([
-        import("../tools/context-search.js"),
-        import("easy/plugin-sdk/easy-context-sources"),
+        import("../search/context-search-scope.js"),
+        import("../context-sources/service.js"),
       ]);
       const requestedIds = new Set(sources.map((source) => source.id));
       return resolveContextSearchSources(
@@ -306,13 +322,20 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async emitUpdated(projectIds, payload) {
-      const { emitContextConnectionsUpdated } = await import("easy/plugin-sdk/easy-domain-events");
+      const { emitContextConnectionsUpdated } = await import("../infra/domain-events/publishers.js");
       emitContextConnectionsUpdated(projectIds, payload);
     },
   });
 }
 
 export function getContextConnectionsService(): Promise<ContextConnectionsService> {
-  singleton ??= buildDefaultService();
-  return singleton;
+  state.service ??= buildDefaultService();
+  return state.service;
+}
+
+/** Drop the built wiring. For tests that need a fresh one; `vi.resetModules()`
+ *  hands back a fresh module but the same singleton. Deliberately not on the
+ *  seam: nothing in the plugin may reset the host's service. */
+export function clearContextConnectionsServiceForTests(): void {
+  state.service = undefined;
 }

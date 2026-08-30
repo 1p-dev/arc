@@ -38,7 +38,10 @@ import { createManualFoldSource } from "../../easyclaw/src/context-sources/store
 import { DEFAULT_PROJECT_ID, PASSTHROUGH_AGENT_ID } from "../../easyclaw/src/projects/types.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { upsertFoldSource } from "../../easyclaw/src/context-sources/store.js";
-import { getContextConnectionsService } from "../../plugin/src/context-connections/default-service.js";
+import {
+  clearContextConnectionsServiceForTests,
+  getContextConnectionsService,
+} from "../../easyclaw/src/context-connections/default-service.js";
 import { listSources } from "../../easyclaw/src/context-sources/service.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { setGlobalMemoryAccess, setProjectMemoryAccess } from "../../easyclaw/src/projects/memory-access.js";
@@ -73,6 +76,9 @@ beforeEach(() => {
   );
   writeFileSync(process.env.OPENCLAW_CONFIG_PATH, "{}\n");
   clearAgentProfileCache();
+  // The wiring is a global singleton now, so a service built against an earlier
+  // case's temp state dir would otherwise be handed to this one.
+  clearContextConnectionsServiceForTests();
 });
 
 afterEach(() => {

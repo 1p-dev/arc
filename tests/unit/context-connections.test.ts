@@ -13,7 +13,7 @@ import {
   type ContextSourceResolution,
 } from "../../easyclaw/src/context-connections/types.js";
 import { registerContextConnectionsRpcs } from "../../plugin/src/rpc/context-connections.js";
-import { createContextConnectionsTool } from "../../plugin/src/tools/context-connections.js";
+import { createContextConnectionsTool } from "../../easyclaw/src/context-connections/tool.js";
 import { TOOLS_ANY_ACTIVE } from "easy/plugin-sdk/tool-policy";
 
 function access(
