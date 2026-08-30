@@ -1,0 +1,147 @@
+/**
+ * The prompt-visible surface of `context_search` (chunk 20 pins, 2026-08-30).
+ *
+ * This is the largest block of prompt bytes the migration moves: 460 bytes of
+ * description and 4,892 of parameter schema, sent to a model on every turn the
+ * tool is visible, and none of it was pinned anywhere. Nine suites drive the
+ * tool's BEHAVIOUR -- source policy, aggregation, session grouping, locators --
+ * and not one asserts what the model is actually told the tool is.
+ *
+ * The chunk's frozen-contract list names tool names and descriptions first, so
+ * these numbers are the contract. A failure here that is a deliberate wording
+ * change is fixed by updating the number in its own commit, flagged, never
+ * inside a move.
+ *
+ * Deliberately fixture-free: the factory takes an agent id and a session key
+ * and builds the descriptor without touching a store, which is what makes this
+ * safe to run before the tool moves and identical after.
+ */
+import { describe, expect, it } from "vitest";
+
+import { createContextSearchTool, MAX_SEARCH_SOURCES } from "../../plugin/src/tools/context-search.js";
+
+const tool = createContextSearchTool("main", undefined, "agent:main:aa:surface");
+
+describe("the context_search tool surface", () => {
+  it("pins the identity and the total prompt-visible byte counts", () => {
+    expect(tool.name).toBe("context_search");
+    expect(tool.label).toBe("Context Search");
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(460);
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4892);
+  });
+
+  it("pins the parameter names and their order", () => {
+    // Order is prompt-visible: it is the order the schema serialises in, and
+    // therefore the order the model reads the tool's options.
+    expect(Object.keys(tool.parameters.properties)).toEqual([
+      "query",
+      "query2",
+      "keywords",
+      "sources",
+      "limit",
+      "timeout",
+      "types",
+      "after",
+      "before",
+      "providers",
+      "verbose",
+      "detail",
+      "relaxed",
+      "action",
+      "sourceIds",
+    ]);
+    // The schema carries no `required` key at all: a bare call is a valid
+    // discovery search, and adding a required parameter would break every
+    // existing caller. Asserted with hasOwn rather than a property read,
+    // because the absence is the fact and the type has no such property.
+    expect(Object.hasOwn(tool.parameters, "required")).toBe(false);
+  });
+
+  it("pins each parameter's own description bytes", () => {
+    // Per-parameter rather than the total alone: the total can stay put while
+    // two descriptions trade bytes, and each of these is guidance a model acts
+    // on -- query2's "GENUINELY DIFFERENT angle" is the longest at 408 bytes
+    // because it is the one most often misused as a paraphrase.
+    const bytes = Object.fromEntries(
+      Object.entries(tool.parameters.properties as Record<string, { description?: string }>)
+        .map(([name, schema]) => [
+          name,
+          schema.description ? Buffer.byteLength(schema.description, "utf8") : 0,
+        ]),
+    );
+    expect(bytes).toEqual({
+      query: 113,
+      query2: 408,
+      keywords: 137,
+      sources: 192,
+      limit: 181,
+      timeout: 184,
+      types: 155,
+      after: 251,
+      before: 253,
+      providers: 36,
+      verbose: 258,
+      detail: 131,
+      relaxed: 168,
+      action: 343,
+      sourceIds: 178,
+    });
+  });
+
+  it("pins the eight providers a caller may dial, by name and by type", () => {
+    const providers = tool.parameters.properties.providers as {
+      type: string;
+      properties: Record<string, { type: string }>;
+    };
+    expect(providers.type).toBe("object");
+    // A provider missing here cannot be turned down or off by a caller; a
+    // provider added here is a promise the fan-out has to keep.
+    expect(Object.keys(providers.properties)).toEqual([
+      "fold",
+      "fts5",
+      "skills",
+      "flows",
+      "triggers",
+      "tools",
+      "forge_templates",
+      "agents",
+    ]);
+    for (const [name, schema] of Object.entries(providers.properties)) {
+      expect(schema.type, `providers.${name}`).toBe("number");
+    }
+  });
+
+  it("pins the five management actions", () => {
+    // These are the source-management sub-commands, not searches. The set is
+    // closed: `sources` reads, `sync` refreshes, and the three defaults verbs
+    // write, each already covered for behaviour by the source-policy suite.
+    expect((tool.parameters.properties.action as { enum: string[] }).enum).toEqual([
+      "sources",
+      "sync",
+      "set_defaults",
+      "add_defaults",
+      "remove_defaults",
+    ]);
+  });
+
+  it("keeps the search surface free of anything that would widen scope", () => {
+    // The direction that fails silently. A sandboxed caller reaches search
+    // through `files_search`, whose scope is structural; `context_search` must
+    // not grow a parameter that names another agent, another workspace or
+    // another project, because that would move the boundary from the caller's
+    // identity into the caller's arguments.
+    const names = Object.keys(tool.parameters.properties);
+    for (const forbidden of ["agentId", "agent_id", "workspaceId", "workspace_id", "projectId", "project_id", "sessionKey"]) {
+      expect(names, `${forbidden} must not be a caller-supplied parameter`).not.toContain(forbidden);
+    }
+  });
+
+  it("describes the same source ceiling the policy enforces", () => {
+    // One number, two places it is visible: the cap the resolver applies and
+    // the sentence the model is shown. They drifting apart is how an agent
+    // learns to ask for nine sources and be trimmed to eight every time.
+    expect(MAX_SEARCH_SOURCES).toBe(8);
+    const sources = tool.parameters.properties.sources as { description: string };
+    expect(sources.description).toContain(String(MAX_SEARCH_SOURCES));
+  });
+});
