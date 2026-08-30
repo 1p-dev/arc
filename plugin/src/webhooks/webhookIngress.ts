@@ -33,7 +33,7 @@ import {
   type WebhookRow,
 } from "easy/plugin-sdk/easy-flowdown";
 import { fireCompiledTrigger, getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
-import type { FlowTriggerSubscription } from "../flowTriggerRegistry.js";
+import type { FlowTriggerSubscription } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   genericWebhookSubscriptionCanDispatch,
   webhookSubscriptionName,

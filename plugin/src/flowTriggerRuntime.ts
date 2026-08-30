@@ -12,7 +12,7 @@ import {
   publishEvent,
 } from "easy/plugin-sdk/easy-flowdown";
 import { startArtifactRun } from "./flowArtifactRunner.js";
-import { listFlows } from "./flowList.js";
+import { listFlows } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   defaultFlowTriggerRegistrationState,
   disableFlowTriggers,
@@ -23,7 +23,7 @@ import {
   unregisterFlowTriggerStatesForFlow,
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
-} from "./flowTriggerRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import { verifyIssuedFlowActivationReadinessReport } from "./flowReadinessRegistry.js";
 import { webhookSubscriptionCoveredByIngressExpectation } from "./flowWebhookScope.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";

@@ -22,7 +22,7 @@ import {
 import {
   classifyFlowdownIngress,
   flowdownIngressContractCoversProfile,
-} from "../../plugin/src/flowdownIngress.js";
+} from "../../easyclaw/src/flowdown/ingress/classify.js";
 import {
   digestFlowdownIngressContract,
   type FlowdownIngressExpectation,

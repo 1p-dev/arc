@@ -19,10 +19,10 @@ import type { EntityType, ManifestEntity } from "./manifest.js";
 import { depId } from "./manifest.js";
 import { redactSecrets } from "./redact.js";
 import { sha256Buffer, type ZipPartWriter } from "./zip-stream.js";
-import { listFlows, type FlowSummary } from "../flowList.js";
+import { listFlows, type FlowSummary } from "easy/plugin-sdk/easy-flowdown-tools";
 import { getLatestSuccessfulFlowBuild, listContactLists } from "easy/plugin-sdk/easy-flowdown";
 import { assertFlowBuildArtifactIntegrity } from "../flowBuildArtifacts.js";
-import type { FlowTriggerRuntimeState } from "../flowTriggerRegistry.js";
+import type { FlowTriggerRuntimeState } from "easy/plugin-sdk/easy-flowdown-tools";
 import { getFlowProvider, listFlowProviders } from "../flowProviderRegistry.js";
 import {
   getMemorySystem,

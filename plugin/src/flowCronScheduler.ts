@@ -29,7 +29,7 @@ import {
   flowScheduleFromDeclaration,
   setFlowTriggerState,
   type FlowTriggerSubscription,
-} from "./flowTriggerRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 
 const TICK_INTERVAL_MS = 30_000;
 

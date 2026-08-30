@@ -11,7 +11,7 @@ import {
   classifyFlowdownIngress,
   flowdownIngressContractCoversProfile,
   type FlowdownSourceIngressRequirement,
-} from "../flowdownIngress.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   digestFlowdownIngressContract,
   type FlowdownIngressExpectation,

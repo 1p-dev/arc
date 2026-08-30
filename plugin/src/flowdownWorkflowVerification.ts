@@ -9,7 +9,7 @@ import {
 import {
   classifyFlowdownIngress,
   type FlowdownIngressProfile,
-} from "./flowdownIngress.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import { verifyIssuedFlowReadinessReport } from "./flowReadinessRegistry.js";
 import { verifyIssuedFlowdownJobDispatchPermit } from "./flowdownDispatchPermitRegistry.js";
 import { verifyFlowdownRevisionBase } from "easy/plugin-sdk/easy-flowdown";

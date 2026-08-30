@@ -2,14 +2,14 @@ import { createHash } from "node:crypto";
 import nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { Cron } from "croner";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import type { TriggerDeclaration } from "../../easyclaw/src/flowdown/lib/types.js";
-import { inferTriggerType } from "../../easyclaw/src/flowdown/lib/triggerInference.js";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import type { TriggerDeclaration } from "../lib/types.js";
+import { inferTriggerType } from "../lib/triggerInference.js";
 import {
   computeFlowSourceHash,
   type FlowBuild,
   getLatestSuccessfulFlowBuild,
-} from "easy/plugin-sdk/easy-flowdown";
+} from "../builds/registry.js";
 
 export type FlowTriggerRuntimeState = "active" | "draft" | "disabled" | "unregistered";
 

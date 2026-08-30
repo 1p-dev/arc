@@ -26,11 +26,11 @@ import {
   UNRECOGNISED_TRIGGER_ROW_ERROR,
   UNSCHEDULED_CRON_TRIGGER_ERROR,
   type FlowTriggerSubscription,
-} from "../../plugin/src/flowTriggerRegistry.js";
+} from "../../easyclaw/src/flowdown/store/trigger-registry.js";
 import {
   classifyFlowdownIngress,
   flowRequiresExternalIngress,
-} from "../../plugin/src/flowdownIngress.js";
+} from "../../easyclaw/src/flowdown/ingress/classify.js";
 import type { ParsedFlow } from "../../easyclaw/src/flowdown/lib/types.js";
 
 describe("flowScheduleFromDeclaration: where a cron expression may be written", () => {

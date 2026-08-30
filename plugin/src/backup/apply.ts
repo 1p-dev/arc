@@ -44,13 +44,13 @@ import {
 } from "./pack.js";
 import { mergeNoteContents } from "easy/plugin-sdk/easy-memory";
 import { getFlowProvider } from "../flowProviderRegistry.js";
-import { listFlows } from "../flowList.js";
+import { listFlows } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   flowTriggerRequiresStagedActivation,
   setFlowTriggerState,
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
-} from "../flowTriggerRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import { resolveWorkspaceBase } from "easy/plugin-sdk/easy-workspaces";
 import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
 import {

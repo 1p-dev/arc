@@ -3,7 +3,7 @@ import { createFlowBuild, type CreateFlowBuildParams } from "easy/plugin-sdk/eas
 import {
   registerFlowTriggerStatesForFlow,
   type FlowTriggerRuntimeState,
-} from "../flowTriggerRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 
 /**
  * Commit an accepted build and its complete trigger-state replacement as one

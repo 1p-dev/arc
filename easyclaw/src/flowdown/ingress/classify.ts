@@ -1,9 +1,6 @@
-import { analyseTriggerText } from "../../easyclaw/src/flowdown/lib/triggerInference.js";
-import type { ParsedFlow } from "../../easyclaw/src/flowdown/lib/types.js";
-import {
-  type FlowdownIngressExpectation,
-  isWildcardSenderSet,
-} from "easy/plugin-sdk/easy-flowdown";
+import { analyseTriggerText } from "../lib/triggerInference.js";
+import type { ParsedFlow } from "../lib/types.js";
+import { type FlowdownIngressExpectation, isWildcardSenderSet } from "./contract.js";
 
 const EXTERNAL_TRIGGER_TYPES = new Set(["event", "webhook", "poller"]);
 

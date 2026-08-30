@@ -26,7 +26,7 @@ import {
   getAllFlowTriggerSubscriptions,
   registerFlowTriggerGateway,
 } from "../../plugin/src/flowTriggerRuntime.js";
-import { setFlowTriggerState } from "../../plugin/src/flowTriggerRegistry.js";
+import { setFlowTriggerState } from "../../easyclaw/src/flowdown/store/trigger-registry.js";
 
 let tmpDir: string;
 let workspaceDir: string;

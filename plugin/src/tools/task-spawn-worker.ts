@@ -71,7 +71,7 @@ import {
 import {
   classifyFlowdownIngress,
   type FlowdownIngressProfile,
-} from "../flowdownIngress.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 
 const log = getTaggedLogger("task-spawn-worker");
 

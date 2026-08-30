@@ -3,7 +3,7 @@ import type { ParsedFlow } from "../../easyclaw/src/flowdown/lib/types.js";
 
 import { getAgentProfile, isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
 import { readAgentToolAllowlist } from "easy/plugin-sdk/easy-tool-visibility";
-import { listFlows } from "./flowList.js";
+import { listFlows } from "easy/plugin-sdk/easy-flowdown-tools";
 import { listFlowProviders, type FlowProvider } from "./flowProviderRegistry.js";
 import { resolveSkillWithContext } from "easy/plugin-sdk/easy-skills";
 import { getTool } from "easy/plugin-sdk/easy-tool-registry";

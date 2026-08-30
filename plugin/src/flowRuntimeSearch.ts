@@ -28,7 +28,7 @@ import { listFlowProviders, type FlowProvider } from "./flowProviderRegistry.js"
 import {
   getAllFlowTriggerSubscriptions,
 } from "./flowTriggerRuntime.js";
-import type { FlowTriggerSubscription } from "./flowTriggerRegistry.js";
+import type { FlowTriggerSubscription } from "easy/plugin-sdk/easy-flowdown-tools";
 
 // ---------------------------------------------------------------------------
 // Public types

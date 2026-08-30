@@ -5,7 +5,7 @@
  * The old interpreter trigger runner is not registered here.
  */
 
-import { listFlows, type FlowSummary } from "../flowList.js";
+import { listFlows, type FlowSummary } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,

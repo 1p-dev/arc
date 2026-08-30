@@ -37,7 +37,7 @@ import {
   fireCompiledTrigger,
   getAllFlowTriggerSubscriptions,
 } from "./flowTriggerRuntime.js";
-import type { FlowTriggerSubscription } from "./flowTriggerRegistry.js";
+import type { FlowTriggerSubscription } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   parseChannelAdapterProviderId,
   reconcileChannelProvidersOnce,

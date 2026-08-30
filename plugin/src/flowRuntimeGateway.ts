@@ -113,7 +113,7 @@ import {
   flowTriggerRequiresStagedActivation,
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
-} from "./flowTriggerRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,

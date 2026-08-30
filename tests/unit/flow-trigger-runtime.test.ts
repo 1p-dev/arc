@@ -16,7 +16,7 @@ import {
   recordFlowTriggerFire,
   registerFlowTriggerStatesForFlow,
   setFlowTriggerState,
-} from "../../plugin/src/flowTriggerRegistry.js";
+} from "../../easyclaw/src/flowdown/store/trigger-registry.js";
 import { runFlowCronTick } from "../../plugin/src/flowCronScheduler.js";
 import { setFlowArtifactRuntimeDependenciesForTests } from "../../plugin/src/flowArtifactRunner.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
@@ -30,7 +30,7 @@ import {
   deriveIssuedFlowReadinessReportId,
   saveIssuedFlowReadinessReport,
 } from "../../plugin/src/flowReadinessRegistry.js";
-import { listFlows } from "../../plugin/src/flowList.js";
+import { listFlows } from "../../easyclaw/src/flowdown/list.js";
 import { getRun, listEvents, listRuns } from "../../easyclaw/src/flowdown/store/runs.js";
 import {
   createFlowdownCompilerBuildAdmission,

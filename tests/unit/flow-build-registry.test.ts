@@ -20,7 +20,7 @@ import {
   registerFlowTriggerStatesForFlow,
   setFlowTriggerState,
   unregisterFlowTriggerStatesForFlow,
-} from "../../plugin/src/flowTriggerRegistry.js";
+} from "../../easyclaw/src/flowdown/store/trigger-registry.js";
 import {
   commitAcceptedFlowBuild,
   commitFlowBuildAndTriggerState,

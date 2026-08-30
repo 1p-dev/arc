@@ -17,8 +17,8 @@ import {
 import {
   buildFlowTriggerSubscriptions,
   setFlowTriggerState,
-} from "../../plugin/src/flowTriggerRegistry.js";
-import { listFlows } from "../../plugin/src/flowList.js";
+} from "../../easyclaw/src/flowdown/store/trigger-registry.js";
+import { listFlows } from "../../easyclaw/src/flowdown/list.js";
 import { fireCompiledTrigger } from "../../plugin/src/flowTriggerRuntime.js";
 import { startExport } from "../../plugin/src/backup/export.js";
 // The record type is the registry's; export.js imports it without re-exporting.

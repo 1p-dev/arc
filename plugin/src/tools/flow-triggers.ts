@@ -24,7 +24,7 @@ import {
   unregisterFlowTriggerStatesForFlow,
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
-} from "../flowTriggerRegistry.js";
+} from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   assertFlowTriggerActivationReady,
   getAllFlowTriggerSubscriptions,

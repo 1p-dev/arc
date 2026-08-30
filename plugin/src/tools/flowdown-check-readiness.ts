@@ -40,7 +40,7 @@ import {
   flowTriggerSubscriptionCoveredByIngressContract,
   getAllFlowTriggerSubscriptions,
 } from "../flowTriggerRuntime.js";
-import type { FlowTriggerSubscription } from "../flowTriggerRegistry.js";
+import type { FlowTriggerSubscription } from "easy/plugin-sdk/easy-flowdown-tools";
 import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
 import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";

@@ -1,6 +1,6 @@
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
-import { listFlows as flowListFlows } from "../flowList.js";
+import { listFlows as flowListFlows } from "easy/plugin-sdk/easy-flowdown-tools";
 import {
   countRuns as flowCountRuns,
   getRun as flowGetRun,
