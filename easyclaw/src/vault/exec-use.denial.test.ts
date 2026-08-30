@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("easy/plugin-sdk/projects", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/projects")>()),
+vi.mock("../projects/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../projects/store.js")>()),
   getProject: () => null,
 }));
 
-import { buildVaultCommandDenialMessage } from "./vault-exec-use.js";
+import { buildVaultCommandDenialMessage } from "./exec-use.js";
 
 /**
  * #530. The denial an agent sees must name both sides of the mismatch, because

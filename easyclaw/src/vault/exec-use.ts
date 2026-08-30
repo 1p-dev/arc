@@ -1,6 +1,6 @@
+import { getProject } from "../projects/store.js";
+import { createVaultAgentContext } from "./access.js";
 import {
-  VaultAccessDeniedError,
-  getVaultService,
   registerAgentExecVaultConnectionHandler,
   registerAgentExecVaultImportHandler,
   registerAgentExecVaultReleaseHandler,
@@ -14,16 +14,13 @@ import {
   type AgentExecVaultUse,
   type AgentExecVaultReferenceUseInput,
   type AgentExecVaultUseInput,
-  type VaultUseBinding,
-} from "easy/plugin-sdk/vault";
-import { getProject } from "easy/plugin-sdk/projects";
-import { getVaultBrokerControl } from "easy/plugin-sdk/easy-flowdown-tools";
-import {
-  assertValidUserPromptCredentialName,
-  createVaultAgentContext,
-  vaultAgentImportStore,
-  type VaultAgentImportStore,
-} from "easy/plugin-sdk/easy-vault-tools";
+} from "./agent-exec-use.js";
+import { getVaultBrokerControl } from "./broker-control.js";
+import { vaultAgentImportStore, type VaultAgentImportStore } from "./capture.js";
+import { getVaultService } from "./runtime.js";
+import { VaultAccessDeniedError } from "./service.js";
+import type { VaultUseBinding } from "./types.js";
+import { assertValidUserPromptCredentialName } from "./user-prompt-credentials.js";
 
 type VaultExecUseDependencies = {
   getService?: typeof getVaultService;

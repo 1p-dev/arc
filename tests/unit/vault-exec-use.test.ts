@@ -6,7 +6,7 @@ import {
   prepareVaultExecReferenceUse,
   prepareVaultExecUse,
   releaseVaultExecUse,
-} from "../../plugin/src/vault-exec-use.js";
+} from "../../easyclaw/src/vault/exec-use.js";
 
 const binding = {
   id: "binding-1",
