@@ -117,6 +117,7 @@ const BASE_METHODS = [
   "providers.migrateFromEnv",
   "onboard.status",
   "onboard.oauth.start",
+  "onboard.oauth.callback",
   "tools.catalog",
   "agents.list",
   "agents.create",

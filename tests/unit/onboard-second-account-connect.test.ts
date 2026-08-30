@@ -31,7 +31,10 @@ vi.mock("easy/plugin-sdk/provider-auth", () => coreAuth);
 // would run against the fixture and the spy would never see the call.
 vi.mock("../../easyclaw/src/agents/auth-profiles/profiles.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
+  deleteAuthProfile: coreAuth.deleteAuthProfile,
   upsertAuthProfileAccount: coreAuth.upsertAuthProfileAccount,
+  upsertOAuthAccountProfileVaultBacked: coreAuth.upsertOAuthAccountProfileVaultBacked,
+  resolveOAuthProfileCredential: coreAuth.resolveOAuthProfileCredential,
 }));
 vi.mock("easy/plugin-sdk/claude-cli", () => cliProjection);
 vi.mock("easy/plugin-sdk/easy-paths", () => ({
@@ -51,6 +54,33 @@ vi.mock("easy/plugin-sdk/easy-config", () => ({
   mutateConfigFile: vi.fn(async () => true),
   SKIP_WRITE: Symbol("skip-write"),
   writeConfigAtomicSync: vi.fn(),
+}));
+// Chunk 11 unit 5 moved the OAuth callbacks into the gateway, and gateway code
+// does not go through plugin-sdk seams: it imports canon, the auth-profile
+// store and the config writers directly. Every double below is the same double
+// as the seam ones above, re-aimed at the module the code now calls -- without
+// them the seam doubles are inert and the real writers run against the fixture.
+vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveEasyStateDir: () => paths.stateDir,
+  resolveEasyConfigPath: () => `${paths.stateDir}/openclaw.json`,
+  resolveEasyCanonicalAuthDir: () => paths.canonicalDir,
+}));
+vi.mock("../../easyclaw/src/agents/claude-cli-provision.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  provisionCliFromCanonical: cliProjection.provisionCliFromCanonical,
+}));
+vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  mutateConfigFile: vi.fn(async () => true),
+}));
+vi.mock("../../easyclaw/src/config/legacy-config-copy.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  writeLegacyConfigCopySync: vi.fn(),
+}));
+vi.mock("../../easyclaw/src/agents/auth-profiles/store.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  loadAuthProfileStore: coreAuth.loadAuthProfileStore,
 }));
 vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
@@ -211,7 +241,9 @@ describe("OAuth multi-account connect", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardOAuthCallback } = await import(
+      "../../easyclaw/src/agents/auth-profiles/oauth-callback.js"
+    );
     const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
     const started = await handleOnboardOAuthStart({ provider: "anthropic" });
     expect(started.ok).toBe(true);
@@ -282,7 +314,9 @@ describe("OAuth multi-account connect", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardOAuthCallback } = await import(
+      "../../easyclaw/src/agents/auth-profiles/oauth-callback.js"
+    );
     const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
     const started = await handleOnboardOAuthStart({ provider: "anthropic" });
     expect(started.ok).toBe(true);
@@ -360,7 +394,9 @@ describe("OAuth multi-account connect", () => {
       }),
     );
 
-    const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardOAuthCallback } = await import(
+      "../../easyclaw/src/agents/auth-profiles/oauth-callback.js"
+    );
     const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
     const started = await handleOnboardOAuthStart({ provider: "openai-codex" });
     expect(started.ok).toBe(true);
@@ -451,7 +487,9 @@ describe("OAuth multi-account connect", () => {
       }),
     );
 
-    const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardOAuthCallback } = await import(
+      "../../easyclaw/src/agents/auth-profiles/oauth-callback.js"
+    );
     const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
     const started = await handleOnboardOAuthStart({ provider: "xai" });
     expect(started.ok).toBe(true);
@@ -537,7 +575,9 @@ describe("OAuth multi-account connect", () => {
       });
       wire({ "Bearer old-access": ["one@x.com", "u-old"], "*": ["two@x.com", "u-new"] }); // pii-ok: synthetic
 
-      const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+      const { handleOnboardOAuthCallback } = await import(
+      "../../easyclaw/src/agents/auth-profiles/oauth-callback.js"
+    );
       const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
       const started = await handleOnboardOAuthStart({
         provider: "anthropic",
@@ -582,7 +622,9 @@ describe("OAuth multi-account connect", () => {
       });
       wire({ "Bearer old-access": ["one@x.com", "u-old"], "*": ["two@x.com", "u-new"] }); // pii-ok: synthetic
 
-      const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+      const { handleOnboardOAuthCallback } = await import(
+      "../../easyclaw/src/agents/auth-profiles/oauth-callback.js"
+    );
       const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
       const started = await handleOnboardOAuthStart({
         provider: "anthropic",
@@ -634,7 +676,9 @@ describe("OAuth multi-account connect", () => {
       // Same account signs back in: every bearer resolves to the SAME identity.
       wire({ "*": ["one@x.com", "u-old"] }); // pii-ok: synthetic
 
-      const { handleOnboardOAuthCallback } = await import("../../plugin/src/onboard-auth.js");
+      const { handleOnboardOAuthCallback } = await import(
+      "../../easyclaw/src/agents/auth-profiles/oauth-callback.js"
+    );
       const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
       const started = await handleOnboardOAuthStart({
         provider: "anthropic",

@@ -532,10 +532,57 @@ describe("production config writer boundary", () => {
 
     const onboardSource = await readRepoSource("plugin/src/onboard-auth.ts");
     const rawCalls = [...onboardSource.matchAll(/\bwriteConfigAtomicSync\s*\(/gu)];
-    expect(rawCalls).toHaveLength(3);
+    // Was 3. The connect path's raw write followed the OAuth callbacks into the
+    // gateway in plugin-migration chunk 11 unit 5, and is now guarded by the
+    // gateway-side case below; the two remaining calls are the remove path,
+    // which unit 6 takes the same way. The count is the ratchet: it may only
+    // ever go down.
+    expect(rawCalls).toHaveLength(2);
     expect(onboardSource).not.toMatch(/writeConfigAtomicSync\(canonical(?:Config)?Path\b/u);
-    expect(onboardSource).toMatch(/realpathSync/u);
-    expect(onboardSource).toMatch(/\b(?:dev|ino)\b/u);
+
+    // The alias rule itself is no longer HERE, and that is the improvement: it
+    // moved into the gateway with the connect path, and the remove path now
+    // reaches the one implementation through the seam. So what this side pins
+    // is that the plugin uses that predicate and has not grown a second copy of
+    // it -- the gateway case below pins the rule's contents.
+    expect(onboardSource).toMatch(/\bfindLegacyConfigFiles\s*\(/u);
+    expect(onboardSource).toMatch(/easy\/plugin-sdk\/easy-auth-config/u);
+    expect(onboardSource).not.toMatch(/realpathSync/u);
+  });
+
+  it("keeps the gateway's inherited raw writer away from the canonical live config", async () => {
+    // The ratchet follows the WRITER, not the directory. When a raw writer moves
+    // into the gateway the plugin-only scan above stops seeing it, so the same
+    // guarantee has to be restated here or the code arrives unguarded --
+    // the precedent being chunk 14's `gateway.restart` line and chunk 11's
+    // dev-fake line in the case below.
+    const moved = "easyclaw/src/agents/auth-profiles/auth-config-patch.ts";
+    const source = await readRepoSource(moved);
+
+    // The canonical config goes through the locked, CAS-checked boundary.
+    expect(source, moved).toMatch(/\bmutateConfigFile\b/u);
+
+    // The raw helper survives ONLY for non-live legacy copies, and it is
+    // reached exclusively through `findLegacyConfigFiles`, which excludes any
+    // path aliasing the canonical file. Both the alias checks must still be
+    // there: dev+ino first, realpath as the fallback.
+    expect(source, moved).toMatch(/\bwriteLegacyConfigCopySync\s*\(/u);
+    expect(source, moved).not.toMatch(/writeLegacyConfigCopySync\(canonical(?:Config)?Path\b/u);
+    expect(source, moved).toMatch(/realpathSync/u);
+    expect(source, moved).toMatch(/\b(?:dev|ino)\b/u);
+    expect(source, moved).toMatch(/findLegacyConfigFiles\s*\(/u);
+
+    // And it is the ONLY gateway auth module holding the raw helper: a second
+    // one would be a second copy of the alias rule.
+    const authRoot = path.join(REPO_ROOT, "easyclaw", "src", "agents", "auth-profiles");
+    const rawInAuth: string[] = [];
+    for (const filePath of await listProductionCodeFiles(authRoot)) {
+      const text = await fs.readFile(filePath, "utf8");
+      if (/\bwriteLegacyConfigCopySync\s*\(/u.test(text)) {
+        rawInAuth.push(path.relative(REPO_ROOT, filePath));
+      }
+    }
+    expect(rawInAuth).toEqual([moved]);
   });
 
   it("routes every former live plugin raw writer through the shared mutation boundary", async () => {

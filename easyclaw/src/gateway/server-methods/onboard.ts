@@ -1,13 +1,55 @@
-import { resolveEasyStateDir } from "../../canon/paths.js";
 import { backfillAccountProfiles } from "../../agents/auth-profiles/account-identity.js";
-import { checkOnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
+import { handleOnboardOAuthCallback } from "../../agents/auth-profiles/oauth-callback.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
+import { checkOnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
+import { resolveEasyStateDir } from "../../canon/paths.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /** Above this, a status read is worth telling the operator about. */
 const SLOW_STATUS_MS = 500;
 
 export const onboardHandlers: GatewayRequestHandlers = {
+  /**
+   * Redeem a pending sign-in: exchange the code, allocate a profile row, store
+   * the credential and register it in config.
+   *
+   * Plugin-registered until chunk 11 unit 5. The handler shape is the
+   * plugin's, including the broadcast: a successful connect tells every
+   * listening UI that config changed, and a broadcast that throws is swallowed
+   * because the credential is already durable -- a broken listener must not
+   * turn a successful write into a reported failure the operator then retries.
+   * Only `profileId` is returned; the credential never crosses the wire.
+   */
+  "onboard.oauth.callback": async ({ params, respond, context }) => {
+    try {
+      const input = params as { sessionId?: unknown; callbackUrl?: unknown } | undefined;
+      const result = await handleOnboardOAuthCallback({
+        sessionId: input?.sessionId,
+        callbackUrl: input?.callbackUrl,
+        stateDir: resolveEasyStateDir(),
+        log: context.logGateway,
+      });
+      if (result.ok) {
+        try {
+          context.broadcast?.("config.changed", {
+            reasons: ["auth:providers.changed"],
+          });
+        } catch {
+          // See above: the credential is durable, the notification is not
+          // worth failing the connect over.
+        }
+        respond(true, { profileId: result.profileId });
+      } else {
+        respond(false, undefined, { code: "onboard_oauth_failed", message: result.error });
+      }
+    } catch (error) {
+      respond(false, undefined, {
+        code: "onboard_oauth_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+
   /**
    * Begin an interactive OAuth sign-in: build the provider's authorize URL and
    * remember the PKCE verifier under a sessionId the callback will redeem.

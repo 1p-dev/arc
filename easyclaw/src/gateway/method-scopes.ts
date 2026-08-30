@@ -420,6 +420,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // default. It genuinely writes -- a pending session with a PKCE verifier --
     // and it is the first half of granting this instance a credential.
     "onboard.oauth.start",
+    // Unit 5, same ratchet. This is the half that actually stores a
+    // credential, so WRITE is the floor rather than a formality.
+    "onboard.oauth.callback",
     "todo.get",
     "observe.sessions.list",
     "observe.session.get",

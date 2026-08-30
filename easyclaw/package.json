@@ -237,6 +237,10 @@
       "types": "./dist/plugin-sdk/easy-auth-accounts.d.ts",
       "default": "./dist/plugin-sdk/easy-auth-accounts.js"
     },
+    "./plugin-sdk/easy-auth-config": {
+      "types": "./dist/plugin-sdk/easy-auth-config.d.ts",
+      "default": "./dist/plugin-sdk/easy-auth-config.js"
+    },
     "./plugin-sdk/easy-avatar-tools": {
       "types": "./dist/plugin-sdk/easy-avatar-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-avatar-tools.js"

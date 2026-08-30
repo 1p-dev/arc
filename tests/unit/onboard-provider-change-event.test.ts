@@ -9,6 +9,9 @@ const auth = vi.hoisted(() => ({
 // Only the four OAuth handlers are still registered here. `onboard.status` and
 // its backfill became gateway methods in chunk 11 unit 3, so doubling them here
 // would double nothing.
+vi.mock("../../easyclaw/src/agents/auth-profiles/oauth-callback.js", () => ({
+  handleOnboardOAuthCallback: auth.callback,
+}));
 vi.mock("../../plugin/src/onboard-auth.js", () => ({
   handleOnboardAuthRemove: auth.remove,
   handleOnboardOAuthCallback: auth.callback,
@@ -41,7 +44,6 @@ describe("onboard provider change events", () => {
   });
 
   it.each([
-    ["onboard.oauth.callback", { sessionId: "session", callbackUrl: "callback" }],
     ["onboard.auth.remove", { profileId: "anthropic:default" }],
     ["onboard.oauth.refresh", { provider: "anthropic", profileId: "anthropic:default" }],
   ])("broadcasts the credential change after %s succeeds", async (method, params) => {
@@ -91,7 +93,7 @@ describe("onboard provider change events", () => {
     });
   });
 
-  it("registers the four OAuth handlers and nothing else", () => {
+  it("registers the two remaining handlers and nothing else", () => {
     // `onboard.auth.clearCooldown` is the legacy lock-free cooldown writer and
     // was never to come back. The other two left for the gateway and must not
     // be re-registered here: a method registered on both sides is worse than
@@ -101,10 +103,61 @@ describe("onboard provider change events", () => {
     expect(handlers.has("providers.migrateFromEnv")).toBe(false); // gateway, unit 2
     expect(handlers.has("onboard.status")).toBe(false); // gateway, unit 3
     expect(handlers.has("onboard.oauth.start")).toBe(false); // gateway, unit 4
+    expect(handlers.has("onboard.oauth.callback")).toBe(false); // gateway, unit 5
+    // What unit 6 will take. When this list is empty the plugin registers no
+    // gateway methods at all and `registerOnboardRpcs` goes with it.
     expect([...handlers.keys()].toSorted()).toEqual([
       "onboard.auth.remove",
-      "onboard.oauth.callback",
       "onboard.oauth.refresh",
     ]);
+  });
+});
+
+describe("onboard.oauth.callback as a gateway method", () => {
+  // The row this replaces used to sit in the plugin `it.each` above. The
+  // behaviour did not change in unit 5 -- only which side registers it -- so the
+  // pin follows the handler rather than being dropped.
+  it("broadcasts the credential change after a successful connect", async () => {
+    const { onboardHandlers } = await import(
+      "../../easyclaw/src/gateway/server-methods/onboard.js"
+    );
+    auth.callback.mockResolvedValue({ ok: true, profileId: "anthropic:default" });
+    const broadcast = vi.fn();
+    const respond = vi.fn();
+
+    await onboardHandlers["onboard.oauth.callback"]!({
+      params: { sessionId: "session", callbackUrl: "callback" },
+      respond,
+      context: { broadcast, logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
+    } as never);
+
+    expect(broadcast).toHaveBeenCalledWith("config.changed", {
+      reasons: ["auth:providers.changed"],
+    });
+    expect(respond).toHaveBeenCalledWith(true, { profileId: "anthropic:default" });
+  });
+
+  it("still reports the durable credential write when broadcasting throws", async () => {
+    // The credential is already stored. A broken UI listener must not turn a
+    // successful connect into a reported failure the operator then retries --
+    // retrying an OAuth connect is not free, it burns the pending session.
+    const { onboardHandlers } = await import(
+      "../../easyclaw/src/gateway/server-methods/onboard.js"
+    );
+    auth.callback.mockResolvedValue({ ok: true, profileId: "anthropic:default" });
+    const respond = vi.fn();
+
+    await onboardHandlers["onboard.oauth.callback"]!({
+      params: { sessionId: "session", callbackUrl: "callback" },
+      respond,
+      context: {
+        broadcast: vi.fn(() => {
+          throw new Error("listener failed");
+        }),
+        logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      },
+    } as never);
+
+    expect(respond).toHaveBeenCalledWith(true, { profileId: "anthropic:default" });
   });
 });

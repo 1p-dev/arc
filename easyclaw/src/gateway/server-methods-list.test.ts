@@ -185,6 +185,7 @@ const ADVERTISED = [
   "providers.migrateFromEnv",
   "onboard.status",
   "onboard.oauth.start",
+  "onboard.oauth.callback",
   "providers.probe",
   "providers.set",
   "providers.setAccountDisabled",
