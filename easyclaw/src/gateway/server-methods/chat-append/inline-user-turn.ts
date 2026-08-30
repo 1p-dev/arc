@@ -2,61 +2,36 @@
  * The `inline_user_turn_rejected` envelope `chat.appendMessage` puts on the
  * wire, and the reader for the same rejection raised by the durable queue.
  *
- * Split out of `chat-append.ts` by plugin-migration chunk 09 series B, bodies
- * verbatim by line range. The whole envelope is a contract:
+ * The limit itself is NOT here. `gateway/inline-user-turn-limit.ts` has owned
+ * the 30 KiB cap, the manifest-aware text extraction and the refusal sentence
+ * since 2026-08-03, and `plugin/src/rpc/chat.ts` carried byte-identical copies
+ * of all of them plus both constants -- two copies of one cap on one request
+ * path, which the split of chat-append made visible. The copies are gone; this
+ * module now owns only what is genuinely local to the RPC: the payload envelope
+ * and the reader for the error the durable queue throws.
+ *
+ * The whole envelope is a contract:
  * `useChatSync:readInlineUserTurnRejection` reads `error`,
  * `details.inlineUserTurnRejected`, `details.code`, `details.attemptedBytes`
  * and `details.limitBytes`, and accepts them from either the frame error or the
  * payload.
  */
 
-export const INLINE_USER_TURN_REJECTED_CODE = "inline_user_turn_rejected";
-export const INLINE_USER_TURN_LIMIT_BYTES = 30 * 1024;
+import {
+  buildInlineUserTurnRejectionDetails,
+  formatInlineUserTurnRejection,
+  INLINE_USER_TURN_REJECTED_CODE,
+  type InlineUserTurnRejection,
+} from "../../inline-user-turn-limit.js";
 
-export type InlineUserTurnRejection = {
-  attemptedBytes: number;
-  limitBytes: number;
-};
-
-function isValidAttachmentManifestBody(raw: string): boolean {
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return (
-      Array.isArray(parsed) &&
-      parsed.every(
-        (item) =>
-          item !== null &&
-          typeof item === "object" &&
-          !Array.isArray(item) &&
-          typeof (item as Record<string, unknown>).workspaceId === "string" &&
-          typeof (item as Record<string, unknown>).path === "string" &&
-          typeof (item as Record<string, unknown>).fileName === "string" &&
-          typeof (item as Record<string, unknown>).mimeType === "string" &&
-          typeof (item as Record<string, unknown>).size === "number",
-      )
-    );
-  } catch {
-    return false;
-  }
-}
-
-export function extractInlineUserTextForLimit(text: string): string {
-  const manifestPattern = /\s*<chat-attachments>([\s\S]*?)<\/chat-attachments>\s*/g;
-  return text.replace(manifestPattern, (match, body: string) =>
-    isValidAttachmentManifestBody(body.trim()) ? "" : match,
-  );
-}
-
-export function getInlineUserTurnRejection(text: string): InlineUserTurnRejection | undefined {
-  const attemptedBytes = Buffer.byteLength(text, "utf8");
-  return attemptedBytes > INLINE_USER_TURN_LIMIT_BYTES
-    ? { attemptedBytes, limitBytes: INLINE_USER_TURN_LIMIT_BYTES }
-    : undefined;
-}
-
-export function formatInlineUserTurnRejection(rejection: InlineUserTurnRejection): string {
-  return `Attempted inline text: ${rejection.attemptedBytes} UTF-8 bytes. Limit: ${rejection.limitBytes} bytes. Cut the long text, then paste it into the composer again so Easy adds it as a pasted-text attachment.`;
-}
+export {
+  extractInlineUserTextForLimit,
+  formatInlineUserTurnRejection,
+  getInlineUserTurnRejection,
+  INLINE_USER_TURN_LIMIT_BYTES,
+  INLINE_USER_TURN_REJECTED_CODE,
+  type InlineUserTurnRejection,
+} from "../../inline-user-turn-limit.js";
 
 export function respondInlineUserTurnRejection(
   respond: (ok: boolean, payload: Record<string, unknown>) => void,
@@ -65,12 +40,7 @@ export function respondInlineUserTurnRejection(
   respond(false, {
     error: INLINE_USER_TURN_REJECTED_CODE,
     message: formatInlineUserTurnRejection(rejection),
-    details: {
-      inlineUserTurnRejected: true,
-      code: INLINE_USER_TURN_REJECTED_CODE,
-      attemptedBytes: rejection.attemptedBytes,
-      limitBytes: rejection.limitBytes,
-    },
+    details: buildInlineUserTurnRejectionDetails(rejection),
   });
 }
 
