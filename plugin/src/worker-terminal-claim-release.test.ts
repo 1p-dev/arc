@@ -379,7 +379,11 @@ describe("2666 a reused worker that dies still releases the task it held", () =>
  * the orchestrator's ~2-minute stale-active path instead of ~5 seconds --
  * exactly the delay the wake was added to remove. Issue #652.
  *
- * These were pinned as the defect first, then flipped here.
+ * These were pinned as the defect first, then flipped here. They pass `deliver`
+ * in, which proves the FUNCTION and not the wiring: the gateway's ledger hook
+ * was the one caller that reached the release without one, and deploy 66 shipped
+ * with the wake still silent. `jobs/orchestrator/worker-ledger-hooks.wiring.test.ts`
+ * is the pin at that level.
  */
 describe("#502 the coordinator wake on release", () => {
   const COORDINATOR = "agent:coordinator:502:run-502";

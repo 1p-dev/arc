@@ -34,6 +34,10 @@ vi.mock("../store/worker-ledger.js", async (importOriginal) => ({
   reapStaleWorkerRuns: mocks.reapStaleWorkerRuns,
 }));
 
+// The release is doubled here, which is what this suite is for: the hook's
+// order, its guards and its once-per-process sweep. It therefore cannot see
+// what the release DOES, and that gap is where #652 survived a first fix --
+// `worker-ledger-hooks.wiring.test.ts` drives the real one for that reason.
 vi.mock("./worker-terminal-release.js", () => ({
   releaseClaimsForTerminalWorker: mocks.releaseClaimsForTerminalWorker,
 }));
@@ -48,7 +52,11 @@ function fakeApi() {
   const handlers = new Map<string, Handler>();
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   return {
-    api: { on: (name: string, fn: Handler) => handlers.set(name, fn), logger } as never,
+    api: {
+      on: (name: string, fn: Handler) => handlers.set(name, fn),
+      logger,
+      runtime: { sessionInput: { deliver: vi.fn(async () => ({ deliveryId: "d", status: "queued" })) } },
+    } as never,
     handlers,
     logger,
   };
@@ -119,6 +127,9 @@ describe("installWorkerLedgerHooks", () => {
       workerSessionKey: "agent:worker:1",
       hookOutcome: "error",
       hookError: "boom",
+      // #652: the hook was the one caller that reached the release without a
+      // session input, so the wake had nowhere to deliver and returned early.
+      deliver: expect.any(Function),
     });
   });
 

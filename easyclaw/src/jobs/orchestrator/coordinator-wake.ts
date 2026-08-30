@@ -34,6 +34,7 @@ import { listRuns } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
 import { markAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
 import { type TaggedLogger } from "../../logging/tagged-log.js";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { getWorkerRunBySession } from "../store/worker-ledger.js";
 
 export const TASK_EVENT_MARKER = "[[oc:task-event]]";
@@ -46,7 +47,7 @@ export type SessionInputDeliverFn = (params: {
   input: {
     kind: "user";
     text: string;
-    inputProvenance?: Record<string, unknown>;
+    inputProvenance?: InputProvenance;
     teamChat?: {
       record: {
         threadId: string;

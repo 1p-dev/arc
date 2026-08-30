@@ -11,6 +11,16 @@ import {
 const PRUNED = Symbol.for("easy.workerLedger.pruned");
 
 export function installWorkerLedgerHooks(api: OpenClawPluginApi): void {
+  // The release wakes the coordinator, and a wake needs somewhere to deliver.
+  // This hook is the ONLY caller that reaches the release without a session
+  // input, and for two releases that made the wake a no-op: it returned at its
+  // missing-deliver branch, before the delivery and before the auto-bump mark,
+  // so the coordinator was told nothing and waited out the orchestrator's
+  // stale-active path. The tool paths have always threaded this (see
+  // `register-agent-tools.ts`); the hook now threads the same one.
+  const deliverForWake = (params: Parameters<typeof api.runtime.sessionInput.deliver>[0]) =>
+    api.runtime.sessionInput.deliver(params);
+
   api.on("before_model_resolve", (_event, ctx) => {
     try {
       resumeWorkerSessionForActiveClaim({ workerSessionKey: ctx.sessionKey });
@@ -34,6 +44,7 @@ export function installWorkerLedgerHooks(api: OpenClawPluginApi): void {
       workerSessionKey: event?.targetSessionKey,
       hookOutcome: event?.outcome,
       hookError: event?.error ?? event?.reason,
+      deliver: deliverForWake,
     }).catch((err) => {
       api.logger.warn(`worker-ledger: task claim release failed: ${(err as Error)?.message ?? err}`);
     });
