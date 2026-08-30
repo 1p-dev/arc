@@ -11,7 +11,11 @@ import {
 import {
   listProviderSupervisorRuns,
   stopFlowProviderRun,
-} from "../../plugin/src/flowProviderSupervisor.js";
+} from "../../easyclaw/src/flowdown/runtime/provider-supervisor.js";
+import {
+  flowdownCliCandidates,
+  flowdownCliFallbackPath,
+} from "../../easyclaw/src/flowdown/runtime/shipped-paths.js";
 
 /**
  * Characterisation pins for the provider supervisor, whose three real exports
@@ -124,5 +128,90 @@ describe("listProviderSupervisorRuns", () => {
     ]);
     expect(listProviderSupervisorRuns({ status: "stopped" })).toEqual([]);
     expect(listProviderSupervisorRuns({ status: "running" })).toHaveLength(2);
+  });
+});
+
+describe("the Flowdown CLI candidate ladder", () => {
+  const ctx = {
+    moduleDir: "/opt/gw/easyclaw/src/flowdown/runtime",
+    home: "/home/op",
+    cwd: "/srv",
+  };
+
+  /**
+   * The rung that answers on mai bare metal, where the plugin is installed as
+   * an extension under the operator's home. Two shapes are probed there --
+   * the shipped runtime CLI and a built dist -- and both matter.
+   */
+  it("probes both bare-metal extension layouts under $HOME", () => {
+    const rungs = flowdownCliCandidates(ctx);
+    expect(rungs).toContain(
+      "/home/op/.openclaw/extensions/team-orchestration/flowdown/runtime/cli/flowdown.mjs",
+    );
+    expect(rungs).toContain(
+      "/home/op/.openclaw/extensions/team-orchestration/dist/flowdown/flowdown.mjs",
+    );
+  });
+
+  it("probes the container layout", () => {
+    expect(flowdownCliCandidates(ctx)).toContain(
+      "/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs",
+    );
+  });
+
+  /**
+   * The rung that moves when this module moves. From plugin/src the three
+   * shallow module-relative probes reached the repository's own
+   * flowdown/runtime/cli; from easyclaw/src/flowdown/runtime they do not, so a
+   * four-levels-up rung was added when the supervisor came home. Same fault as
+   * the artifact runner's, and #584 before it.
+   */
+  it("reaches the repository CLI four levels up from the module", () => {
+    expect(flowdownCliCandidates(ctx)).toContain(
+      "/opt/gw/flowdown/runtime/cli/flowdown.mjs",
+    );
+  });
+
+  it("keeps the module-relative rungs ahead of the container and home rungs", () => {
+    const rungs = flowdownCliCandidates(ctx);
+    const lastModuleRelative = rungs.indexOf("/opt/gw/flowdown/runtime/cli/flowdown.mjs");
+    const image = rungs.indexOf("/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs");
+    const home = rungs.indexOf(
+      "/home/op/.openclaw/extensions/team-orchestration/flowdown/runtime/cli/flowdown.mjs",
+    );
+    expect(lastModuleRelative).toBeLessThan(image);
+    expect(image).toBeLessThan(home);
+  });
+
+  /**
+   * Unlike the runtime resolver, this one never answers null: when nothing
+   * exists the caller gets a cwd-relative path and the spawn fails with a
+   * missing file rather than a missing answer. Pinned because it is a real
+   * difference between the two ladders and easy to "tidy" into a null.
+   */
+  it("falls back to a cwd-relative path rather than nothing", () => {
+    expect(flowdownCliFallbackPath("/srv")).toBe("/srv/flowdown/runtime/cli/flowdown.mjs");
+  });
+
+  it("resolves to the home rung when it is the only one present", () => {
+    const home = nodePath.join(tmpDir, "home");
+    const installed = nodePath.join(
+      home,
+      ".openclaw",
+      "extensions",
+      "team-orchestration",
+      "flowdown",
+      "runtime",
+      "cli",
+      "flowdown.mjs",
+    );
+    nodeFs.mkdirSync(nodePath.dirname(installed), { recursive: true });
+    nodeFs.writeFileSync(installed, "#!/usr/bin/env node\n");
+    const rungs = flowdownCliCandidates({
+      moduleDir: nodePath.join(tmpDir, "nowhere"),
+      home,
+      cwd: nodePath.join(tmpDir, "elsewhere"),
+    });
+    expect(rungs.find((c) => nodeFs.existsSync(c))).toBe(installed);
   });
 });

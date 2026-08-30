@@ -25,14 +25,12 @@ import {
 import { executeInstalledFlowRuntimeCredentialRequest } from "./flowRuntimeGateway.js";
 import {
   getFlowProviderVaultBinding,
+  listProviderSupervisorRuns,
   registerFlowRuntimeLocalBridgeHandlers,
   releaseFlowProviderVaultBinding,
-} from "easy/plugin-sdk/easy-flowdown";
-import {
-  listProviderSupervisorRuns,
   startFlowProvider,
   stopFlowProviderRun,
-} from "./flowProviderSupervisor.js";
+} from "easy/plugin-sdk/easy-flowdown";
 import {
   fireCompiledTrigger,
   getAllFlowTriggerSubscriptions,

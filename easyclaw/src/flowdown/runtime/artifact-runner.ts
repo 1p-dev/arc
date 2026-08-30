@@ -50,6 +50,12 @@ import {
 // Re-exported because the call sites and every artifact test name them here.
 export type { ResumeArtifactRunParams, StartArtifactRunParams };
 import { easyStatePath as statePath } from "../../canon/paths.js";
+import {
+  flowBackboneRootCandidates,
+  flowdownCliCandidates,
+  flowdownCliFallbackPath,
+  flowdownRuntimeJsCandidates,
+} from "./shipped-paths.js";
 // Static import is safe: runWaits imports only db + types (no back-edge to this
 // module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
@@ -2085,47 +2091,14 @@ export async function reconcileOrphanedRunsOnBoot(): Promise<{
 function resolveFlowdownCliPath(): string {
   const fromEnv = process.env.FLOWDOWN_CLI_PATH;
   if (fromEnv && nodeFs.existsSync(fromEnv)) return fromEnv;
-
-  const moduleDir = typeof __dirname === "string" ? __dirname : null;
-  const candidates = [
-    ...(moduleDir
-      ? [
-          nodePath.resolve(moduleDir, "flowdown", "flowdown.mjs"),
-          nodePath.resolve(moduleDir, "..", "flowdown", "flowdown.mjs"),
-          nodePath.resolve(moduleDir, "..", "..", "flowdown", "flowdown.mjs"),
-          nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
-        ]
-      : []),
-    nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(
-      process.env.HOME ?? "",
-      ".openclaw",
-      "extensions",
-      "team-orchestration",
-      "flowdown",
-      "runtime",
-      "cli",
-      "flowdown.mjs",
-    ),
-    nodePath.resolve(
-      process.env.HOME ?? "",
-      ".openclaw",
-      "extensions",
-      "team-orchestration",
-      "dist",
-      "flowdown",
-      "flowdown.mjs",
-    ),
-    nodePath.resolve(process.cwd(), "dist", "flowdown", "flowdown.mjs"),
-    nodePath.resolve(process.cwd(), "flowdown", "flowdown.mjs"),
-    nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(process.cwd(), "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(process.cwd(), "..", "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
-  ];
-  const found = candidates.find((candidate) => nodeFs.existsSync(candidate));
-  if (found) return found;
-
-  return nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs");
+  const cwd = process.cwd();
+  return (
+    flowdownCliCandidates({
+      moduleDir: typeof __dirname === "string" ? __dirname : null,
+      home: process.env.HOME ?? "",
+      cwd,
+    }).find((candidate) => nodeFs.existsSync(candidate)) ?? flowdownCliFallbackPath(cwd)
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -2153,48 +2126,6 @@ function resolveFlowdownCliPath(): string {
  * answered rather than of the probe itself. Order is significant: the first
  * candidate that holds `flowdown-runtime.mjs` wins.
  */
-export function flowdownRuntimeJsCandidates(context: {
-  /** The directory this module is loaded from, or null outside a CJS graph. */
-  moduleDir: string | null;
-  /** `$HOME`; the bare-metal install lives under it. */
-  home: string;
-  cwd: string;
-}): string[] {
-  return [
-    ...(context.moduleDir
-      ? [
-          nodePath.resolve(context.moduleDir, "flowdown", "runtime", "js"),
-          nodePath.resolve(context.moduleDir, "..", "flowdown", "runtime", "js"),
-          nodePath.resolve(context.moduleDir, "..", "..", "flowdown", "runtime", "js"),
-          // This module sits at easyclaw/src/flowdown/runtime, so the
-          // repository's own flowdown/runtime/js is four levels up. Without
-          // this rung the module-relative probes stopped reaching it when the
-          // runner moved here from plugin/src, and the answer fell through to
-          // whatever the working directory happened to be -- which is how
-          // #584 went wrong. Harmless in a bundle, where it resolves above
-          // the image root and simply does not exist.
-          nodePath.resolve(context.moduleDir, "..", "..", "..", "..", "flowdown", "runtime", "js"),
-        ]
-      : []),
-    // The container layout.
-    nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "js"),
-    // The bare-metal layout: an extension installed under the operator's home.
-    // This is the rung that answers on mai.
-    nodePath.resolve(
-      context.home,
-      ".openclaw",
-      "extensions",
-      "team-orchestration",
-      "flowdown",
-      "runtime",
-      "js",
-    ),
-    nodePath.resolve(context.cwd, "flowdown", "runtime", "js"),
-    nodePath.resolve(context.cwd, "..", "flowdown", "runtime", "js"),
-    nodePath.resolve(context.cwd, "..", "..", "flowdown", "runtime", "js"),
-  ];
-}
-
 /** True when a candidate directory actually holds the runtime entry. */
 export function flowdownRuntimeJsDirHoldsRuntime(dir: string): boolean {
   return nodeFs.existsSync(nodePath.join(dir, "flowdown-runtime.mjs"));
@@ -2275,28 +2206,12 @@ export function vendorRuntimeIntoFlow(flowDir: string): { runtimeVersion: string
 
 /** Locate the shipped agent backbone source dir (containing artifact.mjs + manifest.json). */
 function resolveBackboneDir(name: string): string | null {
-  const fromEnv = process.env.FLOWDOWN_BACKBONES_DIR;
-  const moduleDir = typeof __dirname === "string" ? __dirname : null;
-  const roots = [
-    ...(fromEnv ? [fromEnv] : []),
-    ...(moduleDir
-      ? [
-          nodePath.resolve(moduleDir, "flow-backbones"),
-          nodePath.resolve(moduleDir, "..", "flow-backbones"),
-          nodePath.resolve(moduleDir, "..", "..", "flow-backbones"),
-        ]
-      : []),
-    nodePath.resolve("/app", "team-orchestration", "flow-backbones"),
-    nodePath.resolve(
-      process.env.HOME ?? "",
-      ".openclaw",
-      "extensions",
-      "team-orchestration",
-      "flow-backbones",
-    ),
-    nodePath.resolve(process.cwd(), "plugin", "flow-backbones"),
-    nodePath.resolve(process.cwd(), "flow-backbones"),
-  ];
+  const roots = flowBackboneRootCandidates({
+    moduleDir: typeof __dirname === "string" ? __dirname : null,
+    home: process.env.HOME ?? "",
+    cwd: process.cwd(),
+    fromEnv: process.env.FLOWDOWN_BACKBONES_DIR,
+  });
   for (const root of roots) {
     const dir = nodePath.join(root, name);
     if (nodeFs.existsSync(nodePath.join(dir, "artifact.mjs"))) return dir;

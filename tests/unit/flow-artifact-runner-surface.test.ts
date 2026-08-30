@@ -5,7 +5,6 @@ import * as nodeOs from "node:os";
 import * as nodeUrl from "node:url";
 import {
   configureFlowConnectionRuntime,
-  flowdownRuntimeJsCandidates,
   flowdownRuntimeJsDirHoldsRuntime,
   dryOpenFlowVaultBindings,
   hasActiveArtifactRun,
@@ -17,6 +16,7 @@ import {
   setFlowArtifactRuntimeDependenciesForTests,
 } from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
+import { flowdownRuntimeJsCandidates } from "../../easyclaw/src/flowdown/runtime/shipped-paths.js";
 
 /**
  * Characterisation pins for the runner exports that had no coverage anywhere

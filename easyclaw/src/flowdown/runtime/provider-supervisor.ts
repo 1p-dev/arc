@@ -2,28 +2,32 @@ import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from "node:ch
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveGlobalMap, resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { flowdownCliCandidates, flowdownCliFallbackPath } from "./shipped-paths.js";
 import {
   issueLocalRuntimeGatewayCapability,
   revokeLocalRuntimeGatewayCapability,
-} from "easy/plugin-sdk/gateway-runtime";
-import { secureAgentRuntimePrincipalId } from "easy/plugin-sdk/vault";
+} from "../../gateway/local-runtime-capability.js";
+import { secureAgentRuntimePrincipalId } from "../../runtime-principals/identity.js";
 import {
   buildCleanAgentChildEnvironment,
   prepareAgentChildLaunch,
   type PrepareAgentChildLaunchInput,
   type PreparedAgentChildLaunch,
-} from "easy/plugin-sdk/easy-agent-child-runtime";
+} from "../../agents/child-runtime.js";
 import {
   createFlowProviderGrant,
   FLOW_PROVIDER_ALLOWED_METHODS,
-  FLOWDOWN_VAULT_BINDINGS_ENV,
+  revokeFlowProviderGrant,
+} from "./provider-grants.js";
+import { FLOWDOWN_VAULT_BINDINGS_ENV } from "./artifact-runner.js";
+import { getFlowRuntimeLocalBridgeEndpoint } from "./local-bridge.js";
+import {
   flowProviderRuntimePrincipalId,
-  getFlowRuntimeLocalBridgeEndpoint,
   openFlowProviderVaultInvocation,
   resolveFlowProviderProjectId,
-  revokeFlowProviderGrant,
   type OpenedFlowProviderVaultInvocation,
-} from "easy/plugin-sdk/easy-flowdown";
+} from "./provider-vault.js";
 import {
   appendFlowProviderRunOutput,
   createFlowProviderRun,
@@ -34,7 +38,7 @@ import {
   setFlowProviderRunPid,
   type FlowProvider,
   type FlowProviderRun,
-} from "easy/plugin-sdk/easy-flowdown-tools";
+} from "../store/provider-registry.js";
 
 export interface StartFlowProviderParams {
   providerId: string;
@@ -80,10 +84,31 @@ export interface FlowProviderSupervisorRuntimeDependencies {
   openVaultInvocation: typeof openFlowProviderVaultInvocation;
 }
 
-const activeProviderRuns = new Map<string, ActiveProviderRun>();
+/**
+ * Provider runs this process is supervising. These hold LIVE child processes
+ * and the authority released when they end, so the map is process-wide rather
+ * than module-scoped: the plugin loader evaluates this module a second time
+ * through jiti, and two maps would mean a provider started through one graph
+ * cannot be stopped through the other -- the child would keep running, holding
+ * its gateway capability, with the run row already marked stopped.
+ */
+const ACTIVE_RUNS_KEY = Symbol.for("easy.flowdown.runtime.provider-supervisor-active-runs");
+const OVERRIDES_KEY = Symbol.for("easy.flowdown.runtime.provider-supervisor-overrides");
+
+function activeRuns(): Map<string, ActiveProviderRun> {
+  return resolveGlobalMap<string, ActiveProviderRun>(ACTIVE_RUNS_KEY);
+}
+
+/** Process-wide for the same reason: a test that overrides in one graph must
+ *  be seen by the code path running in the other. */
+function overrideSlot(): { current: Partial<FlowProviderSupervisorRuntimeDependencies> } {
+  return resolveGlobalSingleton<{
+    current: Partial<FlowProviderSupervisorRuntimeDependencies>;
+  }>(OVERRIDES_KEY, () => ({ current: {} }));
+}
+
 const moduleDir = nodePath.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_GATEWAY_CAPABILITY_TTL_MS = 5 * 60_000;
-let runtimeDependencyOverrides: Partial<FlowProviderSupervisorRuntimeDependencies> = {};
 
 function runtimeDependencies(): FlowProviderSupervisorRuntimeDependencies {
   return {
@@ -93,15 +118,45 @@ function runtimeDependencies(): FlowProviderSupervisorRuntimeDependencies {
     revokeGatewayCapability: revokeLocalRuntimeGatewayCapability,
     getRuntimeEndpoint: getFlowRuntimeLocalBridgeEndpoint,
     openVaultInvocation: openFlowProviderVaultInvocation,
-    ...runtimeDependencyOverrides,
+    ...overrideSlot().current,
   };
+}
+
+/**
+ * Test-only: seed the supervised-run map with a stand-in child, so the stop
+ * path (including across the loader's two graphs) can be exercised without
+ * spawning a provider. Returns a record of what was killed.
+ */
+export function registerActiveProviderRunForTests(params: {
+  runId: string;
+  onKill?: () => void;
+}): void {
+  let killed = false;
+  activeRuns().set(params.runId, {
+    child: {
+      get killed() {
+        return killed;
+      },
+      kill: () => {
+        killed = true;
+        params.onKill?.();
+        return true;
+      },
+    } as never,
+    stopping: false,
+  } as never);
+}
+
+/** Test-only: is this run still being supervised by this process? */
+export function isActiveProviderRunForTests(runId: string): boolean {
+  return activeRuns().has(runId);
 }
 
 /** Test-only override for child-process and capability boundaries. */
 export function setFlowProviderSupervisorRuntimeForTests(
   overrides: Partial<FlowProviderSupervisorRuntimeDependencies> | null,
 ): void {
-  runtimeDependencyOverrides = overrides ?? {};
+  overrideSlot().current = overrides ?? {};
 }
 
 export async function startFlowProvider(params: StartFlowProviderParams): Promise<FlowProviderRun> {
@@ -216,7 +271,7 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
     authorityReleased: false,
     stopping: false,
   };
-  activeProviderRuns.set(run.id, active);
+  activeRuns().set(run.id, active);
   setFlowProviderRunPid(run.id, child.pid ?? null);
 
   child.stdout.on("data", (chunk) => {
@@ -226,12 +281,12 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
     appendFlowProviderRunOutput(run.id, "stderr", chunk.toString("utf8"));
   });
   child.on("error", (err) => {
-    activeProviderRuns.delete(run.id);
+    activeRuns().delete(run.id);
     void releaseProviderAuthority(active);
     finishFlowProviderRun({ runId: run.id, status: "failed", error: err.message });
   });
   child.on("close", (code, signal) => {
-    activeProviderRuns.delete(run.id);
+    activeRuns().delete(run.id);
     void releaseProviderAuthority(active);
     if (active.stopping) return;
     if (code === 0) {
@@ -258,10 +313,10 @@ export async function stopFlowProviderRun(params: {
   const run = getFlowProviderRun(runId);
   if (!run) throw new Error(`provider run not found: ${runId}`);
 
-  const active = activeProviderRuns.get(runId);
+  const active = activeRuns().get(runId);
   if (active) {
     active.stopping = true;
-    activeProviderRuns.delete(runId);
+    activeRuns().delete(runId);
     await releaseProviderAuthority(active);
     if (!active.child.killed) active.child.kill();
   }
@@ -344,40 +399,11 @@ function resolveProviderArtifact(
 function resolveFlowdownCliPath(): string {
   const fromEnv = process.env.FLOWDOWN_CLI_PATH;
   if (fromEnv && nodeFs.existsSync(fromEnv)) return fromEnv;
-  const candidates = [
-    nodePath.resolve(moduleDir, "flowdown", "flowdown.mjs"),
-    nodePath.resolve(moduleDir, "..", "flowdown", "flowdown.mjs"),
-    nodePath.resolve(moduleDir, "..", "..", "flowdown", "flowdown.mjs"),
-    nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(
-      process.env.HOME ?? "",
-      ".openclaw",
-      "extensions",
-      "team-orchestration",
-      "flowdown",
-      "runtime",
-      "cli",
-      "flowdown.mjs",
-    ),
-    nodePath.resolve(
-      process.env.HOME ?? "",
-      ".openclaw",
-      "extensions",
-      "team-orchestration",
-      "dist",
-      "flowdown",
-      "flowdown.mjs",
-    ),
-    nodePath.resolve(process.cwd(), "dist", "flowdown", "flowdown.mjs"),
-    nodePath.resolve(process.cwd(), "flowdown", "flowdown.mjs"),
-    nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(process.cwd(), "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(process.cwd(), "..", "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
-  ];
+  const cwd = process.cwd();
   return (
-    candidates.find((candidate) => nodeFs.existsSync(candidate)) ??
-    nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs")
+    flowdownCliCandidates({ moduleDir, home: process.env.HOME ?? "", cwd }).find((candidate) =>
+      nodeFs.existsSync(candidate),
+    ) ?? flowdownCliFallbackPath(cwd)
   );
 }
 

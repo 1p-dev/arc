@@ -11,7 +11,7 @@ import { registerFlowProviderGateway } from "../../plugin/src/flowProviderRuntim
 import {
   setFlowProviderSupervisorRuntimeForTests,
   type FlowProviderSupervisorRuntimeDependencies,
-} from "../../plugin/src/flowProviderSupervisor.js";
+} from "../../easyclaw/src/flowdown/runtime/provider-supervisor.js";
 import { FLOW_PROVIDER_ALLOWED_METHODS } from "../../easyclaw/src/flowdown/runtime/provider-grants.js";
 import {
   registerFlowRuntimeGateway,
