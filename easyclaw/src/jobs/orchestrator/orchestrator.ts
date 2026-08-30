@@ -1,52 +1,25 @@
 import { randomUUID } from "crypto";
-import { getWorkerRunBySession } from "easy/plugin-sdk/easy-jobs";
-import type { PluginLogger } from "easy/plugin-sdk";
-import {
-  appendActivity,
-  buildActivity,
-  getJob,
-  listActivities,
-  listJobs,
-  listMessages,
-  listRuns,
-  listTasks,
-  saveJob,
-  saveMessages,
-  updateTaskFields,
-  updateRun,
-} from "easy/plugin-sdk/easy-jobs";
-import {
-  buildJobResumePrompt,
-  classifyTerminal,
-  clearOperatorAttention,
-  ensureJobWorkspace,
-  makeCoordinationSessionKey,
-  resolveJobOperatorSession,
-  resolveMaxResumeAttempts,
-  resumeBudgetExhausted,
-  transcriptAgeMs,
-} from "easy/plugin-sdk/easy-jobs-core";
-import { pollRunningSyncOperations } from "easy/plugin-sdk/easy-workspaces";
-import { createTaggedLogger, type TaggedLogger } from "easy/plugin-sdk/easy-infra";
-import {
-  chainCapacityHold,
-  ENGAGEMENT_WINDOW_MS,
-  governorCheck,
-  governorHoldsRecovery,
-  hasProgressAfter,
-  hasSupersedingWork,
-  isOperatorEngaged,
-  type OrchestratorResumeTrigger,
-  providerCapacityHold,
-  queueJobCancellationTurn,
-  queueJobCompletionTurn,
-  resumeTriggerStillApplies,
-  type SessionInputDeliver,
-  wasSessionInterruptedByOperator,
-  withJobLock,
-} from "easy/plugin-sdk/easy-jobs-orchestration";
-import { runDbMaintenance } from "easy/plugin-sdk/easy-domain-events";
-import type { Job, Task, TaskResumeNudge } from "easy/plugin-sdk/easy-orchestration";
+import { getWorkerRunBySession } from "../store/worker-ledger.js";
+import type { PluginLogger } from "../../plugins/types.js";
+import { appendActivity, buildActivity, listActivities } from "../store/activities.js";
+import { getJob, listJobs, saveJob } from "../store/jobs.js";
+import { listMessages, saveMessages } from "../store/mailbox.js";
+import { listRuns, updateRun } from "../store/runs.js";
+import { listTasks, updateTaskFields } from "../store/tasks.js";
+import { ensureJobWorkspace, makeCoordinationSessionKey, transcriptAgeMs } from "../model/coordination-context.js";
+import { resolveJobOperatorSession } from "../model/operator-address.js";
+import { buildJobResumePrompt } from "../model/prompt.js";
+import { classifyTerminal, clearOperatorAttention, resolveMaxResumeAttempts, resumeBudgetExhausted } from "../model/safety.js";
+import { pollRunningSyncOperations } from "../../workspaces/sync.js";
+import { createTaggedLogger, type TaggedLogger } from "../../logging/tagged-log.js";
+import { ENGAGEMENT_WINDOW_MS, isOperatorEngaged, wasSessionInterruptedByOperator } from "../../sessions/operator-engagement.js";
+import { queueJobCancellationTurn, queueJobCompletionTurn, type SessionInputDeliver } from "./completion-turn.js";
+import { withJobLock } from "./job-mutex.js";
+import { chainCapacityHold, providerCapacityHold } from "./provider-capacity.js";
+import { hasProgressAfter, hasSupersedingWork, type OrchestratorResumeTrigger, resumeTriggerStillApplies } from "./reconciliation.js";
+import { governorCheck, governorHoldsRecovery } from "./resource-governor.js";
+import { runDbMaintenance } from "../../infra/db-maintenance/maintenance-pass.js";
+import type { Job, Task, TaskResumeNudge } from "../../orchestration/types.js";
 
 const POLL_INTERVAL_MS = 30_000;
 // 15 min was the operator-confirmed planner ceiling after job df80a3df:
@@ -937,7 +910,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
  */
 async function reapZombieRuns(
   job: Job,
-  runs: import("easy/plugin-sdk/easy-orchestration").Run[],
+  runs: import("../../orchestration/types.js").Run[],
   tasks: Task[],
   subagentRun: SubagentRun | undefined,
   log: TaggedLogger,

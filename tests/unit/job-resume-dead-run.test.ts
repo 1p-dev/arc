@@ -26,7 +26,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { resumeJob } from "../../plugin/src/orchestrator.js";
+import { resumeJob } from "../../easyclaw/src/jobs/orchestrator/orchestrator.js";
 import { getJob, listRuns, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 

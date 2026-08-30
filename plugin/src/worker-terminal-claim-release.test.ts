@@ -20,7 +20,7 @@ import {
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { findClaimedTasksForSession } from "easy/plugin-sdk/easy-jobs";
 import { getWorkerRunBySession, markWorkerEndedFromHook, recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
-import { classifyStuckClaim } from "./orchestrator.js";
+import { classifyStuckClaim } from "easy/plugin-sdk/easy-jobs-orchestration";
 import { releaseClaimsForTerminalWorker } from "easy/plugin-sdk/easy-jobs-orchestration";
 
 /** What the subagent_ended hook does, in order: ledger write, then release. */

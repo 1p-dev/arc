@@ -43,7 +43,7 @@ import {
   orderJobRuns,
 } from "easy/plugin-sdk/easy-jobs-core";
 import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
-import { resumeJob } from "../orchestrator.js";
+import { resumeJob } from "easy/plugin-sdk/easy-jobs-orchestration";
 import { createTaggedLogger } from "easy/plugin-sdk/easy-infra";
 import { getDb, sqlParams } from "easy/plugin-sdk/easy-orchestration-db";
 import { getBuildInfo } from "easy/plugin-sdk/easy-platform";

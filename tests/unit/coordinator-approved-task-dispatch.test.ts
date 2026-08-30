@@ -33,7 +33,7 @@ import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/d
 import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
-import { checkJob } from "../../plugin/src/orchestrator.js";
+import { checkJob } from "../../easyclaw/src/jobs/orchestrator/orchestrator.js";
 import {
   getTask,
   insertRun,

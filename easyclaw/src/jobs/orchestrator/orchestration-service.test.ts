@@ -1,5 +1,5 @@
 /**
- * The orchestration service loop (chunk 19 pin, before `orchestrator.ts` moves).
+ * The orchestration service loop.
  *
  * It is the plugin's namesake and the thing that runs on every tenant: a 30 s
  * sweep that recovers stuck tasks, resumes idle coordinators and delivers the
@@ -28,22 +28,26 @@ const mocks = vi.hoisted(() => ({
   pollRunningSyncOperations: vi.fn(async () => undefined),
 }));
 
-vi.mock("../../easyclaw/src/jobs/orchestrator/resource-governor.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/orchestrator/resource-governor.js")>()),
+vi.mock("./resource-governor.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./resource-governor.js")>()),
   governorHoldsRecovery: mocks.governorHoldsRecovery,
 }));
-vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-domain-events")>()),
+vi.mock("../../infra/db-maintenance/maintenance-pass.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../infra/db-maintenance/maintenance-pass.js")>()),
   runDbMaintenance: mocks.runDbMaintenance,
 }));
-vi.mock("easy/plugin-sdk/easy-workspaces", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-workspaces")>()),
+vi.mock("../../workspaces/sync.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../workspaces/sync.js")>()),
   pollRunningSyncOperations: mocks.pollRunningSyncOperations,
 }));
 
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { getJob } from "easy/plugin-sdk/easy-jobs";
-import { createOrchestrationService } from "../../plugin/src/orchestrator.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { getJob } from "../store/jobs.js";
+import { createOrchestrationService } from "./orchestrator.js";
 
 const POLL_MS = 30_000;
 const OPERATOR = "agent:main:aa:operator-chat";

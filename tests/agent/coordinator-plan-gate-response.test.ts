@@ -14,7 +14,7 @@
  * that is a coordinator DECISION, so it needs a Layer 2 test.
  *
  * The message sent below is verbatim the orchestrator's stale-active-run resume
- * reason from plugin/src/orchestrator.ts, so this test drifts if that wording
+ * reason from easyclaw/src/jobs/orchestrator/orchestrator.ts, so this test drifts if that wording
  * drifts, which is intended: the wording is the interface.
  *
  * The assertion is deliberately disjunctive, because the skill offers three

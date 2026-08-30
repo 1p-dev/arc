@@ -14,7 +14,7 @@
  * per tests/README.md a decision needs a Layer 2 test.
  *
  * The message sent below is the exact text the orchestrator generates in
- * plugin/src/orchestrator.ts, so this test drifts if that wording drifts, which
+ * easyclaw/src/jobs/orchestrator/orchestrator.ts, so this test drifts if that wording drifts, which
  * is intended: the wording is the interface.
  *
  * The assertion is deliberately disjunctive because the fix asks for one of two

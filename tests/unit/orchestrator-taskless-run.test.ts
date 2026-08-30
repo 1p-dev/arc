@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import type { TaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { checkJob } from "../../plugin/src/orchestrator.js";
+import { checkJob } from "../../easyclaw/src/jobs/orchestrator/orchestrator.js";
 import { resumeTriggerStillApplies } from "../../easyclaw/src/jobs/orchestrator/reconciliation.js";
 import { getJob, listMessages, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
@@ -20,10 +20,12 @@ const transcript = { ageMs: null as number | null };
 // there is no operator action outstanding -- they are already here.
 const operator = { engaged: false, interrupted: false };
 
-vi.mock("easy/plugin-sdk/easy-jobs-core", async () => {
+// The orchestrator is gateway code now and binds `transcriptAgeMs` from the
+// module directly, so a double aimed at the seam is inert against it.
+vi.mock("../../easyclaw/src/jobs/model/coordination-context.js", async () => {
   const actual = await vi.importActual<
-    typeof import("easy/plugin-sdk/easy-jobs-core")
-  >("easy/plugin-sdk/easy-jobs-core");
+    typeof import("../../easyclaw/src/jobs/model/coordination-context.js")
+  >("../../easyclaw/src/jobs/model/coordination-context.js");
   return { ...actual, transcriptAgeMs: () => transcript.ageMs };
 });
 
