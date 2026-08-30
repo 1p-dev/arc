@@ -149,16 +149,14 @@ describe("flow_step's inline run map is one map per process", () => {
       reason: "stopped from the plugin graph",
     });
     // The delete crossed: the gateway graph no longer holds the run, so its
-    // lookup misses. The refusal CODE is the unreachable-sentinel defect pinned
-    // in tests/unit/flow-step-inline-lifecycle.test.ts; the flagged fix later in
-    // this series flips these three assertions to `run_not_found`.
+    // lookup misses and says so by name.
     const after = unwrap(
       await createFlowStepTool(dir, "main").execute("c", {
         action: "whereami",
         runId: started.runId as string,
       }),
     );
-    expect(after).toMatchObject({ error: "internal_error" });
+    expect(after).toMatchObject({ error: "run_not_found" });
   });
 
   /**
@@ -173,14 +171,14 @@ describe("flow_step's inline run map is one map per process", () => {
       unwrap(
         await createFlowStepTool(dir, "main").execute("c", { action: "whereami", runId: bogus }),
       ),
-    ).toMatchObject({ error: "internal_error" });
+    ).toMatchObject({ error: "run_not_found" });
     expect(
       unwrap(
         await pluginGraph
           .createFlowStepTool(dir, "main")
           .execute("c", { action: "whereami", runId: bogus }),
       ),
-    ).toMatchObject({ error: "internal_error" });
+    ).toMatchObject({ error: "run_not_found" });
   });
 
   it("keeps the test lever off the seam", () => {

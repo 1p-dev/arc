@@ -325,7 +325,7 @@ async function handleStart(
 
 function handleAdvance(params: Record<string, unknown>) {
   const run = getRunOrFail(params);
-  if ("error" in run) return run;
+  if ("error" in run) return run.result;
 
   const currentStep = run.flow.steps[run.currentStepIndex];
   const result = params.result ?? null;
@@ -391,7 +391,7 @@ function handleAdvance(params: Record<string, unknown>) {
 
 function handleFail(params: Record<string, unknown>) {
   const run = getRunOrFail(params);
-  if ("error" in run) return run;
+  if ("error" in run) return run.result;
 
   const currentStep = run.flow.steps[run.currentStepIndex];
   const reason = typeof params.reason === "string" ? params.reason : "unknown error";
@@ -460,7 +460,7 @@ function handleFail(params: Record<string, unknown>) {
 
 function handleReturn(params: Record<string, unknown>) {
   const run = getRunOrFail(params);
-  if ("error" in run) return run;
+  if ("error" in run) return run.result;
 
   const result = params.result ?? null;
   run.status = "completed";
@@ -475,7 +475,7 @@ function handleReturn(params: Record<string, unknown>) {
 
 function handleStop(params: Record<string, unknown>) {
   const run = getRunOrFail(params);
-  if ("error" in run) return run;
+  if ("error" in run) return run.result;
 
   const reason = typeof params.reason === "string" ? params.reason : "stopped by agent";
   run.status = "stopped";
@@ -494,7 +494,7 @@ function handleStop(params: Record<string, unknown>) {
  */
 function handleWhereAmI(params: Record<string, unknown>) {
   const run = getRunOrFail(params);
-  if ("error" in run) return run;
+  if ("error" in run) return run.result;
   return ok(buildStepBriefing(run, { forceFull: true }));
 }
 
@@ -681,11 +681,31 @@ export function resolveNext(
 // Helpers
 // ---------------------------------------------------------------------------
 
-function getRunOrFail(params: Record<string, unknown>): InlineRun | { error: string; content: unknown[] } {
+/**
+ * A failed run lookup, carrying the refusal the caller must return.
+ *
+ * The `error` key is the SENTINEL the five callers test for, and it is why this
+ * is a wrapper rather than `err()` directly: `err()` returns the MCP envelope
+ * `{content:[...]}` with no top-level `error`, so `"error" in run` was always
+ * false, the envelope was used AS the run, and `run.flow` threw. Both refusals
+ * below were unreachable and every one of them surfaced as `internal_error`
+ * with a TypeError message -- which is what an agent got for any run this
+ * process no longer holds, i.e. every run after a gateway restart.
+ *
+ * `result` is exactly what `err()` produced before, so the bytes on the wire
+ * for these two refusals are the ones the tool has always meant to send.
+ */
+type RunLookupFailure = { error: string; result: ReturnType<typeof err> };
+
+function lookupFailed(code: string, message: string): RunLookupFailure {
+  return { error: code, result: err(code, message) };
+}
+
+function getRunOrFail(params: Record<string, unknown>): InlineRun | RunLookupFailure {
   const runId = typeof params.runId === "string" ? params.runId : "";
-  if (!runId) return err("missing_run_id", "runId is required for this action.") as any;
+  if (!runId) return lookupFailed("missing_run_id", "runId is required for this action.");
   const run = activeRunMap().get(runId);
-  if (!run) return err("run_not_found", `No active inline run with id ${runId}.`) as any;
+  if (!run) return lookupFailed("run_not_found", `No active inline run with id ${runId}.`);
   return run;
 }
 

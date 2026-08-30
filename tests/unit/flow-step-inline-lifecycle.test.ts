@@ -253,9 +253,8 @@ describe("flow_step: advancing, and what the harness remembers", () => {
     const first = await startLinear();
     await call({ action: "complete", runId: first.runId, result: "a" });
     await call({ action: "complete", runId: first.runId, result: "b" });
-    // Refused, but see the defect pinned below for WHICH refusal comes back.
     expect(await call({ action: "complete", runId: first.runId, result: "c" })).toMatchObject({
-      error: "internal_error",
+      error: "run_not_found",
     });
   });
 });
@@ -449,9 +448,8 @@ Escalate to the operator and stop.
     });
     expect(failed).toMatchObject({ status: "failed", failure: "the ticket vanished" });
     expect(String(failed.guidance)).toContain("no error handler");
-    // Forgotten, though the refusal code is the observed internal_error above.
     expect(await call({ action: "whereami", runId: first.runId })).toMatchObject({
-      error: "internal_error",
+      error: "run_not_found",
     });
   });
 
@@ -464,51 +462,47 @@ Escalate to the operator and stop.
 });
 
 /**
- * OBSERVED DEFECT, pinned rather than fixed -- a move commit is not the place
- * for it, and the fix changes an agent-visible message.
+ * The run-lookup refusals, REACHABLE since the flagged fix in this series.
  *
- * `getRunOrFail` answers `err("missing_run_id"| "run_not_found", ...)`, and
- * `err` returns the MCP envelope `{content:[{type,text}]}` -- which has NO
- * top-level `error` key. Every caller sentinels on `if ("error" in run)`, so
- * the check is always false, the envelope is used AS an InlineRun, reading
- * `run.flow` throws, and `execute`'s catch answers `internal_error` with a
- * TypeError message.
+ * They were not: `getRunOrFail` answered `err(code, message)`, whose MCP
+ * envelope carries no top-level `error` key, while all five callers sentinel on
+ * `"error" in run`. The check was always false, the envelope was used AS an
+ * InlineRun, `run.flow` threw, and the catch answered `internal_error` with a
+ * TypeError message -- which is what an agent got for any run this process no
+ * longer holds, i.e. every run after a gateway restart. It could not tell from
+ * that that the right move was to start the flow again.
  *
- * Both intended codes are therefore UNREACHABLE. What an agent sees when it
- * reports against a run the process has forgotten -- after a gateway restart
- * the in-memory map is empty, which is the common case -- is
- * `internal_error: Cannot read properties of undefined`, not "No active inline
- * run with id X". It cannot tell from that that the right move is to start the
- * flow again.
- *
- * These pin the behaviour as it is, so a future flagged fix flips them loudly.
+ * The fix keeps the wire bytes: the refusal a caller returns is exactly what
+ * `err()` produced, so only the reachability changed.
  */
-describe("flow_step: the run-lookup refusals are unreachable (observed defect)", () => {
-  it("answers internal_error, not missing_run_id, when the run id is absent", async () => {
+describe("flow_step: the run-lookup refusals say which one it is", () => {
+  it("answers missing_run_id when the run id is absent", async () => {
     const result = await call({ action: "complete" });
-    expect(result).toMatchObject({ error: "internal_error" });
-    expect(String(result.message)).toContain("Cannot read properties of undefined");
+    expect(result).toMatchObject({
+      error: "missing_run_id",
+      message: "runId is required for this action.",
+    });
   });
 
-  it("answers internal_error, not run_not_found, for an unknown run id", async () => {
+  it("answers run_not_found, naming the id, for a run this process does not hold", async () => {
     const result = await call({ action: "whereami", runId: "inline_deadbeef0000" });
-    expect(result).toMatchObject({ error: "internal_error" });
+    expect(result).toMatchObject({
+      error: "run_not_found",
+      message: "No active inline run with id inline_deadbeef0000.",
+    });
   });
 
-  it("names both unreachable codes in the source, so a fix has something to flip", async () => {
-    const { readFileSync } = await import("node:fs");
-    const source = readFileSync(
-      new URL("../../easyclaw/src/agents/tools/flowdown/flow-step.ts", import.meta.url),
-      "utf-8",
-    );
-    expect(source).toContain('err("missing_run_id"');
-    expect(source).toContain('err("run_not_found"');
+  it("refuses every non-start action the same way", async () => {
+    for (const action of ["complete", "branch", "fail", "return", "stop", "whereami"]) {
+      expect(await call({ action, runId: "inline_deadbeef0000" })).toMatchObject({
+        error: "run_not_found",
+      });
+    }
   });
 
   /**
-   * The control: the lookup path itself is sound. A VALID run id reaches its
-   * briefing, so the three cases above are about the sentinel, not about the
-   * map being broken.
+   * The control: a VALID run id still reaches its briefing, so the cases above
+   * are about the refusal path and not about the map having been broken.
    */
   it("still answers a valid run id normally", async () => {
     const first = await startLinear();
