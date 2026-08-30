@@ -64,7 +64,7 @@ vi.mock("easy/plugin-sdk/easy-voice", () => ({
   linkVoiceCredentialRef: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/pptx-preview.js", () => ({
+vi.mock("../../easyclaw/src/workspaces/pptx-preview.js", () => ({
   isPowerPointPath: vi.fn(),
   renderPowerPointPreviewPdf: vi.fn(),
 }));

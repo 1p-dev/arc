@@ -36,7 +36,7 @@ import {
   hasVoiceBotUrl,
   setAgentVoiceConfig,
 } from "easy/plugin-sdk/easy-voice";
-import { isPowerPointPath, renderPowerPointPreviewPdf } from "./pptx-preview.js";
+import { isPowerPointPath, renderPowerPointPreviewPdf } from "easy/plugin-sdk/easy-workspaces";
 import { ttlForAgent, vaultInvalidate, vaultStore } from "easy/plugin-sdk/easy-vault-tools";
 import {
   buildWorkspaceFileEtag,

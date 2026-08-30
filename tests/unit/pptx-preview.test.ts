@@ -6,7 +6,7 @@ import {
   createPptxPreviewService,
   isPowerPointPath,
   type PptxPreviewRunner,
-} from "../../plugin/src/pptx-preview.js";
+} from "../../easyclaw/src/workspaces/pptx-preview.js";
 
 const tempRoots: string[] = [];
 

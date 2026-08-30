@@ -1,10 +1,18 @@
+/**
+ * PowerPoint preview for the Workspace file route: converts a .pptx/.ppt to a
+ * PDF with headless LibreOffice, fingerprinted by source path, size and mtime
+ * into a private cache under the managed temp root. Moved verbatim from the
+ * plugin by plugin-migration chunk 23; the HTTP handler reaches it through the
+ * `easy-workspaces` seam until it moves too.
+ */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
 import { basename, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { resolveManagedEasyTmpDir } from "easy/plugin-sdk/infra-runtime";
+import { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -170,7 +178,22 @@ export function createPptxPreviewService(
   };
 }
 
-const defaultPptxPreviewService = createPptxPreviewService();
+/**
+ * The default service is one per process, not one per module graph: its
+ * in-flight map is what makes two concurrent requests for the same deck one
+ * conversion, and its cleanup clock is what keeps the sweep to once an hour.
+ * The plugin loader evaluates this module a second time, so a module-scoped
+ * instance would be two of each. Proven by
+ * `pptx-preview.plugin-graph-singleton.test.ts`.
+ */
+const DEFAULT_PPTX_PREVIEW_SERVICE_KEY: unique symbol = Symbol.for(
+  "easy.workspaces.pptx-preview",
+) as unknown as typeof DEFAULT_PPTX_PREVIEW_SERVICE_KEY;
+
+const defaultPptxPreviewService = resolveGlobalSingleton<PptxPreviewService>(
+  DEFAULT_PPTX_PREVIEW_SERVICE_KEY,
+  () => createPptxPreviewService(),
+);
 
 export function renderPowerPointPreviewPdf(inputPath: string): Promise<string> {
   return defaultPptxPreviewService.renderPdf(inputPath);

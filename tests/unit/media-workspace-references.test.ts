@@ -6,7 +6,7 @@ import {
   registerMediaWorkspaceReferenceHooks,
   rewriteMediaWorkspaceReferences,
   type WorkspaceMediaReferenceDeps,
-} from "../../plugin/src/media-workspace-references.js";
+} from "../../easyclaw/src/workspaces/media-references.js";
 
 function createDeps(): WorkspaceMediaReferenceDeps {
   let sequence = 0;
@@ -264,7 +264,7 @@ describe("workspace media references", () => {
 
   it("installs hooks that ignore non-object params, block on refusal and only clean what they staged", async () => {
     const deps = createDeps();
-    const handlers = new Map<string, (event: any, context: any) => any>();
+    const handlers = new Map<string, (event: any, context?: any) => any>();
     const warn = vi.fn();
     registerMediaWorkspaceReferenceHooks(
       { on: (event, handler) => handlers.set(event, handler), logger: { warn } },
