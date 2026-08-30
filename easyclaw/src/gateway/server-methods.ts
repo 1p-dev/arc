@@ -30,6 +30,7 @@ import { chatReportsHandlers } from "./server-methods/chat-reports.js";
 import { chatHandlers } from "./server-methods/chat.js";
 import { configHandlers } from "./server-methods/config.js";
 import { connectHandlers } from "./server-methods/connect.js";
+import { contextConnectionsHandlers } from "./server-methods/context-connections.js";
 import { cooldownsHandlers } from "./server-methods/cooldowns.js";
 import { cronHandlers } from "./server-methods/cron.js";
 import { debugHandlers } from "./server-methods/debug.js";
@@ -39,6 +40,8 @@ import { engramHandlers } from "./server-methods/engram.js";
 import { examplePromptsHandlers } from "./server-methods/example-prompts.js";
 import { execApprovalsHandlers } from "./server-methods/exec-approvals.js";
 import { faultsHandlers } from "./server-methods/faults.js";
+import { foldSourcesHandlers } from "./server-methods/fold-sources.js";
+import { foldHandlers } from "./server-methods/fold.js";
 import { healthHandlers } from "./server-methods/health.js";
 import { logsHandlers } from "./server-methods/logs.js";
 import { modelsHandlers } from "./server-methods/models.js";
@@ -152,6 +155,9 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...chatMutationHandlers,
   ...chatReportsHandlers,
   ...memorySystemsHandlers,
+  ...contextConnectionsHandlers,
+  ...foldHandlers,
+  ...foldSourcesHandlers,
   ...searchEventsHandlers,
   ...sessionIndexHandlers,
   ...trashHandlers,

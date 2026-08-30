@@ -2,8 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FoldSourcesService } from "../../easyclaw/src/knowledge/fold-sources/service.js";
 import { FoldSourcesError } from "../../easyclaw/src/knowledge/fold-sources/types.js";
-import { registerFoldSourcesRpcs } from "../../plugin/src/rpc/fold-sources.js";
+import { foldSourcesHandlers } from "../../easyclaw/src/gateway/server-methods/fold-sources.js";
 import { createFoldSourcesTool } from "../../easyclaw/src/knowledge/fold-sources/tool.js";
+
+// The RPC handlers are core since chunk 23 and reach the service through the
+// default wiring, so the injection point is the wiring module, not a
+// registrar parameter. The holder is filled per test with the same mocked
+// service the tool cases drive directly.
+const rpcServiceHolder = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock("../../easyclaw/src/knowledge/fold-sources/default-service.js", () => ({
+  getFoldSourcesService: () => rpcServiceHolder.current,
+}));
 
 const CAPTURED_REF = {
   source: "vault",
@@ -146,8 +155,8 @@ describe("fold_sources agent tool", () => {
     expect(tool.description).toContain("permanent native credential_ref");
   });
 
-  it("registers read and mutation RPCs without exposing service errors", async () => {
-    const handlers = new Map<string, (input: any) => Promise<void>>();
+  it("serves read and mutation RPCs without exposing service errors", async () => {
+    rpcServiceHolder.current = service;
     vi.mocked(service.list).mockRejectedValueOnce(
       new FoldSourcesError("project_not_found", "The project was not found."),
     );
@@ -157,25 +166,20 @@ describe("fold_sources agent tool", () => {
         "This Fold project belongs to a Memory Space or Workspace.",
       ),
     );
-    registerFoldSourcesRpcs({
-      registerGatewayMethod(name: string, handler: (input: any) => Promise<void>) {
-        handlers.set(name, handler);
-      },
-    } as any, service);
 
-    expect([...handlers.keys()]).toEqual([
+    expect(Object.keys(foldSourcesHandlers)).toEqual([
       "fold_sources.list",
       "fold_sources.create",
       "fold_sources.update",
       "fold_sources.delete",
     ]);
     let response: { ok: boolean; payload: unknown } | undefined;
-    await handlers.get("fold_sources.list")?.({
+    await foldSourcesHandlers["fold_sources.list"]?.({
       params: { project: "missing" },
       respond(ok: boolean, payload: unknown) {
         response = { ok, payload };
       },
-    });
+    } as any);
     expect(response).toEqual({
       ok: false,
       payload: {
@@ -183,12 +187,12 @@ describe("fold_sources agent tool", () => {
         message: "The project was not found.",
       },
     });
-    await handlers.get("fold_sources.create")?.({
+    await foldSourcesHandlers["fold_sources.create"]?.({
       params: { project: "project-a" },
       respond(ok: boolean, payload: unknown) {
         response = { ok, payload };
       },
-    });
+    } as any);
     expect(response).toEqual({
       ok: false,
       payload: {

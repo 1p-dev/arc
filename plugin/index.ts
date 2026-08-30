@@ -27,10 +27,7 @@ import { registerAgentManagementRpcs } from "easy/plugin-sdk/easy-agent-manageme
 import { createAgentFromSpec } from "easy/plugin-sdk/easy-forge-creation";
 import { refreshSkillIndex } from "./src/skills-sync.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
-import { registerContextConnectionsRpcs } from "./src/rpc/context-connections.js";
-import { registerFoldSourcesRpcs } from "./src/rpc/fold-sources.js";
 import { registerPromptConfigRpcs } from "./src/rpc/prompt-config.js";
-import { registerFoldRpcs } from "./src/rpc/fold.js";
 import { registerFlowdownUiRpcs } from "easy/plugin-sdk/easy-flowdown-tools";
 import { registerSkillsRpcs } from "./src/rpc/skills.js";
 import {
@@ -597,15 +594,12 @@ const teamOrchestration = {
       // orchestration.events.* + search.* are CORE handlers now
       // (easyclaw/src/gateway/server-methods/search-events.ts, chunk 20).
 
-      // fold.* gateway methods moved to src/rpc/fold.ts.
-      registerFoldRpcs(api);
+      // fold.*, fold_sources.* and context_connections.* are core gateway
+      // handlers (easyclaw/src/gateway/server-methods/{fold,fold-sources,
+      // context-connections}.ts, chunk 23).
 
       // onboarding.*, update.* and health.ready are core gateway handlers
       // (easyclaw/src/gateway/server-methods/platform-status.ts, chunk 23).
-
-      // memory_systems.* gateway methods (Memories UI + v0.2.2 upgrade hook).
-      registerContextConnectionsRpcs(api);
-      registerFoldSourcesRpcs(api);
 
       // backup.* — selective export/import. MUST be synchronous (here, not in a
       // deferred bootRun) so the handlers land in the registry before the gateway

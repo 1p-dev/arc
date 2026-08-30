@@ -12,9 +12,19 @@ import {
   ContextConnectionsError,
   type ContextSourceResolution,
 } from "../../easyclaw/src/context-connections/types.js";
-import { registerContextConnectionsRpcs } from "../../plugin/src/rpc/context-connections.js";
+import { contextConnectionsHandlers } from "../../easyclaw/src/gateway/server-methods/context-connections.js";
 import { createContextConnectionsTool } from "../../easyclaw/src/context-connections/tool.js";
 import { TOOLS_ANY_ACTIVE } from "easy/plugin-sdk/tool-policy";
+import { vi } from "vitest";
+
+// The RPC handlers are core since chunk 23 and reach the service through the
+// default wiring, so the injection point is the wiring module, not a
+// registrar parameter. The holder is filled by the RPC case below; every
+// other case constructs its service directly.
+const rpcServiceHolder = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock("../../easyclaw/src/context-connections/default-service.js", () => ({
+  getContextConnectionsService: () => rpcServiceHolder.current,
+}));
 
 function access(
   audience: "internal" | "public" = "internal",
@@ -1085,8 +1095,7 @@ describe("context connections adapters", () => {
     expect(TOOLS_ANY_ACTIVE).toContain("context_connections");
   });
 
-  it("registers the four RPC methods and preserves structured validation errors", async () => {
-    const handlers = new Map<string, (input: any) => Promise<void>>();
+  it("serves the four RPC methods and preserves structured validation errors", async () => {
     const entityProjectCalls: unknown[] = [];
     const service = {
       entityProjects: async (input: unknown, context: unknown) => {
@@ -1097,11 +1106,8 @@ describe("context connections adapters", () => {
       preview: async () => ({}),
       bulkUpdate: async () => ({}),
     } as unknown as ContextConnectionsService;
-    registerContextConnectionsRpcs({
-      registerGatewayMethod(name: string, handler: (input: any) => Promise<void>) {
-        handlers.set(name, handler);
-      },
-    } as any, service);
+    rpcServiceHolder.current = service;
+    const handlers = new Map(Object.entries(contextConnectionsHandlers));
 
     expect([...handlers.keys()]).toEqual([
       "context_connections.inspect",
@@ -1113,7 +1119,7 @@ describe("context connections adapters", () => {
     await handlers.get("context_connections.inspect")!({
       params: { project: "p1", kind: "agents" },
       respond(ok: boolean, payload: any) { response = { ok, payload }; },
-    });
+    } as any);
     expect(response).toEqual({
       ok: false,
       payload: {
@@ -1126,7 +1132,7 @@ describe("context connections adapters", () => {
     await handlers.get("context_connections.entity_projects")!({
       params: { kind: "agents", entityId: "a" },
       respond(ok: boolean, payload: any) { response = { ok, payload }; },
-    });
+    } as any);
     expect(response).toEqual({
       ok: true,
       payload: { kind: "agents", entityId: "a", projectIds: ["p1"] },
@@ -1139,7 +1145,7 @@ describe("context connections adapters", () => {
     await handlers.get("context_connections.entity_projects")!({
       params: { kind: "agents" },
       respond(ok: boolean, payload: any) { response = { ok, payload }; },
-    });
+    } as any);
     expect(response).toEqual({
       ok: false,
       payload: { error: "entity_id_required", message: "entityId is required" },
@@ -1149,7 +1155,7 @@ describe("context connections adapters", () => {
     await handlers.get("context_connections.bulk_update")!({
       params: { project: "p1", accessPreset: "use_for_work" },
       respond(ok: boolean, payload: any) { response = { ok, payload }; },
-    });
+    } as any);
     expect(response).toEqual({
       ok: false,
       payload: {

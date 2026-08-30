@@ -488,6 +488,30 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "health.ready",
     "onboarding.status",
     "onboarding.kickoff",
+    // The fold.* family (plugin-migration chunk 23, cutover batch 2): all
+    // fifteen were plugin-registered and, unlike their fold_sources.* and
+    // context_connections.* siblings (already classified above by name, reads
+    // as READ), never classified -- so all fifteen resolved to this WRITE
+    // default, and WRITE keeps every existing client working exactly as
+    // before. Several are reads (fold.status, fold.projects) and three are
+    // cluster-wide mutations (fold.runtime.pause/resume/reindex); loosening
+    // the reads or tightening the runtime verbs is a separate decision, not a
+    // cutover side effect.
+    "fold.attach",
+    "fold.detach",
+    "fold.memories",
+    "fold.project",
+    "fold.projects",
+    "fold.reindex",
+    "fold.runtime.health",
+    "fold.runtime.list",
+    "fold.runtime.pause",
+    "fold.runtime.reindex",
+    "fold.runtime.resume",
+    "fold.runtime.usage",
+    "fold.search",
+    "fold.stats",
+    "fold.status",
     "observe.sessions.list",
     "observe.session.get",
     "site.settings.get",

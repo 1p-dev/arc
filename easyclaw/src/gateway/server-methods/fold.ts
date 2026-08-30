@@ -1,11 +1,4 @@
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-
-import {
-  FoldRuntimeServiceError,
-  getFoldRuntimeService,
-  sanitiseFoldRuntimeError,
-} from "easy/plugin-sdk/easy-fold";
-import { FoldReindexActionError } from "easy/plugin-sdk/easy-fold";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   foldAttach,
   foldDetach,
@@ -17,7 +10,29 @@ import {
   foldReindex,
   foldSearch,
   foldStatus,
-} from "easy/plugin-sdk/easy-fold";
+} from "../../knowledge/fold-manager.js";
+import { FoldReindexActionError } from "../../knowledge/fold-runtime/reindex.js";
+import {
+  FoldRuntimeServiceError,
+  getFoldRuntimeService,
+  sanitiseFoldRuntimeError,
+} from "../../knowledge/fold-runtime/service.js";
+import type { GatewayRequestHandlers } from "./types.js";
+
+/**
+ * The `fold.*` gateway methods: the UI's Fold panel (attach a workspace to a
+ * Fold project for semantic indexing, query memory across the project, detach
+ * when done) and the runtime controls behind the Fold admin surface.
+ *
+ * Core handlers since plugin-migration chunk 23 (bodies verbatim from the
+ * plugin's `rpc/fold.ts`, cutover batch 2). All fifteen resolve to the WRITE
+ * scope they resolved to as plugin registrations (`method-scopes.ts`); the
+ * project handlers are thin wrappers around `knowledge/fold-manager.ts` and
+ * the `fold.runtime.*` verbs around the one `FoldRuntimeService` instance --
+ * no shared state lives here.
+ */
+
+const log = createSubsystemLogger("fold");
 
 function runtimeIds(value: unknown): string[] | undefined {
   if (value === undefined) return undefined;
@@ -48,16 +63,8 @@ function runtimeRpcError(error: unknown): {
   return { error: safe.code, message: safe.message };
 }
 
-/**
- * Register every `fold.*` gateway method. Backs the UI's Fold panel —
- * lets operators attach a workspace to a Fold project for semantic
- * indexing, query memory across the project, detach when done.
- *
- * All nine handlers are thin wrappers around `./src/tools/fold-manager.js`
- * helpers; no shared closure state with the rest of the plugin.
- */
-export function registerFoldRpcs(api: OpenClawPluginApi): void {
-  api.registerGatewayMethod("fold.status", async ({ respond }: any) => {
+export const foldHandlers: GatewayRequestHandlers = {
+  "fold.status": async ({ respond }) => {
     try {
       const status = foldStatus();
       if (status.configured) {
@@ -69,18 +76,18 @@ export function registerFoldRpcs(api: OpenClawPluginApi): void {
     } catch (error) {
       respond(false, { error: "fold_status_failed", message: (error as Error).message });
     }
-  });
+  },
 
-  api.registerGatewayMethod("fold.projects", async ({ respond }: any) => {
+  "fold.projects": async ({ respond }) => {
     try {
       const result = await foldListProjects();
       respond(true, result);
     } catch (error) {
       respond(false, { error: "fold_projects_failed", message: (error as Error).message });
     }
-  });
+  },
 
-  api.registerGatewayMethod("fold.attach", async ({ params, respond }: any) => {
+  "fold.attach": async ({ params, respond }) => {
     const { workspaceId, slug, name, description, include, exclude } = params as {
       workspaceId: string;
       slug?: string;
@@ -95,9 +102,9 @@ export function registerFoldRpcs(api: OpenClawPluginApi): void {
     } catch (error) {
       respond(false, { error: "fold_attach_failed", message: (error as Error).message });
     }
-  });
+  },
 
-  api.registerGatewayMethod("fold.detach", async ({ params, respond }: any) => {
+  "fold.detach": async ({ params, respond }) => {
     const { workspaceId } = params as { workspaceId: string };
     try {
       const result = await foldDetach(workspaceId);
@@ -105,9 +112,9 @@ export function registerFoldRpcs(api: OpenClawPluginApi): void {
     } catch (error) {
       respond(false, { error: "fold_detach_failed", message: (error as Error).message });
     }
-  });
+  },
 
-  api.registerGatewayMethod("fold.project", async ({ params, respond }: any) => {
+  "fold.project": async ({ params, respond }) => {
     const { workspaceId } = params as { workspaceId: string };
     try {
       const project = await foldGetProject(workspaceId);
@@ -115,9 +122,9 @@ export function registerFoldRpcs(api: OpenClawPluginApi): void {
     } catch (error) {
       respond(false, { error: "fold_project_failed", message: (error as Error).message });
     }
-  });
+  },
 
-  api.registerGatewayMethod("fold.stats", async ({ params, respond }: any) => {
+  "fold.stats": async ({ params, respond }) => {
     const { workspaceId } = params as { workspaceId: string };
     try {
       const stats = await foldGetStats(workspaceId);
@@ -125,9 +132,9 @@ export function registerFoldRpcs(api: OpenClawPluginApi): void {
     } catch (error) {
       respond(false, { error: "fold_stats_failed", message: (error as Error).message });
     }
-  });
+  },
 
-  api.registerGatewayMethod("fold.reindex", async ({ params, respond }: any) => {
+  "fold.reindex": async ({ params, respond }) => {
     // force = full rebuild (re-summarise every file, full token spend). Omitted
     // or false keeps the cheap incremental pass. The UI gates force behind a
     // confirmation that shows the index size; see ui FoldPanel.
@@ -143,12 +150,12 @@ export function registerFoldRpcs(api: OpenClawPluginApi): void {
       });
       respond(true, result);
     } catch (error) {
-      api.logger.warn(`[fold.reindex] ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(`[fold.reindex] ${error instanceof Error ? error.message : String(error)}`);
       respond(false, runtimeRpcError(error));
     }
-  });
+  },
 
-  api.registerGatewayMethod("fold.search", async ({ params, respond }: any) => {
+  "fold.search": async ({ params, respond }) => {
     const { workspaceId, query, limit, min_score, source } = params as {
       workspaceId: string;
       query: string;
@@ -162,9 +169,9 @@ export function registerFoldRpcs(api: OpenClawPluginApi): void {
     } catch (error) {
       respond(false, { error: "fold_search_failed", message: (error as Error).message });
     }
-  });
+  },
 
-  api.registerGatewayMethod("fold.memories", async ({ params, respond }: any) => {
+  "fold.memories": async ({ params, respond }) => {
     const { workspaceId, limit, offset } = params as { workspaceId: string; limit?: number; offset?: number };
     try {
       const result = await foldListMemories(workspaceId, { limit, offset });
@@ -172,31 +179,31 @@ export function registerFoldRpcs(api: OpenClawPluginApi): void {
     } catch (error) {
       respond(false, { error: "fold_memories_failed", message: (error as Error).message });
     }
-  });
+  },
 
-  api.registerGatewayMethod("fold.runtime.list", async ({ params, respond }: any) => {
+  "fold.runtime.list": async ({ params, respond }) => {
     try {
       const result = await getFoldRuntimeService().list({
         refresh: params?.refresh === true,
       });
       respond(true, result);
     } catch (error) {
-      api.logger.warn(`[fold.runtime.list] ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(`[fold.runtime.list] ${error instanceof Error ? error.message : String(error)}`);
       respond(false, runtimeRpcError(error));
     }
-  });
+  },
 
-  api.registerGatewayMethod("fold.runtime.health", async ({ params, respond }: any) => {
+  "fold.runtime.health": async ({ params, respond }) => {
     try {
       const result = await getFoldRuntimeService().health(runtimeIds(params?.runtime_ids));
       respond(true, result);
     } catch (error) {
-      api.logger.warn(`[fold.runtime.health] ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(`[fold.runtime.health] ${error instanceof Error ? error.message : String(error)}`);
       respond(false, runtimeRpcError(error));
     }
-  });
+  },
 
-  api.registerGatewayMethod("fold.runtime.usage", async ({ params, respond }: any) => {
+  "fold.runtime.usage": async ({ params, respond }) => {
     try {
       const range = params?.range;
       if (range !== undefined && range !== "24h" && range !== "7d") {
@@ -210,12 +217,12 @@ export function registerFoldRpcs(api: OpenClawPluginApi): void {
       });
       respond(true, result);
     } catch (error) {
-      api.logger.warn(`[fold.runtime.usage] ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(`[fold.runtime.usage] ${error instanceof Error ? error.message : String(error)}`);
       respond(false, runtimeRpcError(error));
     }
-  });
+  },
 
-  api.registerGatewayMethod("fold.runtime.pause", async ({ params, respond, context }: any) => {
+  "fold.runtime.pause": async ({ params, respond, context }) => {
     try {
       const operationId = typeof params?.operation_id === "string"
         ? params.operation_id.trim()
@@ -252,12 +259,12 @@ export function registerFoldRpcs(api: OpenClawPluginApi): void {
       context?.broadcast?.("fold.runtime.updated", { action: "pause" });
       respond(true, result);
     } catch (error) {
-      api.logger.warn(`[fold.runtime.pause] ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(`[fold.runtime.pause] ${error instanceof Error ? error.message : String(error)}`);
       respond(false, runtimeRpcError(error));
     }
-  });
+  },
 
-  api.registerGatewayMethod("fold.runtime.resume", async ({ params, respond, context }: any) => {
+  "fold.runtime.resume": async ({ params, respond, context }) => {
     try {
       const operationId = typeof params?.operation_id === "string"
         ? params.operation_id.trim()
@@ -278,12 +285,12 @@ export function registerFoldRpcs(api: OpenClawPluginApi): void {
       context?.broadcast?.("fold.runtime.updated", { action: "resume" });
       respond(true, result);
     } catch (error) {
-      api.logger.warn(`[fold.runtime.resume] ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(`[fold.runtime.resume] ${error instanceof Error ? error.message : String(error)}`);
       respond(false, runtimeRpcError(error));
     }
-  });
+  },
 
-  api.registerGatewayMethod("fold.runtime.reindex", async ({ params, respond, context }: any) => {
+  "fold.runtime.reindex": async ({ params, respond, context }) => {
     try {
       const runtimeId = typeof params?.runtime_id === "string"
         ? params.runtime_id.trim()
@@ -299,8 +306,8 @@ export function registerFoldRpcs(api: OpenClawPluginApi): void {
       context?.broadcast?.("fold.runtime.updated", { action: "reindex", runtime_id: runtimeId });
       respond(true, result);
     } catch (error) {
-      api.logger.warn(`[fold.runtime.reindex] ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(`[fold.runtime.reindex] ${error instanceof Error ? error.message : String(error)}`);
       respond(false, runtimeRpcError(error));
     }
-  });
-}
+  },
+};
