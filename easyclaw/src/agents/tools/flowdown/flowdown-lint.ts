@@ -29,6 +29,7 @@ import { listProjectSkills } from "../../../projects/skills-store.js";
 import {
   isPathWithinWorkspace,
   requireWorkspacePathAccess,
+  splitWorkspaceRefusal,
   type WorkspaceCallerContext,
 } from "../../../workspaces/access.js";
 import { workspaceGet } from "../../../workspaces/manager.js";
@@ -253,29 +254,16 @@ export class FlowPathAccessError extends Error {
   }
 }
 
-/** The `<code>: <sentence>` form `describeInaccessibleWorkspace` composes. */
-const CODED_REFUSAL = /^([a-z][a-z0-9_]*): (.+)$/s;
-/** A refusal that is nothing but a code, e.g. `workspace_not_found_or_inaccessible`. */
-const BARE_CODE = /^[a-z][a-z0-9_]*$/;
-
 /**
- * Split a workspace-layer refusal into its code and its sentence. The layer
- * still owns the words; this only stops the code being printed in front of
- * them.
- *
- * A bubbled refusal that carries no sentence at all keeps its bare code and is
- * NOT given one here: `requireWorkspacePathAccess` throws bare when no
- * Workspace contains the path, and inventing prose for another layer's code at
- * this call site is how two surfaces end up describing the same verdict
- * differently. That one is the workspaces layer's to fix.
+ * Re-throw a workspace-layer refusal with its code and its sentence separated.
+ * The split itself belongs to the layer that composes the form, so this only
+ * adapts the result to the error type these tools throw -- the words are never
+ * rewritten here.
  */
 function asFlowPathAccessError(error: unknown): FlowPathAccessError {
   if (error instanceof FlowPathAccessError) return error;
-  const message = error instanceof Error ? error.message : String(error);
-  const split = CODED_REFUSAL.exec(message);
-  if (split) return new FlowPathAccessError(split[1]!, split[2]!);
-  if (BARE_CODE.test(message)) return new FlowPathAccessError(message, message);
-  return new FlowPathAccessError("workspace_access_failed", message);
+  const { code, message } = splitWorkspaceRefusal(error);
+  return new FlowPathAccessError(code, message);
 }
 
 export async function resolveAgentFlowPath(input: {

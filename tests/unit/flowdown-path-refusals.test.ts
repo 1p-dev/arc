@@ -167,13 +167,37 @@ describe("the refusals that bubble up from the workspaces layer", () => {
   });
 
   /**
-   * OBSERVED, not repaired here. `requireWorkspacePathAccess` throws a bare
-   * `workspace_not_found_or_inaccessible` when no Workspace contains the path,
-   * and that sentence is the workspaces layer's to write. Inventing one at this
-   * call site is how two surfaces end up describing one verdict differently --
-   * exactly the defect the capitalised-message-family decision came out of.
+   * This was the OBSERVED pin: `requireWorkspacePathAccess` used to throw a
+   * BARE `workspace_not_found_or_inaccessible` when no Workspace contained the
+   * path, and the right fix was never to invent prose for it at this call site.
+   * It now throws in its own layer's `<code>: <sentence>` form, so the split
+   * yields a sentence here without a word of it being written here.
+   * `tests/unit/workspace-project-access.test.ts` owns the sentence itself.
    */
-  it("passes a bare bubbled code through, and does not invent prose for it", async () => {
+  it("now yields a sentence for the path-inside-no-Workspace refusal", async () => {
+    requireWorkspacePathAccess.mockRejectedValue(
+      new Error(
+        "workspace_not_found_or_inaccessible: '/tmp/somewhere-else/FLOW.md' is not inside any Workspace",
+      ),
+    );
+    const refusal = await refusalFrom(
+      resolveAgentFlowPath({
+        rawPath: resolve("/tmp/somewhere-else/FLOW.md"),
+        workspaceDir: WORKSPACE_DIR,
+        context: {},
+      }),
+    );
+    expect(refusal.code).toBe("workspace_not_found_or_inaccessible");
+    expect(refusal.message).toBe("'/tmp/somewhere-else/FLOW.md' is not inside any Workspace");
+  });
+
+  /**
+   * Three bare throws of the same code remain in the workspaces layer
+   * (`requireWorkspaceAccess`, `requireWorkspaceBasePathAccess`,
+   * `requireWorkspaceFileAccess`). Until they carry sentences, a tool reports
+   * the code as its own message -- truthful, and still not prose invented here.
+   */
+  it("still passes a bare bubbled code through without inventing prose", async () => {
     requireWorkspacePathAccess.mockRejectedValue(new Error("workspace_not_found_or_inaccessible"));
     const refusal = await refusalFrom(
       resolveAgentFlowPath({

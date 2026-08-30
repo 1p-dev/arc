@@ -148,7 +148,64 @@ describe("panel_command dispatch", () => {
       await panel({ command: "flowdown.push_subflow", workspaceId: "ws-9", path: "flows/a/FLOW.md" }),
     ).toMatchObject({
       error: "workspace_access_failed",
+      // Prose with no code in front of it is reported under the generic one.
+      code: "workspace_access_failed",
       message: "workspace ws-9 is not accessible",
+    });
+  });
+
+  /**
+   * The workspaces layer answers a refusal as `<code>: <sentence>`, and this
+   * tool used to hand the whole string to the operator as its message -- the
+   * machine code printed in front of the prose. The code travels in its own
+   * field now and `message` is the sentence alone.
+   */
+  it.each([
+    [
+      "another agent's private workspace",
+      "workspace_owned_by_another_agent: 'Wanda' is agent wanda's private workspace",
+      "workspace_owned_by_another_agent",
+      "'Wanda' is agent wanda's private workspace",
+    ],
+    [
+      "a workspace in another project",
+      "workspace_in_another_project: 'Bay' belongs to project Acme; this chat is in project Zeta",
+      "workspace_in_another_project",
+      "'Bay' belongs to project Acme; this chat is in project Zeta",
+    ],
+    [
+      "a path inside no workspace",
+      "workspace_not_found_or_inaccessible: '/tmp/x/FLOW.md' is not inside any Workspace",
+      "workspace_not_found_or_inaccessible",
+      "'/tmp/x/FLOW.md' is not inside any Workspace",
+    ],
+  ])("splits the code off the sentence for %s", async (_label, thrown, code, sentence) => {
+    access.refuse = thrown;
+    const refused = await panel({
+      command: "flowdown.push_subflow",
+      workspaceId: "ws-9",
+      path: "flows/a/FLOW.md",
+    });
+    // `error` is the control: callers branch on it and it does not move.
+    expect(refused.error).toBe("workspace_access_failed");
+    expect(refused.code).toBe(code);
+    expect(refused.message).toBe(sentence);
+    expect(refused.message.startsWith(code)).toBe(false);
+  });
+
+  /**
+   * A bare code still reaching this tool keeps it as the message. Three throws
+   * in the workspaces layer still produce one, and inventing prose for them
+   * here is the defect, not the fix.
+   */
+  it("keeps a bare bubbled code as its own message", async () => {
+    access.refuse = "workspace_not_found_or_inaccessible";
+    expect(
+      await panel({ command: "flowdown.open", workspaceId: "ws-9", path: "flows/a/FLOW.md" }),
+    ).toMatchObject({
+      error: "workspace_access_failed",
+      code: "workspace_not_found_or_inaccessible",
+      message: "workspace_not_found_or_inaccessible",
     });
   });
 

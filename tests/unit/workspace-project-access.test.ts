@@ -32,6 +32,8 @@ import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,
   requireWorkspaceFileAccess,
+  requireWorkspacePathAccess,
+  splitWorkspaceRefusal,
   workspaceCallerContext,
   type WorkspaceCallerContext,
 } from "../../easyclaw/src/workspaces/access.js";
@@ -1021,7 +1023,11 @@ describe("Workspace project access", () => {
       ),
     ).toMatchObject({
       error: "workspace_access_failed",
-      message: expect.stringContaining("workspace_in_another_project"),
+      // This assertion used to read `stringContaining("workspace_in_another_project")`
+      // -- it was pinning the leak. The code was in the message because the
+      // tool passed the layer's `<code>: <sentence>` string through whole.
+      code: "workspace_in_another_project",
+      message: "'Indirect hidden' belongs to project Indirect other; this chat is in project Indirect current",
     });
     expect(
       await createFlowCompilationNotesTool(directory, context).execute("call", {
@@ -1198,6 +1204,122 @@ describe("Workspace refusal messages", () => {
     await expect(
       requireWorkspaceAccess("11111111-2222-3333-4444-555555555555", { agentId: "main" }, "use"),
     ).rejects.toThrow("workspace_not_found_or_inaccessible");
+  });
+
+  /**
+   * `requireWorkspacePathAccess` reuses that same code for a different thing:
+   * a path inside no Workspace at all. Read bare, the two are indistinguishable
+   * -- one is a bad id, the other a path in the wrong place, and only one of
+   * them is fixed by naming a different Workspace. The code is unchanged for
+   * the callers that branch on it; the sentence says which happened.
+   */
+  it("distinguishes a path inside no Workspace from a Workspace that is not found", async () => {
+    const outside = join(directory, "not-a-workspace", "FLOW.md");
+    await expect(
+      requireWorkspacePathAccess(outside, { agentId: "main" }, "use"),
+    ).rejects.toThrow(
+      `workspace_not_found_or_inaccessible: '${outside}' is not inside any Workspace`,
+    );
+  });
+
+  /**
+   * The control the pin above needs: the same call on the same harness resolves
+   * for a path that IS inside a Workspace, so the refusal is a decision about
+   * the path and not a path-access entry point that refuses everything.
+   */
+  it("control: the same call resolves for a path inside a Workspace", async () => {
+    const workspace = await createWorkspace({
+      name: "Inside Files",
+      projectIds: [DEFAULT_PROJECT_ID],
+    });
+    setProjectLink({
+      projectId: DEFAULT_PROJECT_ID,
+      entityType: "workspace",
+      entityId: workspace.id,
+      access: "manage",
+    });
+    await expect(
+      requireWorkspacePathAccess(
+        join(workspace.localPath, "flows", "a", "FLOW.md"),
+        { agentId: "main", sessionKey: "agent:main:main" },
+        "use",
+      ),
+    ).resolves.toMatchObject({ workspace: { id: workspace.id } });
+  });
+});
+
+/**
+ * `splitWorkspaceRefusal` is the inverse of `describeInaccessibleWorkspace`,
+ * and it lives beside it so the `<code>: <sentence>` form has one owner rather
+ * than a regex copied into every tool that reports a refusal.
+ */
+describe("splitting a workspace refusal into its code and its sentence", () => {
+  /**
+   * The round trip, and the reason the two functions are pinned together: every
+   * sentence this module composes must split back into exactly the code and the
+   * words it was built from, or a tool reports a code the module never emitted.
+   */
+  it.each([
+    [
+      "workspace_owned_by_another_agent",
+      "'Wanda Files' is agent wanda's private workspace",
+    ],
+    [
+      "workspace_in_another_project",
+      "'Their Files' belongs to project Theirs; this chat is in project Mine",
+    ],
+    ["protected_system_agent", "Engram's agent workspace is fixed"],
+    [
+      "workspace_not_found_or_inaccessible",
+      "'/tmp/x/FLOW.md' is not inside any Workspace",
+    ],
+  ])("round-trips the %s sentence", (code, sentence) => {
+    expect(splitWorkspaceRefusal(new Error(`${code}: ${sentence}`))).toEqual({
+      code,
+      message: sentence,
+    });
+  });
+
+  /**
+   * A bare code keeps it as both. There are three left in this module
+   * (`requireWorkspaceAccess`, `requireWorkspaceBasePathAccess` and
+   * `requireWorkspaceFileAccess` each throw one), and this is what a tool
+   * reports until they carry sentences too -- truthful, and no worse than
+   * before.
+   */
+  it("keeps a bare code as its own message rather than inventing prose", () => {
+    expect(splitWorkspaceRefusal(new Error("workspace_not_found_or_inaccessible"))).toEqual({
+      code: "workspace_not_found_or_inaccessible",
+      message: "workspace_not_found_or_inaccessible",
+    });
+  });
+
+  it("reports a failure that is prose under the generic code", () => {
+    expect(
+      splitWorkspaceRefusal(new Error("EACCES: permission denied, scandir '/data'")),
+    ).toEqual({
+      code: "workspace_access_failed",
+      message: "EACCES: permission denied, scandir '/data'",
+    });
+  });
+
+  /**
+   * A colon does not make a code. Only a lowercase snake_case token at the very
+   * start is one, so prose that happens to contain one is left whole.
+   */
+  it.each([
+    ["a sentence with a colon in it", "Cannot read this Workspace: it is offline"],
+    ["a capitalised token", "EACCES: denied"],
+    ["a code with a space in it", "not found: nothing here"],
+  ])("does not mistake %s for a code", (_label, message) => {
+    expect(splitWorkspaceRefusal(new Error(message)).message).toBe(message);
+  });
+
+  it("survives something thrown that is not an Error", () => {
+    expect(splitWorkspaceRefusal("workspace_not_found_or_inaccessible: it is gone")).toEqual({
+      code: "workspace_not_found_or_inaccessible",
+      message: "it is gone",
+    });
   });
 });
 

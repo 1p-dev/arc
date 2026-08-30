@@ -11,9 +11,31 @@
  * operator's browser page, none of which is a workspace concern.
  */
 
-import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
+import {
+  requireWorkspaceAccess,
+  splitWorkspaceRefusal,
+  type WorkspaceCallerContext,
+} from "../../workspaces/access.js";
 import { PanelCommandInput } from "./registry/tool-schemas.js";
 import { jsonToolResult as ok, toolErrorResult as err } from "./registry/tool-result.js";
+
+/**
+ * A workspace refusal, in the shape `err` produces plus the machine code.
+ *
+ * The layer composes `<code>: <sentence>`, and passing that message straight
+ * through printed the code in front of the prose the operator reads. `err` has
+ * no slot for a code, and widening the shared helper for one caller would put
+ * an optional parameter on a signature the plugin-sdk re-exports, so the field
+ * is added here. `error` is deliberately unchanged: callers branch on it.
+ */
+function workspaceRefusal(error: unknown) {
+  const { code, message } = splitWorkspaceRefusal(error);
+  const details = { status: "error" as const, error: "workspace_access_failed", code, message };
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(details, null, 2) }],
+    details,
+  };
+}
 
 /**
  * KEEP IN SYNC with the `command` enum in `PanelCommandInput`
@@ -112,7 +134,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
           const { workspace } = await requireWorkspaceAccess(workspaceId, context, "use");
           params.workspaceId = workspace.id;
         } catch (error) {
-          return err("workspace_access_failed", (error as Error).message);
+          return workspaceRefusal(error);
         }
       }
       if (command === "provider.approval") {

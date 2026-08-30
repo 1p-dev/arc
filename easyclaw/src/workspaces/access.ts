@@ -267,6 +267,33 @@ function describeInaccessibleWorkspace(
   }; ${here}`;
 }
 
+/**
+ * The inverse of `describeInaccessibleWorkspace`: split a refusal this module
+ * composed back into its code and its sentence.
+ *
+ * Tools answer an access failure by passing the caught error's `message`
+ * straight to the agent reading them, which printed the machine code in front
+ * of the sentence -- "workspace_owned_by_another_agent: 'Wanda' is agent
+ * wanda's private workspace". A tool refusal is a routing decision because a
+ * model is reading it (dev-skills/router-coding), so the code belongs in a
+ * field and the message belongs to the prose.
+ *
+ * It lives HERE, with the composer, and not in each tool: the `<code>:
+ * <sentence>` form is this module's, and a regex for it copied into every
+ * caller is a thing to keep in step with a form only one module owns.
+ *
+ * A refusal that is nothing but a code keeps it as both, and one that is prose
+ * with no code is reported under the generic `workspace_access_failed`. Neither
+ * gets a sentence invented for it here.
+ */
+export function splitWorkspaceRefusal(error: unknown): { code: string; message: string } {
+  const message = error instanceof Error ? error.message : String(error);
+  const coded = /^([a-z][a-z0-9_]*): (.+)$/s.exec(message);
+  if (coded) return { code: coded[1]!, message: coded[2]! };
+  if (/^[a-z][a-z0-9_]*$/.test(message)) return { code: message, message };
+  return { code: "workspace_access_failed", message };
+}
+
 export async function requireWorkspaceAccess(
   workspaceIdOrSlug: string,
   context: WorkspaceCallerContext,
@@ -423,7 +450,15 @@ export async function requireWorkspacePathAccess(
   const workspace = (await workspaceList())
     .filter((candidate) => pathIsWithin(candidate.localPath, target))
     .sort((left, right) => right.localPath.length - left.localPath.length)[0];
-  if (!workspace) throw new Error("workspace_not_found_or_inaccessible");
+  // Not an id that did not resolve: the path is inside no Workspace at all.
+  // The code is kept for the callers that branch on it, and the sentence says
+  // which of the two things actually happened -- reading the bare code, the
+  // caller cannot tell a bad Workspace id from a path outside every Workspace.
+  if (!workspace) {
+    throw new Error(
+      `workspace_not_found_or_inaccessible: '${target}' is not inside any Workspace`,
+    );
+  }
   const relative = path.relative(workspace.localPath, target).replaceAll("\\", "/");
   return requireWorkspaceFileAccess(
     workspace.id,
