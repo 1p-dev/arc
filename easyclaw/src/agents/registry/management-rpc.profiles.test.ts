@@ -17,41 +17,46 @@ const configPath = join(tmp, "openclaw.json");
 
 const AGENTS = ["alpha", "beta", "gamma"];
 
-vi.mock("easy/plugin-sdk/easy-paths", () => ({
-  getConfigPath: () => configPath,
-  getWorkspacesDir: () => tmp,
+// EVERY double follows the code. The module moved into the gateway and now
+// imports these modules directly, so a double left on the seam it no longer
+// uses is inert: the stub is never the thing the handler calls.
+vi.mock("../../canon/paths.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveEasyConfigPath: () => configPath,
+  resolveEasyWorkspacesDir: () => tmp,
 }));
 
-vi.mock("easy/plugin-sdk/easy-config", () => ({
+vi.mock("../../config/mutate.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   composeAgentsIntoConfig: (config: unknown) => config,
-  registeredAgentIdsFromConfig: (config: { agents?: { list?: Array<{ id: string }> } } | null) =>
-    (config?.agents?.list ?? []).map((a) => a.id),
   mutateConfigFile: vi.fn(),
-  SKIP_WRITE: Symbol("skip-config-write"),
+}));
+
+// `registeredAgentIdsFromConfig` was a seam-local helper; the moved module
+// keeps its own copy over `listAgentIds`, so the double goes there.
+vi.mock("../agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  listAgentIds: (config: { agents?: { list?: Array<{ id: string }> } } | null) =>
+    (config?.agents?.list ?? []).map((a) => a.id),
 }));
 
 // Siblings registered by the same module; not under test here.
-vi.mock("easy/plugin-sdk/easy-agent-tools-rpc", () => ({ registerAgentToolsRpc: () => {} }));
-vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
-  // importOriginal plus overrides: the seam carries the whole bus, the
-  // publishers and the store, and a factory naming only what this file stubs
-  // would blank the rest for every other importer in the graph.
+vi.mock("../tools/rpc.js", () => ({ registerAgentToolsRpc: () => {} }));
+vi.mock("../../infra/domain-events/publishers.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   emitSessionIndexUpdated: vi.fn(),
 }));
-vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
+vi.mock("../../chat-catalog/session-index.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   sessionIndexGet: vi.fn(),
   sessionIndexSetKind: vi.fn(),
+}));
+vi.mock("../../sessions/session-title-authority.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   seedAuthoritativeSessionTitle: vi.fn(),
 }));
-vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
-  // importOriginal plus overrides: the seam now carries the profile surface as
-  // well as the persistence helpers, and a factory naming only what this file
-  // stubs would blank the rest for every other importer in the graph.
+vi.mock("./profiles.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  persistAgentProfile: vi.fn(),
-  persistPreloadSkills: vi.fn(),
   getAllAgentProfiles: () =>
     [...AGENTS, "unregistered"].map((id) => ({
       agentId: id,
@@ -65,14 +70,21 @@ vi.mock("easy/plugin-sdk/easy-agents", async (importOriginal) => ({
     })),
   getAgentProfile: vi.fn(),
 }));
-vi.mock("easy/plugin-sdk/easy-session-files", () => ({
+vi.mock("../agent-registry.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  writeAgentProfile: vi.fn(),
+  clearAgentProfileCache: vi.fn(),
+}));
+vi.mock("./preload-skills.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  persistPreloadSkills: vi.fn(),
+}));
+vi.mock("../../sessions/session-files.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   parseAgentIdFromKey: vi.fn(),
 }));
-vi.mock("easy/plugin-sdk/easy-session-directives", () => ({
-  forgeActiveSessions: new Map(),
-  flowEditorSessions: new Map(),
-}));
-vi.mock("../forge/create-agent-from-spec.js", () => ({ createAgentFromSpec: vi.fn() }));
+vi.mock("../session-directives/forge.js", () => ({ forgeActiveSessions: new Map() }));
+vi.mock("../session-directives/flow-editor.js", () => ({ flowEditorSessions: new Map() }));
 
 type Handler = (ctx: {
   params?: unknown;
@@ -80,10 +92,14 @@ type Handler = (ctx: {
 }) => Promise<void> | void;
 
 async function registerAndCapture(): Promise<Map<string, Handler>> {
-  const { registerAgentManagementRpcs } = await import("./agent-management.js");
+  const { registerAgentManagementRpcs } = await import("./management-rpc.js");
   const handlers = new Map<string, Handler>();
   const api = {
     registerGatewayMethod: (method: string, handler: Handler) => handlers.set(method, handler),
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    // Injected now: its module is still in plugin/src, blocked behind chunk
+    // 10's skills-sync.
+    createAgentFromSpec: vi.fn(),
   };
   registerAgentManagementRpcs(api as never);
   return handlers;

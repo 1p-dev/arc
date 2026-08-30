@@ -26,7 +26,8 @@ import { installWorkerLedgerHooks } from "./src/hooks/worker-ledger.js";
 // RPC groups (one module per `<namespace>.*`)
 import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";
 import { registerJobRpcs } from "./src/rpc/job.js";
-import { registerAgentManagementRpcs } from "./src/rpc/agent-management.js";
+import { registerAgentManagementRpcs } from "easy/plugin-sdk/easy-agent-management";
+import { createAgentFromSpec } from "./src/forge/create-agent-from-spec.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
 import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerContextConnectionsRpcs } from "./src/rpc/context-connections.js";
@@ -567,7 +568,13 @@ const teamOrchestration = {
 
     // Agent lifecycle, profiles, forge.commit, agent.delete, forge/flowEditor
     // session activation -- all moved to src/rpc/agent-management.ts.
-    registerAgentManagementRpcs(api);
+    registerAgentManagementRpcs({
+      registerGatewayMethod: api.registerGatewayMethod.bind(api),
+      logger: api.logger,
+      // Still a plugin module (blocked behind chunk 10's skills-sync),
+      // so the gateway registrar takes it as a dependency.
+      createAgentFromSpec,
+    });
 
     // -----------------------------------------------------------------------
     // Prompt config RPC methods (+ system-prompt) moved to src/rpc/prompt-config.ts

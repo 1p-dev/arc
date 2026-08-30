@@ -1,33 +1,76 @@
-import {
-  composeAgentsIntoConfig,
-  mutateConfigFile,
-  registeredAgentIdsFromConfig,
-  SKIP_WRITE,
-} from "easy/plugin-sdk/easy-config";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { listAgentIds } from "../agent-scope.js";
+import type { OpenClawConfig } from "../../config/config.js";
+
+/**
+ * `registeredAgentIdsFromConfig` lived in the `easy-config` seam itself rather
+ * than in a gateway module -- it is `listAgentIds` made tolerant of the null
+ * config a hook context can hand over. Kept here so the call sites below stay
+ * byte-identical; it dies with the seam.
+ */
+const registeredAgentIdsFromConfig = (config: Record<string, any> | null): string[] =>
+  listAgentIds((config ?? {}) as OpenClawConfig);
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import { getConfigPath, getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
+import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
 
-import { registerAgentToolsRpc } from "easy/plugin-sdk/easy-agent-tools-rpc";
-import { emitSessionIndexUpdated } from "easy/plugin-sdk/easy-domain-events";
-import {
-  sessionIndexGet,
-  sessionIndexSetKind,
-} from "easy/plugin-sdk/easy-session-index";
-import { seedAuthoritativeSessionTitle } from "easy/plugin-sdk/easy-session-index";
-import { parseAgentIdFromKey } from "easy/plugin-sdk/easy-session-files";
-import {
-  flowEditorSessions,
-  forgeActiveSessions,
-} from "easy/plugin-sdk/easy-session-directives";
-import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
-import type { AgentSpec } from "easy/plugin-sdk/easy-forge-spec";
+import { registerAgentToolsRpc } from "../tools/rpc.js";
+import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
+import { sessionIndexGet, sessionIndexSetKind } from "../../chat-catalog/session-index.js";
+import { seedAuthoritativeSessionTitle } from "../../sessions/session-title-authority.js";
+import { parseAgentIdFromKey } from "../../sessions/session-files.js";
+import { flowEditorSessions } from "../session-directives/flow-editor.js";
+import { forgeActiveSessions } from "../session-directives/forge.js";
+import type { AgentSpec } from "../forge/agent-spec.js";
 import {
   type AgentToolsConfig,
   buildAgentsProfilesResponse,
   readAgentsProfilesDetailFlag,
-} from "easy/plugin-sdk/easy-agent-profiles";
+} from "./profiles-wire.js";
+
+/**
+ * What this registrar needs from its host.
+ *
+ * `createAgentFromSpec` is INJECTED rather than imported: its module
+ * (`plugin/src/forge/create-agent-from-spec.ts`) is still in the plugin,
+ * blocked behind `forge/apply-pack.ts` -> chunk 10's `skills-sync.ts`. The
+ * gateway cannot import from plugin/src, so the caller passes it in and this
+ * module moves now instead of waiting on that chain. The shape below is what
+ * the two call sites actually read, not the full outcome type.
+ */
+export type CreateAgentFromSpecFn = (
+  spec: AgentSpec,
+  ctx: {
+    logger: { info: (m: string) => void; warn: (m: string) => void };
+    preferredId?: string;
+    emitAction: string;
+    projectIds?: string[];
+  },
+) => Promise<
+  | {
+      ok: false;
+      error: string;
+      message?: string;
+      detail?: unknown;
+    }
+  | {
+      ok: true;
+      agentId: string;
+      workspaceDir: string;
+      applied: {
+        knowledgeWritten?: unknown;
+        forceLoaded?: unknown;
+        examplePromptsWritten?: unknown;
+        welcomeMeeting?: unknown;
+      };
+    }
+>;
+
+export type AgentManagementHost = {
+  registerGatewayMethod: (name: string, handler: (ctx: any) => any) => void;
+  logger: { info: (m: string) => void; warn: (m: string) => void; error?: (m: string) => void };
+  createAgentFromSpec: CreateAgentFromSpecFn;
+};
 
 /**
  * Register every gateway method for agent lifecycle management:
@@ -55,13 +98,13 @@ import {
  * in `index.ts`) before responding to `agents.profiles` so the hydration
  * IIFE has finished seeding builtins + config-only agents.
  */
-export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
+export function registerAgentManagementRpcs(api: AgentManagementHost): void {
   api.registerGatewayMethod("agents.profiles", async ({ params, respond }: any) => {
     // Wait for startup profile hydration to complete before responding
     const gate = (globalThis as any).__aaStartupGate as { profilesReady?: Promise<void> } | undefined;
     if (gate?.profilesReady) await gate.profilesReady;
     const detail = readAgentsProfilesDetailFlag(params);
-    const { getAllAgentProfiles } = await import("easy/plugin-sdk/easy-agents");
+    const { getAllAgentProfiles } = await import("./profiles.js");
     let profiles = getAllAgentProfiles();
 
     // openclaw.json is the registration authority: only registered agents are
@@ -73,7 +116,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     const toolsConfig = new Map<string, AgentToolsConfig>();
     let globalToolsConfig: AgentToolsConfig = {};
     try {
-      const configPath = getConfigPath();
+      const configPath = resolveEasyConfigPath();
       const raw = await fs.readFile(configPath, "utf-8");
       const config = composeAgentsIntoConfig(JSON.parse(raw));
       const registeredAgentIds = new Set(registeredAgentIdsFromConfig(config));
@@ -135,9 +178,11 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       return;
     }
 
-    const { getAgentProfile } = await import("easy/plugin-sdk/easy-agents");
-    const { clearAgentProfileCache } = await import("easy/plugin-sdk/agent-runtime");
-    const { persistAgentProfile, persistPreloadSkills } = await import("easy/plugin-sdk/easy-agents");
+    const { getAgentProfile } = await import("./profiles.js");
+    const { clearAgentProfileCache } = await import("../agent-registry.js");
+    // `persistAgentProfile` was the seam's name for `writeAgentProfile`.
+      const { writeAgentProfile: persistAgentProfile } = await import("../agent-registry.js");
+      const { persistPreloadSkills } = await import("./preload-skills.js");
     const existing = getAgentProfile(agentId);
     if (!existing) {
       respond(false, { error: "agent_not_found" });
@@ -202,7 +247,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     if (buffer.length > 2 * 1024 * 1024) { respond(false, { error: "avatar too large (max 2 MB)" }); return; }
 
     // Resolve the agent's workspace directory from openclaw.json
-    const configPath = getConfigPath();
+    const configPath = resolveEasyConfigPath();
     let config: any;
     try {
       config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath, "utf-8")));
@@ -213,7 +258,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     const agentEntry = (config?.agents?.list ?? []).find((a: any) => a.id === agentId);
     if (!agentEntry) { respond(false, { error: "agent_not_found" }); return; }
 
-    const workspace = agentEntry.workspace ?? nodePath.join(getWorkspacesDir(), agentId);
+    const workspace = agentEntry.workspace ?? nodePath.join(resolveEasyWorkspacesDir(), agentId);
     const avatarPath = nodePath.join(workspace, "avatar.webp");
 
     try {
@@ -250,7 +295,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
   // a lock overlay. Cheap (mtime-cached read of openclaw.json).
   api.registerGatewayMethod("agent.sandbox.list", ({ respond }: any) => {
     try {
-      const { listSandboxedAgents } = require("easy/plugin-sdk/easy-agents");
+      const { listSandboxedAgents } = require("../sandbox/sandboxed-agents.js");
       respond(true, { sandboxed: listSandboxedAgents() });
     } catch (err) {
       respond(false, { error: "sandbox_list_failed", message: String(err) });
@@ -261,7 +306,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     // Uses the pre-built gallery index for bundled templates (single JSON
     // read) + a live scan for user templates. Avoids walking 74 pack dirs
     // and reading hundreds of SKILL.md files on every panel open.
-    const { listSummaries } = await import("easy/plugin-sdk/easy-templates");
+    const { listSummaries } = await import("../template-registry.js");
     const summaries = await listSummaries();
     respond(true, { templates: summaries });
   });
@@ -269,7 +314,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("agent.templates.get", async ({ params, respond }: any) => {
     const { id } = (params ?? {}) as { id?: string };
     if (!id) { respond(false, { error: "missing id" }); return; }
-    const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
+    const { getTemplate } = await import("../template-registry.js");
     const template = await getTemplate(id);
     if (!template) { respond(false, { error: "not_found" }); return; }
     respond(true, template);
@@ -304,7 +349,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       sourceTemplateId: templateId || undefined,
     };
     if (templateId) {
-      const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
+      const { getTemplate } = await import("../template-registry.js");
       const template = await getTemplate(templateId);
       if (!template) { respond(false, { error: "template_not_found" }); return; }
       if (!domainOverride) spec.domain = template.domain;
@@ -316,7 +361,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     }
 
     try {
-      const outcome = await createAgentFromSpec(spec, {
+      const outcome = await api.createAgentFromSpec(spec, {
         logger: api.logger,
         preferredId: agentId,
         emitAction: "create_from_template",
@@ -471,7 +516,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       const projectIds = Array.isArray(params?.projectIds)
         ? params.projectIds.filter((value: unknown): value is string => typeof value === "string")
         : undefined;
-      const outcome = await createAgentFromSpec(draft, {
+      const outcome = await api.createAgentFromSpec(draft, {
         logger: api.logger,
         emitAction: "forge_commit",
         projectIds,
@@ -536,7 +581,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     }
 
     // Prevent deleting the default/main agent
-    const configPath = getConfigPath();
+    const configPath = resolveEasyConfigPath();
     let config: any;
     try {
       config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath, "utf-8")));
@@ -556,7 +601,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     // confirm-locked agent_delete tool (keeps data). The core also writes the
     // deletion tombstone that stops the upsert-only agent-files mirror from
     // resurrecting the registration off a stale composed config.
-    const { teardownAgentRegistration } = await import("easy/plugin-sdk/easy-agent-lifecycle");
+    const { teardownAgentRegistration } = await import("./delete.js");
     const report = await teardownAgentRegistration({
       agentId,
       agentEntry,
