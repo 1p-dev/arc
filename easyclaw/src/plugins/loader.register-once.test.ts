@@ -25,6 +25,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getGlobalHookRunner, resetGlobalHookRunner } from "./hook-runner-global.js";
 import { clearPluginLoaderCache, loadOpenClawPlugins } from "./loader.js";
+import { startPluginServices } from "./services.js";
 import { clearPluginCommands } from "./command-registration.js";
 import { getActivePluginRegistry, resetPluginRuntimeStateForTest } from "./runtime.js";
 
@@ -73,6 +74,44 @@ module.exports = {
 
 function registers(counter: string): number {
   return fs.existsSync(counter) ? fs.readFileSync(counter, "utf-8").length : 0;
+}
+
+/**
+ * A plugin whose register() records a background service, counting both the
+ * registration and every service start -- the shape of the orchestration
+ * service in `plugin/src/boot/init.ts`.
+ */
+function writeServicePlugin(
+  dir: string,
+  id: string,
+): { file: string; counter: string; startCounter: string } {
+  fs.mkdirSync(dir, { recursive: true });
+  const counter = path.join(dir, "register-count.txt");
+  const startCounter = path.join(dir, "service-start-count.txt");
+  const file = path.join(dir, `${id}.cjs`);
+  fs.writeFileSync(
+    file,
+    `const fs = require("node:fs");
+module.exports = {
+  id: ${JSON.stringify(id)},
+  register(api) {
+    fs.appendFileSync(${JSON.stringify(counter)}, "x", "utf-8");
+    api.registerService({
+      id: ${JSON.stringify(`${id}-service`)},
+      start: () => {
+        fs.appendFileSync(${JSON.stringify(startCounter)}, "x", "utf-8");
+      },
+    });
+  },
+};`,
+    "utf-8",
+  );
+  fs.writeFileSync(
+    path.join(dir, "openclaw.plugin.json"),
+    JSON.stringify({ id, configSchema: EMPTY_PLUGIN_SCHEMA }, null, 2),
+    "utf-8",
+  );
+  return { file, counter, startCounter };
 }
 
 beforeEach(() => {
@@ -259,5 +298,41 @@ describe("the plugin loader registers each plugin once per process", () => {
     expect(full.plugins.map((entry) => entry.id).toSorted()).toEqual(["later", "wanted"]);
     expect(registers(wanted.counter)).toBe(1);
     expect(registers(later.counter)).toBe(1);
+  });
+
+  it("starts a service registered by an earlier scoped pass exactly once, from the served registry", async () => {
+    // The question lane 19 asked of the generation model (2026-08-30):
+    // `plugin/src/boot/init.ts` warns that its orchestration-service
+    // registration must not be process-global guarded, because under the OLD
+    // loader the first evaluation could belong to a short-lived registry the
+    // gateway never starts. Under the generation model a scoped pass and the
+    // boot's unscoped pass extend ONE shared registry: the service the scoped
+    // pass recorded IS in the registry the boot call serves, register() does
+    // not run again for it, and `startPluginServices` over the served view
+    // runs it exactly once. A generation nobody starts can only come from a
+    // different discovery key, and the boot's own call never returns that one.
+    const svc = writeServicePlugin(path.join(root, "svc"), "svc");
+    const other = writeCountingPlugin(path.join(root, "other"), "other");
+    const config = {
+      plugins: { load: { paths: [svc.file, other.file] }, allow: ["svc", "other"] },
+    };
+
+    // A scoped call arrives first -- the shape the old warning feared.
+    const scoped = loadOpenClawPlugins({ config, onlyPluginIds: ["svc"] });
+    expect(registers(svc.counter)).toBe(1);
+    expect(scoped.services.filter((entry) => entry.pluginId === "svc")).toHaveLength(1);
+
+    // The boot's own unscoped call: the same generation, extended, not rebuilt.
+    const served = loadOpenClawPlugins({ config });
+    expect(registers(svc.counter)).toBe(1);
+    const servedEntries = served.services.filter((entry) => entry.pluginId === "svc");
+    expect(servedEntries).toHaveLength(1);
+    // The served registry hands out the entry the scoped pass recorded.
+    expect(servedEntries[0]).toBe(scoped.services.find((entry) => entry.pluginId === "svc"));
+
+    // Sidecar start over the served view: the service runs exactly once.
+    const handle = await startPluginServices({ registry: served as any, config: {} as any });
+    expect(registers(svc.startCounter)).toBe(1);
+    await handle.stop();
   });
 });
