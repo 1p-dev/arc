@@ -1,4 +1,6 @@
 import { backfillAccountProfiles } from "../../agents/auth-profiles/account-identity.js";
+import { handleOnboardOAuthRefresh } from "../../agents/auth-profiles/auth-refresh.js";
+import { handleOnboardAuthRemove } from "../../agents/auth-profiles/auth-remove.js";
 import { handleOnboardOAuthCallback } from "../../agents/auth-profiles/oauth-callback.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
 import { checkOnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
@@ -8,7 +10,85 @@ import type { GatewayRequestHandlers } from "./types.js";
 /** Above this, a status read is worth telling the operator about. */
 const SLOW_STATUS_MS = 500;
 
+
+/**
+ * Tell every listening UI that provider auth changed.
+ *
+ * Swallows a throwing listener on purpose: by the time this runs the credential
+ * is already durable, and a broken listener must not turn a successful write
+ * into a reported failure the operator then retries. Retrying is not free --
+ * for a connect it burns the pending session.
+ */
+function broadcastProviderAuthChanged(context: { broadcast?: (event: string, payload: unknown) => void }): void {
+  try {
+    context.broadcast?.("config.changed", { reasons: ["auth:providers.changed"] });
+  } catch {
+    // See above.
+  }
+}
+
 export const onboardHandlers: GatewayRequestHandlers = {
+  /**
+   * Delete a stored credential and every persisted reference to it.
+   *
+   * Plugin-registered until chunk 11 unit 6. Fails closed between the two
+   * stores: an unreadable auth store leaves config alone rather than stripping
+   * references to a credential still on disk (#351).
+   */
+  "onboard.auth.remove": async ({ params, respond, context }) => {
+    try {
+      const result = await handleOnboardAuthRemove({
+        profileId: (params as { profileId?: unknown } | undefined)?.profileId,
+        stateDir: resolveEasyStateDir(),
+        log: context.logGateway,
+      });
+      if (result.ok) {
+        broadcastProviderAuthChanged(context);
+        respond(true, { ok: true });
+      } else {
+        respond(false, undefined, { code: "onboard_auth_remove_failed", message: result.error });
+      }
+    } catch (error) {
+      respond(false, undefined, {
+        code: "onboard_auth_remove_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+
+  /**
+   * Force a refresh of a stored OAuth credential.
+   *
+   * Plugin-registered until chunk 11 unit 6. An exact profile is required once
+   * more than one account is connected; provider-only stays valid while there
+   * is exactly one, which is the compatibility the UI relies on.
+   */
+  "onboard.oauth.refresh": async ({ params, respond, context }) => {
+    try {
+      const input = params as
+        | { provider?: unknown; profileId?: unknown; profileName?: unknown }
+        | undefined;
+      const result = await handleOnboardOAuthRefresh({
+        provider: input?.provider,
+        profileId: input?.profileId,
+        profileName: input?.profileName,
+        stateDir: resolveEasyStateDir(),
+        log: context.logGateway,
+      });
+      if (result.ok) {
+        broadcastProviderAuthChanged(context);
+        respond(true, { ok: true, profileId: result.profileId, expiresAt: result.expiresAt });
+      } else {
+        respond(false, undefined, { code: "oauth_refresh_failed", message: result.error });
+      }
+    } catch (error) {
+      respond(false, undefined, {
+        code: "oauth_refresh_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+
   /**
    * Redeem a pending sign-in: exchange the code, allocate a profile row, store
    * the credential and register it in config.

@@ -28,7 +28,6 @@ import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";
 import { registerJobRpcs } from "./src/rpc/job.js";
 import { registerAgentManagementRpcs } from "./src/rpc/agent-management.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
-import { registerOnboardRpcs } from "./src/rpc/onboard.js";
 import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerContextConnectionsRpcs } from "./src/rpc/context-connections.js";
 import { registerFoldSourcesRpcs } from "./src/rpc/fold-sources.js";
@@ -514,8 +513,8 @@ const teamOrchestration = {
       })();
     }
 
-    // onboard.* gateway methods moved to src/rpc/onboard.ts.
-    registerOnboardRpcs(api, stateDir);
+    // onboard.* gateway methods are the gateway's own as of plugin-migration
+    // chunk 11 unit 6; nothing to register here.
 
     // --- Backup / Restore ---
     // Gateway methods register SYNCHRONOUSLY in the rpc-registration block below

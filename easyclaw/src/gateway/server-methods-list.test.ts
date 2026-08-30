@@ -189,6 +189,8 @@ const ADVERTISED = [
   "onboard.status",
   "onboard.oauth.start",
   "onboard.oauth.callback",
+  "onboard.auth.remove",
+  "onboard.oauth.refresh",
   "providers.probe",
   "providers.set",
   "providers.setAccountDisabled",

@@ -98,6 +98,30 @@ vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
     },
   };
 });
+// The remove handler moved into the gateway in chunk 11 unit 6 and calls
+// `mutateConfigFile` from `config/mutate.ts` DIRECTLY, not through the seam
+// above. Same read-modify-write over the fixture, aimed where the code now
+// looks; doubled only on the seam it would be inert and the real config
+// transaction would run.
+vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../easyclaw/src/config/mutate.js")>();
+  return {
+    ...original,
+    mutateConfigFile: async (mutator: (config: Record<string, any>) => unknown) => {
+      const nodeFs = await import("node:fs");
+      const config = JSON.parse(nodeFs.readFileSync(paths.configPath, "utf-8")) as Record<
+        string,
+        any
+      >;
+      const outcome = await mutator(config);
+      if (outcome === original.SKIP_WRITE) {
+        return outcome;
+      }
+      await configRuntime.writeConfigFile(config);
+      return outcome;
+    },
+  };
+});
 vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
@@ -144,7 +168,7 @@ describe("removal's effect on gateway config", () => {
   let infoLog: ReturnType<typeof vi.fn>;
 
   async function remove(profileId: string) {
-    const { handleOnboardAuthRemove } = await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardAuthRemove } = await import("../../easyclaw/src/agents/auth-profiles/auth-remove.js");
     infoLog = vi.fn();
     return handleOnboardAuthRemove({
       profileId,

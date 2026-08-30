@@ -1,0 +1,239 @@
+/**
+ * `onboard.auth.remove`: delete a stored credential and every trace of it.
+ *
+ * Two stores to keep in step -- the auth-profile store and gateway config -- and
+ * the handler FAILS CLOSED between them: if the store cannot be read or its lock
+ * cannot be taken, config is left untouched rather than stripped of references
+ * to a credential that is still on disk (#351).
+ *
+ * The config side is the last raw-writer in this chunk. Canonical goes through
+ * `mutateConfigFile`; legacy copies go through `findLegacyConfigFiles`, which
+ * excludes anything aliasing the canonical file. `removeProfileReferencesFromConfig`
+ * carries the order-list collapse rules -- an emptied provider key is deleted
+ * rather than left as `[]`, because to a reader treating the list as exhaustive
+ * an empty array says "no account is acceptable here".
+ */
+
+import * as path from "node:path";
+import * as fs from "node:fs";
+import {
+  resolveEasyCanonicalAuthDir as getCanonicalAuthDir,
+  resolveEasyConfigPath as getConfigPath,
+} from "../../canon/paths.js";
+import {
+  writeLegacyConfigCopySync,
+} from "../../config/legacy-config-copy.js";
+import {
+  SKIP_WRITE,
+  mutateConfigFile,
+} from "../../config/mutate.js";
+import {
+  deleteProviderVaultCredentials,
+} from "../../vault/provider-credentials.js";
+import {
+  accountBackfillAttempts,
+} from "./account-identity.js";
+import type {
+  Logger,
+} from "./account-identity.js";
+import {
+  findLegacyConfigFiles,
+  flushAuthCaches,
+} from "./auth-config-patch.js";
+import {
+  listAgentDirs,
+} from "./onboard-status.js";
+import {
+  deleteAuthProfile,
+} from "./profiles.js";
+import {
+  repairAuthProfileStoreReferences,
+} from "./store.js";
+import {
+  isAuthSingleStore,
+} from "./symlinks.js";
+
+function removeProfileReferencesFromConfig(config: any, profileId: string): boolean {
+  let changed = false;
+
+  if (config.auth?.profiles?.[profileId]) {
+    delete config.auth.profiles[profileId];
+    changed = true;
+  }
+
+  if (config.auth?.order && typeof config.auth.order === "object") {
+    for (const [provider, ids] of Object.entries(config.auth.order)) {
+      if (!Array.isArray(ids)) continue;
+      const filtered = ids.filter((id): id is string => id !== profileId);
+      if (filtered.length === ids.length) continue;
+      changed = true;
+      if (filtered.length > 0) {
+        config.auth.order[provider] = filtered;
+      } else {
+        delete config.auth.order[provider];
+      }
+    }
+    if (Object.keys(config.auth.order).length === 0) {
+      delete config.auth.order;
+    }
+  }
+
+  return changed;
+}
+
+/**
+ * Handle `onboard.auth.remove` RPC.
+ *
+ * Removes a profile from auth-profiles.json across all agents and from
+ * gateway config files. Then restarts via SIGUSR1.
+ */
+export async function handleOnboardAuthRemove(params: {
+  profileId?: unknown;
+  stateDir: string;
+  log: Logger;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { stateDir, log } = params;
+
+  const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
+  if (!profileId) {
+    return { ok: false, error: "Missing profileId" };
+  }
+
+  // Env-var credentials (id starts with "env:") -- remove from config.env.vars.
+  if (profileId.startsWith("env:")) {
+    const envVar = profileId.slice(4); // strip "env:" prefix
+    // Canonical config under the lock with a snapshot refresh (#139): a raw
+    // removal was invisible to the running gateway and its next own write
+    // could resurrect the deleted credential on disk.
+    const canonicalPath = getConfigPath();
+    try {
+      const outcome = await mutateConfigFile((config) => {
+        if (!config.env?.vars?.[envVar]) return SKIP_WRITE;
+        delete config.env.vars[envVar];
+        return true;
+      });
+      if (outcome !== SKIP_WRITE) {
+        log.info(`Removed env var ${envVar} from ${path.basename(canonicalPath)}`);
+      }
+    } catch (err) {
+      log.warn(`Failed to patch ${path.basename(canonicalPath)}: ${err}`);
+    }
+    // Legacy copies stay on the best-effort raw path (not the live config).
+    for (const configPath of findLegacyConfigFiles(stateDir, canonicalPath)) {
+      try {
+        const raw = fs.readFileSync(configPath, "utf-8");
+        const config = JSON.parse(raw);
+        if (config.env?.vars?.[envVar]) {
+          delete config.env.vars[envVar];
+          writeLegacyConfigCopySync(configPath, config);
+          log.info(`Removed env var ${envVar} from ${path.basename(configPath)}`);
+        }
+      } catch (err) {
+        log.warn(`Failed to patch ${path.basename(configPath)}: ${err}`);
+      }
+    }
+
+    log.info(`Removed env var credential ${envVar}`);
+
+    // Flush caches so the removed credential drops out of the runtime snapshot.
+    flushAuthCaches(log);
+
+    return { ok: true };
+  }
+
+  // Profile-based credentials -- remove from auth-profiles.json. Under single-store
+  // (the default) operate on the canonical ONLY; looping per-agent dirs would
+  // resurrect divergent files for symlink-less agents. When opted out, remove
+  // across all agent dirs.
+  const agentDirs = isAuthSingleStore() ? [getCanonicalAuthDir()] : listAgentDirs(stateDir);
+  let removed = 0;
+  let removedProvider: string | undefined;
+  for (const agentDir of agentDirs) {
+    try {
+      const result = await deleteAuthProfile({ profileId, agentDir });
+      if (result.status === "store_unavailable") {
+        log.warn(`Failed to remove profile from ${agentDir}: auth profile storage unavailable`);
+        return {
+          ok: false,
+          error: `Could not remove ${profileId}: auth profile storage is unavailable. Provider configuration was left unchanged.`,
+        };
+      }
+      if (result.status === "deleted") {
+        removed += 1;
+        removedProvider ??= result.profile.provider;
+      } else {
+        // A prior buggy removal may have deleted the credential but left order,
+        // last-good, usage or account metadata behind. Repair those references
+        // even when there is no remaining profile to return.
+        const repaired = await repairAuthProfileStoreReferences({ agentDir });
+        if (repaired === null) {
+          log.warn(`Failed to verify removed profile references in ${agentDir}`);
+          return {
+            ok: false,
+            error: `Could not verify removal of ${profileId}: auth profile storage is unavailable. Provider configuration was left unchanged.`,
+          };
+        }
+      }
+    } catch (err) {
+      log.warn(`Failed to remove profile from ${agentDir}: ${err}`);
+      return {
+        ok: false,
+        error: `Could not remove ${profileId}: auth profile storage is unavailable. Provider configuration was left unchanged.`,
+      };
+    }
+  }
+  if (removed > 0 && removedProvider) {
+    const separator = profileId.indexOf(":");
+    const label = separator >= 0 ? profileId.slice(separator + 1) : "default";
+    try {
+      await deleteProviderVaultCredentials({
+        provider: removedProvider,
+        labels: [label],
+        profileIds: [profileId],
+      });
+    } catch (err) {
+      log.warn(`Auth profile removed; encrypted vault cleanup remains pending: ${err}`);
+    }
+  }
+  // Drop any in-memory backfill cooldown so a re-add re-collects immediately.
+  accountBackfillAttempts().delete(profileId);
+
+  // Remove auth profile entry from gateway config files. Model routing owns the
+  // next model choice; provider removal must not write stale default model IDs.
+  // Canonical config under the lock with a snapshot refresh (#139): a raw
+  // removal was invisible to the running gateway and its next own write could
+  // resurrect the deleted profile entry on disk.
+  const canonicalConfigPath = getConfigPath();
+  try {
+    const outcome = await mutateConfigFile((config) => {
+      return removeProfileReferencesFromConfig(config, profileId) ? true : SKIP_WRITE;
+    });
+    if (outcome !== SKIP_WRITE) {
+      log.info(`Removed profile ${profileId} from ${path.basename(canonicalConfigPath)}`);
+    }
+  } catch (err) {
+    log.warn(`Failed to patch ${path.basename(canonicalConfigPath)}: ${err}`);
+  }
+  // Legacy copies stay on the best-effort raw path (not the live config).
+  for (const configPath of findLegacyConfigFiles(stateDir, canonicalConfigPath)) {
+    try {
+      const raw = fs.readFileSync(configPath, "utf-8");
+      const config = JSON.parse(raw);
+      const fileChanged = removeProfileReferencesFromConfig(config, profileId);
+
+      if (fileChanged) {
+        writeLegacyConfigCopySync(configPath, config);
+        log.info(`Removed profile ${profileId} from ${path.basename(configPath)}`);
+      }
+    } catch (err) {
+      log.warn(`Failed to patch ${path.basename(configPath)}: ${err}`);
+    }
+  }
+
+  log.info(`Removed auth profile ${profileId} from ${removed} agent dir(s)`);
+
+  // Flush caches so the removed profile drops out of the runtime snapshot.
+  flushAuthCaches(log);
+
+  return { ok: true };
+}

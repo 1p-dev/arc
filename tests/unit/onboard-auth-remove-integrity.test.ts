@@ -81,6 +81,36 @@ vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
     },
   };
 });
+// The remove handler moved into the gateway in chunk 11 unit 6 and calls
+// `mutateConfigFile` from `config/mutate.ts` DIRECTLY, not through the seam
+// above. Same read-modify-write over the fixture, aimed where the code now
+// looks; doubled only on the seam it would be inert and the real config
+// transaction would run.
+// Vault deletion likewise: the gateway module imports it from
+// `vault/provider-credentials.ts`, not from the provider-auth seam.
+vi.mock("../../easyclaw/src/vault/provider-credentials.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  deleteProviderVaultCredentials: coreAuth.deleteProviderVaultCredentials,
+}));
+vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../easyclaw/src/config/mutate.js")>();
+  return {
+    ...original,
+    mutateConfigFile: async (mutator: (config: Record<string, any>) => unknown) => {
+      const nodeFs = await import("node:fs");
+      const config = JSON.parse(nodeFs.readFileSync(paths.configPath, "utf-8")) as Record<
+        string,
+        any
+      >;
+      const outcome = await mutator(config);
+      if (outcome === original.SKIP_WRITE) {
+        return outcome;
+      }
+      await configRuntime.writeConfigFile(config);
+      return outcome;
+    },
+  };
+});
 vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   // Full surface: this seam carries both the loopback client and the subagent
   // backends, so a factory naming only what this file stubs would blank the
@@ -239,7 +269,7 @@ describe("handleOnboardAuthRemove auth-store integrity (#351)", () => {
       )}\n`,
     );
 
-    const { handleOnboardAuthRemove } = await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardAuthRemove } = await import("../../easyclaw/src/agents/auth-profiles/auth-remove.js");
     const result = await handleOnboardAuthRemove({
       profileId: profileB,
       stateDir,
@@ -300,7 +330,7 @@ describe("handleOnboardAuthRemove auth-store integrity (#351)", () => {
     fs.writeFileSync(storePath, corrupt, "utf8");
     fs.writeFileSync(paths.configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
 
-    const { handleOnboardAuthRemove } = await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardAuthRemove } = await import("../../easyclaw/src/agents/auth-profiles/auth-remove.js");
     const result = await handleOnboardAuthRemove({
       profileId: profileB,
       stateDir,
@@ -344,7 +374,7 @@ describe("handleOnboardAuthRemove auth-store integrity (#351)", () => {
     fs.mkdirSync(`${storePath}.lock.sqlite`);
     fs.writeFileSync(paths.configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
 
-    const { handleOnboardAuthRemove } = await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardAuthRemove } = await import("../../easyclaw/src/agents/auth-profiles/auth-remove.js");
     const result = await handleOnboardAuthRemove({
       profileId: profileB,
       stateDir,
@@ -388,7 +418,7 @@ describe("handleOnboardAuthRemove auth-store integrity (#351)", () => {
       "utf8",
     );
 
-    const { handleOnboardAuthRemove } = await import("../../plugin/src/onboard-auth.js");
+    const { handleOnboardAuthRemove } = await import("../../easyclaw/src/agents/auth-profiles/auth-remove.js");
     const result = await handleOnboardAuthRemove({
       profileId: profileB,
       stateDir,

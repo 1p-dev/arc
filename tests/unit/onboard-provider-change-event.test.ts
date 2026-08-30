@@ -6,51 +6,53 @@ const auth = vi.hoisted(() => ({
   remove: vi.fn(),
 }));
 
-// Only the four OAuth handlers are still registered here. `onboard.status` and
-// its backfill became gateway methods in chunk 11 unit 3, so doubling them here
-// would double nothing.
+/**
+ * Every onboard method that changes a credential now lives in the gateway's
+ * handler map -- unit 3 took status, 4 took start, 5 took the callback, 6 the
+ * last two -- so this file doubles the gateway modules, not the plugin.
+ * `registerOnboardRpcs` no longer exists to register anything.
+ */
 vi.mock("../../easyclaw/src/agents/auth-profiles/oauth-callback.js", () => ({
   handleOnboardOAuthCallback: auth.callback,
 }));
-vi.mock("../../plugin/src/onboard-auth.js", () => ({
+vi.mock("../../easyclaw/src/agents/auth-profiles/auth-remove.js", () => ({
   handleOnboardAuthRemove: auth.remove,
-  handleOnboardOAuthCallback: auth.callback,
+}));
+vi.mock("../../easyclaw/src/agents/auth-profiles/auth-refresh.js", () => ({
   handleOnboardOAuthRefresh: auth.refresh,
 }));
 
-import { registerOnboardRpcs } from "../../plugin/src/rpc/onboard.js";
 
-describe("onboard provider change events", () => {
-  const handlers = new Map<string, (request: any) => Promise<void>>();
-
-  beforeEach(() => {
-    handlers.clear();
-    auth.callback.mockReset().mockResolvedValue({ ok: true, profileId: "anthropic:default" });
-    auth.remove.mockReset().mockResolvedValue({ ok: true });
-    auth.refresh.mockReset().mockResolvedValue({
+describe("the onboard gateway methods that change credentials", () => {
+  // The row this replaces used to sit in the plugin `it.each` above. The
+  // behaviour did not change in unit 5 -- only which side registers it -- so the
+  // pin follows the handler rather than being dropped.
+  it.each([
+    ["onboard.oauth.callback", { sessionId: "session", callbackUrl: "callback" }],
+    ["onboard.auth.remove", { profileId: "anthropic:default" }],
+    ["onboard.oauth.refresh", { provider: "anthropic", profileId: "anthropic:default" }],
+  ])("broadcasts the credential change after %s succeeds", async (method, params) => {
+    // The plugin-side version of this table is gone: unit 6 moved the last two
+    // handlers, so `registerOnboardRpcs` registers nothing and no longer
+    // exists. Same three methods, same assertion, now against the gateway map.
+    const { onboardHandlers } = await import(
+      "../../easyclaw/src/gateway/server-methods/onboard.js"
+    );
+    auth.callback.mockResolvedValue({ ok: true, profileId: "anthropic:default" });
+    auth.remove.mockResolvedValue({ ok: true });
+    auth.refresh.mockResolvedValue({
       ok: true,
       profileId: "anthropic:default",
       expiresAt: "2026-07-27T12:00:00.000Z",
     });
-    registerOnboardRpcs(
-      {
-        logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
-        registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
-          handlers.set(name, handler);
-        },
-      } as any,
-      "state",
-    );
-  });
-
-  it.each([
-    ["onboard.auth.remove", { profileId: "anthropic:default" }],
-    ["onboard.oauth.refresh", { provider: "anthropic", profileId: "anthropic:default" }],
-  ])("broadcasts the credential change after %s succeeds", async (method, params) => {
     const broadcast = vi.fn();
     const respond = vi.fn();
 
-    await handlers.get(method)!({ params, respond, context: { broadcast } });
+    await onboardHandlers[method]!({
+      params,
+      respond,
+      context: { broadcast, logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
+    } as never);
 
     expect(broadcast).toHaveBeenCalledOnce();
     expect(broadcast).toHaveBeenCalledWith("config.changed", {
@@ -59,82 +61,27 @@ describe("onboard provider change events", () => {
     expect(respond).toHaveBeenCalledWith(true, expect.any(Object));
   });
 
-  it("still reports the durable credential write when broadcasting fails", async () => {
-    const respond = vi.fn();
-    const broadcast = vi.fn(() => {
-      throw new Error("listener failed");
-    });
-
-    await handlers.get("onboard.oauth.refresh")!({
-      params: { provider: "anthropic", profileId: "anthropic:default" },
-      respond,
-      context: { broadcast },
-    });
-
-    expect(broadcast).toHaveBeenCalledOnce();
-    expect(respond).toHaveBeenCalledWith(true, expect.any(Object));
-  });
-
-  it("returns an RPC error and does not broadcast when auth removal fails", async () => {
-    const respond = vi.fn();
-    const broadcast = vi.fn();
+  it("does NOT broadcast when the handler reports failure", async () => {
+    // The guard that keeps a failed removal from telling every UI that auth
+    // changed, which would send them all to re-read a store that did not move.
+    const { onboardHandlers } = await import(
+      "../../easyclaw/src/gateway/server-methods/onboard.js"
+    );
     auth.remove.mockResolvedValue({ ok: false, error: "auth profile storage is unavailable" });
+    const broadcast = vi.fn();
+    const respond = vi.fn();
 
-    await handlers.get("onboard.auth.remove")!({
+    await onboardHandlers["onboard.auth.remove"]!({
       params: { profileId: "anthropic:default" },
       respond,
-      context: { broadcast },
-    });
+      context: { broadcast, logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
+    } as never);
 
     expect(broadcast).not.toHaveBeenCalled();
     expect(respond).toHaveBeenCalledWith(false, undefined, {
       code: "onboard_auth_remove_failed",
       message: "auth profile storage is unavailable",
     });
-  });
-
-  it("registers the two remaining handlers and nothing else", () => {
-    // `onboard.auth.clearCooldown` is the legacy lock-free cooldown writer and
-    // was never to come back. The other two left for the gateway and must not
-    // be re-registered here: a method registered on both sides is worse than
-    // one registered on neither, because which one answers depends on load
-    // order.
-    expect(handlers.has("onboard.auth.clearCooldown")).toBe(false);
-    expect(handlers.has("providers.migrateFromEnv")).toBe(false); // gateway, unit 2
-    expect(handlers.has("onboard.status")).toBe(false); // gateway, unit 3
-    expect(handlers.has("onboard.oauth.start")).toBe(false); // gateway, unit 4
-    expect(handlers.has("onboard.oauth.callback")).toBe(false); // gateway, unit 5
-    // What unit 6 will take. When this list is empty the plugin registers no
-    // gateway methods at all and `registerOnboardRpcs` goes with it.
-    expect([...handlers.keys()].toSorted()).toEqual([
-      "onboard.auth.remove",
-      "onboard.oauth.refresh",
-    ]);
-  });
-});
-
-describe("onboard.oauth.callback as a gateway method", () => {
-  // The row this replaces used to sit in the plugin `it.each` above. The
-  // behaviour did not change in unit 5 -- only which side registers it -- so the
-  // pin follows the handler rather than being dropped.
-  it("broadcasts the credential change after a successful connect", async () => {
-    const { onboardHandlers } = await import(
-      "../../easyclaw/src/gateway/server-methods/onboard.js"
-    );
-    auth.callback.mockResolvedValue({ ok: true, profileId: "anthropic:default" });
-    const broadcast = vi.fn();
-    const respond = vi.fn();
-
-    await onboardHandlers["onboard.oauth.callback"]!({
-      params: { sessionId: "session", callbackUrl: "callback" },
-      respond,
-      context: { broadcast, logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
-    } as never);
-
-    expect(broadcast).toHaveBeenCalledWith("config.changed", {
-      reasons: ["auth:providers.changed"],
-    });
-    expect(respond).toHaveBeenCalledWith(true, { profileId: "anthropic:default" });
   });
 
   it("still reports the durable credential write when broadcasting throws", async () => {

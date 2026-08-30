@@ -118,6 +118,8 @@ const BASE_METHODS = [
   "onboard.status",
   "onboard.oauth.start",
   "onboard.oauth.callback",
+  "onboard.auth.remove",
+  "onboard.oauth.refresh",
   "tools.catalog",
   "agents.list",
   "agents.create",

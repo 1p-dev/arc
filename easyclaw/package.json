@@ -237,10 +237,6 @@
       "types": "./dist/plugin-sdk/easy-auth-accounts.d.ts",
       "default": "./dist/plugin-sdk/easy-auth-accounts.js"
     },
-    "./plugin-sdk/easy-auth-config": {
-      "types": "./dist/plugin-sdk/easy-auth-config.d.ts",
-      "default": "./dist/plugin-sdk/easy-auth-config.js"
-    },
     "./plugin-sdk/easy-avatar-tools": {
       "types": "./dist/plugin-sdk/easy-avatar-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-avatar-tools.js"
@@ -360,10 +356,6 @@
     "./plugin-sdk/easy-model-tool-support": {
       "types": "./dist/plugin-sdk/easy-model-tool-support.d.ts",
       "default": "./dist/plugin-sdk/easy-model-tool-support.js"
-    },
-    "./plugin-sdk/easy-oauth-start": {
-      "types": "./dist/plugin-sdk/easy-oauth-start.d.ts",
-      "default": "./dist/plugin-sdk/easy-oauth-start.js"
     },
     "./plugin-sdk/easy-onboard-status": {
       "types": "./dist/plugin-sdk/easy-onboard-status.d.ts",

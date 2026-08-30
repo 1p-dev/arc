@@ -431,6 +431,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Unit 5, same ratchet. This is the half that actually stores a
     // credential, so WRITE is the floor rather than a formality.
     "onboard.oauth.callback",
+    // Unit 6, the last two. Both plugin-registered, so both resolved to the
+    // WRITE default; remove deletes a credential and refresh rotates one.
+    "onboard.auth.remove",
+    "onboard.oauth.refresh",
     "todo.get",
     "observe.sessions.list",
     "observe.session.get",
