@@ -1,0 +1,259 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * CHUNK 09 SERIES B PIN -- the four `chat-attachments.ts` exports nothing drove.
+ *
+ * `ensureAppendableSession` and `requireChatAttachmentRefsAccess` already have
+ * suites (`chat-append-session-version.test.ts`, `chat-attachment-access.test.ts`).
+ * The manifest codec and the audio transcription pass had none, and the codec is
+ * the wire format the UI writes and the gateway reads back: the `<chat-attachments>`
+ * block is what carries an upload from the composer to the transcript, to the
+ * session-index title stripper, and to the 30 KiB inline-text cap. Its shape is a
+ * contract in three places, so it is pinned here before it moves.
+ *
+ * `workspaceGet` and `transcribeAudioFileWithProvider` are doubled AT THE GATEWAY
+ * MODULE so the doubles survive the move; `resolveAgentDir` is doubled at the seam
+ * because `agent-runtime` is one of the seven subpaths the tests lane aliases to
+ * `easyclaw/dist`, so a source-module double would not bite. That one is re-aimed
+ * by the move commit.
+ */
+
+const mocks = vi.hoisted(() => ({
+  workspaceGet: vi.fn(async (_id: string) => undefined as { localPath?: string } | undefined),
+  transcribeAudioFileWithProvider: vi.fn(async () => ({ text: "" }) as { text?: string }),
+  resolveAgentDir: vi.fn(() => "/agents/ada"),
+}));
+
+vi.mock("../../easyclaw/src/workspaces/manager.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  workspaceGet: mocks.workspaceGet,
+}));
+
+vi.mock("../../easyclaw/src/media-understanding/runtime.js", () => ({
+  transcribeAudioFileWithProvider: mocks.transcribeAudioFileWithProvider,
+}));
+
+vi.mock("easy/plugin-sdk/agent-runtime", () => ({
+  resolveAgentDir: mocks.resolveAgentDir,
+}));
+
+import {
+  appendAttachmentManifestToText,
+  buildAppendedTranscriptMessage,
+  type ChatAttachmentManifestRef,
+  extractAttachmentManifestFromText,
+  transcribeAudioAttachmentRefs,
+} from "../../plugin/src/chat-attachments.js";
+
+function ref(overrides: Partial<ChatAttachmentManifestRef> = {}): ChatAttachmentManifestRef {
+  return {
+    workspaceId: "ws-1",
+    path: "media/uploads/note.png",
+    fileName: "note.png",
+    mimeType: "image/png",
+    size: 1234,
+    ...overrides,
+  };
+}
+
+describe("appendAttachmentManifestToText", () => {
+  it("returns the text untouched when there is nothing to attach", () => {
+    expect(appendAttachmentManifestToText("hello", [])).toBe("hello");
+  });
+
+  it("joins the text and the manifest with one blank line", () => {
+    const refs = [ref()];
+    expect(appendAttachmentManifestToText("hello", refs)).toBe(
+      `hello\n\n<chat-attachments>${JSON.stringify(refs)}</chat-attachments>`,
+    );
+  });
+
+  it("emits the manifest alone when the message is only whitespace", () => {
+    const refs = [ref()];
+    expect(appendAttachmentManifestToText("   \n ", refs)).toBe(
+      `<chat-attachments>${JSON.stringify(refs)}</chat-attachments>`,
+    );
+  });
+});
+
+describe("extractAttachmentManifestFromText", () => {
+  it("round-trips what appendAttachmentManifestToText wrote", () => {
+    const refs = [ref(), ref({ path: "media/uploads/b.png", fileName: "b.png" })];
+    expect(extractAttachmentManifestFromText(appendAttachmentManifestToText("hello", refs))).toEqual(
+      { text: "hello", attachments: refs },
+    );
+  });
+
+  it("returns the original text and no attachments when there is no manifest", () => {
+    expect(extractAttachmentManifestFromText("just words")).toEqual({
+      text: "just words",
+      attachments: [],
+    });
+  });
+
+  it("collects several blocks and rejoins the surrounding prose", () => {
+    const a = ref({ fileName: "a.png", path: "a.png" });
+    const b = ref({ fileName: "b.png", path: "b.png" });
+    const text =
+      `one\n\n<chat-attachments>${JSON.stringify([a])}</chat-attachments>\n\n` +
+      `two\n\n<chat-attachments>${JSON.stringify([b])}</chat-attachments>`;
+    expect(extractAttachmentManifestFromText(text)).toEqual({
+      text: "one\n\ntwo",
+      attachments: [a, b],
+    });
+  });
+
+  it("drops an entry missing any of the six required fields, keeping its siblings", () => {
+    const good = ref();
+    const text = `hi\n\n<chat-attachments>${JSON.stringify([
+      good,
+      { workspaceId: "ws-1", path: "x", fileName: "x", mimeType: "image/png" },
+      { ...good, size: "1234" },
+    ])}</chat-attachments>`;
+    expect(extractAttachmentManifestFromText(text).attachments).toEqual([good]);
+  });
+
+  it("keeps `origin` only for the voice recorder", () => {
+    const voice = ref({ mimeType: "audio/webm", origin: "voice-recorder" });
+    const other = ref({ fileName: "b.png", origin: "somewhere-else" as never });
+    const text = `<chat-attachments>${JSON.stringify([voice, other])}</chat-attachments>`;
+    const { attachments } = extractAttachmentManifestFromText(text);
+    expect(attachments[0]).toHaveProperty("origin", "voice-recorder");
+    expect(attachments[1]).not.toHaveProperty("origin");
+  });
+
+  it("leaves a malformed manifest body in the text rather than swallowing it", () => {
+    // The block is consumed as a block (so the loop terminates) but yields no
+    // attachments; the 30 KiB cap counts what is left, which is the property
+    // `chat.appendMessage` relies on to stop a fake tag hiding a payload.
+    const text = "hi\n\n<chat-attachments>{not json}</chat-attachments>";
+    expect(extractAttachmentManifestFromText(text)).toEqual({ text, attachments: [] });
+  });
+
+  it("ignores a closing tag that precedes its opener", () => {
+    const text = "</chat-attachments>trailing<chat-attachments>";
+    expect(extractAttachmentManifestFromText(text)).toEqual({ text, attachments: [] });
+  });
+});
+
+describe("buildAppendedTranscriptMessage", () => {
+  it("carries the role, content and timestamp", () => {
+    expect(
+      buildAppendedTranscriptMessage({ role: "user", message: "hi", timestamp: 1_700_000_000_000 }),
+    ).toEqual({ role: "user", content: "hi", timestamp: 1_700_000_000_000 });
+  });
+
+  it("adds the idempotency key only when one is given", () => {
+    expect(
+      buildAppendedTranscriptMessage({
+        role: "assistant",
+        message: "hi",
+        timestamp: 1,
+        idempotencyKey: "k",
+      }),
+    ).toEqual({ role: "assistant", content: "hi", timestamp: 1, idempotencyKey: "k" });
+    expect(
+      buildAppendedTranscriptMessage({ role: "assistant", message: "hi", timestamp: 1 }),
+    ).not.toHaveProperty("idempotencyKey");
+  });
+});
+
+describe("transcribeAudioAttachmentRefs", () => {
+  let root: string;
+  const logger = { info: vi.fn(), warn: vi.fn() };
+
+  function options() {
+    return { config: {} as never, agentId: "ada", logger };
+  }
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "lane09b-attach-"));
+    fs.mkdirSync(path.join(root, "media"), { recursive: true });
+    fs.writeFileSync(path.join(root, "media", "note.webm"), "audio", "utf-8");
+    logger.info.mockReset();
+    logger.warn.mockReset();
+    mocks.workspaceGet.mockReset();
+    mocks.workspaceGet.mockResolvedValue({ localPath: root });
+    mocks.transcribeAudioFileWithProvider.mockReset();
+    mocks.transcribeAudioFileWithProvider.mockResolvedValue({ text: "hello there" });
+    mocks.resolveAgentDir.mockClear();
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("transcribes an audio reference with the pinned provider and model", async () => {
+    const audio = ref({ mimeType: "audio/webm", path: "media/note.webm", fileName: "note.webm" });
+    await expect(transcribeAudioAttachmentRefs([audio], options())).resolves.toEqual([
+      "hello there",
+    ]);
+    expect(mocks.transcribeAudioFileWithProvider).toHaveBeenCalledWith({
+      filePath: path.resolve(root, "media/note.webm"),
+      cfg: {},
+      agentDir: "/agents/ada",
+      mime: "audio/webm",
+      provider: "groq",
+      model: "whisper-large-v3-turbo",
+    });
+    expect(logger.info).toHaveBeenCalledWith(
+      "chat.appendMessage: transcribed audio attachment note.webm -> 11 chars",
+    );
+  });
+
+  it("skips every non-audio reference without touching the provider", async () => {
+    await expect(transcribeAudioAttachmentRefs([ref()], options())).resolves.toEqual([]);
+    expect(mocks.workspaceGet).not.toHaveBeenCalled();
+    expect(mocks.transcribeAudioFileWithProvider).not.toHaveBeenCalled();
+  });
+
+  it("refuses a path that escapes the workspace, and says so", async () => {
+    const escape = ref({
+      mimeType: "audio/webm",
+      path: "../outside.webm",
+      fileName: "outside.webm",
+    });
+    await expect(transcribeAudioAttachmentRefs([escape], options())).resolves.toEqual([]);
+    expect(mocks.transcribeAudioFileWithProvider).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith(
+      "chat.appendMessage: rejected out-of-workspace audio path (../outside.webm)",
+    );
+  });
+
+  it("skips a reference whose workspace has no local path", async () => {
+    mocks.workspaceGet.mockResolvedValue(undefined);
+    const audio = ref({ mimeType: "audio/webm", path: "media/note.webm" });
+    await expect(transcribeAudioAttachmentRefs([audio], options())).resolves.toEqual([]);
+    expect(mocks.transcribeAudioFileWithProvider).not.toHaveBeenCalled();
+  });
+
+  it("drops an empty transcript rather than pushing a blank turn", async () => {
+    mocks.transcribeAudioFileWithProvider.mockResolvedValue({ text: "   " });
+    const audio = ref({ mimeType: "audio/webm", path: "media/note.webm" });
+    await expect(transcribeAudioAttachmentRefs([audio], options())).resolves.toEqual([]);
+  });
+
+  it("warns and continues when the provider throws, so one bad clip is not the whole turn", async () => {
+    mocks.transcribeAudioFileWithProvider
+      .mockRejectedValueOnce(new Error("groq down"))
+      .mockResolvedValueOnce({ text: "second" });
+    const first = ref({ mimeType: "audio/webm", path: "media/note.webm", fileName: "a.webm" });
+    const second = ref({ mimeType: "audio/webm", path: "media/note.webm", fileName: "b.webm" });
+    await expect(transcribeAudioAttachmentRefs([first, second], options())).resolves.toEqual([
+      "second",
+    ]);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining("chat.appendMessage: audio transcription error:"),
+    );
+  });
+
+  it("resolves the agent directory once for many references", async () => {
+    const audio = ref({ mimeType: "audio/webm", path: "media/note.webm" });
+    await transcribeAudioAttachmentRefs([audio, audio, audio], options());
+    expect(mocks.resolveAgentDir).toHaveBeenCalledTimes(1);
+    expect(mocks.transcribeAudioFileWithProvider).toHaveBeenCalledTimes(3);
+  });
+});

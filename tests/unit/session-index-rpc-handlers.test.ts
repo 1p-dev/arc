@@ -19,6 +19,7 @@ import {
   type ChatTrashLineageStatus,
   type ChatTrashProofSnapshotV1,
 } from "easy/plugin-sdk/chat-catalog";
+import { resolveGatewayErrorShape } from "../../easyclaw/src/gateway/client.js";
 
 const events = vi.hoisted(() => ({
   emitSessionIndexUpdated: vi.fn(),
@@ -845,5 +846,48 @@ describe("queries", () => {
     expect(events.emitSessionIndexUpdated).toHaveBeenCalledWith("*", { action: "reconcile", agentId: "main", deleted: 1 });
     expect(sessionIndexGet("agent:main:aa:stale")).toBeNull();
     expect(sessionIndexGet("agent:main:aa:live")).not.toBeNull();
+  });
+});
+
+/**
+ * verify-12b's hand-in, answered. `session_index.assignInitial` on an already
+ * started chat refuses correctly, but through `openclaw gateway call` the CLI
+ * printed `GatewayClientRequestError: unknown error`: the client mapped only the
+ * frame's `error`, and this handler puts its refusal in the PAYLOAD.
+ *
+ * Chunk 14 fixed the client (`resolveGatewayErrorShape`, merged 2026-08-30), so
+ * the shape below is now the one the client maps and the handler is left alone:
+ * a move is not the commit that changes an operator-visible string. This pin is
+ * what says the two halves agree, against the exact payload the handler above
+ * is pinned to produce.
+ */
+describe("the assignInitial refusal as a client sees it", () => {
+  it("surfaces the refusal itself, not 'unknown error'", () => {
+    const shape = resolveGatewayErrorShape(undefined, {
+      error: "session_already_started_use_set_project",
+      message: "session_already_started_use_set_project",
+    });
+    expect(shape.message).toBe("session_already_started_use_set_project");
+    expect(shape.code).toBe("session_already_started_use_set_project");
+    // The structured refusal survives for a JSON caller, because the frame
+    // carried no message of its own.
+    expect(shape.details).toEqual({
+      error: "session_already_started_use_set_project",
+      message: "session_already_started_use_set_project",
+    });
+  });
+
+  it("CONTROL: a frame with no payload at all still reads 'unknown error'", () => {
+    // Without this the case above passes for a client that ignores its input.
+    expect(resolveGatewayErrorShape(undefined, undefined).message).toBe("unknown error");
+  });
+
+  it("keeps the bare-error refusals of the sibling verbs readable too", () => {
+    // `session_key_required` and `project_id_required` answer with `error`
+    // alone. An `error` with no `message` beside it is the sentence, so it must
+    // never be promoted into the code field.
+    const shape = resolveGatewayErrorShape(undefined, { error: "session_key_required" });
+    expect(shape.message).toBe("session_key_required");
+    expect(shape.code).toBeUndefined();
   });
 });
