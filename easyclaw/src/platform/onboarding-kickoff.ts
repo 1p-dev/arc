@@ -1,7 +1,21 @@
+/**
+ * The onboarding kick-off: idempotently start or recover the fixed onboarding
+ * chat with a durable typed system-entry turn, deciding from the transcript
+ * whether to deliver, retry after a terminal failure, or leave a pending or
+ * answered kick-off alone. Moved verbatim from the plugin by plugin-migration
+ * chunk 23; the only host it needs is the session-input delivery, which is the
+ * gateway's own.
+ */
 import { createReadStream } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as readline from "node:readline";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
+import type {
+  DeliverSessionInputParams,
+  DeliverSessionInputResult,
+  SessionInputReceiptStatus,
+} from "../agents/session-input/types.js";
+import { ensureAppendableSession } from "../sessions/chat-append-session.js";
 
 export const ONBOARDING_SESSION_KEY = "agent:main:aa:onboarding";
 export const ONBOARDING_KICKOFF_TYPE = "onboarding-kickoff";
@@ -177,28 +191,30 @@ type EnsureSession = (sessionKey: string) => Promise<{
   easySessionVersion?: number;
 }>;
 
-const defaultEnsureSession: EnsureSession = async (sessionKey) => {
-  // Chunk 09 series B moved this helper into the gateway
-  // (`sessions/chat-append-session.ts`); the seam carries it until this
-  // file follows with chunk 11.
-  const { ensureAppendableSession } = await import("easy/plugin-sdk/easy-session-index");
-  return ensureAppendableSession(sessionKey);
-};
+const defaultEnsureSession: EnsureSession = async (sessionKey) => ensureAppendableSession(sessionKey);
+
+type DeliverSessionInput = (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
 
 type EnsureOnboardingKickoffDependencies = {
   ensureSession?: EnsureSession;
   inspectTranscript?: typeof inspectOnboardingTranscript;
+  /**
+   * The session-input host. The default is the gateway's durable typed
+   * system-entry delivery, the same service the plugin runtime bound as its
+   * session-input deliver (coordinator ruling R3, 2026-08-30).
+   */
+  deliver?: DeliverSessionInput;
 };
 
 export async function ensureOnboardingKickoff(
-  api: OpenClawPluginApi,
   dependencies: EnsureOnboardingKickoffDependencies = {},
 ): Promise<
-  | { ensured: true; status: "queued" | "duplicate" | "processed" | "dropped" }
+  | { ensured: true; status: SessionInputReceiptStatus }
   | { ensured: false; reason: "pending" | "responded" }
 > {
   const ensureSession = dependencies.ensureSession ?? defaultEnsureSession;
   const inspectTranscript = dependencies.inspectTranscript ?? inspectOnboardingTranscript;
+  const deliver = dependencies.deliver ?? deliverSystemSessionInput;
   const session = await ensureSession(ONBOARDING_SESSION_KEY);
   const decision = await inspectTranscript({
     filePath: session.filePath,
@@ -208,7 +224,7 @@ export async function ensureOnboardingKickoff(
     return { ensured: false, reason: decision.reason };
   }
 
-  const receipt = await api.runtime.sessionInput.deliver({
+  const receipt = await deliver({
     sessionKey: ONBOARDING_SESSION_KEY,
     idempotencyKey: decision.idempotencyKey,
     input: {

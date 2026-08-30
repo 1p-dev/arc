@@ -49,6 +49,7 @@ import { operatorHandlers } from "./server-methods/operator.js";
 import { projectsHandlers } from "./server-methods/projects.js";
 import { providerHealthHandlers } from "./server-methods/provider-health.js";
 import { onboardHandlers } from "./server-methods/onboard.js";
+import { platformStatusHandlers } from "./server-methods/platform-status.js";
 import { providersHandlers } from "./server-methods/providers.js";
 import { pushHandlers } from "./server-methods/push.js";
 import {
@@ -165,6 +166,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...modelsHandlers,
   ...routingHandlers,
   ...onboardHandlers,
+  ...platformStatusHandlers,
   ...providersHandlers,
   ...providerHealthHandlers,
   ...observeHandlers,

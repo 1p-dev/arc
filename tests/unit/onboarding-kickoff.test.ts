@@ -6,7 +6,7 @@ import {
   ONBOARDING_SESSION_KEY,
   resolveOnboardingKickoffDecision,
   type OnboardingTranscriptEntry,
-} from "../../plugin/src/rpc/onboarding-kickoff.js";
+} from "../../easyclaw/src/platform/onboarding-kickoff.js";
 
 function entry(
   id: string,
@@ -98,8 +98,8 @@ describe("onboarding kickoff recovery", () => {
   it("delivers the exact tool-capable typed system turn through the durable queue", async () => {
     const deliver = vi.fn(async () => ({ deliveryId: "delivery-1", status: "queued" as const }));
     const result = await ensureOnboardingKickoff(
-      { runtime: { sessionInput: { deliver } } } as any,
       {
+        deliver: deliver as any,
         ensureSession: async () => ({
           agentId: "main",
           sessionId: "session-1",

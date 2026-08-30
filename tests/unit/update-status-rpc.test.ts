@@ -3,26 +3,24 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { registerStatusRpcs } from "../../plugin/src/rpc/status.js";
+import { platformStatusHandlers } from "../../easyclaw/src/gateway/server-methods/platform-status.js";
 import { updateDbPath } from "easy/plugin-sdk/update-gate";
 
 const originalDevFakeProvider = process.env.EASY_DEV_FAKE_PROVIDER;
 
 describe("update.clear RPC", () => {
   let tmpDir: string;
-  const handlers = new Map<string, (ctx: any) => Promise<void>>();
+  // The seven methods are core handlers now (plugin-migration chunk 23); this
+  // suite drives them as the ws layer would, with the two fields they read.
+  const handlers = {
+    get: (name: string) => (ctx: any) =>
+      (platformStatusHandlers[name] as (opts: any) => Promise<void> | void)(ctx),
+  };
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "update-status-rpc-"));
-    handlers.clear();
     (globalThis as any).__updateGateMainWorkspace = tmpDir;
     (globalThis as any).__updateGateCurrentVersion = "1.2.3";
-    registerStatusRpcs({
-      logger: { info() {}, warn() {}, error() {}, debug() {} },
-      registerGatewayMethod(name: string, handler: (ctx: any) => Promise<void>) {
-        handlers.set(name, handler);
-      },
-    } as any);
   });
 
   afterEach(() => {

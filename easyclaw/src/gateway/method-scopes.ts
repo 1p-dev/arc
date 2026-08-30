@@ -478,6 +478,16 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "onboard.auth.remove",
     "onboard.oauth.refresh",
     "todo.get",
+    // The platform status surface (plugin-migration chunk 23): plugin-registered
+    // until then, so they resolved to this WRITE default; a core handler has to
+    // be classified by name. `health.ready` is the readiness probe target and
+    // `onboarding.status` a read, and WRITE keeps every existing client working
+    // exactly as before; loosening either to READ is a separate decision. The
+    // four `update.*` verbs of the same family are ADMIN through
+    // ADMIN_METHOD_PREFIXES, as they always were.
+    "health.ready",
+    "onboarding.status",
+    "onboarding.kickoff",
     "observe.sessions.list",
     "observe.session.get",
     "site.settings.get",

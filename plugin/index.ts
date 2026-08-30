@@ -33,7 +33,6 @@ import { registerPromptConfigRpcs } from "./src/rpc/prompt-config.js";
 import { registerFoldRpcs } from "./src/rpc/fold.js";
 import { registerFlowdownUiRpcs } from "easy/plugin-sdk/easy-flowdown-tools";
 import { registerSkillsRpcs } from "./src/rpc/skills.js";
-import { registerStatusRpcs } from "./src/rpc/status.js";
 import {
   registerProjectAvatarRpcs,
   removeProjectAvatarImage,
@@ -601,8 +600,8 @@ const teamOrchestration = {
       // fold.* gateway methods moved to src/rpc/fold.ts.
       registerFoldRpcs(api);
 
-      // onboarding.status + update.status/clear + health.ready moved to src/rpc/status.ts.
-      registerStatusRpcs(api);
+      // onboarding.*, update.* and health.ready are core gateway handlers
+      // (easyclaw/src/gateway/server-methods/platform-status.ts, chunk 23).
 
       // memory_systems.* gateway methods (Memories UI + v0.2.2 upgrade hook).
       registerContextConnectionsRpcs(api);

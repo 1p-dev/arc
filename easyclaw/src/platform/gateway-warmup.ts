@@ -53,6 +53,15 @@ import type { OpenClawPluginApi } from "../plugins/types.js";
 import { resolveOpenClawDistDir } from "./dist-path.js";
 
 /**
+ * What the warm-up reads of its caller: whether the process owns the gateway
+ * lifecycle, and a logger. The plugin api satisfies it; the gateway's own
+ * `health.ready` handler passes a host that says so directly.
+ */
+export type GatewayWarmupHost = Pick<OpenClawPluginApi, "logger"> & {
+  runtime: { process?: { isGateway?: boolean } };
+};
+
+/**
  * A CommonJS resolver for this ES module, kept for `resolve` ALONE -- the
  * catalogue is no longer `require`d. `import.meta.resolve` would answer a URL
  * and this needs a path, and the package lookup is the one piece of the dist
@@ -147,7 +156,7 @@ export function getGatewayWarmupState(): GatewayWarmupState {
   return initial;
 }
 
-export function persistGatewayWarmupState(state: GatewayWarmupState, api?: OpenClawPluginApi): void {
+export function persistGatewayWarmupState(state: GatewayWarmupState, api?: GatewayWarmupHost): void {
   // Readiness belongs to the gateway process. Default to no ownership so an
   // accidental utility-process call cannot alter either global or file state.
   if (api?.runtime.process?.isGateway !== true) {
@@ -193,7 +202,7 @@ function recordWarmupSpan(
   });
 }
 
-export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
+export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
   const gatewayOwned = api.runtime.process?.isGateway === true;
   if (!gatewayOwned) {
     return Promise.resolve();

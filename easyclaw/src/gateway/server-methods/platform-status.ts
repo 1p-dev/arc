@@ -1,14 +1,54 @@
-import * as nodePath from "path";
 import * as fs from "node:fs/promises";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import { workspaceStatePath } from "easy/plugin-sdk/easy-paths";
-import { resolveDefaultAgentWorkspaceDirSync } from "easy/plugin-sdk/easy-agent-workspace";
+import * as fsSync from "node:fs";
+import * as nodePath from "node:path";
+import { resolveDefaultAgentWorkspaceDirSync } from "../../agents/registry/agent-workspace.js";
+import { easyWorkspaceStatePath } from "../../canon/paths.js";
+import { loadConfig } from "../../config/config.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { getEasyBuildInfo as getBuildInfo } from "../../platform/build-info.js";
+import {
+  ensureGatewayWarmup,
+  getGatewayWarmupState,
+  type GatewayWarmupHost,
+} from "../../platform/gateway-warmup.js";
+import { ensureOnboardingKickoff } from "../../platform/onboarding-kickoff.js";
+import {
+  clearUpdateGate,
+  compareSemver,
+  readUpdateStatus,
+  skipUpdateGate,
+  updateDbPath,
+} from "../../update-gate/index.js";
+import { resolveEasyShippedUpdatesDir } from "../../update-gate/shipped-updates-dir.js";
+import type { GatewayRequestHandlers } from "./types.js";
 
-import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
-import { ensureGatewayWarmup, getGatewayWarmupState } from "easy/plugin-sdk/easy-gateway-warmup";
-import { clearUpdateGate, compareSemver, readUpdateStatus, skipUpdateGate, updateDbPath } from "easy/plugin-sdk/update-gate";
-import { resolveShippedUpdatesDir } from "../updates.js";
-import { ensureOnboardingKickoff } from "./onboarding-kickoff.js";
+/**
+ * The platform status surface: `onboarding.status`, `onboarding.kickoff`,
+ * `update.status`, `update.clear`, `update.skip`, `update.dev.preview` and
+ * `health.ready`.
+ *
+ * Core handlers since plugin-migration chunk 23 (bodies verbatim from the
+ * plugin's `rpc/status.ts`, the file chunk 14 left for this chunk). The
+ * scopes are what they resolved to as plugin registrations: `update.*` is
+ * ADMIN by prefix, the other three are the WRITE default (`method-scopes.ts`).
+ *
+ * `onboarding.status` and the `update.*` verbs read the boot-captured
+ * `globalThis.__onboardingDone`, `__updateGateMainWorkspace` and
+ * `__updateGateCurrentVersion`, written by the plugin's `boot/init.ts` -- a
+ * bridge that retires with that file, when the writer becomes gateway boot.
+ * The config the default workspace is resolved from is the gateway's cached
+ * config rather than the plugin's load-time snapshot.
+ *
+ * `update.status` reads the update-db off disk so the UI can render a blocking
+ * modal; its only write is minting this release's canonical walkthrough session
+ * once. `update.clear` records a deferred terminal outcome before releasing the
+ * gate; `update.skip` prepends the continuation reminder to main's AGENTS.md
+ * first. `update.dev.preview` is dev-fake-only and never touches the real gate
+ * database. `health.ready` is the readiness probe target: it kicks the warm-up
+ * if idle and reports the warm-up state and uptime.
+ */
+
+const log = createSubsystemLogger("platform-status");
 
 type DevUpdatePreview = {
   fromVersion: string;
@@ -53,47 +93,47 @@ function isDevUpdatePreviewEnabled(): boolean {
  *
  * `update.status` reads the boot-time-captured main workspace + plugin
  * version from `globalThis.__updateGateMainWorkspace` /
- * `__updateGateCurrentVersion`, falling back to ~/.openclaw +
- * `getBuildInfo().version` if the gate didn't run.
+ * `__updateGateCurrentVersion`, falling back to the config-resolved default
+ * agent workspace + `getBuildInfo().version` if the gate didn't run.
  *
  * The agent records every terminal walkthrough through `site_admin`, including
  * partial results. The UI's explicit Skip action uses `update.skip`, which
  * persists the main-agent reminder before the operator returns to the site.
  */
-export function registerStatusRpcs(api: OpenClawPluginApi): void {
-  const defaultWorkspace = () => resolveDefaultAgentWorkspaceDirSync(api.config);
+const defaultWorkspace = () => resolveDefaultAgentWorkspaceDirSync(loadConfig());
 
-  const onboardingCompleted = (): boolean => {
-    const g = globalThis as any;
-    if (!g.__onboardingDone) {
-      try {
-        const fsSync = require("fs");
-        const statePath = workspaceStatePath(defaultWorkspace());
-        const raw = fsSync.readFileSync(statePath, "utf-8");
-        if (raw.includes('"setupCompletedAt"')) g.__onboardingDone = true;
-      } catch { /* leave false */ }
-    }
-    return !!g.__onboardingDone;
-  };
+const onboardingCompleted = (): boolean => {
+  const g = globalThis as any;
+  if (!g.__onboardingDone) {
+    try {
+      const statePath = easyWorkspaceStatePath(defaultWorkspace());
+      const raw = fsSync.readFileSync(statePath, "utf-8");
+      if (raw.includes('"setupCompletedAt"')) g.__onboardingDone = true;
+    } catch { /* leave false */ }
+  }
+  return !!g.__onboardingDone;
+};
 
-  // --- Onboarding status (cached -- instant response) ---
+/** The warm-up host: readiness belongs to this process, which IS the gateway. */
+const warmupHost: GatewayWarmupHost = { runtime: { process: { isGateway: true } }, logger: log };
 
-  api.registerGatewayMethod("onboarding.status", async ({ respond }: any) => {
+export const platformStatusHandlers: GatewayRequestHandlers = {
+  "onboarding.status": async ({ respond }) => {
     // While not yet onboarded, re-read workspace-state.json on every call
     // so a completion mid-pod-life is observed without a gateway restart.
     // Once true, the flag is sticky -- no further disk I/O.
     respond(true, { onboarded: onboardingCompleted() });
-  });
+  },
 
-  api.registerGatewayMethod("onboarding.kickoff", async ({ respond }: any) => {
+  "onboarding.kickoff": async ({ respond }) => {
     if (onboardingCompleted()) {
       respond(true, { ensured: false, reason: "completed" });
       return;
     }
     try {
-      respond(true, await ensureOnboardingKickoff(api));
+      respond(true, await ensureOnboardingKickoff());
     } catch (error) {
-      api.logger.warn(
+      log.warn(
         `onboarding kickoff failed: ${error instanceof Error ? error.message : String(error)}`,
       );
       respond(false, {
@@ -101,14 +141,14 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
         message: "Could not start onboarding yet",
       });
     }
-  });
+  },
 
   // --- Update gate status (never re-runs the gate check) ---
   // The boot-time drop happens exactly once per gateway process. This RPC just
   // reads update-db.json off disk so the UI can render a blocking modal; the
   // sole mutation it can make is minting the canonical walkthrough session for
   // a pending release, once.
-  api.registerGatewayMethod("update.status", async ({ respond }: any) => {
+  "update.status": async ({ respond }) => {
     try {
       const preview = devPreview();
       if (preview) {
@@ -135,16 +175,16 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
       const status = await readUpdateStatus({
         mainWorkspace: mainWs,
         currentVersion,
-        shippedUpdatesDir: resolveShippedUpdatesDir(),
-        logger: api.logger,
+        shippedUpdatesDir: resolveEasyShippedUpdatesDir(),
+        logger: log,
       });
       respond(true, status);
     } catch (err: any) {
       respond(false, { message: err?.message ?? "update.status failed" });
     }
-  });
+  },
 
-  api.registerGatewayMethod("update.clear", async ({ respond }: any) => {
+  "update.clear": async ({ respond }) => {
     try {
       const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
         ?? defaultWorkspace();
@@ -157,16 +197,16 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
         clearedReason: reason,
         outcome: "operator-deferred",
       });
-      api.logger.info(
+      log.info(
         `[update-gate] operator released reduced site outcome=operator-deferred lastVersion=${result.lastVersion}`,
       );
       respond(true, { ...result, clearedReason: reason });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "update.clear failed" });
     }
-  });
+  },
 
-  api.registerGatewayMethod("update.skip", async ({ respond }: any) => {
+  "update.skip": async ({ respond }) => {
     try {
       const preview = devPreview();
       if (preview?.pending) {
@@ -184,7 +224,7 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
       const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
         ?? getBuildInfo().version;
       const result = await skipUpdateGate({ mainWorkspace: mainWs, currentVersion });
-      api.logger.info(
+      log.info(
         `[update-gate] operator skipped update ${result.fromVersion} -> ${result.lastVersion} ` +
           `outcome=operator-deferred alreadySkipped=${result.alreadySkipped}`,
       );
@@ -192,9 +232,10 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "update.skip failed" });
     }
-  });
+  },
 
-  api.registerGatewayMethod("update.dev.preview", async ({ params, respond }: any) => {
+  "update.dev.preview": async ({ params: rawParams, respond }) => {
+    const params = rawParams as any;
     try {
       if (!isDevUpdatePreviewEnabled()) {
         respond(false, { message: "Update previews are available only in the dev test environment" });
@@ -241,14 +282,14 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       respond(false, { message: err?.message ?? "update.dev.preview failed" });
     }
-  });
+  },
 
   // --- Readiness probe ---
 
-  api.registerGatewayMethod("health.ready", async ({ respond }: any) => {
+  "health.ready": async ({ respond }) => {
     const state = getGatewayWarmupState();
     if (state.status === "idle") {
-      void ensureGatewayWarmup(api);
+      void ensureGatewayWarmup(warmupHost);
     }
     const current = getGatewayWarmupState();
     respond(true, {
@@ -261,5 +302,5 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
       uptime: process.uptime(),
       memoryMB: Math.round(process.memoryUsage.rss() / 1024 / 1024),
     });
-  });
-}
+  },
+};

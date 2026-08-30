@@ -51,7 +51,8 @@ const CHUNK_14_METHOD_SCOPES = {
   "debug.heapsnapshot": "operator.write",
   "debug.profile.start": "operator.write",
   "debug.profile.stop": "operator.write",
-  // rpc/status.ts
+  // server-methods/platform-status.ts -- core handlers since chunk 23; the
+  // three WRITEs are listed by name, the four update.* are ADMIN by prefix.
   "health.ready": "operator.write",
   "onboarding.status": "operator.write",
   "onboarding.kickoff": "operator.write",
@@ -133,16 +134,13 @@ describe("chunk 14 gateway RPC scopes", () => {
     }
   });
 
-  it("records which of the 28 are classified by name today", () => {
-    // The debug family and the update prefix are classified; the rest resolve
-    // to the WRITE default and report as unclassified. When a name moves to a
-    // core handler it MUST become classified, so this list only ever shrinks.
+  it("records that all 28 are classified", () => {
+    // The WRITE default is what a plugin-registered name resolved to; a core
+    // handler MUST be classified. This list only ever shrank as names moved,
+    // and chunk 23 moved the last plugin-registered family (platform status),
+    // so nothing in the chunk reports unclassified any more.
     const unclassified = METHOD_NAMES.filter((method) => !isGatewayMethodClassified(method));
-    expect(unclassified).toEqual([
-      "health.ready",
-      "onboarding.status",
-      "onboarding.kickoff",
-    ]);
+    expect(unclassified).toEqual([]);
   });
 });
 
@@ -151,42 +149,11 @@ describe("chunk 14 methods in the gateway hello advertisement", () => {
   // handlers, so a chunk-14 method is in the frame once it is a core handler
   // and stays out while the plugin still registers it. The exact set lives in
   // `easyclaw/src/gateway/server-methods-list.test.ts`; this only checks the
-  // half of it this chunk owns.
-  const MOVED_IN_CHUNK_14 = [
-    "gateway.restart",
-    "agent-tags.list",
-    "agent-tags.get",
-    "agent-tags.set",
-    "agent-tags.reorder",
-    "agent-tags.bulk",
-    "surface.presence",
-    "todo.get",
-    "observe.sessions.list",
-    "observe.session.get",
-    "site.settings.get",
-    "site.settings.set",
-    "debug.eventloop",
-    "debug.forge_search",
-    "debug.heapsnapshot",
-    "debug.meminfo",
-    "debug.profile.start",
-    "debug.profile.stop",
-    "debug.session.list",
-    "debug.session.read",
-    "debug.session.tokenUsage",
-  ] as const;
-
-  it("advertises every method the chunk has moved to a core handler", () => {
+  // half of it this chunk owns. Chunk 23 moved the last plugin-registered
+  // family (the seven platform-status names), so the chunk's whole surface is
+  // core and nothing is left with the plugin: chunk 14 is closed.
+  it("advertises all 28 -- the chunk's whole surface is core handlers", () => {
     const advertised = new Set(listGatewayMethods());
-    expect(MOVED_IN_CHUNK_14.filter((method) => !advertised.has(method))).toEqual([]);
-  });
-
-  it("still leaves the ones the plugin registers to the plugin", () => {
-    // The plugin's own registrations reach the frame at runtime, through
-    // `loadGatewayPlugins`, not through this list.
-    const advertised = new Set(listGatewayMethods());
-    const moved = new Set<string>(MOVED_IN_CHUNK_14);
-    const present = METHOD_NAMES.filter((method) => !moved.has(method) && advertised.has(method));
-    expect(present).toEqual([]);
+    expect(METHOD_NAMES.filter((method) => !advertised.has(method))).toEqual([]);
   });
 });
