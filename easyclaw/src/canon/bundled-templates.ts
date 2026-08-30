@@ -24,34 +24,23 @@
  * A source checkout is preferred over an installed copy when we are in one,
  * mirroring `plugins/bundled-dir.ts`: a developer running from source means the
  * repo's templates, not whatever an unrelated local install happens to hold.
+ *
+ * The three-layout answer itself is `bundled-plugin-dir.ts`, extracted when
+ * chunk 20 needed the same one for the plugin's `skills/` directory. This is
+ * the templates-shaped face of it and answers exactly as it did.
  */
 
-import fs from "node:fs";
-import path from "node:path";
-import { resolveOpenClawPackageRootSync } from "../infra/openclaw-root.js";
-import { easyConfigHomePath } from "./paths.js";
+import {
+  BUNDLED_PLUGIN_ID,
+  easyBundledPluginDirCandidates,
+  resolveEasyBundledPluginDir,
+} from "./bundled-plugin-dir.js";
 
 type Env = NodeJS.ProcessEnv;
 
 /** The plugin that ships the gallery. Its id is the loader's, not a new fact. */
-export const BUNDLED_TEMPLATES_PLUGIN_ID = "team-orchestration";
+export const BUNDLED_TEMPLATES_PLUGIN_ID = BUNDLED_PLUGIN_ID;
 export const BUNDLED_TEMPLATES_DIRNAME = "templates";
-
-/**
- * A checked-out repository rather than an installed package.
- *
- * The gateway package root is `<repo>/easyclaw`, so the repository marker is
- * usually one level UP -- and in a git worktree `.git` is a FILE, not a
- * directory, which `existsSync` answers for either way. An installed package
- * has neither the marker nor an unbuilt `src` tree beside it.
- */
-function isSourceCheckout(packageRoot: string): boolean {
-  if (!fs.existsSync(path.join(packageRoot, "src"))) return false;
-  return (
-    fs.existsSync(path.join(packageRoot, ".git")) ||
-    fs.existsSync(path.join(packageRoot, "..", ".git"))
-  );
-}
 
 /**
  * The candidate gallery directories for a given gateway package root, in
@@ -64,24 +53,7 @@ export function easyBundledTemplatesDirCandidates(
   packageRoot: string | null,
   env: Env = process.env,
 ): string[] {
-  const candidates: string[] = [];
-  if (packageRoot) {
-    // A source checkout: the repo's plugin lives beside the gateway package.
-    if (isSourceCheckout(packageRoot)) {
-      candidates.push(
-        path.join(packageRoot, "..", "plugin", BUNDLED_TEMPLATES_DIRNAME),
-      );
-    }
-    // The image: the plugin is copied next to the gateway.
-    candidates.push(
-      path.join(packageRoot, BUNDLED_TEMPLATES_PLUGIN_ID, BUNDLED_TEMPLATES_DIRNAME),
-    );
-  }
-  // Bare metal: unpacked under the config home.
-  candidates.push(
-    easyConfigHomePath("extensions", BUNDLED_TEMPLATES_PLUGIN_ID, BUNDLED_TEMPLATES_DIRNAME),
-  );
-  return candidates.map((candidate) => path.resolve(candidate));
+  return easyBundledPluginDirCandidates(packageRoot, BUNDLED_TEMPLATES_DIRNAME, env);
 }
 
 /**
@@ -93,12 +65,5 @@ export function easyBundledTemplatesDirCandidates(
  * rather than becoming an exception at a new layer.
  */
 export function resolveEasyBundledTemplatesDir(env: Env = process.env): string {
-  const packageRoot =
-    resolveOpenClawPackageRootSync({ moduleUrl: import.meta.url }) ??
-    resolveOpenClawPackageRootSync({ cwd: process.cwd() });
-  const candidates = easyBundledTemplatesDirCandidates(packageRoot, env);
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return candidates[candidates.length - 1]!;
+  return resolveEasyBundledPluginDir(BUNDLED_TEMPLATES_DIRNAME, env);
 }
