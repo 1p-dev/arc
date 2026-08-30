@@ -57,10 +57,36 @@ export interface FlowRuntimeHealingHost {
   warn: (message: string) => void;
 }
 
+/**
+ * The last-resort subagent backend, for when the registered host's own backend
+ * cannot run the pass. Production's is the loopback gateway: a WebSocket client
+ * dialling 127.0.0.1 and driving `agent` as an operator, which works precisely
+ * where the in-process one does not, because healing runs detached from the
+ * request that failed and so holds no gateway request scope.
+ *
+ * It is a SECOND FIELD on the slot rather than a rival host, and that is the
+ * whole design decision. The fallback is chosen per pass, on an error the
+ * host's backend threw, never on the host's absence: a run with no host at all
+ * still records `healing_unavailable`, because nothing can tell the operator
+ * about it either. A rival host on a first-call-wins slot could not express
+ * that. It would win or lose the whole process on boot order alone -- the
+ * plugin registers from `register()`, the gateway from its own boot, and which
+ * runs first is not a fact either side owns -- so it would either be shadowed
+ * for ever or displace the in-process backend the moment the order changed.
+ * Two fields cannot displace one another at all.
+ */
+export interface FlowRuntimeHealingFallbackBackend {
+  /** True when the error from the host's backend is one this fallback answers. */
+  handles: (error: unknown) => boolean;
+  /** Open the fallback backend. Called per pass; the caller owns closing it. */
+  create: () => Promise<FlowRuntimeHealingSubagentBackend>;
+}
+
 const HOST_KEY = Symbol.for("easy.flowdown.runtime.healing-host");
 
 interface HostSlot {
   host?: FlowRuntimeHealingHost;
+  fallback?: FlowRuntimeHealingFallbackBackend;
 }
 
 function slot(): HostSlot {
@@ -87,9 +113,35 @@ export function getFlowRuntimeHealingHost(): FlowRuntimeHealingHost | undefined 
 }
 
 /**
+ * Register the last-resort backend, from the gateway's own boot. Idempotent the
+ * same way the host is: the first registration stays and a later one returns.
+ * Registering a fallback never touches the host, and registering a host never
+ * touches the fallback.
+ */
+export function registerFlowRuntimeHealingFallbackBackend(
+  fallback: FlowRuntimeHealingFallbackBackend,
+): void {
+  const current = slot();
+  if (current.fallback) return;
+  current.fallback = fallback;
+}
+
+/** The registered fallback, or undefined when nothing has registered one. */
+export function getFlowRuntimeHealingFallbackBackend():
+  | FlowRuntimeHealingFallbackBackend
+  | undefined {
+  return slot().fallback;
+}
+
+/**
  * Test-only. Deliberately NOT on the seam: production has exactly one
  * registration, at boot, and an exported clear is a way to lose it.
  */
 export function clearFlowRuntimeHealingHostForTests(): void {
   delete slot().host;
+}
+
+/** Test-only, and off the seam for the same reason. */
+export function clearFlowRuntimeHealingFallbackForTests(): void {
+  delete slot().fallback;
 }

@@ -4,10 +4,7 @@ import { type FlowBuild, getFlowBuild } from "../builds/registry.js";
 import { takeCallerInputRefusal } from "./local-bridge.js";
 import { extractLastAssistantText } from "./subagent-messages.js";
 import {
-  createLoopbackGatewaySubagentBackend,
-  shouldFallbackToLoopbackSubagent,
-} from "../../gateway/loopback/subagent-backend.js";
-import {
+  getFlowRuntimeHealingFallbackBackend,
   getFlowRuntimeHealingHost,
   type FlowRuntimeHealingHost,
   type FlowRuntimeHealingSubagentBackend,
@@ -157,17 +154,22 @@ export async function requestFlowRunHealing(
       deliver: false,
       idempotencyKey: `flow-healing:${run.id}:${event.id}:${newId()}`,
     };
+    // The last-resort backend, read from the slot rather than imported: the
+    // loopback gateway client and its ~300-module tail are the gateway's, and
+    // importing them here put every one of them on `easy/plugin-sdk/easy-flowdown`
+    // for the sake of one fallback. Registered from the gateway's own boot.
+    const fallback = getFlowRuntimeHealingFallbackBackend();
     let backend: SubagentBackend = host.createSubagentBackend();
     let started: { runId: string };
     try {
       started = await backend.run(request);
     } catch (err) {
-      if (!shouldFallbackToLoopbackSubagent(err)) {
+      if (!fallback?.handles(err)) {
         await backend.close().catch(() => undefined);
         throw err;
       }
       await backend.close().catch(() => undefined);
-      backend = await createLoopbackGatewaySubagentBackend();
+      backend = await fallback.create();
       try {
         started = await backend.run(request);
       } catch (fallbackErr) {

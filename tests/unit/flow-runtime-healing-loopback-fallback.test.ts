@@ -7,9 +7,13 @@ import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/d
 import { createRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
 import { requestFlowRunHealing } from "../../easyclaw/src/flowdown/runtime/healing.js";
 import {
+  clearFlowRuntimeHealingFallbackForTests,
   clearFlowRuntimeHealingHostForTests,
+  getFlowRuntimeHealingFallbackBackend,
+  getFlowRuntimeHealingHost,
   registerFlowRuntimeHealingHost,
 } from "../../easyclaw/src/flowdown/runtime/healing-host.js";
+import { installFlowRuntimeHealingLoopbackFallback } from "../../easyclaw/src/gateway/loopback/healing-fallback-install.js";
 import { createPluginSubagentBackend } from "easy/plugin-sdk/easy-gateway";
 
 /**
@@ -98,6 +102,10 @@ function defaultRespond(assistantText = "decision: no_change\nreason: nothing to
 
 beforeEach(() => {
   clearFlowRuntimeHealingHostForTests();
+  // The gateway's boot does this with a side-effect import; the slot outlives a
+  // `vi.resetModules`, so the suite clears and re-registers per case instead.
+  clearFlowRuntimeHealingFallbackForTests();
+  installFlowRuntimeHealingLoopbackFallback();
   savedEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
   for (const key of ENV_KEYS) delete process.env[key];
   loopback.connects.length = 0;
@@ -112,6 +120,7 @@ beforeEach(() => {
 
 afterEach(() => {
   clearFlowRuntimeHealingHostForTests();
+  clearFlowRuntimeHealingFallbackForTests();
   closeDb();
   closeEasyDb();
   setDbPathForTests(null);
@@ -314,6 +323,76 @@ describe("the loopback fallback stays out of the way", () => {
     expect(kinds(run.id)).toEqual(["healing_unavailable"]);
     expect(String(payloadOf(run.id, "healing_unavailable").message)).toMatch(
       /no healing pass was attempted/iu,
+    );
+  });
+});
+
+describe("registering the loopback fallback", () => {
+  /**
+   * The fallback is a second field on the slot, not a rival host. A registered
+   * fallback leaves the host slot empty, so a run with no in-process backend
+   * still refuses by name instead of quietly healing over a WebSocket -- and
+   * the in-process backend cannot be displaced by boot order, which is the
+   * failure a first-call-wins host slot would have had.
+   */
+  it("does not put a host on the slot", () => {
+    clearFlowRuntimeHealingHostForTests();
+    clearFlowRuntimeHealingFallbackForTests();
+
+    installFlowRuntimeHealingLoopbackFallback();
+
+    expect(getFlowRuntimeHealingFallbackBackend()).toBeDefined();
+    expect(getFlowRuntimeHealingHost()).toBeUndefined();
+  });
+
+  it("leaves a registered host alone, in either order", () => {
+    clearFlowRuntimeHealingHostForTests();
+    clearFlowRuntimeHealingFallbackForTests();
+    const { runs } = registerHost();
+    const host = getFlowRuntimeHealingHost();
+
+    installFlowRuntimeHealingLoopbackFallback();
+
+    expect(getFlowRuntimeHealingHost()).toBe(host);
+    expect(runs).toHaveLength(0);
+  });
+
+  /**
+   * `register()` runs several times per boot and the gateway boot can be
+   * re-entered in one process; a repeat registration is a no-op, never a throw.
+   * Deploy 63 is why: a slot that refused its second registration failed the
+   * plugin's `register()` and exited the gateway.
+   */
+  it("keeps the first fallback when it is registered again, without throwing", () => {
+    clearFlowRuntimeHealingFallbackForTests();
+    installFlowRuntimeHealingLoopbackFallback();
+    const first = getFlowRuntimeHealingFallbackBackend();
+
+    expect(() => installFlowRuntimeHealingLoopbackFallback()).not.toThrow();
+
+    expect(getFlowRuntimeHealingFallbackBackend()).toBe(first);
+  });
+
+  /**
+   * [BEHAVIOUR] The one difference from the static import. With no fallback
+   * registered a scope error is not retried anywhere: the request fails and
+   * says so, carrying the scope message rather than a connect error from a
+   * loopback nobody asked for. Production registers the fallback at gateway
+   * boot, so this is the shape of a host that has one and a process that does
+   * not -- a test, or a gateway built without its own boot module.
+   */
+  it("fails the request with the scope error when no fallback is registered", async () => {
+    clearFlowRuntimeHealingFallbackForTests();
+    const run = createTestRun();
+    registerHost({ runThrows: new Error(SCOPELESS.pluginRuntime) });
+
+    await requestFlowRunHealing({ runId: run.id, reason: "artifact_failed" });
+    await sleep(100);
+
+    expect(loopback.connects).toEqual([]);
+    expect(kinds(run.id)).toEqual(["healing_requested", "healing_request_failed"]);
+    expect(String(payloadOf(run.id, "healing_request_failed").error)).toContain(
+      "only available during a gateway request",
     );
   });
 });

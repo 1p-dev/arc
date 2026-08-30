@@ -222,6 +222,9 @@ import "../agents/registry/trace-command-install.js";
 import "./easy-http/install.js";
 // Side-effect import: registers the 163 agent tools as core factories (chunk 23, R1).
 import "../agents/tools/core-tools-install.js";
+// Side-effect import: registers the loopback gateway as the healing pass's
+// last-resort subagent backend (chunk 17, the loopback tighten).
+import "./loopback/healing-fallback-install.js";
 import { startGatewayTailscaleExposure } from "./server-tailscale.js";
 import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
