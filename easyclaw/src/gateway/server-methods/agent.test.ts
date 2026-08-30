@@ -103,6 +103,17 @@ vi.mock("../../agents/agent-scope.js", () => ({
     (mocks.listAgentIds as (...args: unknown[]) => unknown)(...args),
   isRegisteredAgentId: (_cfg: unknown, agentId: string) =>
     (mocks.listAgentIds() as string[]).includes(agentId),
+  // `agent.identity.get` reaches both of these -- resolveAgentConfig through
+  // resolveAgentIdentity, and resolveDefaultAgentId when the caller names no
+  // agent. The double answers from the same config the handler was given, so
+  // the identity tests below can put an agent entry in loadConfigReturn and
+  // have it come back.
+  resolveAgentConfig: (cfg: { agents?: { list?: Array<{ id?: string }> } }, agentId: string) =>
+    cfg?.agents?.list?.find((entry) => entry?.id === agentId),
+  resolveDefaultAgentId: (cfg: { agents?: { list?: Array<{ id?: string; default?: boolean }> } }) =>
+    cfg?.agents?.list?.find((entry) => entry?.default)?.id ??
+    cfg?.agents?.list?.[0]?.id ??
+    "main",
 }));
 
 vi.mock("../../infra/agent-events.js", () => ({
@@ -2306,6 +2317,99 @@ describe("gateway agent handler", () => {
       expect.objectContaining({
         message: "missing scope: operator.admin",
       }),
+    );
+  });
+
+  /**
+   * CHUNK 13 PIN -- agent.identity.get refuses an agent that does not exist.
+   *
+   * `resolveAssistantIdentity` is a RENDERER: handed an unknown id it falls
+   * through to DEFAULT_ASSISTANT_IDENTITY, which is right for painting a chat
+   * that has no agent and wrong for a lookup. Before this guard the RPC
+   * answered a fabricated `{ name: "Assistant", avatar: "A" }` for an agent
+   * that had never existed or had been deleted -- a successful response
+   * describing nothing (verify-44's refusal audit).
+   *
+   * Nothing was relying on it: `agent.identity.get` has no caller in the
+   * gateway, the UI, the plugin, services or the browser extension. It is an
+   * advertised method with no consumer, which is why the fabrication survived.
+   */
+  it("refuses an unknown agent id, in the sentence the other agent RPCs use", async () => {
+    mocks.listAgentIds.mockReturnValue(["main"]);
+    mocks.loadConfigReturn = { agents: { list: [{ id: "main", default: true }] } };
+
+    const respond = await invokeAgentIdentityGet({ agentId: "ghost" }, { reqId: "identity-unknown" });
+
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        message: 'invalid agent.identity.get params: unknown agent id "ghost"',
+      }),
+    );
+  });
+
+  it("refuses an unknown agent reached through a session key", async () => {
+    // A session whose agent was deleted is the same fabrication by another
+    // door: the key resolves to an id that is no longer registered.
+    //
+    // This suite DOUBLES `resolveAgentIdFromSessionKey`, so the key string
+    // alone decides nothing -- the double is what the handler reads, and left
+    // at its default it answers "main" and the test would pass for the wrong
+    // reason (a registered agent, no refusal, green).
+    mocks.resolveAgentIdFromSessionKey.mockReturnValue("ghost");
+    mocks.listAgentIds.mockReturnValue(["main"]);
+    mocks.loadConfigReturn = { agents: { list: [{ id: "main", default: true }] } };
+
+    const respond = await invokeAgentIdentityGet(
+      { sessionKey: "agent:ghost:main" },
+      { reqId: "identity-unknown-key" },
+    );
+
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        message: expect.stringContaining('unknown agent id "ghost"'),
+      }),
+    );
+  });
+
+  it("CONTROL: a registered agent still answers with its own identity", async () => {
+    // Without this the refusal above would pass just as well against a handler
+    // that had stopped answering altogether.
+    mocks.listAgentIds.mockReturnValue(["main", "ada"]);
+    mocks.loadConfigReturn = {
+      agents: {
+        list: [
+          { id: "main", default: true },
+          { id: "ada", identity: { name: "Ada", emoji: "\u{1F9EE}" } },
+        ],
+      },
+    };
+
+    const respond = await invokeAgentIdentityGet({ agentId: "ada" }, { reqId: "identity-known" });
+
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ agentId: "ada", name: "Ada" }),
+      undefined,
+    );
+  });
+
+  it("CONTROL: with no agentId and no sessionKey it still answers for the default", async () => {
+    // The guard must fire only when the caller NAMED an agent. A config with
+    // no agents.list resolves its default to "main", which is legitimately
+    // unregistered -- a blanket check would refuse a fresh install its own
+    // identity.
+    mocks.loadConfigReturn = {};
+
+    const respond = await invokeAgentIdentityGet({}, { reqId: "identity-default" });
+
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ agentId: "main" }),
+      undefined,
     );
   });
 

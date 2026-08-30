@@ -1555,6 +1555,37 @@ export const agentHandlers: GatewayRequestHandlers = {
       agentId = resolved;
     }
     const cfg = loadConfig();
+    // An agent the caller ASKED ABOUT must exist. `resolveAssistantIdentity`
+    // is a renderer: given an unknown id it falls through to
+    // DEFAULT_ASSISTANT_IDENTITY, so without this guard the RPC answered a
+    // fabricated `{ name: "Assistant", avatar: "A" }` for an agent that had
+    // never existed, or had been deleted (verify-44's refusal audit). That is
+    // right for the resolver -- a chat with no agent still needs a name to
+    // paint -- and wrong for a lookup.
+    //
+    // Only when the caller NAMED one. With neither `agentId` nor `sessionKey`
+    // this method answers for the default agent, and on a config with no
+    // agents.list that default is "main" and is legitimately unregistered, so
+    // a blanket check would refuse a fresh install its own identity.
+    //
+    // The two exemptions are the ones the agent RPCs above already make:
+    // the fallback and Engram agents are system runtime ids that are not in
+    // agents.list, and an ACP session key names an agent the ACP layer owns.
+    if (agentId) {
+      const isSystemRuntimeAgent = agentId === FALLBACK_AGENT_ID || isEngramAgentId(agentId);
+      const isAcpOwned = Boolean(sessionKeyRaw) && isAcpSessionKey(sessionKeyRaw);
+      if (!isSystemRuntimeAgent && !isAcpOwned && !isRegisteredAgentId(cfg, agentId)) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `invalid agent.identity.get params: unknown agent id "${agentId}"`,
+          ),
+        );
+        return;
+      }
+    }
     const identity = resolveAssistantIdentity({ cfg, agentId });
     const avatarValue =
       resolveAssistantAvatarUrl({
