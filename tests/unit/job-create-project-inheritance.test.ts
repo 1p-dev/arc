@@ -13,7 +13,7 @@ import {
 } from "easy/plugin-sdk/projects";
 import { createProvisionedProject } from "../../easyclaw/src/projects/setup.js";
 import { listJobs } from "easy/plugin-sdk/easy-jobs";
-import { createJobCreateTool } from "../../plugin/src/tools/job-create.js";
+import { createJobCreateTool } from "../../easyclaw/src/agents/tools/jobs/job-create.js";
 
 /**
  * A job belongs to the Project of the chat that created it, and nothing in the

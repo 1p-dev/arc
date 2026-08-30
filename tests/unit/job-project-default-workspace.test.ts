@@ -12,7 +12,7 @@ import { listJobs, listRuns } from "easy/plugin-sdk/easy-jobs";
 import {
   createJobCreateTool,
   resolveJobCreatedBySession,
-} from "../../plugin/src/tools/job-create.js";
+} from "../../easyclaw/src/agents/tools/jobs/job-create.js";
 import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
 
 let directory: string;

@@ -1,25 +1,16 @@
 import { randomUUID } from "crypto";
 import path from "node:path";
-import { JobRunInput } from "easy/plugin-sdk/easy-tool-registry";
-import {
-  appendJobRunId,
-  getJob,
-  insertRun,
-  listRuns,
-  updateRun,
-} from "easy/plugin-sdk/easy-jobs";
-import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
-import type {
-  FlowdownCompileWorkflow,
-  FlowdownCompileWorkflowRequest,
-  Run,
-} from "easy/plugin-sdk/easy-orchestration";
-import { listProjectsForEntity } from "easy/plugin-sdk/projects";
-import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
-import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
-import { replaceFlowdownJobWorkflow } from "../flowdownWorkflowReplacement.js";
-import { getLatestSuccessfulFlowBuild } from "easy/plugin-sdk/easy-flowdown";
-import { reactivateJobIfNeeded } from "easy/plugin-sdk/easy-jobs-core";
+import { JobRunInput } from "../registry/tool-schemas.js";
+import { getJob } from "../../../jobs/store/jobs.js";
+import { appendJobRunId, insertRun, listRuns, updateRun } from "../../../jobs/store/runs.js";
+import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
+import type { FlowdownCompileWorkflow, FlowdownCompileWorkflowRequest, Run } from "../../../orchestration/types.js";
+import { listProjectsForEntity } from "../../../projects/store.js";
+import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
+import { verifyFlowdownWorkflowRequest } from "../../../jobs/flowdown/workflow-verification.js";
+import { replaceFlowdownJobWorkflow } from "../../../jobs/flowdown/workflow-replacement.js";
+import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
+import { reactivateJobIfNeeded } from "../../../jobs/model/reactivate.js";
 
 const MIN_SPAWN_DEPTH = 2;
 

@@ -50,15 +50,15 @@ import {
 import { JobCreateInput, JobRunInput } from "easy/plugin-sdk/easy-tool-registry";
 import { createFlowdownCheckCapabilitiesTool } from "../../easyclaw/src/agents/tools/flowdown/flowdown-check-capabilities.js";
 import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";
-import { createJobCreateTool } from "../../plugin/src/tools/job-create.js";
+import { createJobCreateTool } from "../../easyclaw/src/agents/tools/jobs/job-create.js";
 import { setSessionProjectId } from "easy/plugin-sdk/projects";
-import { createJobRunTool } from "../../plugin/src/tools/job-run.js";
+import { createJobRunTool } from "../../easyclaw/src/agents/tools/jobs/job-run.js";
 import {
   createJobProvideInputTool,
   createJobRequestInputTool,
   JobProvideInputInput,
   JobRequestInputInput,
-} from "../../plugin/src/tools/job-operator-input.js";
+} from "../../easyclaw/src/agents/tools/jobs/job-operator-input.js";
 import { createTaskLogTool } from "../../easyclaw/src/agents/tools/jobs/task-log.js";
 import { createTaskClaimTool } from "../../easyclaw/src/agents/tools/jobs/task-claim.js";
 import { createTaskRetryTool } from "../../easyclaw/src/agents/tools/jobs/task-retry.js";

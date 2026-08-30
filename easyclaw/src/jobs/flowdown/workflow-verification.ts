@@ -1,28 +1,17 @@
 import fs from "node:fs";
 
-import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
-import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
-import {
-  classifyFlowdownCompileComplexity,
-  verifyFlowdownOperatorPreflightPermit,
-} from "easy/plugin-sdk/easy-flowdown-tools";
-import {
-  classifyFlowdownIngress,
-  type FlowdownIngressProfile,
-} from "easy/plugin-sdk/easy-flowdown-tools";
-import { verifyIssuedFlowReadinessReport } from "easy/plugin-sdk/easy-flowdown-tools";
-import { verifyIssuedFlowdownJobDispatchPermit } from "easy/plugin-sdk/easy-flowdown-tools";
-import {
-  listFlowConnectionCapabilities,
-  verifyFlowdownRevisionBase,
-} from "easy/plugin-sdk/easy-flowdown";
-import type {
-  FlowdownCompileWorkflow,
-  FlowdownCompileWorkflowRequest,
-} from "easy/plugin-sdk/easy-orchestration";
-import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
-import { checkFlowdownCredentialIdentities } from "easy/plugin-sdk/easy-tool-registry";
-import { resolveAgentFlowPath } from "easy/plugin-sdk/easy-flowdown-tools";
+import { parseFlow } from "../../flowdown/lib/parser.js";
+import { resolveWorkspaceIdForLocalPathSync } from "../model/coordination-context.js";
+import { classifyFlowdownCompileComplexity, verifyFlowdownOperatorPreflightPermit } from "../../flowdown/builds/operator-preflight.js";
+import { classifyFlowdownIngress, type FlowdownIngressProfile } from "../../flowdown/ingress/classify.js";
+import { verifyIssuedFlowReadinessReport } from "../../flowdown/builds/readiness-registry.js";
+import { verifyIssuedFlowdownJobDispatchPermit } from "../../flowdown/builds/dispatch-permit-registry.js";
+import { verifyFlowdownRevisionBase } from "../../flowdown/builds/revision.js";
+import { listFlowConnectionCapabilities } from "../../flowdown/runtime/artifact-runner.js";
+import type { FlowdownCompileWorkflow, FlowdownCompileWorkflowRequest } from "../../orchestration/types.js";
+import type { WorkspaceCallerContext } from "../../workspaces/access.js";
+import { checkFlowdownCredentialIdentities } from "../../flowdown/credential-identity.js";
+import { resolveAgentFlowPath } from "../../agents/tools/flowdown/flowdown-lint.js";
 
 export type FlowdownWorkflowVerificationResult =
   | { ok: true; workflow: FlowdownCompileWorkflow; flowName: string }

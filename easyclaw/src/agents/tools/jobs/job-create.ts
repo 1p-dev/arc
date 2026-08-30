@@ -1,35 +1,19 @@
 import { randomUUID } from "crypto";
 import * as path from "path";
-import { JobCreateInput, COORDINATOR_AGENT_ID } from "easy/plugin-sdk/easy-tool-registry";
-import {
-  appendJobRunId,
-  insertRun,
-  listJobs,
-  persistJobRecord,
-  publishJobSaved,
-  saveJob,
-  updateRun,
-} from "easy/plugin-sdk/easy-jobs";
-import { initLocalWorkspace, jobDirInWorkspace } from "easy/plugin-sdk/easy-workspaces";
-import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
-import type {
-  FlowdownCompileWorkflow,
-  FlowdownCompileWorkflowRequest,
-  Job,
-  Run,
-  SandboxConfig,
-  WorkspaceRef,
-} from "easy/plugin-sdk/easy-orchestration";
-import { linkEntity } from "easy/plugin-sdk/projects";
-import { resolveProjectDefaultWorkspace } from "easy/plugin-sdk/projects";
-import { requireWorkspaceAccess, type WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
-import {
-  FLOWDOWN_COMPILER_AGENT_ID,
-} from "easy/plugin-sdk/easy-flowdown-tools";
-import { consumeIssuedFlowdownJobDispatchPermit } from "easy/plugin-sdk/easy-flowdown-tools";
-import { findFlowdownRevisionResumeTarget } from "easy/plugin-sdk/easy-flowdown";
-import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
-import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
+import { JobCreateInput, COORDINATOR_AGENT_ID } from "../registry/tool-schemas.js";
+import { listJobs, persistJobRecord, publishJobSaved, saveJob } from "../../../jobs/store/jobs.js";
+import { appendJobRunId, insertRun, updateRun } from "../../../jobs/store/runs.js";
+import { initLocalWorkspace, jobDirInWorkspace } from "../../../workspaces/files.js";
+import { resolveWorkspaceIdForLocalPathSync } from "../../../jobs/model/coordination-context.js";
+import type { FlowdownCompileWorkflow, FlowdownCompileWorkflowRequest, Job, Run, SandboxConfig, WorkspaceRef } from "../../../orchestration/types.js";
+import { linkEntity } from "../../../projects/store.js";
+import { resolveProjectDefaultWorkspace } from "../../../projects/setup.js";
+import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../../../workspaces/access.js";
+import { FLOWDOWN_COMPILER_AGENT_ID } from "../../../flowdown/builds/operator-preflight.js";
+import { consumeIssuedFlowdownJobDispatchPermit } from "../../../flowdown/builds/dispatch-permit-registry.js";
+import { findFlowdownRevisionResumeTarget } from "../../../flowdown/builds/revision.js";
+import { verifyFlowdownWorkflowRequest } from "../../../jobs/flowdown/workflow-verification.js";
+import { resolveCreationProjectIds } from "../../../projects/store.js";
 
 function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();

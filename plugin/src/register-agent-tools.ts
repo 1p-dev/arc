@@ -29,12 +29,12 @@ import {
   createWorkerListTool,
   createWorkerStatusTool,
 } from "easy/plugin-sdk/easy-job-tools";
-import { createJobCreateTool, resolveJobCreatedBySession } from "./tools/job-create.js";
+import { createJobCreateTool, resolveJobCreatedBySession } from "easy/plugin-sdk/easy-job-tools";
 import { resumeJob } from "easy/plugin-sdk/easy-jobs-orchestration";
 import { getJob } from "easy/plugin-sdk/easy-jobs";
 import { createTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { createJobRunTool } from "./tools/job-run.js";
-import { createJobRequestInputTool, createJobProvideInputTool } from "./tools/job-operator-input.js";
+import { createJobRunTool } from "easy/plugin-sdk/easy-job-tools";
+import { createJobRequestInputTool, createJobProvideInputTool } from "easy/plugin-sdk/easy-job-tools";
 import {
   bindTeammateSend,
   createTeammateBroadcastTool,

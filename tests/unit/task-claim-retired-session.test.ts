@@ -25,7 +25,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { retireClearedFlowdownStages } from "../../plugin/src/flowdownWorkflowReplacement.js";
+import { retireClearedFlowdownStages } from "../../easyclaw/src/jobs/flowdown/workflow-replacement.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
 import { getTask, insertRun, insertTask, saveJob } from "easy/plugin-sdk/easy-jobs";
 import { claimTaskInternal } from "../../easyclaw/src/agents/tools/jobs/task-claim.js";

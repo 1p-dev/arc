@@ -24,29 +24,21 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { resolveJobOperatorSession } from "easy/plugin-sdk/easy-jobs-core";
+import { resolveJobOperatorSession } from "../../../jobs/model/operator-address.js";
 
-import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
-import {
-  getJob,
-  listActivities,
-  listRuns,
-  listTasks,
-  saveJob,
-} from "easy/plugin-sdk/easy-jobs";
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { listProjectsForEntity } from "easy/plugin-sdk/projects";
-import { JobCreateInput } from "easy/plugin-sdk/easy-tool-registry";
-import type {
-  FlowdownCompileWorkflow,
-  FlowdownCompileWorkflowRequest,
-  FlowdownEmergentInputEvidence,
-  Job,
-} from "easy/plugin-sdk/easy-orchestration";
-import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
-import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
-import { replaceFlowdownJobWorkflow } from "../flowdownWorkflowReplacement.js";
-import { inspectFlowdownOperatorPreflight } from "easy/plugin-sdk/easy-flowdown-tools";
+import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
+import { listActivities } from "../../../jobs/store/activities.js";
+import { getJob, saveJob } from "../../../jobs/store/jobs.js";
+import { listRuns } from "../../../jobs/store/runs.js";
+import { listTasks } from "../../../jobs/store/tasks.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
+import { listProjectsForEntity } from "../../../projects/store.js";
+import { JobCreateInput } from "../registry/tool-schemas.js";
+import type { FlowdownCompileWorkflow, FlowdownCompileWorkflowRequest, FlowdownEmergentInputEvidence, Job } from "../../../orchestration/types.js";
+import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
+import { verifyFlowdownWorkflowRequest } from "../../../jobs/flowdown/workflow-verification.js";
+import { replaceFlowdownJobWorkflow } from "../../../jobs/flowdown/workflow-replacement.js";
+import { inspectFlowdownOperatorPreflight } from "../../../flowdown/builds/operator-preflight.js";
 
 /**
  * Has the sealed source or review drifted from what is on disk?

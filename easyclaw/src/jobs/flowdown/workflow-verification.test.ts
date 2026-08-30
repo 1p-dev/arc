@@ -1,5 +1,5 @@
 /**
- * The Flowdown compile-admission gate (chunk 19 pin, before it moves).
+ * The Flowdown compile-admission gate.
  *
  * `verifyFlowdownWorkflowRequest` is what stands between a caller-supplied
  * workflow record and a compile actually starting, and it had no test at all.
@@ -21,22 +21,20 @@ const mocks = vi.hoisted(() => ({
   resolveAgentFlowPath: vi.fn(async () => ({ resolved: "/ws/flow.md", workspaceRoot: "/ws" })),
 }));
 
-vi.mock("easy/plugin-sdk/easy-flowdown", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-flowdown")>()),
+vi.mock("../../flowdown/runtime/artifact-runner.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../flowdown/runtime/artifact-runner.js")>()),
   listFlowConnectionCapabilities: mocks.listFlowConnectionCapabilities,
 }));
-vi.mock("easy/plugin-sdk/easy-tool-registry", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-tool-registry")>()),
+vi.mock("../../flowdown/credential-identity.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../flowdown/credential-identity.js")>()),
   checkFlowdownCredentialIdentities: mocks.checkFlowdownCredentialIdentities,
 }));
-vi.mock("easy/plugin-sdk/easy-flowdown-tools", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-flowdown-tools")>()),
+vi.mock("../../agents/tools/flowdown/flowdown-lint.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/tools/flowdown/flowdown-lint.js")>()),
   resolveAgentFlowPath: mocks.resolveAgentFlowPath,
 }));
 
-const { verifyFlowdownWorkflowRequest } = await import(
-  "../../plugin/src/flowdownWorkflowVerification.js"
-);
+const { verifyFlowdownWorkflowRequest } = await import("./workflow-verification.js");
 
 const CALLER = { agentId: "coord", sessionKey: "agent:coord:1" } as never;
 

@@ -1,10 +1,10 @@
-import type { FlowdownCompileDispatch } from "easy/plugin-sdk/easy-flowdown";
-import { clearFlowdownCompileDispatches, refreshFlowdownCompileDispatches } from "easy/plugin-sdk/easy-flowdown";
-import { consumeIssuedFlowdownJobDispatchPermit } from "easy/plugin-sdk/easy-flowdown-tools";
-import { persistJobRecord, publishJobSaved } from "easy/plugin-sdk/easy-jobs";
-import { rollbackClaim } from "easy/plugin-sdk/easy-job-tools";
-import type { FlowdownCompileWorkflow, Job } from "easy/plugin-sdk/easy-orchestration";
-import { isWorkerTerminal, listWorkerRuns, markWorkerTerminal } from "easy/plugin-sdk/easy-jobs";
+import type { FlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
+import { clearFlowdownCompileDispatches, refreshFlowdownCompileDispatches } from "../../flowdown/compile-dispatch-registry.js";
+import { consumeIssuedFlowdownJobDispatchPermit } from "../../flowdown/builds/dispatch-permit-registry.js";
+import { persistJobRecord, publishJobSaved } from "../store/jobs.js";
+import { rollbackClaim } from "../../agents/tools/jobs/task-claim.js";
+import type { FlowdownCompileWorkflow, Job } from "../../orchestration/types.js";
+import { isWorkerTerminal, listWorkerRuns, markWorkerTerminal } from "../store/worker-ledger.js";
 
 export type FlowdownWorkflowReplacementMode = "clear-stages" | "refresh-active-stage";
 

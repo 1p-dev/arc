@@ -15,7 +15,7 @@ import {
 import {
   createJobProvideInputTool,
   createJobRequestInputTool,
-} from "../../plugin/src/tools/job-operator-input.js";
+} from "../../easyclaw/src/agents/tools/jobs/job-operator-input.js";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-orchestrator-reconciliation";

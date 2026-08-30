@@ -14,8 +14,11 @@
  * stay revivable, and the superseded stage must not.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { retireClearedFlowdownStages } from "./flowdownWorkflowReplacement.js";
+import {
+  closeOrchestrationDb as closeDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
+import { retireClearedFlowdownStages } from "./workflow-replacement.js";
 import {
   getWorkerRunBySession,
   isWorkerTerminal,
@@ -23,7 +26,7 @@ import {
   markWorkerTerminal,
   recordWorkerSpawn,
   reviveCancelledWorkerRuns,
-} from "easy/plugin-sdk/easy-jobs";
+} from "../store/worker-ledger.js";
 
 const JOB = "job-458";
 const RUN = "run-458";
