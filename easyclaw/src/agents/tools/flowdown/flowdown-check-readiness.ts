@@ -2,52 +2,58 @@ import { createHash } from "node:crypto";
 import nodeFs from "node:fs";
 import nodePath from "node:path";
 import { isIP } from "node:net";
-import { parseFlow } from "../../../easyclaw/src/flowdown/lib/parser.js";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
 import {
   assessChannelDeliveryReadiness,
   assessChannelReadiness,
   assessWebhookReadiness,
-  channelEventMatches,
-  checkFlowExecutionProjectBinding,
-  digestFlowdownIngressContract,
   finaliseFlowReadinessReport,
-  FlowdownIngressInputSchema,
-  flowTriggerSubscriptionCoveredByIngressContract,
-  getLatestSuccessfulFlowBuild,
-  listRuns as listFlowRuns,
-  parseFlowdownIngressContract,
   type ChannelDeliveryReadinessSnapshot,
-  type ChannelIngressExpectation,
   type ChannelReadinessSnapshot,
-  type FlowBuild,
-  type FlowdownIngressExpectation as IngressExpectation,
   type FlowReadinessPhase,
   type ReadinessAccountSnapshot,
   type ReadinessAdmissionSnapshot,
   type ReadinessDiagnostic,
   type ReadinessProviderSnapshot,
   type ReadinessTriggerSnapshot,
-  type WebhookIngressExpectation,
   type WebhookReadinessSnapshot,
-} from "easy/plugin-sdk/easy-flowdown";
+} from "../../../flowdown/ingress/readiness.js";
+import {
+  channelEventMatches,
+  flowTriggerSubscriptionCoveredByIngressContract,
+} from "../../../flowdown/ingress/trigger-matching.js";
+import {
+  digestFlowdownIngressContract,
+  FlowdownIngressInputSchema,
+  parseFlowdownIngressContract,
+  type ChannelIngressExpectation,
+  type FlowdownIngressExpectation as IngressExpectation,
+  type WebhookIngressExpectation,
+} from "../../../flowdown/ingress/contract.js";
+import {
+  getLatestSuccessfulFlowBuild,
+  type FlowBuild,
+} from "../../../flowdown/builds/registry.js";
+import { checkFlowExecutionProjectBinding } from "../../../flowdown/builds/execution-project.js";
+import { listRuns as listFlowRuns } from "../../../flowdown/store/runs.js";
 import {
   deriveIssuedFlowReadinessReportId,
   saveIssuedFlowReadinessReport,
   type IssuedFlowReadinessReport,
-} from "easy/plugin-sdk/easy-flowdown-tools";
-import { reconcileChannelProvidersOnce } from "easy/plugin-sdk/easy-flowdown-tools";
-import { getFlowProvider, type FlowProvider } from "easy/plugin-sdk/easy-flowdown-tools";
-import { getAllFlowTriggerSubscriptions } from "easy/plugin-sdk/easy-flowdown-tools";
-import type { FlowTriggerSubscription } from "easy/plugin-sdk/easy-flowdown-tools";
-import { withLoopbackGateway } from "easy/plugin-sdk/easy-gateway";
-import type { WorkspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
-import { resolveWorkspaceIdForLocalPathSync } from "easy/plugin-sdk/easy-jobs-core";
-import { resolveAgentFlowPath } from "easy/plugin-sdk/easy-flowdown-tools";
+} from "../../../flowdown/builds/readiness-registry.js";
+import { reconcileChannelProvidersOnce } from "../../../flowdown/ingress/channel-provider-reconciler.js";
+import { getFlowProvider, type FlowProvider } from "../../../flowdown/store/provider-registry.js";
+import { getAllFlowTriggerSubscriptions } from "../../../flowdown/list.js";
+import type { FlowTriggerSubscription } from "../../../flowdown/store/trigger-registry.js";
+import { withLoopbackGateway } from "../../../gateway/loopback/client.js";
+import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
+import { resolveWorkspaceIdForLocalPathSync } from "../../../jobs/model/coordination-context.js";
+import { resolveAgentFlowPath } from "./flowdown-lint.js";
 
 export type {
   ChannelIngressExpectation,
   WebhookIngressExpectation,
-} from "easy/plugin-sdk/easy-flowdown";
+} from "../../../flowdown/ingress/contract.js";
 
 type ChannelDeliveryExpectation = {
   id: string;

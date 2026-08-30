@@ -20,7 +20,7 @@ import {
   summariseGatewayDiagnostics,
   webhookEventScope,
   type FlowdownReadinessDependencies,
-} from "../../plugin/src/tools/flowdown-check-readiness.js";
+} from "../../easyclaw/src/agents/tools/flowdown/flowdown-check-readiness.js";
 
 let dbRoot: string;
 

@@ -123,7 +123,7 @@ import { createSkillsLoadTool } from "easy/plugin-sdk/easy-skills-visibility";
 import { createFlowdownLintTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createFlowCompilationNotesTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createFlowdownCheckCapabilitiesTool } from "easy/plugin-sdk/easy-flowdown-tools";
-import { createFlowdownCheckReadinessTool } from "./tools/flowdown-check-readiness.js";
+import { createFlowdownCheckReadinessTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createFlowdownPrepareLocalTestsTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import { createFlowdownScanScriptsTool } from "easy/plugin-sdk/easy-flowdown-tools";
 import {

@@ -29,7 +29,7 @@ vi.mock("easy/plugin-sdk/easy-workspaces", async (importOriginal) => ({
 }));
 
 const { createFlowdownCheckReadinessTool } = await import(
-  "../../plugin/src/tools/flowdown-check-readiness.js"
+  "../../easyclaw/src/agents/tools/flowdown/flowdown-check-readiness.js"
 );
 
 const FLOW = `# Flow: Triage
