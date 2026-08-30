@@ -402,3 +402,104 @@ describe("the paths that give up quietly", () => {
     );
   });
 });
+
+/**
+ * D2 (verify-67): a run that never took a prompt-synced turn has no
+ * `coordinatorSessionKey`, so the wake had nobody to address and said
+ * `coord-wake-no-coordinator` -- while a real session was sitting there
+ * waiting. The live shape: `job_create` with autoRun false, then `run_create`,
+ * `task_add`, and a `task_spawn_worker` whose worker died terminally. The
+ * dispatching session was told nothing.
+ *
+ * The run's key stays the first choice, because it is the run's OWN
+ * coordinator and survives the dispatcher going away. The fallback is the
+ * session that actually dispatched this worker, which the ledger has recorded
+ * at spawn since #502 -- so there is no new state, only a second look.
+ */
+describe("addressing a run that never synced a coordinator session", () => {
+  const DISPATCHER = "agent:coordinator:v67c:main";
+
+  function arrangeUnsyncedRun(): void {
+    closeDb();
+    setDbPathForTests(":memory:");
+    arrange({ coordinatorSessionKey: null });
+    recordWorkerSpawn({
+      jobId: JOB,
+      runId: RUN,
+      taskId: TASK,
+      agentId: "worker",
+      workerSessionKey: WORKER,
+      coordinatorSessionKey: DISPATCHER,
+    } as never);
+  }
+
+  it("falls back to the session that dispatched the worker", async () => {
+    arrangeUnsyncedRun();
+    const deliver = deliverSpy();
+
+    wakeCoordinatorForTaskEvent({
+      jobId: JOB,
+      taskId: TASK,
+      taskTitle: "Ship the thing",
+      eventType: "failed",
+      reason: "worker died",
+      workerSessionKey: WORKER,
+      sessionInputDeliver: deliver.fn,
+      logger: taggedLogger,
+    });
+    await settle();
+
+    expect(deliver.calls).toHaveLength(1);
+    expect(deliver.calls[0]!.sessionKey).toBe(DISPATCHER);
+  });
+
+  it("still prefers the run's own coordinator when it has one", async () => {
+    // The control: the fallback must not take over the synced path. The run's
+    // coordinator outlives any one dispatcher, so it is asked first.
+    closeDb();
+    setDbPathForTests(":memory:");
+    arrange();
+    recordWorkerSpawn({
+      jobId: JOB,
+      runId: RUN,
+      taskId: TASK,
+      agentId: "worker",
+      workerSessionKey: WORKER,
+      coordinatorSessionKey: DISPATCHER,
+    } as never);
+    const deliver = deliverSpy();
+
+    wakeCoordinatorForTaskEvent({
+      jobId: JOB,
+      taskId: TASK,
+      taskTitle: "Ship the thing",
+      eventType: "failed",
+      workerSessionKey: WORKER,
+      sessionInputDeliver: deliver.fn,
+      logger: taggedLogger,
+    });
+    await settle();
+
+    expect(deliver.calls[0]!.sessionKey).toBe(COORDINATOR);
+    expect(deliver.calls[0]!.sessionKey).not.toBe(DISPATCHER);
+  });
+
+  it("still skips when neither the run nor the ledger names anyone", async () => {
+    // The other control: the fallback adds a second look, not a guess. With no
+    // worker session there is nothing to look up, and the wake stays silent.
+    arrangeUnsyncedRun();
+    const deliver = deliverSpy();
+
+    wakeCoordinatorForTaskEvent({
+      jobId: JOB,
+      taskId: TASK,
+      taskTitle: "Ship the thing",
+      eventType: "failed",
+      sessionInputDeliver: deliver.fn,
+      logger: taggedLogger,
+    });
+    await settle();
+
+    expect(deliver.calls).toEqual([]);
+  });
+});

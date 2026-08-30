@@ -78,21 +78,32 @@ function agentIdFromSessionKey(sessionKey: string | null | undefined, fallback: 
 }
 
 /**
- * Find the coordinator session for the run that owns a task. Tasks carry
- * `runId`; runs carry `coordinatorSessionKey`. Returns null when either
- * lookup fails (orphan task, no coordinator session set yet, etc.) --
+ * Find the session to wake about a task. Tasks carry `runId`; runs carry
+ * `coordinatorSessionKey`. Returns null when there is genuinely nobody --
  * the caller treats null as "no one to wake, skip".
+ *
+ * The run's own key is preferred, and outlives any one dispatcher. But a run
+ * created by `run_create` that has never taken a prompt-synced turn has no
+ * key at all, and until this fallback existed the wake went nowhere: verify-67
+ * watched a worker die under `agent:coordinator:v67c` and the dispatching
+ * session was told nothing, with only `coord-wake-no-coordinator` in the log
+ * to show for it. The worker ledger has recorded the dispatching session at
+ * spawn since #502, so this is a second look at state that is already there,
+ * not a guess -- and it is only consulted when the run names nobody.
  */
 async function findCoordinatorSessionForTask(
   jobId: string,
   taskId: string,
+  workerSessionKey?: string | null,
 ): Promise<string | null> {
   const tasks = await listTasks(jobId);
   const task = tasks.find((t) => t.id === taskId);
   if (!task || !task.runId) return null;
   const runs = await listRuns(jobId);
   const run = runs.find((r) => r.id === task.runId);
-  return run?.coordinatorSessionKey ?? null;
+  if (run?.coordinatorSessionKey) return run.coordinatorSessionKey;
+  const worker = workerSessionKey?.trim();
+  return worker ? (getWorkerRunBySession(worker)?.coordinatorSessionKey ?? null) : null;
 }
 
 function buildEventMessage(input: {
@@ -180,7 +191,7 @@ export function wakeCoordinatorForTaskEvent(input: {
   setImmediate(async () => {
     let coordinatorSessionKey: string | null = null;
     try {
-      coordinatorSessionKey = await findCoordinatorSessionForTask(jobId, taskId);
+      coordinatorSessionKey = await findCoordinatorSessionForTask(jobId, taskId, workerSessionKey);
     } catch (err) {
       logger.warn(
         { evt: "coord-wake-lookup-failed", job: jobId, task: taskId },
