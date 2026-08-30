@@ -1,0 +1,241 @@
+// Split out of pack.ts (chunk 21). Bodies verbatim by line range.
+//
+// Memory Spaces, contact lists and scheduled tasks: the three packers whose
+// content comes from a service rather than from the orchestration store
+// alone.
+
+import { existsSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join, relative } from "node:path";
+import {
+  getOrchestrationDb as getDb,
+  sqlParams,
+} from "../easy-db/orchestration-store.js";
+import {
+  getMemorySystem,
+  listMemorySystems,
+} from "../knowledge/memory-systems.js";
+import { listContactLists } from "../flowdown/runtime/contacts.js";
+import { getScheduledTaskAdapter } from "./scheduled-task-adapter.js";
+import { redactSecrets } from "./redact.js";
+import { depId } from "./manifest.js";
+import { sha256Buffer } from "./zip-stream.js";
+import { walkFilesAsync } from "./pack-files.js";
+import { flowArchiveSegment } from "./pack-flows.js";
+import type { EntityPacker, ListContext, ListedEntity, PackContext } from "./pack-types.js";
+
+// ---------------------------------------------------------------------------
+// Memory Spaces: portable contracts, settings and durable content. Absolute
+// source paths and live Fold credentials never enter the archive.
+// ---------------------------------------------------------------------------
+
+export type MemorySystemBundle = {
+  slug: string;
+  workspaceId: string;
+  rootRelativeToWorkspace: string;
+  isLegacyEngram: boolean;
+  spaceKind: "agent" | "shared";
+  ownerAgentId: string | null;
+  foldBinding: { existed: boolean; projectName: string | null; disconnected: true };
+};
+
+export const MEMORY_EXCLUDED_SEGMENTS = new Set([
+  ".trash",
+  "trash",
+  ".cache",
+  "cache",
+  ".fold",
+  "indexes",
+  "node_modules",
+]);
+
+export function includeMemoryFile(relPath: string): boolean {
+  const parts = relPath.split("/");
+  if (parts.some((part) => MEMORY_EXCLUDED_SEGMENTS.has(part.toLowerCase()))) return false;
+  const filename = parts.at(-1)?.toLowerCase();
+  return filename !== "scan-state.json" && filename !== "index.sqlite";
+}
+
+export function memoryWorkspace(row: { workspace_path: string; system_root: string }): {
+  id: string;
+  rootRelativeToWorkspace: string;
+} {
+  const workspace = getDb().prepare(
+    "SELECT id, localPath FROM workspaces WHERE localPath = ? LIMIT 1",
+  ).get(...sqlParams(row.workspace_path)) as { id: string; localPath: string } | undefined;
+  if (!workspace) throw new Error(`memory space workspace is not registered: ${row.workspace_path}`);
+  const rel = relative(workspace.localPath, row.system_root).split("\\").join("/");
+  if (!rel || rel === "." || rel === ".." || rel.startsWith("../") || rel.includes("/../")) {
+    throw new Error(`memory space root is outside its workspace: ${row.system_root}`);
+  }
+  return { id: workspace.id, rootRelativeToWorkspace: rel };
+}
+
+export const memorySystemPacker: EntityPacker = {
+  type: "memorySystem",
+  list(selection) {
+    const rows = listMemorySystems();
+    const wanted = selection === "all" ? null : new Set(selection);
+    return rows
+      .filter((row) => !wanted || wanted.has(row.slug))
+      .map((row) => ({ id: row.slug, name: row.title ?? row.slug }));
+  },
+  async deps(id) {
+    const row = getMemorySystem(id);
+    if (!row) return [];
+    return [depId("workspace", memoryWorkspace(row).id)];
+  },
+  async pack(id, ctx) {
+    const row = getMemorySystem(id);
+    if (!row) throw new Error(`memory space not found: ${id}`);
+    const workspace = memoryWorkspace(row);
+    const segment = flowArchiveSegment(id);
+    const bundle: MemorySystemBundle = {
+      slug: row.slug,
+      workspaceId: workspace.id,
+      rootRelativeToWorkspace: workspace.rootRelativeToWorkspace,
+      isLegacyEngram: row.is_legacy_engram,
+      spaceKind: row.space_kind,
+      ownerAgentId: row.owner_agent_id,
+      foldBinding: {
+        existed: Boolean(row.fold_project || row.fold_project_id || row.fold_endpoint_url),
+        projectName: row.fold_project,
+        disconnected: true,
+      },
+    };
+    const buf = Buffer.from(JSON.stringify(bundle, null, 2), "utf-8");
+    const path = `memorySystems/${segment}/metadata.json`;
+    await ctx.writer.append(path, buf);
+    for await (const file of walkFilesAsync(row.system_root)) {
+      if (!includeMemoryFile(file.relPath)) continue;
+      await ctx.writer.appendFile(file.absPath, `memorySystems/${segment}/files/${file.relPath}`);
+    }
+    return {
+      type: "memorySystem",
+      id,
+      name: row.title ?? row.slug,
+      path,
+      sha256: sha256Buffer(buf),
+      bytes: buf.length,
+      deps: await this.deps(id, { projectIds: ctx.projectIds }),
+      partNumber: ctx.writer.openPartNumber,
+      logicalKey: row.slug,
+    };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Contact lists: one bundle owns its list row, contacts and channel rows.
+// ---------------------------------------------------------------------------
+
+export const contactListPacker: EntityPacker = {
+  type: "contactList",
+  list(selection) {
+    const rows = listContactLists();
+    const wanted = selection === "all" ? null : new Set(selection);
+    return rows
+      .filter((row) => !wanted || wanted.has(row.id))
+      .map((row) => ({ id: row.id, name: row.name }));
+  },
+  deps() {
+    return [];
+  },
+  async pack(id, ctx) {
+    const db = getDb();
+    const list = db.prepare("SELECT * FROM contact_lists WHERE id = ?").get(...sqlParams(id)) as
+      | Record<string, unknown>
+      | undefined;
+    if (!list) throw new Error(`contact list not found: ${id}`);
+    const contacts = db.prepare("SELECT * FROM contacts WHERE listId = ? ORDER BY id")
+      .all(...sqlParams(id)) as Record<string, unknown>[];
+    const channels = db.prepare("SELECT * FROM contact_channels WHERE listId = ? ORDER BY id")
+      .all(...sqlParams(id)) as Record<string, unknown>[];
+    const portableChannels = channels.map((channel) => ({ ...channel, account: null }));
+    const payload = ctx.includeSecrets
+      ? { list, contacts, channels: portableChannels }
+      : redactSecrets({ list, contacts, channels: portableChannels });
+    const buf = Buffer.from(JSON.stringify(payload, null, 2), "utf-8");
+    const path = `contactLists/${flowArchiveSegment(id)}/bundle.json`;
+    await ctx.writer.append(path, buf);
+    return {
+      type: "contactList",
+      id,
+      name: String(list.name ?? id),
+      path,
+      sha256: sha256Buffer(buf),
+      bytes: buf.length,
+      deps: [],
+      partNumber: ctx.writer.openPartNumber,
+      logicalKey: id,
+    };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Scheduled tasks: definitions through the live gateway cron service. Runtime
+// timing state and target-owned delivery account credentials never travel.
+// ---------------------------------------------------------------------------
+
+export function portableScheduledTask(source: Record<string, unknown>): {
+  job: Record<string, unknown>;
+  requiresDeliveryReconnect: boolean;
+} {
+  const job = structuredClone(source);
+  const state = job.state && typeof job.state === "object"
+    ? job.state as Record<string, unknown>
+    : {};
+  job.state = typeof state.attemptCount === "number"
+    ? { attemptCount: state.attemptCount }
+    : {};
+  let requiresDeliveryReconnect = false;
+  const stripAccount = (value: unknown): void => {
+    if (!value || typeof value !== "object") return;
+    const row = value as Record<string, unknown>;
+    if (typeof row.accountId === "string" && row.accountId) requiresDeliveryReconnect = true;
+    delete row.accountId;
+  };
+  stripAccount(job.delivery);
+  if (job.delivery && typeof job.delivery === "object") {
+    stripAccount((job.delivery as Record<string, unknown>).failureDestination);
+  }
+  stripAccount(job.failureAlert);
+  if (requiresDeliveryReconnect) job.enabled = false;
+  return { job, requiresDeliveryReconnect };
+}
+
+export const scheduledTaskPacker: EntityPacker = {
+  type: "scheduledTask",
+  async list(selection) {
+    const rows = await getScheduledTaskAdapter().list({ includeDisabled: true });
+    const wanted = selection === "all" ? null : new Set(selection);
+    return rows
+      .filter((row) => !wanted || wanted.has(row.id))
+      .map((row) => ({ id: row.id, name: String(row.name ?? row.id) }));
+  },
+  deps(id) {
+    const row = getScheduledTaskAdapter().getJob(id);
+    return row && typeof row.agentId === "string" && row.agentId
+      ? [depId("agent", row.agentId)]
+      : [];
+  },
+  async pack(id, ctx) {
+    const row = getScheduledTaskAdapter().getJob(id);
+    if (!row) throw new Error(`scheduled task not found: ${id}`);
+    const payload = portableScheduledTask(row);
+    const buf = Buffer.from(JSON.stringify(payload, null, 2), "utf-8");
+    const path = `scheduledTasks/${flowArchiveSegment(id)}/task.json`;
+    await ctx.writer.append(path, buf);
+    return {
+      type: "scheduledTask",
+      id,
+      name: String(row.name ?? id),
+      path,
+      sha256: sha256Buffer(buf),
+      bytes: buf.length,
+      deps: await this.deps(id),
+      partNumber: ctx.writer.openPartNumber,
+      logicalKey: id,
+    };
+  },
+};
+

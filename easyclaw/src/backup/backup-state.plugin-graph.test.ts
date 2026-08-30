@@ -202,6 +202,52 @@ describe("backup state across the plugin loader's second graph", () => {
     expect(box.adapter).toBeNull();
   });
 
+  it("survives the plugin registering four times in one process", () => {
+    // The plugin's `register()` runs more than once per process on a real boot
+    // -- four passes were observed on mai -- and deploy 63 went down because a
+    // sibling chunk's slot registration THREW on the second pass. Nothing in
+    // this domain's boot wiring may do that: a repeat pass must be a no-op,
+    // never an error and never a second timer or a second adapter.
+    stopBackupTtlCleaner();
+    configureScheduledTaskAdapter(null);
+
+    const cron: ScheduledTaskAdapter = {
+      list: async () => [],
+      getJob: () => undefined,
+      restorePortable: async (job: Parameters<ScheduledTaskAdapter["restorePortable"]>[0]) => job,
+      remove: async () => ({ removed: false }),
+    };
+    const handlers = new Map<string, unknown>();
+    const api = {
+      registerGatewayMethod: (name: string, handler: unknown) => {
+        handlers.set(name, handler);
+      },
+    };
+
+    // Four passes of exactly what plugin/index.ts does at boot.
+    for (let pass = 0; pass < 4; pass++) {
+      expect(() => {
+        pluginGraph.startBackupTtlCleaner();
+        pluginGraph.registerBackupGatewayMethods(
+          api as Parameters<typeof pluginGraph.registerBackupGatewayMethods>[0],
+          { platformVersion: "test" },
+        );
+        configureScheduledTaskAdapter(cron);
+      }, `pass ${pass + 1}`).not.toThrow();
+    }
+
+    const timerBox = slot<TtlCleanerSlot>(CLEANER_SLOT, "the backup TTL cleaner timer");
+    const adapterBox = slot<ScheduledTaskAdapterSlot>(ADAPTER_SLOT, "the scheduled-task adapter");
+    expect(timerBox.timer).not.toBeNull();
+    expect(adapterBox.adapter).toBe(cron);
+    // Thirteen names, not fifty-two: a registrar that appended per pass would
+    // still "work" here and be wrong.
+    expect(handlers.size).toBe(13);
+
+    stopBackupTtlCleaner();
+    configureScheduledTaskAdapter(null);
+  });
+
   it("the reaper started in the plugin graph is the only reaper", () => {
     // This is the case the plugin's own `globalThis.__backupTtlStarted` flag
     // used to cover. The box makes it the module's guard instead.
