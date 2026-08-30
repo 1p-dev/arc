@@ -1,11 +1,18 @@
-const SENSITIVE_TOOL_RESULT = Symbol.for("openclaw.sensitive-tool-result.v1");
+/**
+ * Exported for declaration emit, not for callers: `createSensitiveToolResultDetails`
+ * returns a type that mentions this symbol, so any module that exports a function
+ * whose inferred return type reaches it fails to emit a .d.ts (TS4058) while the
+ * symbol cannot be named. `agents/tools/oc-vault-tool.ts` is the first such module
+ * and hit exactly that when chunk 18 moved it into the gateway program.
+ */
+export const SENSITIVE_TOOL_RESULT = Symbol.for("openclaw.sensitive-tool-result.v1");
 const DEFAULT_PLACEHOLDER = "[vault value redacted]";
 
 type SensitiveMarker = {
   version: 1;
 };
 
-type SensitiveDetails = Record<PropertyKey, unknown> & {
+export type SensitiveDetails = Record<PropertyKey, unknown> & {
   [SENSITIVE_TOOL_RESULT]: SensitiveMarker;
 };
 

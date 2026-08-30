@@ -17,7 +17,7 @@ import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandbo
 import { getEffectiveToolsConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
 import { recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
 import { createOcVaultManageTool } from "../../plugin/src/tools/oc-vault-manage.js";
-import { createOcVaultTool } from "../../plugin/src/tools/oc-vault.js";
+import { createOcVaultTool } from "../../easyclaw/src/agents/tools/oc-vault-tool.js";
 import type { askOperator } from "../../easyclaw/src/channels/operator/registry.js";
 import { resolveToolVisibility } from "../../plugin/src/tools-visibility.js";
 import { createVaultAgentContext, createVaultOperatorContext } from "../../easyclaw/src/vault/access.js";

@@ -135,7 +135,7 @@ import {
 import { createListFlowsTool } from "./tools/flow-admin.js";
 import { createUserPromptTool } from "./tools/user-prompt.js";
 import { createTodoTool } from "./tools/todo.js";
-import { createOcVaultTool } from "./tools/oc-vault.js";
+import { createOcVaultTool } from "easy/plugin-sdk/easy-vault-tools";
 import { createOcVaultManageTool } from "./tools/oc-vault-manage.js";
 import {
   createToolCreateTool,

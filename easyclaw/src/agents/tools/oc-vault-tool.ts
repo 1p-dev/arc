@@ -1,24 +1,17 @@
+import { askOperator } from "../../channels/operator/registry.js";
+import { truncateForModel } from "../../infra/truncate-for-model.js";
+import { getProject } from "../../projects/store.js";
+import { ensureAgentRuntimePrincipal } from "../../runtime-principals/provision.js";
+import { secureAgentRuntimePrincipalId } from "../../runtime-principals/identity.js";
 import {
-  VAULT_ITEM_KINDS,
-  VaultAccessDeniedError,
-  createSensitiveToolResultDetails,
-  ensureAgentRuntimePrincipal,
-  getVaultService,
-  secureAgentRuntimePrincipalId,
-  type VaultAccessRequestStatus,
-  type VaultAction,
-  type VaultItemKind,
-  type VaultHttpInjection,
-  type VaultPrincipalType,
-  type VaultRef,
-  type VaultSearchPage,
-  type VaultSearchResult,
-  type VaultUsePolicy,
-} from "easy/plugin-sdk/vault";
-
-import { getAgentProfile } from "easy/plugin-sdk/easy-agents";
-import { getProject } from "easy/plugin-sdk/projects";
-import { getVaultBrokerControl, type VaultBrokerControlClient } from "easy/plugin-sdk/easy-flowdown-tools";
+  createVaultAgentContext,
+  isVaultAgentSurfaceAllowed,
+  resolveConfiguredVaultAgentId,
+  resolveVaultProjectId,
+  type VaultProjectIdResolver,
+  type VaultToolContext,
+} from "../../vault/access.js";
+import { getVaultBrokerControl, type VaultBrokerControlClient } from "../../vault/broker-control.js";
 import {
   InvalidVaultGenerateSpecError,
   VAULT_GENERATE_FORMATS,
@@ -27,20 +20,30 @@ import {
   generateVaultSecretValue,
   parseVaultGenerateSpec,
   type VaultGenerateSpec,
-} from "easy/plugin-sdk/easy-vault-tools";
+} from "../../vault/generate.js";
+import { getVaultService } from "../../vault/runtime.js";
 import {
-  createVaultAgentContext,
-  InvalidCredentialNameError,
-  isVaultAgentSurfaceAllowed,
-  resolveConfiguredVaultAgentId,
-  resolveVaultProjectId,
+  VaultAccessDeniedError,
+  type VaultSearchPage,
+  type VaultSearchResult,
+} from "../../vault/service.js";
+import {
+  VAULT_ITEM_KINDS,
+  type VaultAccessRequestStatus,
+  type VaultAction,
+  type VaultHttpInjection,
+  type VaultItemKind,
+  type VaultPrincipalType,
+  type VaultRef,
+  type VaultUsePolicy,
+} from "../../vault/types.js";
+import { InvalidCredentialNameError } from "../../vault/user-prompt-credentials.js";
+import {
   saveAgentImportedVaultCredential,
   type SavedUserPromptVaultCredential,
-  type VaultProjectIdResolver,
-  type VaultToolContext,
-} from "easy/plugin-sdk/easy-vault-tools";
-import { askOperator } from "easy/plugin-sdk/easy-operator-channel";
-import { truncateForModel } from "easy/plugin-sdk/easy-infra";
+} from "../../vault/user-prompt-vault.js";
+import { getAgentProfile } from "../registry/profiles.js";
+import { createSensitiveToolResultDetails } from "../sensitive-tool-result.js";
 
 const VAULT_USE_HELP = {
   skill: "vault-router",
