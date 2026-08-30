@@ -15,7 +15,6 @@ import {
   updateTaskFields,
   updateRun,
 } from "easy/plugin-sdk/easy-jobs";
-import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
 import {
   buildJobResumePrompt,
   classifyTerminal,
@@ -29,8 +28,13 @@ import {
 } from "easy/plugin-sdk/easy-jobs-core";
 import { pollRunningSyncOperations } from "easy/plugin-sdk/easy-workspaces";
 import { createTaggedLogger, type TaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { chainCapacityHold, providerCapacityHold } from "./provider-capacity.js";
-import { governorCheck, governorHoldsRecovery } from "./resource-governor.js";
+import {
+  chainCapacityHold,
+  governorCheck,
+  governorHoldsRecovery,
+  providerCapacityHold,
+  withJobLock,
+} from "easy/plugin-sdk/easy-jobs-orchestration";
 import {
   ENGAGEMENT_WINDOW_MS,
   isOperatorEngaged,

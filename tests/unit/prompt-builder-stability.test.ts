@@ -100,7 +100,7 @@ vi.mock("../../plugin/src/primary-memory-prompt.js", () => ({
   buildPrimaryMemoryReadSection: async () => promptState.primaryMemorySection,
 }));
 
-vi.mock("../../plugin/src/disk-safeguard-seam.js", () => ({
+vi.mock("../../easyclaw/src/jobs/orchestrator/disk-safeguard.js", () => ({
   readCachedDiskSafeguardStatus: promptMocks.readDiskSafeguard,
 }));
 

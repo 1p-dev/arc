@@ -15,13 +15,14 @@
  * resumes it naturally.
  */
 
-import { resolveRunModelChain } from "easy/plugin-sdk/agent-runtime";
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
+import { resolveRunModelChain } from "../../agents/agent-scope.js";
 import {
-  loadAuthProfileStore,
   resolveChainCapacity,
   resolveProviderCapacity,
-} from "easy/plugin-sdk/provider-auth";
+} from "../../agents/auth-profiles/availability.js";
+import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import { loadConfig } from "../../config/io.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 /**
  * How long a capacity answer is reused. The orchestrator tick sweeps every
@@ -35,11 +36,25 @@ export type ProviderCapacityHold = {
   retryAt: number | null;
 };
 
-let cached: { at: number; retryAt: number | null; exhausted: boolean } | null = null;
+type CapacityCache = {
+  value: { at: number; retryAt: number | null; exhausted: boolean } | null;
+};
 
-/** @internal – tests only. */
+// ONE cache per process. The orchestrator asks this on every tick from the
+// gateway's graph while `task_spawn_worker` asks it from the plugin's, and the
+// loader evaluates the seam a second time: a module-scoped `cached` would give
+// each graph its own 10-second window, so the instance would read the auth
+// store twice as often and a hold taken on one side would be invisible on the
+// other until its own window turned over.
+// `provider-capacity.plugin-graph.test.ts` proves the two graphs share it.
+const cache: CapacityCache = resolveGlobalSingleton(
+  Symbol.for("easy.jobs.orchestrator.provider-capacity-cache"),
+  () => ({ value: null }),
+);
+
+/** @internal – tests only. Kept off the plugin-sdk seam. */
 export function _resetProviderCapacityCache(): void {
-  cached = null;
+  cache.value = null;
 }
 
 /**
@@ -53,27 +68,27 @@ export function _resetProviderCapacityCache(): void {
 export async function providerCapacityHold(now?: number): Promise<ProviderCapacityHold | null> {
   const ts = now ?? Date.now();
   try {
-    if (!cached || ts - cached.at >= CAPACITY_CACHE_MS) {
+    if (!cache.value || ts - cache.value.at >= CAPACITY_CACHE_MS) {
       // Skip the external-CLI credential sync: this is a read-only liveness
       // question on a 30-second timer, not a credential refresh.
       const store = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
       const capacity = resolveProviderCapacity({ store, now: ts });
-      cached = {
+      cache.value = {
         at: ts,
         exhausted: capacity.status === "exhausted",
         retryAt: capacity.status === "exhausted" ? capacity.retryAt : null,
       };
     }
-    if (!cached.exhausted) {
+    if (!cache.value.exhausted) {
       return null;
     }
     // A cached hold whose window has since passed is stale by definition --
     // treat it as capacity rather than making the job wait out the cache.
-    if (cached.retryAt !== null && cached.retryAt <= ts) {
-      cached = null;
+    if (cache.value.retryAt !== null && cache.value.retryAt <= ts) {
+      cache.value = null;
       return null;
     }
-    return { retryAt: cached.retryAt };
+    return { retryAt: cache.value.retryAt };
   } catch {
     return null;
   }

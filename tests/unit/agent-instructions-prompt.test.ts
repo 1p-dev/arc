@@ -112,7 +112,7 @@ vi.mock("../../plugin/src/skills-prompt-builder.js", () => ({
 vi.mock("../../plugin/src/primary-memory-prompt.js", () => ({
   buildPrimaryMemoryReadSection: async () => "",
 }));
-vi.mock("../../plugin/src/disk-safeguard-seam.js", () => ({
+vi.mock("../../easyclaw/src/jobs/orchestrator/disk-safeguard.js", () => ({
   readCachedDiskSafeguardStatus: async () => null,
 }));
 vi.mock("easy/plugin-sdk/easy-routing", async (importOriginal) => ({

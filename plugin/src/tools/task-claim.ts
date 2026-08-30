@@ -7,7 +7,7 @@ import {
   validateJobAgentMembership,
 } from "easy/plugin-sdk/easy-jobs-core";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { governorCheck } from "../resource-governor.js";
+import { governorCheck } from "easy/plugin-sdk/easy-jobs-orchestration";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 import { getWorkerRunBySession, resumeWorkerSessionForActiveClaim } from "easy/plugin-sdk/easy-jobs";
 

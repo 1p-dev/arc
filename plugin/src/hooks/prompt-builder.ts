@@ -76,7 +76,7 @@ import {
 } from "easy/plugin-sdk/easy-jobs-core";
 import { buildSandboxStatusLine } from "easy/plugin-sdk/easy-job-sandbox";
 import { readFileCached } from "easy/plugin-sdk/easy-infra";
-import { readCachedDiskSafeguardStatus } from "../disk-safeguard-seam.js";
+import { readCachedDiskSafeguardStatus } from "easy/plugin-sdk/easy-jobs-orchestration";
 import {
   buildPersistentInstructionsSection,
   rendersInstructionHierarchy,

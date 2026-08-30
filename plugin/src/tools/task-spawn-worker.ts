@@ -47,10 +47,9 @@ import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
 import { getJob, listTasks, recordTaskSession } from "easy/plugin-sdk/easy-jobs";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { governorCheck } from "../resource-governor.js";
+import { governorCheck, providerCapacityHold } from "easy/plugin-sdk/easy-jobs-orchestration";
 import { authoriseRunMutation } from "easy/plugin-sdk/easy-jobs-core";
 import { markWorkerInFlight } from "./worker-inflight-tracker.js";
-import { providerCapacityHold } from "../provider-capacity.js";
 import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "easy/plugin-sdk/easy-jobs";
 import {
   describeFlowdownCorrectionMove,

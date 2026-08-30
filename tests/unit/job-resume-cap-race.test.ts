@@ -32,7 +32,7 @@ import type { Job, Run } from "easy/plugin-sdk/easy-orchestration";
 
 // Capacity is not what this suite is about: say "available" to both questions
 // so the only thing standing between a pass and a dispatch is the budget.
-vi.mock("../../plugin/src/provider-capacity.js", () => ({
+vi.mock("../../easyclaw/src/jobs/orchestrator/provider-capacity.js", () => ({
   providerCapacityHold: async () => null,
   chainCapacityHold: async () => null,
 }));

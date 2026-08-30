@@ -11,54 +11,36 @@
  * Same gate, same semantics as the resume path, deliberately: a hold WITH a
  * clock defers, a hold with no clock falls through (every account unusable for
  * a reason waiting will not fix, which belongs in front of the operator, not
- * in a silent wait), and any error fails OPEN.
+ * in a silent wait), and any error fails OPEN. The gate's own rules are pinned
+ * beside it in the gateway; this suite pins what the spawn path does with the
+ * answer.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadAuthProfileStore, resolveProviderCapacity } from "easy/plugin-sdk/provider-auth";
-import { _resetProviderCapacityCache, providerCapacityHold } from "./provider-capacity.js";
-import { createTaskSpawnWorkerTool } from "./tools/task-spawn-worker.js";
+
+// The gate itself is gateway code now (`jobs/orchestrator/provider-capacity.ts`),
+// and the harness routes `easy-jobs-orchestration` at the real module because
+// `withJobLock` must be the real one. So this suite overlays exactly one export
+// on the real seam and leaves the rest alone: what it is about is the SPAWN
+// path's reaction to a hold, not the gate's own caching, staleness and
+// fail-open rules, which are pinned beside the module in
+// `easyclaw/src/jobs/orchestrator/provider-capacity.test.ts`.
+const gate = vi.hoisted(() => ({
+  hold: vi.fn(async () => null as { retryAt: number | null } | null),
+}));
+
+vi.mock("easy/plugin-sdk/easy-jobs-orchestration", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-jobs-orchestration")>()),
+  providerCapacityHold: gate.hold,
+}));
+
+const { createTaskSpawnWorkerTool } = await import("./tools/task-spawn-worker.js");
 
 beforeEach(() => {
-  _resetProviderCapacityCache();
-  vi.mocked(loadAuthProfileStore).mockReturnValue({ version: 1, profiles: {} } as never);
+  gate.hold.mockResolvedValue(null);
 });
 
 afterEach(() => {
-  _resetProviderCapacityCache();
-  vi.mocked(resolveProviderCapacity).mockReset();
-});
-
-describe("#502 c1: provider capacity gate semantics the spawn path adopts", () => {
-  it("exhausted WITH a clock produces a hold carrying the retry instant", async () => {
-    const retryAt = Date.now() + 10 * 60_000;
-    vi.mocked(resolveProviderCapacity).mockReturnValue({ status: "exhausted", retryAt } as never);
-
-    const hold = await providerCapacityHold();
-    expect(hold).not.toBeNull();
-    expect(hold?.retryAt).toBe(retryAt);
-  });
-
-  it("exhausted with NO clock holds without a retry instant -- callers must fall through", async () => {
-    vi.mocked(resolveProviderCapacity).mockReturnValue({ status: "exhausted", retryAt: null } as never);
-
-    const hold = await providerCapacityHold();
-    // The hold exists but has no clock. Waiting cannot fix disabled, billing
-    // or revoked auth, so a caller that treats this as a wait would hide the
-    // condition instead of surfacing it.
-    expect(hold?.retryAt ?? null).toBeNull();
-  });
-
-  it("available produces no hold at all", async () => {
-    vi.mocked(resolveProviderCapacity).mockReturnValue({ status: "available" } as never);
-    expect(await providerCapacityHold()).toBeNull();
-  });
-
-  it("fails OPEN: a gate that cannot read the store never blocks progress", async () => {
-    vi.mocked(loadAuthProfileStore).mockImplementation(() => {
-      throw new Error("auth store unreadable");
-    });
-    expect(await providerCapacityHold()).toBeNull();
-  });
+  gate.hold.mockReset();
 });
 
 describe("#502 c1: task_spawn_worker refuses to spawn into a closed door", () => {
@@ -71,7 +53,7 @@ describe("#502 c1: task_spawn_worker refuses to spawn into a closed door", () =>
 
   it("held WITH a clock: refuses, names the instant, and never calls spawn", async () => {
     const retryAt = Date.now() + 12 * 60_000;
-    vi.mocked(resolveProviderCapacity).mockReturnValue({ status: "exhausted", retryAt } as never);
+    gate.hold.mockResolvedValue({ retryAt });
     const { tool, spawn } = toolWithSpy();
 
     const result: any = await tool.execute("id", {
@@ -87,7 +69,7 @@ describe("#502 c1: task_spawn_worker refuses to spawn into a closed door", () =>
   });
 
   it("held with NO clock: falls through to the existing path, not a silent wait", async () => {
-    vi.mocked(resolveProviderCapacity).mockReturnValue({ status: "exhausted", retryAt: null } as never);
+    gate.hold.mockResolvedValue({ retryAt: null });
     const { tool } = toolWithSpy();
 
     const result: any = await tool.execute("id", {
@@ -101,7 +83,7 @@ describe("#502 c1: task_spawn_worker refuses to spawn into a closed door", () =>
   });
 
   it("available: the gate is transparent", async () => {
-    vi.mocked(resolveProviderCapacity).mockReturnValue({ status: "available" } as never);
+    gate.hold.mockResolvedValue(null);
     const { tool } = toolWithSpy();
 
     const result: any = await tool.execute("id", {

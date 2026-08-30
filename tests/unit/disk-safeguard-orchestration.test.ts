@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   listJobs: vi.fn(),
   cancelExecute: vi.fn(),
-  loadSeam: vi.fn(),
+  getDiskSafeguardStatus: vi.fn(),
+  onDiskSafeguardChange: vi.fn(),
 }));
 
 vi.mock("easy/plugin-sdk/easy-jobs", () => ({
@@ -14,8 +15,12 @@ vi.mock("../../plugin/src/tools/job-cancel.js", () => ({
   createJobCancelTool: () => ({ execute: mocks.cancelExecute }),
 }));
 
-vi.mock("../../plugin/src/disk-safeguard-seam.js", () => ({
-  loadDiskSafeguardSeam: mocks.loadSeam,
+// The handler subscribes to the monitor directly now: the feature-detected
+// dynamic import it used to go through only existed for a plugin running
+// against an older gateway, and both halves ship from one commit.
+vi.mock("easy/plugin-sdk/resource-monitor", () => ({
+  getDiskSafeguardStatus: mocks.getDiskSafeguardStatus,
+  onDiskSafeguardChange: mocks.onDiskSafeguardChange,
 }));
 
 import {
@@ -32,7 +37,8 @@ beforeEach(() => {
   mocks.cancelExecute.mockResolvedValue({
     content: [{ type: "text", text: JSON.stringify({ status: "ok" }) }],
   });
-  mocks.loadSeam.mockResolvedValue(null);
+  mocks.getDiskSafeguardStatus.mockReturnValue({ active: false, episodeId: null });
+  mocks.onDiskSafeguardChange.mockReturnValue(() => {});
 });
 
 afterEach(() => {
@@ -117,16 +123,16 @@ describe("disk safeguard orchestration stop", () => {
     expect(result.notShed).toEqual([]);
   });
 
-  it("registers the feature-detected entry handler", async () => {
+  it("registers the entry handler", async () => {
     let subscriber: ((event: Record<string, unknown>) => void) | undefined;
     mocks.listJobs.mockResolvedValue([{ id: "job-1", status: "active" }]);
-    mocks.loadSeam.mockResolvedValue({
-      getDiskSafeguardStatus: () => ({ active: false, episodeId: null }),
-      onDiskSafeguardChange: (callback: (event: Record<string, unknown>) => void) => {
+    mocks.getDiskSafeguardStatus.mockReturnValue({ active: false, episodeId: null });
+    mocks.onDiskSafeguardChange.mockImplementation(
+      (callback: (event: Record<string, unknown>) => void) => {
         subscriber = callback;
         return () => undefined;
       },
-    });
+    );
 
     startDiskSafeguardOrchestrationHandler(api);
     await vi.waitFor(() => expect(subscriber).toBeTypeOf("function"));
@@ -142,12 +148,10 @@ describe("disk safeguard orchestration stop", () => {
     );
   });
 
-  it("handles a safeguard that was already active when the plugin subscribed", async () => {
+  it("handles a safeguard that was already active when the handler subscribed", async () => {
     mocks.listJobs.mockResolvedValue([{ id: "job-1", status: "active" }]);
-    mocks.loadSeam.mockResolvedValue({
-      getDiskSafeguardStatus: () => ({ active: true, episodeId: "disk-boot" }),
-      onDiskSafeguardChange: () => () => undefined,
-    });
+    mocks.getDiskSafeguardStatus.mockReturnValue({ active: true, episodeId: "disk-boot" });
+    mocks.onDiskSafeguardChange.mockReturnValue(() => undefined);
 
     startDiskSafeguardOrchestrationHandler(api);
 
@@ -158,13 +162,13 @@ describe("disk safeguard orchestration stop", () => {
 describe("disk safeguard latch and escalation", () => {
   function seamEnteringEpisode(episodeId: string) {
     let subscriber: ((event: Record<string, unknown>) => void) | undefined;
-    mocks.loadSeam.mockResolvedValue({
-      getDiskSafeguardStatus: () => ({ active: false, episodeId: null }),
-      onDiskSafeguardChange: (callback: (event: Record<string, unknown>) => void) => {
+    mocks.getDiskSafeguardStatus.mockReturnValue({ active: false, episodeId: null });
+    mocks.onDiskSafeguardChange.mockImplementation(
+      (callback: (event: Record<string, unknown>) => void) => {
         subscriber = callback;
         return () => undefined;
       },
-    });
+    );
     return {
       enter: async () => {
         await vi.waitFor(() => expect(subscriber).toBeTypeOf("function"));

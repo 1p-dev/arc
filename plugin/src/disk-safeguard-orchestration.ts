@@ -14,12 +14,13 @@
 // what actually happened rather than how many rows changed.
 
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import type {
-  DiskSafeguardChangeEvent,
-  DiskSafeguardStatus,
+import {
+  getDiskSafeguardStatus,
+  onDiskSafeguardChange,
+  type DiskSafeguardChangeEvent,
+  type DiskSafeguardStatus,
 } from "easy/plugin-sdk/resource-monitor";
 import { listJobs } from "easy/plugin-sdk/easy-jobs";
-import { loadDiskSafeguardSeam } from "./disk-safeguard-seam.js";
 import { createJobCancelTool } from "./tools/job-cancel.js";
 
 const CALLER = "system:disk-safeguard";
@@ -164,9 +165,9 @@ function currentEpisode(status: DiskSafeguardStatus): string | null {
 }
 
 /**
- * Register the feature-detected safeguard entry subscriber. Also checks the
- * current cached state after subscribing so a plugin that starts mid-episode
- * still stops its persisted orchestration jobs.
+ * Register the safeguard entry subscriber. Also checks the current cached
+ * state after subscribing so a start mid-episode still stops the persisted
+ * orchestration jobs.
  */
 export function startDiskSafeguardOrchestrationHandler(api: OpenClawPluginApi): void {
   const globals = globalThis as HandlerGlobals;
@@ -242,26 +243,21 @@ export function startDiskSafeguardOrchestrationHandler(api: OpenClawPluginApi): 
       });
   };
 
-  void loadDiskSafeguardSeam()
-    .then((seam) => {
-      if (!seam) {
-        return;
+  try {
+    onDiskSafeguardChange((event: DiskSafeguardChangeEvent) => {
+      if (event.transition === "entered") {
+        stopEpisode(event.episodeId);
       }
-      seam.onDiskSafeguardChange?.((event: DiskSafeguardChangeEvent) => {
-        if (event.transition === "entered") {
-          stopEpisode(event.episodeId);
-        }
-      });
-
-      // Subscribe first, then inspect the cached state so an entry transition
-      // cannot fall into the gap between those operations.
-      const episodeId = currentEpisode(seam.getDiskSafeguardStatus());
-      if (episodeId) {
-        stopEpisode(episodeId);
-      }
-    })
-    .catch((err: unknown) => {
-      globals.__g1_diskSafeguardOrchestrationStarted = false;
-      api.logger.warn(`disk safeguard subscription failed: ${String(err)}`);
     });
+
+    // Subscribe first, then inspect the cached state so an entry transition
+    // cannot fall into the gap between those operations.
+    const episodeId = currentEpisode(getDiskSafeguardStatus());
+    if (episodeId) {
+      stopEpisode(episodeId);
+    }
+  } catch (err: unknown) {
+    globals.__g1_diskSafeguardOrchestrationStarted = false;
+    api.logger.warn(`disk safeguard subscription failed: ${String(err)}`);
+  }
 }

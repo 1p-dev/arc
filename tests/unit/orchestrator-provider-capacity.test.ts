@@ -17,7 +17,7 @@ const capacity = {
   chainAsked: 0,
 };
 
-vi.mock("../../plugin/src/provider-capacity.js", () => ({
+vi.mock("../../easyclaw/src/jobs/orchestrator/provider-capacity.js", () => ({
   providerCapacityHold: async () => capacity.hold,
   chainCapacityHold: async () => {
     capacity.chainAsked += 1;
