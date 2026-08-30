@@ -20,6 +20,7 @@ import { ADMIN_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
 import type { ErrorShape } from "./protocol/index.js";
 import { PROTOCOL_VERSION } from "./protocol/index.js";
+import { resolveGatewayErrorShape } from "./protocol/schema/error-codes.js";
 import { handleGatewayRequest } from "./server-methods.js";
 import type {
   GatewayRequestContext,
@@ -346,7 +347,26 @@ async function dispatchGatewayMethod<T>(
     throw new Error(`Gateway method "${method}" completed without a response.`);
   }
   if (!result.ok) {
-    throw new Error(result.error?.message ?? `Gateway method "${method}" failed.`);
+    // The same two carriers the WS client reads; the rule sits beside
+    // `errorShape` in `protocol/schema/error-codes.ts`.
+    // Reading only `result.error` showed a plugin subagent
+    // `Gateway method "x" failed.` for every DELIBERATE refusal -- the ones
+    // that answer `respond(false, { error, message })` and put the sentence in
+    // the payload -- while an unknown method or a thrown handler came through.
+    // The refusal was in hand and was thrown away.
+    const refusal = resolveGatewayErrorShape(
+      result.error,
+      result.payload,
+      `Gateway method "${method}" failed.`,
+    );
+    const failure = new Error(refusal.message);
+    // Additive: nothing reads it yet, but a caller that wants to branch on the
+    // refusal should not have to parse the sentence back apart. Named as the
+    // WS client names it.
+    if (refusal.code !== undefined) {
+      (failure as Error & { gatewayCode?: string }).gatewayCode = refusal.code;
+    }
+    throw failure;
   }
   return result.payload as T;
 }

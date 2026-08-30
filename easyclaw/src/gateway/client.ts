@@ -39,6 +39,10 @@ import {
   validateRequestFrame,
   validateResponseFrame,
 } from "./protocol/index.js";
+import {
+  resolveGatewayErrorShape,
+  type GatewayRefusalShape,
+} from "./protocol/schema/error-codes.js";
 
 type Pending = {
   resolve: (value: unknown) => void;
@@ -46,74 +50,6 @@ type Pending = {
   expectFinal: boolean;
   timeout: NodeJS.Timeout | null;
 };
-
-type GatewayClientErrorShape = {
-  code?: string;
-  message?: string;
-  details?: unknown;
-};
-
-/**
- * A refusal reaches this client in one of two carriers, and both are in use.
- *
- * The frame's own `error` object is what the DISPATCHER sends -- `respond(false,
- * undefined, errorShape(code, message))` for an unknown method, an auth refusal
- * or a handler that threw.
- *
- * A handler that refuses DELIBERATELY answers `respond(false, { error: <code>,
- * message: <sentence> })` instead. That lands in the payload and leaves the
- * frame's error object undefined, and it is the common shape: the operator
- * RPCs, `agent-tags.*`, `workspace.mount.resync` on a missing mount, and every
- * flow-runtime method (`flow.runs.clear` unscoped, whose sentence names the
- * scopes to pass and says nothing was deleted) all answer this way.
- *
- * Reading only the frame's object turned every one of those into
- * "unknown error" at `openclaw gateway call` and any other CLI caller, while
- * "unknown method" came through -- the sentence was carried across the wire
- * and then discarded here. This reads what was already being sent. The frame is
- * unchanged; nothing about what the server writes moves.
- *
- * The frame's object wins where both are present. No handler sends both today
- * -- every `errorShape` site passes `undefined` as the payload -- so the order
- * is unobservable on every shape the tree actually produces, and it is chosen
- * for the shape that does not exist yet: a `respond(false, <data>, <error>)`
- * whose data happened to carry a `message` field would otherwise have that
- * field read as the refusal. The UI reads the payload first
- * (`ui/src/pages/Endpoints.tsx`, `Webhooks.tsx`, `Contacts.tsx`), page by page,
- * against payloads whose shape each page knows; a generic client cannot.
- */
-export function resolveGatewayErrorShape(
-  frameError: GatewayClientErrorShape | undefined,
-  payload: unknown,
-): GatewayClientErrorShape {
-  const trimmed = (value: unknown): string | undefined =>
-    typeof value === "string" && value.trim().length > 0 ? value : undefined;
-
-  const frameMessage = trimmed(frameError?.message);
-  const frameCode = trimmed(frameError?.code);
-  const body =
-    payload && typeof payload === "object" && !Array.isArray(payload)
-      ? (payload as { error?: unknown; message?: unknown })
-      : undefined;
-  const bodyMessage = trimmed(body?.message);
-  const bodyError = trimmed(body?.error);
-
-  // `error` beside a `message` is a code (`mount_point_not_found`,
-  // `flow_runtime_error`). Alone it is the sentence itself (`agent-tags.set`
-  // answers a bare `{ error: "missing agentId" }`), so it is never promoted to
-  // a code -- a sentence in the code field reads as a protocol error code and
-  // is not one.
-  const code = frameCode ?? (bodyMessage ? bodyError : undefined);
-  const message = frameMessage ?? bodyMessage ?? bodyError;
-
-  return {
-    ...(code !== undefined && { code }),
-    message: message ?? "unknown error",
-    // Keep the structured refusal when the payload is what carried it: a JSON
-    // caller then still has the code and any fields beside it.
-    details: frameError?.details ?? (frameMessage === undefined && body ? payload : undefined),
-  };
-}
 
 type SelectedConnectAuth = {
   authToken?: string;
@@ -129,7 +65,7 @@ class GatewayClientRequestError extends Error {
   readonly gatewayCode: string;
   readonly details?: unknown;
 
-  constructor(error: GatewayClientErrorShape) {
+  constructor(error: GatewayRefusalShape) {
     super(error.message ?? "gateway request failed");
     this.name = "GatewayClientRequestError";
     this.gatewayCode = error.code ?? "UNAVAILABLE";

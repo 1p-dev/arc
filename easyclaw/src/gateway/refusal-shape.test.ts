@@ -1,22 +1,37 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * A gateway refusal reaches a CLI caller through `GatewayClient`, and until
- * this was fixed only ONE of the two carriers survived the trip.
+ * One rule (`resolveGatewayErrorShape`, beside `errorShape`) and its two
+ * readers.
  *
- * The dispatcher's own refusals ride the frame's `error` object and came
- * through. A handler that refuses deliberately answers `respond(false, {
- * error: <code>, message: <sentence> })`, which rides the PAYLOAD -- and the
- * client read only the frame object, so `openclaw gateway call` printed
- * "unknown error" for every one of them. The sentence was on the wire and was
- * discarded on arrival.
+ * A gateway refusal rides one of two carriers, and until this was fixed only
+ * ONE of them survived the trip -- in BOTH readers. The dispatcher's own
+ * refusals ride the frame's `error` object and came through. A handler that
+ * refuses deliberately answers `respond(false, { error: <code>, message:
+ * <sentence> })`, which rides the PAYLOAD, and both readers looked only at the
+ * frame object: `gateway/client.ts` printed "unknown error" at `openclaw
+ * gateway call`, and `gateway/server-plugins.ts` threw `Gateway method "x"
+ * failed.` at a plugin subagent. The sentence was in hand and was discarded.
  *
  * The refusal shapes below are taken from the real handlers rather than
  * transcribed, so this cannot pass against a shape the gateway has stopped
- * sending.
+ * sending. Each reader has a case that fails if it is unwired.
  */
 
 const db = vi.hoisted(() => ({ row: undefined as unknown }));
+const dispatch = vi.hoisted(() => ({
+  respondWith: (_respond: (ok: boolean, payload?: unknown, error?: unknown) => void) => {},
+}));
+
+// The second reader's only stand-in. `dispatchGatewayMethod` calls this and
+// reads whatever `respond` was given, which is exactly the seam the fix is on.
+vi.mock("./server-methods.js", () => ({
+  handleGatewayRequest: async (opts: {
+    respond: (ok: boolean, payload?: unknown, error?: unknown) => void;
+  }) => {
+    dispatch.respondWith(opts.respond);
+  },
+}));
 
 vi.mock("../easy-db/orchestration-store.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -61,15 +76,19 @@ const sockets: MockWebSocket[] = [];
 vi.mock("ws", () => ({ WebSocket: MockWebSocket }));
 
 import { clearRuns, CLEAR_RUNS_UNSCOPED_MESSAGE } from "../flowdown/store/runs.js";
-import { ErrorCodes, errorShape } from "./protocol/schema/error-codes.js";
+import {
+  ErrorCodes,
+  errorShape,
+  resolveGatewayErrorShape,
+} from "./protocol/schema/error-codes.js";
 import { workspaceMountActionHandlers } from "./server-methods/workspace-mount-actions.js";
 
-// Loaded through the mocked `ws`, so the module must not be pulled in during
-// the hoisted import phase -- the mock factory closes over a class this file
-// has not declared yet at that point.
+// The client is loaded through the mocked `ws`, so it must not be pulled in
+// during the hoisted import phase -- the mock factory closes over a class this
+// file has not declared yet at that point. The resolver itself has no such
+// dependency and is imported normally above.
 type GatewayClientModule = typeof import("./client.js");
 let GatewayClient: GatewayClientModule["GatewayClient"];
-let resolveGatewayErrorShape: GatewayClientModule["resolveGatewayErrorShape"];
 
 /** What the real `workspace.mount.resync` passes to `respond` for a mount that is not there. */
 async function resyncRefusalPayload(): Promise<unknown> {
@@ -105,9 +124,10 @@ function flowRunsClearRefusalPayload(): unknown {
 
 beforeEach(async () => {
   db.row = undefined;
+  dispatch.respondWith = (respond) => respond(true, {});
   sockets.length = 0;
   vi.resetModules();
-  ({ GatewayClient, resolveGatewayErrorShape } = await import("./client.js"));
+  ({ GatewayClient } = await import("./client.js"));
 });
 
 afterEach(() => {
@@ -227,5 +247,70 @@ describe("a refused request through the client", () => {
     expect((error as Error & { gatewayCode?: string }).gatewayCode).toBe(
       ErrorCodes.INVALID_REQUEST,
     );
+  });
+});
+
+describe("a refused dispatch through the plugin subagent runtime", () => {
+  async function rejectionFor(
+    respondWith: (respond: (ok: boolean, payload?: unknown, error?: unknown) => void) => void,
+  ): Promise<Error> {
+    const serverPlugins = await import("./server-plugins.js");
+    serverPlugins.setFallbackGatewayContext({
+      cfg: {},
+      workspaceDir: "/tmp",
+      coreGatewayHandlers: {},
+      baseMethods: [],
+    } as never);
+    dispatch.respondWith = respondWith;
+
+    return await serverPlugins
+      .runGatewaySubagentFromSessionInput({
+        sessionKey: "agent:worker:subagent:refusal-1",
+        message: "run something",
+        deliver: false,
+      } as never)
+      .then(
+        () => {
+          throw new Error("the dispatch resolved, but the gateway refused it");
+        },
+        (error: Error) => error,
+      );
+  }
+
+  // The case that read `Gateway method "agent" failed.` before the fix: the
+  // frame's error object is absent and the sentence is in the payload, exactly
+  // as a deliberate refusal sends it.
+  it("reaches the plugin as the handler's sentence, not as the generic failure", async () => {
+    const payload = flowRunsClearRefusalPayload();
+    const error = await rejectionFor((respond) => respond(false, payload));
+
+    expect(error.message).toBe(CLEAR_RUNS_UNSCOPED_MESSAGE);
+    expect(error.message).not.toMatch(/Gateway method "agent" failed\./);
+    expect((error as Error & { gatewayCode?: string }).gatewayCode).toBe("flow_runtime_error");
+  });
+
+  it("reaches the plugin as the real mount refusal too", async () => {
+    const payload = await resyncRefusalPayload();
+    const error = await rejectionFor((respond) => respond(false, payload));
+
+    expect(error.message).toBe("Cloud folder not found.");
+    expect((error as Error & { gatewayCode?: string }).gatewayCode).toBe("mount_point_not_found");
+  });
+
+  // The control: this shape always worked here too, and must keep working.
+  it("still reaches the plugin as the dispatcher's own message", async () => {
+    const error = await rejectionFor((respond) =>
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown method: agent")),
+    );
+
+    expect(error.message).toBe("unknown method: agent");
+  });
+
+  // The last resort is this reader's own sentence, not the client's "unknown
+  // error": a refusal carrying nothing readable still says which method failed.
+  it("keeps naming the method when a refusal carries nothing readable", async () => {
+    const error = await rejectionFor((respond) => respond(false, undefined));
+
+    expect(error.message).toBe('Gateway method "agent" failed.');
   });
 });
