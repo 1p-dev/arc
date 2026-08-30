@@ -32,11 +32,14 @@ vi.mock("chokidar", () => ({
   },
 }));
 
-// One factory, not two: the bus and the publishers are one seam now, so a
-// second vi.mock on the same specifier would simply replace the first and the
-// captured subscriber would never be set. importOriginal plus overrides,
-// because the seam also carries the store and the maintenance pass.
-vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
+// TWO factories now, not one. Before chunk 08 moved the watcher these names
+// came from one seam (`easy/plugin-sdk/easy-domain-events`) and had to be one
+// mock; the watcher is gateway code now and takes the bus and the publishers
+// from their own modules, so each gets its own. Left as the single seam mock,
+// both doubles are INERT -- the real subscriber runs, `capturedSubscriber`
+// stays null, and the registration counts below come out wrong rather than the
+// suite failing to load.
+vi.mock("../../easyclaw/src/infra/domain-events/bus.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   subscribeDomainEvents: (callback: (event: Record<string, unknown>) => void) => {
     capturedSubscriber = callback;
@@ -44,10 +47,15 @@ vi.mock("easy/plugin-sdk/easy-domain-events", async (importOriginal) => ({
       capturedSubscriber = null;
     };
   },
+}));
+
+vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   emitWorkspaceFilesUpdated: () => undefined,
 }));
 
-vi.mock("easy/plugin-sdk/easy-jobs", () => ({
+vi.mock("../../easyclaw/src/jobs/store/jobs.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   updatePlanTimestampForWorkspace: () => undefined,
 }));
 
@@ -55,7 +63,7 @@ vi.mock("../../easyclaw/src/workspaces/files.js", () => ({
   resolveWorkspaceBase: () => "/base/workspaces",
 }));
 
-vi.mock("../../plugin/src/events/fold-change-notifier.js", () => ({
+vi.mock("../../easyclaw/src/events/fold-change-notifier.js", () => ({
   createFoldChangeNotifier: () => ({
     recordChange: () => undefined,
     recordRemoval: () => undefined,
@@ -80,7 +88,7 @@ vi.mock("node:fs", async (importOriginal) => {
   return { ...actual, existsSync: () => true };
 });
 
-const { startWorkspaceWatcher } = await import("../../plugin/src/events/workspace-watcher.js");
+const { startWorkspaceWatcher } = await import("../../easyclaw/src/events/workspace-watcher.js");
 
 /** Let the watcher's `workspaceList().then(...)` and each `workspaceGet` settle. */
 async function settle(): Promise<void> {

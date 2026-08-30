@@ -1,12 +1,12 @@
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
-import type { PluginLogger } from "easy/plugin-sdk";
-import { subscribeDomainEvents } from "easy/plugin-sdk/easy-domain-events";
-import { emitWorkspaceFilesUpdated } from "easy/plugin-sdk/easy-domain-events";
-import { workspaceGet, workspaceList } from "easy/plugin-sdk/easy-workspaces";
-import { resolveWorkspaceBase } from "easy/plugin-sdk/easy-workspaces";
-import { updatePlanTimestampForWorkspace } from "easy/plugin-sdk/easy-jobs";
+import type { PluginLogger } from "../plugins/types.js";
+import { subscribeDomainEvents } from "../infra/domain-events/bus.js";
+import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
+import { workspaceGet, workspaceList } from "../workspaces/manager.js";
+import { resolveWorkspaceBase } from "../workspaces/files.js";
+import { updatePlanTimestampForWorkspace } from "../jobs/store/jobs.js";
 import { createFoldChangeNotifier, type FoldChangeNotifier, type FoldChangeNotifierStats } from "./fold-change-notifier.js";
 
 const DEBOUNCE_MS = 3000;
@@ -106,7 +106,7 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
     if (msRefreshing) return;
     if (!force && Date.now() - msLoadedAt < MS_CACHE_TTL_MS) return;
     msRefreshing = true;
-    import("easy/plugin-sdk/easy-knowledge")
+    import("../knowledge/memory-systems.js")
       .then((mod) => {
         msEntries = mod.listMemorySystems().map((r) => ({
           slug: r.slug,

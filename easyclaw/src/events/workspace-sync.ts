@@ -1,7 +1,7 @@
-import type { PluginLogger } from "easy/plugin-sdk";
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { workspaceSyncAll } from "easy/plugin-sdk/easy-workspaces";
-import type { DomainEvent, DomainEventSink } from "easy/plugin-sdk/easy-domain-events";
+import type { PluginLogger } from "../plugins/types.js";
+import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { workspaceSyncAll } from "../workspaces/manager.js";
+import  type { DomainEvent, DomainEventSink } from "../infra/domain-events/types.js";
 
 type WorkspaceFileAction = "upload" | "mkdir" | "delete" | "rename" | "move";
 type WorkspaceFileOrigin = "user" | "sync" | "system";

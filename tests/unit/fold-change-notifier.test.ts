@@ -27,7 +27,7 @@ vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
 }));
 
 async function makeNotifier() {
-  const { createFoldChangeNotifier } = await import("../../plugin/src/events/fold-change-notifier.js");
+  const { createFoldChangeNotifier } = await import("../../easyclaw/src/events/fold-change-notifier.js");
   return createFoldChangeNotifier();
 }
 
@@ -126,7 +126,7 @@ describe("fold change notifier", () => {
     // ~/.openclaw/workspaces; testing the dot-regex against ABSOLUTE paths
     // matched "/.openclaw/" and chokidar ignored the root itself — zero dirs
     // watched on every standard install since the chokidar switch.
-    const { makeWatchIgnoreFilter } = await import("../../plugin/src/events/workspace-watcher.js");
+    const { makeWatchIgnoreFilter } = await import("../../easyclaw/src/events/workspace-watcher.js");
     const root = "/home/node/.openclaw/workspaces";
     const ignore = makeWatchIgnoreFilter(root);
     expect(ignore(root)).toBe(false); // the root itself
