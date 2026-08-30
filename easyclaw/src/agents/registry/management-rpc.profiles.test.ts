@@ -92,17 +92,16 @@ type Handler = (ctx: {
 }) => Promise<void> | void;
 
 async function registerAndCapture(): Promise<Map<string, Handler>> {
-  const { registerAgentManagementRpcs } = await import("./management-rpc.js");
-  const handlers = new Map<string, Handler>();
-  const api = {
-    registerGatewayMethod: (method: string, handler: Handler) => handlers.set(method, handler),
+  const { buildAgentManagementHandlers } = await import("./management-rpc.js");
+  const overrides = {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
-    // Injected now: its module is still in plugin/src, blocked behind chunk
-    // 10's skills-sync.
+    // Injected so this suite never runs the real creation pipeline.
     createAgentFromSpec: vi.fn(),
   };
-  registerAgentManagementRpcs(api as never);
-  return handlers;
+  return new Map(Object.entries(buildAgentManagementHandlers(overrides as never))) as Map<
+    string,
+    Handler
+  >;
 }
 
 async function call(handlers: Map<string, Handler>, method: string, params?: unknown) {

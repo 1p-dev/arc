@@ -33,7 +33,7 @@ vi.mock("../../easyclaw/src/agents/registry/delete.js", async (importOriginal) =
   teardownAgentRegistration: rpc.teardown,
 }));
 
-import { registerAgentManagementRpcs } from "../../easyclaw/src/agents/registry/management-rpc.js";
+import { buildAgentManagementHandlers } from "../../easyclaw/src/agents/registry/management-rpc.js";
 
 /**
  * CHUNK 13 PIN -- the agent-management RPC surface and its refusals, written
@@ -73,12 +73,16 @@ let dir: string;
 let handlers: Map<string, Handler>;
 
 function register() {
-  handlers = new Map();
-  registerAgentManagementRpcs({
-    registerGatewayMethod: (name: string, handler: Handler) => handlers.set(name, handler),
-    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
-    createAgentFromSpec: vi.fn(),
-  } as never);
+  // Core handlers since chunk 23's cutover: the builder exists so this test
+  // can inject its fakes; production takes the exported map.
+  handlers = new Map(
+    Object.entries(
+      buildAgentManagementHandlers({
+        logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        createAgentFromSpec: vi.fn(),
+      } as never),
+    ),
+  ) as Map<string, Handler>;
 }
 
 async function call(method: string, params: unknown) {
@@ -109,7 +113,7 @@ afterEach(() => {
 });
 
 describe("the agent-management RPC surface", () => {
-  it("registers exactly these twelve methods, by name", () => {
+  it("registers exactly these twelve methods, by name (the three agent.tools.* ride the same map in production; their registrar is mocked away here, and the hello-frame pin proves them served)", () => {
     expect([...handlers.keys()].sort()).toEqual([...METHODS].sort());
   });
 

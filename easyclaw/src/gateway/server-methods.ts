@@ -18,6 +18,7 @@ import { isRoleAuthorizedForMethod, parseGatewayRole } from "./role-policy.js";
 import { agentHandlers } from "./server-methods/agent.js";
 import { agentInstructionsHandlers } from "./server-methods/agent-instructions.js";
 import { agentUsageHandlers } from "../agents/usage/rpc.js";
+import { agentManagementHandlers } from "../agents/registry/management-rpc.js";
 import { agentTagsHandlers } from "./server-methods/agent-tags.js";
 import { agentsHandlers } from "./server-methods/agents.js";
 import { apiKeysHandlers } from "./server-methods/api-keys.js";
@@ -185,6 +186,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...promptConfigHandlers,
   ...agentInstructionsHandlers,
   ...agentUsageHandlers,
+  ...agentManagementHandlers,
   ...cooldownsHandlers,
   ...faultsHandlers,
   ...configHandlers,

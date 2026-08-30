@@ -475,6 +475,28 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // default. `get` is a read -- loosening it is a separate decision.
     "agent-usage.get",
     "agent-usage.record",
+    // The agent-management family, with the three agent.tools.* names its
+    // registrar has always installed alongside it (plugin-migration chunk 23,
+    // cutover batch 1): all fifteen were plugin-registered and unclassified,
+    // so all resolved to this WRITE default. agent.delete and
+    // agent.forge.commit are heavyweight writes and several others are reads;
+    // tightening or loosening any of them is a separate decision, not a
+    // cutover side effect.
+    "agent.avatar.upload",
+    "agent.createFromTemplate",
+    "agent.delete",
+    "agent.forge.commit",
+    "agent.profile.update",
+    "agent.sandbox.list",
+    "agent.templates.get",
+    "agent.templates.list",
+    "agent.tools.catalogue",
+    "agent.tools.get",
+    "agent.tools.set",
+    "agents.profiles",
+    "flowEditor.session.activate",
+    "forge.session.activate",
+    "forge.session.deactivate",
     "agent-tags.reorder",
     "agent-tags.bulk",
     "surface.presence",

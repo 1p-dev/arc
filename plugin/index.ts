@@ -23,9 +23,6 @@ import { installWorkerLedgerHooks } from "easy/plugin-sdk/easy-jobs-orchestratio
 // RPC groups (one module per `<namespace>.*`)
 import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";
 import { registerJobRpcs } from "easy/plugin-sdk/easy-jobs-orchestration";
-import { registerAgentManagementRpcs } from "easy/plugin-sdk/easy-agent-management";
-import { createAgentFromSpec } from "easy/plugin-sdk/easy-forge-creation";
-import { refreshSkillIndex } from "./src/skills-sync.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
 import { registerFlowdownUiRpcs } from "easy/plugin-sdk/easy-flowdown-tools";
 import { registerSkillsRpcs } from "./src/rpc/skills.js";
@@ -571,14 +568,11 @@ const teamOrchestration = {
 
       // Agent lifecycle, profiles, forge.commit, agent.delete, forge/flowEditor
       // session activation -- all moved to src/rpc/agent-management.ts.
-      registerAgentManagementRpcs({
-        registerGatewayMethod: api.registerGatewayMethod.bind(api),
-        logger: api.logger,
-        // The creation pipeline is the gateway's now; what stays the plugin's is
-        // WHERE its bundled skill content sits, so the refresh is bound in here.
-        createAgentFromSpec: (spec, ctx) =>
-          createAgentFromSpec(spec, { ...ctx, refreshSkillIndex }),
-      });
+      // agents.profiles, agent.*, forge.session.*, flowEditor.session.activate
+      // and agent.tools.* are core gateway handlers
+      // (easyclaw/src/agents/registry/management-rpc.ts via server-methods.ts,
+      // chunk 23; the roots step retired the skill-content fact this binding
+      // used to carry).
 
       // prompt-config.* (+ system-prompt) are core gateway handlers
       // (easyclaw/src/agents/prompt-config/rpc.ts via server-methods.ts, chunk 23).

@@ -15,6 +15,11 @@ import * as nodePath from "path";
 import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
 
 import { registerAgentToolsRpc } from "../tools/rpc.js";
+import { resolveEasyBundledPluginDir } from "../../canon/bundled-plugin-dir.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
+import { refreshSkillIndex } from "../skills/sync.js";
+import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
 import { sessionIndexGet, sessionIndexSetKind } from "../../chat-catalog/session-index.js";
 import { seedAuthoritativeSessionTitle } from "../../sessions/session-title-authority.js";
@@ -31,11 +36,10 @@ import {
 /**
  * What this registrar needs from its host.
  *
- * `createAgentFromSpec` is INJECTED rather than imported: its module
- * (`plugin/src/forge/create-agent-from-spec.ts`) is still in the plugin,
- * blocked behind `forge/apply-pack.ts` -> chunk 10's `skills-sync.ts`. The
- * gateway cannot import from plugin/src, so the caller passes it in and this
- * module moves now instead of waiting on that chain. The shape below is what
+ * `createAgentFromSpec` is INJECTED so the contract test can drive the two
+ * call sites against a fake; the default binding below is the gateway's own
+ * module (`agents/forge/create-agent-from-spec.ts`), with the skill-index
+ * refresh rooted by the canon (the chunk 23 roots step). The shape is what
  * the two call sites actually read, not the full outcome type.
  */
 export type CreateAgentFromSpecFn = (
@@ -98,7 +102,7 @@ export type AgentManagementHost = {
  * in `index.ts`) before responding to `agents.profiles` so the hydration
  * IIFE has finished seeding builtins + config-only agents.
  */
-export function registerAgentManagementRpcs(api: AgentManagementHost): void {
+function registerAgentManagementRpcs(api: AgentManagementHost): void {
   api.registerGatewayMethod("agents.profiles", async ({ params, respond }: any) => {
     // Wait for startup profile hydration to complete before responding
     const gate = (globalThis as any).__aaStartupGate as { profilesReady?: Promise<void> } | undefined;
@@ -617,3 +621,31 @@ export function registerAgentManagementRpcs(api: AgentManagementHost): void {
     respond(true, { deleted: true, agentId, steps: report.steps, ...(report.softConfigWarning ? { warning: report.softConfigWarning } : {}) });
   });
 }
+
+/**
+ * Core handlers since plugin-migration chunk 23 (cutover batch 1): the twelve
+ * management names, and the three `agent.tools.*` names the registrar has
+ * always installed alongside them, in one map. `overrides` exists for the
+ * contract test alone; production takes the defaults.
+ */
+export function buildAgentManagementHandlers(
+  overrides: Partial<Omit<AgentManagementHost, "registerGatewayMethod">> = {},
+): GatewayRequestHandlers {
+  const handlers: Record<string, (ctx: any) => unknown> = {};
+  registerAgentManagementRpcs({
+    registerGatewayMethod: (name, handler) => {
+      handlers[name] = handler;
+    },
+    logger: overrides.logger ?? createSubsystemLogger("agent-management"),
+    createAgentFromSpec:
+      overrides.createAgentFromSpec ??
+      ((spec, ctx) =>
+        createAgentFromSpec(spec, {
+          ...ctx,
+          refreshSkillIndex: (log) => refreshSkillIndex(log, [resolveEasyBundledPluginDir("")]),
+        })),
+  });
+  return handlers as GatewayRequestHandlers;
+}
+
+export const agentManagementHandlers = buildAgentManagementHandlers();

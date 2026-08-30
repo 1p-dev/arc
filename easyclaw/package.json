@@ -217,10 +217,6 @@
       "types": "./dist/plugin-sdk/easy-agent-lifecycle.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-lifecycle.js"
     },
-    "./plugin-sdk/easy-agent-management": {
-      "types": "./dist/plugin-sdk/easy-agent-management.d.ts",
-      "default": "./dist/plugin-sdk/easy-agent-management.js"
-    },
     "./plugin-sdk/easy-agent-model-tools": {
       "types": "./dist/plugin-sdk/easy-agent-model-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-model-tools.js"
