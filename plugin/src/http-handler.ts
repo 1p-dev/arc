@@ -37,9 +37,7 @@ import {
   setAgentVoiceConfig,
 } from "easy/plugin-sdk/easy-voice";
 import { isPowerPointPath, renderPowerPointPreviewPdf } from "./pptx-preview.js";
-import { ttlForAgent, vaultInvalidate, vaultStore } from "./vault.js";
-import { readSiteSettings } from "easy/plugin-sdk/easy-site-settings";
-import { readBrandingIndex } from "easy/plugin-sdk/easy-branding";
+import { ttlForAgent, vaultInvalidate, vaultStore } from "easy/plugin-sdk/easy-vault-tools";
 import {
   buildWorkspaceFileEtag,
   WORKSPACE_FILE_CACHE_CONTROL,
@@ -69,9 +67,8 @@ import {
   type VaultToolContext,
 } from "easy/plugin-sdk/easy-vault-tools";
 
-const { join, extname, resolve, sep, basename } = path;
+const { join, resolve, sep, basename } = path;
 
-const DIST = resolve(__dirname, "../../ui/dist");
 const PREFIX = "/__jobs__";
 const WORKSPACE_FILE_PATH = "/__jobs__/workspace-file";
 const MEDIA_FILE_PATH = "/__jobs__/media-file";
@@ -98,21 +95,6 @@ const VAULT_IMPORT_RUNTIME_HEADER = "x-easy-vault-runtime-identity";
 const BACKUP_IMPORT_ID_RE = /^[0-9a-z]{1,64}$/i;
 const BACKUP_PART_FILE_RE = /^export-[0-9a-z]+-part-\d{3,}\.zip$/i;
 const BACKUP_SIDECAR_FILE_RE = /^export-[0-9a-z]+\.master-manifest\.json$/i;
-
-const MIME: Record<string, string> = {
-  ".html": "text/html",
-  ".js": "application/javascript",
-  ".css": "text/css",
-  ".svg": "image/svg+xml",
-  ".ico": "image/x-icon",
-  ".json": "application/json",
-  ".woff2": "font/woff2",
-  ".woff": "font/woff",
-  ".ttf": "font/ttf",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".webp": "image/webp",
-};
 
 const WORKSPACE_MIME: Record<string, string> = {
   ".mp3": "audio/mpeg",
@@ -336,79 +318,6 @@ function buildContentDisposition(fileName: string, kind: "inline" | "attachment"
 function workspaceFileMime(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   return WORKSPACE_MIME[ext] ?? "application/octet-stream";
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-async function sendIndexHtml(res: any, indexPath: string): Promise<void> {
-  let html = await readFile(indexPath, "utf8");
-  try {
-    const settings = await readSiteSettings(getStateDir());
-    const brandingIndex = await readBrandingIndex(getStateDir());
-    const version = encodeURIComponent(String(settings.updatedAt ?? 0));
-    const title = escapeHtml(settings.siteName);
-    const description = escapeHtml(settings.siteDescription);
-    const fullDescription = escapeHtml(`${settings.siteName} -- ${settings.siteDescription}`);
-    const hasIcon =
-      Boolean(settings.siteIconDataUrl) && (brandingIndex ? brandingIndex.hasIconAssets : true);
-    const icon = `/__branding__/${hasIcon ? "favicon.png" : "favicon.svg"}?v=${version}`;
-    const iconType = hasIcon ? "image/png" : "image/svg+xml";
-    const manifest = `/__branding__/manifest.webmanifest?v=${version}`;
-    const ogImage = `/__branding__/og.svg?v=${version}`;
-
-    html = html
-      .replace(/<title>.*?<\/title>/i, `<title>${title}</title>`)
-      .replace(
-        /<meta name="description" content="[^"]*"\s*\/?>/i,
-        `<meta name="description" content="${fullDescription}" />`,
-      )
-      .replace(
-        /<link rel="manifest" href="[^"]*"\s*\/?>/i,
-        `<link rel="manifest" href="${manifest}" />`,
-      )
-      .replace(
-        /<link rel="icon" href="[^"]*" type="[^"]*"\s*\/?>/i,
-        `<link rel="icon" href="${icon}" type="${iconType}" />`,
-      )
-      .replace(
-        /<meta name="apple-mobile-web-app-title" content="[^"]*"\s*\/?>/i,
-        `<meta name="apple-mobile-web-app-title" content="${title}" />`,
-      )
-      .replace(
-        /<meta property="og:title" content="[^"]*"\s*\/?>/i,
-        `<meta property="og:title" content="${title}" />`,
-      )
-      .replace(
-        /<meta property="og:description" content="[^"]*"\s*\/?>/i,
-        `<meta property="og:description" content="${description}" />`,
-      )
-      .replace(
-        /<meta property="og:image" content="[^"]*"\s*\/?>/i,
-        `<meta property="og:image" content="${ogImage}" />`,
-      )
-      .replace(
-        /<meta name="twitter:title" content="[^"]*"\s*\/?>/i,
-        `<meta name="twitter:title" content="${title}" />`,
-      )
-      .replace(
-        /<meta name="twitter:description" content="[^"]*"\s*\/?>/i,
-        `<meta name="twitter:description" content="${description}" />`,
-      )
-      .replace(
-        /<meta name="twitter:image" content="[^"]*"\s*\/?>/i,
-        `<meta name="twitter:image" content="${ogImage}" />`,
-      );
-  } catch {
-    // Keep serving the app if branding is not available yet.
-  }
-  res.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" });
-  res.end(html);
 }
 
 const CORS_HEADERS = {
@@ -2082,9 +1991,7 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (!url.pathname.startsWith(PREFIX)) return false;
 
-  // Workspace binary file streaming endpoint -- must be checked before the
-  // static file handler because the path has no extension and would otherwise
-  // fall through to index.html.
+  // Workspace binary file streaming endpoint.
   if (url.pathname === WORKSPACE_FILE_PATH) {
     await handleWorkspaceFile(req, res, url);
     return true;
@@ -2132,32 +2039,8 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
     return true;
   }
 
-  let rel = url.pathname.slice(PREFIX.length) || "/index.html";
-  if (rel === "/") rel = "/index.html";
-  if (!extname(rel)) rel = "/index.html";
-
-  const abs = resolve(DIST, "." + rel);
-  if (!abs.startsWith(DIST)) {
-    res.writeHead(403);
-    res.end("Forbidden");
-    return true;
-  }
-
-  try {
-    await stat(abs);
-  } catch {
-    const idx = join(DIST, "index.html");
-    await sendIndexHtml(res, idx);
-    return true;
-  }
-
-  const mime = MIME[extname(abs)] ?? "application/octet-stream";
-  if (mime === "text/html") {
-    await sendIndexHtml(res, abs);
-    return true;
-  }
-  const cache = mime === "text/html" ? "no-store" : "public, max-age=31536000, immutable";
-  res.writeHead(200, { "Content-Type": mime, "Cache-Control": cache });
-  createReadStream(abs).pipe(res);
-  return true;
+  // Nothing else under the prefix is this handler's: the UI is served by the
+  // gateway's control UI, never from here, and an unmatched path is declined
+  // so the gateway answers its own not-found (#651).
+  return false;
 }
