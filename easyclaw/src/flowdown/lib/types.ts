@@ -64,12 +64,12 @@ export interface KeywordEntry {
   blockquote: boolean;
   listItem: boolean;
   condition?: string;
-  target?: string;  // GOTO: step name; RUN FLOW/SKILL/SCRIPT: target name
+  target?: string; // GOTO: step name; RUN FLOW/SKILL/SCRIPT: target name
   handler?: string;
   time?: string | null;
-  maxCount?: number | null;   // RETRY: "up to N times" -> N
-  delayMs?: number | null;    // RETRY: inter-attempt delay in ms (v1.6). null if no delay clause.
-  timeoutMs?: number | null;  // RUN HELPER: optional "(timeout Nm|Ns|Nh)" modifier. null if default.
+  maxCount?: number | null; // RETRY: "up to N times" -> N
+  delayMs?: number | null; // RETRY: inter-attempt delay in ms (v1.6). null if no delay clause.
+  timeoutMs?: number | null; // RUN HELPER: optional "(timeout Nm|Ns|Nh)" modifier. null if default.
   question?: string;
 }
 
@@ -103,25 +103,25 @@ export interface BodyLine {
  * keywords (STOP/RETURN/GOTO) to the active path.
  */
 export interface FlowBranchInfo {
-  id: string;          // "b0" | "b1" | "else"
+  id: string; // "b0" | "b1" | "else"
   kind: "IF" | "ELSE_IF" | "ELSE";
-  condition?: string;  // for IF/ELSE_IF
+  condition?: string; // for IF/ELSE_IF
   startLine: number;
   endLine: number;
 }
 
 export interface FlowStep {
-  name: string;           // unique identifier within the flow
-  index: number;          // 0-based position in document order
+  name: string; // unique identifier within the flow
+  index: number; // 0-based position in document order
   body: string;
   bodyLines: BodyLine[];
   keywords: StepKeywords;
   lineStart: number;
   lineEnd: number;
-  hint?: string | null;   // optional "> Hint: ..." at top of step
+  hint?: string | null; // optional "> Hint: ..." at top of step
   hintLine?: number | null;
-  contextSkills: string[];  // from "> Skills: `a`, `b`" advisory blockquote
-  notes?: string | null;    // from "> **Notes:** ..." extended detail block
+  contextSkills: string[]; // from "> Skills: `a`, `b`" advisory blockquote
+  notes?: string | null; // from "> **Notes:** ..." extended detail block
   notesLine?: number | null;
 }
 
@@ -191,16 +191,16 @@ export interface FlowEntryPoint {
 
 export interface LintResult {
   rule: string;
-  status: 'pass' | 'error' | 'warning' | 'skip';
+  status: "pass" | "error" | "warning" | "skip";
   message: string;
-  step?: string | null;   // step name (not number)
+  step?: string | null; // step name (not number)
   line?: number | null;
   fix?: string | null;
 }
 
 export interface Rule {
   code: string;
-  severity: 'error' | 'warning';
+  severity: "error" | "warning";
   pass: 1 | 2;
   description: string;
 }
@@ -282,7 +282,7 @@ export interface CapabilityReport {
   file: string;
   flow: string;
   declared: CapabilityCheckResult[];
-  implicit: CapabilityCheckResult[];  // inferred from keywords (RUN SKILL / ASK OPERATOR)
+  implicit: CapabilityCheckResult[]; // inferred from keywords (RUN SKILL / ASK OPERATOR)
   missing: number;
   ready: boolean;
 }
@@ -293,12 +293,12 @@ export interface CapabilityReport {
 
 export type FlowRunStatus =
   | "running"
-  | "suspended"      // historical v1 rows only
+  | "suspended" // historical v1 rows only
   | "awaiting_child" // historical v1 rows only
-  | "completed"      // terminal, success (RETURN)
-  | "failed"         // terminal, error (unhandled)
-  | "stopped"        // terminal, deliberate (STOP)
-  | "cancelled";     // terminal, external (cascade or user)
+  | "completed" // terminal, success (RETURN)
+  | "failed" // terminal, error (unhandled)
+  | "stopped" // terminal, deliberate (STOP)
+  | "cancelled"; // terminal, external (cascade or user)
 
 /**
  * v6 multi-shape flows. A flow declares a shape; the shape decides WHO OWNS
@@ -313,13 +313,7 @@ export type FlowShape = "state-machine" | "agent" | "llm-stepped";
 
 export const DEFAULT_FLOW_SHAPE: FlowShape = "state-machine";
 
-export type FlowStepStatus =
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "skipped"
-  | "waiting";
+export type FlowStepStatus = "pending" | "running" | "completed" | "failed" | "skipped" | "waiting";
 
 export interface FlowStepState {
   name: string;

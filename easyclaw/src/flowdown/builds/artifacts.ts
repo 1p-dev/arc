@@ -2,8 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import type { FlowArtifactSpec } from "./flowArtifactRunner.js";
-import { statePath } from "easy/plugin-sdk/easy-paths";
+import { easyStatePath as statePath } from "../../canon/paths.js";
+import type { FlowArtifactSpec } from "./artifact-spec.js";
 
 export interface StagedFlowBuildArtifact {
   readonly sourceCwd: string;
@@ -63,9 +63,10 @@ export function stageFlowBuildArtifact(
   validateArtifactPaths(artifact, sourceCwd);
   inspectCandidateTree(sourceCwd);
   assertFlowBuildArtifactIntegrity(artifact);
-  const sourceExecutableFiles = artifact.integrityVersion === 2
-    ? normaliseExecutableFiles(artifact.executableFiles, sourceCwd)
-    : listFlowBuildArtifactExecutableFiles(sourceCwd);
+  const sourceExecutableFiles =
+    artifact.integrityVersion === 2
+      ? normaliseExecutableFiles(artifact.executableFiles, sourceCwd)
+      : listFlowBuildArtifactExecutableFiles(sourceCwd);
 
   const root = nodePath.resolve(flowBuildArtifactRoot());
   nodeFs.mkdirSync(root, { recursive: true });
@@ -104,7 +105,9 @@ export function stageFlowBuildArtifact(
     artifact: stagedArtifact,
     createAcceptanceCopy() {
       if (promotedArtifact) {
-        throw new Error("Cannot create an acceptance copy from a promoted Flowdown build artifact.");
+        throw new Error(
+          "Cannot create an acceptance copy from a promoted Flowdown build artifact.",
+        );
       }
       const acceptanceCwd = nodePath.join(root, `flow_acceptance_${randomUUID()}`);
       try {
@@ -124,21 +127,19 @@ export function stageFlowBuildArtifact(
           executableFiles,
         });
         if (
-          acceptanceSeal
-          && (
-            acceptanceSeal.integrityHash !== integrityHash
-            || acceptanceSeal.executableFiles.length !== executableFiles.length
-            || acceptanceSeal.executableFiles.some((value, index) => value !== executableFiles[index])
-          )
+          acceptanceSeal &&
+          (acceptanceSeal.integrityHash !== integrityHash ||
+            acceptanceSeal.executableFiles.length !== executableFiles.length ||
+            acceptanceSeal.executableFiles.some((value, index) => value !== executableFiles[index]))
         ) {
-          throw new Error(
-            "The Flowdown build candidate changed between acceptance copies.",
-          );
+          throw new Error("The Flowdown build candidate changed between acceptance copies.");
         }
         acceptanceSeal = { integrityHash, executableFiles };
       } catch (error) {
         removeFlowBuildArtifactDirectory(acceptanceCwd);
-        throw new Error(`Could not create the Flowdown acceptance copy: ${(error as Error).message}`);
+        throw new Error(
+          `Could not create the Flowdown acceptance copy: ${(error as Error).message}`,
+        );
       }
       acceptanceCopies.add(acceptanceCwd);
       let discarded = false;
@@ -156,10 +157,14 @@ export function stageFlowBuildArtifact(
     promote() {
       if (promotedArtifact) return promotedArtifact;
       if (acceptanceCopies.size > 0) {
-        throw new Error("Cannot promote a Flowdown build artifact while an acceptance copy is active.");
+        throw new Error(
+          "Cannot promote a Flowdown build artifact while an acceptance copy is active.",
+        );
       }
       if (!acceptanceSeal) {
-        throw new Error("Cannot promote a Flowdown build artifact before acceptance has snapshotted it.");
+        throw new Error(
+          "Cannot promote a Flowdown build artifact before acceptance has snapshotted it.",
+        );
       }
       nodeFs.rmSync(nodePath.join(stagingCwd, "compile-state.json"), { force: true });
       const executableFiles = listFlowBuildArtifactExecutableFiles(stagingCwd);
@@ -168,9 +173,9 @@ export function stageFlowBuildArtifact(
         executableFiles,
       });
       if (
-        integrityHash !== acceptanceSeal.integrityHash
-        || executableFiles.length !== acceptanceSeal.executableFiles.length
-        || executableFiles.some((value, index) => value !== acceptanceSeal!.executableFiles[index])
+        integrityHash !== acceptanceSeal.integrityHash ||
+        executableFiles.length !== acceptanceSeal.executableFiles.length ||
+        executableFiles.some((value, index) => value !== acceptanceSeal!.executableFiles[index])
       ) {
         throw new Error(
           "The Flowdown build candidate changed after its acceptance snapshot; nothing was promoted.",
@@ -209,7 +214,9 @@ export function assertFlowBuildArtifactIntegrity(artifact: FlowArtifactSpec): vo
   const cwd = artifact.cwd?.trim();
   if (!cwd || !isImmutableFlowBuildArtifactDirectory(cwd)) return;
   if (!artifact.integrityHash?.trim()) {
-    throw new Error("Flowdown accepted artifact is missing its integrity seal; recompile the flow.");
+    throw new Error(
+      "Flowdown accepted artifact is missing its integrity seal; recompile the flow.",
+    );
   }
   const version: FlowBuildArtifactIntegrityVersion = artifact.integrityVersion === 2 ? 2 : 1;
   const actual = computeFlowBuildArtifactHash(cwd, {
@@ -217,7 +224,9 @@ export function assertFlowBuildArtifactIntegrity(artifact: FlowArtifactSpec): vo
     executableFiles: version === 2 ? artifact.executableFiles : undefined,
   });
   if (actual !== artifact.integrityHash) {
-    throw new Error("Flowdown accepted artifact bytes changed after acceptance; recompile the flow.");
+    throw new Error(
+      "Flowdown accepted artifact bytes changed after acceptance; recompile the flow.",
+    );
   }
 }
 
@@ -231,21 +240,25 @@ export function computeFlowBuildArtifactHash(
     throw new Error(`Flowdown accepted artifact directory is unavailable: ${root}`);
   }
   const version = options.version ?? 2;
-  const executableFiles = version === 2
-    ? normaliseExecutableFiles(
-        options.executableFiles ?? listFlowBuildArtifactExecutableFiles(root),
-        root,
-      )
-    : [];
+  const executableFiles =
+    version === 2
+      ? normaliseExecutableFiles(
+          options.executableFiles ?? listFlowBuildArtifactExecutableFiles(root),
+          root,
+        )
+      : [];
   const executable = new Set(executableFiles);
   const unseenExecutable = new Set(executableFiles);
   const hash = createHash("sha256");
   if (version === 2) hash.update("flowdown-artifact-integrity:v2\0");
   const walk = (current: string): void => {
-    const entries = nodeFs.readdirSync(current, { withFileTypes: true })
-      .sort((left, right) => version === 2
-        ? compareArtifactPath(left.name, right.name)
-        : left.name.localeCompare(right.name));
+    const entries = nodeFs
+      .readdirSync(current, { withFileTypes: true })
+      .sort((left, right) =>
+        version === 2
+          ? compareArtifactPath(left.name, right.name)
+          : left.name.localeCompare(right.name),
+      );
     for (const entry of entries) {
       const path = nodePath.join(current, entry.name);
       const relative = nodePath.relative(root, path).split(nodePath.sep).join("/");
@@ -283,7 +296,8 @@ export function listFlowBuildArtifactExecutableFiles(directory: string): string[
   const root = nodePath.resolve(directory);
   const executable: string[] = [];
   const walk = (current: string): void => {
-    const entries = nodeFs.readdirSync(current, { withFileTypes: true })
+    const entries = nodeFs
+      .readdirSync(current, { withFileTypes: true })
       .sort((left, right) => compareArtifactPath(left.name, right.name));
     for (const entry of entries) {
       const path = nodePath.join(current, entry.name);
@@ -315,11 +329,11 @@ export function isImmutableFlowBuildArtifactDirectory(value: string | undefined)
   const candidate = nodePath.resolve(value);
   const relative = nodePath.relative(root, candidate);
   return Boolean(
-    relative
-    && relative !== ".."
-    && !relative.startsWith(`..${nodePath.sep}`)
-    && !nodePath.isAbsolute(relative)
-    && relative.split(nodePath.sep)[0]?.startsWith("flow_build_"),
+    relative &&
+    relative !== ".." &&
+    !relative.startsWith(`..${nodePath.sep}`) &&
+    !nodePath.isAbsolute(relative) &&
+    relative.split(nodePath.sep)[0]?.startsWith("flow_build_"),
   );
 }
 
@@ -352,10 +366,10 @@ function rebasePathInsideDirectory(value: string, sourceCwd: string, targetCwd: 
   const resolved = nodePath.resolve(value);
   const relative = nodePath.relative(sourceCwd, resolved);
   if (
-    relative === ""
-    || relative === ".."
-    || relative.startsWith(`..${nodePath.sep}`)
-    || nodePath.isAbsolute(relative)
+    relative === "" ||
+    relative === ".." ||
+    relative.startsWith(`..${nodePath.sep}`) ||
+    nodePath.isAbsolute(relative)
   ) {
     return value;
   }
@@ -403,10 +417,12 @@ function validateArtifactPaths(artifact: FlowArtifactSpec, sourceCwd: string): v
   const command = artifact.command.trim();
   const commandIsAbsolute = nodePath.isAbsolute(command);
   const commandIsPathLike = commandIsAbsolute || isPathLikeValue(command);
-  const commandInsideArtifact = commandIsPathLike && isPathInsideOrEqual(
-    sourceCwd,
-    commandIsAbsolute ? nodePath.resolve(command) : nodePath.resolve(sourceCwd, command),
-  );
+  const commandInsideArtifact =
+    commandIsPathLike &&
+    isPathInsideOrEqual(
+      sourceCwd,
+      commandIsAbsolute ? nodePath.resolve(command) : nodePath.resolve(sourceCwd, command),
+    );
   const trustedNodeCommand = commandIsAbsolute
     ? sameArtifactPath(command, process.execPath)
     : ["node", "node.exe"].includes(command.toLowerCase());
@@ -484,9 +500,8 @@ export function makeFlowBuildArtifactTreeWritable(
   executableFiles?: readonly string[],
 ): void {
   const root = nodePath.resolve(directory);
-  const executable = executableFiles === undefined
-    ? null
-    : new Set(normaliseExecutableFiles(executableFiles, root));
+  const executable =
+    executableFiles === undefined ? null : new Set(normaliseExecutableFiles(executableFiles, root));
   const walk = (current: string): void => {
     chmodBestEffort(current, 0o755);
     for (const entry of nodeFs.readdirSync(current, { withFileTypes: true })) {
@@ -495,8 +510,8 @@ export function makeFlowBuildArtifactTreeWritable(
         walk(path);
       } else if (entry.isFile()) {
         const relative = nodePath.relative(root, path).split(nodePath.sep).join("/");
-        const shouldExecute = executable?.has(relative)
-          ?? ((nodeFs.statSync(path).mode & 0o111) !== 0);
+        const shouldExecute =
+          executable?.has(relative) ?? (nodeFs.statSync(path).mode & 0o111) !== 0;
         chmodBestEffort(path, shouldExecute ? 0o755 : 0o644);
       }
     }
@@ -513,12 +528,14 @@ function normaliseExecutableFiles(value: unknown, rootDirectory: string): string
   const files: string[] = [];
   for (const entry of value) {
     if (typeof entry !== "string" || !entry || entry !== entry.trim() || entry.includes("\\")) {
-      throw new Error("Flowdown artifact executableFiles must contain canonical POSIX relative paths.");
+      throw new Error(
+        "Flowdown artifact executableFiles must contain canonical POSIX relative paths.",
+      );
     }
     const segments = entry.split("/");
     if (
-      nodePath.posix.isAbsolute(entry)
-      || segments.some((segment) => !segment || segment === "." || segment === "..")
+      nodePath.posix.isAbsolute(entry) ||
+      segments.some((segment) => !segment || segment === "." || segment === "..")
     ) {
       throw new Error(`Flowdown artifact executable path is invalid: ${entry}`);
     }
@@ -548,10 +565,12 @@ function pathLikeArgument(value: string): string | null {
 }
 
 function isPathLikeValue(value: string): boolean {
-  return value.startsWith(".")
-    || value.includes("/")
-    || value.includes("\\")
-    || /\.(?:mjs|cjs|js|ts|py|sh)$/iu.test(value);
+  return (
+    value.startsWith(".") ||
+    value.includes("/") ||
+    value.includes("\\") ||
+    /\.(?:mjs|cjs|js|ts|py|sh)$/iu.test(value)
+  );
 }
 
 function compareArtifactPath(left: string, right: string): number {
@@ -588,9 +607,10 @@ function chmodBestEffort(path: string, mode: number): void {
 
 function isPathInsideOrEqual(parent: string, child: string): boolean {
   const relative = nodePath.relative(nodePath.resolve(parent), nodePath.resolve(child));
-  return relative === "" || (
-    relative !== ".."
-    && !relative.startsWith(`..${nodePath.sep}`)
-    && !nodePath.isAbsolute(relative)
+  return (
+    relative === "" ||
+    (relative !== ".." &&
+      !relative.startsWith(`..${nodePath.sep}`) &&
+      !nodePath.isAbsolute(relative))
   );
 }

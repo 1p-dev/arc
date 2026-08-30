@@ -13,9 +13,10 @@
  * treat someone else's directory as ours and make it writable; read too
  * narrowly, a promoted snapshot is edited in place.
  *
- * Subjects: `plugin/src/flowShapeExecutor.ts` and
- * `plugin/src/flowBuildArtifacts.ts`, pinned where they sit before the move to
- * `easyclaw/src/flowdown/{runtime/shape-executor,builds/artifacts}.ts`.
+ * Subjects: `easyclaw/src/flowdown/runtime/shape-executor.ts` and
+ * `easyclaw/src/flowdown/builds/artifacts.ts`. The executor map lives on a
+ * process-wide slot, which is why the empty-registry case above is a real
+ * state rather than a hypothetical one.
  */
 
 import * as nodePath from "node:path";
@@ -26,13 +27,13 @@ import {
   flowBuildArtifactRoot,
   isImmutableFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
-} from "../../plugin/src/flowBuildArtifacts.js";
+} from "../../easyclaw/src/flowdown/builds/artifacts.js";
 import {
   getShapeExecutor,
   hasShapeExecutor,
   registerShapeExecutor,
   type FlowShapeExecutor,
-} from "../../plugin/src/flowShapeExecutor.js";
+} from "../../easyclaw/src/flowdown/runtime/shape-executor.js";
 
 const executor = (shape: string): FlowShapeExecutor =>
   ({ shape, start: async () => ({}), resume: async () => ({}) }) as never;
@@ -80,7 +81,7 @@ describe("the shape-executor registry", () => {
 
 describe("isImmutableFlowBuildArtifactDirectory", () => {
   afterEach(() => {
-    setFlowBuildArtifactRootForTests(undefined);
+    setFlowBuildArtifactRootForTests(null);
   });
 
   it("accepts a flow_build_* directory directly under the builds root", () => {
@@ -122,7 +123,7 @@ describe("isImmutableFlowBuildArtifactDirectory", () => {
   });
 
   it("falls back to the canon state path when no override is set", () => {
-    setFlowBuildArtifactRootForTests(undefined);
+    setFlowBuildArtifactRootForTests(null);
     // Not a literal path: whatever the resolver says, the root ends in the
     // builds directory name and the predicate is consistent with it.
     const root = flowBuildArtifactRoot();

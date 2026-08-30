@@ -31,9 +31,10 @@ import type { FlowArtifactSpec } from "../flowArtifactRunner.js";
 import {
   assertFlowBuildArtifactIntegrity,
   flowBuildArtifactRoot,
+  getContactList,
   protectFlowBuildArtifactDirectory,
   removeFlowBuildArtifactDirectory,
-} from "../flowBuildArtifacts.js";
+} from "easy/plugin-sdk/easy-flowdown";
 import type { EntityType, ManifestEntity } from "./manifest.js";
 import { restoreRedacted } from "./redact.js";
 import {
@@ -59,7 +60,6 @@ import {
   readSettings,
   registerMemorySystem,
 } from "easy/plugin-sdk/easy-knowledge";
-import { getContactList } from "easy/plugin-sdk/easy-flowdown";
 import {
   getScheduledTaskAdapter,
   type PortableScheduledTask,

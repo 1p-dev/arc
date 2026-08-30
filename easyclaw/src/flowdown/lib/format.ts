@@ -1,9 +1,9 @@
-import type { ParsedFlow, LintResult } from './types.js';
-import { RULE_MAP } from './rules.js';
+import { RULE_MAP } from "./rules.js";
+import type { ParsedFlow, LintResult } from "./types.js";
 
-const TICK  = '\u2713'; // ✓
-const CROSS = '\u2717'; // ✗
-const WARN  = '\u26A0'; // ⚠
+const TICK = "\u2713"; // ✓
+const CROSS = "\u2717"; // ✗
+const WARN = "\u26A0"; // ⚠
 
 // ---------------------------------------------------------------------------
 // Text
@@ -18,46 +18,52 @@ export function formatText(
 ): string {
   const lines: string[] = [];
   lines.push(`FLOWDOWN LINT: ${filename}`);
-  lines.push('='.repeat(Math.max(44, filename.length + 12)));
-  lines.push('');
+  lines.push("=".repeat(Math.max(44, filename.length + 12)));
+  lines.push("");
 
-  lines.push('Pass 1 (structural):');
+  lines.push("Pass 1 (structural):");
   for (const r of pass1Results) {
-    if (options.quiet && r.status === 'pass') continue;
+    if (options.quiet && r.status === "pass") continue;
     lines.push(formatResultLine(r, options.fix));
   }
 
   if (pass2Results) {
-    lines.push('');
-    lines.push('Pass 2 (semantic):');
+    lines.push("");
+    lines.push("Pass 2 (semantic):");
     for (const r of pass2Results) {
-      if (options.quiet && r.status === 'pass') continue;
+      if (options.quiet && r.status === "pass") continue;
       lines.push(formatResultLine(r, options.fix));
     }
   } else if (!options.quiet) {
-    lines.push('');
-    lines.push('Pass 2 (semantic): skipped');
+    lines.push("");
+    lines.push("Pass 2 (semantic): skipped");
   }
 
   const all = pass2Results ? [...pass1Results, ...pass2Results] : pass1Results;
-  const errors = all.filter(r => r.status === 'error').length;
-  const warnings = all.filter(r => r.status === 'warning').length;
+  const errors = all.filter((r) => r.status === "error").length;
+  const warnings = all.filter((r) => r.status === "warning").length;
 
-  lines.push('');
+  lines.push("");
   lines.push(`ERRORS: ${errors}`);
   lines.push(`WARNINGS: ${warnings}`);
-  lines.push(`RESULT: ${errors > 0 ? 'FAIL' : 'PASS'}`);
+  lines.push(`RESULT: ${errors > 0 ? "FAIL" : "PASS"}`);
 
-  return lines.join('\n');
+  return lines.join("\n");
 }
 
 function formatResultLine(r: LintResult, showFix?: boolean): string {
-  const icon = r.status === 'pass' ? TICK : r.status === 'warning' ? WARN : r.status === 'skip' ? '-' : CROSS;
+  const icon =
+    r.status === "pass" ? TICK : r.status === "warning" ? WARN : r.status === "skip" ? "-" : CROSS;
   const desc = RULE_MAP[r.rule]?.description ?? r.rule;
-  let detail = '';
-  if (r.status !== 'pass' && r.message && r.message !== desc) detail = ' - ' + r.message;
+  let detail = "";
+  if (r.status !== "pass" && r.message && r.message !== desc) detail = " - " + r.message;
   // Don't duplicate step name in location if it's already in the message
-  const stepSuffix = r.step && !r.message?.includes(`"${r.step}"`) ? ` (step "${r.step}"${r.line ? `, line ${r.line}` : ''})` : (r.line ? ` (line ${r.line})` : '');
+  const stepSuffix =
+    r.step && !r.message?.includes(`"${r.step}"`)
+      ? ` (step "${r.step}"${r.line ? `, line ${r.line}` : ""})`
+      : r.line
+        ? ` (line ${r.line})`
+        : "";
   let line = `  ${icon} ${r.rule} ${desc}${detail}${stepSuffix}`;
   if (showFix && r.fix) line += `\n      \u21B3 Fix: ${r.fix}`;
   return line;
@@ -74,7 +80,7 @@ interface JSONOutput {
   pass2: { results: SerializedResult[]; skipped: boolean };
   errors: number;
   warnings: number;
-  result: 'PASS' | 'FAIL';
+  result: "PASS" | "FAIL";
 }
 
 interface SerializedResult {
@@ -83,7 +89,7 @@ interface SerializedResult {
   status: string;
   fix?: string;
   message: string;
-  step?: string;   // step name (not number)
+  step?: string; // step name (not number)
   line?: number;
 }
 
@@ -99,9 +105,9 @@ export function formatJSON(
     flow: flow?.name ?? null,
     pass1: { results: pass1Results.map(serialise) },
     pass2: { results: pass2Results ? pass2Results.map(serialise) : [], skipped: !pass2Results },
-    errors: all.filter(r => r.status === 'error').length,
-    warnings: all.filter(r => r.status === 'warning').length,
-    result: all.some(r => r.status === 'error') ? 'FAIL' : 'PASS',
+    errors: all.filter((r) => r.status === "error").length,
+    warnings: all.filter((r) => r.status === "warning").length,
+    result: all.some((r) => r.status === "error") ? "FAIL" : "PASS",
   };
 }
 
@@ -119,13 +125,17 @@ function serialise(r: LintResult): SerializedResult {
 // Summary (directory mode)
 // ---------------------------------------------------------------------------
 
-export function formatSummary(fileResults: { file: string; errors: number; warnings: number }[]): string {
+export function formatSummary(
+  fileResults: { file: string; errors: number; warnings: number }[],
+): string {
   const lines: string[] = [];
-  lines.push(`SUMMARY: ${fileResults.length} flow${fileResults.length === 1 ? '' : 's'} checked`);
+  lines.push(`SUMMARY: ${fileResults.length} flow${fileResults.length === 1 ? "" : "s"} checked`);
   for (const fr of fileResults) {
     const icon = fr.errors > 0 ? CROSS : TICK;
-    const status = fr.errors > 0 ? 'FAIL' : 'PASS';
-    lines.push(`  ${icon} ${fr.file} - ${status} (${fr.errors} error${fr.errors === 1 ? '' : 's'}, ${fr.warnings} warning${fr.warnings === 1 ? '' : 's'})`);
+    const status = fr.errors > 0 ? "FAIL" : "PASS";
+    lines.push(
+      `  ${icon} ${fr.file} - ${status} (${fr.errors} error${fr.errors === 1 ? "" : "s"}, ${fr.warnings} warning${fr.warnings === 1 ? "" : "s"})`,
+    );
   }
-  return lines.join('\n');
+  return lines.join("\n");
 }

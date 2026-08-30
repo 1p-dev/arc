@@ -10,6 +10,9 @@
 
 import { randomUUID, randomBytes } from "crypto";
 import type { SQLInputValue } from "node:sqlite";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { emitFlowRunCancelled, emitFlowRunUpdated } from "../../infra/domain-events/publishers.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   DEFAULT_FLOW_SHAPE,
   type FlowRun,
@@ -21,9 +24,6 @@ import {
   type FlowEvent,
   type FlowEventKind,
 } from "../lib/types.js";
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
-import { emitFlowRunCancelled, emitFlowRunUpdated } from "../../infra/domain-events/publishers.js";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 // ---------------------------------------------------------------------------
 // Small helpers

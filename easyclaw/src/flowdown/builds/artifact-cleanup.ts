@@ -2,22 +2,20 @@
  * Sweeping build artifact directories off disk: expired failed builds,
  * long-unreferenced ones, and orphaned compile directories.
  *
- * Split out of `flowBuildRegistry.ts` because it is a different responsibility
+ * Split out of the build registry because it is a different responsibility
  * with a different dependency. The registry is rows; this reads the same rows
  * to decide what to delete and then touches the FILESYSTEM through
- * `removeFlowBuildArtifactDirectory`. That one edge is also why the registry
- * could move into the gateway and this could not: the artifact module it needs
- * is still plugin code (the flowBuildArtifacts cycle, later in chunk 17). When
- * that moves, this follows and the two halves sit together again.
- *
- * `flowBuildRegistry.ts` re-exports everything here, so no caller changed.
+ * `removeFlowBuildArtifactDirectory`. That one edge is what kept it in the
+ * plugin for two series while the artifact module was still plugin code: a
+ * gateway registry could not import it. The artifact module moved in series
+ * 17i and this followed it home in the same commit, which is why the six
+ * helpers the registry had to export for it are private again.
  */
 
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
-
-import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
-import { removeFlowBuildArtifactDirectory } from "./flowBuildArtifacts.js";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { removeFlowBuildArtifactDirectory } from "./artifacts.js";
 import {
   findExpiredOrphanCompileDirs,
   flowBuildArtifactDirectory,
@@ -25,7 +23,7 @@ import {
   markFlowBuildArtifactCleaned,
   nowIso,
   rowToFlowBuild,
-} from "easy/plugin-sdk/easy-flowdown";
+} from "./registry.js";
 
 export interface CleanupFlowBuildArtifactsParams {
   buildsRoot: string;
@@ -51,20 +49,23 @@ export interface CleanupFlowBuildArtifactsResult {
   }>;
 }
 
-export function cleanupFlowBuildArtifacts(params: CleanupFlowBuildArtifactsParams): CleanupFlowBuildArtifactsResult {
+export function cleanupFlowBuildArtifacts(
+  params: CleanupFlowBuildArtifactsParams,
+): CleanupFlowBuildArtifactsResult {
   const now = params.now ?? new Date();
   const failedOlderThanMs = params.failedOlderThanMs ?? 14 * 24 * 60 * 60 * 1000;
   const unreferencedOlderThanMs = params.unreferencedOlderThanMs ?? 90 * 24 * 60 * 60 * 1000;
   const keepLatestPerFlow = Math.max(1, params.keepLatestPerFlow ?? 10);
   const buildsRoot = nodePath.resolve(params.buildsRoot);
   const db = getDb();
-  const allBuilds = (db
-    .prepare(
-      `SELECT * FROM flow_builds
+  const allBuilds = (
+    db
+      .prepare(
+        `SELECT * FROM flow_builds
        ORDER BY workspaceId, flowName, COALESCE(acceptedRevision, 0) DESC, createdAt DESC, id DESC`,
-    )
-    .all() as Record<string, unknown>[])
-    .map(rowToFlowBuild);
+      )
+      .all() as Record<string, unknown>[]
+  ).map(rowToFlowBuild);
   const builds = allBuilds.filter((build) => build.artifactAvailable);
   const knownArtifactDirs = new Set(
     allBuilds
@@ -73,10 +74,13 @@ export function cleanupFlowBuildArtifacts(params: CleanupFlowBuildArtifactsParam
   );
 
   const referenced = new Set(
-    (db
-      .prepare("SELECT DISTINCT buildId FROM flow_runs WHERE buildId IS NOT NULL AND buildId != ''")
-      .all() as Array<{ buildId: string }>)
-      .map((row) => row.buildId),
+    (
+      db
+        .prepare(
+          "SELECT DISTINCT buildId FROM flow_runs WHERE buildId IS NOT NULL AND buildId != ''",
+        )
+        .all() as Array<{ buildId: string }>
+    ).map((row) => row.buildId),
   );
 
   const retainedByFlow = new Map<string, Set<string>>();
@@ -90,7 +94,11 @@ export function cleanupFlowBuildArtifacts(params: CleanupFlowBuildArtifactsParam
     if (retained.size < keepLatestPerFlow) retained.add(build.id);
   }
 
-  const result: CleanupFlowBuildArtifactsResult = { cleaned: [], orphanCompileDirsCleaned: [], skipped: [] };
+  const result: CleanupFlowBuildArtifactsResult = {
+    cleaned: [],
+    orphanCompileDirsCleaned: [],
+    skipped: [],
+  };
   for (const build of builds) {
     if (referenced.has(build.id)) {
       result.skipped.push({ buildId: build.id, reason: "referenced_by_run" });

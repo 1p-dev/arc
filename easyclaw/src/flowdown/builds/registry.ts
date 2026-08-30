@@ -8,11 +8,11 @@ import { newId } from "../store/runs.js";
 import type { AcceptanceSmokeResult } from "./acceptance.js";
 import type { FlowArtifactSpec } from "./artifact-spec.js";
 
-// Artifact cleanup is NOT here. It reads these rows and then deletes
-// directories, and the module it deletes them with is still plugin code, so it
-// stayed behind as plugin/src/flowBuildArtifactCleanup.ts and reaches this
-// registry through the easy-flowdown seam. The six helpers exported below that
-// look internal are the ones it needs; they narrow again when it follows.
+// Artifact cleanup is its own module beside this one (artifact-cleanup.ts):
+// same rows, but it deletes directories. It lived in the plugin for two series
+// because the module it deletes them with did; both are here now, so the five
+// helpers it needs are ordinary sibling exports again and are OFF THE SEAM --
+// no plugin module has any business with them.
 
 export type FlowBuildStatus = "built" | "failed";
 

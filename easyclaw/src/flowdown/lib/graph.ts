@@ -1,4 +1,4 @@
-import type { FlowStep, BodyLine } from './types.js';
+import type { FlowStep, BodyLine } from "./types.js";
 
 // ---------------------------------------------------------------------------
 // Flow graph
@@ -8,15 +8,20 @@ import type { FlowStep, BodyLine } from './types.js';
 function normaliseLine(raw: string): { text: string; indentBoost: number } {
   let s = raw.trim();
   let boost = 0;
-  if (s.startsWith('> ')) { s = s.slice(2).trim(); }
+  if (s.startsWith("> ")) {
+    s = s.slice(2).trim();
+  }
   // List items are conceptually nested inside their parent branch
-  if (s.startsWith('- ')) { s = s.slice(2).trim(); boost = 2; }
-  return { text: s.replace(/\*\*/g, ''), indentBoost: boost };
+  if (s.startsWith("- ")) {
+    s = s.slice(2).trim();
+    boost = 2;
+  }
+  return { text: s.replace(/\*\*/g, ""), indentBoost: boost };
 }
 
 interface EnrichedLine {
   text: string;
-  trimmed: string;  // markdown-stripped for structural matching
+  trimmed: string; // markdown-stripped for structural matching
   indent: number;
   lineNum: number;
 }
@@ -28,7 +33,7 @@ export interface FlowGraph {
 
 export function buildFlowGraph(steps: FlowStep[]): FlowGraph {
   const edges = new Map<string, Set<string>>();
-  const backEdges: FlowGraph['backEdges'] = [];
+  const backEdges: FlowGraph["backEdges"] = [];
   const nameToIndex = new Map<string, number>();
   for (const s of steps) nameToIndex.set(s.name, s.index);
 
@@ -36,7 +41,7 @@ export function buildFlowGraph(steps: FlowStep[]): FlowGraph {
     const targets = new Set<string>();
 
     for (const g of step.keywords.GOTO) {
-      const targetName = (g.target as string);
+      const targetName = g.target as string;
       if (!targetName) continue;
       targets.add(targetName);
       const targetIdx = nameToIndex.get(targetName);
@@ -66,7 +71,10 @@ export function findReachable(edges: Map<string, Set<string>>, start: string): S
     const neighbours = edges.get(cur);
     if (!neighbours) continue;
     for (const n of neighbours) {
-      if (!visited.has(n)) { visited.add(n); queue.push(n); }
+      if (!visited.has(n)) {
+        visited.add(n);
+        queue.push(n);
+      }
     }
   }
   return visited;
@@ -77,7 +85,7 @@ export function findReachable(edges: Map<string, Set<string>>, start: string): S
 // ---------------------------------------------------------------------------
 
 function getMainFlowLines(bodyLines: BodyLine[]): EnrichedLine[] {
-  const enriched: EnrichedLine[] = bodyLines.map(l => {
+  const enriched: EnrichedLine[] = bodyLines.map((l) => {
     const n = normaliseLine(l.text);
     const rawIndent = l.text.search(/\S/);
     return {
@@ -88,7 +96,7 @@ function getMainFlowLines(bodyLines: BodyLine[]): EnrichedLine[] {
     };
   });
 
-  const nonBlank = enriched.filter(l => l.trimmed);
+  const nonBlank = enriched.filter((l) => l.trimmed);
   if (nonBlank.length === 0) return [];
 
   // Strip ON ERROR / ON TIMEOUT blockquote handlers from the main-flow
@@ -97,18 +105,21 @@ function getMainFlowLines(bodyLines: BodyLine[]): EnrichedLine[] {
   // lines. Anything NOT blockquoted after them returns to main flow --
   // e.g. a root-level `**STOP**` below `> **ON ERROR:** ...` is a real
   // step terminator, not part of the handler.
-  const isBlockquote = (l: EnrichedLine) => l.text.trim().startsWith('>');
+  const isBlockquote = (l: EnrichedLine) => l.text.trim().startsWith(">");
   const kept: EnrichedLine[] = [];
   let skipping = false;
   for (const l of enriched) {
-    if (!l.trimmed) { skipping = false; continue; }
+    if (!l.trimmed) {
+      skipping = false;
+      continue;
+    }
     if (!skipping && /^ON\s+(ERROR|TIMEOUT):/i.test(l.trimmed) && isBlockquote(l)) {
       skipping = true;
       continue; // drop the handler line itself
     }
     if (skipping) {
       if (isBlockquote(l)) continue; // drop blockquote continuation
-      skipping = false;              // root-level line => back to main flow
+      skipping = false; // root-level line => back to main flow
     }
     kept.push(l);
   }
@@ -123,7 +134,7 @@ export function doesStepBlock(step: FlowStep): boolean {
   const main = getMainFlowLines(step.bodyLines);
   if (main.length === 0) return false;
 
-  const baseIndent = Math.min(...main.map(l => l.indent >= 0 ? l.indent : Infinity));
+  const baseIndent = Math.min(...main.map((l) => (l.indent >= 0 ? l.indent : Infinity)));
 
   const last = main[main.length - 1];
   if (isTerminalLine(last.trimmed) && last.indent <= baseIndent + 1) return true;
@@ -136,9 +147,10 @@ function checkBranchCoverage(lines: EnrichedLine[], baseIndent: number): boolean
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     if (l.indent > baseIndent + 1) continue;
-    if (/^ELSE\s+IF\s/i.test(l.trimmed))                                          branchStarts.push({ idx: i, type: 'ELSE_IF' });
-    else if (/^ELSE\b/i.test(l.trimmed) && !/^ELSE\s+IF/i.test(l.trimmed))        branchStarts.push({ idx: i, type: 'ELSE' });
-    else if (/^IF\s/i.test(l.trimmed))                                             branchStarts.push({ idx: i, type: 'IF' });
+    if (/^ELSE\s+IF\s/i.test(l.trimmed)) branchStarts.push({ idx: i, type: "ELSE_IF" });
+    else if (/^ELSE\b/i.test(l.trimmed) && !/^ELSE\s+IF/i.test(l.trimmed))
+      branchStarts.push({ idx: i, type: "ELSE" });
+    else if (/^IF\s/i.test(l.trimmed)) branchStarts.push({ idx: i, type: "IF" });
   }
 
   if (branchStarts.length === 0) return false;
@@ -146,11 +158,14 @@ function checkBranchCoverage(lines: EnrichedLine[], baseIndent: number): boolean
   // Find the last IF-group
   let groupStart = branchStarts.length - 1;
   for (let i = branchStarts.length - 1; i >= 0; i--) {
-    if (branchStarts[i].type === 'IF') { groupStart = i; break; }
+    if (branchStarts[i].type === "IF") {
+      groupStart = i;
+      break;
+    }
   }
   const group = branchStarts.slice(groupStart);
 
-  if (!group.some(b => b.type === 'ELSE')) return false;
+  if (!group.some((b) => b.type === "ELSE")) return false;
 
   // Reject if there's top-level content after the branch group
   const lastBranchIdx = group[group.length - 1].idx;
@@ -163,8 +178,8 @@ function checkBranchCoverage(lines: EnrichedLine[], baseIndent: number): boolean
   // Every branch body must end with a terminal
   for (let b = 0; b < group.length; b++) {
     const startIdx = group[b].idx + 1;
-    const endIdx = (b + 1 < group.length) ? group[b + 1].idx : lines.length;
-    const branchBody = lines.slice(startIdx, endIdx).filter(l => l.trimmed);
+    const endIdx = b + 1 < group.length ? group[b + 1].idx : lines.length;
+    const branchBody = lines.slice(startIdx, endIdx).filter((l) => l.trimmed);
     if (branchBody.length === 0) return false;
     if (!isTerminalLine(branchBody[branchBody.length - 1].trimmed)) return false;
   }
@@ -178,7 +193,9 @@ function checkBranchCoverage(lines: EnrichedLine[], baseIndent: number): boolean
 
 export function detectFlowCycles(callGraph: Map<string, string[]>): string[][] {
   const cycles: string[][] = [];
-  const WHITE = 0, GREY = 1, BLACK = 2;
+  const WHITE = 0,
+    GREY = 1,
+    BLACK = 2;
   const colour = new Map<string, number>();
   for (const name of callGraph.keys()) colour.set(name, WHITE);
 

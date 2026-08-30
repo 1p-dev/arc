@@ -1,7 +1,19 @@
-import type { ParsedFlow, FlowStep, FlowInput, FlowRequirement, FlowAssumption, FlowHealingPolicy, StepKeywords, BodyLine, KeywordEntry, TriggerDeclaration, FlowShape } from './types.js';
-import { DEFAULT_FLOW_SHAPE } from './types.js';
+import type {
+  ParsedFlow,
+  FlowStep,
+  FlowInput,
+  FlowRequirement,
+  FlowAssumption,
+  FlowHealingPolicy,
+  StepKeywords,
+  BodyLine,
+  KeywordEntry,
+  TriggerDeclaration,
+  FlowShape,
+} from "./types.js";
+import { DEFAULT_FLOW_SHAPE } from "./types.js";
 
-const KNOWN_FLOW_SHAPES: readonly FlowShape[] = ['state-machine', 'agent', 'llm-stepped'];
+const KNOWN_FLOW_SHAPES: readonly FlowShape[] = ["state-machine", "agent", "llm-stepped"];
 
 /**
  * Read the flow's declared shape from the optional `## Shape` section. The
@@ -22,23 +34,27 @@ function parseShape(body: string): FlowShape {
 // ---------------------------------------------------------------------------
 
 export function parseFlow(content: string, filename?: string): ParsedFlow {
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
 
   // --- Header: # Flow: name ---
-  let name = '';
+  let name = "";
   let headerLine = -1;
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i].match(/^#\s+Flow:\s+(.+)/);
-    if (m) { name = m[1].trim(); headerLine = i; break; }
+    if (m) {
+      name = m[1].trim();
+      headerLine = i;
+      break;
+    }
   }
 
   // --- Description: > one-liner immediately after header ---
-  let description = '';
+  let description = "";
   if (headerLine >= 0) {
     for (let i = headerLine + 1; i < lines.length; i++) {
       const t = lines[i].trim();
       if (!t) continue;
-      if (t.startsWith('>')) description = t.replace(/^>\s*/, '').trim();
+      if (t.startsWith(">")) description = t.replace(/^>\s*/, "").trim();
       break;
     }
   }
@@ -47,16 +63,21 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   const sections: { title: string; start: number; end: number }[] = [];
   for (let i = 0; i < lines.length; i++) {
     if (/^##\s+/.test(lines[i]) && !/^###/.test(lines[i])) {
-      sections.push({ title: lines[i].replace(/^##\s+/, '').trim(), start: i, end: -1 });
+      sections.push({ title: lines[i].replace(/^##\s+/, "").trim(), start: i, end: -1 });
     }
   }
   for (let i = 0; i < sections.length; i++) {
-    sections[i].end = (i + 1 < sections.length) ? sections[i + 1].start - 1 : lines.length - 1;
+    sections[i].end = i + 1 < sections.length ? sections[i + 1].start - 1 : lines.length - 1;
   }
 
-  const findSection = (pattern: RegExp) => sections.find(s => pattern.test(s.title));
+  const findSection = (pattern: RegExp) => sections.find((s) => pattern.test(s.title));
   const sectionBody = (sec?: { start: number; end: number }) =>
-    sec ? lines.slice(sec.start + 1, sec.end + 1).join('\n').trim() : '';
+    sec
+      ? lines
+          .slice(sec.start + 1, sec.end + 1)
+          .join("\n")
+          .trim()
+      : "";
 
   // --- Description (long form): body of the `## Description` section ---
   // Multi-paragraph plain-English explanation. Separate from the `>`
@@ -104,8 +125,8 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
       const mWithDesc = lines[i].match(/^-\s+`([^`]+)`\s*[-\u2013\u2014]\s+(.*)/);
       if (mWithDesc) {
         const id = mWithDesc[1].trim();
-        const colonIdx = id.indexOf(':');
-        const kind = colonIdx >= 0 ? id.slice(0, colonIdx).trim() : '';
+        const colonIdx = id.indexOf(":");
+        const kind = colonIdx >= 0 ? id.slice(0, colonIdx).trim() : "";
         const name = colonIdx >= 0 ? id.slice(colonIdx + 1).trim() : id;
         requires.push({ id, kind, name, description: mWithDesc[2].trim(), line: i + 1 });
         continue;
@@ -114,10 +135,10 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
       const mBare = lines[i].match(/^-\s+`([^`]+)`\s*$/);
       if (mBare) {
         const id = mBare[1].trim();
-        const colonIdx = id.indexOf(':');
-        const kind = colonIdx >= 0 ? id.slice(0, colonIdx).trim() : '';
+        const colonIdx = id.indexOf(":");
+        const kind = colonIdx >= 0 ? id.slice(0, colonIdx).trim() : "";
         const name = colonIdx >= 0 ? id.slice(colonIdx + 1).trim() : id;
-        requires.push({ id, kind, name, description: '', line: i + 1 });
+        requires.push({ id, kind, name, description: "", line: i + 1 });
       }
     }
   }
@@ -155,7 +176,7 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
 
     for (let j = 0; j < headers.length; j++) {
       const bodyStart = headers[j].line + 1;
-      const bodyEnd = (j + 1 < headers.length) ? headers[j + 1].line - 1 : stepsSec.end;
+      const bodyEnd = j + 1 < headers.length ? headers[j + 1].line - 1 : stepsSec.end;
       const bodyLines: BodyLine[] = [];
       for (let i = bodyStart; i <= bodyEnd; i++) {
         bodyLines.push({ text: lines[i], lineNum: i + 1 });
@@ -188,11 +209,17 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
           // EXCEPT another structural directive like `> **ON ERROR:**`,
           // `> **Hint:**`, or `> **ON TIMEOUT:**` which ends the Notes block.
           // A blank `>` line is a paragraph break inside the notes.
-          if (/^>\s*$/.test(t)) { notesParts.push(''); continue; }
+          if (/^>\s*$/.test(t)) {
+            notesParts.push("");
+            continue;
+          }
           const isDirective = /^>\s*\*\*(?:ON\s+ERROR|ON\s+TIMEOUT|Hint|Skills):/i.test(t);
           if (!isDirective) {
             const cont = t.match(/^>\s?(.*)$/);
-            if (cont) { notesParts.push(cont[1]); continue; }
+            if (cont) {
+              notesParts.push(cont[1]);
+              continue;
+            }
           }
           // End of the Notes block -- don't consume this line, let the
           // remaining matchers handle it below.
@@ -211,8 +238,8 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
           const m = t.match(/^>\s*(?:\*\*)?Skills:?(?:\*\*)?\s*(.*)/i);
           if (m && m[1].trim()) {
             const list = m[1]
-              .split(',')
-              .map(s => s.replace(/`/g, '').trim())
+              .split(",")
+              .map((s) => s.replace(/`/g, "").trim())
               .filter(Boolean);
             contextSkills.push(...list);
             continue;
@@ -225,7 +252,7 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
           const m = t.match(/^>\s*\*\*Notes:?\*\*:?\s*(.*)/i);
           if (m) {
             notesLine = bl.lineNum;
-            notes = ''; // mark as "started"
+            notes = ""; // mark as "started"
             inNotes = true;
             if (m[1].trim()) notesParts.push(m[1]);
             continue;
@@ -233,13 +260,20 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
         }
       }
       if (notes !== null) {
-        notes = notesParts.join('\n').replace(/\n{3,}/g, '\n\n').trim() || null;
+        notes =
+          notesParts
+            .join("\n")
+            .replace(/\n{3,}/g, "\n\n")
+            .trim() || null;
       }
 
       steps.push({
         name: headers[j].name,
         index: j,
-        body: bodyLines.map(l => l.text).join('\n').trim(),
+        body: bodyLines
+          .map((l) => l.text)
+          .join("\n")
+          .trim(),
         bodyLines,
         keywords: scanKeywords(bodyLines),
         lineStart: headers[j].line + 1,
@@ -264,27 +298,30 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   // the raw lines here so pass1 / EP1 can do the schema build with
   // proper error reporting.
   const entryPointSec = findSection(/^Entry\s+Point$/i);
-  let entryPoint: ParsedFlow['entryPoint'];
+  let entryPoint: ParsedFlow["entryPoint"];
   if (entryPointSec) {
     const rawBullets: string[] = [];
-    let exampleCall = '';
+    let exampleCall = "";
     let inExample = false;
     for (let i = entryPointSec.start + 1; i <= entryPointSec.end; i++) {
       const line = lines[i];
       if (/^>\s/.test(line)) {
-        const text = line.replace(/^>\s?/, '');
-        if (/^Example\s+call:/i.test(text)) { inExample = true; continue; }
-        if (inExample) exampleCall = (exampleCall + '\n' + text).trim();
+        const text = line.replace(/^>\s?/, "");
+        if (/^Example\s+call:/i.test(text)) {
+          inExample = true;
+          continue;
+        }
+        if (inExample) exampleCall = (exampleCall + "\n" + text).trim();
       } else if (/^-\s+/.test(line)) {
         inExample = false;
         rawBullets.push(line);
-      } else if (line.trim() === '' && inExample) {
+      } else if (line.trim() === "" && inExample) {
         // blank line ends the example
         inExample = false;
       }
     }
     entryPoint = {
-      inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+      inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
       exampleCall: exampleCall || undefined,
       rawBullets,
       line: entryPointSec.start + 1,
@@ -292,9 +329,21 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   }
 
   return {
-    name, description, descriptionLong, shape, trigger, triggers, triggerParseError,
-    inputs, requires, assumptions, healing, steps, onFlowError,
-    filename: filename || '', lineCount: lines.length,
+    name,
+    description,
+    descriptionLong,
+    shape,
+    trigger,
+    triggers,
+    triggerParseError,
+    inputs,
+    requires,
+    assumptions,
+    healing,
+    steps,
+    onFlowError,
+    filename: filename || "",
+    lineCount: lines.length,
     ...(entryPoint ? { entryPoint } : {}),
   };
 }
@@ -302,22 +351,26 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
 function parseHealingPolicy(body: string): FlowHealingPolicy {
   return {
     body,
-    safeToFix: extractHealingGuidance(body, [
-      /^safe\s+to\s+fix$/i,
-      /^safe\s+fixes$/i,
-      /^automated\s+fixes$/i,
-    ], /^(?:safe\s+to\s+fix|safe\s+fixes|automated\s+fixes)\s*:\s*(.*)$/i),
-    warnOperator: extractHealingGuidance(body, [
-      /^warn\s+operator$/i,
-      /^notify\s+operator$/i,
-      /^operator\s+warning$/i,
-      /^operator\s+notification$/i,
-    ], /^(?:warn\s+operator|notify\s+operator|operator\s+warning|operator\s+notification)\s*:\s*(.*)$/i),
-    notes: extractHealingGuidance(body, [
-      /^notes$/i,
-      /^healing\s+notes$/i,
-      /^context$/i,
-    ], /^(?:notes|healing\s+notes|context)\s*:\s*(.*)$/i),
+    safeToFix: extractHealingGuidance(
+      body,
+      [/^safe\s+to\s+fix$/i, /^safe\s+fixes$/i, /^automated\s+fixes$/i],
+      /^(?:safe\s+to\s+fix|safe\s+fixes|automated\s+fixes)\s*:\s*(.*)$/i,
+    ),
+    warnOperator: extractHealingGuidance(
+      body,
+      [
+        /^warn\s+operator$/i,
+        /^notify\s+operator$/i,
+        /^operator\s+warning$/i,
+        /^operator\s+notification$/i,
+      ],
+      /^(?:warn\s+operator|notify\s+operator|operator\s+warning|operator\s+notification)\s*:\s*(.*)$/i,
+    ),
+    notes: extractHealingGuidance(
+      body,
+      [/^notes$/i, /^healing\s+notes$/i, /^context$/i],
+      /^(?:notes|healing\s+notes|context)\s*:\s*(.*)$/i,
+    ),
   };
 }
 
@@ -360,14 +413,14 @@ function extractHealingGuidance(
  */
 function parseTriggerBlock(
   lines: string[],
-  startLine: number,  // inclusive, 0-based, line AFTER the `## Trigger` heading
-  endLine: number,    // inclusive
+  startLine: number, // inclusive, 0-based, line AFTER the `## Trigger` heading
+  endLine: number, // inclusive
 ): { triggers: TriggerDeclaration[]; error?: { message: string; line: number } } {
   // Find the first fenced `json` code block. We accept ```json or ``` json
   // (some editors inject a space) and ignore case.
   let fenceStart = -1;
   for (let i = startLine; i <= endLine; i++) {
-    if (/^\s*```+\s*json\s*$/i.test(lines[i] ?? '')) {
+    if (/^\s*```+\s*json\s*$/i.test(lines[i] ?? "")) {
       fenceStart = i;
       break;
     }
@@ -377,7 +430,7 @@ function parseTriggerBlock(
   // Find matching closing fence.
   let fenceEnd = -1;
   for (let i = fenceStart + 1; i <= endLine; i++) {
-    if (/^\s*```+\s*$/.test(lines[i] ?? '')) {
+    if (/^\s*```+\s*$/.test(lines[i] ?? "")) {
       fenceEnd = i;
       break;
     }
@@ -385,11 +438,11 @@ function parseTriggerBlock(
   if (fenceEnd < 0) {
     return {
       triggers: [],
-      error: { message: 'fenced ```json block is not closed', line: fenceStart + 1 },
+      error: { message: "fenced ```json block is not closed", line: fenceStart + 1 },
     };
   }
 
-  const jsonText = lines.slice(fenceStart + 1, fenceEnd).join('\n');
+  const jsonText = lines.slice(fenceStart + 1, fenceEnd).join("\n");
   let parsed: unknown;
   try {
     parsed = JSON.parse(jsonText);
@@ -404,25 +457,31 @@ function parseTriggerBlock(
   if (!Array.isArray(parsed)) {
     return {
       triggers: [],
-      error: { message: 'expected a JSON array of trigger declarations', line: fenceStart + 1 },
+      error: { message: "expected a JSON array of trigger declarations", line: fenceStart + 1 },
     };
   }
 
   const triggers: TriggerDeclaration[] = [];
   for (let i = 0; i < parsed.length; i++) {
     const item = parsed[i];
-    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
       return {
         triggers: [],
-        error: { message: `trigger #${i + 1}: expected an object with a "type" field`, line: fenceStart + 1 },
+        error: {
+          message: `trigger #${i + 1}: expected an object with a "type" field`,
+          line: fenceStart + 1,
+        },
       };
     }
     const rec = item as Record<string, unknown>;
-    const type = typeof rec.type === 'string' ? rec.type : '';
+    const type = typeof rec.type === "string" ? rec.type : "";
     if (!type) {
       return {
         triggers: [],
-        error: { message: `trigger #${i + 1}: missing required "type" field`, line: fenceStart + 1 },
+        error: {
+          message: `trigger #${i + 1}: missing required "type" field`,
+          line: fenceStart + 1,
+        },
       };
     }
     triggers.push({ type, line: fenceStart + 1, raw: rec });
@@ -437,10 +496,21 @@ function parseTriggerBlock(
 
 export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
   const kw: StepKeywords = {
-    IF: [], ELSE: [], ELSE_IF: [], GOTO: [], RETRY: [],
-    STOP: [], RETURN: [], WAIT: [],
-    RUN_FLOW: [], RUN_SKILL: [], RUN_JOB: [], RUN_HELPER: [],
-    ASK_OPERATOR: [], ON_ERROR: [], ON_TIMEOUT: [],
+    IF: [],
+    ELSE: [],
+    ELSE_IF: [],
+    GOTO: [],
+    RETRY: [],
+    STOP: [],
+    RETURN: [],
+    WAIT: [],
+    RUN_FLOW: [],
+    RUN_SKILL: [],
+    RUN_JOB: [],
+    RUN_HELPER: [],
+    ASK_OPERATOR: [],
+    ON_ERROR: [],
+    ON_TIMEOUT: [],
   };
 
   for (const { text: raw, lineNum } of bodyLines) {
@@ -450,42 +520,74 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
     if (indent < 0) continue;
 
     // Normalise: strip markdown prefixes for keyword matching, keep originals for enforcement
-    const blockquote = rawTrimmed.startsWith('> ');
+    const blockquote = rawTrimmed.startsWith("> ");
     const afterBq = blockquote ? rawTrimmed.slice(2).trim() : rawTrimmed;
-    const listItem = afterBq.startsWith('- ');
+    const listItem = afterBq.startsWith("- ");
     const afterList = listItem ? afterBq.slice(2).trim() : afterBq;
     // Strip bold markers for keyword matching
-    const trimmed = afterList.replace(/\*\*/g, '');
+    const trimmed = afterList.replace(/\*\*/g, "");
 
     // Check if the keyword is bold in the original (before stripping **)
     const isBold = (keyword: string) => {
-      const re = new RegExp(`\\*\\*${keyword}\\*\\*`, 'i');
+      const re = new RegExp(`\\*\\*${keyword}\\*\\*`, "i");
       return re.test(afterList);
     };
     const base = { line: lineNum, indent, blockquote, listItem };
-    const stripBt = (s: string) => s.replace(/^`|`$/g, ''); // strip backticks from identifiers
+    const stripBt = (s: string) => s.replace(/^`|`$/g, ""); // strip backticks from identifiers
 
     // ---- Branch keywords (mutually exclusive per line) ----
     const elseIfM = trimmed.match(/^(ELSE\s+IF)\s(.+)/i);
     if (elseIfM) {
-      kw.ELSE_IF.push({ ...base, text: rawTrimmed, condition: elseIfM[2], uppercase: /^ELSE\s+IF\s/.test(trimmed), bold: /\*\*ELSE\s+IF\*\*/i.test(afterList) });
+      kw.ELSE_IF.push({
+        ...base,
+        text: rawTrimmed,
+        condition: elseIfM[2],
+        uppercase: /^ELSE\s+IF\s/.test(trimmed),
+        bold: /\*\*ELSE\s+IF\*\*/i.test(afterList),
+      });
     } else if (/^ELSE\b/i.test(trimmed) && !/^ELSE\s+IF/i.test(trimmed)) {
-      kw.ELSE.push({ ...base, text: rawTrimmed, uppercase: /^ELSE\b/.test(trimmed), bold: isBold('ELSE') });
+      kw.ELSE.push({
+        ...base,
+        text: rawTrimmed,
+        uppercase: /^ELSE\b/.test(trimmed),
+        bold: isBold("ELSE"),
+      });
     } else if (/^IF\s/i.test(trimmed)) {
       const m = trimmed.match(/^IF\s(.+)/i);
-      kw.IF.push({ ...base, text: rawTrimmed, condition: m ? m[1] : '', uppercase: /^IF\s/.test(trimmed), bold: isBold('IF') });
+      kw.IF.push({
+        ...base,
+        text: rawTrimmed,
+        condition: m ? m[1] : "",
+        uppercase: /^IF\s/.test(trimmed),
+        bold: isBold("IF"),
+      });
     }
 
     // ---- Error-handler keywords ----
     const onTM = trimmed.match(/^ON\s+TIMEOUT:\s*(.*)/i);
     if (onTM) {
-      const tM = onTM[1].match(/after\s+(\d+\s*(?:hours?|minutes?|mins?|days?|seconds?|secs?|weeks?))/i);
-      kw.ON_TIMEOUT.push({ ...base, text: rawTrimmed, handler: onTM[1], time: tM ? tM[1] : null, uppercase: /^ON\s+TIMEOUT:/.test(trimmed), bold: isBold('ON TIMEOUT:') });
+      const tM = onTM[1].match(
+        /after\s+(\d+\s*(?:hours?|minutes?|mins?|days?|seconds?|secs?|weeks?))/i,
+      );
+      kw.ON_TIMEOUT.push({
+        ...base,
+        text: rawTrimmed,
+        handler: onTM[1],
+        time: tM ? tM[1] : null,
+        uppercase: /^ON\s+TIMEOUT:/.test(trimmed),
+        bold: isBold("ON TIMEOUT:"),
+      });
     }
     if (!onTM) {
       const onEM = trimmed.match(/^ON\s+ERROR:\s*(.*)/i);
       if (onEM) {
-        kw.ON_ERROR.push({ ...base, text: rawTrimmed, handler: onEM[1], uppercase: /^ON\s+ERROR:/.test(trimmed), bold: isBold('ON ERROR:') });
+        kw.ON_ERROR.push({
+          ...base,
+          text: rawTrimmed,
+          handler: onEM[1],
+          uppercase: /^ON\s+ERROR:/.test(trimmed),
+          bold: isBold("ON ERROR:"),
+        });
       }
     }
 
@@ -495,7 +597,13 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
     const gotoM = trimmed.match(/GOTO\s+(?:step\s+)?(.+?)\s*[.]?\s*$/i);
     if (gotoM) {
       const target = gotoM[1].trim();
-      kw.GOTO.push({ ...base, text: rawTrimmed, target, uppercase: /\bGOTO\b/.test(trimmed), bold: isBold('GOTO') });
+      kw.GOTO.push({
+        ...base,
+        text: rawTrimmed,
+        target,
+        uppercase: /\bGOTO\b/.test(trimmed),
+        bold: isBold("GOTO"),
+      });
     }
 
     // ---- RETRY (line start) ----
@@ -510,7 +618,7 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
         maxCount,
         delayMs,
         uppercase: /^RETRY\b/.test(trimmed),
-        bold: isBold('RETRY'),
+        bold: isBold("RETRY"),
       });
     }
 
@@ -523,11 +631,17 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
     const isHandlerLine = /^ON\s+(ERROR|TIMEOUT):/i.test(trimmed);
     const atKeywordPosition = (kwName: string): RegExpMatchArray | null => {
       // Start of line (after optional bullet/quote markers).
-      const startRe = new RegExp(`^\\s*(?:-\\s+)?(?:>\\s+)?(?:\\*\\*)?${kwName}(?:\\*\\*)?\\b`, 'i');
+      const startRe = new RegExp(
+        `^\\s*(?:-\\s+)?(?:>\\s+)?(?:\\*\\*)?${kwName}(?:\\*\\*)?\\b`,
+        "i",
+      );
       const m1 = trimmed.match(startRe);
       if (m1) return m1;
       // After an IF / ELSE IF / ELSE preamble on the same line.
-      const afterBranchRe = new RegExp(`\\*\\*(?:IF|ELSE(?:\\s+IF)?|ELSE)\\*\\*[^*\\n]*?(?:,\\s+|\\s+)(?:\\*\\*)?${kwName}(?:\\*\\*)?\\b`, 'i');
+      const afterBranchRe = new RegExp(
+        `\\*\\*(?:IF|ELSE(?:\\s+IF)?|ELSE)\\*\\*[^*\\n]*?(?:,\\s+|\\s+)(?:\\*\\*)?${kwName}(?:\\*\\*)?\\b`,
+        "i",
+      );
       const m2 = trimmed.match(afterBranchRe);
       if (m2) return m2;
       return null;
@@ -537,32 +651,69 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
       // via bold markup or all-caps. Sentence-cased "Return" / "Stop" at the
       // start of a line is normal English; flagging Y1 on it would pressure
       // the author to over-format prose or force an awkward reword.
-      const stopM = atKeywordPosition('STOP');
+      const stopM = atKeywordPosition("STOP");
       if (stopM) {
-        const styled = /STOP/.test(stopM[0]) || isBold('STOP');
-        if (styled) kw.STOP.push({ ...base, text: rawTrimmed, uppercase: /STOP/.test(stopM[0]), bold: isBold('STOP') });
+        const styled = /STOP/.test(stopM[0]) || isBold("STOP");
+        if (styled)
+          kw.STOP.push({
+            ...base,
+            text: rawTrimmed,
+            uppercase: /STOP/.test(stopM[0]),
+            bold: isBold("STOP"),
+          });
       }
-      const retM = atKeywordPosition('RETURN');
+      const retM = atKeywordPosition("RETURN");
       if (retM) {
-        const styled = /RETURN/.test(retM[0]) || isBold('RETURN');
-        if (styled) kw.RETURN.push({ ...base, text: rawTrimmed, uppercase: /RETURN/.test(retM[0]), bold: isBold('RETURN') });
+        const styled = /RETURN/.test(retM[0]) || isBold("RETURN");
+        if (styled)
+          kw.RETURN.push({
+            ...base,
+            text: rawTrimmed,
+            uppercase: /RETURN/.test(retM[0]),
+            bold: isBold("RETURN"),
+          });
       }
     }
 
     // ---- WAIT (line start) ----
     if (/^WAIT\b/i.test(trimmed)) {
-      kw.WAIT.push({ ...base, text: rawTrimmed, uppercase: /^WAIT\b/.test(trimmed), bold: isBold('WAIT') });
+      kw.WAIT.push({
+        ...base,
+        text: rawTrimmed,
+        uppercase: /^WAIT\b/.test(trimmed),
+        bold: isBold("WAIT"),
+      });
     }
 
     // ---- Delegation keywords (anywhere) ----
     const rfM = trimmed.match(/RUN\s+FLOW:\s*(\S+)/i);
-    if (rfM) kw.RUN_FLOW.push({ ...base, text: rawTrimmed, target: stripBt(rfM[1]), uppercase: /RUN\s+FLOW:/.test(trimmed), bold: isBold('RUN FLOW:') });
+    if (rfM)
+      kw.RUN_FLOW.push({
+        ...base,
+        text: rawTrimmed,
+        target: stripBt(rfM[1]),
+        uppercase: /RUN\s+FLOW:/.test(trimmed),
+        bold: isBold("RUN FLOW:"),
+      });
 
     const rsM = trimmed.match(/RUN\s+SKILL:\s*(\S+)/i);
-    if (rsM) kw.RUN_SKILL.push({ ...base, text: rawTrimmed, target: stripBt(rsM[1]), uppercase: /RUN\s+SKILL:/.test(trimmed), bold: isBold('RUN SKILL:') });
+    if (rsM)
+      kw.RUN_SKILL.push({
+        ...base,
+        text: rawTrimmed,
+        target: stripBt(rsM[1]),
+        uppercase: /RUN\s+SKILL:/.test(trimmed),
+        bold: isBold("RUN SKILL:"),
+      });
 
     const rjM = trimmed.match(/RUN\s+JOB:\s*(.*)/i);
-    if (rjM) kw.RUN_JOB.push({ ...base, text: rawTrimmed, uppercase: /RUN\s+JOB:/.test(trimmed), bold: isBold('RUN JOB:') });
+    if (rjM)
+      kw.RUN_JOB.push({
+        ...base,
+        text: rawTrimmed,
+        uppercase: /RUN\s+JOB:/.test(trimmed),
+        bold: isBold("RUN JOB:"),
+      });
 
     // RUN HELPER: `name` [ (timeout 5m) ]
     const rscM = trimmed.match(/RUN\s+HELPER:\s*(\S+)(?:\s*\(([^)]+)\))?/i);
@@ -573,12 +724,19 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
         target: stripBt(rscM[1]),
         timeoutMs: extractScriptTimeout(rscM[2]),
         uppercase: /RUN\s+HELPER:/.test(trimmed),
-        bold: isBold('RUN HELPER:'),
+        bold: isBold("RUN HELPER:"),
       });
     }
 
     const aoM = trimmed.match(/ASK\s+OPERATOR:\s*(.*)/i);
-    if (aoM) kw.ASK_OPERATOR.push({ ...base, text: rawTrimmed, question: aoM[1], uppercase: /ASK\s+OPERATOR:/.test(trimmed), bold: isBold('ASK OPERATOR:') });
+    if (aoM)
+      kw.ASK_OPERATOR.push({
+        ...base,
+        text: rawTrimmed,
+        question: aoM[1],
+        uppercase: /ASK\s+OPERATOR:/.test(trimmed),
+        bold: isBold("ASK OPERATOR:"),
+      });
   }
 
   return kw;
@@ -589,7 +747,10 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
 // ---------------------------------------------------------------------------
 
 export function toKebabCase(str: string): string {
-  return str.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return str
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }
 
 /**
@@ -614,9 +775,9 @@ function extractRetryDelay(text: string): number | null {
 
 function retryUnitToMs(n: number, unit: string): number {
   const u = unit.toLowerCase();
-  if (u === 'second') return n * 1_000;
-  if (u === 'minute') return n * 60_000;
-  if (u === 'hour')   return n * 3_600_000;
+  if (u === "second") return n * 1_000;
+  if (u === "minute") return n * 60_000;
+  if (u === "hour") return n * 3_600_000;
   return 0;
 }
 
@@ -631,9 +792,9 @@ function extractScriptTimeout(modifier: string | undefined): number | null {
   if (!m) return null;
   const n = parseInt(m[1], 10);
   const u = m[2].toLowerCase();
-  if (u === 'ms') return n;
-  if (u === 's')  return n * 1_000;
-  if (u === 'm')  return n * 60_000;
-  if (u === 'h')  return n * 3_600_000;
+  if (u === "ms") return n;
+  if (u === "s") return n * 1_000;
+  if (u === "m") return n * 60_000;
+  if (u === "h") return n * 3_600_000;
   return null;
 }

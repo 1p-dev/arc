@@ -25,24 +25,40 @@
  */
 
 export interface CronSchedule {
-  minute:    Set<number>;
-  hour:      Set<number>;
-  dom:       Set<number>;
-  month:     Set<number>;  // 1-12
-  dow:       Set<number>;  // 0-6 (Sunday = 0)
+  minute: Set<number>;
+  hour: Set<number>;
+  dom: Set<number>;
+  month: Set<number>; // 1-12
+  dow: Set<number>; // 0-6 (Sunday = 0)
   /** Original string for debug + UI. */
-  source:    string;
+  source: string;
   /** Optional IANA timezone name; null means host local. */
   timezone?: string | null;
 }
 
 const MONTH_NAMES: Record<string, number> = {
-  JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6,
-  JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12,
+  JAN: 1,
+  FEB: 2,
+  MAR: 3,
+  APR: 4,
+  MAY: 5,
+  JUN: 6,
+  JUL: 7,
+  AUG: 8,
+  SEP: 9,
+  OCT: 10,
+  NOV: 11,
+  DEC: 12,
 };
 
 const DOW_NAMES: Record<string, number> = {
-  SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6,
+  SUN: 0,
+  MON: 1,
+  TUE: 2,
+  WED: 3,
+  THU: 4,
+  FRI: 5,
+  SAT: 6,
 };
 
 /**
@@ -56,11 +72,11 @@ export function parseCron(source: string, timezone?: string | null): CronSchedul
   }
   const [minute, hour, dom, month, dow] = fields;
   return {
-    minute: parseField(minute, 0,  59),
-    hour:   parseField(hour,   0,  23),
-    dom:    parseField(dom,    1,  31),
-    month:  parseField(month,  1,  12, MONTH_NAMES),
-    dow:    parseField(dow,    0,  6,  DOW_NAMES),
+    minute: parseField(minute, 0, 59),
+    hour: parseField(hour, 0, 23),
+    dom: parseField(dom, 1, 31),
+    month: parseField(month, 1, 12, MONTH_NAMES),
+    dow: parseField(dow, 0, 6, DOW_NAMES),
     source,
     timezone: timezone ?? null,
   };

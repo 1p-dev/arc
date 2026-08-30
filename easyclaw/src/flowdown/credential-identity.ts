@@ -42,7 +42,11 @@ export const FlowdownCredentialIdentitySchema = {
   type: "object",
   required: ["name"],
   properties: {
-    name: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$", description: "Binding name the artifact uses with rt.credentials." },
+    name: {
+      type: "string",
+      pattern: "^[a-z][a-z0-9_-]{0,63}$",
+      description: "Binding name the artifact uses with rt.credentials.",
+    },
     connectionRef: {
       type: "object",
       description: "Catalogue connection. The connection's vault item id is this id.",
@@ -50,17 +54,30 @@ export const FlowdownCredentialIdentitySchema = {
       properties: {
         source: { type: "string", enum: ["connection"] },
         provider: { type: "string", enum: ["easy"] },
-        adapter: { type: "string", pattern: FLOWDOWN_CONNECTION_ID_PATTERN, description: "Catalogue adapter id, e.g. google-workspace." },
+        adapter: {
+          type: "string",
+          pattern: FLOWDOWN_CONNECTION_ID_PATTERN,
+          description: "Catalogue adapter id, e.g. google-workspace.",
+        },
         id: { type: "string", minLength: 1, maxLength: 200 },
       },
     },
     capability: {
       type: "string",
       pattern: FLOWDOWN_CONNECTION_ID_PATTERN,
-      description: "The adapter's published capability id: lowercase letters, digits, hyphens (gmail, calendar, drive, …). The access level is NOT part of it.",
+      description:
+        "The adapter's published capability id: lowercase letters, digits, hyphens (gmail, calendar, drive, …). The access level is NOT part of it.",
     },
-    access: { type: "string", pattern: FLOWDOWN_ACCESS_PATTERN, description: "readonly or readwrite (adapter-specific variants allowed)." },
-    bindingId: { type: "string", minLength: 1, description: "Long-tail only: an opaque broker binding minted FOR the flow." },
+    access: {
+      type: "string",
+      pattern: FLOWDOWN_ACCESS_PATTERN,
+      description: "readonly or readwrite (adapter-specific variants allowed).",
+    },
+    bindingId: {
+      type: "string",
+      minLength: 1,
+      description: "Long-tail only: an opaque broker binding minted FOR the flow.",
+    },
     consumer: { type: "string", minLength: 1 },
     purpose: { type: "string", minLength: 1 },
   },
@@ -164,12 +181,16 @@ export function checkFlowdownCredentialIdentities(
   for (const [index, raw] of value.entries()) {
     const entry = (raw ?? {}) as Record<string, unknown>;
     shapesSeen.push(
-      entry.connectionRef !== undefined ? "connection" : entry.bindingId !== undefined ? "binding" : "neither",
+      entry.connectionRef !== undefined
+        ? "connection"
+        : entry.bindingId !== undefined
+          ? "binding"
+          : "neither",
     );
     if (
-      entry.bindingId !== undefined
-      && isNonEmpty(entry.consumer)
-      && catalogue.has(entry.consumer.trim().toLowerCase())
+      entry.bindingId !== undefined &&
+      isNonEmpty(entry.consumer) &&
+      catalogue.has(entry.consumer.trim().toLowerCase())
     ) {
       const label = isNonEmpty(entry.name) ? `'${entry.name}'` : `credentials[${index}]`;
       unopenable.push(`${label} (consumer '${entry.consumer.trim()}')`);
@@ -202,9 +223,9 @@ export function checkFlowdownCredentialIdentities(
       ok: false,
       error: "flowdown_credential_capability_unoffered",
       message:
-        `Resolve the capability in this chat before sealing: ${unoffered.join("; ")}. `
-        + "flow_build validates the capability id against the same list and refuses after the artifact "
-        + "and its tests are written; fixing it here costs nothing.",
+        `Resolve the capability in this chat before sealing: ${unoffered.join("; ")}. ` +
+        "flow_build validates the capability id against the same list and refuses after the artifact " +
+        "and its tests are written; fixing it here costs nothing.",
     };
   }
   if (unopenable.length > 0) {
@@ -212,11 +233,11 @@ export function checkFlowdownCredentialIdentities(
       ok: false,
       error: "flowdown_credential_identity_unopenable",
       message:
-        `A catalogue-backed credential must be sealed as a connectionRef: ${unopenable.join("; ")}. `
-        + "A bindingId is minted for an agent and a flow run can never open it -- the build would be "
-        + "accepted and then denied with binding_mismatch on its first real run. Seal "
-        + "{name, connectionRef: {source: \"connection\", provider, adapter, id}, capability} instead; "
-        + "the connection's vault item id is that connectionRef id.",
+        `A catalogue-backed credential must be sealed as a connectionRef: ${unopenable.join("; ")}. ` +
+        "A bindingId is minted for an agent and a flow run can never open it -- the build would be " +
+        "accepted and then denied with binding_mismatch on its first real run. Seal " +
+        '{name, connectionRef: {source: "connection", provider, adapter, id}, capability} instead; ' +
+        "the connection's vault item id is that connectionRef id.",
     };
   }
   if (faults.length > 0) {
@@ -224,20 +245,21 @@ export function checkFlowdownCredentialIdentities(
     // fields of the one they did not choose in front of them, which is how a
     // caller ends up supplying a bindingId for a catalogue connection.
     const shapes = new Set(shapesSeen);
-    const hint = shapes.size === 1 && shapes.has("connection")
-      ? "A catalogue connection needs connectionRef (source, provider, adapter, id) and capability. "
-      : shapes.size === 1 && shapes.has("binding")
-        ? "A vault binding needs bindingId, consumer and purpose. "
-        : "A catalogue connection needs connectionRef (source, provider, adapter, id) and capability; "
-          + "a vault binding needs bindingId, consumer and purpose. ";
+    const hint =
+      shapes.size === 1 && shapes.has("connection")
+        ? "A catalogue connection needs connectionRef (source, provider, adapter, id) and capability. "
+        : shapes.size === 1 && shapes.has("binding")
+          ? "A vault binding needs bindingId, consumer and purpose. "
+          : "A catalogue connection needs connectionRef (source, provider, adapter, id) and capability; " +
+            "a vault binding needs bindingId, consumer and purpose. ";
     return {
       ok: false,
       error: "flowdown_credential_identity_incomplete",
       message:
-        `Resolve the credential identity in this chat before sealing: ${faults.join("; ")}. `
-        + hint
-        + "The compiler cannot look these up: it has no access to the connections catalogue, "
-        + "so an identity missing here becomes a build refused after the artifact is written.",
+        `Resolve the credential identity in this chat before sealing: ${faults.join("; ")}. ` +
+        hint +
+        "The compiler cannot look these up: it has no access to the connections catalogue, " +
+        "so an identity missing here becomes a build refused after the artifact is written.",
     };
   }
   return { ok: true, credentials: value as FlowdownCredentialIdentity[] };

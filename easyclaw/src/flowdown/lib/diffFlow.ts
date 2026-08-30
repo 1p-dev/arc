@@ -1,4 +1,4 @@
-import type { ParsedFlow } from './types.js';
+import type { ParsedFlow } from "./types.js";
 
 // ---------------------------------------------------------------------------
 // Flow diff
@@ -63,8 +63,7 @@ export function diffFlow(prev: ParsedFlow | null, next: ParsedFlow): FlowDiff {
     prev.trigger !== next.trigger ||
     prev.onFlowError !== next.onFlowError;
 
-  const hasChanges =
-    added.size > 0 || changed.size > 0 || removed.size > 0 || metaChanged;
+  const hasChanges = added.size > 0 || changed.size > 0 || removed.size > 0 || metaChanged;
 
   return { added, changed, removed, metaChanged, hasChanges };
 }
@@ -75,8 +74,8 @@ export function diffFlow(prev: ParsedFlow | null, next: ParsedFlow): FlowDiff {
  */
 function normaliseBody(body: string): string {
   return body
-    .split('\n')
-    .map(line => line.trim())
-    .filter(line => line.length > 0)
-    .join('\n');
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .join("\n");
 }

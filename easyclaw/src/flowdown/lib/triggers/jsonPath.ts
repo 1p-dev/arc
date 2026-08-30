@@ -56,7 +56,8 @@ function tokenise(path: string): Token[] {
         out.push({ kind: "wildcard" });
       } else {
         const n = parseInt(inner, 10);
-        if (!Number.isFinite(n)) throw new Error(`invalid JSONPath: '[${inner}]' is not an index or '*'`);
+        if (!Number.isFinite(n))
+          throw new Error(`invalid JSONPath: '[${inner}]' is not an index or '*'`);
         out.push({ kind: "index", index: n });
       }
       i = closeIdx + 1;
@@ -120,5 +121,11 @@ function canonicalJson(v: unknown): string {
   if (v == null || typeof v !== "object") return JSON.stringify(v);
   if (Array.isArray(v)) return "[" + v.map(canonicalJson).join(",") + "]";
   const keys = Object.keys(v as Record<string, unknown>).sort();
-  return "{" + keys.map((k) => JSON.stringify(k) + ":" + canonicalJson((v as Record<string, unknown>)[k])).join(",") + "}";
+  return (
+    "{" +
+    keys
+      .map((k) => JSON.stringify(k) + ":" + canonicalJson((v as Record<string, unknown>)[k]))
+      .join(",") +
+    "}"
+  );
 }

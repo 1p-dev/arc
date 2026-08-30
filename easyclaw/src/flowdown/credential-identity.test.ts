@@ -17,7 +17,11 @@ import { describe, expect, it } from "vitest";
 import { checkFlowdownCredentialIdentities } from "./credential-identity.js";
 
 /** Verbatim from the failing compile, minus the identifier it never had. */
-const WHAT_THE_COMPILER_WROTE = { name: "gmail_readonly", capability: "gmail.readonly", access: "readonly" };
+const WHAT_THE_COMPILER_WROTE = {
+  name: "gmail_readonly",
+  capability: "gmail.readonly",
+  access: "readonly",
+};
 
 describe("#604 credential identity in the sealed workflow", () => {
   it("refuses the declaration that cost a whole compile, naming what is absent", () => {
@@ -38,7 +42,12 @@ describe("#604 credential identity in the sealed workflow", () => {
   it("accepts a catalogue connection and hands the identity back for sealing", () => {
     const identity = {
       name: "gmail_readonly",
-      connectionRef: { source: "connection" as const, provider: "easy", adapter: "google-workspace", id: "e0ebb2ad" },
+      connectionRef: {
+        source: "connection" as const,
+        provider: "easy",
+        adapter: "google-workspace",
+        id: "e0ebb2ad",
+      },
       capability: "gmail.readonly",
       access: "readonly",
     };
@@ -56,15 +65,20 @@ describe("#604 credential identity in the sealed workflow", () => {
       purpose: "count messages received on one day",
     };
 
-    expect(checkFlowdownCredentialIdentities([identity])).toEqual({ ok: true, credentials: [identity] });
+    expect(checkFlowdownCredentialIdentities([identity])).toEqual({
+      ok: true,
+      credentials: [identity],
+    });
   });
 
   it("names the exact missing subfield of a half-built connection reference", () => {
-    const result = checkFlowdownCredentialIdentities([{
-      name: "gmail_readonly",
-      connectionRef: { source: "connection", provider: "easy" },
-      capability: "gmail.readonly",
-    }]);
+    const result = checkFlowdownCredentialIdentities([
+      {
+        name: "gmail_readonly",
+        connectionRef: { source: "connection", provider: "easy" },
+        capability: "gmail.readonly",
+      },
+    ]);
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -91,7 +105,8 @@ describe("#604 credential identity in the sealed workflow", () => {
       name: "gmail_readonly",
       bindingId: "8eb56b09-90ec-45d2-b7fc-77ff355597f8",
       consumer: "google-workspace",
-      purpose: "Compile and run Inbox Day Count Proof using read-only Gmail message listing for a single date count.",
+      purpose:
+        "Compile and run Inbox Day Count Proof using read-only Gmail message listing for a single date count.",
     };
 
     it("refuses a catalogue-backed credential sealed as a bindingId, and says why", () => {
@@ -111,24 +126,33 @@ describe("#604 credential identity in the sealed workflow", () => {
     });
 
     it("lets a long-tail bindingId through: no adapter owns it", () => {
-      const zendesk = { name: "zendesk", bindingId: "binding_9", consumer: "zendesk", purpose: "create notes" };
-      expect(checkFlowdownCredentialIdentities([zendesk], { catalogueAdapters: ["google-workspace"] }))
-        .toEqual({ ok: true, credentials: [zendesk] });
+      const zendesk = {
+        name: "zendesk",
+        bindingId: "binding_9",
+        consumer: "zendesk",
+        purpose: "create notes",
+      };
+      expect(
+        checkFlowdownCredentialIdentities([zendesk], { catalogueAdapters: ["google-workspace"] }),
+      ).toEqual({ ok: true, credentials: [zendesk] });
     });
 
     it("fails open when the catalogue cannot be read", () => {
       // An empty catalogue means "cannot tell", not "none are catalogue-backed".
       // Refusing here would block every build whenever the gateway facade is
       // absent. The acceptance dry-open (part 2) is the guard for that case.
-      expect(checkFlowdownCredentialIdentities([WHAT_GOT_ACCEPTED_AND_DENIED], { catalogueAdapters: [] }).ok)
-        .toBe(true);
+      expect(
+        checkFlowdownCredentialIdentities([WHAT_GOT_ACCEPTED_AND_DENIED], { catalogueAdapters: [] })
+          .ok,
+      ).toBe(true);
       expect(checkFlowdownCredentialIdentities([WHAT_GOT_ACCEPTED_AND_DENIED]).ok).toBe(true);
     });
 
     it("matches the adapter case-insensitively, as the runtime does", () => {
       const shouty = { ...WHAT_GOT_ACCEPTED_AND_DENIED, consumer: "Google-Workspace" };
-      expect(checkFlowdownCredentialIdentities([shouty], { catalogueAdapters: ["google-workspace"] }).ok)
-        .toBe(false);
+      expect(
+        checkFlowdownCredentialIdentities([shouty], { catalogueAdapters: ["google-workspace"] }).ok,
+      ).toBe(false);
     });
   });
 
@@ -136,19 +160,29 @@ describe("#604 credential identity in the sealed workflow", () => {
     /** Verbatim: what the build chat sealed on 2026-08-23 after re-sealing as connectionRef. */
     const GUESSED_ID = {
       name: "gmail_readonly",
-      connectionRef: { source: "connection", provider: "easy", adapter: "google-workspace", id: "e0ebb2ad-2ab5-4f61-99f9-0dba7f67aef1" },
+      connectionRef: {
+        source: "connection",
+        provider: "easy",
+        adapter: "google-workspace",
+        id: "e0ebb2ad-2ab5-4f61-99f9-0dba7f67aef1",
+      },
       capability: "gmail.readonly",
     };
-    const GWS = { "google-workspace": ["calendar", "docs", "drive", "gmail", "sheets", "slides", "tasks"] };
+    const GWS = {
+      "google-workspace": ["calendar", "docs", "drive", "gmail", "sheets", "slides", "tasks"],
+    };
 
     it("refuses a capability the adapter does not offer, naming the offered ids and the folded access level", () => {
       const result = checkFlowdownCredentialIdentities([GUESSED_ID], {
-        catalogueAdapters: Object.keys(GWS), catalogueCapabilities: GWS,
+        catalogueAdapters: Object.keys(GWS),
+        catalogueCapabilities: GWS,
       });
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.error).toBe("flowdown_credential_capability_unoffered");
-      expect(result.message).toContain("'google-workspace' does not offer capability 'gmail.readonly'");
+      expect(result.message).toContain(
+        "'google-workspace' does not offer capability 'gmail.readonly'",
+      );
       expect(result.message).toContain("'gmail'");
       expect(result.message).toContain("'calendar'");
       // The guess is named for what it is: an id with the access level folded in.
@@ -158,13 +192,22 @@ describe("#604 credential identity in the sealed workflow", () => {
 
     it("accepts the published id with the level in access: the inversion", () => {
       const right = { ...GUESSED_ID, capability: "gmail", access: "readonly" };
-      expect(checkFlowdownCredentialIdentities([right], { catalogueAdapters: Object.keys(GWS), catalogueCapabilities: GWS }))
-        .toEqual({ ok: true, credentials: [right] });
+      expect(
+        checkFlowdownCredentialIdentities([right], {
+          catalogueAdapters: Object.keys(GWS),
+          catalogueCapabilities: GWS,
+        }),
+      ).toEqual({ ok: true, credentials: [right] });
     });
 
     it("fails open when the adapter's capabilities are unknown", () => {
       // An unknown adapter means "cannot tell", not "offers nothing".
-      expect(checkFlowdownCredentialIdentities([GUESSED_ID], { catalogueAdapters: ["google-workspace"], catalogueCapabilities: {} }).ok).toBe(true);
+      expect(
+        checkFlowdownCredentialIdentities([GUESSED_ID], {
+          catalogueAdapters: ["google-workspace"],
+          catalogueCapabilities: {},
+        }).ok,
+      ).toBe(true);
     });
   });
 

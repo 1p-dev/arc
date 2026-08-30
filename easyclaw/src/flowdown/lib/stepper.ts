@@ -60,7 +60,9 @@ export function resolveNextIndex(
 
     for (const kw of currentStep.keywords.GOTO) {
       if (isActive(kw) && kw.target) {
-        const targetIndex = steps.findIndex((s) => s.name.toLowerCase() === kw.target!.toLowerCase());
+        const targetIndex = steps.findIndex(
+          (s) => s.name.toLowerCase() === kw.target!.toLowerCase(),
+        );
         if (targetIndex >= 0) return targetIndex;
       }
     }

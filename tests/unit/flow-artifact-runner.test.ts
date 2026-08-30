@@ -24,7 +24,7 @@ import {
   removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
-} from "../../plugin/src/flowBuildArtifacts.js";
+} from "../../easyclaw/src/flowdown/builds/artifacts.js";
 
 let tmpDir: string;
 let tmpDb: string;

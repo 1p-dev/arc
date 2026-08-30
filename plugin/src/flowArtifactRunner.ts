@@ -21,30 +21,32 @@ import type { FlowRun, FlowRunStatus, FlowShape } from "../../easyclaw/src/flowd
 import {
   appendRuntimeEvent,
   applyTransition,
+  assertFlowBuildArtifactIntegrity,
   createFlowRuntimeGrant,
   createRun,
   type FlowArtifactSpec,
+  type FlowShapeExecutor,
   getActiveRuns,
   getFlowRuntimeLocalBridgeEndpoint,
   getRun,
+  getShapeExecutor,
+  isImmutableFlowBuildArtifactDirectory,
   listOpenWaits,
   newId,
+  registerShapeExecutor,
+  type ResumeArtifactRunParams,
   revokeFlowRuntimeGrant,
+  type StartArtifactRunParams,
 } from "easy/plugin-sdk/easy-flowdown";
 import { getVaultBrokerControl } from "easy/plugin-sdk/easy-flowdown-tools";
-import {
-  getShapeExecutor,
-  registerShapeExecutor,
-  type FlowShapeExecutor,
-} from "./flowShapeExecutor.js";
+
+// The two param types describe the executor contract, so they live with it.
+// Re-exported because the call sites and every artifact test name them here.
+export type { ResumeArtifactRunParams, StartArtifactRunParams };
 // Static import is safe: runWaits imports only db + types (no back-edge to this
 // module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
 import { getDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { statePath } from "easy/plugin-sdk/easy-paths";
-import {
-  assertFlowBuildArtifactIntegrity,
-  isImmutableFlowBuildArtifactDirectory,
-} from "./flowBuildArtifacts.js";
 import {
   DEFAULT_PROJECT_ID,
   flowProjectEntityId,
@@ -76,51 +78,6 @@ export const FLOWDOWN_VAULT_BINDINGS_ENV = "FLOWDOWN_VAULT_BINDINGS_JSON";
 export const FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV =
   "FLOWDOWN_ACCEPTANCE_ATTEMPT_ID";
 
-export interface StartArtifactRunParams {
-  workspaceId: string;
-  flowName: string;
-  /** Explicit triggering project. Child runs inherit their parent when omitted. */
-  projectId?: string;
-  artifact: FlowArtifactSpec;
-  /**
-   * v6 shape (defaults to state-machine). The caller passes the build's shape
-   * so the runtime dispatches to that shape's executor. Recorded on the run.
-   */
-  shape?: FlowShape;
-  input?: Record<string, unknown>;
-  agentId?: string;
-  flowPath?: string;
-  parentRunId?: string | null;
-  callerStep?: string | null;
-  gatewayUrl?: string;
-  triggeredBy?: { kind: string; ref?: string };
-  buildId?: string;
-  sourceHash?: string | null;
-  /**
-   * Sets `EASY_INVOCATION_REASON` on the first invocation. Default
-   * "trigger" (artifact was fired by an external provider). Pass
-   * "direct" when an agent or operator started the run with explicit
-   * input via flow_runs_start (the flow's declared `## Entry Point`).
-   */
-  invocationReason?: "trigger" | "direct";
-  runtimeGrant?: {
-    allowedMethods?: string[];
-    agents?: string[];
-    expiresInMs?: number;
-    limits?: {
-      maxAgentCalls?: number;
-      maxRuntimeMinutes?: number;
-      maxPromptChars?: number;
-      maxResultBytes?: number;
-    };
-  };
-  onRuntimeError?: (error: {
-    runId: string;
-    reason: string;
-    error?: string;
-    payload: Record<string, unknown>;
-  }) => Promise<void> | void;
-}
 
 interface ActiveArtifact {
   child: ChildProcessWithoutNullStreams;
@@ -1718,15 +1675,6 @@ export async function settleArtifactExit0(
 // or terminally fails).
 // ---------------------------------------------------------------------------
 
-export interface ResumeArtifactRunParams {
-  runId: string;
-  /** The matched event payload that woke this resume. */
-  resumeEvent: {
-    matchedAwait: { kind: string; id?: string };
-    event: Record<string, unknown>;
-  };
-  gatewayUrl?: string;
-}
 
 async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promise<FlowRun> {
   const run = getRun(params.runId);

@@ -17,7 +17,6 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import type { Job } from "../orchestration/types.js";
 
@@ -36,11 +35,13 @@ export function getFlowdownCompileDispatch(
   jobId: string,
   stage: FlowdownCompileDispatchStage,
 ): FlowdownCompileDispatch | null {
-  const row = getDb().prepare(
-    `SELECT jobId, stage, taskId, sourceHash, planHash, reservedAt
+  const row = getDb()
+    .prepare(
+      `SELECT jobId, stage, taskId, sourceHash, planHash, reservedAt
        FROM flow_compile_dispatches
       WHERE jobId = ? AND stage = ?`,
-  ).get(...sqlParams(jobId, stage)) as FlowdownCompileDispatch | undefined;
+    )
+    .get(...sqlParams(jobId, stage)) as FlowdownCompileDispatch | undefined;
   return row ?? null;
 }
 
@@ -50,21 +51,27 @@ export function reserveFlowdownCompileDispatch(input: {
   taskId: string;
   sourceHash: string;
   planHash?: string;
-}): { ok: true; dispatch: FlowdownCompileDispatch } | { ok: false; existing: FlowdownCompileDispatch } {
+}):
+  | { ok: true; dispatch: FlowdownCompileDispatch }
+  | { ok: false; existing: FlowdownCompileDispatch } {
   const reservedAt = Date.now();
-  const result = getDb().prepare(
-    `INSERT INTO flow_compile_dispatches (
+  const result = getDb()
+    .prepare(
+      `INSERT INTO flow_compile_dispatches (
        jobId, stage, taskId, sourceHash, planHash, reservedAt
      ) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(jobId, stage) DO NOTHING`,
-  ).run(...sqlParams(
-    input.jobId,
-    input.stage,
-    input.taskId,
-    input.sourceHash,
-    input.planHash ?? null,
-    reservedAt,
-  ));
+    )
+    .run(
+      ...sqlParams(
+        input.jobId,
+        input.stage,
+        input.taskId,
+        input.sourceHash,
+        input.planHash ?? null,
+        reservedAt,
+      ),
+    );
   if (Number(result.changes) === 1) {
     return {
       ok: true,
@@ -89,9 +96,9 @@ export function releaseFlowdownCompileDispatch(
   stage: FlowdownCompileDispatchStage,
   taskId: string,
 ): void {
-  getDb().prepare(
-    "DELETE FROM flow_compile_dispatches WHERE jobId = ? AND stage = ? AND taskId = ?",
-  ).run(...sqlParams(jobId, stage, taskId));
+  getDb()
+    .prepare("DELETE FROM flow_compile_dispatches WHERE jobId = ? AND stage = ? AND taskId = ?")
+    .run(...sqlParams(jobId, stage, taskId));
 }
 
 /**
@@ -103,14 +110,14 @@ export function releaseFlowdownCompileDispatch(
  */
 export function clearFlowdownCompileDispatches(jobId: string): FlowdownCompileDispatch[] {
   const db = getDb();
-  const cleared = db.prepare(
-    `SELECT jobId, stage, taskId, sourceHash, planHash, reservedAt
+  const cleared = db
+    .prepare(
+      `SELECT jobId, stage, taskId, sourceHash, planHash, reservedAt
        FROM flow_compile_dispatches
       WHERE jobId = ?`,
-  ).all(...sqlParams(jobId)) as FlowdownCompileDispatch[];
-  db.prepare(
-    "DELETE FROM flow_compile_dispatches WHERE jobId = ?",
-  ).run(...sqlParams(jobId));
+    )
+    .all(...sqlParams(jobId)) as FlowdownCompileDispatch[];
+  db.prepare("DELETE FROM flow_compile_dispatches WHERE jobId = ?").run(...sqlParams(jobId));
   return cleared;
 }
 
@@ -119,15 +126,14 @@ export function clearFlowdownCompileDispatches(jobId: string): FlowdownCompileDi
  * The task and worker session stay intact, while clearing planHash unlocks the
  * coordinator-owned plan for the amended decision before acceptance resumes.
  */
-export function refreshFlowdownCompileDispatches(
-  jobId: string,
-  sourceHash: string,
-): void {
-  getDb().prepare(
-    `UPDATE flow_compile_dispatches
+export function refreshFlowdownCompileDispatches(jobId: string, sourceHash: string): void {
+  getDb()
+    .prepare(
+      `UPDATE flow_compile_dispatches
         SET sourceHash = ?, planHash = NULL, reservedAt = ?
       WHERE jobId = ?`,
-  ).run(...sqlParams(sourceHash, Date.now(), jobId));
+    )
+    .run(...sqlParams(sourceHash, Date.now(), jobId));
 }
 
 export function bindFlowdownCompilePlan(input: {
@@ -135,14 +141,16 @@ export function bindFlowdownCompilePlan(input: {
   taskId: string;
   planHash: string;
 }): FlowdownCompileDispatch | null {
-  getDb().prepare(
-    `UPDATE flow_compile_dispatches
+  getDb()
+    .prepare(
+      `UPDATE flow_compile_dispatches
         SET planHash = ?
       WHERE jobId = ?
         AND stage = 'compiler'
         AND taskId = ?
         AND planHash IS NULL`,
-  ).run(...sqlParams(input.planHash, input.jobId, input.taskId));
+    )
+    .run(...sqlParams(input.planHash, input.jobId, input.taskId));
   return getFlowdownCompileDispatch(input.jobId, "compiler");
 }
 
@@ -163,10 +171,14 @@ export function verifyFlowdownCompileContext(
   job: Job,
   sourceHash: string,
 ): FlowdownCompileContextVerification {
-  const workspace = job.workspaces.find((candidate) =>
-    candidate.provider === "local" && Boolean(candidate.uri));
+  const workspace = job.workspaces.find(
+    (candidate) => candidate.provider === "local" && Boolean(candidate.uri),
+  );
   if (!workspace?.uri) {
-    return { ok: false, reason: "The Flowdown job has no local Workspace for its compile context." };
+    return {
+      ok: false,
+      reason: "The Flowdown job has no local Workspace for its compile context.",
+    };
   }
   const planPath = path.join(workspace.uri, workspace.path ?? "", "plan.md");
   let plan: string;
@@ -200,13 +212,16 @@ export function verifyFlowdownCompileContext(
       reason: "The compact plan.md must mark `status: ready` in its canonical front matter.",
     };
   }
-  const recordedSourceHash = plan.match(
-    /(?:^|\n)\s*(?:[-*]\s*)?(?:(?:source\s+)?sha-?256|sourceHash)\s*:\s*`?([a-f0-9]{64})`?/iu,
-  )?.[1]?.toLowerCase();
+  const recordedSourceHash = plan
+    .match(
+      /(?:^|\n)\s*(?:[-*]\s*)?(?:(?:source\s+)?sha-?256|sourceHash)\s*:\s*`?([a-f0-9]{64})`?/iu,
+    )?.[1]
+    ?.toLowerCase();
   if (recordedSourceHash !== sourceHash.toLowerCase()) {
     return {
       ok: false,
-      reason: "The compact plan.md must carry the current sealed FLOW.md source hash as `sourceHash: <sha256>` in its canonical front matter.",
+      reason:
+        "The compact plan.md must carry the current sealed FLOW.md source hash as `sourceHash: <sha256>` in its canonical front matter.",
     };
   }
   if (/\bTBD\b/iu.test(plan)) {

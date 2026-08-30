@@ -13,10 +13,10 @@ import { parseFlow } from "./parser.js";
 
 export interface FlowIndexEntry {
   name: string;
-  path: string;          // absolute path to FLOW.md on disk
-  dir: string;           // absolute path to the flow directory
+  path: string; // absolute path to FLOW.md on disk
+  dir: string; // absolute path to the flow directory
   workspaceId: string;
-  filename: string;      // always "FLOW.md" in v2
+  filename: string; // always "FLOW.md" in v2
   modifiedAt: number;
 }
 
@@ -61,9 +61,8 @@ export function resolveFlow(
   }
 
   // 2. Workspace-relative path.
-  const looksLikePath = nameOrPath.endsWith(FLOW_FILENAME)
-    || nameOrPath.includes("/")
-    || nameOrPath.includes("\\");
+  const looksLikePath =
+    nameOrPath.endsWith(FLOW_FILENAME) || nameOrPath.includes("/") || nameOrPath.includes("\\");
   if (looksLikePath) {
     const wsRoot = nodePath.resolve(opts.workspaceLocalPath);
 
@@ -98,10 +97,7 @@ export function invalidateWorkspaceIndex(workspaceId: string): void {
   cache.delete(workspaceId);
 }
 
-function getOrBuildIndex(
-  workspaceId: string,
-  workspaceLocalPath: string,
-): WorkspaceFlowIndex {
+function getOrBuildIndex(workspaceId: string, workspaceLocalPath: string): WorkspaceFlowIndex {
   const existing = cache.get(workspaceId);
   if (existing && Date.now() - existing.builtAt < INDEX_TTL_MS) {
     return existing;
@@ -111,10 +107,7 @@ function getOrBuildIndex(
   return idx;
 }
 
-function buildIndex(
-  workspaceId: string,
-  workspaceLocalPath: string,
-): WorkspaceFlowIndex {
+function buildIndex(workspaceId: string, workspaceLocalPath: string): WorkspaceFlowIndex {
   const flowsDir = nodePath.join(workspaceLocalPath, "flows");
   const nameToEntry = new Map<string, FlowIndexEntry>();
   if (nodeFs.existsSync(flowsDir)) {
