@@ -34,7 +34,7 @@ import { registerContextConnectionsRpcs } from "./src/rpc/context-connections.js
 import { registerFoldSourcesRpcs } from "./src/rpc/fold-sources.js";
 import { registerPromptConfigRpcs } from "./src/rpc/prompt-config.js";
 import { registerFoldRpcs } from "./src/rpc/fold.js";
-import { registerFlowdownUiRpcs } from "./src/rpc/flowdown-ui.js";
+import { registerFlowdownUiRpcs } from "easy/plugin-sdk/easy-flowdown-tools";
 import { registerSkillsRpcs } from "./src/rpc/skills.js";
 import { registerStatusRpcs } from "./src/rpc/status.js";
 import {

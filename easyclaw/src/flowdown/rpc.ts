@@ -1,19 +1,36 @@
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-
-import { listFlows as flowListFlows } from "easy/plugin-sdk/easy-flowdown-tools";
+import { listFlows as flowListFlows } from "./list.js";
 import {
   countRuns as flowCountRuns,
   getRun as flowGetRun,
   getRunTree as flowGetRunTree,
   listEvents as flowListEvents,
   listRuns as flowListRuns,
-  stopArtifactRun,
-} from "easy/plugin-sdk/easy-flowdown";
+} from "./store/runs.js";
+import { stopArtifactRun } from "./runtime/artifact-runner.js";
 import {
   resolveFlow as flowResolverResolve,
   invalidateWorkspaceIndex as flowResolverInvalidate,
-} from "../../../easyclaw/src/flowdown/lib/resolver.js";
-import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
+} from "./lib/resolver.js";
+import { workspaceGet } from "../workspaces/manager.js";
+
+/**
+ * The host's method registrar, narrowed to the one call this module makes.
+ *
+ * It took `OpenClawPluginApi` in the plugin, which the gateway cannot import --
+ * that is the plugin's own entry type, and depending on it here would point the
+ * arrow backwards. Structural typing keeps the call site in `plugin/index.ts`
+ * byte-identical: the plugin api satisfies this shape already. Same narrowing
+ * as `agents/skills/rpc.ts` and `agents/prompt-config/rpc.ts`.
+ */
+export interface FlowdownUiRpcHost {
+  registerGatewayMethod: (
+    method: string,
+    handler: (ctx: {
+      params?: Record<string, unknown>;
+      respond: (ok: boolean, data: unknown) => void;
+    }) => Promise<void> | void,
+  ) => void;
+}
 
 /**
  * Register the UI-facing `flowdown.*` and `provider.test` gateway methods.
@@ -32,7 +49,7 @@ import { workspaceGet } from "easy/plugin-sdk/easy-workspaces";
  * older UI bundles surface a useful message instead of a missing-method
  * error. v2 is the runtime everyone actually uses now.
  */
-export function registerFlowdownUiRpcs(api: OpenClawPluginApi): void {
+export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
   api.registerGatewayMethod("flowdown.startRun", async ({ params, respond }: any) => {
     const flowName = typeof params?.flowName === "string" ? params.flowName : "";
     respond(false, {
