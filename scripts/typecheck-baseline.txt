@@ -15,6 +15,17 @@
 tc-easyclaw=0
 tc-ui=0
 tc-plugin=0
+# All five lanes run typescript 7.0.2 as of 2026-08-30; every one of them
+# borrows easyclaw's `@typescript/native` binary rather than installing a
+# second copy, which is the pattern the plugin lane already used.
+#
+# search-indexer nearly became an exception on a bad measurement: run from a
+# lane worktree it reported one TS2688 for the 'node' type definitions, which
+# looked like a compiler difference and was not -- `services/search-indexer/
+# node_modules` is simply not one of the four directories the worktree script
+# wires, so @types/node was absent. With its real dependencies present it is 0
+# under both compilers. A tooling comparison run in a worktree has to check
+# that both sides had the same tree to look at.
 tc-searchidx=0
 # tests/ is 244, and the number is NOT 244 type errors in the tests.
 #
@@ -55,6 +66,16 @@ tc-searchidx=0
 # 12 raised in ../plugin, ../easyclaw and ../flowdown. Removing that last 12
 # would need project references; it is no longer worth it at this size.
 #
+# 2026-08-30: 51 -> 50. One error left when the Flowdown compiler library moved
+# into easyclaw/src/flowdown/lib -- `pass2.ts`'s `import.meta` was TS1470 while
+# the library was compiled under this lane's CommonJS settings, and it is
+# compiled under easyclaw's NodeNext config now. Nothing was suppressed.
+#
+# The lane also moved from typescript 5.x to 7.0.2 the same day. That did NOT
+# change the number: both compilers report the same 50, and the error SETS are
+# identical file-for-file and position-for-position, which is how the switch was
+# justified rather than assumed.
+#
 # `allowJs` joined the option list for the same reason as the three above: the
 # suites import vendored .mjs modules that live in this repo (docker-setup,
 # pin-bundled-plugins, the flowdown runtime helpers), and without it tsc refused
@@ -75,4 +96,4 @@ tc-searchidx=0
 # The rest is listed in agency-agent#574, which also replaces the citation this
 # note used to carry: #506 is about CI test collection and never covered this
 # work.
-tc-tests=51
+tc-tests=50
