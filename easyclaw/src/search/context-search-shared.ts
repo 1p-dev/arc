@@ -1,0 +1,231 @@
+/**
+ * The vocabulary every part of the `context_search` fan-out speaks: the tuning
+ * constants, the internal result shape, and the two helpers that are not about
+ * search at all.
+ *
+ * Split out of `context-search.ts` (2,750 lines) on 2026-08-30 by
+ * responsibility. This module is the bottom of that split: it imports no
+ * sibling, and every other piece imports it. Bodies verbatim.
+ */
+
+import {
+  type FlowRuntimeHit,
+} from "../flowdown/runtime-search.js";
+import {
+  gateWidthFromEnv,
+} from "../infra/request-gate.js";
+import {
+  projectScopeIncludesFlow,
+  type ProjectContextSearchScope,
+} from "./context-search-scope.js";
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_TIMEOUT_MS = 2000;
+export const DEFAULT_FTS5_TIMEOUT_MS = 5000;
+export const DEFAULT_SESSION_RESULTS_PER_CHAT = 2;
+export const MAX_SESSION_RESULTS_PER_CHAT = 4;
+/**
+ * Fold per-source execution deadline, measured AFTER admission by the
+ * per-endpoint gate (see fold-client / request-gate). Post-admission, a
+ * gated search competes with at most gate-width-1 others, so 3500ms covers
+ * the realistic worst case; the old 2000ms was measured across queue wait
+ * and manufactured spurious timeouts under fan-out.
+ */
+export const DEFAULT_FOLD_TIMEOUT_MS = 3500;
+
+export const DEFAULT_FTS5_LIMIT = 5;
+export const DEFAULT_SKILLS_LIMIT = 3;
+export const DEFAULT_FLOWS_LIMIT = 2;
+export const DEFAULT_TRIGGERS_LIMIT = 2;
+export const DEFAULT_FOLD_LIMIT = 5;
+export const DEFAULT_TOOLS_LIMIT = 2;
+// Keep template hits a light garnish on regular searches -- the Forge
+// matching flow explicitly asks for more (providers.forge_templates 10-20,
+// verbose + relaxed).
+export const DEFAULT_FORGE_TEMPLATES_LIMIT = 3;
+// Existing-team-agent hits: capped and overridable like every other provider
+// so a regular search can dial them down or off (providers.agents:0). Both
+// this and forge_templates default to <=5 to keep regular results low-noise --
+// only genuinely-scored matches surface (the primary-field gate stays on).
+export const DEFAULT_AGENTS_LIMIT = 5;
+
+/** How many results to fetch from Fold before banding trims them */
+export const FOLD_RAW_FETCH = 10;
+/** Score gap that starts a new band (e.g. 0.05 = 5% cosine distance) */
+export const FOLD_BAND_WIDTH = 0.05;
+/** Hard ceiling per source even if banding wants more */
+export const FOLD_HARD_CEILING = 10;
+/** Weak semantic-only rows are fallback recall, not an unlimited result class. */
+export const FOLD_RESULT_TARGET = 10;
+export const FOLD_WEAK_RESULT_LIMIT = 5;
+export const FOLD_STRONG_SCORE = 0.70;
+export const FOLD_SNIPPET_LENGTH = 440;
+/**
+ * How many grouped same-file sections to list under a hit. Each is just a
+ * pointer (line range + score), not a full snippet, so it's cheap -- show all
+ * the server gives us (it caps related_sections at 5).
+ */
+export const FOLD_SECTIONS_SHOWN = 5;
+
+/**
+ * Per-call admission budget for the remote (gated) providers: a sub-search
+ * not admitted to its backend gate within this window is shed and reported
+ * as "skipped (search backend at capacity)" -- distinct from a timeout --
+ * so a pile-up degrades to partial results instead of a wall of blind
+ * timeout errors. CONTEXT_SEARCH_BUDGET_MS overrides; 0 disables shedding.
+ */
+export function searchCallBudgetMs(): number | undefined {
+  // gateWidthFromEnv's "<= 0 -> unbounded" sentinel maps to "no deadline" here.
+  const v = gateWidthFromEnv("CONTEXT_SEARCH_BUDGET_MS", 12_000);
+  return Number.isFinite(v) ? v : undefined;
+}
+
+export const ALL_FTS5_TYPES = [
+  "job",
+  "task",
+  "session",
+  "session_message",
+  "compaction_report",
+  "workspace_file",
+  "agent",
+  "skill",
+];
+
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export type ContextSearchParams = {
+  query?: string;
+  query2?: string;
+  keywords?: string;
+  sources?: string[];
+  limit?: number;
+  timeout?: number;
+  types?: string[];
+  after?: string;
+  before?: string;
+  providers?: {
+    fold?: number;
+    fts5?: number;
+    skills?: number;
+    flows?: number;
+    triggers?: number;
+    tools?: number;
+    forge_templates?: number;
+    agents?: number;
+  };
+  /** Expand forge_templates hits to their full catalogue section (description,
+   *  strengths, capabilities, will-nots, skills) instead of a one-line snippet.
+   *  The Forge matching flow sets this; regular searches stay compact. */
+  verbose?: boolean;
+  /** Include low-level diagnostic metadata in text output. Structured hits
+   *  retain the same fields regardless. */
+  detail?: boolean;
+  /** Loosen forge_templates matching (waive the primary-field gate) so weaker
+   *  matches surface. The Forge matching flow sets this; regular searches
+   *  stay strict -- no match means no result. */
+  relaxed?: boolean;
+  action?: "sources" | "sync" | "set_defaults" | "add_defaults" | "remove_defaults";
+  sourceIds?: string[];
+};
+
+export type UnifiedResult = {
+  provider: string;
+  type?: string;
+  score?: number;
+  path: string;
+  snippet: string;
+  /** Raw file path + line span for structured consumers (fold hits only).
+   *  `path` embeds the range as a `:start-end` suffix for the text output;
+   *  these fields carry the same facts without string parsing -- a numeric
+   *  tail on an FTS5 path (`job:1234`) must never be misread as a line. */
+  filePath?: string;
+  lineStart?: number;
+  lineEnd?: number;
+  /**
+   * Extra sections of the SAME file that also matched, grouped by Fold under
+   * this (best) hit (server >= 0.5.24). Carried through so the agent sees a
+   * file matched in several places and can read each span directly, rather
+   * than us collapsing them to one line. Each entry is a line range + score,
+   * plus a short snippet so the agent can pick the right span before reading.
+   */
+  sections?: Array<{ range: string; score?: number; snippet?: string }>;
+  /** Zero-based query buckets which produced this canonical result. Scores
+   * stay per query because one merged row may rank differently by angle. */
+  queryMatches?: Array<{ angle: number; score?: number }>;
+  /** Structured coordinates for FTS session-family hits. Text output groups
+   * these by the canonical session key instead of making agents parse the
+   * human citation form. */
+  session?: SessionSearchLocator;
+};
+
+export type SessionSearchLocator = {
+  sessionKey: string;
+  sessionTitle?: string;
+  agentId?: string;
+  role?: string;
+  entryId?: string;
+  entryTs?: number;
+  seq?: number;
+  lineage?: string;
+  turnNo?: number;
+};
+
+
+
+
+
+
+
+export function projectScopeIncludesRuntimeHit(
+  scope: ProjectContextSearchScope,
+  hit: FlowRuntimeHit,
+): boolean {
+  if (hit.kind === "provider") return scope.workspaces.has(hit.workspaceId);
+  return projectScopeIncludesFlow(scope, hit.workspaceId, hit.flowName);
+}
+
+
+
+// ---------------------------------------------------------------------------
+// Timeout helper
+// ---------------------------------------------------------------------------
+
+export class TimeoutError extends Error {
+  constructor(ms: number) {
+    super(`Timed out after ${ms}ms`);
+    this.name = "TimeoutError";
+  }
+}
+
+export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new TimeoutError(ms)), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Utilities
+// ---------------------------------------------------------------------------
+
+export function truncate(str: string, maxLen: number): string {
+  if (!str) return "";
+  const clean = str.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen) return clean;
+  return clean.slice(0, maxLen - 3) + "...";
+}

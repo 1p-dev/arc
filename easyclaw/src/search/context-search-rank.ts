@@ -1,0 +1,390 @@
+/**
+ * Which results survive, and in what order: canonical deduplication across
+ * query buckets, the bounded Fold weak-row fallback, the per-chat session cap
+ * and the round-robin interleave that stops one loud provider filling the
+ * answer.
+ *
+ * Split out of `context-search.ts` on 2026-08-30. Bodies verbatim.
+ */
+
+import {
+  foldProjectSlugFromProvider,
+} from "./context-search-format.js";
+import {
+  DEFAULT_SESSION_RESULTS_PER_CHAT,
+  FOLD_RESULT_TARGET,
+  FOLD_STRONG_SCORE,
+  FOLD_WEAK_RESULT_LIMIT,
+  MAX_SESSION_RESULTS_PER_CHAT,
+  UnifiedResult,
+} from "./context-search-shared.js";
+
+// ---------------------------------------------------------------------------
+// Deduplication
+// ---------------------------------------------------------------------------
+
+/** Line-range suffix of a result path (`:12-40` / `:12`), or "" when absent. */
+export function pathLineRange(path: string): string {
+  const m = /(:\d+(-\d+)?)$/.exec(path);
+  return m ? m[1] : "";
+}
+
+/** Whether a result carries any line information worth preserving through dedup. */
+export function hasLineInfo(r: UnifiedResult): boolean {
+  return pathLineRange(r.path) !== "" || (r.sections?.length ?? 0) > 0;
+}
+
+/** Union two section lists by range, keeping the best score and any snippet. */
+export function mergeSections(
+  a: UnifiedResult["sections"],
+  b: UnifiedResult["sections"],
+): NonNullable<UnifiedResult["sections"]> {
+  const byRange = new Map<string, { range: string; score?: number; snippet?: string }>();
+  for (const s of [...(a ?? []), ...(b ?? [])]) {
+    const existing = byRange.get(s.range);
+    if (!existing) {
+      byRange.set(s.range, { ...s });
+    } else {
+      if ((s.score ?? -1) > (existing.score ?? -1)) existing.score = s.score;
+      if (!existing.snippet && s.snippet) existing.snippet = s.snippet;
+    }
+  }
+  return [...byRange.values()];
+}
+
+/** Union query provenance by angle, keeping the best score for each query. */
+export function mergeQueryMatches(
+  a: UnifiedResult["queryMatches"],
+  b: UnifiedResult["queryMatches"],
+): UnifiedResult["queryMatches"] {
+  const byAngle = new Map<number, { angle: number; score?: number }>();
+  for (const match of [...(a ?? []), ...(b ?? [])]) {
+    const existing = byAngle.get(match.angle);
+    if (!existing) {
+      byAngle.set(match.angle, { ...match });
+    } else if ((match.score ?? -1) > (existing.score ?? -1)) {
+      existing.score = match.score;
+    }
+  }
+  return byAngle.size > 0
+    ? [...byAngle.values()].sort((left, right) => left.angle - right.angle)
+    : undefined;
+}
+
+/**
+ * Merge two results that normalise to the same file. The winner's identity
+ * (score, provider order) stands, but no line information is discarded:
+ * sections are unioned, a rangeless winner adopts the loser's ranged path,
+ * and the loser's own distinct top-level span survives as a section -- two
+ * different chunks of one file must never collapse to a single span.
+ */
+export function mergeSameFileResults(winner: UnifiedResult, loser: UnifiedResult): UnifiedResult {
+  const winnerRange = pathLineRange(winner.path);
+  const loserRange = pathLineRange(loser.path);
+  const adoptLoserSpan = !winnerRange && !!loserRange;
+  const sections = mergeSections(winner.sections, loser.sections);
+  const queryMatches = mergeQueryMatches(winner.queryMatches, loser.queryMatches);
+  if (
+    winnerRange &&
+    loserRange &&
+    loserRange !== winnerRange &&
+    !sections.some((s) => s.range === loserRange)
+  ) {
+    sections.push({ range: loserRange, score: loser.score });
+  }
+  return {
+    ...winner,
+    provider:
+      winner.provider !== loser.provider
+        ? `${winner.provider}+${loser.provider}`
+        : winner.provider,
+    // A rangeless winner adopts the loser's ranged path (and its structured
+    // line facts) so the span isn't lost.
+    ...(adoptLoserSpan
+      ? {
+          path: loser.path,
+          ...(loser.filePath ? { filePath: loser.filePath } : {}),
+          ...(loser.lineStart != null ? { lineStart: loser.lineStart } : {}),
+          ...(loser.lineEnd != null ? { lineEnd: loser.lineEnd } : {}),
+        }
+      : { path: winner.path }),
+    snippet:
+      winner.snippet.length >= loser.snippet.length ? winner.snippet : loser.snippet,
+    ...(sections.length > 0 ? { sections } : {}),
+    ...(queryMatches ? { queryMatches } : {}),
+  };
+}
+
+export function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
+  const seen = new Map<string, UnifiedResult>();
+  const seenKeyByResult = new Map<UnifiedResult, string>();
+  const snippetSeen = new Map<string, UnifiedResult>();
+  let nopathCounter = 0;
+
+  const store = (key: string, r: UnifiedResult) => {
+    seen.set(key, r);
+    seenKeyByResult.set(r, key);
+  };
+
+  for (let r of results) {
+    // Normalise path for dedup (strip line ranges)
+    const normPath = r.path.replace(/:\d+(-\d+)?$/, "").trim();
+    // Normalise snippet for content-based dedup (first 60 chars, lowercase, no whitespace variance).
+    // Compaction histories are distinct operation records addressed by their
+    // compaction-entry paths; repeated history prose must not collapse them.
+    const snippetKey =
+      r.type === "compaction_report"
+        ? ""
+        : r.snippet
+          ? r.snippet.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 60)
+          : "";
+
+    // Snippet-based dedup: catches the "same content embedded in N different
+    // docs" case. Same-file pairs fall through to the path merge below (which
+    // preserves line ranges and sections); across different paths the copy
+    // carrying line info always survives -- providers push FTS5 hits before
+    // Fold hits, so dropping the later one blindly used to deterministically
+    // discard the Fold line ranges.
+    if (snippetKey && snippetKey.length >= 30) {
+      const dup = snippetSeen.get(snippetKey);
+      if (!dup) {
+        snippetSeen.set(snippetKey, r);
+      } else {
+        const dupNormPath = dup.path.replace(/:\d+(-\d+)?$/, "").trim();
+        const samePath = normPath !== "" && dupNormPath === normPath;
+        if (!samePath) {
+          if (hasLineInfo(r) && !hasLineInfo(dup)) {
+            // Replace the line-less copy with this one; keep its provider tag.
+            const dupKey = seenKeyByResult.get(dup);
+            if (dupKey !== undefined) {
+              seen.delete(dupKey);
+              seenKeyByResult.delete(dup);
+            }
+            const queryMatches = mergeQueryMatches(r.queryMatches, dup.queryMatches);
+            r = {
+              ...r,
+              provider:
+                dup.provider !== r.provider
+                  ? `${r.provider}+${dup.provider}`
+                  : r.provider,
+              ...(queryMatches ? { queryMatches } : {}),
+            };
+            snippetSeen.set(snippetKey, r);
+          } else {
+            // Keep the earlier copy; just record the extra provider.
+            if (dup.provider !== r.provider) {
+              dup.provider = `${dup.provider}+${r.provider}`;
+            }
+            const queryMatches = mergeQueryMatches(dup.queryMatches, r.queryMatches);
+            if (queryMatches) dup.queryMatches = queryMatches;
+            continue;
+          }
+        }
+      }
+    }
+
+    if (!normPath) {
+      // No path to dedup on -- keep as is
+      store(`__nopath_${nopathCounter++}`, r);
+      continue;
+    }
+
+    const existing = seen.get(normPath);
+    if (!existing) {
+      store(normPath, r);
+    } else {
+      // Keep the result with the higher score, or the one with a score if the
+      // other lacks one -- but merge so the loser's line ranges and sections
+      // survive on the kept result.
+      const existingScore = existing.score ?? -1;
+      const newScore = r.score ?? -1;
+      const merged =
+        newScore > existingScore
+          ? mergeSameFileResults(r, existing)
+          : mergeSameFileResults(existing, r);
+      seenKeyByResult.delete(existing);
+      store(normPath, merged);
+    }
+  }
+
+  return [...seen.values()];
+}
+
+/** Round-robin query buckets before canonical deduplication. This preserves
+ * angle fairness whilst emitting one row for a result found by both queries. */
+export function aggregateQueryBuckets(
+  buckets: ReadonlyArray<ReadonlyArray<UnifiedResult>>,
+): UnifiedResult[] {
+  const tagged: UnifiedResult[] = [];
+  const maxLength = Math.max(0, ...buckets.map((bucket) => bucket.length));
+  for (let rank = 0; rank < maxLength; rank++) {
+    for (let angle = 0; angle < buckets.length; angle++) {
+      const result = buckets[angle][rank];
+      if (!result) continue;
+      tagged.push({
+        ...result,
+        queryMatches: mergeQueryMatches(result.queryMatches, [
+          { angle, ...(result.score != null ? { score: result.score } : {}) },
+        ]),
+      });
+    }
+  }
+  return deduplicateResults(tagged);
+}
+
+export function bestResultScore(result: UnifiedResult): number | null {
+  const scores = [
+    result.score,
+    ...(result.queryMatches ?? []).map((match) => match.score),
+  ].filter((score): score is number => score != null && Number.isFinite(score));
+  return scores.length > 0 ? Math.max(...scores) : null;
+}
+
+/** Weak Fold-only rows fill a bounded fallback budget after full cross-query
+ * deduplication. Strong, unscored and mixed-provider rows are protected. */
+export function filterFoldFallbackResults(results: UnifiedResult[]): UnifiedResult[] {
+  const protectedFoldResults: UnifiedResult[] = [];
+  const weakFoldResults: Array<{ result: UnifiedResult; score: number; index: number }> = [];
+  results.forEach((result, index) => {
+    if (foldProjectSlugFromProvider(result.provider) === null) return;
+    const providers = result.provider.split("+");
+    const foldOnly = providers.length > 0 && providers.every((provider) => provider.startsWith("fold:"));
+    const score = bestResultScore(result);
+    if (!foldOnly || score === null || score >= FOLD_STRONG_SCORE) {
+      protectedFoldResults.push(result);
+      return;
+    }
+    weakFoldResults.push({ result, score, index });
+  });
+
+  const weakBudget = Math.min(
+    FOLD_WEAK_RESULT_LIMIT,
+    Math.max(0, FOLD_RESULT_TARGET - protectedFoldResults.length),
+  );
+  if (weakFoldResults.length <= weakBudget) return results;
+
+  const keptWeak = new Set(
+    weakFoldResults
+      .sort((left, right) =>
+        right.score - left.score ||
+        (right.result.queryMatches?.length ?? 0) - (left.result.queryMatches?.length ?? 0) ||
+        left.index - right.index)
+      .slice(0, weakBudget)
+      .map(({ result }) => result),
+  );
+  const weakResults = new Set(weakFoldResults.map(({ result }) => result));
+  return results.filter((result) =>
+    !weakResults.has(result) || keptWeak.has(result));
+}
+
+// ---------------------------------------------------------------------------
+// Interleaving -- round-robin across providers for diversity
+// ---------------------------------------------------------------------------
+
+export function capSessionResultsPerChat(results: UnifiedResult[]): UnifiedResult[] {
+  const counts = new Map<string, number>();
+  return results.filter((result) => {
+    const sessionKey = result.session?.sessionKey;
+    if (!sessionKey) return true;
+    const count = counts.get(sessionKey) ?? 0;
+    if (count >= MAX_SESSION_RESULTS_PER_CHAT) return false;
+    counts.set(sessionKey, count + 1);
+    return true;
+  });
+}
+
+/** Treat a chat as one top-level result. Each selected chat receives its two
+ * best matches without consuming more result slots. Any unused top-level
+ * capacity is then shared round-robin as extra matches, up to the hard
+ * per-chat ceiling. */
+export function allocateGroupedSessionResults(
+  results: UnifiedResult[],
+  limit: number,
+): UnifiedResult[] {
+  const topLevelLimit = Math.max(0, Math.floor(limit));
+  if (topLevelLimit === 0) return [];
+
+  const sessionCandidates = new Map<string, UnifiedResult[]>();
+  for (const result of results) {
+    const sessionKey = result.session?.sessionKey;
+    if (!sessionKey) continue;
+    const candidates = sessionCandidates.get(sessionKey);
+    if (candidates) candidates.push(result);
+    else sessionCandidates.set(sessionKey, [result]);
+  }
+
+  const selected = new Set<UnifiedResult>();
+  const selectedSessionKeys: string[] = [];
+  const seenSessionKeys = new Set<string>();
+  let topLevelCount = 0;
+  for (const result of results) {
+    const sessionKey = result.session?.sessionKey;
+    if (sessionKey) {
+      if (seenSessionKeys.has(sessionKey)) continue;
+      seenSessionKeys.add(sessionKey);
+      if (topLevelCount >= topLevelLimit) continue;
+      selectedSessionKeys.push(sessionKey);
+      topLevelCount++;
+      continue;
+    }
+    if (topLevelCount >= topLevelLimit) continue;
+    selected.add(result);
+    topLevelCount++;
+  }
+
+  const selectedCounts = new Map<string, number>();
+  for (const sessionKey of selectedSessionKeys) {
+    const candidates = sessionCandidates.get(sessionKey) ?? [];
+    const baseCount = Math.min(DEFAULT_SESSION_RESULTS_PER_CHAT, candidates.length);
+    for (let index = 0; index < baseCount; index++) selected.add(candidates[index]);
+    selectedCounts.set(sessionKey, baseCount);
+  }
+
+  let spareCapacity = topLevelLimit - topLevelCount;
+  while (spareCapacity > 0) {
+    let expanded = false;
+    for (const sessionKey of selectedSessionKeys) {
+      if (spareCapacity <= 0) break;
+      const candidates = sessionCandidates.get(sessionKey) ?? [];
+      const count = selectedCounts.get(sessionKey) ?? 0;
+      if (count >= MAX_SESSION_RESULTS_PER_CHAT || count >= candidates.length) continue;
+      selected.add(candidates[count]);
+      selectedCounts.set(sessionKey, count + 1);
+      spareCapacity--;
+      expanded = true;
+    }
+    if (!expanded) break;
+  }
+
+  return results.filter((result) => selected.has(result));
+}
+
+export function interleaveResults(results: UnifiedResult[]): UnifiedResult[] {
+  // Group by base provider (fold:x -> fold, fts5:session -> fts5, etc.)
+  const groups = new Map<string, UnifiedResult[]>();
+  for (const r of results) {
+    const base = r.provider.split("+")[0].split(":")[0];
+    const group = groups.get(base) ?? [];
+    group.push(r);
+    groups.set(base, group);
+  }
+
+  // Sort each group by score descending
+  for (const group of groups.values()) {
+    group.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+  }
+
+  // Round-robin
+  const out: UnifiedResult[] = [];
+  const groupArrays = [...groups.values()];
+  let idx = 0;
+  while (groupArrays.some((g) => g.length > 0)) {
+    const group = groupArrays[idx % groupArrays.length];
+    if (group.length > 0) {
+      out.push(group.shift()!);
+    }
+    idx++;
+  }
+
+  return out;
+}

@@ -1,0 +1,813 @@
+/**
+ * The eight providers the `context_search` fan-out runs, the rendering of an
+ * FTS5 hit into a path and a snippet, and the score banding that trims one Fold
+ * source's rows.
+ *
+ * One function per backend -- FTS5, skills, tools, toolsets, flows, triggers,
+ * agents, Forge templates and one Fold source -- each returning the shared
+ * `UnifiedResult` shape, so the ranking above them does not care where a row
+ * came from. Split out of `context-search.ts` on 2026-08-30. Bodies verbatim.
+ */
+
+import {
+  listForgeTemplatesByCategory,
+  renderTemplateSection,
+  searchForgeTemplates,
+} from "../agents/forge/template-search.js";
+import {
+  arePromptCataloguesHidden,
+} from "../agents/prompt-config/config.js";
+import {
+  type AgentProfile,
+} from "../agents/registry/builtin-profiles.js";
+import {
+  getAllAgentProfiles,
+} from "../agents/registry/profiles.js";
+import {
+  resolveAgentSkillRole,
+} from "../agents/skills/agent-skill-role.js";
+import {
+  formatSearchableSkillLocation,
+} from "../agents/skills/output.js";
+import {
+  searchSkills,
+  type SearchableSkill,
+} from "../agents/skills/sync.js";
+import {
+  searchTools,
+} from "../agents/tools/registry/catalog.js";
+import {
+  searchToolsets,
+} from "../agents/tools/registry/toolsets.js";
+import {
+  getClientForSource,
+  type ContextSource,
+} from "../context-sources/service.js";
+import {
+  searchFlowRuntime,
+  type FlowRuntimeHit,
+} from "../flowdown/runtime-search.js";
+import {
+  searchFlows,
+  type SearchableFlow,
+} from "../flowdown/search.js";
+import {
+  type GateRunOptions,
+} from "../infra/request-gate.js";
+import {
+  type FoldSearchResult,
+} from "../knowledge/fold-client.js";
+import {
+  toChatReference,
+} from "../sessions/chat-reference.js";
+import {
+  getAgentWorkspaceIdSync,
+  workspaceGetDefault,
+} from "../workspaces/manager.js";
+import {
+  allocateGroupedSessionResults,
+} from "./context-search-rank.js";
+import {
+  filterProjectSkillShadows,
+  projectScopeIncludesFlow,
+  type ProjectContextSearchScope,
+} from "./context-search-scope.js";
+import {
+  ALL_FTS5_TYPES,
+  FOLD_BAND_WIDTH,
+  FOLD_HARD_CEILING,
+  FOLD_RAW_FETCH,
+  FOLD_SNIPPET_LENGTH,
+  MAX_SESSION_RESULTS_PER_CHAT,
+  SessionSearchLocator,
+  UnifiedResult,
+  projectScopeIncludesRuntimeHit,
+  truncate,
+} from "./context-search-shared.js";
+import {
+  filterSearchHitsForProject,
+} from "./project-membership.js";
+import {
+  querySearchIndex,
+  type SearchQueryResult,
+} from "./search-indexer.js";
+
+// ---------------------------------------------------------------------------
+// Provider implementations
+// ---------------------------------------------------------------------------
+
+export async function searchFts5(
+  keywords: string,
+  types: string[],
+  limit: number,
+  after?: string,
+  before?: string,
+  gateOpts?: GateRunOptions,
+  projectScope?: ProjectContextSearchScope,
+  projectSkillNames?: ReadonlySet<string>,
+): Promise<UnifiedResult[]> {
+  // Build filters
+  const filterParts: string[] = [];
+  if (types.length > 0 && types.length < ALL_FTS5_TYPES.length) {
+    const typeClause = types.map((t) => `type = "${t}"`).join(" OR ");
+    filterParts.push(types.length > 1 ? `(${typeClause})` : typeClause);
+  }
+  if (after) filterParts.push(`updated_at >= "${after}"`);
+  if (before) filterParts.push(`updated_at <= "${before}"`);
+
+  const filter = filterParts.length > 0 ? filterParts.join(" AND ") : undefined;
+
+  const result: SearchQueryResult = await querySearchIndex(
+    {
+      q: keywords,
+      filter,
+      // The multiplier feeds the per-chat grouping below, not the project filter --
+      // membership is pushed into the query so the ranking already runs inside the
+      // authorised set.
+      limit: Math.min(Math.max(limit * MAX_SESSION_RESULTS_PER_CHAT, limit), 200),
+      ...(projectScope
+        ? {
+          membership: {
+            sessions: [...projectScope.sessions],
+            workspaces: [...projectScope.workspaces],
+            jobs: [...projectScope.jobs],
+            agents: [...projectScope.agents],
+          },
+        }
+        : {}),
+    },
+    gateOpts,
+  );
+
+  const projectHits = projectScope
+    ? filterSearchHitsForProject(result.hits, projectScope)
+    : result.hits;
+  const unshadowedHits = filterProjectSkillShadows(projectHits, projectSkillNames);
+
+  const mappedHits = unshadowedHits
+    .map((hit) => {
+      const docType = (hit.type as string) ?? "";
+      const path = buildFts5Path(hit, docType);
+      const snippet = buildFts5Snippet(hit, docType);
+      const session = buildFts5SessionLocator(hit, docType);
+
+      // Skip results with no useful content
+      if (!snippet) return null;
+
+      return {
+        provider: "fts5",
+        type: docType,
+        path,
+        snippet,
+        ...(session ? { session } : {}),
+      } as UnifiedResult;
+    })
+    .filter((r): r is UnifiedResult => r !== null);
+
+  return allocateGroupedSessionResults(mappedHits, limit);
+}
+
+export async function searchSkillsProvider(
+  keywords: string,
+  limit: number,
+  workspaceDir?: string,
+  agentRole?: ReturnType<typeof resolveAgentSkillRole>,
+  hintedSkills?: Set<string>,
+  projectId?: string,
+  agentId?: string,
+): Promise<UnifiedResult[]> {
+  const results = await searchSkills(
+    keywords,
+    limit,
+    workspaceDir,
+    agentRole ?? undefined,
+    hintedSkills,
+    { projectId, workspaceDir, agentId },
+  );
+  return results.map((s: SearchableSkill) => ({
+    provider: "skills",
+    path: formatSearchableSkillLocation(s),
+    // Skill descriptions are the agent's signal for whether to load the skill --
+    // truncating them mid-sentence drops the trigger criteria ("Load when X")
+    // and forces a wasteful skills_load round-trip just to read what would
+    // have decided the call. Show the full text; whitespace still collapsed.
+    snippet: (s.description ?? "").replace(/\s+/g, " ").trim(),
+  }));
+}
+
+/**
+ * Toolset rows appended to the tools provider, capped at three.
+ *
+ * Named groups used to be listed in full in every base prompt. Searching for
+ * them instead means the group has to be findable from the same query that
+ * finds its members, so `searchToolsets` matches member tool names too.
+ *
+ * Three, and last in the bucket, because a toolset attaches EVERY schema it
+ * holds. The snippet says so: the common case is one tool, and an agent that
+ * loads a 20-tool group to call one of them has made the prompt worse, not
+ * better.
+ */
+export function toolsetResults(keywords: string): UnifiedResult[] {
+  // Only when the base-prompt tables are hidden. While the toolsets table is
+  // in every prompt, repeating the same groups in every search result is pure
+  // duplication -- the agent already has the full list in front of it. These
+  // rows exist to replace that table, not to sit alongside it.
+  if (!arePromptCataloguesHidden()) return [];
+  return searchToolsets(keywords, 3).map((set, i) => ({
+    provider: "tools",
+    type: "toolset",
+    path: `tools_load({ toolsets: ["${set.id}"] })`,
+    // The caveat rides the first row only. Repeating it under every group
+    // triples its cost and reads as boilerplate, which is how instructions
+    // get skimmed past.
+    snippet:
+      `TOOLSET ${set.id}, ${set.tools.length} tools -- ${truncate(set.description, 180)}` +
+      (i === 0
+        ? " (A toolset attaches every schema it holds. Need one tool? Load that tool by name instead.)"
+        : ""),
+  }));
+}
+
+export async function searchToolsProvider(
+  keywords: string,
+  limit: number,
+): Promise<UnifiedResult[]> {
+  const results = searchTools(keywords, limit);
+  return [
+    ...results.map((t) => ({
+      provider: "tools",
+      type: t.source, // "plugin" | "openclaw"
+      path: t.name,
+      snippet: truncate(t.description, 200),
+    })),
+    ...toolsetResults(keywords),
+  ];
+}
+
+export async function searchFlowsProvider(
+  keywords: string,
+  limit: number,
+  workspaceDir: string,
+  agentId: string,
+  projectScope?: ProjectContextSearchScope,
+): Promise<UnifiedResult[]> {
+  // Also search the default workspace's flows as a shared/global library.
+  // Agent-local hits get a boost inside searchFlows().
+  let globalWorkspacePath: string | undefined;
+  let globalWorkspaceId: string | undefined;
+  try {
+    const defaultWs = await workspaceGetDefault();
+    if (defaultWs?.localPath) globalWorkspacePath = defaultWs.localPath;
+    if (defaultWs?.id) globalWorkspaceId = defaultWs.id;
+  } catch {
+    // best effort -- a missing default workspace just means no global flows
+  }
+
+  const agentWorkspaceId = getAgentWorkspaceIdSync(agentId) ?? undefined;
+
+  const results = searchFlows(
+    keywords,
+    {
+      agentWorkspacePath: workspaceDir,
+      globalWorkspacePath,
+      agentWorkspaceId,
+      globalWorkspaceId,
+    },
+    limit,
+  );
+
+  return results
+    .filter((flow) => !projectScope || projectScopeIncludesFlow(
+      projectScope,
+      flow.workspaceId,
+      flow.name,
+    ))
+    .map((f: SearchableFlow) => {
+    const scope = f.isAgentLocal ? "agent" : "global";
+    // Direct-callable flows: surface the call signature in the path
+    // so a consuming agent reading the result sees both the flow name
+    // AND how to invoke it (no separate flow_describe round-trip just
+    // to learn whether it's callable). See plugin/skills/flowdown-invoke
+    // for the discover-then-call pattern.
+    const callTag = f.entryPointSummary ? ` ▶${f.entryPointSummary}` : "";
+    const wsTag = f.workspaceId ? `|ws:${f.workspaceId}` : "";
+    const fallbackSnippet = f.entryPointSummary
+      ? `direct-callable; use flow_runs_start({flowName, input}) or see flow_describe + flowdown-invoke`
+      : `(flow with ${f.stepNames.length} steps; run via Flowdown v2 compile/accept/run)`;
+    return {
+      provider: "flows",
+      type: "flow",
+      path: `${f.name}${callTag} [${scope}${wsTag}] -> ${f.path}`,
+      snippet: truncate(f.description || fallbackSnippet, 220),
+    };
+    });
+}
+
+export async function searchTriggersProvider(
+  keywords: string,
+  limit: number,
+  projectScope?: ProjectContextSearchScope,
+): Promise<UnifiedResult[]> {
+  const rawHits = await searchFlowRuntime(
+    keywords,
+    {},
+    projectScope ? Math.min(Math.max(limit * 4, limit), 200) : limit,
+  );
+  const hits = rawHits.filter((hit) => {
+    if (!projectScope) return true;
+    return projectScopeIncludesRuntimeHit(projectScope, hit);
+  }).slice(0, limit);
+  return hits.map((h: FlowRuntimeHit) => {
+    // Full workspaceId rather than an 8-char prefix -- agents reading the
+    // hit often need it verbatim for follow-up calls (flow_describe,
+    // flow_runs_start, provider lifecycle RPCs). The `*` sentinel for
+    // workspace-agnostic providers is preserved.
+    const wsTag = h.workspaceId === "*" ? "ws:*" : `ws:${h.workspaceId}`;
+    if (h.kind === "provider") {
+      const errTag = h.lastError ? ` ⚠ ${truncate(h.lastError, 60)}` : "";
+      const snippet = truncate(
+        h.description || `(${h.providerKind} provider, ${h.state}, no description)`,
+        220,
+      );
+      return {
+        provider: "triggers",
+        type: "provider",
+        score: h.score,
+        path: `provider:${h.name} [${h.providerKind}|${h.state}|${wsTag}]${errTag}`,
+        snippet,
+      };
+    }
+    // trigger subscription
+    const errTag = h.lastError ? ` ⚠ ${truncate(h.lastError, 60)}` : "";
+    const fireTag = h.fireCount > 0 ? ` fired:${h.fireCount}` : "";
+    const snippet = `${h.triggerType} -> ${truncate(h.binding, 120)}`;
+    return {
+      provider: "triggers",
+      type: "trigger",
+      score: h.score,
+      path: `trigger:${h.flowName} [${h.state}|${wsTag}]${fireTag}${errTag}`,
+      snippet,
+    };
+  });
+}
+
+export async function searchAgentsProvider(
+  keywords: string,
+  limit: number,
+  projectScope?: ProjectContextSearchScope,
+): Promise<UnifiedResult[]> {
+  const { tokenise, SYNONYMS, scoreAgent } = await import("../agents/forge/template-search.js");
+  const { isAgentSandboxed } = await import("../agents/sandbox/sandboxed-agents.js");
+  const { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } = await import("../agents/policy/system-agents.js");
+  const profiles = getAllAgentProfiles();
+  if (profiles.length === 0) return [];
+
+  const tokens = tokenise(keywords);
+  if (tokens.length === 0) return [];
+
+  const scored: Array<{ profile: AgentProfile; score: number }> = [];
+  for (const p of profiles) {
+    if (projectScope && !projectScope.agents.has(p.agentId)) continue;
+    // Don't surface coordinators/orchestrators as work targets.
+    if (p.role === "coordinator" || p.role === "orchestrator") continue;
+    // Nor the reserved system agents. The relay endpoint has no tools,
+    // skills or memory and cannot claim a task, report completion or reply;
+    // engram is reserved for memory maintenance. Both are listed by
+    // agents_list with `dispatchable: false`, and a routing search that
+    // still offered them would contradict that roster -- which is exactly
+    // how a coordinator ends up escalating a dispatch it cannot make.
+    if (p.agentId === PASSTHROUGH_AGENT_ID || p.agentId === ENGRAM_AGENT_ID) continue;
+    // Don't surface sandboxed (public/customer-facing) agents as work
+    // targets either. They run with a tight exclusive allowlist (no
+    // shell, no workspace browse) -- assigning them produces an
+    // immediate fail. Every agents_list entry still carries a `sandbox`
+    // flag so the operator can find and configure them, but routing
+    // searches treat them as "not an option".
+    if (isAgentSandboxed(p.agentId)) continue;
+    const score = scoreAgent(p, tokens, SYNONYMS);
+    if (score > 0) scored.push({ profile: p, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.profile.agentId.localeCompare(b.profile.agentId));
+
+  return scored.slice(0, Math.max(1, limit)).map(({ profile: p, score }) => {
+    const label = p.name || p.agentId;
+    const domain = p.domain ? `[${p.domain}]` : "";
+    const desc = truncate(p.strengths || p.description || "", 220);
+    return {
+      provider: "agents",
+      type: "agent",
+      score,
+      path: `${label} ${domain} (${p.agentId})`,
+      snippet: desc,
+    };
+  });
+}
+
+export async function searchForgeTemplatesProvider(
+  keywords: string,
+  limit: number,
+  options: { verbose?: boolean; relaxed?: boolean } = {},
+): Promise<UnifiedResult[]> {
+  const results = await searchForgeTemplates(keywords, limit, { relaxed: options.relaxed });
+
+  // Verbose zero-hit fallback: return the compact all-templates listing so
+  // the Forge matching flow always has a next move (reason over the full id
+  // list, re-search with different words, or offer build-from-scratch).
+  // Regular (non-verbose) searches stay strict: no match, no result.
+  if (results.length === 0 && options.verbose) {
+    const byCategory = await listForgeTemplatesByCategory();
+    if (byCategory.size === 0) return [];
+    const lines: string[] = [
+      "No template matched those keywords. Full catalogue below -- reason over it, re-search with different words, or offer build-from-scratch.",
+    ];
+    for (const cat of [...byCategory.keys()].sort()) {
+      const entries = byCategory
+        .get(cat)!
+        .map((t) => `\`${t.id}\`${t.name ? ` (${t.name})` : ""}`)
+        .join(", ");
+      lines.push(`- **${cat}**: ${entries}`);
+    }
+    return [
+      {
+        provider: "forge_templates",
+        type: "template",
+        path: `Forge templates -- no match for "${truncate(keywords, 80)}"`,
+        snippet: lines.join("\n"),
+      },
+    ];
+  }
+
+  return results.map(({ template: t, score }) => {
+    const namePart = t.name && t.name !== t.title ? `${t.name}, ${t.title}` : (t.title || t.name);
+    const path = t.category ? `${namePart} (${t.category.toLowerCase()})` : namePart;
+
+    // Verbose: the full catalogue section (multi-line markdown) -- the Forge
+    // matching flow reasons over these instead of a retired CATALOGUE.md read.
+    if (options.verbose) {
+      return {
+        provider: "forge_templates",
+        type: "template",
+        score,
+        path: truncate(path, 120),
+        snippet: renderTemplateSection(t),
+      };
+    }
+
+    const domainPrefix = t.domain ? `${t.domain} -- ` : "";
+    const sentence = firstSentence(t.description || "");
+    const body = truncate(`${domainPrefix}${sentence}`, 220);
+
+    const topSkills = [
+      ...(t.skills?.forceLoaded ?? []),
+      ...(t.skills?.hinted ?? []),
+    ].slice(0, 3);
+    const payload = { id: t.id, category: t.category, topSkills };
+
+    const snippet = `${body} | ${JSON.stringify(payload)}`;
+    return {
+      provider: "forge_templates",
+      type: "template",
+      score,
+      path: truncate(path, 120),
+      snippet: truncate(snippet, 380),
+    };
+  });
+}
+
+/**
+ * Normalise a caller-supplied date filter to a full RFC 3339 datetime for Fold's search API,
+ * which 422s on a bare date or a timezone-less datetime. The tool advertises bare ISO dates,
+ * so we expand them here rather than push the friction onto callers.
+ *
+ * Boundary semantics: a bare date maps to start-of-day UTC (T00:00:00Z). So
+ * `after: "2026-06-09"` includes that day onward, and `before: "2026-06-09"` excludes that
+ * day and anything later (the literal "before midnight on the 9th" reading). A full RFC 3339
+ * value is passed through unchanged; null/undefined is omitted by the caller.
+ */
+export function toRfc3339(value?: string): string | undefined {
+  if (!value) return undefined;
+  const v = value.trim();
+  if (!v) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return `${v}T00:00:00Z`;                    // date-only -> start of day UTC
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v)) return `${v}Z`; // datetime without tz -> assume UTC
+  if (/^\d+$/.test(v)) {                                                          // unix epoch (seconds or ms)
+    const n = Number(v);
+    return new Date(v.length > 10 ? n : n * 1000).toISOString();
+  }
+  return v;                                                                       // already RFC 3339 (or unknown) -> pass through
+}
+
+export function firstSentence(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  const dot = clean.search(/[.!?](\s|$)/);
+  if (dot === -1) return clean;
+  return clean.slice(0, dot + 1);
+}
+
+/** Format a Fold hit's line span as a `:start-end` (or `:start`) suffix. */
+export function foldLineRange(r: { line_start?: number; line_end?: number }): string {
+  if (r.line_start != null && r.line_end != null) return `:${r.line_start}-${r.line_end}`;
+  if (r.line_start != null) return `:${r.line_start}`;
+  return "";
+}
+
+export function foldSourceSlug(source: ContextSource): string {
+  const config = source.config as { slug?: string };
+  return config.slug?.trim() || source.name.trim();
+}
+
+export async function searchFoldSource(
+  source: ContextSource,
+  query: string,
+  softCap: number,
+  after?: string,
+  before?: string,
+  gateOpts?: GateRunOptions,
+): Promise<UnifiedResult[]> {
+  const client = await getClientForSource(source);
+  if (!client) return [];
+  const config = source.config as { slug?: string; projectId?: string };
+  const slug = foldSourceSlug(source);
+  // Durable UUID wins so a Fold-side rename cannot silently break recall.
+  // Legacy discovered rows may still have only the slug.
+  const foldProject = source.foldProjectId ?? config.projectId ?? config.slug ?? "";
+  if (!foldProject) return [];
+
+  // Fetch generously, then band-trim
+  const fetchLimit = Math.max(FOLD_RAW_FETCH, softCap);
+  const searchParams: { query: string; limit: number; after?: string; before?: string } = { query, limit: fetchLimit };
+  // Fold's search API requires RFC 3339 datetimes; a bare date 422s. Normalise here (the
+  // FTS5 path handles bare dates itself, so it is left untouched).
+  const foldAfter = toRfc3339(after);
+  const foldBefore = toRfc3339(before);
+  if (foldAfter) searchParams.after = foldAfter;
+  if (foldBefore) searchParams.before = foldBefore;
+
+  const { results } = await client.search(foldProject, searchParams, gateOpts);
+  const mapped = results.map((r: FoldSearchResult): UnifiedResult => {
+    const filePath = (r.metadata?.file_path as string) ?? "";
+    // Non-file memories fall back to the title but keep any line span Fold
+    // returned, so a ranged hit is never silently flattened.
+    const path = filePath
+      ? `${filePath}${foldLineRange(r)}`
+      : r.title
+        ? `${r.title}${foldLineRange(r)}`
+        : "";
+    const snippet = truncate(
+      r.content || r.snippet || r.title || "",
+      FOLD_SNIPPET_LENGTH,
+    );
+
+    // Same-file sibling sections the server grouped under this best hit
+    // (Fold >= 0.5.24). Don't dedupe them away -- surface each span so the
+    // agent knows the file matched in several places and can read them
+    // directly. Field is absent on older servers, so this is a safe no-op.
+    const sections = (r.related_sections ?? [])
+      .map((s) => {
+        const sectionSnippet = truncate(s.snippet || s.content || "", 80);
+        return {
+          range: foldLineRange(s) || (s.title ? `(${truncate(s.title, 40)})` : ""),
+          score: s.combined_score ?? s.score,
+          ...(sectionSnippet ? { snippet: sectionSnippet } : {}),
+        };
+      })
+      .filter((s) => s.range);
+
+    return {
+      provider: `fold:${slug}`,
+      score: r.combined_score ?? r.score,
+      path,
+      snippet,
+      ...(filePath ? { filePath } : {}),
+      ...(r.line_start != null ? { lineStart: r.line_start } : {}),
+      ...(r.line_end != null ? { lineEnd: r.line_end } : {}),
+      ...(sections.length > 0 ? { sections } : {}),
+    };
+  });
+
+  return bandTrim(mapped, softCap);
+}
+
+// ---------------------------------------------------------------------------
+// FTS5 path + snippet builders
+// ---------------------------------------------------------------------------
+
+export function stripHighlight(s: string): string {
+  return s.replace(/<\/?mark>/g, "");
+}
+
+export function nonEmptyHitString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+export function finiteHitNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+export function buildFts5SessionLocator(
+  hit: Record<string, unknown>,
+  docType: string,
+): SessionSearchLocator | undefined {
+  if (docType !== "session" && docType !== "session_message" && docType !== "compaction_report") {
+    return undefined;
+  }
+  const sessionKey = nonEmptyHitString(hit.session_key);
+  if (!sessionKey) return undefined;
+  const sessionTitle = nonEmptyHitString(hit.session_title) ?? nonEmptyHitString(hit.title);
+  const agentId = nonEmptyHitString(hit.agent_id);
+  const role = nonEmptyHitString(hit.message_role);
+  const entryId = nonEmptyHitString(hit.entry_id);
+  const entryTs = finiteHitNumber(hit.entry_ts);
+  const seq = finiteHitNumber(hit.seq);
+  const lineage = nonEmptyHitString(hit.lineage);
+  const turnNo = finiteHitNumber(hit.turn_no);
+  return {
+    sessionKey,
+    ...(sessionTitle ? { sessionTitle } : {}),
+    ...(agentId ? { agentId } : {}),
+    ...(role ? { role } : {}),
+    ...(entryId ? { entryId } : {}),
+    ...(entryTs !== undefined ? { entryTs } : {}),
+    ...(seq !== undefined ? { seq } : {}),
+    ...(lineage ? { lineage } : {}),
+    ...(turnNo !== undefined ? { turnNo } : {}),
+  };
+}
+
+export function buildFts5Path(hit: Record<string, unknown>, docType: string): string {
+  const title = (hit.title as string) ?? "";
+  const wsId = (hit.workspace_id as string) ?? "";
+  // Full UUIDs throughout -- the consumer often needs the id verbatim for
+  // follow-up tool calls (job_get, task_get, workspace_file fetches, etc.).
+  // Truncation saved a few visual chars but cost the consumer an extra
+  // lookup round-trip per follow-up.
+  const wsPrefix = wsId ? `ws:${wsId} ` : "";
+
+  switch (docType) {
+    case "job": {
+      const id = (hit.source_id as string) ?? (hit.job_id as string) ?? "";
+      return `job:${id}`;
+    }
+    case "task": {
+      const id = (hit.source_id as string) ?? (hit.task_id as string) ?? "";
+      const jobId = (hit.job_id as string) ?? "";
+      return jobId ? `task:${id} (job:${jobId})` : `task:${id}`;
+    }
+    case "session": {
+      const agentId = (hit.agent_id as string) ?? "";
+      const sessionKey = (hit.session_key as string) ?? "";
+      const sessionTitle = (hit.session_title as string) ?? title;
+      const ref = sessionKey ? toChatReference(sessionKey) : "chat";
+      const labels = [agentId, sessionTitle ? `"${sessionTitle.slice(0, 40)}"` : ""]
+        .filter(Boolean)
+        .join(", ");
+      return labels ? `${ref} (${labels})` : ref;
+    }
+    case "session_message": {
+      const agentId = (hit.agent_id as string) ?? "";
+      const sessionKey = (hit.session_key as string) ?? "";
+      const entryId = (hit.entry_id as string) ?? "";
+      const role = (hit.message_role as string) ?? "";
+      const hasLocator = Boolean(sessionKey && entryId);
+      const ref = sessionKey
+        ? toChatReference(sessionKey, hasLocator ? entryId : undefined)
+        : "chat";
+      const labels = [!hasLocator ? "no entry locator" : "", agentId, role]
+        .filter(Boolean)
+        .join("|");
+      return labels ? `${ref} (${labels})` : ref;
+    }
+    case "compaction_report": {
+      const sessionKey = (hit.session_key as string) ?? "";
+      const entryId = (hit.entry_id as string) ?? "";
+      const ref = sessionKey ? toChatReference(sessionKey, entryId) : "chat";
+      return `${ref} (compaction_report)`;
+    }
+    case "workspace_file": {
+      const wsPath = (hit.workspace_path as string) ?? "";
+      return `${wsPrefix}${wsPath || title}`;
+    }
+    case "agent": {
+      const id = (hit.source_id as string) ?? (hit.agent_id as string) ?? "";
+      return `agent:${id}`;
+    }
+    case "skill": {
+      const key = (hit.skill_key as string) ?? "";
+      return `skill:${key}`;
+    }
+    default:
+      return title || ((hit.source_id as string) ?? "");
+  }
+}
+
+export function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string {
+  // The search-indexer returns the match-centred, highlighted snippet under `_formatted`
+  // (e.g. `_formatted.body` from SQLite snippet()), NOT a top-level `hl_body`. Prefer that
+  // snippet so the agent sees text AROUND the match (a couple of lines), not the first chars
+  // of the raw body. Fall back to a legacy top-level `hl_body`, then the raw fields.
+  const formatted = (hit._formatted as Record<string, unknown> | undefined) ?? {};
+  const hlBody = stripHighlight((hit.hl_body as string) ?? (formatted.body as string) ?? "");
+  const hlSessionTitle = stripHighlight((hit.hl_session_title as string) ?? (formatted.session_title as string) ?? "");
+  const title = (hit.title as string) ?? "";
+  const body = (hit.body as string) ?? "";
+  const sessionTitle = (hit.session_title as string) ?? "";
+
+  switch (docType) {
+    case "job":
+      return truncate(title || hlBody || body, 180);
+    case "task": {
+      const agentId = (hit.agent_id as string) ?? "";
+      const desc = truncate(title || hlBody || body, 160);
+      return agentId ? `${desc} (agent: ${agentId})` : desc;
+    }
+    case "session":
+      return truncate(hlSessionTitle || sessionTitle || title || hlBody, 160);
+    case "session_message": {
+      // Skip tool result messages -- intermediate computation, not knowledge
+      const role = (hit.message_role as string) ?? "";
+      if (/^tool/i.test(role)) return "";
+
+      const content = hlBody || body;
+      if (!content || content.length < 10) return "";
+
+      const trimmed = content.trim();
+      // Skip tool result noise patterns
+      if (/^toolResult\s#/i.test(trimmed)) return "";
+      if (/^(assistant|user)\s#\d+\s\(agent:/i.test(trimmed)) return "";
+      // Skip framing/injection prefixes (chat context, subagent context, timestamps)
+      if (/^\[(Chat messages|Subagent Context|Current message|Sat|Sun|Mon|Tue|Wed|Thu|Fri)\b/i.test(trimmed)) return "";
+
+      // A couple of lines of context around the match (not just one line).
+      return truncate(trimmed, 240);
+    }
+    case "compaction_report":
+      return truncate(hlBody || body || title, 240);
+    case "workspace_file":
+      return truncate(title || hlBody || body, 160);
+    case "agent":
+      return truncate(hlBody || body || title, 180);
+    case "skill":
+      return truncate(hlBody || body || title, 180);
+    default:
+      return truncate(title || hlBody || body, 180);
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+// Score banding -- dynamic result trimming based on score distribution
+// ---------------------------------------------------------------------------
+
+/**
+ * Group results into bands by score proximity, then return complete bands
+ * until the soft cap is reached. Never splits a band mid-way -- if adding
+ * the next band exceeds the cap, include it anyway and stop.
+ *
+ * Results without scores are placed in their own band at the end.
+ */
+export function bandTrim(results: UnifiedResult[], softCap: number): UnifiedResult[] {
+  if (results.length === 0) return results;
+
+  // Separate scored from unscored
+  const scored = results.filter((r) => r.score != null);
+  const unscored = results.filter((r) => r.score == null);
+
+  // Sort scored descending
+  scored.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+
+  if (scored.length === 0) {
+    return unscored.slice(0, Math.min(softCap, FOLD_HARD_CEILING));
+  }
+
+  // Group into bands: new band when gap > FOLD_BAND_WIDTH
+  const bands: UnifiedResult[][] = [];
+  let currentBand: UnifiedResult[] = [scored[0]];
+
+  for (let i = 1; i < scored.length; i++) {
+    const gap = (currentBand[0].score ?? 0) - (scored[i].score ?? 0);
+    if (gap > FOLD_BAND_WIDTH) {
+      bands.push(currentBand);
+      currentBand = [scored[i]];
+    } else {
+      currentBand.push(scored[i]);
+    }
+  }
+  bands.push(currentBand);
+
+  // Return complete bands until soft cap, never splitting a band
+  const out: UnifiedResult[] = [];
+  for (const band of bands) {
+    if (out.length >= softCap) break;
+    out.push(...band);
+    if (out.length >= FOLD_HARD_CEILING) break;
+  }
+
+  // Append unscored up to ceiling
+  const remaining = FOLD_HARD_CEILING - out.length;
+  if (remaining > 0 && unscored.length > 0) {
+    out.push(...unscored.slice(0, remaining));
+  }
+
+  return out;
+}
