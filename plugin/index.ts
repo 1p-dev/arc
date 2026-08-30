@@ -35,7 +35,6 @@ import { registerPromptConfigRpcs } from "./src/rpc/prompt-config.js";
 import { registerFoldRpcs } from "./src/rpc/fold.js";
 import { registerFlowdownUiRpcs } from "./src/rpc/flowdown-ui.js";
 import { registerSkillsRpcs } from "./src/rpc/skills.js";
-import { registerSearchAndEventsRpcs } from "./src/rpc/search-events.js";
 import { registerStatusRpcs } from "./src/rpc/status.js";
 import {
   registerProjectAvatarRpcs,
@@ -575,8 +574,8 @@ const teamOrchestration = {
     // -----------------------------------------------------------------------
     registerPromptConfigRpcs(api);
 
-    // orchestration.events.* + search.* moved to src/rpc/search-events.ts.
-    registerSearchAndEventsRpcs(api);
+    // orchestration.events.* + search.* are CORE handlers now
+    // (easyclaw/src/gateway/server-methods/search-events.ts, chunk 20).
 
     // fold.* gateway methods moved to src/rpc/fold.ts.
     registerFoldRpcs(api);

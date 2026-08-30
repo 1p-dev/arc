@@ -1,45 +1,43 @@
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-
-import { getReindexSchedulerStats } from "easy/plugin-sdk/easy-search";
+/**
+ * `orchestration.events.*` and `search.index.*` / `search.query`: the domain
+ * event tail and the control + read surface for the FTS5 search indexer.
+ *
+ * Two small groups that share one backing module. `orchestration.events.since`
+ * and `.cursor` page the domain event store for the UI's live activity feed and
+ * the `/events` debug surface; `search.index.status`, `.reindexFull` and
+ * `search.query` front the indexer client.
+ *
+ * Moved from the plugin in plugin-migration chunk 20; the bodies are the
+ * plugin's, and all five keep the WRITE scope they resolved to as unclassified
+ * plugin registrations (`method-scopes.ts`).
+ *
+ * `search.query`'s project path is the one with judgement in it: the membership
+ * goes INTO the indexer's query so ranking and limiting happen inside the
+ * authorised set, and the over-fetch and post-filter below it stay as the
+ * safety net for an older indexer that fell back to an unscoped GET.
+ */
+import {
+  getLatestDomainEventSeq,
+  listDomainEventsSince,
+} from "../../infra/domain-events/store.js";
+import type { DomainEventType } from "../../infra/domain-events/types.js";
+import { projectMembershipSet } from "../../projects/store.js";
+import { sessionIndexProjectMembershipSet } from "../../chat-catalog/session-index.js";
+import { getReindexSchedulerStats } from "../../events/init.js";
 import {
   getSearchIndexerStatus,
   querySearchIndex,
   triggerSearchIndexerFullReindex,
   type SearchQueryParams,
-} from "easy/plugin-sdk/easy-search";
-import {
-  getLatestDomainEventSeq,
-  listDomainEventsSince,
-} from "easy/plugin-sdk/easy-domain-events";
-import type { DomainEventType } from "easy/plugin-sdk/easy-domain-events";
-import { projectMembershipSet } from "easy/plugin-sdk/projects";
-import { sessionIndexProjectMembershipSet } from "easy/plugin-sdk/easy-session-index";
-
-/**
- * The project-membership policy and the filter it feeds are the gateway's
- * (`easyclaw/src/search/project-membership.ts`), reached through the seam.
- * Re-exported here so the consumers that bind them through this module did not
- * have to change.
- */
+} from "../../search/search-indexer.js";
 import {
   filterSearchHitsForProject,
   type ProjectSearchMembership,
-} from "easy/plugin-sdk/easy-search";
+} from "../../search/project-membership.js";
+import type { GatewayRequestHandlers } from "./types.js";
 
-export { filterSearchHitsForProject, type ProjectSearchMembership };
-
-/**
- * Register the two small but related RPC groups that share the
- * `src/events/` backing module:
- *   - orchestration.events.since / .cursor — domain event tail (used by
- *     the UI's live activity feed and the `/events` debug surface)
- *   - search.index.status / .reindexFull / .query — control + read for
- *     the workspace search indexer
- *
- * Five handlers, all thin wrappers around `src/events/*` helpers.
- */
-export function registerSearchAndEventsRpcs(api: OpenClawPluginApi): void {
-  api.registerGatewayMethod("orchestration.events.since", async ({ params, respond }: any) => {
+export const searchEventsHandlers: GatewayRequestHandlers = {
+  "orchestration.events.since": async ({ params, respond }: any) => {
     try {
       const { cursor, limit, types } = (params ?? {}) as {
         cursor?: number;
@@ -56,18 +54,18 @@ export function registerSearchAndEventsRpcs(api: OpenClawPluginApi): void {
     } catch (error) {
       respond(false, { error: "events_read_failed", message: error instanceof Error ? error.message : String(error) });
     }
-  });
+  },
 
-  api.registerGatewayMethod("orchestration.events.cursor", async ({ respond }: any) => {
+  "orchestration.events.cursor": async ({ respond }: any) => {
     try {
       const cursor = await getLatestDomainEventSeq();
       respond(true, { cursor });
     } catch (error) {
       respond(false, { error: "events_cursor_failed", message: error instanceof Error ? error.message : String(error) });
     }
-  });
+  },
 
-  api.registerGatewayMethod("search.index.status", async ({ respond }: any) => {
+  "search.index.status": async ({ respond }: any) => {
     try {
       const result = await getSearchIndexerStatus();
       const schedulerStats = getReindexSchedulerStats();
@@ -75,9 +73,9 @@ export function registerSearchAndEventsRpcs(api: OpenClawPluginApi): void {
     } catch (error) {
       respond(false, { error: "search_index_status_failed", message: error instanceof Error ? error.message : String(error) });
     }
-  });
+  },
 
-  api.registerGatewayMethod("search.index.reindexFull", async ({ respond }: any) => {
+  "search.index.reindexFull": async ({ respond }: any) => {
     try {
       const result = await triggerSearchIndexerFullReindex();
       if (!result.ok) {
@@ -88,9 +86,9 @@ export function registerSearchAndEventsRpcs(api: OpenClawPluginApi): void {
     } catch (error) {
       respond(false, { error: "search_index_reindex_failed", message: error instanceof Error ? error.message : String(error) });
     }
-  });
+  },
 
-  api.registerGatewayMethod("search.query", async ({ params, respond }: any) => {
+  "search.query": async ({ params, respond }: any) => {
     try {
       const { q, type, filter, limit, offset, sort, projectId } = (params ?? {}) as SearchQueryParams;
       const requestedLimit = Math.min(Math.max(1, Math.trunc(limit ?? 20)), 200);
@@ -135,5 +133,5 @@ export function registerSearchAndEventsRpcs(api: OpenClawPluginApi): void {
     } catch (error) {
       respond(false, { error: "search_query_failed", message: error instanceof Error ? error.message : String(error) });
     }
-  });
-}
+  },
+};

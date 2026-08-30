@@ -143,6 +143,13 @@ const ADVERTISED = [
   "node.rename",
   "observe.session.get",
   "observe.sessions.list",
+  // The domain-event tail and the search-indexer surface below, core handlers
+  // since plugin-migration chunk 20. All five were already in the live frame as
+  // plugin registrations; becoming core handlers moves them from that bucket
+  // into this derived one, so the set the frame carries is unchanged and this
+  // list grows by five.
+  "orchestration.events.cursor",
+  "orchestration.events.since",
   // The operator inbox, plugin-migration chunk 16. All eleven were already in
   // the live frame as plugin registrations; becoming core handlers moves them
   // from that bucket into this derived one, so the set the frame carries is
@@ -211,6 +218,10 @@ const ADVERTISED = [
   "routing.session.set",
   "routing.set",
   "routing.test",
+  // Chunk 20, with the orchestration.events pair above.
+  "search.index.reindexFull",
+  "search.index.status",
+  "search.query",
   "secrets.reload",
   "secrets.resolve",
   "send",

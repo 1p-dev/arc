@@ -304,6 +304,16 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "project.entity.created",
     "project.entity.deleted",
     "project.entities.reconcile",
+    // The domain-event tail and the search-indexer surface, moved out of the
+    // plugin in chunk 20. WRITE for the same reason as the workspace block
+    // above: it is what these resolved to as unclassified plugin
+    // registrations, so listing them keeps the gate identical. Three of the
+    // five read only, and classifying those as READ would LOOSEN access.
+    "orchestration.events.since",
+    "orchestration.events.cursor",
+    "search.index.status",
+    "search.index.reindexFull",
+    "search.query",
     "session_index.setProject",
     "session_index.assignInitial",
     // The rest of the session index and the typed Trash (plugin-migration

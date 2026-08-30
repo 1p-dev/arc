@@ -13,7 +13,7 @@ vi.mock("../../easyclaw/src/search/search-indexer.js", () => ({
 
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
-import { registerSearchAndEventsRpcs } from "../../plugin/src/rpc/search-events.js";
+import { searchEventsHandlers } from "../../easyclaw/src/gateway/server-methods/search-events.js";
 import { sessionIndexSetProjectId } from "../../easyclaw/src/chat-catalog/session-index.js";
 
 let directory: string;
@@ -31,13 +31,8 @@ afterEach(() => {
 });
 
 function searchHandler(): (request: any) => Promise<void> {
-  const methods = new Map<string, (request: any) => Promise<void>>();
-  registerSearchAndEventsRpcs({
-    registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
-      methods.set(name, handler);
-    },
-  } as any);
-  return methods.get("search.query")!;
+  // A core handler now, not a plugin registration: the table IS the surface.
+  return searchEventsHandlers["search.query"] as (request: any) => Promise<void>;
 }
 
 describe("project-scoped search.query RPC", () => {
