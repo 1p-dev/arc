@@ -57,8 +57,6 @@ emits both keys for one target. The pair lives in `src/canon/env-names.ts`
   Add a public SDK subpath when a new seam is needed.
 - No prototype-mutation class composition; use explicit inheritance or helper
   composition.
-- A2UI bundle hash (`src/canvas-host/a2ui/.bundle.hash`) is generated — only
-  regenerate via `pnpm canvas:a2ui:bundle`.
 - Messaging channels: when refactoring shared logic (routing, allowlists,
   pairing, command gating), consider all channels — core (`src/telegram`,
   `src/web` WhatsApp, `src/channels`, `src/routing`) and `extensions/*`.

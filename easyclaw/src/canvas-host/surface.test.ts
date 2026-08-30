@@ -1,10 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-// Pre-move home of the canvas-surface exports. The Canvas A2UI removal deletes
-// `a2ui.ts`; the three exports below are the canvas HOST's, not A2UI's, and move
-// verbatim to `./surface.js`. This import specifier is the one line that change
-// is allowed to touch.
-import { CANVAS_HOST_PATH, CANVAS_WS_PATH, injectCanvasLiveReload } from "./a2ui.js";
+import { CANVAS_HOST_PATH, CANVAS_WS_PATH, injectCanvasLiveReload } from "./surface.js";
 
 // The injected script is served inside every canvas HTML page a node WebView
 // loads, so its bytes are a contract with the shipped phone apps. sha256 of the

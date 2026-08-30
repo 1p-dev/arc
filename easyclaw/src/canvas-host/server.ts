@@ -16,13 +16,8 @@ import { isTruthyEnvValue } from "../infra/env.js";
 import { detectMime } from "../media/mime.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { ensureDir, resolveUserPath } from "../utils.js";
-import {
-  CANVAS_HOST_PATH,
-  CANVAS_WS_PATH,
-  handleA2uiHttpRequest,
-  injectCanvasLiveReload,
-} from "./a2ui.js";
 import { normalizeUrlPath, resolveFileWithinRoot } from "./file-resolver.js";
+import { CANVAS_HOST_PATH, CANVAS_WS_PATH, injectCanvasLiveReload } from "./surface.js";
 
 type ChokidarWatch = typeof import("chokidar").watch;
 
@@ -459,9 +454,6 @@ export async function startCanvasHost(opts: CanvasHostServerOpts): Promise<Canva
       return;
     }
     void (async () => {
-      if (await handleA2uiHttpRequest(req, res)) {
-        return;
-      }
       if (await handler.handleHttpRequest(req, res)) {
         return;
       }

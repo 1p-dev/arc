@@ -5,14 +5,13 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { resolveToolDisplay } from "./tool-display.js";
 
-// The shared tool-display map is the only file the Swift/Kotlin app tree ever
-// shared with the gateway. The Canvas A2UI removal deletes `easyclaw/apps/`, so
-// the map moves beside its override sibling in this directory. These pins say
-// its BYTES and every display it resolves are identical on both sides of that
-// move: the path literal below is the one line the move is allowed to change.
+// The shared tool-display map came from the Swift/Kotlin app tree, the only file
+// `easyclaw/apps/` shared with the gateway. It now lives beside its override
+// sibling here; these pins say its BYTES and every display it resolves are
+// identical to what the app tree held.
 const SHARED_TOOL_DISPLAY_PATH = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  "../../apps/shared/OpenClawKit/Sources/OpenClawKit/Resources/tool-display.json",
+  "tool-display.json",
 );
 
 // sha256 of the file's bytes, recorded 2026-08-30 before the move.
@@ -27,7 +26,11 @@ type DisplaySpec = {
   actions?: Record<string, DisplaySpec>;
 };
 
-function readSharedMap(): { version?: number; fallback?: DisplaySpec; tools: Record<string, DisplaySpec> } {
+function readSharedMap(): {
+  version?: number;
+  fallback?: DisplaySpec;
+  tools: Record<string, DisplaySpec>;
+} {
   const parsed = JSON.parse(fs.readFileSync(SHARED_TOOL_DISPLAY_PATH, "utf8")) as {
     version?: number;
     fallback?: DisplaySpec;
@@ -67,8 +70,7 @@ function renderResolvedSurface(): string {
 }
 
 // sha256 of renderResolvedSurface(), recorded 2026-08-30 before the move.
-const RESOLVED_SURFACE_SHA256 =
-  "c3ccbeecd9c1ac174e3dbed2c4dd27d4b6d6fa27c37cb725d9c8a88d9d1730fd";
+const RESOLVED_SURFACE_SHA256 = "c3ccbeecd9c1ac174e3dbed2c4dd27d4b6d6fa27c37cb725d9c8a88d9d1730fd";
 
 describe("shared tool-display map", () => {
   it("is byte-identical to the map recorded before the apps/ removal", () => {

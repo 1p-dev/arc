@@ -14,7 +14,7 @@ import {
   handleBrowserLoginHttpRequest,
   handleBrowserLoginUpgrade,
 } from "../browser/human-login.js";
-import { CANVAS_WS_PATH, handleA2uiHttpRequest } from "../canvas-host/a2ui.js";
+import { CANVAS_WS_PATH } from "../canvas-host/surface.js";
 import type { CanvasHostHandler } from "../canvas-host/server.js";
 import { loadConfig } from "../config/config.js";
 import {
@@ -1278,10 +1278,6 @@ export function createGatewayHttpServer(opts: {
             }
             return false;
           },
-        });
-        requestStages.push({
-          name: "a2ui",
-          run: () => handleA2uiHttpRequest(req, res),
         });
         requestStages.push({
           name: "canvas-http",

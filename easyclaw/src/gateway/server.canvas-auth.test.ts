@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
-import { A2UI_PATH, CANVAS_HOST_PATH, CANVAS_WS_PATH } from "../canvas-host/a2ui.js";
 import type { CanvasHostHandler } from "../canvas-host/server.js";
+import { CANVAS_HOST_PATH, CANVAS_WS_PATH } from "../canvas-host/surface.js";
 import { createAuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import { CANVAS_CAPABILITY_PATH_PREFIX } from "./canvas-capability.js";
@@ -260,11 +260,6 @@ describe("gateway canvas host auth", () => {
           expect(scopedCanvas.status).toBe(200);
           expect(await scopedCanvas.text()).toBe("ok");
 
-          const scopedA2ui = await fetch(
-            `http://${host}:${listener.port}${scopedCanvasPath(activeNodeCapability, `${A2UI_PATH}/`)}`,
-          );
-          expect([200, 503]).toContain(scopedA2ui.status);
-
           await expectWsConnected(`ws://${host}:${listener.port}${activeWsPath}`);
 
           clients.delete(activeNodeClient);
@@ -313,8 +308,14 @@ describe("gateway canvas host auth", () => {
         const res = await fetch(`http://127.0.0.1:${listener.port}${CANVAS_HOST_PATH}/`);
         expect(res.status).toBe(401);
 
-        const a2ui = await fetch(`http://127.0.0.1:${listener.port}${A2UI_PATH}/`);
-        expect(a2ui.status).toBe(401);
+        // The Canvas A2UI bundle and its route were removed (operator ruling
+        // 2026-08-30). `/__openclaw__/a2ui` is not a canvas path any more, so the
+        // canvas auth gate does not claim it (401 was the old answer) and nothing
+        // serves the A2UI page. What answers instead is whatever the gateway's
+        // ordinary chain does with an unknown path, which is not this lane's to pin.
+        const a2ui = await fetch(`http://127.0.0.1:${listener.port}/__openclaw__/a2ui/`);
+        expect(a2ui.status).not.toBe(401);
+        expect(await a2ui.text()).not.toContain("openclaw-a2ui-host");
 
         await expectWsRejected(`ws://127.0.0.1:${listener.port}${CANVAS_WS_PATH}`, {});
       },
