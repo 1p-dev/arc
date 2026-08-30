@@ -14,7 +14,8 @@ const PROSE_CHANNEL_PATTERNS: ReadonlyArray<{
 }> = [
   {
     channel: "email",
-    pattern: /\b(?:e-?mail|gmail|imap|mailbox)\b|\b(?:outlook|microsoft\s+365)\s+(?:mail|message|inbox)\b|\b(?:mail|message|inbox)\s+(?:from|in|via)\s+(?:outlook|microsoft\s+365)\b/i,
+    pattern:
+      /\b(?:e-?mail|gmail|imap|mailbox)\b|\b(?:outlook|microsoft\s+365)\s+(?:mail|message|inbox)\b|\b(?:mail|message|inbox)\s+(?:from|in|via)\s+(?:outlook|microsoft\s+365)\b/i,
   },
   { channel: "telegram", pattern: /\btelegram\b/i },
   { channel: "whatsapp", pattern: /\bwhats\s*app\b/i },
@@ -23,22 +24,26 @@ const PROSE_CHANNEL_PATTERNS: ReadonlyArray<{
   { channel: "irc", pattern: /\birc\b/i },
   {
     channel: "signal",
-    pattern: /\bsignal\s+(?:app|message|chat|notification)\b|\b(?:message|chat|notification)\s+(?:from|on|via)\s+signal\b/i,
+    pattern:
+      /\bsignal\s+(?:app|message|chat|notification)\b|\b(?:message|chat|notification)\s+(?:from|on|via)\s+signal\b/i,
   },
   { channel: "imessage", pattern: /\bimessage\b|\bapple\s+messages?\b/i },
   {
     channel: "line",
-    pattern: /\bline\s+(?:app|message|chat|notification)\b|\b(?:message|chat|notification)\s+(?:from|on|via)\s+line\b/i,
+    pattern:
+      /\bline\s+(?:app|message|chat|notification)\b|\b(?:message|chat|notification)\s+(?:from|on|via)\s+line\b/i,
   },
   { channel: "googlechat", pattern: /\bgoogle\s+chat\b/i },
   {
     channel: "msteams",
-    pattern: /\b(?:(?:microsoft|ms)\s+teams|teams\s+(?:message|chat|notification)|(?:message|chat|notification)\s+(?:from|on|via)\s+(?:microsoft\s+)?teams)\b/i,
+    pattern:
+      /\b(?:(?:microsoft|ms)\s+teams|teams\s+(?:message|chat|notification)|(?:message|chat|notification)\s+(?:from|on|via)\s+(?:microsoft\s+)?teams)\b/i,
   },
   { channel: "webchat", pattern: /\bweb\s*chat\b|\bwebchat\b/i },
   {
     channel: "matrix",
-    pattern: /\bmatrix\s+(?:room|message|chat|notification)\b|\b(?:message|chat|notification)\s+(?:from|on|via)\s+matrix\b/i,
+    pattern:
+      /\bmatrix\s+(?:room|message|chat|notification)\b|\b(?:message|chat|notification)\s+(?:from|on|via)\s+matrix\b/i,
   },
   { channel: "mattermost", pattern: /\bmattermost\b/i },
   { channel: "voice-call", pattern: /\b(?:phone|voice)\s+call\b/i },
@@ -102,9 +107,10 @@ export function classifyFlowdownIngress(flow: ParsedFlow): FlowdownIngressProfil
   if (channelDeclared && externalTypes.has("event")) supportedKinds.add("channel");
   if (webhookDeclared) supportedKinds.add("webhook");
 
-  const unsupportedTypes = [...externalTypes]
-    .filter((type): type is "event" | "poller" => type === "poller"
-      || (type === "event" && !channelDeclared && !webhookDeclared));
+  const unsupportedTypes = [...externalTypes].filter(
+    (type): type is "event" | "poller" =>
+      type === "poller" || (type === "event" && !channelDeclared && !webhookDeclared),
+  );
   return {
     external: externalTypes.size > 0,
     readinessRequired: supportedKinds.size > 0,
@@ -122,28 +128,36 @@ export function flowdownIngressContractCoversProfile(
 ): boolean {
   if (!profile.readinessRequired) return true;
   if (!ingress) return false;
-  return profile.requirements.every((requirement) => ingress.some((entry) => {
-    if (requirement.kind !== entry.kind) return false;
-    if (requirement.kind === "channel" && entry.kind === "channel") {
-      // An unresolved transport must return to interactive pre-flight. Letting
-      // any concrete account satisfy it can authorise the wrong adapter.
-      return requirement.channel !== undefined
-        && matchesOptional(requirement.channel, entry.channel, true)
-        && matchesOptional(requirement.accountId, entry.accountId)
-        && matchesOptional(requirement.conversationId, entry.conversationId)
-        && matchesOptional(requirement.messageType, entry.messageType, true)
-        && (isWildcardSenderSet(entry.senderIds)
-          || (requirement.senderIds ?? []).every((senderId) => entry.senderIds.includes(senderId)));
-    }
-    if (requirement.kind === "webhook" && entry.kind === "webhook") {
-      return matchesOptional(requirement.name, entry.name, true)
-        && matchesOptional(requirement.providerId, entry.providerId)
-        && (requirement.expectedEventTypes ?? []).every((eventType) =>
-          entry.expectedEventTypes.some((candidate) =>
-            candidate.toLowerCase() === eventType.toLowerCase()));
-    }
-    return false;
-  }));
+  return profile.requirements.every((requirement) =>
+    ingress.some((entry) => {
+      if (requirement.kind !== entry.kind) return false;
+      if (requirement.kind === "channel" && entry.kind === "channel") {
+        // An unresolved transport must return to interactive pre-flight. Letting
+        // any concrete account satisfy it can authorise the wrong adapter.
+        return (
+          requirement.channel !== undefined &&
+          matchesOptional(requirement.channel, entry.channel, true) &&
+          matchesOptional(requirement.accountId, entry.accountId) &&
+          matchesOptional(requirement.conversationId, entry.conversationId) &&
+          matchesOptional(requirement.messageType, entry.messageType, true) &&
+          (isWildcardSenderSet(entry.senderIds) ||
+            (requirement.senderIds ?? []).every((senderId) => entry.senderIds.includes(senderId)))
+        );
+      }
+      if (requirement.kind === "webhook" && entry.kind === "webhook") {
+        return (
+          matchesOptional(requirement.name, entry.name, true) &&
+          matchesOptional(requirement.providerId, entry.providerId) &&
+          (requirement.expectedEventTypes ?? []).every((eventType) =>
+            entry.expectedEventTypes.some(
+              (candidate) => candidate.toLowerCase() === eventType.toLowerCase(),
+            ),
+          )
+        );
+      }
+      return false;
+    }),
+  );
 }
 
 function sourceIngressRequirements(
@@ -158,11 +172,17 @@ function sourceIngressRequirements(
         kind: "channel",
         channel: lowerString(trigger.raw.channel) ?? lowerString(filter.channel),
         accountId: stringValue(trigger.raw.accountId) ?? stringValue(filter.accountId),
-        senderIds: stringValues(trigger.raw.senderIds, trigger.raw.from, filter.senderIds, filter.from),
-        conversationId: stringValue(trigger.raw.conversationId)
-          ?? stringValue(trigger.raw.chatId)
-          ?? stringValue(filter.conversationId)
-          ?? stringValue(filter.chatId),
+        senderIds: stringValues(
+          trigger.raw.senderIds,
+          trigger.raw.from,
+          filter.senderIds,
+          filter.from,
+        ),
+        conversationId:
+          stringValue(trigger.raw.conversationId) ??
+          stringValue(trigger.raw.chatId) ??
+          stringValue(filter.conversationId) ??
+          stringValue(filter.chatId),
         messageType: lowerString(trigger.raw.messageType) ?? lowerString(filter.messageType),
       });
     }
@@ -185,15 +205,15 @@ function sourceIngressRequirements(
 
   for (const requirement of flow.requires) {
     if (
-      requirement.kind.toLowerCase() === "channel"
-      && triggerMentions(flow.trigger, requirement.name)
+      requirement.kind.toLowerCase() === "channel" &&
+      triggerMentions(flow.trigger, requirement.name)
     ) {
       requirements.push({ kind: "channel", channel: requirement.name.toLowerCase() });
     }
   }
   if (
-    externalTypes.has("event")
-    && !requirements.some((entry) => entry.kind === "channel" || entry.kind === "webhook")
+    externalTypes.has("event") &&
+    !requirements.some((entry) => entry.kind === "channel" || entry.kind === "webhook")
   ) {
     const requirement = proseChannelRequirement(flow.trigger);
     if (requirement) requirements.push(requirement);
@@ -204,29 +224,26 @@ function sourceIngressRequirements(
   return deduplicateRequirements(requirements);
 }
 
-function proseChannelRequirement(
-  trigger: string,
-): FlowdownSourceIngressRequirement | null {
+function proseChannelRequirement(trigger: string): FlowdownSourceIngressRequirement | null {
   const clause = activationClause(trigger);
-  const channels = PROSE_CHANNEL_PATTERNS
-    .map(({ channel, pattern }) => {
-      const match = pattern.exec(clause);
-      return match ? {
-        channel,
-        index: match.index,
-        distance: distanceToEventCue(clause, match.index, match[0].length),
-      } : null;
-    })
-    .filter((
-      entry,
-    ): entry is { channel: string; index: number; distance: number } => entry !== null)
+  const channels = PROSE_CHANNEL_PATTERNS.map(({ channel, pattern }) => {
+    const match = pattern.exec(clause);
+    return match
+      ? {
+          channel,
+          index: match.index,
+          distance: distanceToEventCue(clause, match.index, match[0].length),
+        }
+      : null;
+  })
+    .filter(
+      (entry): entry is { channel: string; index: number; distance: number } => entry !== null,
+    )
     .sort((left, right) => left.distance - right.distance || left.index - right.index);
   if (channels[0]) {
     return { kind: "channel", channel: channels[0].channel };
   }
-  return GENERIC_CHANNEL_TRIGGER_PATTERN.test(clause)
-    ? { kind: "channel" }
-    : null;
+  return GENERIC_CHANNEL_TRIGGER_PATTERN.test(clause) ? { kind: "channel" } : null;
 }
 
 function activationClause(trigger: string): string {
@@ -234,13 +251,11 @@ function activationClause(trigger: string): string {
     .split(/\r?\n/)
     .map((line) => line.trim().replace(/^[-*]\s+/, ""))
     .filter(Boolean);
-  const eventLine = lines.find((line) =>
-    analyseTriggerText(line).matches.includes("event"),
-  ) ?? lines[0] ?? trigger;
+  const eventLine =
+    lines.find((line) => analyseTriggerText(line).matches.includes("event")) ?? lines[0] ?? trigger;
   const conditional = ACTIVATION_CONDITION_PATTERN.exec(eventLine);
-  const activationText = conditional && conditional.index > 0
-    ? eventLine.slice(conditional.index)
-    : eventLine;
+  const activationText =
+    conditional && conditional.index > 0 ? eventLine.slice(conditional.index) : eventLine;
   return activationText.split(/[,;.](?:\s|$)/, 1)[0]?.trim() ?? activationText;
 }
 
@@ -268,10 +283,12 @@ function isChannelEventTrigger(trigger: ParsedFlow["triggers"][number]): boolean
   if (trigger.type.toLowerCase() !== "event") return false;
   const eventType = stringValue(trigger.raw.eventType)?.toLowerCase();
   const filter = plainObject(trigger.raw.filter);
-  return eventType === "channel.message"
-    || stringValue(trigger.raw.source)?.toLowerCase() === "channel"
-    || stringValue(filter.source)?.toLowerCase() === "channel"
-    || Boolean(stringValue(filter.channel));
+  return (
+    eventType === "channel.message" ||
+    stringValue(trigger.raw.source)?.toLowerCase() === "channel" ||
+    stringValue(filter.source)?.toLowerCase() === "channel" ||
+    Boolean(stringValue(filter.channel))
+  );
 }
 
 function isWebhookEventTrigger(trigger: ParsedFlow["triggers"][number]): boolean {
@@ -279,14 +296,16 @@ function isWebhookEventTrigger(trigger: ParsedFlow["triggers"][number]): boolean
   if (trigger.type.toLowerCase() !== "event") return false;
   const eventType = stringValue(trigger.raw.eventType)?.toLowerCase();
   const filter = plainObject(trigger.raw.filter);
-  return eventType === "webhook.fired"
-    || stringValue(trigger.raw.source)?.toLowerCase() === "webhook"
-    || stringValue(filter.source)?.toLowerCase() === "webhook";
+  return (
+    eventType === "webhook.fired" ||
+    stringValue(trigger.raw.source)?.toLowerCase() === "webhook" ||
+    stringValue(filter.source)?.toLowerCase() === "webhook"
+  );
 }
 
 function plainObject(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
+    ? (value as Record<string, unknown>)
     : {};
 }
 
@@ -299,7 +318,8 @@ function lowerString(value: unknown): string | undefined {
 }
 
 function stringValues(...values: unknown[]): string[] | undefined {
-  const entries = values.flatMap((value) => Array.isArray(value) ? value : [value])
+  const entries = values
+    .flatMap((value) => (Array.isArray(value) ? value : [value]))
     .filter((value): value is string => typeof value === "string" && Boolean(value.trim()))
     .map((value) => value.trim())
     .filter((value, index, all) => all.indexOf(value) === index);
@@ -313,13 +333,17 @@ function matchesOptional(
 ): boolean {
   if (required === undefined) return true;
   if (actual === undefined) return false;
-  return caseInsensitive
-    ? required.toLowerCase() === actual.toLowerCase()
-    : required === actual;
+  return caseInsensitive ? required.toLowerCase() === actual.toLowerCase() : required === actual;
 }
 
 function triggerMentions(trigger: string, capabilityName: string): boolean {
-  const haystack = trigger.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const needle = capabilityName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const haystack = trigger
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  const needle = capabilityName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
   return Boolean(needle) && ` ${haystack} `.includes(` ${needle} `);
 }

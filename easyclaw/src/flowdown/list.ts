@@ -15,10 +15,13 @@
 
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
+import { workspaceList } from "../workspaces/manager.js";
 import { parseFlow } from "./lib/parser.js";
 import { DEFAULT_FLOW_SHAPE, type FlowShape } from "./lib/types.js";
-import { workspaceList } from "../workspaces/manager.js";
-import { buildFlowTriggerSubscriptions, type FlowTriggerSubscription } from "./store/trigger-registry.js";
+import {
+  buildFlowTriggerSubscriptions,
+  type FlowTriggerSubscription,
+} from "./store/trigger-registry.js";
 
 // ---------------------------------------------------------------------------
 // Public shape
@@ -26,7 +29,7 @@ import { buildFlowTriggerSubscriptions, type FlowTriggerSubscription } from "./s
 
 export interface FlowTriggerSummary {
   subscriptionId: string;
-  type: string;           // cron | poller | event | webhook | manual | ...
+  type: string; // cron | poller | event | webhook | manual | ...
   state: "active" | "draft" | "disabled";
   declaration: Record<string, unknown>;
   registeredAt: number;
@@ -94,12 +97,14 @@ function walkFlowFiles(flowsDir: string): string[] {
 // Enumeration
 // ---------------------------------------------------------------------------
 
-export async function listFlows(params: {
-  workspaceId?: string;
-  /** Internal lifecycle path: include tombstoned declarations so an explicit
-   * re-registration can revive them. Operator-facing lists leave this false. */
-  includeUnregisteredTriggers?: boolean;
-} = {}): Promise<FlowSummary[]> {
+export async function listFlows(
+  params: {
+    workspaceId?: string;
+    /** Internal lifecycle path: include tombstoned declarations so an explicit
+     * re-registration can revive them. Operator-facing lists leave this false. */
+    includeUnregisteredTriggers?: boolean;
+  } = {},
+): Promise<FlowSummary[]> {
   const workspaces = await workspaceList();
   const out: FlowSummary[] = [];
 
@@ -154,9 +159,9 @@ export async function listFlows(params: {
             name: s.name,
             runFlows: s.keywords.RUN_FLOW.map((k) => k.target ?? "").filter(Boolean),
             runSkills: s.keywords.RUN_SKILL.map((k) => k.target ?? "").filter(Boolean),
-            runJobs: s.keywords.RUN_JOB
-              .map((k) => (k.text ?? "").replace(/^\*?\*?RUN\s+JOB:?\s*/i, "").trim())
-              .filter(Boolean),
+            runJobs: s.keywords.RUN_JOB.map((k) =>
+              (k.text ?? "").replace(/^\*?\*?RUN\s+JOB:?\s*/i, "").trim(),
+            ).filter(Boolean),
             hasWait: s.keywords.WAIT.length > 0,
             hasAskOperator: s.keywords.ASK_OPERATOR.length > 0,
           })),

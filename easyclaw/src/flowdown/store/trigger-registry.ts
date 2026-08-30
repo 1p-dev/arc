@@ -3,13 +3,13 @@ import nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { Cron } from "croner";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
-import type { TriggerDeclaration } from "../lib/types.js";
-import { inferTriggerType } from "../lib/triggerInference.js";
 import {
   computeFlowSourceHash,
   type FlowBuild,
   getLatestSuccessfulFlowBuild,
 } from "../builds/registry.js";
+import { inferTriggerType } from "../lib/triggerInference.js";
+import type { TriggerDeclaration } from "../lib/types.js";
 
 export type FlowTriggerRuntimeState = "active" | "draft" | "disabled" | "unregistered";
 
@@ -21,7 +21,7 @@ const SCHEDULE_TYPES = new Set(["cron", "schedule"]);
  * error so the list names the one repair.
  */
 export const UNSCHEDULED_CRON_TRIGGER_ERROR =
-  "unscheduled: the schedule trigger row has no cron expression. Add schedule: \"<minute hour day month weekday>\" (and timezone) to the manifest row and recompile.";
+  'unscheduled: the schedule trigger row has no cron expression. Add schedule: "<minute hour day month weekday>" (and timezone) to the manifest row and recompile.';
 
 /**
  * Whether a manifest row or a registered subscription declares a clock
@@ -37,10 +37,12 @@ export function isFlowScheduleDeclaration(value: unknown): boolean {
   const type = lowerString(declaration.type) ?? lowerString(value.type) ?? "";
   const eventType = lowerString(declaration.eventType) ?? "";
   const providerName = lowerString(declaration.providerName) ?? "";
-  return SCHEDULE_TYPES.has(kind)
-    || SCHEDULE_TYPES.has(type)
-    || eventType === "schedule.fired"
-    || providerName.startsWith("cron");
+  return (
+    SCHEDULE_TYPES.has(kind) ||
+    SCHEDULE_TYPES.has(type) ||
+    eventType === "schedule.fired" ||
+    providerName.startsWith("cron")
+  );
 }
 
 /**
@@ -55,10 +57,11 @@ export function flowScheduleFromDeclaration(
   if (!isPlainObject(value)) return null;
   const declaration = isPlainObject(value.declaration) ? value.declaration : value;
   const filter = isPlainObject(declaration.filter) ? declaration.filter : {};
-  const expression = trimmedString(declaration.schedule)
-    ?? trimmedString(declaration.cron)
-    ?? trimmedString(filter.cron)
-    ?? trimmedString(filter.schedule);
+  const expression =
+    trimmedString(declaration.schedule) ??
+    trimmedString(declaration.cron) ??
+    trimmedString(filter.cron) ??
+    trimmedString(filter.schedule);
   if (!expression) return null;
   const timezone = trimmedString(declaration.timezone) ?? trimmedString(filter.timezone);
   return timezone ? { expression, timezone } : { expression };
@@ -77,7 +80,7 @@ export const NO_BUILD_TRIGGER_ERROR =
  * schedule shapes were recognised, and says so.
  */
 export const UNRECOGNISED_TRIGGER_ROW_ERROR =
-  "unrecognised: the manifest trigger row is neither a schedule nor a channel, webhook, poller or event declaration, so it stays disabled. A schedule is { \"kind\": \"cron\", \"schedule\": \"<minute hour day month weekday>\", \"timezone\": \"<IANA name>\" }; external ingress carries an eventType. Fix the row and recompile.";
+  'unrecognised: the manifest trigger row is neither a schedule nor a channel, webhook, poller or event declaration, so it stays disabled. A schedule is { "kind": "cron", "schedule": "<minute hour day month weekday>", "timezone": "<IANA name>" }; external ingress carries an eventType. Fix the row and recompile.';
 
 const KNOWN_COMPILED_KINDS = new Set(["event", "webhook", "poller", "manual"]);
 
@@ -108,7 +111,7 @@ export function triggerRowDiagnostic(
 }
 
 const CANONICAL_SCHEDULE_ROW =
-  "A schedule row is { \"kind\": \"cron\", \"schedule\": \"<minute hour day month weekday>\", \"timezone\": \"<IANA name>\" }.";
+  'A schedule row is { "kind": "cron", "schedule": "<minute hour day month weekday>", "timezone": "<IANA name>" }.';
 
 /**
  * Acceptance-time check on a manifest's trigger rows. It runs only while a
@@ -218,25 +221,29 @@ export function buildFlowTriggerSubscriptions(params: {
   const hasAcceptedBuild = compiled.buildExists;
   const declarations = params.declarations ?? [];
   if (declarations.length > 0) {
-    return declarations.map((declaration, index) => subscriptionFromDeclaration({
+    return declarations.map((declaration, index) =>
+      subscriptionFromDeclaration({
+        ...params,
+        declaration,
+        index,
+        registeredAt,
+        defaultState: legacyDefaultState,
+        forceExternalStaging,
+        hasAcceptedBuild,
+      }),
+    );
+  }
+  if (!triggerText) return [];
+  return [
+    subscriptionFromPlainText({
       ...params,
-      declaration,
-      index,
+      triggerText,
       registeredAt,
       defaultState: legacyDefaultState,
       forceExternalStaging,
       hasAcceptedBuild,
-    }));
-  }
-  if (!triggerText) return [];
-  return [subscriptionFromPlainText({
-    ...params,
-    triggerText,
-    registeredAt,
-    defaultState: legacyDefaultState,
-    forceExternalStaging,
-    hasAcceptedBuild,
-  })];
+    }),
+  ];
 }
 
 function subscriptionsFromLatestAcceptedBuild(params: {
@@ -305,21 +312,23 @@ function subscriptionsFromAcceptedBuild(params: {
   if (rawSubscriptions.length === 0) return [];
 
   return rawSubscriptions
-    .map((raw, index) => subscriptionFromCompiledContract({
-      workspaceId: params.workspaceId,
-      flowName: params.flowName,
-      flowPath: params.flowPath,
-      contract: raw,
-      index,
-      registeredAt: params.registeredAt,
-    }))
+    .map((raw, index) =>
+      subscriptionFromCompiledContract({
+        workspaceId: params.workspaceId,
+        flowName: params.flowName,
+        flowPath: params.flowPath,
+        contract: raw,
+        index,
+        registeredAt: params.registeredAt,
+      }),
+    )
     .filter((subscription): subscription is FlowTriggerSubscription => Boolean(subscription));
 }
 
 export function getFlowTriggerState(id: string): FlowTriggerStateRow | null {
-  const row = getDb()
-    .prepare("SELECT * FROM flow_trigger_state WHERE id = ?")
-    .get(id) as FlowTriggerStateRow | undefined;
+  const row = getDb().prepare("SELECT * FROM flow_trigger_state WHERE id = ?").get(id) as
+    | FlowTriggerStateRow
+    | undefined;
   return row ?? null;
 }
 
@@ -397,8 +406,8 @@ export function registerFlowTriggerStatesForFlow(params: {
       : subscription.lastError
         ? { ...subscription, lastError: undefined }
         : subscription;
-    const unscheduled = diagnostic === UNSCHEDULED_CRON_TRIGGER_ERROR
-      || diagnostic === NO_BUILD_TRIGGER_ERROR;
+    const unscheduled =
+      diagnostic === UNSCHEDULED_CRON_TRIGGER_ERROR || diagnostic === NO_BUILD_TRIGGER_ERROR;
     return setFlowTriggerState({
       subscription: registeredSubscription,
       // Activation evidence is bound to one exact accepted build. A later
@@ -406,13 +415,13 @@ export function registerFlowTriggerStatesForFlow(params: {
       // its stable subscription id was active before. Schedules and internal
       // triggers keep the existing explicit/persisted-state behaviour, except
       // a schedule with nothing to fire on, which stays disabled and named.
-      state: requiresActivation || unscheduled
-        ? "disabled"
-        : params.state ?? (
-            persisted && persisted !== "unregistered"
+      state:
+        requiresActivation || unscheduled
+          ? "disabled"
+          : (params.state ??
+            (persisted && persisted !== "unregistered"
               ? persisted
-              : defaultFlowTriggerRegistrationState(registeredSubscription)
-          ),
+              : defaultFlowTriggerRegistrationState(registeredSubscription))),
     });
   });
 }
@@ -468,17 +477,17 @@ export function unregisterFlowTriggerStatesForFlow(params: {
   const now = Date.now();
   const result = params.workspaceId
     ? db
-      .prepare(
-        "UPDATE flow_trigger_state SET state = 'unregistered', updatedAt = ? " +
-        "WHERE workspaceId = ? AND flowName = ? AND state != 'unregistered'",
-      )
-      .run(now, params.workspaceId, params.flowName)
+        .prepare(
+          "UPDATE flow_trigger_state SET state = 'unregistered', updatedAt = ? " +
+            "WHERE workspaceId = ? AND flowName = ? AND state != 'unregistered'",
+        )
+        .run(now, params.workspaceId, params.flowName)
     : db
-      .prepare(
-        "UPDATE flow_trigger_state SET state = 'unregistered', updatedAt = ? " +
-        "WHERE flowName = ? AND state != 'unregistered'",
-      )
-      .run(now, params.flowName);
+        .prepare(
+          "UPDATE flow_trigger_state SET state = 'unregistered', updatedAt = ? " +
+            "WHERE flowName = ? AND state != 'unregistered'",
+        )
+        .run(now, params.flowName);
   let removed = Number(result.changes ?? 0);
 
   // Older registrations could be hydrated from source/build metadata without
@@ -487,11 +496,9 @@ export function unregisterFlowTriggerStatesForFlow(params: {
   // active on the next list call.
   const rows = params.workspaceId
     ? db
-      .prepare("SELECT id FROM flow_trigger_state WHERE workspaceId = ? AND flowName = ?")
-      .all(params.workspaceId, params.flowName)
-    : db
-      .prepare("SELECT id FROM flow_trigger_state WHERE flowName = ?")
-      .all(params.flowName);
+        .prepare("SELECT id FROM flow_trigger_state WHERE workspaceId = ? AND flowName = ?")
+        .all(params.workspaceId, params.flowName)
+    : db.prepare("SELECT id FROM flow_trigger_state WHERE flowName = ?").all(params.flowName);
   const persistedIds = new Set((rows as Array<{ id: string }>).map((row) => row.id));
   for (const subscription of params.subscriptions ?? []) {
     if (subscription.flowName !== params.flowName) continue;
@@ -546,11 +553,12 @@ function subscriptionFromDeclaration(params: {
   hasAcceptedBuild?: boolean;
 }): FlowTriggerSubscription {
   const raw = params.declaration.raw ?? {};
-  const type = typeof raw.type === "string"
-    ? raw.type
-    : typeof params.declaration.type === "string"
-      ? params.declaration.type
-      : "event";
+  const type =
+    typeof raw.type === "string"
+      ? raw.type
+      : typeof params.declaration.type === "string"
+        ? params.declaration.type
+        : "event";
   return hydrateSubscription({
     id: makeSubscriptionId(
       params.workspaceId,
@@ -589,7 +597,10 @@ function subscriptionFromCompiledContract(params: {
     // that row, so a roll changes what the trigger IS, never whether it is
     // on: a schedule left disabled stays disabled until someone enables it.
     adoptFlowTriggerState(
-      compiledSubscriptionId({ ...params, declaration: legacyCompiledContractDeclaration(params.contract) }),
+      compiledSubscriptionId({
+        ...params,
+        declaration: legacyCompiledContractDeclaration(params.contract),
+      }),
       id,
     );
   }
@@ -652,7 +663,9 @@ function legacyCompiledSubscriptionType(contract: Record<string, unknown>): stri
   return "event";
 }
 
-function compiledContractToDeclaration(contract: Record<string, unknown>): Record<string, unknown> | null {
+function compiledContractToDeclaration(
+  contract: Record<string, unknown>,
+): Record<string, unknown> | null {
   if (isFlowScheduleDeclaration(contract)) {
     // Every schedule shape lands on the one declaration the scheduler and the
     // UI read: `type: "cron"` with the expression under `schedule`. A row that
@@ -671,7 +684,9 @@ function compiledContractToDeclaration(contract: Record<string, unknown>): Recor
 }
 
 /** The declaration every compiled row produced before schedule shapes were recognised. */
-function legacyCompiledContractDeclaration(contract: Record<string, unknown>): Record<string, unknown> {
+function legacyCompiledContractDeclaration(
+  contract: Record<string, unknown>,
+): Record<string, unknown> {
   const kind = typeof contract.kind === "string" ? contract.kind.trim().toLowerCase() : "event";
   const eventType = typeof contract.eventType === "string" ? contract.eventType.trim() : undefined;
   const channel = typeof contract.channel === "string" ? contract.channel.trim() : undefined;
@@ -711,13 +726,15 @@ function hydrateSubscription(params: {
   const state = getFlowTriggerState(params.id);
   let persistedState = normaliseState(state?.state);
   if (
-    persistedState === "active"
-    && params.forceExternalStaging
-    && flowTriggerRequiresStagedActivation(params)
+    persistedState === "active" &&
+    params.forceExternalStaging &&
+    flowTriggerRequiresStagedActivation(params)
   ) {
-    getDb().prepare(
-      "UPDATE flow_trigger_state SET state = 'disabled', updatedAt = ? WHERE id = ? AND state = 'active'",
-    ).run(Date.now(), params.id);
+    getDb()
+      .prepare(
+        "UPDATE flow_trigger_state SET state = 'disabled', updatedAt = ? WHERE id = ? AND state = 'active'",
+      )
+      .run(Date.now(), params.id);
     persistedState = "disabled";
   }
   // Source-derived external subscriptions can exist before any artifact has
@@ -729,13 +746,14 @@ function hydrateSubscription(params: {
   const diagnostic = state?.lastError
     ? undefined
     : triggerRowDiagnostic(params, { hasAcceptedBuild: params.hasAcceptedBuild });
-  const inert = diagnostic === NO_BUILD_TRIGGER_ERROR || diagnostic === UNSCHEDULED_CRON_TRIGGER_ERROR;
-  const runtimeState = persistedState
-    ?? (inert ? "disabled" : params.defaultState)
-    ?? defaultFlowTriggerRegistrationState(params);
-  const registeredAt = state?.registeredAt && state.registeredAt > 0
-    ? state.registeredAt
-    : params.registeredAt;
+  const inert =
+    diagnostic === NO_BUILD_TRIGGER_ERROR || diagnostic === UNSCHEDULED_CRON_TRIGGER_ERROR;
+  const runtimeState =
+    persistedState ??
+    (inert ? "disabled" : params.defaultState) ??
+    defaultFlowTriggerRegistrationState(params);
+  const registeredAt =
+    state?.registeredAt && state.registeredAt > 0 ? state.registeredAt : params.registeredAt;
   return {
     id: params.id,
     subscriptionId: params.id,
@@ -755,8 +773,9 @@ function hydrateSubscription(params: {
 }
 
 function upsertFlowTriggerState(row: FlowTriggerStateRow): void {
-  getDb().prepare(
-    `INSERT INTO flow_trigger_state (
+  getDb()
+    .prepare(
+      `INSERT INTO flow_trigger_state (
       id, workspaceId, flowName, flowPath, state, fireCount,
       lastFiredAt, lastRunId, lastError, registeredAt, updatedAt
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -771,19 +790,20 @@ function upsertFlowTriggerState(row: FlowTriggerStateRow): void {
       lastError = excluded.lastError,
       registeredAt = excluded.registeredAt,
       updatedAt = excluded.updatedAt`,
-  ).run(
-    sql(row.id),
-    sql(row.workspaceId),
-    sql(row.flowName),
-    sql(row.flowPath),
-    sql(row.state),
-    sql(row.fireCount),
-    sql(row.lastFiredAt),
-    sql(row.lastRunId),
-    sql(row.lastError),
-    sql(row.registeredAt),
-    sql(row.updatedAt),
-  );
+    )
+    .run(
+      sql(row.id),
+      sql(row.workspaceId),
+      sql(row.flowName),
+      sql(row.flowPath),
+      sql(row.state),
+      sql(row.fireCount),
+      sql(row.lastFiredAt),
+      sql(row.lastRunId),
+      sql(row.lastError),
+      sql(row.registeredAt),
+      sql(row.updatedAt),
+    );
 }
 
 function normaliseState(value: unknown): FlowTriggerRuntimeState | null {
@@ -806,7 +826,12 @@ function legacyBuildMatchesCurrentFlow(
     : expected === actual;
 }
 
-function makeSubscriptionId(workspaceId: string, flowName: string, flowPath: string, key: string): string {
+function makeSubscriptionId(
+  workspaceId: string,
+  flowName: string,
+  flowPath: string,
+  key: string,
+): string {
   const hash = createHash("sha256")
     .update(`${workspaceId}\u0000${flowName}\u0000${flowPath}\u0000${key}`, "utf8")
     .digest("hex")
