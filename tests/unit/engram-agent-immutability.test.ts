@@ -11,7 +11,7 @@ import { setAgentToolConfig } from "easy/plugin-sdk/easy-tool-registry";
 import { teardownAgentRegistration } from "../../easyclaw/src/agents/registry/delete.js";
 import { registerPromptConfigRpcs } from "../../plugin/src/rpc/prompt-config.js";
 import { createAgentCreateTool } from "../../easyclaw/src/agents/registry/create.js";
-import { createAvatarSetTool } from "../../plugin/src/tools/avatar-set.js";
+import { createAvatarSetTool } from "../../easyclaw/src/agents/tools/avatar-set-tool.js";
 import { setAgentVoiceConfig } from "../../easyclaw/src/voice/config.js";
 
 describe("reserved Engram agent configuration", () => {

@@ -64,8 +64,10 @@ import {
 } from "easy/plugin-sdk/easy-knowledge";
 import { createSuggestionRecordTool } from "./tools/suggestion-record.js";
 import { createSandboxAgentEditTool } from "easy/plugin-sdk/easy-sandbox-tools";
-import { createAvatarSetTool } from "./tools/avatar-set.js";
-import { createAvatarBrowseTool } from "./tools/avatar-browse.js";
+import {
+  createAvatarBrowseTool,
+  createAvatarSetTool,
+} from "easy/plugin-sdk/easy-avatar-tools";
 import { createOnboardingCompleteTool } from "./tools/onboarding-complete.js";
 import { createVoiceCredentialSaveTool } from "easy/plugin-sdk/easy-voice";
 import { createAudioSayTool } from "easy/plugin-sdk/easy-voice";

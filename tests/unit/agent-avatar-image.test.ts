@@ -30,8 +30,10 @@ const transcodeControl = vi.hoisted(() => ({
  * bound is asserted through the argument, and how a transcoder honours it is
  * `branding-assets.test.ts`'s business.
  */
-vi.mock("easy/plugin-sdk/easy-branding", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-branding")>()),
+// The moved module imports `compressMaster` from the transcode module
+// directly, so a double on the branding seam is inert.
+vi.mock("../../easyclaw/src/branding/transcode.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   compressMaster: async (input: Buffer, maxEdge: number) => {
     transcodeControl.calls.push({ bytes: input.toString("utf8"), maxEdge });
     if (transcodeControl.fail) throw new Error("sharp failed");
@@ -42,7 +44,7 @@ vi.mock("easy/plugin-sdk/easy-branding", async (importOriginal) => ({
 import {
   clearAgentAvatarImageCacheForTests,
   loadAgentAvatarHttpImage,
-} from "../../plugin/src/agent-avatar-image.js";
+} from "../../easyclaw/src/agents/avatar-http-image.js";
 
 describe("agent avatar HTTP images", () => {
   let tempDir = "";

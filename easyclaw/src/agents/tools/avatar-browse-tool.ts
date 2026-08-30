@@ -28,9 +28,10 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { createHash } from "crypto";
-import { resolveAvatarPoolDir } from "easy/plugin-sdk/easy-paths";
-import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
-import { getConfigPath, getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
+import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
 
 type PoolGender = "male" | "female" | "androgynous";
 
@@ -50,26 +51,47 @@ interface AvatarPoolIndex {
 const MAX_LIMIT = 25;
 const DEFAULT_LIMIT = 10;
 
-let cachedIndex: AvatarPoolIndex | null = null;
+/**
+ * The pool is static per deploy, so both caches are read-through and a split
+ * across the plugin loader's two module graphs would cost one extra read
+ * rather than give a wrong answer. Held on the singleton anyway: it is free,
+ * and it makes "hashed once per process" true instead of nearly true.
+ */
+const cache = resolveGlobalSingleton(
+  Symbol.for("easy.agents.avatar-pool-cache"),
+  () => ({ index: null as AvatarPoolIndex | null, hashes: null as Map<string, string> | null }),
+);
+
+/**
+ * Drop both memoised reads. Needed because the cache is process-wide by
+ * design: `vi.resetModules()` gives a test a fresh module but NOT a fresh
+ * singleton, so a suite that changes the pool between cases would otherwise
+ * keep answering from the first one. Mirrors
+ * `clearAgentAvatarImageCacheForTests` on the sibling module.
+ */
+export function clearAvatarPoolCacheForTests(): void {
+  cache.index = null;
+  cache.hashes = null;
+}
 
 async function loadIndex(): Promise<AvatarPoolIndex> {
-  if (cachedIndex) return cachedIndex;
+  if (cache.index) return cache.index;
   try {
     const raw = await fs.readFile(path.join(resolveAvatarPoolDir(), "index.json"), "utf-8");
     const parsed = JSON.parse(raw) as AvatarPoolIndex;
-    cachedIndex = parsed && Array.isArray(parsed.avatars) ? parsed : { count: 0, avatars: [] };
+    cache.index = parsed && Array.isArray(parsed.avatars) ? parsed : { count: 0, avatars: [] };
   } catch {
-    cachedIndex = { count: 0, avatars: [] };
+    cache.index = { count: 0, avatars: [] };
   }
-  return cachedIndex;
+  return cache.index;
 }
 
 /** slug -> md5 of the bundled pool image. Pool files are static per deploy,
  *  so hash them once per process. */
-let cachedPoolHashes: Map<string, string> | null = null;
+
 
 async function poolHashes(index: AvatarPoolIndex): Promise<Map<string, string>> {
-  if (cachedPoolHashes) return cachedPoolHashes;
+  if (cache.hashes) return cache.hashes;
   const map = new Map<string, string>();
   const dir = resolveAvatarPoolDir();
   for (const a of index.avatars) {
@@ -80,7 +102,7 @@ async function poolHashes(index: AvatarPoolIndex): Promise<Map<string, string>> 
       // image missing on disk -- route would 404; leave unhashed
     }
   }
-  cachedPoolHashes = map;
+  cache.hashes = map;
   return map;
 }
 
@@ -92,7 +114,7 @@ async function liveAgentAvatarHashes(): Promise<Set<string>> {
   let list: Array<Record<string, any>> = [];
   try {
     const config = composeAgentsIntoConfig(
-      JSON.parse(await fs.readFile(getConfigPath(), "utf-8")),
+      JSON.parse(await fs.readFile(resolveEasyConfigPath(), "utf-8")),
     );
     if (Array.isArray(config?.agents?.list)) list = config.agents.list;
   } catch {
@@ -103,7 +125,7 @@ async function liveAgentAvatarHashes(): Promise<Set<string>> {
       const id = typeof agent?.id === "string" ? agent.id : undefined;
       if (!id) return;
       const workspace =
-        typeof agent.workspace === "string" ? agent.workspace : path.join(getWorkspacesDir(), id);
+        typeof agent.workspace === "string" ? agent.workspace : path.join(resolveEasyWorkspacesDir(), id);
       const avatarFile =
         typeof agent.identity?.avatar === "string" && agent.identity.avatar.trim()
           ? agent.identity.avatar.trim()

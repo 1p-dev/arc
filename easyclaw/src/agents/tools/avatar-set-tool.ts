@@ -6,12 +6,16 @@
  * Downloads the image if needed and writes it as avatar.webp to the agent's workspace.
  */
 
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
+import {
+  composeAgentsIntoConfig,
+  mutateConfigFile,
+  SKIP_WRITE,
+} from "../../config/mutate.js";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { getConfigPath, getWorkspacesDir } from "easy/plugin-sdk/easy-paths";
-import { resolveAvatarPoolDir } from "easy/plugin-sdk/easy-paths";
-import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
+import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
+import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 
 const AVATAR_FILENAME = "avatar.webp";
 
@@ -37,7 +41,7 @@ const AvatarSetInput = {
 
 async function readConfig(): Promise<Record<string, any> | null> {
   try {
-    return composeAgentsIntoConfig(JSON.parse(await fs.readFile(getConfigPath(), "utf-8")));
+    return composeAgentsIntoConfig(JSON.parse(await fs.readFile(resolveEasyConfigPath(), "utf-8")));
   } catch {
     return null;
   }
@@ -52,7 +56,7 @@ function findAgent(config: Record<string, any>, agentId: string): Record<string,
 function resolveWorkspace(agent: Record<string, any>, agentId: string): string {
   return typeof agent.workspace === "string"
     ? agent.workspace
-    : path.join(getWorkspacesDir(), agentId);
+    : path.join(resolveEasyWorkspacesDir(), agentId);
 }
 
 async function downloadImage(url: string): Promise<Buffer> {

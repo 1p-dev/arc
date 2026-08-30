@@ -19,7 +19,10 @@ import {
   handleProjectAvatarHttpRequest,
 } from "easy/plugin-sdk/easy-project-avatars";
 import { registerEasyAdminCompatibilityRoute } from "easy/plugin-sdk/easy-hosting";
-import { loadAgentAvatarHttpImage, type AgentAvatarHttpImage } from "../agent-avatar-image.js";
+import {
+  loadAgentAvatarHttpImage,
+  type AgentAvatarHttpImage,
+} from "easy/plugin-sdk/easy-avatar-tools";
 
 /**
  * Register every HTTP route the plugin owns:
