@@ -5,6 +5,8 @@ import * as nodeOs from "node:os";
 import * as nodeUrl from "node:url";
 import {
   configureFlowConnectionRuntime,
+  flowdownRuntimeJsCandidates,
+  flowdownRuntimeJsDirHoldsRuntime,
   dryOpenFlowVaultBindings,
   hasActiveArtifactRun,
   listFlowConnectionAdapterIds,
@@ -90,6 +92,71 @@ describe("resolveFlowdownRuntimeJsDir", () => {
         "js",
       ),
     );
+  });
+});
+
+describe("the runtime candidate ladder", () => {
+  const ctx = { moduleDir: "/opt/gw/easyclaw/src/flowdown/runtime", home: "/home/op", cwd: "/srv" };
+
+  /**
+   * The rung that answers on mai bare metal, where the plugin is installed as
+   * an extension under the operator's home rather than laid out by the image.
+   * The module-relative rungs cannot reach it there, and neither can the
+   * container rung, so this one is the whole answer -- and nothing covered it
+   * until now.
+   */
+  it("probes the bare-metal extension directory under $HOME", () => {
+    expect(flowdownRuntimeJsCandidates(ctx)).toContain(
+      "/home/op/.openclaw/extensions/team-orchestration/flowdown/runtime/js",
+    );
+  });
+
+  it("puts the image layout ahead of the home layout, and both ahead of the working directory", () => {
+    const rungs = flowdownRuntimeJsCandidates(ctx);
+    const image = rungs.indexOf("/app/team-orchestration/flowdown/runtime/js");
+    const home = rungs.indexOf(
+      "/home/op/.openclaw/extensions/team-orchestration/flowdown/runtime/js",
+    );
+    const cwd = rungs.indexOf("/srv/flowdown/runtime/js");
+    expect(image).toBeGreaterThanOrEqual(0);
+    expect(home).toBeGreaterThan(image);
+    expect(cwd).toBeGreaterThan(home);
+  });
+
+  it("keeps the four module-relative rungs first, and drops them outside a module graph", () => {
+    expect(flowdownRuntimeJsCandidates(ctx).slice(0, 4)).toEqual([
+      "/opt/gw/easyclaw/src/flowdown/runtime/flowdown/runtime/js",
+      "/opt/gw/easyclaw/src/flowdown/flowdown/runtime/js",
+      "/opt/gw/easyclaw/src/flowdown/runtime/js",
+      "/opt/gw/flowdown/runtime/js",
+    ]);
+    expect(flowdownRuntimeJsCandidates({ ...ctx, moduleDir: null })[0]).toBe(
+      "/app/team-orchestration/flowdown/runtime/js",
+    );
+  });
+
+  /**
+   * The ladder and the probe together, on a real tree where ONLY the
+   * bare-metal rung holds the runtime -- the mai case end to end.
+   */
+  it("resolves to the home rung when it is the only one that holds the runtime", () => {
+    const home = nodePath.join(tmpDir, "home");
+    const installed = nodePath.join(
+      home,
+      ".openclaw",
+      "extensions",
+      "team-orchestration",
+      "flowdown",
+      "runtime",
+      "js",
+    );
+    makeRuntimeDir(installed);
+    const rungs = flowdownRuntimeJsCandidates({
+      moduleDir: nodePath.join(tmpDir, "nowhere"),
+      home,
+      cwd: nodePath.join(tmpDir, "elsewhere"),
+    });
+    expect(rungs.find(flowdownRuntimeJsDirHoldsRuntime)).toBe(installed);
   });
 });
 

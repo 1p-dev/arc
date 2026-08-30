@@ -2144,16 +2144,28 @@ function resolveFlowdownCliPath(): string {
 // ---------------------------------------------------------------------------
 
 /** Locate the shipped runtime js package dir (the one exporting flowdown-runtime). */
-export function resolveFlowdownRuntimeJsDir(): string | null {
-  const fromEnv = process.env.FLOWDOWN_RUNTIME_JS_DIR;
-  if (fromEnv && nodeFs.existsSync(nodePath.join(fromEnv, "flowdown-runtime.mjs"))) return fromEnv;
-  const moduleDir = typeof __dirname === "string" ? __dirname : null;
-  const candidates = [
-    ...(moduleDir
+/**
+ * The ordered places the shipped Flowdown runtime is looked for, as data.
+ *
+ * Pure over its context so the ladder can be inspected and pinned rung by
+ * rung -- the resolution has now caused two incidents (#584, and the move of
+ * this module out of plugin/src), and both were failures of WHICH rung
+ * answered rather than of the probe itself. Order is significant: the first
+ * candidate that holds `flowdown-runtime.mjs` wins.
+ */
+export function flowdownRuntimeJsCandidates(context: {
+  /** The directory this module is loaded from, or null outside a CJS graph. */
+  moduleDir: string | null;
+  /** `$HOME`; the bare-metal install lives under it. */
+  home: string;
+  cwd: string;
+}): string[] {
+  return [
+    ...(context.moduleDir
       ? [
-          nodePath.resolve(moduleDir, "flowdown", "runtime", "js"),
-          nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "js"),
-          nodePath.resolve(moduleDir, "..", "..", "flowdown", "runtime", "js"),
+          nodePath.resolve(context.moduleDir, "flowdown", "runtime", "js"),
+          nodePath.resolve(context.moduleDir, "..", "flowdown", "runtime", "js"),
+          nodePath.resolve(context.moduleDir, "..", "..", "flowdown", "runtime", "js"),
           // This module sits at easyclaw/src/flowdown/runtime, so the
           // repository's own flowdown/runtime/js is four levels up. Without
           // this rung the module-relative probes stopped reaching it when the
@@ -2161,12 +2173,15 @@ export function resolveFlowdownRuntimeJsDir(): string | null {
           // whatever the working directory happened to be -- which is how
           // #584 went wrong. Harmless in a bundle, where it resolves above
           // the image root and simply does not exist.
-          nodePath.resolve(moduleDir, "..", "..", "..", "..", "flowdown", "runtime", "js"),
+          nodePath.resolve(context.moduleDir, "..", "..", "..", "..", "flowdown", "runtime", "js"),
         ]
       : []),
+    // The container layout.
     nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "js"),
+    // The bare-metal layout: an extension installed under the operator's home.
+    // This is the rung that answers on mai.
     nodePath.resolve(
-      process.env.HOME ?? "",
+      context.home,
       ".openclaw",
       "extensions",
       "team-orchestration",
@@ -2174,12 +2189,26 @@ export function resolveFlowdownRuntimeJsDir(): string | null {
       "runtime",
       "js",
     ),
-    nodePath.resolve(process.cwd(), "flowdown", "runtime", "js"),
-    nodePath.resolve(process.cwd(), "..", "flowdown", "runtime", "js"),
-    nodePath.resolve(process.cwd(), "..", "..", "flowdown", "runtime", "js"),
+    nodePath.resolve(context.cwd, "flowdown", "runtime", "js"),
+    nodePath.resolve(context.cwd, "..", "flowdown", "runtime", "js"),
+    nodePath.resolve(context.cwd, "..", "..", "flowdown", "runtime", "js"),
   ];
+}
+
+/** True when a candidate directory actually holds the runtime entry. */
+export function flowdownRuntimeJsDirHoldsRuntime(dir: string): boolean {
+  return nodeFs.existsSync(nodePath.join(dir, "flowdown-runtime.mjs"));
+}
+
+export function resolveFlowdownRuntimeJsDir(): string | null {
+  const fromEnv = process.env.FLOWDOWN_RUNTIME_JS_DIR;
+  if (fromEnv && flowdownRuntimeJsDirHoldsRuntime(fromEnv)) return fromEnv;
   return (
-    candidates.find((c) => nodeFs.existsSync(nodePath.join(c, "flowdown-runtime.mjs"))) ?? null
+    flowdownRuntimeJsCandidates({
+      moduleDir: typeof __dirname === "string" ? __dirname : null,
+      home: process.env.HOME ?? "",
+      cwd: process.cwd(),
+    }).find(flowdownRuntimeJsDirHoldsRuntime) ?? null
   );
 }
 
