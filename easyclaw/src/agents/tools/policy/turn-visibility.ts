@@ -1,44 +1,26 @@
 /**
- * Tiered tool visibility -- the plugin's thin caller.
+ * Tiered tool visibility -- the per-turn gather.
  *
  * The DECISION (which tools are force-loaded, hinted or discoverable, and the
- * allow-list order the prompt-prefix cache depends on) is owned by the gateway:
- * `easyclaw/src/agents/tools/policy/visibility.ts`, reached through the
- * `easy/plugin-sdk/tool-policy` seam. This file gathers the inputs the
- * plugin still holds (the effective prompt-config tools, the stored-policy
- * allowlist, the session's loaded tools, the tool registry, speak-back mode)
- * and defers.
+ * allow-list order the prompt-prefix cache depends on) is `visibility.ts` next
+ * door. This module gathers the inputs a turn needs for it -- the effective
+ * prompt-config tools, the stored-policy allowlist, the session's loaded
+ * tools, the tool registry, speak-back mode -- and defers. The `tools` phase
+ * of the `before_prompt_build` hook hands the gathered inputs over; the
+ * `context` phase renders the hinted tier from the resolved result.
  *
- * The session store accessors for `SessionEntry.loadedTools` are the gateway's
- * too since chunk 07 stage two (`agents/tools/policy/session-loaded-tools.ts`),
- * reached through `easy/plugin-sdk/easy-tool-visibility`; only the gathering
- * below is still here.
+ * Moved out of `plugin/src/tools-visibility.ts` by plugin-migration chunk 22
+ * (chunk 07's "stage three"), body verbatim; the plugin's re-exports of the
+ * floor predicates went with it, their importers reading `visibility.ts`.
  */
 
-import {
-  resolveToolVisibilityFromInputs,
-  type ResolvedToolVisibility,
-  type ToolVisibilityTurnInputs,
-} from "easy/plugin-sdk/tool-policy";
-import { getEffectiveToolsConfig } from "easy/plugin-sdk/easy-prompt-config";
-import type { PromptConfig } from "easy/plugin-sdk/easy-prompt-config";
-import { listTools } from "easy/plugin-sdk/easy-tool-registry";
-import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "easy/plugin-sdk/easy-voice";
-import {
-  getLoadedTools,
-  readAgentToolAllowlistSync,
-  readAgentToolPolicySync,
-} from "easy/plugin-sdk/easy-tool-visibility";
-
-// The visibility floor predicates and the resolved shape are the gateway's;
-// re-exported so existing importers (the seam and floor tests included) keep
-// their import path until chunk 07 stage two moves them too.
-export {
-  requiresToolLoader,
-  requiresOperatorNotifyTool,
-  requiresTeammateTool,
-  type ResolvedToolVisibility,
-} from "easy/plugin-sdk/tool-policy";
+import { getEffectiveToolsConfig, type PromptConfig } from "../../prompt-config/config.js";
+import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "../../../voice/conversation-modes.js";
+import { listTools } from "../registry/catalog.js";
+import { readAgentToolAllowlistSync, readAgentToolPolicySync } from "./allowlist.js";
+import { getLoadedTools } from "./session-loaded-tools.js";
+import type { ToolVisibilityTurnInputs } from "./turn-allow-list.js";
+import { resolveToolVisibilityFromInputs, type ResolvedToolVisibility } from "./visibility.js";
 
 // ---------------------------------------------------------------------------
 // Resolution

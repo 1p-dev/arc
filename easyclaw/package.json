@@ -269,6 +269,10 @@
       "types": "./dist/plugin-sdk/easy-branding.d.ts",
       "default": "./dist/plugin-sdk/easy-branding.js"
     },
+    "./plugin-sdk/easy-component-versions": {
+      "types": "./dist/plugin-sdk/easy-component-versions.d.ts",
+      "default": "./dist/plugin-sdk/easy-component-versions.js"
+    },
     "./plugin-sdk/easy-config": {
       "types": "./dist/plugin-sdk/easy-config.d.ts",
       "default": "./dist/plugin-sdk/easy-config.js"

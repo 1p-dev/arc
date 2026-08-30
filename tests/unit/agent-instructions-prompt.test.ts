@@ -97,7 +97,7 @@ vi.mock("../../easyclaw/src/agents/skills/visibility-resolve.js", () => ({
 vi.mock("easy/plugin-sdk/easy-skills", () => ({
   resolveSkillWithContext: async () => undefined,
 }));
-vi.mock("../../plugin/src/tools-visibility.js", () => ({
+vi.mock("../../easyclaw/src/agents/tools/policy/turn-visibility.js", () => ({
   resolveToolVisibility: () => ({ forceLoaded: [], hinted: [], discoverable: [] }),
 }));
 vi.mock("easy/plugin-sdk/easy-config", () => ({ readAgentEntryFile: () => undefined }));
@@ -156,12 +156,12 @@ vi.mock("easy/plugin-sdk/easy-workspaces", async (importOriginal) => ({
   getPendingLargeUploadsForDir: () => [],
   renderLargeUploadSection: () => "",
 }));
-vi.mock("../../plugin/src/runtime/promptHook.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks-prompt.js", () => ({
   renderPendingAsksSection: () => "",
 }));
 vi.mock("easy/plugin-sdk/update-gate", () => ({ buildMainUpdateDirective: async () => "" }));
 vi.mock("easy/plugin-sdk/easy-platform", () => ({ getBuildInfo: () => ({ version: "test" }) }));
-vi.mock("../../plugin/src/component-versions.js", () => ({
+vi.mock("../../easyclaw/src/platform/component-versions.js", () => ({
   buildComponentVersionsSection: () => "",
 }));
 vi.mock("easy/plugin-sdk/easy-tool-registry", async (importOriginal) => ({

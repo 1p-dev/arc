@@ -3,7 +3,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("easy/plugin-sdk/easy-voice", () => ({
+// The gather (agents/tools/policy/turn-visibility.ts, chunk 22) reads the
+// speak-back mode from the gateway module directly; the seam double it used
+// to carry would be inert against it.
+vi.mock("../../easyclaw/src/voice/conversation-modes.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/voice/conversation-modes.js")>()),
   shouldUseSpeakBackMode: () => false,
   SPEAK_BACK_TOOL: "speak_back",
 }));
@@ -19,7 +23,7 @@ import { recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
 import { createOcVaultManageTool } from "../../easyclaw/src/agents/tools/oc-vault-manage-tool.js";
 import { createOcVaultTool } from "../../easyclaw/src/agents/tools/oc-vault-tool.js";
 import type { askOperator } from "../../easyclaw/src/channels/operator/registry.js";
-import { resolveToolVisibility } from "../../plugin/src/tools-visibility.js";
+import { resolveToolVisibility } from "../../easyclaw/src/agents/tools/policy/turn-visibility.js";
 import { createVaultAgentContext, createVaultOperatorContext } from "../../easyclaw/src/vault/access.js";
 import { vaultClear, vaultInvalidate, vaultResolve, vaultStore } from "../../easyclaw/src/vault/secret-transport.js";
 

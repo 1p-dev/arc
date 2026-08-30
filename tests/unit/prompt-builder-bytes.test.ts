@@ -16,11 +16,12 @@
  * doubles bite before and after the move. Three specifiers name modules that
  * move with this chunk and are re-pointed in the move commit:
  * `plugin/src/hooks/prompt-builder.js` (the subject),
- * `plugin/src/component-versions.js` (driven, not doubled) and
- * `plugin/src/disk-safeguard-seam.js` (doubled only until the move; the
- * gateway builder reads `infra/resource-monitor.js`, doubled here too from
- * the same state). `plugin/src/updates.js` is imported for the shipped-notes
- * directory equality, which the R2 cut turns into a canon fact.
+ * `plugin/src/component-versions.js` (driven, not doubled; the gateway's
+ * `platform/component-versions.js` since series 1). The disk safeguard is
+ * read through the gateway's `jobs/orchestrator/disk-safeguard.js`, which
+ * wraps `infra/resource-monitor.js`, doubled here. `plugin/src/updates.js` is
+ * imported for the shipped-notes directory equality, which the R2 cut turns
+ * into a canon fact.
  */
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -270,11 +271,6 @@ vi.mock("../../easyclaw/src/infra/resource-monitor.js", async (importOriginal) =
   ...(await importOriginal<typeof import("../../easyclaw/src/infra/resource-monitor.js")>()),
   getDiskSafeguardStatus: () => state.diskSafeguard,
 }));
-// The plugin's feature-detecting wrapper, until the move; same state.
-vi.mock("../../plugin/src/disk-safeguard-seam.js", () => ({
-  readCachedDiskSafeguardStatus: async () => state.diskSafeguard,
-  loadDiskSafeguardSeam: async () => null,
-}));
 
 vi.mock("../../easyclaw/src/platform/build-info.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../easyclaw/src/platform/build-info.js")>()),
@@ -353,7 +349,7 @@ vi.mock("../../easyclaw/src/agents/sandbox/knowledge.js", async (importOriginal)
 }));
 
 import { installPromptBuilderHook } from "../../plugin/src/hooks/prompt-builder.js";
-import { registerComponentVersionsRpc } from "../../plugin/src/component-versions.js";
+import { registerComponentVersionsRpc } from "../../easyclaw/src/platform/component-versions.js";
 import { resolveShippedUpdatesDir } from "../../plugin/src/updates.js";
 import { getCacheSharedSkillNames, getEffectiveToolsConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
 import { forgeActiveSessions } from "../../easyclaw/src/agents/session-directives/forge.js";

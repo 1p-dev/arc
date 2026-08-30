@@ -1,8 +1,8 @@
 /**
  * Unit tests — runtime PENDING_FLOW_ASKS prompt renderer.
  *
- * `renderPendingAsksSection(sessionKey)` is the function plumbed into
- * the before_prompt_build hook (plugin/index.ts). It queries
+ * `renderPendingAsksSection(sessionKey)` is the function the
+ * before_prompt_build hook (the prompt builder) calls. It queries
  * pending_asks for the session and returns the block injected at the
  * top of the system prompt. Empty string on no open asks (the common
  * case). When multiple asks are open, urgency-then-createdAt ordering
@@ -15,7 +15,7 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { createAsk, markCompleted } from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
-import { renderPendingAsksSection } from "../../plugin/src/runtime/promptHook.js";
+import { renderPendingAsksSection } from "../../easyclaw/src/flowdown/runtime/pending-asks-prompt.js";
 
 let tmpDb: string;
 

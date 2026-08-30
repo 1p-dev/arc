@@ -17,7 +17,7 @@
  */
 
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "easy/plugin-sdk/easy-tool-visibility";
+import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "../tools/policy/not-found.js";
 import {
   truncateForModel,
 } from "../../infra/truncate-for-model.js";
@@ -124,9 +124,10 @@ export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
  * save-the-lesson ceremony that otherwise fired on every iteration of a
  * not-found loop (it both wasted Opus turns and competed with the real STOP
  * message). See the 440x `process`-not-found incident. The regex shape lives in
- * the gateway's not-found.ts (TOOL_NOT_FOUND_MESSAGE_REGEX), reached through
- * `easy/plugin-sdk/easy-tool-visibility`, so it is not copy-pasted across the
- * failure trackers.
+ * the gateway's not-found.ts (TOOL_NOT_FOUND_MESSAGE_REGEX), imported from its
+ * owner rather than through the plugin-sdk seam -- a gateway module reading a
+ * seam carries the seam's whole graph (chunk 22 measured +19 modules on two
+ * unrelated seams when this one grew), and the seam is for plugin callers.
  */
 
 /** The structured failure kinds the easyclaw producer attaches to a tool result.

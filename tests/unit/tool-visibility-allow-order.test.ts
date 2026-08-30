@@ -27,7 +27,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 let speakBackEnabled = false;
-vi.mock("easy/plugin-sdk/easy-voice", () => ({
+// The gather (agents/tools/policy/turn-visibility.ts, chunk 22) reads the
+// speak-back mode from the gateway module directly; the seam double it used
+// to carry would be inert against it.
+vi.mock("../../easyclaw/src/voice/conversation-modes.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/voice/conversation-modes.js")>()),
   // The real tool name, so the pinned order is the production order.
   shouldUseSpeakBackMode: () => speakBackEnabled,
   SPEAK_BACK_TOOL: "audio_say",
@@ -42,7 +46,7 @@ vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", async 
 import { __clearAllowlistCache } from "easy/plugin-sdk/easy-tool-visibility";
 import { listGroups, resolveTools, type ToolGroup } from "easy/plugin-sdk/tool-policy";
 import { getDefaultConfig, type AgentRoleHint } from "../../easyclaw/src/agents/prompt-config/config.js";
-import { resolveToolVisibility } from "../../plugin/src/tools-visibility.js";
+import { resolveToolVisibility } from "../../easyclaw/src/agents/tools/policy/turn-visibility.js";
 
 /** Prompt-config role hint for a group, as the tools-phase hook would resolve it. */
 function roleFor(group: ToolGroup, isSandbox: boolean): AgentRoleHint {

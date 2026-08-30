@@ -19,10 +19,15 @@
  *     package.json dev version, which we render as a plain `M.D.HHMM` date --
  *     the last time the gateway was built, uniform with UI / Voice / Search.
  *
- * Storage is a module-level `let` — there is no disk persistence, so the
- * cache clears the moment the gateway restarts (typically how a deploy
- * lands a new version). Next refresh tick repopulates it from the live
- * sources.
+ * Storage is in-process only — there is no disk persistence, so the cache
+ * clears the moment the gateway restarts (typically how a deploy lands a new
+ * version). Next refresh tick repopulates it from the live sources. It sits on
+ * a process-wide slot rather than in module scope: the plugin's boot STARTS
+ * the refresh through the `easy-component-versions` seam, which the plugin
+ * loader evaluates in a second module graph, while the prompt builder READS
+ * the cache from the gateway's graph. Two module-scoped caches would leave
+ * the builder's copy empty for ever, and the block would simply be absent
+ * from every prompt -- no error, no log line.
  *
  * Refresh shape:
  *   - Sync sources (Gateway / Voice) are read on every
@@ -44,12 +49,19 @@
  */
 
 import * as fs from "fs";
+import { createRequire } from "node:module";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import type { OpenClawPluginApi } from "../plugins/types.js";
 
-import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
-import { foldHealth, foldStatus } from "easy/plugin-sdk/easy-fold";
-import { getSearchIndexerStatus } from "easy/plugin-sdk/easy-search";
+import { foldHealth, foldStatus } from "../knowledge/fold-manager.js";
+import { getSearchIndexerStatus } from "../search/search-indexer.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { getEasyBuildInfo as getBuildInfo } from "./build-info.js";
+
+// The plugin bundle is CommonJS, so the package probe below always had a live
+// `require`; this module is ESM, and a bare `require` here would be a
+// ReferenceError caught into "unknown" -- the probe would go dead silently.
+const require = createRequire(import.meta.url);
 
 export interface ComponentVersions {
   gateway?: string;
@@ -60,9 +72,16 @@ export interface ComponentVersions {
 
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
-let foldVersion: string | undefined;
-let searchVersion: string | undefined;
-let refreshTimer: NodeJS.Timeout | null = null;
+type ComponentVersionsState = {
+  foldVersion: string | undefined;
+  searchVersion: string | undefined;
+  refreshTimer: NodeJS.Timeout | null;
+};
+
+const state = resolveGlobalSingleton<ComponentVersionsState>(
+  Symbol.for("easy.platform.component-versions"),
+  () => ({ foldVersion: undefined, searchVersion: undefined, refreshTimer: null }),
+);
 
 /**
  * True only for a real release tag (e.g. "0.3.25" or "0.3.25-rc1"). Rejects the
@@ -176,13 +195,13 @@ async function refreshFold(): Promise<void> {
     if (!foldStatus().configured) {
       // The only signal that genuinely means "there is no Fold version":
       // deconfiguring it. Everything else keeps the last known good value.
-      foldVersion = undefined;
+      state.foldVersion = undefined;
       return;
     }
     const health = await foldHealth();
     const v = (health as any)?.version;
     if (typeof v === "string" && v.length > 0) {
-      foldVersion = v;
+      state.foldVersion = v;
     }
   } catch {
     // Health blip: keep the last known value rather than dropping the line.
@@ -194,7 +213,7 @@ async function refreshSearch(): Promise<void> {
     const status = await getSearchIndexerStatus();
     const v = status?.version;
     if (typeof v === "string" && v.length > 0) {
-      searchVersion = v;
+      state.searchVersion = v;
     }
     // A cold or unreachable indexer answers without a version. That is the
     // common case at boot on k8s, where gateway and indexer start together --
@@ -214,22 +233,22 @@ async function refreshAllAsync(): Promise<void> {
  * called once during plugin boot (see `boot/init.ts`).
  */
 export function startComponentVersionRefresh(): void {
-  if (refreshTimer) return;
+  if (state.refreshTimer) return;
   void refreshAllAsync();
-  refreshTimer = setInterval(() => {
+  state.refreshTimer = setInterval(() => {
     void refreshAllAsync();
   }, REFRESH_INTERVAL_MS);
   // Don't let this timer keep the process alive at shutdown.
-  refreshTimer.unref?.();
+  state.refreshTimer.unref?.();
 }
 
 /** Read the current cached versions. Cheap, no I/O. */
 export function getComponentVersions(): ComponentVersions {
   return {
     gateway: resolvePlatformVersion(),
-    fold: foldVersion,
+    fold: state.foldVersion,
     voice: readVoiceVersion(),
-    search: searchVersion,
+    search: state.searchVersion,
   };
 }
 
@@ -243,7 +262,7 @@ export function getComponentVersions(): ComponentVersions {
  * used to follow (one `search.indexer.status` + one `fold.status` per
  * Settings open) -- on k8s the gateway and search-indexer pods start
  * at the same time, so the boot-time refresh can land while the
- * indexer is still cold, leaving `searchVersion` stuck as undefined
+ * indexer is still cold, leaving `state.searchVersion` stuck as undefined
  * for the full 5-min cache window. Refreshing on RPC call closes that
  * gap, and the prompt-builder's cached reads benefit as a side-effect.
  *

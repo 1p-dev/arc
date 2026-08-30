@@ -29,7 +29,7 @@ vi.mock("../../easyclaw/src/platform/build-info.js", async (importOriginal) => (
 }));
 
 const { buildComponentVersionsSection, getComponentVersions, registerComponentVersionsRpc } =
-  await import("../../plugin/src/component-versions.js");
+  await import("../../easyclaw/src/platform/component-versions.js");
 const { resolveGlobalSingleton } = await import("../../easyclaw/src/shared/global-singleton.js");
 
 /** Drive one refresh through the RPC, which awaits refreshAllAsync by design. */
@@ -145,7 +145,7 @@ describe("the ## Component versions block", () => {
   it("the refresh timer starts once and is unref'd, and a second start is a no-op", async () => {
     vi.useFakeTimers();
     try {
-      const { startComponentVersionRefresh } = await import("../../plugin/src/component-versions.js");
+      const { startComponentVersionRefresh } = await import("../../easyclaw/src/platform/component-versions.js");
       const before = vi.getTimerCount();
       startComponentVersionRefresh();
       startComponentVersionRefresh();

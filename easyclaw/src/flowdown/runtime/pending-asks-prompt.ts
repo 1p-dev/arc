@@ -7,16 +7,21 @@
 // agent reads them, weaves them into the conversation, and calls
 // complete_ask / fail_ask when ready.
 //
-// This module is the pure "render the section" half. The wiring half
-// lives in plugin/index.ts inside the before_prompt_build hook — it
-// calls renderPendingAsksSection(sessionKey) and prepends the result
-// into the assembled system prompt.
+// This module is the pure "render the section" half. The wiring half is
+// the before_prompt_build hook (the prompt builder), which calls
+// renderPendingAsksSection(sessionKey) and places the result among the
+// interrupt-style blocks of the final system context.
 //
 // SURFACE.md § 7 defines the section shape. See also
 // plugin/skills/flow-ask-mediator/SKILL.md for the example block the
 // mediator-side skill matches against.
+//
+// Moved out of `plugin/src/runtime/promptHook.ts` by plugin-migration chunk 22
+// (re-homed from chunk 17 by the coordinator's ruling R1, 2026-08-30), body
+// verbatim; its bytes are pinned in tests/unit/pending-asks-prompt-section.test.ts.
 
-import { listOpenAsksForMediator, type PendingAsk } from "easy/plugin-sdk/easy-flowdown";
+import { listOpenAsksForMediator } from "./pending-asks.js";
+import type { PendingAsk } from "./types.js";
 
 /**
  * Render a "PENDING_FLOW_ASKS" block for the given session, or return

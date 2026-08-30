@@ -3,7 +3,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("easy/plugin-sdk/easy-voice", () => ({
+// The gather (agents/tools/policy/turn-visibility.ts, chunk 22) reads the
+// speak-back mode from the gateway module directly; the seam double it used
+// to carry would be inert against it.
+vi.mock("../../easyclaw/src/voice/conversation-modes.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/voice/conversation-modes.js")>()),
   shouldUseSpeakBackMode: () => false,
   SPEAK_BACK_TOOL: "speak_back",
 }));
@@ -20,8 +24,8 @@ import {
   requiresOperatorNotifyTool,
   requiresTeammateTool,
   requiresToolLoader,
-  resolveToolVisibility,
-} from "../../plugin/src/tools-visibility.js";
+} from "../../easyclaw/src/agents/tools/policy/visibility.js";
+import { resolveToolVisibility } from "../../easyclaw/src/agents/tools/policy/turn-visibility.js";
 
 describe("ordinary runtime-tool visibility floor", () => {
   let directory: string;

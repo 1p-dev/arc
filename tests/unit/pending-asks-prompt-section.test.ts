@@ -13,7 +13,7 @@ vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks.js", async (importOrig
   listOpenAsksForMediator: (sessionKey: string) => structuredClone(store.asks[sessionKey] ?? []),
 }));
 
-import { renderPendingAsksSection } from "../../plugin/src/runtime/promptHook.js";
+import { renderPendingAsksSection } from "../../easyclaw/src/flowdown/runtime/pending-asks-prompt.js";
 
 const HEADER = [
   "# PENDING_FLOW_ASKS",

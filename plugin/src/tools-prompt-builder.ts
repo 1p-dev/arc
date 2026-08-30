@@ -13,7 +13,7 @@
  */
 
 import { arePromptCataloguesHidden } from "easy/plugin-sdk/easy-prompt-config";
-import type { ResolvedToolVisibility } from "./tools-visibility.js";
+import type { ResolvedToolVisibility } from "easy/plugin-sdk/tool-policy";
 import { listToolsets } from "easy/plugin-sdk/easy-tool-registry";
 
 /**

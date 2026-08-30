@@ -83,7 +83,7 @@ vi.mock("easy/plugin-sdk/easy-skills", () => ({
   resolveSkillWithContext: promptMocks.resolveSkill,
 }));
 
-vi.mock("../../plugin/src/tools-visibility.js", () => ({
+vi.mock("../../easyclaw/src/agents/tools/policy/turn-visibility.js", () => ({
   resolveToolVisibility: () => ({ forceLoaded: [], hinted: [], discoverable: [] }),
 }));
 
@@ -151,7 +151,7 @@ vi.mock("easy/plugin-sdk/easy-workspaces", async (importOriginal) => ({
   renderLargeUploadSection: () => "",
 }));
 
-vi.mock("../../plugin/src/runtime/promptHook.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks-prompt.js", () => ({
   renderPendingAsksSection: () => "",
 }));
 
@@ -163,7 +163,7 @@ vi.mock("easy/plugin-sdk/easy-platform", () => ({
   getBuildInfo: () => ({ version: "test" }),
 }));
 
-vi.mock("../../plugin/src/component-versions.js", () => ({
+vi.mock("../../easyclaw/src/platform/component-versions.js", () => ({
   buildComponentVersionsSection: () => "",
 }));
 

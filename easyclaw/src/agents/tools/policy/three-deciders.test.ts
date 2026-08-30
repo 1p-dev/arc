@@ -1,7 +1,6 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
@@ -56,21 +55,15 @@ import {
   setActivePluginRegistry,
 } from "../../../plugins/runtime.js";
 import { createOpenClawCodingTools } from "../../pi-tools.js";
+// Both used to be loaded from plugin/src by PATH (the plugin being a separate
+// package): the prompt config since chunk 13 and the per-turn gather since
+// chunk 22 are this package's own modules, and a by-path read of a file that
+// has moved is invisible to every import census -- this one kept pointing at
+// plugin/src/prompt-config.ts after chunk 13 deleted it.
+import { getDefaultConfig, type AgentRoleHint } from "../../prompt-config/config.js";
+import { resolveToolVisibility } from "./turn-visibility.js";
 
-const pluginSrc = path.resolve(import.meta.dirname, "../../../../../plugin/src");
-const loadPluginModule = (relative: string) =>
-  import(pathToFileURL(path.join(pluginSrc, relative)).href);
-
-// Loaded dynamically: the plugin is a separate package and a static import
-// would pull its tree into this one's type program (rootDir).
-let resolveToolVisibility: (
-  config: unknown,
-  agentId: string,
-  sessionKey: string,
-  isSandbox?: boolean,
-) => { forceLoaded: Array<{ name: string }> };
 let getLoadedTools: (agentId: string, sessionKey: string) => string[];
-let getDefaultConfig: (role: string) => unknown;
 let resolveTools: (
   group: string,
   overrides?: { alsoAllow?: string[]; deny?: string[] },
@@ -78,13 +71,9 @@ let resolveTools: (
 let clearAllowlistCache: () => void;
 
 beforeAll(async () => {
-  const visibility = await loadPluginModule("tools-visibility.ts");
-  resolveToolVisibility = visibility.resolveToolVisibility;
   // The session's loaded tools are this directory's own module since chunk 07
   // stage two; the plugin reads them through the easy-tool-visibility seam.
   ({ getLoadedTools } = await import("./session-loaded-tools.js"));
-  const promptConfig = await loadPluginModule("prompt-config.ts");
-  getDefaultConfig = promptConfig.getDefaultConfig;
   // The group resolver is this directory's own module; the plugin's copy of
   // the path was a re-export shim until chunk 05 deleted it.
   const groups = await import("./agent-groups.js");
@@ -173,7 +162,7 @@ describe("load, advertise and dispatch agree on the effective tool set", () => {
   }
 
   function attachedNames(role: string, agentId: string, sessionKey: string): string[] {
-    return resolveToolVisibility(getDefaultConfig(role), agentId, sessionKey).forceLoaded.map(
+    return resolveToolVisibility(getDefaultConfig(role as AgentRoleHint), agentId, sessionKey).forceLoaded.map(
       (tool) => tool.name,
     );
   }

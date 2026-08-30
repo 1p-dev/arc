@@ -23,7 +23,11 @@ import {
 import { resolveRoleHint } from "easy/plugin-sdk/easy-prompt-capture";
 import { resolveSkillVisibility } from "easy/plugin-sdk/easy-skills-visibility";
 import { resolveSkillWithContext } from "easy/plugin-sdk/easy-skills";
-import { gatherToolVisibilityTurnInputs, resolveToolVisibility } from "../tools-visibility.js";
+import {
+  consumeNotFoundWarning,
+  gatherToolVisibilityTurnInputs,
+  resolveToolVisibility,
+} from "easy/plugin-sdk/easy-tool-visibility";
 import {
   getPreloadSkills,
   isAgentSandboxed,
@@ -49,18 +53,17 @@ import {
   isFlowEditorSession,
   isForgeSession,
 } from "easy/plugin-sdk/easy-session-directives";
-import { consumeNotFoundWarning } from "easy/plugin-sdk/easy-tool-visibility";
 import {
   hasPendingLargeUploads,
   getPendingLargeUploadsForDir,
   renderLargeUploadSection,
 } from "easy/plugin-sdk/easy-workspaces";
-import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../runtime/promptHook.js";
+import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "easy/plugin-sdk/easy-flowdown";
 import { getLatestUserText, hasSiteContextMarker } from "../prompt-helpers.js";
 import { buildMainUpdateDirective } from "easy/plugin-sdk/update-gate";
 import { resolveShippedUpdatesDir } from "../updates.js";
 import { getBuildInfo } from "easy/plugin-sdk/easy-platform";
-import { buildComponentVersionsSection } from "../component-versions.js";
+import { buildComponentVersionsSection } from "easy/plugin-sdk/easy-component-versions";
 import { buildSystemPathPromptSections } from "../system-paths-prompt.js";
 import { isCoordinatorAgent, isOrchestrationAgent } from "easy/plugin-sdk/easy-tool-registry";
 import { listJobs, listRuns, listTasks, saveJob, updateRun } from "easy/plugin-sdk/easy-jobs";

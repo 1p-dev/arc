@@ -24,7 +24,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 let speakBackEnabled = false;
-vi.mock("easy/plugin-sdk/easy-voice", () => ({
+// The gather (agents/tools/policy/turn-visibility.ts, chunk 22) reads the
+// speak-back mode from the gateway module directly; the seam double it used
+// to carry would be inert against it.
+vi.mock("../../easyclaw/src/voice/conversation-modes.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/voice/conversation-modes.js")>()),
   shouldUseSpeakBackMode: () => speakBackEnabled,
   SPEAK_BACK_TOOL: "audio_say",
 }));
@@ -45,7 +49,7 @@ import { getDefaultConfig, type AgentRoleHint } from "../../easyclaw/src/agents/
 import {
   gatherToolVisibilityTurnInputs,
   resolveToolVisibility,
-} from "../../plugin/src/tools-visibility.js";
+} from "../../easyclaw/src/agents/tools/policy/turn-visibility.js";
 
 function roleFor(group: ToolGroup, isSandbox: boolean): AgentRoleHint {
   if (isSandbox) return "sandbox";
