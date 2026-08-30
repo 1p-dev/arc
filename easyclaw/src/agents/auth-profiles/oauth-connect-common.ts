@@ -104,3 +104,23 @@ export async function retireSupersededDeadOriginProfile(params: {
     params.log.warn(`[oauth-reconnect] could not retire ${origin}: ${err}`);
   }
 }
+
+/**
+ * The profile row a connect should PREFER: the one the operator started the
+ * reconnect from, or the provider's default row when there was no such intent.
+ *
+ * A preference, not a decision. `chooseOAuthProfileId` honours it only when the
+ * row is free, and otherwise allocates by proven identity match -- so naming a
+ * row here can never overwrite somebody else's credential.
+ *
+ * One helper because there were three copies of this expression, one per
+ * provider callback, identical but for the provider string. #485's remaining
+ * work changes what counts as an intent; it should have a single place to
+ * change it, and a single place that is tested.
+ */
+export function preferredProfileIdForConnect(
+  provider: string,
+  session: { profileId?: string },
+): string {
+  return session.profileId ?? `${provider}:default`;
+}
