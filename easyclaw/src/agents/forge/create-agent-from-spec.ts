@@ -1,11 +1,11 @@
 import * as fs from "fs/promises";
-import { composeAgentsIntoConfig } from "easy/plugin-sdk/easy-config";
-import { getConfigPath } from "easy/plugin-sdk/easy-paths";
-import { createAgentCreateTool } from "easy/plugin-sdk/easy-agent-lifecycle";
-import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { createAgentCreateTool } from "../registry/create.js";
+import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { applyPackToAgent, type ApplyPackResult, type ForgeLogger } from "./apply-pack.js";
-import { materialisePack, specPackSource, PackVerifyError } from "easy/plugin-sdk/easy-forge-pack-source";
-import type { AgentSpec } from "easy/plugin-sdk/easy-forge-spec";
+import { materialisePack, specPackSource, PackVerifyError } from "./pack-source.js";
+import type { AgentSpec } from "./agent-spec.js";
 
 /**
  * THE single agent-creation orchestrator. Every creation journey -- the Forge
@@ -45,6 +45,12 @@ export type CreateAgentOutcome = CreateAgentSuccess | CreateAgentFailure;
 
 export interface CreateAgentFromSpecCtx {
   logger: ForgeLogger;
+  /**
+   * Passed straight through to `applyPackToAgent`. Injected rather than
+   * imported: only the plugin can say where its own bundled skill content
+   * sits. See `ApplyPackToAgentParams.refreshSkillIndex`.
+   */
+  refreshSkillIndex: (logger: ForgeLogger) => Promise<unknown>;
   /** Project memberships for the agent and its workspace. */
   projectIds?: string[];
   /**
@@ -85,13 +91,13 @@ async function resolvePackSandboxTag(spec: AgentSpec): Promise<boolean | undefin
   try {
     const src = spec.source;
     if (src?.kind === "synthesised") {
-      const { loadPackFromDir } = await import("easy/plugin-sdk/easy-templates");
+      const { loadPackFromDir } = await import("../template-registry.js");
       const t = await loadPackFromDir(src.dir);
       return t ? !!t.sandbox : undefined;
     }
     const id = spec.sourceTemplateId || (src?.kind === "bundled" ? src.id : "");
     if (id) {
-      const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
+      const { getTemplate } = await import("../template-registry.js");
       const t = await getTemplate(id);
       return t ? !!t.sandbox : undefined;
     }
@@ -116,13 +122,13 @@ async function resolveSearchKeywords(spec: AgentSpec): Promise<string[] | undefi
   try {
     const src = spec.source;
     if (src?.kind === "synthesised") {
-      const { loadPackFromDir } = await import("easy/plugin-sdk/easy-templates");
+      const { loadPackFromDir } = await import("../template-registry.js");
       const t = await loadPackFromDir(src.dir);
       return t?.searchKeywords;
     }
     const id = spec.sourceTemplateId || (src?.kind === "bundled" ? src.id : "");
     if (id) {
-      const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
+      const { getTemplate } = await import("../template-registry.js");
       const t = await getTemplate(id);
       return t?.searchKeywords;
     }
@@ -149,7 +155,7 @@ export async function createAgentFromSpec(
   // id. The first free one wins; if taken, append -2 / -3 until unique.
   let existingIds = new Set<string>();
   try {
-    const cfgPath = getConfigPath();
+    const cfgPath = resolveEasyConfigPath();
     // Compose the per-agent registration files into agents.list before reading
     // ids: in the default files-only storage mode the on-disk openclaw.json
     // carries NO agents.list, so a raw read saw an empty registry and every
@@ -265,6 +271,7 @@ export async function createAgentFromSpec(
   // 2) Layer the already-resolved (and, for untrusted packs, already-verified)
   //    pack onto the freshly-created agent.
   const applied = await applyPackToAgent({
+    refreshSkillIndex: ctx.refreshSkillIndex,
     workspaceDir,
     newAgentId,
     draft: spec,

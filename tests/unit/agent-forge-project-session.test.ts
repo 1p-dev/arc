@@ -8,21 +8,23 @@ const mocks = vi.hoisted(() => ({
   assignInitialSessionProject: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/forge/create-agent-from-spec.js", () => ({
+vi.mock("../../easyclaw/src/agents/forge/create-agent-from-spec.js", () => ({
   createAgentFromSpec: mocks.createAgentFromSpec,
 }));
 
-vi.mock("easy/plugin-sdk/projects", async (importOriginal) => ({
+// Doubles follow the code: these modules moved into the gateway and import
+// their dependencies directly, so a double on the seam is inert.
+vi.mock("../../easyclaw/src/projects/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("easy/plugin-sdk/projects")>()),
   resolveCreationProjectIds: mocks.resolveCreationProjectIds,
 }));
 
-vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/sessions/session-project-change.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   assignInitialSessionProject: mocks.assignInitialSessionProject,
 }));
 
-import { createAgentForgeTool } from "../../plugin/src/tools/agent-forge.js";
+import { createAgentForgeTool } from "../../easyclaw/src/agents/tools/agent-forge-tool.js";
 
 function success(welcomeMeeting: boolean) {
   return {
@@ -40,7 +42,7 @@ function success(welcomeMeeting: boolean) {
 }
 
 async function runForge(extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
-  const result = await createAgentForgeTool("agent:main:aa:forge-client").execute(
+  const result = await createAgentForgeTool("agent:main:aa:forge-client", { refreshSkillIndex: async () => ({ count: 0 }) }).execute(
     "call-forge",
     { name: "Analyst", roleBody: "# Role\nAnalyse.", ...extra },
   );

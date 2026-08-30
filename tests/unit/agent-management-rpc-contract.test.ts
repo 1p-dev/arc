@@ -6,7 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const rpc = vi.hoisted(() => ({
   configPath: "",
   workspacesDir: "",
-  teardown: vi.fn(async () => ({ steps: [], registrationRemoved: true })),
+  // Typed from the real report: an untyped `steps: []` infers as `never[]`,
+  // so every mockResolvedValue carrying an actual step fails to type-check
+  // while vitest still runs it green (vitest does not type-check).
+  teardown: vi.fn(
+    async (): Promise<{
+      steps: Array<{ step: string; ok: boolean; note?: string }>;
+      registrationRemoved: boolean;
+      softConfigWarning?: string;
+    }> => ({ steps: [], registrationRemoved: true }),
+  ),
   registerAgentToolsRpc: vi.fn(),
 }));
 

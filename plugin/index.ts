@@ -27,7 +27,8 @@ import { installWorkerLedgerHooks } from "./src/hooks/worker-ledger.js";
 import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";
 import { registerJobRpcs } from "./src/rpc/job.js";
 import { registerAgentManagementRpcs } from "easy/plugin-sdk/easy-agent-management";
-import { createAgentFromSpec } from "./src/forge/create-agent-from-spec.js";
+import { createAgentFromSpec } from "easy/plugin-sdk/easy-forge-creation";
+import { refreshSkillIndex } from "./src/skills-sync.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
 import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerContextConnectionsRpcs } from "./src/rpc/context-connections.js";
@@ -571,9 +572,10 @@ const teamOrchestration = {
     registerAgentManagementRpcs({
       registerGatewayMethod: api.registerGatewayMethod.bind(api),
       logger: api.logger,
-      // Still a plugin module (blocked behind chunk 10's skills-sync),
-      // so the gateway registrar takes it as a dependency.
-      createAgentFromSpec,
+      // The creation pipeline is the gateway's now; what stays the plugin's is
+      // WHERE its bundled skill content sits, so the refresh is bound in here.
+      createAgentFromSpec: (spec, ctx) =>
+        createAgentFromSpec(spec, { ...ctx, refreshSkillIndex }),
     });
 
     // -----------------------------------------------------------------------

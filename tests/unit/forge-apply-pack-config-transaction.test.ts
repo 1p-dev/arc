@@ -44,7 +44,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
+// Doubles follow the code: these modules moved into the gateway and import
+// their dependencies directly, so a double on the seam is inert.
+vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("easy/plugin-sdk/easy-config")>();
   interleave.actualMutateConfigFile = actual.mutateConfigFile;
   const mutateConfigFile: typeof actual.mutateConfigFile = async (mutator, options) => {
@@ -54,12 +56,12 @@ vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
   return { ...actual, mutateConfigFile };
 });
 
-vi.mock("easy/plugin-sdk/easy-projects-scope", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/agents/tags/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("easy/plugin-sdk/easy-projects-scope")>()),
   setAgentTags: vi.fn(),
 }));
 
-import { applyPackToAgent } from "../../plugin/src/forge/apply-pack.js";
+import { applyPackToAgent } from "../../easyclaw/src/agents/forge/apply-pack.js";
 
 type Deferred = { promise: Promise<void>; resolve: () => void };
 
@@ -146,6 +148,10 @@ describe("forge apply-pack config transaction", () => {
     await writerEntered.promise;
 
     const apply = applyPackToAgent({
+      // Required since chunk 13 injected it: only the plugin can locate its
+      // own bundled skill content, so the gateway takes the refresh as a
+      // dependency. This suite installs no pack skills, so it is never called.
+      refreshSkillIndex: async () => ({ count: 0 }),
       workspaceDir: workspace,
       newAgentId: "work",
       draft: {

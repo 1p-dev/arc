@@ -1,7 +1,7 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { mutateConfigFile, SKIP_WRITE } from "easy/plugin-sdk/easy-config";
-import type { AgentSpec } from "easy/plugin-sdk/easy-forge-spec";
+import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import type { AgentSpec } from "./agent-spec.js";
 
 /** Minimal logger surface (matches `api.logger`). */
 export interface ForgeLogger {
@@ -53,6 +53,17 @@ export interface ApplyPackToAgentParams {
    */
   packSkillsDir?: string;
   logger: ForgeLogger;
+  /**
+   * Rebuild the skill search index after a pack installs skills.
+   *
+   * INJECTED, because the only implementation that can answer correctly lives
+   * in the plugin: the gateway's `refreshSkillIndex` needs the roots of the
+   * plugin's own BUNDLED content, and `__dirname` means the plugin root only
+   * inside the built bundle. `plugin/src/skills-sync.ts` is the 62-line wrapper
+   * that supplies them, and it stays in the plugin for exactly that reason
+   * (chunk 23). Called at most once per apply.
+   */
+  refreshSkillIndex: (logger: ForgeLogger) => Promise<unknown>;
 }
 
 export interface ApplyPackResult {
@@ -111,7 +122,7 @@ export interface ApplyPackResult {
  * the time this runs.
  */
 export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<ApplyPackResult> {
-  const { workspaceDir, newAgentId, draft, packSkillsDir, logger } = params;
+  const { workspaceDir, newAgentId, draft, packSkillsDir, logger, refreshSkillIndex } = params;
   const installedSkills: string[] = [];
 
   // Re-derive the identity scalars from the draft so this helper is
@@ -189,7 +200,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
       getDefaultConfig,
       inferPromptConfigRoleHint,
       buildForgedSkillsConfig,
-    } = await import("easy/plugin-sdk/easy-prompt-config");
+    } = await import("../prompt-config/config.js");
     const existing = await readPromptConfig(workspaceDir);
     const promptRoleHint = inferPromptConfigRoleHint({
       agentId: draft.sourceTemplateId ?? draftId ?? newAgentId,
@@ -223,13 +234,13 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
   //      - template's `category` (from the source pack) → that name
   //      - otherwise → title-case domain, or "Custom"
   try {
-    const { setAgentTags } = await import("easy/plugin-sdk/easy-projects-scope");
+    const { setAgentTags } = await import("../tags/store.js");
     const tags: string[] = [];
     if (draft.sandbox) tags.push("Customer Facing");
     let categoryTag: string | null = null;
     if (draft.sourceTemplateId) {
       try {
-        const { getTemplate } = await import("easy/plugin-sdk/easy-templates");
+        const { getTemplate } = await import("../template-registry.js");
         const tmpl = await getTemplate(draft.sourceTemplateId);
         const cat = tmpl?.category?.trim();
         if (cat) categoryTag = cat;
@@ -326,7 +337,6 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
         // Refresh the search index so the UI sees the new skills on
         // the next skills.status call, without needing a restart.
         try {
-          const { refreshSkillIndex } = await import("../skills-sync.js");
           await refreshSkillIndex(logger);
         } catch (err) {
           logger.warn(`[forge.commit] failed to refresh skill index: ${err}`);

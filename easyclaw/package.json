@@ -309,6 +309,10 @@
       "types": "./dist/plugin-sdk/easy-fold.d.ts",
       "default": "./dist/plugin-sdk/easy-fold.js"
     },
+    "./plugin-sdk/easy-forge-creation": {
+      "types": "./dist/plugin-sdk/easy-forge-creation.d.ts",
+      "default": "./dist/plugin-sdk/easy-forge-creation.js"
+    },
     "./plugin-sdk/easy-forge-pack-source": {
       "types": "./dist/plugin-sdk/easy-forge-pack-source.d.ts",
       "default": "./dist/plugin-sdk/easy-forge-pack-source.js"

@@ -45,7 +45,8 @@ import {
 import { createAgentCreateTool } from "easy/plugin-sdk/easy-agent-lifecycle";
 import { createAgentDeleteTool } from "easy/plugin-sdk/easy-agent-delete-tool";
 import { createAgentProfileUpdateTool } from "easy/plugin-sdk/easy-agent-profiles";
-import { createAgentForgeTool } from "./tools/agent-forge.js";
+import { createAgentForgeTool } from "easy/plugin-sdk/easy-forge-creation";
+import { refreshSkillIndex } from "./skills-sync.js";
 import { createForgePackOpenTool } from "./tools/forge-pack-open.js";
 import { createWhoamiTool, createProvidersInfoTool } from "easy/plugin-sdk/easy-agent-identity-tools";
 import {
@@ -333,7 +334,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createAgentCreateTool({ sessionKey: ctx.sessionKey }));
   api.registerTool((_ctx: any) => createAgentDeleteTool());
   api.registerTool((_ctx: any) => createAgentProfileUpdateTool());
-  api.registerTool((ctx: any) => createAgentForgeTool(ctx.sessionKey));
+  api.registerTool((ctx: any) => createAgentForgeTool(ctx.sessionKey, { refreshSkillIndex }));
   api.registerTool((_ctx: any) => createForgePackOpenTool());
   // Avatar self-serve: the caller's agentId makes avatar_set default to
   // "change MY avatar" and gates cross-agent changes to main (in-tool).

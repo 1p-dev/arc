@@ -1,8 +1,8 @@
-import { AgentForgeInput } from "easy/plugin-sdk/easy-tool-registry";
+import { AgentForgeInput } from "../tools/registry/tool-schemas.js";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
-import type { AgentSpec } from "easy/plugin-sdk/easy-forge-spec";
-import { assignInitialSessionProject } from "easy/plugin-sdk/easy-session-index";
-import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
+import type { AgentSpec } from "../forge/agent-spec.js";
+import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
+import { resolveCreationProjectIds } from "../../projects/store.js";
 
 const logger = {
   info: (m: string) => console.log(m),
@@ -31,7 +31,15 @@ function toolText(obj: unknown) {
  *            the `synthesise-peks` skill) fills the spec like PICK; its untrusted
  *            skills run the fail-closed security gate before install.
  */
-export function createAgentForgeTool(sessionKey?: string) {
+/** What the forge tool needs from its host; see apply-pack's refreshSkillIndex. */
+export type AgentForgeDeps = {
+  refreshSkillIndex: (logger: { info: (m: string) => void; warn: (m: string) => void }) => Promise<unknown>;
+};
+
+// `deps` is REQUIRED: without the refresh a forged agent's pack skills stay
+// invisible to the UI until a restart, and nothing errors. Optional here
+// would make that easy to forget at a registration site.
+export function createAgentForgeTool(sessionKey: string | undefined, deps: AgentForgeDeps) {
   return {
     name: "agent_forge",
     label: "Forge Agent",
@@ -127,6 +135,7 @@ export function createAgentForgeTool(sessionKey?: string) {
       }
 
       const outcome = await createAgentFromSpec(spec, {
+        refreshSkillIndex: deps.refreshSkillIndex,
         logger,
         preferredId: spec.id,
         emitAction: "agent_forge",
