@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
-import { TaskAttachInput } from "easy/plugin-sdk/easy-tool-registry";
-import { listTasks, updateTaskFields } from "easy/plugin-sdk/easy-jobs";
-import type { TaskArtifact, TaskArtifactKind } from "easy/plugin-sdk/easy-orchestration";
+import { TaskAttachInput } from "../registry/tool-schemas.js";
+import { listTasks, updateTaskFields } from "../../../jobs/store/tasks.js";
+import type { TaskArtifact, TaskArtifactKind } from "../../../orchestration/types.js";
 
 export function createTaskAttachTool(agentId?: string) {
   return {

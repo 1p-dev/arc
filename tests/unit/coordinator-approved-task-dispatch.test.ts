@@ -43,9 +43,9 @@ import {
   updateTaskFields,
 } from "easy/plugin-sdk/easy-jobs";
 import { claimTaskInternal } from "../../plugin/src/tools/task-claim.js";
-import { createTaskApprovePlanTool } from "../../plugin/src/tools/task-approve-plan.js";
-import { createTaskRejectPlanTool } from "../../plugin/src/tools/task-reject-plan.js";
-import { createTaskSubmitPlanTool } from "../../plugin/src/tools/task-submit-plan.js";
+import { createTaskApprovePlanTool } from "../../easyclaw/src/agents/tools/jobs/task-approve-plan.js";
+import { createTaskRejectPlanTool } from "../../easyclaw/src/agents/tools/jobs/task-reject-plan.js";
+import { createTaskSubmitPlanTool } from "../../easyclaw/src/agents/tools/jobs/task-submit-plan.js";
 import { planLifecycleRejection } from "easy/plugin-sdk/easy-jobs-core";
 import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
 import type { TaggedLogger } from "easy/plugin-sdk/easy-infra";

@@ -1,8 +1,9 @@
-import { TaskLogInput } from "easy/plugin-sdk/easy-tool-registry";
-import { listTasks, appendActivity, buildActivity } from "easy/plugin-sdk/easy-jobs";
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { authoriseTaskMutation, refusedContent } from "easy/plugin-sdk/easy-jobs-core";
-import { touchWorkerSession, workerCancellationRequested } from "easy/plugin-sdk/easy-jobs";
+import { TaskLogInput } from "../registry/tool-schemas.js";
+import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
+import { listTasks } from "../../../jobs/store/tasks.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
+import { authoriseTaskMutation, refusedContent } from "../../../jobs/model/task-authorise.js";
+import { touchWorkerSession, workerCancellationRequested } from "../../../jobs/store/worker-ledger.js";
 
 const log = getTaggedLogger("task-log");
 

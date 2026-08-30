@@ -1,7 +1,9 @@
-import { TaskLinkSessionInput } from "easy/plugin-sdk/easy-tool-registry";
-import { listTasks, updateTaskFields, appendActivity, buildActivity, recordTaskSession } from "easy/plugin-sdk/easy-jobs";
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { markWorkerLinked, workerCancellationRequested } from "easy/plugin-sdk/easy-jobs";
+import { TaskLinkSessionInput } from "../registry/tool-schemas.js";
+import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
+import { recordTaskSession } from "../../../jobs/store/task-sessions.js";
+import { listTasks, updateTaskFields } from "../../../jobs/store/tasks.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
+import { markWorkerLinked, workerCancellationRequested } from "../../../jobs/store/worker-ledger.js";
 
 const log = getTaggedLogger("task-link");
 

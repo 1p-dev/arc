@@ -1,12 +1,16 @@
 import { randomUUID } from "crypto";
-import { TaskFailInput } from "easy/plugin-sdk/easy-tool-registry";
-import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, updateTaskFields } from "easy/plugin-sdk/easy-jobs";
-import type { MailboxMessage } from "easy/plugin-sdk/easy-orchestration";
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "easy/plugin-sdk/easy-jobs-orchestration";
-import { authoriseTaskMutation, refusedContent } from "easy/plugin-sdk/easy-jobs-core";
-import { clearWorkerInFlight } from "easy/plugin-sdk/easy-announce-suppression";
-import { markWorkerTerminal, workerCancellationRequested } from "easy/plugin-sdk/easy-jobs";
+import { TaskFailInput } from "../registry/tool-schemas.js";
+import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
+import { getJob, saveJob } from "../../../jobs/store/jobs.js";
+import { listMessages, saveMessages } from "../../../jobs/store/mailbox.js";
+import { recordTaskSession } from "../../../jobs/store/task-sessions.js";
+import { listTasks, updateTaskFields } from "../../../jobs/store/tasks.js";
+import type { MailboxMessage } from "../../../orchestration/types.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
+import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../../../jobs/orchestrator/coordinator-wake.js";
+import { authoriseTaskMutation, refusedContent } from "../../../jobs/model/task-authorise.js";
+import { clearWorkerInFlight } from "../../announce-suppression/worker-inflight.js";
+import { markWorkerTerminal, workerCancellationRequested } from "../../../jobs/store/worker-ledger.js";
 
 const log = getTaggedLogger("task-fail");
 

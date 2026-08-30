@@ -59,9 +59,9 @@ import {
   JobProvideInputInput,
   JobRequestInputInput,
 } from "../../plugin/src/tools/job-operator-input.js";
-import { createTaskLogTool } from "../../plugin/src/tools/task-log.js";
+import { createTaskLogTool } from "../../easyclaw/src/agents/tools/jobs/task-log.js";
 import { createTaskClaimTool } from "../../plugin/src/tools/task-claim.js";
-import { createTaskRetryTool } from "../../plugin/src/tools/task-retry.js";
+import { createTaskRetryTool } from "../../easyclaw/src/agents/tools/jobs/task-retry.js";
 import { createTaskSpawnWorkerTool } from "../../plugin/src/tools/task-spawn-worker.js";
 import {
   createWorkspaceEditFileTool,

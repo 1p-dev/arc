@@ -15,21 +15,23 @@ import { createJobRunTool } from "./tools/job-run.js";
 import { createRunCreateTool } from "./tools/run-create.js";
 import { createRunStartTool } from "./tools/run-start.js";
 import { createRunCompleteTool } from "./tools/run-complete.js";
-import { createTaskAddTool } from "./tools/task-add.js";
-import { createTaskAttachTool } from "./tools/task-attach.js";
-import { createTaskApprovePlanTool } from "./tools/task-approve-plan.js";
+import {
+  createTaskAddTool,
+  createTaskApprovePlanTool,
+  createTaskAttachTool,
+  createTaskCompleteTool,
+  createTaskDropTool,
+  createTaskFailTool,
+  createTaskLinkSessionTool,
+  createTaskLogTool,
+  createTaskRejectPlanTool,
+  createTaskRetryTool,
+  createTaskSubmitPlanTool,
+} from "easy/plugin-sdk/easy-job-tools";
 import { createTaskClaimTool } from "./tools/task-claim.js";
-import { createTaskCompleteTool } from "./tools/task-complete.js";
-import { createTaskDropTool } from "./tools/task-drop.js";
-import { createTaskFailTool } from "./tools/task-fail.js";
-import { createTaskLinkSessionTool } from "./tools/task-link-session.js";
-import { createTaskLogTool } from "./tools/task-log.js";
-import { createTaskRejectPlanTool } from "./tools/task-reject-plan.js";
-import { createTaskRetryTool } from "./tools/task-retry.js";
 import { createTaskSpawnWorkerTool } from "./tools/task-spawn-worker.js";
 import { createWorkerCancelTool, createWorkerListTool, createWorkerStatusTool } from "./tools/workers.js";
 import { createJobRequestInputTool, createJobProvideInputTool } from "./tools/job-operator-input.js";
-import { createTaskSubmitPlanTool } from "./tools/task-submit-plan.js";
 import {
   bindTeammateSend,
   createTeammateBroadcastTool,

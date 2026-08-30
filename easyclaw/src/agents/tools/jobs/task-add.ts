@@ -1,10 +1,14 @@
 import { randomUUID } from "crypto";
-import { TaskAddInput } from "easy/plugin-sdk/easy-tool-registry";
-import { appendActivity, buildActivity, getJob, listRuns, listTasks, insertRun, updateRun, appendJobRunId, insertTask } from "easy/plugin-sdk/easy-jobs";
-import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { authoriseRunMutation, refusedContent, reactivateJobIfNeeded } from "easy/plugin-sdk/easy-jobs-core";
-import type { Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import { TaskAddInput } from "../registry/tool-schemas.js";
+import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
+import { getJob } from "../../../jobs/store/jobs.js";
+import { listRuns, insertRun, updateRun, appendJobRunId } from "../../../jobs/store/runs.js";
+import { listTasks, insertTask } from "../../../jobs/store/tasks.js";
+import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
+import { reactivateJobIfNeeded } from "../../../jobs/model/reactivate.js";
+import { authoriseRunMutation, refusedContent } from "../../../jobs/model/task-authorise.js";
+import type { Run, Task } from "../../../orchestration/types.js";
 
 const log = getTaggedLogger("task-add");
 

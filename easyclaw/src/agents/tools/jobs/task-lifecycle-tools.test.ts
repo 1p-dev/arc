@@ -1,5 +1,5 @@
 /**
- * The four task tools that had no test at all (chunk 19 pins, before the move):
+ * The four task tools that had no test at all:
  * `task_attach`, `task_link_session`, `task_drop` and `task_fail`.
  *
  * They share a guard chain -- find the task, authorise the lane, refuse a
@@ -20,18 +20,22 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../../easy-db/orchestration-store.js";
+import { listMessages } from "../../../jobs/store/mailbox.js";
+import { listTasks } from "../../../jobs/store/tasks.js";
 import {
   getWorkerRunBySession,
-  listMessages,
-  listTasks,
   markWorkerTerminal,
   recordWorkerSpawn,
-} from "easy/plugin-sdk/easy-jobs";
-import { createTaskAttachTool } from "../../plugin/src/tools/task-attach.js";
-import { createTaskLinkSessionTool } from "../../plugin/src/tools/task-link-session.js";
-import { createTaskDropTool } from "../../plugin/src/tools/task-drop.js";
-import { createTaskFailTool } from "../../plugin/src/tools/task-fail.js";
+} from "../../../jobs/store/worker-ledger.js";
+import { createTaskAttachTool } from "./task-attach.js";
+import { createTaskLinkSessionTool } from "./task-link-session.js";
+import { createTaskDropTool } from "./task-drop.js";
+import { createTaskFailTool } from "./task-fail.js";
 
 const JOB = "job-task-tools";
 const RUN = "run-task-tools";

@@ -18,7 +18,7 @@ import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
 import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
 import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
 import { createRunCompleteTool } from "../../plugin/src/tools/run-complete.js";
-import { createTaskCompleteTool } from "../../plugin/src/tools/task-complete.js";
+import { createTaskCompleteTool } from "../../easyclaw/src/agents/tools/jobs/task-complete.js";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 let dir: string;

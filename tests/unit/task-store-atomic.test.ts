@@ -24,7 +24,7 @@ import {
   claimTaskConditional,
   updateTaskFields,
 } from "easy/plugin-sdk/easy-jobs";
-import { findMissingDeclaredOutputs } from "../../plugin/src/tools/task-complete.js";
+import { findMissingDeclaredOutputs } from "../../easyclaw/src/agents/tools/jobs/task-complete.js";
 import { TaskCompleteInput } from "easy/plugin-sdk/easy-tool-registry";
 import type { Job, Task } from "easy/plugin-sdk/easy-orchestration";
 

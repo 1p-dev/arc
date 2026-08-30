@@ -1,23 +1,19 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { TaskCompleteInput } from "easy/plugin-sdk/easy-tool-registry";
-import { getJob, listRuns, listTasks, recordTaskSession, saveJob, updateTaskFields, appendActivity, buildActivity } from "easy/plugin-sdk/easy-jobs";
-import type { Job } from "easy/plugin-sdk/easy-orchestration";
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import {
-  type SessionInputDeliverFn,
-  wakeCoordinatorForTaskEvent,
-  withJobLock,
-} from "easy/plugin-sdk/easy-jobs-orchestration";
-import {
-  classifyTerminal,
-  clearOperatorAttention,
-  hasPendingOperatorWork,
-  authoriseTaskMutation,
-  refusedContent,
-} from "easy/plugin-sdk/easy-jobs-core";
-import { clearWorkerInFlight } from "easy/plugin-sdk/easy-announce-suppression";
-import { markWorkerTerminal, workerCancellationRequested } from "easy/plugin-sdk/easy-jobs";
+import { TaskCompleteInput } from "../registry/tool-schemas.js";
+import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
+import { getJob, saveJob } from "../../../jobs/store/jobs.js";
+import { listRuns } from "../../../jobs/store/runs.js";
+import { recordTaskSession } from "../../../jobs/store/task-sessions.js";
+import { listTasks, updateTaskFields } from "../../../jobs/store/tasks.js";
+import type { Job } from "../../../orchestration/types.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
+import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../../../jobs/orchestrator/coordinator-wake.js";
+import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
+import { classifyTerminal, clearOperatorAttention, hasPendingOperatorWork } from "../../../jobs/model/safety.js";
+import { authoriseTaskMutation, refusedContent } from "../../../jobs/model/task-authorise.js";
+import { clearWorkerInFlight } from "../../announce-suppression/worker-inflight.js";
+import { markWorkerTerminal, workerCancellationRequested } from "../../../jobs/store/worker-ledger.js";
 
 const log = getTaggedLogger("task-complete");
 

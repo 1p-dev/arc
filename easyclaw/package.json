@@ -353,6 +353,10 @@
       "types": "./dist/plugin-sdk/easy-infra.d.ts",
       "default": "./dist/plugin-sdk/easy-infra.js"
     },
+    "./plugin-sdk/easy-job-tools": {
+      "types": "./dist/plugin-sdk/easy-job-tools.d.ts",
+      "default": "./dist/plugin-sdk/easy-job-tools.js"
+    },
     "./plugin-sdk/easy-jobs": {
       "types": "./dist/plugin-sdk/easy-jobs.d.ts",
       "default": "./dist/plugin-sdk/easy-jobs.js"

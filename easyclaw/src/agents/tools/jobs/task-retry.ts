@@ -1,10 +1,14 @@
 import { randomUUID } from "crypto";
-import { TaskRetryInput } from "easy/plugin-sdk/easy-tool-registry";
-import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, updateTaskFields } from "easy/plugin-sdk/easy-jobs";
-import type { MailboxMessage } from "easy/plugin-sdk/easy-orchestration";
-import { reactivateJobIfNeeded } from "easy/plugin-sdk/easy-jobs-core";
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { describeFlowdownCorrectionMove } from "easy/plugin-sdk/easy-flowdown";
+import { TaskRetryInput } from "../registry/tool-schemas.js";
+import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
+import { getJob, saveJob } from "../../../jobs/store/jobs.js";
+import { listMessages, saveMessages } from "../../../jobs/store/mailbox.js";
+import { recordTaskSession } from "../../../jobs/store/task-sessions.js";
+import { listTasks, updateTaskFields } from "../../../jobs/store/tasks.js";
+import type { MailboxMessage } from "../../../orchestration/types.js";
+import { reactivateJobIfNeeded } from "../../../jobs/model/reactivate.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
+import { describeFlowdownCorrectionMove } from "../../../flowdown/builds/correction-move.js";
 
 const log = getTaggedLogger("task-retry");
 

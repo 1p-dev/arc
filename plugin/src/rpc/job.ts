@@ -65,7 +65,7 @@ import {
   emitWorkspaceFilesUpdated,
 } from "easy/plugin-sdk/easy-domain-events";
 import { findOwningWorkspaceIdForLocalPath } from "easy/plugin-sdk/easy-search";
-import { createTaskAddTool } from "../tools/task-add.js";
+import { createTaskAddTool } from "easy/plugin-sdk/easy-job-tools";
 import { projectMembershipSet } from "easy/plugin-sdk/projects";
 import { projectIdsForJobNotifications } from "easy/plugin-sdk/easy-operator-channel";
 
