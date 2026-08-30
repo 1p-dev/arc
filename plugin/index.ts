@@ -135,7 +135,7 @@ import {
   loadSecretStoreCache,
   registerAllOnBoot as registerDynamicToolsOnBoot,
 } from "easy/plugin-sdk/easy-dynamic-tools";
-import { registerEasyVaultReferenceSources } from "./src/vault-reference-sources.js";
+import { registerEasyVaultReferenceSources } from "easy/plugin-sdk/easy-vault-tools";
 import { registerAgentUsageRpc } from "easy/plugin-sdk/easy-agent-profiles";
 import { onProjectsChanged } from "easy/plugin-sdk/projects";
 import {

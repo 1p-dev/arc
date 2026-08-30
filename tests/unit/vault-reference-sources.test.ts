@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createEasyVaultReferenceSource } from "../../plugin/src/vault-reference-sources.js";
+import { createEasyVaultReferenceSource } from "../../easyclaw/src/vault/reference-sources.js";
 
 const targetRef = { source: "vault" as const, provider: "easy" as const, id: "item-1" };
 

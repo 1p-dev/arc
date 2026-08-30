@@ -1,16 +1,16 @@
-import { listManualFoldSources } from "easy/plugin-sdk/context-sources";
+import { listManualFoldSources } from "../context-sources/store.js";
+import { getAllFlowTriggerSubscriptions } from "../flowdown/list.js";
+import {
+  listVoiceCredentialVaultBindings,
+  type VoiceCredentialVaultBinding,
+} from "../voice/credentials.js";
 import {
   findNativeEasyVaultReferencePaths,
   registerVaultItemReferenceSource,
   type VaultItemReference,
   type VaultItemReferenceSource,
-  type VaultStoredItem,
-} from "easy/plugin-sdk/vault";
-import { getAllFlowTriggerSubscriptions } from "./flowTriggerRuntime.js";
-import {
-  listVoiceCredentialVaultBindings,
-  type VoiceCredentialVaultBinding,
-} from "easy/plugin-sdk/easy-voice";
+} from "./references.js";
+import type { VaultStoredItem } from "./types.js";
 
 const DYNAMIC_TOOL_SLOT_ALIAS_PREFIX = "easy:dynamic-tool-secret:";
 
