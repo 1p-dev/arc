@@ -1,0 +1,486 @@
+// Split out of apply.ts (chunk 21). Bodies verbatim by line range.
+//
+// Flows and the providers they dispatch through, including the build
+// artifacts a flow carries and the trigger state it is restored with.
+
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  getOrchestrationDb as getDb,
+  sqlParams,
+} from "../easy-db/orchestration-store.js";
+import {
+  assertFlowBuildArtifactIntegrity,
+  flowBuildArtifactRoot,
+  protectFlowBuildArtifactDirectory,
+  removeFlowBuildArtifactDirectory,
+} from "../flowdown/builds/artifacts.js";
+import type { FlowArtifactSpec } from "../flowdown/builds/artifact-spec.js";
+import { getFlowProvider } from "../flowdown/store/provider-registry.js";
+import { listFlows } from "../flowdown/list.js";
+import {
+  flowTriggerRequiresStagedActivation,
+  setFlowTriggerState,
+  type FlowTriggerRuntimeState,
+  type FlowTriggerSubscription,
+} from "../flowdown/store/trigger-registry.js";
+import { resolveWorkspaceBase } from "../workspaces/files.js";
+import { restoreRedacted } from "./redact.js";
+import {
+  flowArchiveSegment,
+  splitFlowId,
+  type PortableFlowTriggerState,
+} from "./pack.js";
+import { upsertRow } from "./apply-entities.js";
+import type { EntityType, ManifestEntity } from "./manifest.js";
+import type { ApplyContext, EntityApplier } from "./apply-types.js";
+import {
+  assertUnder,
+  copyTreeInto,
+  mappedId,
+  mergeDirWithUndo,
+  readJsonFromStaging,
+} from "./apply-fs.js";
+import {
+  parsePortableArtifactExecutableFiles,
+  restoreLegacyArtifactCommandExecutable,
+  restorePortableArtifactExecutableFiles,
+  validateImportedFlowArtifactSpec,
+} from "./apply-artifacts.js";
+
+// ---------------------------------------------------------------------------
+// Flow applier: restore the source dir byte-exact (so sourceHash matches and
+// triggers survive) and re-path the build row to the target host.
+// ---------------------------------------------------------------------------
+
+export function safeParse(s: string): unknown {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return s;
+  }
+}
+
+/** Collision proxy: a flow is "live" if it has any build row in this workspace. */
+export function flowExistsLive(workspaceId: string, flowName: string): boolean {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT 1 FROM flow_builds WHERE workspaceId = ? AND flowName = ? LIMIT 1`,
+    )
+    .get(...sqlParams(workspaceId, flowName));
+  return !!row;
+}
+
+export function parsePortableFlowTriggerStates(
+  value: unknown,
+): PortableFlowTriggerState[] | null {
+  if (value === undefined) return null;
+  if (!Array.isArray(value)) {
+    throw new Error("flow trigger state payload must be an array");
+  }
+  const seenIndexes = new Set<number>();
+  return value.map((raw, rowIndex) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error(`flow trigger state row ${rowIndex} is invalid`);
+    }
+    const row = raw as Record<string, unknown>;
+    const subscriptionIndex = row.subscriptionIndex;
+    const triggerType = row.triggerType;
+    const state = row.state;
+    const fireCount = row.fireCount;
+    const lastFiredAt = row.lastFiredAt;
+    const registeredAt = row.registeredAt;
+    if (
+      !Number.isSafeInteger(subscriptionIndex) ||
+      (subscriptionIndex as number) < 0
+    ) {
+      throw new Error(
+        `flow trigger state row ${rowIndex} has an invalid subscriptionIndex`,
+      );
+    }
+    if (seenIndexes.has(subscriptionIndex as number)) {
+      throw new Error(
+        `flow trigger state row ${rowIndex} duplicates subscriptionIndex`,
+      );
+    }
+    seenIndexes.add(subscriptionIndex as number);
+    if (typeof triggerType !== "string" || !triggerType) {
+      throw new Error(
+        `flow trigger state row ${rowIndex} has an invalid triggerType`,
+      );
+    }
+    if (!isFlowTriggerRuntimeState(state)) {
+      throw new Error(
+        `flow trigger state row ${rowIndex} has an invalid state`,
+      );
+    }
+    if (!Number.isSafeInteger(fireCount) || (fireCount as number) < 0) {
+      throw new Error(
+        `flow trigger state row ${rowIndex} has an invalid fireCount`,
+      );
+    }
+    if (
+      lastFiredAt !== null &&
+      (!Number.isSafeInteger(lastFiredAt) || (lastFiredAt as number) < 0)
+    ) {
+      throw new Error(
+        `flow trigger state row ${rowIndex} has an invalid lastFiredAt`,
+      );
+    }
+    if (!Number.isSafeInteger(registeredAt) || (registeredAt as number) < 0) {
+      throw new Error(
+        `flow trigger state row ${rowIndex} has an invalid registeredAt`,
+      );
+    }
+    return {
+      subscriptionIndex: subscriptionIndex as number,
+      triggerType,
+      state,
+      fireCount: fireCount as number,
+      lastFiredAt: lastFiredAt as number | null,
+      registeredAt: registeredAt as number,
+    };
+  });
+}
+
+export function isFlowTriggerRuntimeState(
+  value: unknown,
+): value is FlowTriggerRuntimeState {
+  return (
+    value === "active" ||
+    value === "draft" ||
+    value === "disabled" ||
+    value === "unregistered"
+  );
+}
+
+export async function restoreFlowTriggerStates(params: {
+  payload: unknown;
+  workspaceId: string;
+  flowName: string;
+  flowPath: string;
+}): Promise<void> {
+  // The field is additive. Backups created before it existed keep their
+  // previous behaviour and do not mutate live trigger-state rows.
+  const rows = parsePortableFlowTriggerStates(params.payload);
+  if (rows === null) return;
+
+  const flow = (
+    await listFlows({
+      workspaceId: params.workspaceId,
+      includeUnregisteredTriggers: true,
+    })
+  ).find(
+    (candidate) =>
+      candidate.name === params.flowName &&
+      resolve(candidate.path) === resolve(params.flowPath),
+  );
+  if (!flow) {
+    throw new Error(
+      `restored flow trigger declarations not found: ${params.workspaceId}/${params.flowName}`,
+    );
+  }
+  if (rows.length !== flow.triggers.length) {
+    throw new Error(
+      `flow trigger state payload must cover every restored declaration for ${params.flowName}`,
+    );
+  }
+
+  const mapped: Array<{
+    row: PortableFlowTriggerState;
+    subscription: FlowTriggerSubscription;
+  }> = rows.map((row) => {
+    const subscription = flow.triggers[row.subscriptionIndex];
+    if (!subscription || subscription.type !== row.triggerType) {
+      throw new Error(
+        `restored flow trigger ${row.subscriptionIndex} does not match ${params.flowName}`,
+      );
+    }
+    return { row, subscription };
+  });
+
+  const db = getDb();
+  db.prepare(
+    `DELETE FROM flow_trigger_state WHERE workspaceId = ? AND flowName = ?`,
+  ).run(...sqlParams(params.workspaceId, params.flowName));
+  for (const { row, subscription } of mapped) {
+    setFlowTriggerState({
+      subscription: {
+        ...subscription,
+        fireCount: row.fireCount,
+        lastFiredAt: row.lastFiredAt ?? undefined,
+        registeredAt: row.registeredAt,
+      },
+      // Provider/account admission belongs to the target instance. A backup is
+      // not activation evidence, so external ingress always restores disabled.
+      state: row.state === "active" && flowTriggerRequiresStagedActivation(subscription)
+        ? "disabled"
+        : row.state,
+    });
+  }
+}
+
+export const flowApplier: EntityApplier = {
+  type: "flow",
+  exists(id) {
+    const { workspaceId, flowName } = splitFlowId(id);
+    return flowExistsLive(workspaceId, flowName);
+  },
+  async apply(entity, ctx) {
+    const targetId = ctx.targetId ?? entity.id;
+    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+    const { workspaceId, flowName } = splitFlowId(targetId);
+    const seg = flowArchiveSegment(entity.id);
+    const meta = readJsonFromStaging<{
+      flowPathRel: string;
+      flowDirRel: string;
+      triggerStates?: unknown;
+    }>(
+      ctx.stagingDir,
+      `flows/${seg}/flow.json`,
+    );
+    const ws = getDb()
+      .prepare(`SELECT localPath FROM workspaces WHERE id = ?`)
+      .get(...sqlParams(workspaceId)) as { localPath?: string } | undefined;
+    if (!ws?.localPath) {
+      throw new Error(
+        `flow target workspace missing or has no localPath: ${workspaceId}`,
+      );
+    }
+    // flowDirRel / flowPathRel come from a (possibly hostile) manifest and are
+    // used as fs destinations — assert they stay inside the workspace dir.
+    const destFlowDir = assertUnder(ws.localPath, meta.flowDirRel);
+    const newFlowPath = assertUnder(ws.localPath, meta.flowPathRel);
+    const srcDir = join(ctx.stagingDir, "flows", seg, "source");
+    mergeDirWithUndo(ctx, destFlowDir, srcDir);
+
+    // Restore the build row, re-pathed from the old host's flow dir to this one.
+    const buildPath = join(ctx.stagingDir, "flows", seg, "build.json");
+    if (existsSync(buildPath)) {
+      const build = JSON.parse(readFileSync(buildPath, "utf-8")) as Record<
+        string,
+        unknown
+      >;
+      if (typeof build.id !== "string" || !build.id.trim()) {
+        throw new Error("imported Flowdown build id is missing");
+      }
+      const existingBuildOwner = getDb()
+        .prepare(`SELECT workspaceId, flowName FROM flow_builds WHERE id = ?`)
+        .get(...sqlParams(build.id)) as {
+          workspaceId?: string;
+          flowName?: string;
+        } | undefined;
+      if (
+        existingBuildOwner
+        && (
+          existingBuildOwner.workspaceId !== workspaceId
+          || existingBuildOwner.flowName !== flowName
+        )
+      ) {
+        // Build ids are globally unique. Reusing a portable source id for a
+        // remapped target would make INSERT OR REPLACE delete the first flow's
+        // accepted build row.
+        build.id = `flow_build_${randomUUID()}`;
+      }
+      build.workspaceId = workspaceId;
+      build.flowName = flowName;
+      const sourceExecutionProjectId = typeof build.executionProjectId === "string"
+        ? build.executionProjectId.trim()
+        : "";
+      build.executionProjectId = sourceExecutionProjectId
+        ? (ctx.projectIdMap?.[sourceExecutionProjectId] ?? null)
+        : null;
+      const toPosix = (p: string) => p.split("\\").join("/");
+      const oldFlowPath = typeof build.flowPath === "string" ? build.flowPath : "";
+      // Normalise to posix for the prefix match so a Windows<->Linux restore
+      // still re-paths absolute artifact references (dirname() is platform-bound).
+      const oldFlowDirPosix = oldFlowPath
+        ? toPosix(oldFlowPath).split("/").slice(0, -1).join("/")
+        : "";
+      const destFlowDirPosix = toPosix(destFlowDir);
+      const artifactArchiveDir = join(ctx.stagingDir, "flows", seg, "artifact");
+      const expectedArtifactAvailable = build.artifactAvailable == null
+        || Number(build.artifactAvailable) !== 0;
+      let restoredArtifactDir: string | null = null;
+      if (expectedArtifactAvailable && existsSync(artifactArchiveDir)) {
+        restoredArtifactDir = join(
+          flowBuildArtifactRoot(),
+          `flow_build_import_${randomUUID()}`,
+        );
+        mergeDirWithUndo(ctx, restoredArtifactDir, artifactArchiveDir);
+      } else if (expectedArtifactAvailable) {
+        // Older/incomplete archives did not carry immutable build bytes. Keep
+        // the source, but never claim that mutable files are an accepted build.
+        build.artifactAvailable = 0;
+        build.cleanedAt = new Date().toISOString();
+      }
+      build.flowPath = newFlowPath;
+      if (typeof build.artifact !== "string") {
+        if (restoredArtifactDir) removeFlowBuildArtifactDirectory(restoredArtifactDir);
+        throw new Error("imported Flowdown build artifact metadata is missing");
+      }
+
+      let parsedArtifact: unknown;
+      try {
+        parsedArtifact = JSON.parse(build.artifact) as unknown;
+      } catch (cause) {
+        if (restoredArtifactDir) removeFlowBuildArtifactDirectory(restoredArtifactDir);
+        throw new Error("imported Flowdown build artifact metadata is invalid JSON", { cause });
+      }
+      if (!parsedArtifact || typeof parsedArtifact !== "object" || Array.isArray(parsedArtifact)) {
+        if (restoredArtifactDir) removeFlowBuildArtifactDirectory(restoredArtifactDir);
+        throw new Error("imported Flowdown build artifact metadata must be an object");
+      }
+      const art = parsedArtifact as Record<string, unknown>;
+
+      try {
+        const executableFiles = validateImportedFlowArtifactSpec(art);
+        const oldArtifactCwdPosix = typeof art.cwd === "string" ? toPosix(art.cwd) : "";
+        const restoredArtifactDirPosix = restoredArtifactDir
+          ? toPosix(restoredArtifactDir)
+          : "";
+        const rePath = (s: unknown): unknown => {
+          if (typeof s !== "string") return s;
+          const sp = toPosix(s);
+          if (
+            oldArtifactCwdPosix
+            && restoredArtifactDirPosix
+            && (sp === oldArtifactCwdPosix || sp.startsWith(`${oldArtifactCwdPosix}/`))
+          ) {
+            return restoredArtifactDirPosix + sp.slice(oldArtifactCwdPosix.length);
+          }
+          return oldFlowDirPosix
+            && (sp === oldFlowDirPosix || sp.startsWith(`${oldFlowDirPosix}/`))
+            ? destFlowDirPosix + sp.slice(oldFlowDirPosix.length)
+            : s;
+        };
+        art.cwd = restoredArtifactDir ?? destFlowDir;
+        if (typeof art.command === "string") art.command = rePath(art.command);
+        if (Array.isArray(art.args)) art.args = art.args.map(rePath);
+        if (typeof art.acceptanceConfigPath === "string") {
+          art.acceptanceConfigPath = rePath(art.acceptanceConfigPath);
+        }
+        if (restoredArtifactDir) {
+          if (typeof art.integrityHash !== "string" || !art.integrityHash.trim()) {
+            // Archives made before immutable content seals cannot prove that
+            // their executable bytes are the accepted bytes.
+            removeFlowBuildArtifactDirectory(restoredArtifactDir);
+            restoredArtifactDir = null;
+            art.cwd = destFlowDir;
+            build.artifactAvailable = 0;
+            build.cleanedAt = new Date().toISOString();
+          } else {
+            if (executableFiles) {
+              art.executableFiles = executableFiles;
+              restorePortableArtifactExecutableFiles(restoredArtifactDir, executableFiles);
+              protectFlowBuildArtifactDirectory(restoredArtifactDir, executableFiles);
+            } else {
+              restoreLegacyArtifactCommandExecutable(restoredArtifactDir, art);
+              protectFlowBuildArtifactDirectory(restoredArtifactDir);
+            }
+            assertFlowBuildArtifactIntegrity(art as unknown as FlowArtifactSpec);
+            build.artifactAvailable = 1;
+            build.cleanedAt = null;
+          }
+        }
+        // Restore the live build's artifact.env when the no-secrets export
+        // deleted it, so an overwrite import never wipes live runtime env.
+        if (
+          !ctx.includeSecrets &&
+          art.env === undefined &&
+          typeof build.id === "string"
+        ) {
+          const live = getDb()
+            .prepare(`SELECT artifact FROM flow_builds WHERE id = ?`)
+            .get(...sqlParams(build.id)) as { artifact?: string } | undefined;
+          if (live?.artifact) {
+            try {
+              const liveArt = JSON.parse(live.artifact) as Record<string, unknown>;
+              if (liveArt.env !== undefined) art.env = liveArt.env;
+            } catch {
+              // leave env absent
+            }
+          }
+        }
+        build.artifact = JSON.stringify(art);
+      } catch (cause) {
+        if (restoredArtifactDir) removeFlowBuildArtifactDirectory(restoredArtifactDir);
+        throw cause;
+      }
+      if (build.status === "built") {
+        const row = getDb()
+          .prepare(
+            `SELECT MAX(acceptedRevision) AS revision
+               FROM flow_builds
+              WHERE workspaceId = ? AND flowName = ? AND status = 'built'`,
+          )
+          .get(...sqlParams(workspaceId, flowName)) as { revision?: number | null } | undefined;
+        const previous = Number(row?.revision ?? 0);
+        if (!Number.isSafeInteger(previous) || previous < 0 || previous >= Number.MAX_SAFE_INTEGER) {
+          throw new Error("Cannot allocate the imported flow build revision.");
+        }
+        // Revision is target-local authority. A portable source revision is
+        // evidence only and must never decide which target build is current.
+        build.acceptedRevision = previous + 1;
+      }
+      upsertRow("flow_builds", build);
+    }
+    await restoreFlowTriggerStates({
+      payload: meta.triggerStates,
+      workspaceId,
+      flowName,
+      flowPath: newFlowPath,
+    });
+    return true;
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Flow-provider applier: upsert the row, but force it back to a non-running
+// "draft" state so the operator re-approves on the target (providers execute
+// code and carry their own approval lifecycle).
+// ---------------------------------------------------------------------------
+
+export const flowProviderApplier: EntityApplier = {
+  type: "flowProvider",
+  exists(id) {
+    return getFlowProvider(id) != null;
+  },
+  async apply(entity, ctx) {
+    const targetId = ctx.targetId ?? entity.id;
+    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+    const rawRow = readJsonFromStaging<Record<string, unknown>>(
+      ctx.stagingDir,
+      `flowProviders/${entity.id}.json`,
+    );
+    const row: Record<string, unknown> = {
+      ...rawRow,
+      id: targetId,
+      workspaceId: mappedId(ctx, "workspace", rawRow.workspaceId),
+    };
+    if (!ctx.includeSecrets) {
+      const existing = getDb()
+        .prepare(`SELECT * FROM flow_providers WHERE id = ?`)
+        .get(...sqlParams(targetId)) as Record<string, unknown> | undefined;
+      for (const col of ["manifestJson", "artifactJson"]) {
+        if (typeof row[col] !== "string") continue;
+        const incoming = safeParse(row[col] as string);
+        const live =
+          existing && typeof existing[col] === "string"
+            ? safeParse(existing[col] as string)
+            : null;
+        row[col] = JSON.stringify(restoreRedacted(incoming, live));
+      }
+    }
+    // Always import in a non-running state pending operator re-approval.
+    row.state = "draft";
+    row.approvedAt = null;
+    row.approvedBy = null;
+    row.lastError = null;
+    upsertRow("flow_providers", row);
+    return true;
+  },
+};
+

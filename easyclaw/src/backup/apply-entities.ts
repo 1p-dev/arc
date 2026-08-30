@@ -1,0 +1,367 @@
+// Split out of apply.ts (chunk 21). Bodies verbatim by line range.
+//
+// Jobs, Workspaces and agents: the appliers that write database rows and a
+// file tree together.
+
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import {
+  getOrchestrationDb as getDb,
+  sqlParams,
+} from "../easy-db/orchestration-store.js";
+import {
+  easyStatePath as statePath,
+  resolveEasyConfigPath as getConfigPath,
+} from "../canon/paths.js";
+import { composeAgentsIntoConfig, mutateConfigFile } from "../config/mutate.js";
+import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
+import { restoreRedacted } from "./redact.js";
+import type { EntityType, ManifestEntity } from "./manifest.js";
+import type { ApplyContext, EntityApplier } from "./apply-types.js";
+import {
+  assertUnder,
+  copyTreeInto,
+  mappedId,
+  mergeDirWithUndo,
+  portableWorkspacePath,
+  readJsonFromStaging,
+} from "./apply-fs.js";
+
+// ---------------------------------------------------------------------------
+// Job applier
+// ---------------------------------------------------------------------------
+
+export interface JobBundle {
+  job: Record<string, unknown>;
+  runs: Record<string, unknown>[];
+  tasks: Record<string, unknown>[];
+  activities: Record<string, unknown>[];
+  messages: Record<string, unknown>[];
+}
+
+export function upsertRow(
+  table: string,
+  row: Record<string, unknown>,
+  idColumn = "id",
+): void {
+  const db = getDb();
+  const keys = Object.keys(row);
+  if (keys.length === 0) return;
+  const quoted = keys.map((k) => (k === "order" ? `"order"` : k));
+  const placeholders = keys.map(() => "?").join(", ");
+  const values = keys.map((k) => row[k] as unknown);
+  db.prepare(
+    `INSERT OR REPLACE INTO ${table} (${quoted.join(", ")})
+     VALUES (${placeholders})`,
+  ).run(...sqlParams(...values));
+  // Reference idColumn so linters/callers know which column identifies the row.
+  void idColumn;
+}
+
+export const jobApplier: EntityApplier = {
+  type: "job",
+  exists(id) {
+    const db = getDb();
+    const row = db
+      .prepare(`SELECT id FROM jobs WHERE id = ?`)
+      .get(...sqlParams(id)) as { id: string } | undefined;
+    return !!row;
+  },
+  async apply(entity, ctx) {
+    const targetId = ctx.targetId ?? entity.id;
+    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+    const bundle = readJsonFromStaging<JobBundle>(
+      ctx.stagingDir,
+      `jobs/${entity.id}/bundle.json`,
+    );
+    const db = getDb();
+    // No inner transaction: applyImport wraps the whole import in a single
+    // SQLite transaction and node:sqlite cannot nest BEGIN — an inner BEGIN
+    // would throw "cannot start a transaction within a transaction".
+    const existingJob = db
+      .prepare(`SELECT * FROM jobs WHERE id = ?`)
+      .get(...sqlParams(targetId)) as Record<string, unknown> | undefined;
+    const clean = (row: Record<string, unknown>, existing: Record<string, unknown> | null) =>
+      ctx.includeSecrets
+        ? row
+        : (restoreRedacted(row, existing) as Record<string, unknown>);
+    const job = clean({ ...bundle.job }, existingJob ?? null);
+    job.id = targetId;
+    if (typeof job.workspaces === "string") {
+      try {
+        job.workspaces = JSON.stringify(
+          (JSON.parse(job.workspaces) as string[]).map((id) => mappedId(ctx, "workspace", id) ?? id),
+        );
+      } catch {
+        // preserve malformed legacy value for owner validation
+      }
+    }
+    job.createdByAgent = mappedId(ctx, "agent", job.createdByAgent);
+    upsertRow("jobs", job);
+    // Clear dependents then reinsert to match the exported state exactly.
+    db.prepare(`DELETE FROM runs WHERE jobId = ?`).run(...sqlParams(targetId));
+    db.prepare(`DELETE FROM tasks WHERE jobId = ?`).run(...sqlParams(targetId));
+    db.prepare(`DELETE FROM activities WHERE jobId = ?`).run(...sqlParams(targetId));
+    db.prepare(`DELETE FROM messages WHERE jobId = ?`).run(...sqlParams(targetId));
+    for (const source of bundle.runs) upsertRow("runs", { ...clean(source, null), jobId: targetId });
+    for (const source of bundle.tasks) {
+      const task: Record<string, unknown> = { ...clean(source, null), jobId: targetId };
+      task.assignedTo = mappedId(ctx, "agent", task.assignedTo);
+      upsertRow("tasks", task);
+    }
+    for (const source of bundle.activities) {
+      const activity: Record<string, unknown> = { ...clean(source, null), jobId: targetId };
+      activity.agent = mappedId(ctx, "agent", activity.agent) ?? activity.agent;
+      upsertRow("activities", activity);
+    }
+    for (const source of bundle.messages) {
+      const message: Record<string, unknown> = { ...clean(source, null), jobId: targetId };
+      message.fromAgentId = mappedId(ctx, "agent", message.fromAgentId) ?? message.fromAgentId;
+      message.toAgentId = mappedId(ctx, "agent", message.toAgentId);
+      upsertRow("messages", message);
+    }
+    return true;
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Workspace applier
+// ---------------------------------------------------------------------------
+
+export const workspaceApplier: EntityApplier = {
+  type: "workspace",
+  exists(id) {
+    const db = getDb();
+    const row = db
+      .prepare(`SELECT id FROM workspaces WHERE id = ?`)
+      .get(...sqlParams(id)) as { id: string } | undefined;
+    return !!row;
+  },
+  async apply(entity, ctx) {
+    const targetId = ctx.targetId ?? entity.id;
+    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+    const incoming = readJsonFromStaging<Record<string, unknown>>(
+      ctx.stagingDir,
+      `workspaces/${entity.id}/metadata.json`,
+    );
+    const db = getDb();
+    const existing = db
+      .prepare(`SELECT * FROM workspaces WHERE id = ?`)
+      .get(...sqlParams(targetId)) as Record<string, unknown> | undefined;
+    const incomingAgentId = mappedId(ctx, "agent", incoming.agentId);
+    if (existing?.agentId === ENGRAM_AGENT_ID || incomingAgentId === ENGRAM_AGENT_ID) {
+      throw new Error("protected_system_agent: backup restore cannot overwrite Engram's agent workspace");
+    }
+    const meta = ctx.includeSecrets
+      ? incoming
+      : (restoreRedacted(incoming, existing ?? null) as Record<string, unknown>);
+    meta.id = targetId;
+    meta.agentId = incomingAgentId;
+    meta.localPath = typeof existing?.localPath === "string" && existing.localPath
+      ? existing.localPath
+      : portableWorkspacePath(meta, targetId);
+    meta.isDefault = existing?.isDefault ?? 0;
+    upsertRow("workspaces", meta);
+
+    // Restore file tree if it was included in the export.
+    const filesDir = join(ctx.stagingDir, "workspaces", entity.id, "files");
+    const localPath = meta.localPath as string | undefined;
+    if (localPath && existsSync(filesDir)) {
+      mergeDirWithUndo(ctx, localPath, filesDir);
+    }
+    return true;
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Agent applier
+// ---------------------------------------------------------------------------
+
+export interface OpenClawAgentEntry {
+  id: string;
+  [k: string]: unknown;
+}
+
+export function readOpenClawConfig(): Record<string, unknown> {
+  const raw = readFileSync(getConfigPath(), "utf-8");
+  return composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>) as Record<string, unknown>;
+}
+
+export function findAgentIndex(
+  config: Record<string, unknown>,
+  id: string,
+): { list: OpenClawAgentEntry[]; index: number } {
+  const agents = (config.agents as Record<string, unknown> | undefined) ?? {};
+  const list = (agents.list as OpenClawAgentEntry[] | undefined) ?? [];
+  const index = Array.isArray(list) ? list.findIndex((a) => a.id === id) : -1;
+  return { list: Array.isArray(list) ? list : [], index };
+}
+
+export const agentApplier: EntityApplier = {
+  type: "agent",
+  exists(id) {
+    try {
+      const config = readOpenClawConfig();
+      const { index } = findAgentIndex(config, id);
+      return index >= 0;
+    } catch {
+      return false;
+    }
+  },
+  async apply(entity, ctx) {
+    const targetId = ctx.targetId ?? entity.id;
+    if (targetId === ENGRAM_AGENT_ID) {
+      throw new Error("protected_system_agent: backup restore cannot overwrite Engram");
+    }
+    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+
+    const rawIncoming = readJsonFromStaging<OpenClawAgentEntry>(
+      ctx.stagingDir,
+      `agents/${entity.id}/config.json`,
+    );
+    const wsRowPath = join(ctx.stagingDir, "agents", entity.id, "workspace-row.json");
+    const rawWsRow = existsSync(wsRowPath)
+      ? JSON.parse(readFileSync(wsRowPath, "utf-8")) as Record<string, unknown>
+      : null;
+    const sourceWorkspaceId = typeof rawWsRow?.id === "string" ? rawWsRow.id : null;
+    const targetWorkspaceId = sourceWorkspaceId
+      ? mappedId(ctx, "workspace", sourceWorkspaceId) ?? sourceWorkspaceId
+      : null;
+    const existingTargetWorkspace = targetWorkspaceId
+      ? getDb().prepare("SELECT * FROM workspaces WHERE id = ?")
+          .get(...sqlParams(targetWorkspaceId)) as Record<string, unknown> | undefined
+      : undefined;
+    const portableAgentWorkspace = rawWsRow && targetWorkspaceId
+      ? portableWorkspacePath(rawWsRow, targetWorkspaceId)
+      : portableWorkspacePath({ slug: targetId, name: entity.name }, targetId);
+
+    // 1. Upsert openclaw.json entry -- under the shared config lock with a
+    //    fresh in-lock read and a runtime snapshot refresh (#139). The raw
+    //    write this replaces was invisible to the running gateway, whose next
+    //    own write mirror-upserted its STALE agents list back over the freshly
+    //    restored agent (restore silently reverted until restart).
+    let incoming: OpenClawAgentEntry = { ...rawIncoming, id: targetId };
+    let previousEntry: OpenClawAgentEntry | null = null;
+    let appliedEntry: OpenClawAgentEntry | null = null;
+    const registerConfigUndo = () => {
+      if (!ctx.fsUndo || !appliedEntry) return;
+      const expectedApplied = structuredClone(appliedEntry);
+      const restorePrevious = previousEntry ? structuredClone(previousEntry) : null;
+      ctx.fsUndo.push(async () => {
+        try {
+          await mutateConfigFile(
+            (fresh) => {
+              if (!fresh.agents) fresh.agents = {};
+              const agents = fresh.agents as Record<string, unknown>;
+              if (!Array.isArray(agents.list)) agents.list = [];
+              const list = agents.list as OpenClawAgentEntry[];
+              const currentIdx = list.findIndex((agent) => agent.id === targetId);
+              const current = currentIdx >= 0 ? list[currentIdx] : null;
+              if (!isDeepStrictEqual(current, expectedApplied)) {
+                throw new Error(
+                  `agent '${targetId}' changed after backup apply; refusing to overwrite newer state`,
+                );
+              }
+              if (restorePrevious) {
+                list[currentIdx] = structuredClone(restorePrevious);
+              } else {
+                // Semantic absence is restored with a tombstone so a stale
+                // roster cannot resurrect an id created only by this import.
+                list.splice(currentIdx, 1);
+              }
+              return true;
+            },
+            {
+              label: "backup-agent-rollback",
+              ...(restorePrevious ? {} : { agentFileDeleteIds: [targetId] }),
+            },
+          );
+        } catch (error: any) {
+          // The rollback is already durable. A runtime-refresh failure is not
+          // a failed compensation and must not invite the import to replay it.
+          if (error?.persisted !== true) throw error;
+        }
+      });
+    };
+
+    try {
+      await mutateConfigFile(
+        (fresh) => {
+          if (!fresh.agents) fresh.agents = {};
+          const agents = fresh.agents as Record<string, unknown>;
+          if (!Array.isArray(agents.list)) agents.list = [];
+          const list = agents.list as OpenClawAgentEntry[];
+          const existingIdx = list.findIndex((agent) => agent.id === targetId);
+          previousEntry = existingIdx >= 0 ? structuredClone(list[existingIdx]) : null;
+
+          // When the export carried no secrets, restore redacted fields from the
+          // live entry (or drop them) so we never overwrite a live credential with
+          // the sentinel and never persist the literal sentinel.
+          incoming = ctx.includeSecrets
+            ? { ...rawIncoming, id: targetId }
+            : (restoreRedacted(
+                { ...rawIncoming, id: targetId },
+                existingIdx >= 0 ? list[existingIdx] : null,
+              ) as OpenClawAgentEntry);
+          const liveWorkspace =
+            existingIdx >= 0 && typeof list[existingIdx]?.workspace === "string"
+              ? (list[existingIdx].workspace as string)
+              : null;
+          incoming.workspace =
+            typeof existingTargetWorkspace?.localPath === "string"
+              ? existingTargetWorkspace.localPath
+              : (liveWorkspace ?? portableAgentWorkspace);
+          appliedEntry = structuredClone(incoming);
+
+          if (existingIdx >= 0) {
+            list[existingIdx] = incoming;
+          } else {
+            list.push(incoming);
+          }
+          return true;
+        },
+        { label: "backup-agent-apply", agentFileReviveIds: [targetId] },
+      );
+    } catch (error: any) {
+      if (error?.persisted === true) registerConfigUndo();
+      throw error;
+    }
+    registerConfigUndo();
+
+    // 2. Restore workspace dir (working files; the skills/ subdir was excluded
+    //    on pack and is restored separately below).
+    const workspaceSrc = join(ctx.stagingDir, "agents", entity.id, "workspace");
+    const workspacePath = incoming.workspace as string | undefined;
+    if (workspacePath && existsSync(workspaceSrc)) {
+      mergeDirWithUndo(ctx, workspacePath, workspaceSrc);
+    }
+
+    // 2b. Restore per-agent skills into <workspace>/skills/.
+    const skillsSrc = join(ctx.stagingDir, "agents", entity.id, "skills");
+    if (workspacePath && existsSync(skillsSrc)) {
+      mergeDirWithUndo(ctx, join(workspacePath, "skills"), skillsSrc);
+    }
+
+    // 3. Upsert workspaces table row.
+    if (rawWsRow && targetWorkspaceId) {
+      const db = getDb();
+      const existingWs = db
+        .prepare(`SELECT * FROM workspaces WHERE id = ?`)
+        .get(...sqlParams(targetWorkspaceId)) as
+        | Record<string, unknown>
+        | undefined;
+      const wsRow = ctx.includeSecrets
+        ? rawWsRow
+        : (restoreRedacted(rawWsRow, existingWs ?? null) as Record<string, unknown>);
+      wsRow.id = targetWorkspaceId;
+      wsRow.agentId = mappedId(ctx, "agent", wsRow.agentId);
+      wsRow.localPath = incoming.workspace;
+      wsRow.isDefault = existingWs?.isDefault ?? 0;
+      upsertRow("workspaces", wsRow);
+    }
+
+    return true;
+  },
+};
+
