@@ -44,8 +44,7 @@
   "plugins": {
     "load": {
       "paths": [
-        "/app/team-orchestration",
-        "/app/easy-models"
+        "/app/team-orchestration"
       ]
     },
     "entries": {

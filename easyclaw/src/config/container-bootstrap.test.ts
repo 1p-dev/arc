@@ -93,14 +93,13 @@ describe("container config bootstrap", () => {
   });
 
   it("maps quarantined state-extension aliases without relying on their removed manifests", () => {
-    const imageOwnedIds = ["team-orchestration", "easy-models"] as const;
-    for (const id of imageOwnedIds) {
-      writePluginManifest(path.join(bundledRoot, id), id);
-    }
-    // The email channel is a bundled extension: its state-dir alias is retired
-    // rather than mapped, because the bundled copy needs no load path at all.
+    // team-orchestration is the one image-owned load-path plugin left; email
+    // and easy-models are bundled extensions, so their state-dir aliases are
+    // retired rather than mapped -- the bundled copies need no load path at
+    // all.
     writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
-    const aliasIds = [...imageOwnedIds, "email"] as const;
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
+    const aliasIds = ["team-orchestration", "email", "easy-models"] as const;
     const stateExtensionPaths = aliasIds.map((id) =>
       path.join(env.OPENCLAW_STATE_DIR!, "extensions", id),
     );
@@ -125,7 +124,7 @@ describe("container config bootstrap", () => {
     );
 
     expect(applied?.config.plugins.load.paths).toEqual([
-      ...imageOwnedIds.map((id) => path.join(bundledRoot, id)),
+      path.join(bundledRoot, "team-orchestration"),
       userPluginRoot,
     ]);
     for (const id of aliasIds) {
@@ -269,6 +268,110 @@ describe("container config bootstrap", () => {
 
     expect(applied?.config.plugins.allow).toEqual(["team-orchestration"]);
     expect(applied?.config.plugins.entries.email).toEqual({ enabled: false });
+  });
+
+  it("drops the retired /app/easy-models load path the old seed wrote, and converges (R5)", () => {
+    // The pre-chunk-23 seed put `<bundledRoot>/easy-models` in plugins.load.paths;
+    // the extension has been bundled under dist/extensions since chunk 11, so a
+    // NEW tenant booted with a load path discovery reports as missing on every
+    // boot. The generalised retired-root rule drops it exactly as it drops the
+    // email root, allows the id, seeds the entries record and clears the
+    // install record.
+    const retiredRoot = path.join(bundledRoot, "easy-models");
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
+    expect(fs.existsSync(retiredRoot)).toBe(false);
+
+    const applied = applyContainerConfigBootstrap(
+      {
+        plugins: {
+          load: { paths: [path.join(bundledRoot, "team-orchestration"), retiredRoot] },
+          allow: ["easy-models", "team-orchestration"],
+          installs: { "easy-models": { source: "path", sourcePath: retiredRoot } },
+        },
+      },
+      env,
+    );
+
+    expect(applied?.config.plugins.load.paths).toEqual([
+      path.join(bundledRoot, "team-orchestration"),
+    ]);
+    expect(applied?.config.plugins.allow).toEqual(["easy-models", "team-orchestration"]);
+    expect(applied?.config.plugins.entries["easy-models"]).toEqual({ enabled: true });
+    expect(applied?.config.plugins.installs["easy-models"]).toBeUndefined();
+    expect(applied?.changes).toContain(`removed retired image-owned plugin path ${retiredRoot}`);
+    expect(applied?.changes).toContain("enabled easy-models");
+
+    // Converged boot: the second pass over the reconciled config changes nothing.
+    const again = applyContainerConfigBootstrap(applied!.config, env);
+    expect(again?.changes).toEqual([]);
+    expect(again?.config).toEqual(applied?.config);
+  });
+
+  it("boots the chunk-23 seed shape with no retired path to drop, and allows easy-models (R5)", () => {
+    // The new seed names only /app/team-orchestration. The reconcile learns
+    // easy-models from the dist tree (the email precedent), so a fresh tenant's
+    // allowlist carries it without any load path ever existing -- the gap that
+    // previously left a bundled non-channel plugin behind the allowlist gate.
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
+
+    const applied = applyContainerConfigBootstrap(
+      {
+        plugins: {
+          load: { paths: [path.join(bundledRoot, "team-orchestration")] },
+          entries: {
+            "team-orchestration": { enabled: true },
+            email: { enabled: true },
+            "easy-models": { enabled: true },
+          },
+        },
+      },
+      env,
+    );
+
+    expect(applied?.config.plugins.load.paths).toEqual([
+      path.join(bundledRoot, "team-orchestration"),
+    ]);
+    expect(applied?.config.plugins.allow).toEqual(["easy-models", "email", "team-orchestration"]);
+    expect(applied?.changes).toContain("completed bundled-safe plugin allowlist");
+    expect(applied?.changes.filter((entry) => entry.startsWith("removed retired"))).toEqual([]);
+
+    // Converged boot: the second pass over the reconciled config changes nothing.
+    const again = applyContainerConfigBootstrap(applied!.config, env);
+    expect(again?.changes).toEqual([]);
+    expect(again?.config).toEqual(applied?.config);
+  });
+
+  it("never drops a canonical load path through the retired-root rule (the whatsapp guard)", () => {
+    // whatsapp's dist-tree root IS a canonical load path, which is exactly why
+    // it is pinned OUT of the retired-root id list; and even for a listed id,
+    // a canonical path is kept before any manifest comparison runs.
+    const managedWhatsappRoot = path.join(bundledRoot, "dist", "extensions", "whatsapp");
+    writePluginManifest(managedWhatsappRoot, "whatsapp");
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
+
+    const applied = applyContainerConfigBootstrap(
+      {
+        plugins: {
+          load: {
+            paths: [
+              path.join(bundledRoot, "team-orchestration"),
+              managedWhatsappRoot,
+              path.join(bundledRoot, "easy-models"),
+            ],
+          },
+        },
+      },
+      env,
+    );
+
+    expect(applied?.config.plugins.load.paths).toEqual([
+      path.join(bundledRoot, "team-orchestration"),
+      managedWhatsappRoot,
+    ]);
+    expect(applied?.changes).toContain(
+      `removed retired image-owned plugin path ${path.join(bundledRoot, "easy-models")}`,
+    );
   });
 
   it("keeps an explicit email disable whatever the image ships", () => {

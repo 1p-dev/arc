@@ -7,11 +7,20 @@ import { isConfigWriteConflictError } from "./write-transaction.js";
 type MutableConfig = Record<string, any>;
 
 // Plugins the image owns at `<bundledRoot>/<id>` and loads through
-// `plugins.load.paths`. The email channel is not one of them: it is a bundled
-// gateway extension, discovered from the image's dist tree with origin
-// `bundled` and never through a load path.
-const IMAGE_OWNED_PLUGIN_IDS = ["team-orchestration", "easy-models"] as const;
-const BUNDLED_EMAIL_ID = "email";
+// `plugins.load.paths`. The email channel and easy-models are not among them:
+// both are bundled gateway extensions, discovered from the image's dist tree
+// with origin `bundled` and never through a load path (easy-models since
+// plugin-migration chunk 11; its `<bundledRoot>/easy-models` root carries no
+// manifest in any current image, so listing it here could never match).
+const IMAGE_OWNED_PLUGIN_IDS = ["team-orchestration"] as const;
+// Bundled gateway extensions whose OLD `<bundledRoot>/<id>` load-path root is
+// retired: when the image carries the extension under `dist/extensions/<id>`
+// and no longer carries the old root, every load path naming that root (or an
+// alias of it, or another copy with its manifest id) is dropped per boot, the
+// entries record is seeded and the id joins the allowlist. Pinned per id --
+// whatsapp is deliberately NOT here, because its dist-tree root IS a canonical
+// load path. `team-orchestration` joins this list at the plugin's retirement.
+const RETIRED_ROOT_BUNDLED_EXTENSION_IDS = ["email", "easy-models"] as const;
 const EASY_RIDER_ORIGIN = "chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb";
 
 export interface ContainerConfigReconcileResult {
@@ -112,9 +121,12 @@ export function applyContainerConfigBootstrap(
   }
   const managedWhatsappRoot = path.join(bundledRoot, "dist", "extensions", "whatsapp");
   const whatsappPresent = manifestId(managedWhatsappRoot) === "whatsapp";
-  const bundledEmailRoot = path.join(bundledRoot, "dist", "extensions", BUNDLED_EMAIL_ID);
-  const emailPresent = manifestId(bundledEmailRoot) === BUNDLED_EMAIL_ID;
-  if (bundled.size === 0 && !whatsappPresent && !emailPresent) return null;
+  const presentBundledExtensionIds = RETIRED_ROOT_BUNDLED_EXTENSION_IDS.filter(
+    (id) => manifestId(path.join(bundledRoot, "dist", "extensions", id)) === id,
+  );
+  if (bundled.size === 0 && !whatsappPresent && presentBundledExtensionIds.length === 0) {
+    return null;
+  }
 
   const config = structuredClone(input);
   const changes: string[] = [];
@@ -276,26 +288,30 @@ export function applyContainerConfigBootstrap(
     changes.push("pinned image-owned plugin paths");
   }
 
-  // Retired image root. The email channel was loaded through `<bundledRoot>/email`
-  // before it became a bundled extension, and a tenant config written by an
-  // earlier boot still names that root (or a state-dir alias of it, or another
-  // copy carrying its manifest id, all of which used to be canonicalised onto
-  // it). Discovery reports a missing load path at level error and validation
-  // turns that into a config issue, so the entries are dropped here, before
-  // discovery, on every boot of an image that carries the bundled extension and
-  // no longer carries the root. Per-boot convergence on the image, like the
-  // Google paths below, not a migration; deletable once the fleet floor
-  // contains this change and no tenant config names the root.
-  const retiredEmailRoot = path.join(bundledRoot, BUNDLED_EMAIL_ID);
-  if (emailPresent && manifestId(retiredEmailRoot) !== BUNDLED_EMAIL_ID) {
-    const retiredEmailAliases = new Set([
-      retiredEmailRoot,
-      ...[...quarantinedDiscoveryRoots].map((root) => path.join(root, BUNDLED_EMAIL_ID)),
+  // Retired image roots. Each id in the pinned list was loaded through
+  // `<bundledRoot>/<id>` before it became a bundled extension (email first;
+  // easy-models with plugin-migration chunk 11), and a tenant config written by
+  // an earlier boot -- or the pre-chunk-23 seed, for easy-models -- still names
+  // that root (or a state-dir alias of it, or another copy carrying its
+  // manifest id, all of which used to be canonicalised onto it). Discovery
+  // reports a missing load path at level error and validation turns that into
+  // a config issue, so the entries are dropped here, before discovery, on
+  // every boot of an image that carries the bundled extension and no longer
+  // carries the root. Per-boot convergence on the image, like the Google paths
+  // below, not a migration; a row is deletable once the fleet floor contains
+  // this change and no tenant config names its root.
+  for (const id of presentBundledExtensionIds) {
+    const retiredRoot = path.join(bundledRoot, id);
+    if (manifestId(retiredRoot) === id) continue;
+    const retiredAliases = new Set([
+      retiredRoot,
+      ...[...quarantinedDiscoveryRoots].map((root) => path.join(root, id)),
     ]);
     const keptPaths = (load.paths as unknown[]).filter((entry) => {
       if (typeof entry !== "string") return true;
-      if (retiredEmailAliases.has(entry)) return false;
-      return manifestId(entry) !== BUNDLED_EMAIL_ID;
+      if (canonicalPaths.has(entry)) return true;
+      if (retiredAliases.has(entry)) return false;
+      return manifestId(entry) !== id;
     });
     if (keptPaths.length !== (load.paths as unknown[]).length) {
       for (const entry of load.paths as unknown[]) {
@@ -320,16 +336,13 @@ export function applyContainerConfigBootstrap(
   }
 
   const entries = ensureObject(plugins, "entries");
-  if (bundled.has("easy-models") && entries["easy-models"] === undefined) {
-    entries["easy-models"] = { enabled: true };
-    changes.push("enabled easy-models");
-  }
-  if (emailPresent && entries[BUNDLED_EMAIL_ID] === undefined) {
+  for (const id of presentBundledExtensionIds) {
+    if (entries[id] !== undefined) continue;
     // Seeded only when undefined: an operator's `enabled: false` stays.
-    entries[BUNDLED_EMAIL_ID] = { enabled: true };
-    changes.push("enabled email");
+    entries[id] = { enabled: true };
+    changes.push(`enabled ${id}`);
   }
-  const imageOwnedIds = [...bundled.keys(), ...(emailPresent ? [BUNDLED_EMAIL_ID] : [])];
+  const imageOwnedIds = [...bundled.keys(), ...presentBundledExtensionIds];
   const installs = plugins.installs;
   if (installs && typeof installs === "object" && !Array.isArray(installs)) {
     for (const id of imageOwnedIds) {
@@ -354,7 +367,7 @@ export function applyContainerConfigBootstrap(
     const id = manifestId(pluginPath);
     if (id) discovered.add(id);
   }
-  if (emailPresent) discovered.add(BUNDLED_EMAIL_ID);
+  for (const id of presentBundledExtensionIds) discovered.add(id);
   const currentAllow = Array.isArray(plugins.allow)
     ? plugins.allow.filter(
         (entry: unknown): entry is string => typeof entry === "string" && !!entry,
