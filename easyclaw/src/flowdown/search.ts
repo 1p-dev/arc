@@ -97,9 +97,10 @@ interface DirFlowIndex {
 /**
  * ONE index cache per process, on a global symbol rather than a module `const`.
  *
- * `tools/files-search.ts` and `tools/context-search.ts` reach this module
- * through the `easy-flowdown-tools` seam, which the plugin loader compiles in a
- * graph of its own. Two caches would not fail loudly: `invalidateFlowSearchIndex`
+ * `plugin/src/tools/context-search.ts` reaches this module through the
+ * `easy-flowdown-tools` seam, which the plugin loader compiles in a graph of
+ * its own. (`files_search` joined it in the gateway on 2026-08-30 and imports
+ * this file directly; the seam still carries the cache for context_search.) Two caches would not fail loudly: `invalidateFlowSearchIndex`
  * called in one graph leaves the other's entry standing, so a flow edited on
  * disk keeps answering from the stale index until the 60-second TTL expires --
  * a search that quietly returns the previous version of a flow, which reads as

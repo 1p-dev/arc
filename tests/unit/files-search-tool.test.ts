@@ -26,7 +26,7 @@ vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
   workspaceGetDefault: async () => defaultWorkspace.value,
 }));
 
-import { createFilesSearchTool } from "../../plugin/src/tools/files-search.js";
+import { createFilesSearchTool } from "../../easyclaw/src/agents/tools/files-search.js";
 
 function text(result: unknown): string {
   if (typeof result === "string") return result;

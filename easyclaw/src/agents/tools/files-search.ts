@@ -11,13 +11,13 @@
  * new provider or parameter later, nothing about this tool changes.
  */
 
-import { querySearchIndex, type SearchQueryResult } from "easy/plugin-sdk/easy-search";
-import { searchFlows, type SearchableFlow } from "easy/plugin-sdk/easy-flowdown-tools";
+import { querySearchIndex, type SearchQueryResult } from "../../search/search-indexer.js";
+import { searchFlows, type SearchableFlow } from "../../flowdown/search.js";
 import {
   getAgentWorkspaceIdSync,
   workspaceGetDefault,
-} from "easy/plugin-sdk/easy-workspaces";
-import { toolErrorResult } from "easy/plugin-sdk/easy-tool-registry";
+} from "../../workspaces/manager.js";
+import { toolErrorResult } from "./registry/tool-result.js";
 
 const DEFAULT_TIMEOUT_MS = 2000;
 const DEFAULT_FTS5_LIMIT = 5;

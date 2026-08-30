@@ -189,7 +189,7 @@ import {
   createSearchReindexTool,
 } from "easy/plugin-sdk/easy-search";
 import { createContextSearchTool } from "./tools/context-search.js";
-import { createFilesSearchTool } from "./tools/files-search.js";
+import { createFilesSearchTool } from "easy/plugin-sdk/easy-search";
 import { workspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 
 /**
@@ -497,7 +497,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
 
   // --- files_search: sandbox-safe workspace-local search ---
   // Dedicated tool for customer-facing / sandboxed agents. Only returns
-  // hits from the caller's own workspace. See plugin/src/tools/files-search.ts.
+  // hits from the caller's own workspace. See easyclaw/src/agents/tools/files-search.ts.
   api.registerTool((ctx: any) => createFilesSearchTool(ctx.agentId, ctx.workspaceDir));
 
   // --- Search index (agent tools, legacy -- use context_search instead) ---
