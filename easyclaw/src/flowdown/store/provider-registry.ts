@@ -445,6 +445,42 @@ export function deleteFlowProviderStateValue(providerId: string, key: string): n
   return Number(result.changes ?? 0);
 }
 
+/**
+ * The raw column values an upsert would write, for the columns its ON CONFLICT
+ * clause actually sets. Read raw rather than through `rowToProvider` so the
+ * comparison is against what is stored, not against a parse-and-reserialise of
+ * it.
+ */
+function readProviderColumns(id: string): Record<string, unknown> | undefined {
+  return getDb().prepare("SELECT * FROM flow_providers WHERE id = ?").get(id) as
+    | Record<string, unknown>
+    | undefined;
+}
+
+/**
+ * A CONVERGED SWEEP MUST NOT WRITE.
+ *
+ * Both upserts run on a timer -- `channelProviderReconciler` every 60 seconds,
+ * discovery on every reconcile -- and both used to set
+ * `updatedAt = excluded.updatedAt` unconditionally, so every row was rewritten
+ * on every tick even when all twelve fields were identical sweep to sweep
+ * (verify-51: 4 then 8 rows "updated" within two minutes of boot, with a
+ * semantic diff of 18 rows x 12 fields showing nothing changed). Same class as
+ * the boot config writer this round removed.
+ *
+ * `written` names only the columns the caller's ON CONFLICT clause sets, so
+ * "unchanged" means exactly "this write would change nothing" -- a field the
+ * clause preserves (state on the discovery path, createdAt on both) cannot
+ * force a needless write, and a field it does set cannot hide a real one.
+ */
+function upsertWouldChangeNothing(
+  existing: Record<string, unknown> | undefined,
+  written: Record<string, unknown>,
+): boolean {
+  if (!existing) return false;
+  return Object.entries(written).every(([column, value]) => (existing[column] ?? null) === value);
+}
+
 function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
   const existing = getFlowProvider(discovered.id);
   const state = existing?.state ?? discovered.state;
@@ -464,6 +500,24 @@ function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
       ? (existing?.lastError ?? discovered.lastError ?? null)
       : (discovered.lastError ?? null);
   const managedBy = existing?.managedBy ?? discovered.managedBy ?? "compiled-artifact";
+  const manifestJson = JSON.stringify(discovered.manifest);
+  const artifactJson =
+    discovered.artifact === undefined ? null : JSON.stringify(discovered.artifact);
+  if (
+    upsertWouldChangeNothing(readProviderColumns(discovered.id), {
+      workspaceId: discovered.workspaceId,
+      name: discovered.name,
+      description: discovered.description ?? null,
+      path: discovered.path,
+      kind: discovered.kind,
+      manifestHash: discovered.manifestHash,
+      manifestJson,
+      artifactJson,
+      lastError,
+    })
+  ) {
+    return existing!;
+  }
   const updatedAt = nowIso();
   getDb()
     .prepare(
@@ -493,8 +547,8 @@ function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
       sql(discovered.kind),
       sql(state),
       sql(discovered.manifestHash),
-      JSON.stringify(discovered.manifest),
-      discovered.artifact === undefined ? null : JSON.stringify(discovered.artifact),
+      manifestJson,
+      artifactJson,
       sql(createdAt),
       sql(updatedAt),
       sql(approvedAt),
@@ -521,6 +575,23 @@ export function upsertChannelAdapterProvider(provider: FlowProvider): FlowProvid
   const createdAt = existing?.createdAt ?? provider.createdAt ?? nowIso();
   const approvedAt = existing?.approvedAt ?? provider.approvedAt;
   const approvedBy = existing?.approvedBy ?? provider.approvedBy;
+  const manifestJson = JSON.stringify(provider.manifest);
+  if (
+    upsertWouldChangeNothing(readProviderColumns(provider.id), {
+      workspaceId: provider.workspaceId,
+      name: provider.name,
+      description: provider.description ?? null,
+      path: provider.path,
+      kind: provider.kind,
+      state: provider.state,
+      manifestHash: provider.manifestHash,
+      manifestJson,
+      lastError: provider.lastError ?? null,
+      managedBy: "channel-adapter",
+    })
+  ) {
+    return existing!;
+  }
   const updatedAt = nowIso();
   getDb()
     .prepare(
@@ -551,7 +622,7 @@ export function upsertChannelAdapterProvider(provider: FlowProvider): FlowProvid
       sql(provider.kind),
       sql(provider.state),
       sql(provider.manifestHash),
-      JSON.stringify(provider.manifest),
+      manifestJson,
       null,
       sql(createdAt),
       sql(updatedAt),

@@ -666,3 +666,163 @@ describe("the provider key-value state", () => {
     expect(getFlowProviderState("p-1", "cursor")).toBeNull();
   });
 });
+
+/**
+ * A CONVERGED SWEEP MUST NOT WRITE (verify-51).
+ *
+ * Both upserts run on a timer -- channelProviderReconciler every 60 seconds,
+ * discovery on every reconcile -- and both used to set `updatedAt` on every
+ * tick, so a converged install rewrote every provider row once a minute for
+ * ever. Verify-51 saw 4 then 8 rows "updated" within two minutes of boot while
+ * a semantic diff of 18 rows x 12 fields showed nothing had changed. Same class
+ * as the boot config writer this round removed.
+ *
+ * These assert on THE STORE'S WRITE PATH rather than on bytes: a byte
+ * comparison would pass just as well if the row were rewritten with identical
+ * content, which is precisely the thing being removed. The spy counts the
+ * INSERT statements the registry prepares.
+ */
+describe("a converged reconcile writes nothing", () => {
+  /** Count the INSERTs the registry prepares while `body` runs. */
+  async function countProviderWrites(body: () => Promise<unknown> | unknown): Promise<number> {
+    const db = getDb();
+    const prepare = db.prepare.bind(db);
+    let writes = 0;
+    const spy = vi.spyOn(db, "prepare").mockImplementation(((sqlText: string) => {
+      if (sqlText.includes("INSERT INTO flow_providers")) writes += 1;
+      return prepare(sqlText);
+    }) as never);
+    try {
+      await body();
+    } finally {
+      spy.mockRestore();
+    }
+    return writes;
+  }
+
+  it("discovery writes once for a new provider and not again for an unchanged one", async () => {
+    const workspaceRoot = join(directory, "ws");
+    mkdirSync(workspaceRoot, { recursive: true });
+    workspaceList.mockResolvedValue([{ id: "ws-1", localPath: workspaceRoot }]);
+    seedManifest(workspaceRoot, "acme", "name: acme\nkind: poller");
+
+    expect(await countProviderWrites(() => discoverFlowProviders())).toBe(1);
+    expect(await countProviderWrites(() => discoverFlowProviders())).toBe(0);
+    expect(await countProviderWrites(() => discoverFlowProviders())).toBe(0);
+  });
+
+  it("leaves updatedAt alone across a converged discovery sweep", async () => {
+    const workspaceRoot = join(directory, "ws");
+    mkdirSync(workspaceRoot, { recursive: true });
+    workspaceList.mockResolvedValue([{ id: "ws-1", localPath: workspaceRoot }]);
+    seedManifest(workspaceRoot, "acme", "name: acme\nkind: poller");
+    const [first] = await discoverFlowProviders();
+    const [again] = await discoverFlowProviders();
+    expect(again.updatedAt).toBe(first.updatedAt);
+  });
+
+  it("writes and bumps updatedAt when a manifest field actually changes", async () => {
+    vi.useFakeTimers();
+    try {
+      const workspaceRoot = join(directory, "ws");
+      mkdirSync(workspaceRoot, { recursive: true });
+      workspaceList.mockResolvedValue([{ id: "ws-1", localPath: workspaceRoot }]);
+      seedManifest(workspaceRoot, "acme", "name: acme\nkind: poller");
+
+      // The clock is driven explicitly: nowIso() has millisecond resolution and
+      // both writes land inside the same millisecond on this machine, so a real
+      // clock makes "updatedAt moved" unobservable even when the write happened
+      // -- which is how the first version of this case failed while the write
+      // count said 1.
+      vi.setSystemTime(new Date("2026-08-30T00:00:00.000Z"));
+      const [first] = await discoverFlowProviders();
+      expect(first.updatedAt).toBe("2026-08-30T00:00:00.000Z");
+
+      vi.setSystemTime(new Date("2026-08-30T00:01:00.000Z"));
+      expect(await countProviderWrites(() => discoverFlowProviders())).toBe(0);
+      expect((await discoverFlowProviders())[0].updatedAt).toBe("2026-08-30T00:00:00.000Z");
+
+      vi.setSystemTime(new Date("2026-08-30T00:02:00.000Z"));
+      seedManifest(workspaceRoot, "acme", "name: acme\nkind: webhook");
+      expect(await countProviderWrites(() => discoverFlowProviders())).toBe(1);
+      const [changed] = await discoverFlowProviders();
+      expect(changed.kind).toBe("webhook");
+      expect(changed.updatedAt).toBe("2026-08-30T00:02:00.000Z");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the channel-adapter upsert writes once, then not again for the same row", async () => {
+    const row = (): FlowProvider => ({
+      id: "flow_provider_channel_telegram",
+      workspaceId: "*",
+      name: "telegram",
+      description: "telegram adapter",
+      path: "config:openclaw.json",
+      kind: "channel-message",
+      state: "active",
+      manifestHash: "cfg-1",
+      manifest: { channel: "telegram" },
+      createdAt: "2026-08-01T00:00:00.000Z",
+      updatedAt: "2026-08-01T00:00:00.000Z",
+      approvedAt: null,
+      approvedBy: null,
+      lastError: null,
+      managedBy: "channel-adapter",
+    });
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-08-30T00:00:00.000Z"));
+      expect(await countProviderWrites(() => upsertChannelAdapterProvider(row()))).toBe(1);
+
+      // A minute later, the same adapter config: no write, no new timestamp.
+      vi.setSystemTime(new Date("2026-08-30T00:01:00.000Z"));
+      expect(await countProviderWrites(() => upsertChannelAdapterProvider(row()))).toBe(0);
+      expect(getFlowProvider("flow_provider_channel_telegram")!.updatedAt).toBe(
+        "2026-08-30T00:00:00.000Z",
+      );
+
+      // The adapter's enabled flag flipping IS a change, and must still write.
+      vi.setSystemTime(new Date("2026-08-30T00:02:00.000Z"));
+      expect(
+        await countProviderWrites(() =>
+          upsertChannelAdapterProvider({ ...row(), state: "disabled" }),
+        ),
+      ).toBe(1);
+      const disabled = getFlowProvider("flow_provider_channel_telegram")!;
+      expect(disabled.state).toBe("disabled");
+      expect(disabled.updatedAt).toBe("2026-08-30T00:02:00.000Z");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /**
+   * The control that the counter counts: without it, a spy aimed at the wrong
+   * SQL would report zero writes for every case above and they would all pass.
+   */
+  it("counts a write when one plainly happens", async () => {
+    expect(
+      await countProviderWrites(() =>
+        upsertChannelAdapterProvider({
+          id: "flow_provider_control",
+          workspaceId: "*",
+          name: "control",
+          description: null,
+          path: "config:openclaw.json",
+          kind: "channel-message",
+          state: "active",
+          manifestHash: "cfg-control",
+          manifest: {},
+          createdAt: "2026-08-01T00:00:00.000Z",
+          updatedAt: "2026-08-01T00:00:00.000Z",
+          approvedAt: null,
+          approvedBy: null,
+          lastError: null,
+          managedBy: "channel-adapter",
+        }),
+      ),
+    ).toBe(1);
+  });
+});
