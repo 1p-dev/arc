@@ -75,7 +75,17 @@ export const projectsHandlers: GatewayRequestHandlers = {
     if (!projectId) return fail(respond, new Error("project_id_required"));
     try {
       const project = getProject(projectId);
-      if (!project) return fail(respond, new Error("project_not_found"));
+      // The one of the six whose code rode in the frame's `message` field, so
+      // there was nowhere to put a sentence without losing it. Answered the way
+      // the clean refusals do instead: the token is the code, the sentence is
+      // the message, and nothing that was on the wire has left it.
+      if (!project) {
+        respond(false, {
+          error: "project_not_found",
+          message: `Project ${projectId} not found.`,
+        });
+        return;
+      }
       respond(true, { project });
     } catch (error) {
       fail(respond, error);

@@ -704,9 +704,10 @@ describe("queries", () => {
   it("get and counts answer from the row and leave unknown keys out", async () => {
     const methods = install();
     insertRow({ sessionKey: "agent:main:aa:known", messageCount: 7, title: "Known" });
+    // verify-44: code unchanged, sentence added.
     expect(await call(methods, "session_index.get", {})).toEqual({
       ok: false,
-      payload: { error: "missing sessionKey" },
+      payload: { error: "missing sessionKey", message: "sessionKey is required." },
     });
     const got = await call(methods, "session_index.get", { sessionKey: "agent:main:aa:known" });
     expect(got.ok).toBe(true);
@@ -728,9 +729,10 @@ describe("queries", () => {
     insertRow({ sessionKey: "agent:main:aa:s1", title: "Quarterly numbers", firstText: "hidden" });
     insertRow({ sessionKey: "agent:main:aa:s2", lastText: "the numbers look fine" });
     insertRow({ sessionKey: "agent:main:aa:s3", title: "Unrelated" });
+    // verify-44: code unchanged, sentence added.
     expect(await call(methods, "session_index.search", { query: "  " })).toEqual({
       ok: false,
-      payload: { error: "missing query" },
+      payload: { error: "missing query", message: "query is required." },
     });
     const response = await call(methods, "session_index.search", { query: "numbers", order: "asc", orderBy: "createdAt" });
     expect(response.ok).toBe(true);

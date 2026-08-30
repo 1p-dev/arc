@@ -15,7 +15,7 @@ export const todoHandlers: GatewayRequestHandlers = {
   "todo.get": ({ params, respond }) => {
     const sessionKey = typeof params?.sessionKey === "string" ? params.sessionKey : "";
     if (!sessionKey) {
-      respond(false, { error: "missing_session_key" });
+      respond(false, { error: "missing_session_key", message: "sessionKey is required." });
       return;
     }
     respond(true, todoResult("view", todoService.view(sessionKey)));

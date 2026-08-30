@@ -469,10 +469,17 @@ describe("operator.getRequest (A8)", () => {
     });
   });
 
-  it("answers a bare not_found with no message key for an unknown id", async () => {
+  // verify-44: this was pinned as a bare `not_found` with no message key, back
+  // when a refusal's message went nowhere. It reaches CLI callers and plugin
+  // subagents now, and a caller reading "not_found" learns nothing about what
+  // was not found. The code is unchanged; the sentence is new.
+  it("names the request it could not find, keeping the not_found code", async () => {
     const { ok, payload } = await call("operator.getRequest", { requestId: "op_absent" });
     expect(ok).toBe(false);
-    expect(payload).toEqual({ error: "not_found" });
+    expect(payload).toEqual({
+      error: "not_found",
+      message: "Operator request op_absent not found.",
+    });
   });
 });
 

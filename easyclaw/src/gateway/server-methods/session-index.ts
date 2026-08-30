@@ -408,7 +408,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.get": async ({ params, respond }: any) => {
     const { sessionKey } = (params ?? {}) as { sessionKey?: string };
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey" });
+      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
     }
     try {
@@ -462,7 +462,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     const p = (params ?? {}) as Record<string, unknown>;
     const query = typeof p.query === "string" ? p.query.trim() : "";
     if (!query) {
-      respond(false, { error: "missing query" });
+      respond(false, { error: "missing query", message: "query is required." });
       return;
     }
     try {

@@ -131,6 +131,16 @@ describe("Memory sleep RPC coordinator delegation", () => {
     });
   });
 
+  // verify-44: the refusal answered a bare `missing slug` -- a field fragment,
+  // not a sentence -- back when a refusal's message went nowhere. The code is
+  // unchanged; the sentence is what an operator reads now.
+  it("refuses a call that names no Memory Space, keeping the code", async () => {
+    await expect(request("memory_systems.get", {})).resolves.toEqual({
+      ok: false,
+      payload: { error: "missing slug", message: "slug is required." },
+    });
+  });
+
   it("removes the coordinator row before unregistering a Memory Space", async () => {
     // Was "drains Sleep through the coordinator before unregistering". #643
     // replaced the drain with a real delete, because disabling sleep left the

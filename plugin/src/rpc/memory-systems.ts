@@ -121,7 +121,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
   // --- Get (with file contents for detail view) ---
   api.registerGatewayMethod("memory_systems.get", async ({ params, respond }: any) => {
     const { slug } = (params ?? {}) as { slug?: string };
-    if (!slug) { respond(false, { error: "missing slug" }); return; }
+    if (!slug) { respond(false, { error: "missing slug", message: "slug is required." }); return; }
     try {
       const detail = getMemorySystemDetail(slug);
       if (!detail) { respond(false, { error: `memory system not found: ${slug}` }); return; }

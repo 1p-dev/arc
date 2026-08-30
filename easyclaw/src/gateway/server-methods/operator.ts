@@ -176,7 +176,12 @@ export const operatorHandlers: GatewayRequestHandlers = {
     const params = readParams(raw);
     try {
       const request = getOperatorRequest(params?.requestId);
-      if (!request) return respond(false, { error: "not_found" });
+      if (!request) {
+        return respond(false, {
+          error: "not_found",
+          message: `Operator request ${String(params?.requestId ?? "")} not found.`,
+        });
+      }
       respond(true, { request: withProjectId(request) });
     } catch (e: any) {
       respond(false, { error: "get_failed", message: e?.message ?? String(e) });

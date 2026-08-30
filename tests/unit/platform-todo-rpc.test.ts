@@ -97,13 +97,17 @@ describe("todo.get", () => {
     expect(Object.keys(todoHandlers)).toEqual(["todo.get"]);
   });
 
-  it("refuses a missing session key with a stable string", async () => {
-    expect(await call({})).toEqual({ ok: false, payload: { error: "missing_session_key" } });
-    expect(await call()).toEqual({ ok: false, payload: { error: "missing_session_key" } });
-    expect(await call({ sessionKey: 42 })).toEqual({
+  // verify-44: the code is the caller's to branch on and is unchanged; the
+  // sentence is what an operator now reads, because a refusal's message
+  // reaches CLI callers and plugin subagents rather than being swallowed.
+  it("refuses a missing session key with a stable code and a readable sentence", async () => {
+    const refusal = {
       ok: false,
-      payload: { error: "missing_session_key" },
-    });
+      payload: { error: "missing_session_key", message: "sessionKey is required." },
+    };
+    expect(await call({})).toEqual(refusal);
+    expect(await call()).toEqual(refusal);
+    expect(await call({ sessionKey: 42 })).toEqual(refusal);
   });
 
   it("answers the empty state for a session with no row, rather than failing", async () => {

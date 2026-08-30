@@ -166,6 +166,16 @@ describe("project gateway handlers", () => {
       ok: false,
       error: { message: "project_id_required" },
     });
+    // verify-44: `project.get` was the one refusal of the six whose CODE rode
+    // in the frame's `message` field, leaving nowhere to put a sentence. It
+    // answers the way the clean refusals do now -- the token is the code, the
+    // sentence is the message -- so nothing that was on the wire has left it.
+    // `project.pin.set` below still answers the frame form for the same
+    // condition; verify-44 audited what callers see and named only this one.
+    expect(await call("project.get", { projectId: "missing" })).toMatchObject({
+      ok: false,
+      payload: { error: "project_not_found", message: "Project missing not found." },
+    });
     expect(await call("project.pin.set", { projectId: DEFAULT_PROJECT_ID })).toMatchObject({
       ok: false,
       error: { message: "project_pinned_required" },
