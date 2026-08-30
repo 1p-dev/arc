@@ -1,0 +1,210 @@
+// Characterisation pins for the backup export TTL cleaner (chunk 21).
+//
+// `backup/ttl-cleaner.ts` is 63 lines with no test of its own, and it is the
+// only thing that deletes export archives from disk. Getting it wrong either
+// leaves multi-gigabyte archives on a tenant's disk for ever or deletes an
+// export that has not expired. Pinned against the plugin implementation where
+// it sits so the same cases hold after the move.
+
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import * as nodeFs from "node:fs";
+import * as nodePath from "node:path";
+import * as nodeOs from "node:os";
+import {
+  setDbPathForTests,
+  closeDb,
+  dataDir,
+} from "easy/plugin-sdk/easy-orchestration-db";
+import { listAudit } from "../../plugin/src/backup/audit.js";
+import {
+  addExportPart,
+  createExport,
+  getExport,
+  listExportParts,
+  markExportReady,
+  type ExportRecord,
+} from "../../plugin/src/backup/registry.js";
+import type { ExportFlags } from "../../plugin/src/backup/manifest.js";
+import {
+  startBackupTtlCleaner,
+  stopBackupTtlCleaner,
+} from "../../plugin/src/backup/ttl-cleaner.js";
+
+let tmpDir: string;
+
+const FLAGS: ExportFlags = {
+  includeDependencies: true,
+  includeWorkspaceFiles: false,
+  includeSecrets: false,
+};
+
+beforeEach(() => {
+  tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "backup-ttl-"));
+  // Nested so dataDir() (the db file's parent) is a clean root we own.
+  setDbPathForTests(nodePath.join(tmpDir, "nested", "test.db"));
+});
+
+afterEach(() => {
+  stopBackupTtlCleaner();
+  vi.useRealTimers();
+  closeDb();
+  setDbPathForTests(null);
+  try {
+    nodeFs.rmSync(tmpDir, { recursive: true, force: true });
+  } catch {
+    /* best effort */
+  }
+});
+
+/** Create a ready export with one part file on disk. Returns its directory. */
+function seedReadyExport(id: string, ttlExpiresAt: number): string {
+  createExport({
+    id,
+    createdBy: "operator-1",
+    selection: {},
+    scope: { kind: "global" },
+    flags: FLAGS,
+  });
+  const outDir = nodePath.join(dataDir(), "backups", "exports", id);
+  nodeFs.mkdirSync(outDir, { recursive: true });
+  const partPath = nodePath.join(outDir, `${id}-part1.zip`);
+  nodeFs.writeFileSync(partPath, Buffer.alloc(64, 7));
+  addExportPart({
+    exportId: id,
+    partNumber: 1,
+    filename: `${id}-part1.zip`,
+    sha256: "deadbeef",
+    bytes: 64,
+    serveToken: `token-${id}`,
+  });
+  markExportReady(id, 1, 64, ttlExpiresAt);
+  return outDir;
+}
+
+/** Run one sweep by starting the cleaner (it sweeps once immediately). */
+async function sweepOnce(): Promise<void> {
+  startBackupTtlCleaner();
+  // The first sweep is fired without awaiting; let its microtasks settle.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  stopBackupTtlCleaner();
+}
+
+describe("backup TTL cleaner", () => {
+  it("deletes the part files of an expired export and marks it expired", async () => {
+    const outDir = seedReadyExport("exp-old", Date.now() - 1000);
+    expect(nodeFs.existsSync(outDir)).toBe(true);
+
+    await sweepOnce();
+
+    expect(nodeFs.existsSync(outDir)).toBe(false);
+    expect(getExport("exp-old")?.status).toBe("expired");
+  });
+
+  it("keeps the registry and part rows after expiry, for the historical record", async () => {
+    seedReadyExport("exp-old", Date.now() - 1000);
+
+    await sweepOnce();
+
+    const rec = getExport("exp-old") as ExportRecord;
+    expect(rec).not.toBeNull();
+    expect(rec.createdBy).toBe("operator-1");
+    expect(rec.partCount).toBe(1);
+    expect(rec.totalBytes).toBe(64);
+    // The part row survives: the Backups UI still lists what the export held.
+    expect(listExportParts("exp-old")).toHaveLength(1);
+  });
+
+  it("writes one export.expired audit entry naming the part count", async () => {
+    seedReadyExport("exp-old", Date.now() - 1000);
+
+    await sweepOnce();
+
+    const entries = listAudit(100, 0, { action: "export.expired" });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].actor).toBe("system");
+    expect(entries[0].targetId).toBe("exp-old");
+    expect(entries[0].details).toEqual({ partCount: 1 });
+  });
+
+  it("leaves an unexpired export's files, status and audit alone", async () => {
+    const outDir = seedReadyExport("exp-live", Date.now() + 60_000);
+
+    await sweepOnce();
+
+    expect(nodeFs.existsSync(outDir)).toBe(true);
+    expect(getExport("exp-live")?.status).toBe("ready");
+    expect(listAudit(100, 0, { action: "export.expired" })).toHaveLength(0);
+  });
+
+  it("sweeps only the expired export when both kinds are present", async () => {
+    const oldDir = seedReadyExport("exp-old", Date.now() - 1000);
+    const liveDir = seedReadyExport("exp-live", Date.now() + 60_000);
+
+    await sweepOnce();
+
+    expect(nodeFs.existsSync(oldDir)).toBe(false);
+    expect(nodeFs.existsSync(liveDir)).toBe(true);
+    expect(getExport("exp-old")?.status).toBe("expired");
+    expect(getExport("exp-live")?.status).toBe("ready");
+  });
+
+  it("ignores an export that never became ready, even with a past TTL", async () => {
+    // `building` and `failed` exports are not swept: listExpiredExports only
+    // selects status='ready'. A building export's directory is being written to.
+    createExport({
+      id: "exp-building",
+      createdBy: "operator-1",
+      selection: {},
+      scope: { kind: "global" },
+      flags: FLAGS,
+    });
+    const outDir = nodePath.join(dataDir(), "backups", "exports", "exp-building");
+    nodeFs.mkdirSync(outDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(outDir, "part1.zip"), "x");
+
+    await sweepOnce();
+
+    expect(nodeFs.existsSync(outDir)).toBe(true);
+    expect(getExport("exp-building")?.status).toBe("building");
+  });
+
+  it("is idempotent across repeated starts: one timer, one sweep of a given export", async () => {
+    seedReadyExport("exp-old", Date.now() - 1000);
+
+    startBackupTtlCleaner();
+    startBackupTtlCleaner();
+    startBackupTtlCleaner();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    stopBackupTtlCleaner();
+
+    // Three starts, one sweep: a second timer would double the audit entry.
+    expect(listAudit(100, 0, { action: "export.expired" })).toHaveLength(1);
+  });
+
+  it("sweeps again on its five-minute interval", async () => {
+    vi.useFakeTimers();
+    seedReadyExport("exp-a", Date.now() - 1000);
+    startBackupTtlCleaner();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getExport("exp-a")?.status).toBe("expired");
+
+    // A second export expires after the first sweep; the interval catches it.
+    seedReadyExport("exp-b", Date.now() - 1000);
+    expect(getExport("exp-b")?.status).toBe("ready");
+
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+
+    expect(getExport("exp-b")?.status).toBe("expired");
+  });
+
+  it("survives a part directory that is already gone", async () => {
+    const outDir = seedReadyExport("exp-old", Date.now() - 1000);
+    nodeFs.rmSync(outDir, { recursive: true, force: true });
+
+    await sweepOnce();
+
+    // Best-effort deletion: the row is still marked and audited.
+    expect(getExport("exp-old")?.status).toBe("expired");
+    expect(listAudit(100, 0, { action: "export.expired" })).toHaveLength(1);
+  });
+});
