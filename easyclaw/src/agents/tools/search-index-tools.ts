@@ -7,8 +7,8 @@ import {
   querySearchIndex,
   triggerSearchIndexerFullReindex,
   type SearchQueryParams,
-} from "easy/plugin-sdk/easy-search";
-import { getReindexSchedulerStats } from "../events/init.js";
+} from "../../search/search-indexer.js";
+import { getReindexSchedulerStats } from "../../events/init.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

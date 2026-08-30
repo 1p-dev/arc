@@ -16,7 +16,7 @@ import {
   createSearchIndexStatusTool,
   createSearchQueryTool,
   createSearchReindexTool,
-} from "../../plugin/src/tools/search-index.js";
+} from "../../easyclaw/src/agents/tools/search-index-tools.js";
 import {
   getSearchIndexerStatus,
   triggerSearchIndexerFullReindex,

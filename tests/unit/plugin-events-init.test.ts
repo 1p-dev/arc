@@ -62,11 +62,15 @@ let directory: string;
 const saved: Record<string, string | undefined> = {};
 const ENV_KEYS = ["SEARCH_INDEXER_URL", "OPENCLAW_CONFIG_PATH", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"] as const;
 
-/** A fresh module instance: the initialised flag is module state, so every case
- *  that calls the initialiser needs its own evaluation of the module. */
+/** A fresh module AND a fresh boot record. The initialised flag lives on a
+ *  `resolveGlobalSingleton` slot, so `vi.resetModules()` alone hands back a new
+ *  module holding the same state -- every case after the first would then see
+ *  an already-initialised wiring and assert nothing. */
 async function freshInit() {
   vi.resetModules();
-  return await import("../../plugin/src/events/init.js");
+  const mod = await import("../../easyclaw/src/events/init.js");
+  mod.resetPluginEventsForTests();
+  return mod;
 }
 
 beforeEach(() => {

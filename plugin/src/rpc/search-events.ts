@@ -1,6 +1,6 @@
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 
-import { getReindexSchedulerStats } from "../events/init.js";
+import { getReindexSchedulerStats } from "easy/plugin-sdk/easy-search";
 import {
   getSearchIndexerStatus,
   querySearchIndex,

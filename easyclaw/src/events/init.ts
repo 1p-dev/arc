@@ -1,16 +1,17 @@
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
-import { fileURLToPath } from "node:url";
 import chokidar, { type FSWatcher as ChokidarWatcher } from "chokidar";
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import { initializeDomainEventBus, registerDomainEventSink } from "easy/plugin-sdk/easy-domain-events";
-import { startWorkspaceWatcher, type WorkspaceWatcherStats } from "easy/plugin-sdk/easy-workspaces";
-import { createSearchIndexerSink } from "easy/plugin-sdk/easy-search";
-import { createDomainEventStoreSink } from "easy/plugin-sdk/easy-domain-events";
-import { createWorkspaceSyncSink } from "easy/plugin-sdk/easy-workspaces";
-import { emitAgentsUpdated, emitSkillsUpdated } from "easy/plugin-sdk/easy-domain-events";
-import { bootTimeSync } from "easy/plugin-sdk/easy-infra";
-import { configHomePath, getConfigPath } from "easy/plugin-sdk/easy-paths";
+import type { OpenClawPluginApi } from "../plugins/types.js";
+import { initializeDomainEventBus, registerDomainEventSink } from "../infra/domain-events/bus.js";
+import { startWorkspaceWatcher, type WorkspaceWatcherStats } from "./workspace-watcher.js";
+import { createSearchIndexerSink } from "../search/search-indexer.js";
+import { createDomainEventStoreSink } from "../infra/domain-events/store.js";
+import { createWorkspaceSyncSink } from "./workspace-sync.js";
+import { emitAgentsUpdated, emitSkillsUpdated } from "../infra/domain-events/publishers.js";
+import { bootTimeSync } from "../infra/boot-profiler.js";
+import { resolveEasyBundledSkillsDir } from "../canon/bundled-plugin-dir.js";
+import { easyConfigHomePath, resolveEasyConfigPath } from "../canon/paths.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 // Recursive watchers on skill / session trees consume one kernel inotify
 // watch per subdirectory. Without filtering, descending into `.git/`,
@@ -22,13 +23,58 @@ const WATCH_IGNORED: RegExp[] = [
   /(^|[/\\])node_modules([/\\]|$)/,
 ];
 
-let initialized = false;
-let watcherInstance: { stop: () => void; stats: () => WorkspaceWatcherStats } | null = null;
-let skillWatchers: ChokidarWatcher[] = [];
+/**
+ * Boot state, on a `resolveGlobalSingleton` slot rather than in module scope.
+ *
+ * The plugin's boot calls `initializePluginEvents` through
+ * `easy/plugin-sdk/easy-search`, which the plugin loader compiles in a registry
+ * of its own: this module is evaluated TWICE, and a module-scoped `initialized`
+ * would let the second graph run the whole wiring again -- a second event bus
+ * initialisation, a second copy of every sink, every domain event indexed
+ * twice, and a second set of inotify watches against a per-uid budget shared
+ * across containers. `watcherInstance` is in the same record because
+ * `getReindexSchedulerStats` is read from the graph that did NOT start the
+ * watcher (`rpc/search-events.ts` and the `search_index_status` tool), and a
+ * per-graph copy would answer null forever.
+ */
+type EventsBootState = {
+  initialized: boolean;
+  watcherInstance: { stop: () => void; stats: () => WorkspaceWatcherStats } | null;
+  skillWatchers: ChokidarWatcher[];
+  skillDebounceTimer: ReturnType<typeof setTimeout> | null;
+  agentConfigDebounceTimer: ReturnType<typeof setTimeout> | null;
+  agentConfigWatcher: fs.FSWatcher | null;
+};
+
+const EVENTS_BOOT_STATE_KEY = Symbol.for("easy.events.plugin-boot");
+
+const state = resolveGlobalSingleton<EventsBootState>(EVENTS_BOOT_STATE_KEY, () => ({
+  initialized: false,
+  watcherInstance: null,
+  skillWatchers: [],
+  skillDebounceTimer: null,
+  agentConfigDebounceTimer: null,
+  agentConfigWatcher: null,
+}));
+
+/** Drop the boot state. For tests only; `vi.resetModules()` hands back a fresh
+ *  module but the same singleton. Deliberately not on the seam. */
+export function resetPluginEventsForTests(): void {
+  for (const watcher of state.skillWatchers) void watcher.close();
+  state.agentConfigWatcher?.close();
+  if (state.skillDebounceTimer) clearTimeout(state.skillDebounceTimer);
+  if (state.agentConfigDebounceTimer) clearTimeout(state.agentConfigDebounceTimer);
+  state.initialized = false;
+  state.watcherInstance = null;
+  state.skillWatchers = [];
+  state.skillDebounceTimer = null;
+  state.agentConfigDebounceTimer = null;
+  state.agentConfigWatcher = null;
+}
 
 export function initializePluginEvents(api: OpenClawPluginApi): void {
-  if (initialized) return;
-  initialized = true;
+  if (state.initialized) return;
+  state.initialized = true;
 
   bootTimeSync("events:domain-bus+sinks", () => {
     initializeDomainEventBus(api.logger);
@@ -41,7 +87,7 @@ export function initializePluginEvents(api: OpenClawPluginApi): void {
     }
   });
 
-  watcherInstance = bootTimeSync("events:workspace-watcher", () => startWorkspaceWatcher(api.logger));
+  state.watcherInstance = bootTimeSync("events:workspace-watcher", () => startWorkspaceWatcher(api.logger));
 
   // Emit startup events so the search indexer picks up any changes
   // that happened while the gateway was down. Delayed to let the
@@ -62,7 +108,7 @@ export function initializePluginEvents(api: OpenClawPluginApi): void {
 
 }
 export function getReindexSchedulerStats(): WorkspaceWatcherStats | null {
-  return watcherInstance?.stats() ?? null;
+  return state.watcherInstance?.stats() ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -70,21 +116,22 @@ export function getReindexSchedulerStats(): WorkspaceWatcherStats | null {
 // ---------------------------------------------------------------------------
 
 const SKILL_DEBOUNCE_MS = 10_000;
-let skillDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 function resolveSkillRoots(): string[] {
   const roots = new Set<string>();
   const homeDir = process.env.HOME || process.env.USERPROFILE || "";
 
   // Global skills directory
-  roots.add(configHomePath("skills"));
+  roots.add(easyConfigHomePath("skills"));
   if (homeDir) {
     roots.add(nodePath.join(homeDir, ".agents", "skills"));
   }
 
-  // Extension skills (plugin's own skills directory)
-  const thisDir = nodePath.dirname(fileURLToPath(import.meta.url));
-  const extensionDir = nodePath.resolve(thisDir, "..", "..", "skills");
+  // The skills the plugin SHIPS. This was `import.meta.url` plus `..` while
+  // this file lived inside the plugin bundle; from the gateway that resolves
+  // `easyclaw/src/skills`, which exists nowhere, and the miss is silent. The
+  // canon answers for all three install layouts instead.
+  const extensionDir = resolveEasyBundledSkillsDir();
   if (fs.existsSync(extensionDir)) {
     roots.add(extensionDir);
   }
@@ -108,9 +155,9 @@ function startSkillWatchers(logger?: OpenClawPluginApi["logger"]): void {
         if (nodePath.basename(changedPath) !== "SKILL.md") return;
         const filename = nodePath.relative(root, changedPath);
 
-        if (skillDebounceTimer) clearTimeout(skillDebounceTimer);
-        skillDebounceTimer = setTimeout(() => {
-          skillDebounceTimer = null;
+        if (state.skillDebounceTimer) clearTimeout(state.skillDebounceTimer);
+        state.skillDebounceTimer = setTimeout(() => {
+          state.skillDebounceTimer = null;
           logger?.info?.(`[events] skill file changed: ${filename} in ${root}`);
           emitSkillsUpdated({ action: "file_change", root, filename });
         }, SKILL_DEBOUNCE_MS);
@@ -119,7 +166,7 @@ function startSkillWatchers(logger?: OpenClawPluginApi["logger"]): void {
         const message = err instanceof Error ? err.message : String(err);
         logger?.warn?.(`[events] skill watcher error root=${root}: ${message}`);
       });
-      skillWatchers.push(watcher);
+      state.skillWatchers.push(watcher);
       logger?.info?.(`[events] watching skills root=${root}`);
     } catch (err) {
       logger?.warn?.(`[events] failed to watch skills root=${root}: ${err instanceof Error ? err.message : String(err)}`);
@@ -132,24 +179,22 @@ function startSkillWatchers(logger?: OpenClawPluginApi["logger"]): void {
 // ---------------------------------------------------------------------------
 
 const AGENT_CONFIG_DEBOUNCE_MS = 10_000;
-let agentConfigDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-let agentConfigWatcher: fs.FSWatcher | null = null;
 
 function startAgentConfigWatcher(logger?: OpenClawPluginApi["logger"]): void {
-  const configPath = getConfigPath();
+  const configPath = resolveEasyConfigPath();
   if (!fs.existsSync(configPath)) return;
 
   try {
-    agentConfigWatcher = fs.watch(configPath, (eventType) => {
+    state.agentConfigWatcher = fs.watch(configPath, (eventType) => {
       if (eventType !== "change") return;
-      if (agentConfigDebounceTimer) clearTimeout(agentConfigDebounceTimer);
-      agentConfigDebounceTimer = setTimeout(() => {
-        agentConfigDebounceTimer = null;
+      if (state.agentConfigDebounceTimer) clearTimeout(state.agentConfigDebounceTimer);
+      state.agentConfigDebounceTimer = setTimeout(() => {
+        state.agentConfigDebounceTimer = null;
         logger?.info?.("[events] openclaw.json changed, emitting agents.updated");
         emitAgentsUpdated({ action: "config_change" });
       }, AGENT_CONFIG_DEBOUNCE_MS);
     });
-    agentConfigWatcher.on("error", (err) => {
+    state.agentConfigWatcher.on("error", (err) => {
       logger?.warn?.(`[events] agent config watcher error: ${err.message}`);
     });
     logger?.info?.(`[events] watching agent config: ${configPath}`);
