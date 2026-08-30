@@ -19,17 +19,17 @@ import {
   checkOnboardStatus,
   type OnboardStatus,
   type ProviderInfo,
-} from "easy/plugin-sdk/easy-onboard-status";
-import { backfillAccountProfiles } from "easy/plugin-sdk/easy-auth-accounts";
-import { getSessionContextUsage } from "easy/plugin-sdk/easy-session-index";
-import { getStateDir } from "easy/plugin-sdk/easy-paths";
+} from "../auth-profiles/onboard-status.js";
+import { backfillAccountProfiles } from "../auth-profiles/account-identity.js";
+import { getSessionContextUsage } from "../../sessions/context-usage.js";
+import { resolveEasyStateDir } from "../../canon/paths.js";
 import {
   automaticRoutingStatus,
   findRoutingUnavailable,
-  getResolvedSessionEffort,
   readRoutingUnavailableModels,
-  resolveProviderDisplay,
-} from "easy/plugin-sdk/easy-model-tool-support";
+} from "./model-routing-status.js";
+import { getResolvedSessionEffort } from "./session-effort.js";
+import { resolveProviderDisplay } from "../providers/provider-display.js";
 
 const NOOP_LOG = { info: () => {}, warn: () => {}, error: () => {} };
 
@@ -44,7 +44,7 @@ function err(code: string, message: string) {
  *  onboard.status data, resolved in-process. Best-effort on the backfill so a
  *  flaky provider endpoint never fails the tool. */
 async function loadProviderStatus(): Promise<OnboardStatus> {
-  const stateDir = getStateDir();
+  const stateDir = resolveEasyStateDir();
   const status = checkOnboardStatus(stateDir);
   try {
     await backfillAccountProfiles(stateDir, status, NOOP_LOG);
@@ -70,7 +70,7 @@ function findProviderById(status: OnboardStatus, profileId: string | null): Prov
   return status.providers.find((x) => x.id === profileId);
 }
 
-type WhoamiRegistrationContext = {
+export type WhoamiRegistrationContext = {
   sessionKey?: string;
   modelProvider?: string;
   modelId?: string;

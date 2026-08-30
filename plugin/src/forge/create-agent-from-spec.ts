@@ -4,7 +4,7 @@ import { getConfigPath } from "easy/plugin-sdk/easy-paths";
 import { createAgentCreateTool } from "easy/plugin-sdk/easy-agent-lifecycle";
 import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
 import { applyPackToAgent, type ApplyPackResult, type ForgeLogger } from "./apply-pack.js";
-import { materialisePack, specPackSource, PackVerifyError } from "./pack-source.js";
+import { materialisePack, specPackSource, PackVerifyError } from "easy/plugin-sdk/easy-forge-pack-source";
 import type { AgentSpec } from "easy/plugin-sdk/easy-forge-spec";
 
 /**

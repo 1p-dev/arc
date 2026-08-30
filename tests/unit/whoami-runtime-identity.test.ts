@@ -9,15 +9,27 @@ const { getSessionContextUsageMock, getResolvedSessionEffortMock, ROUTING_UNAVAI
     ],
   }));
 
-vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
+// Doubles follow the code: whoami moved into the gateway and imports these
+// modules directly, so a double on the seam it no longer uses is inert.
+vi.mock("../../easyclaw/src/sessions/context-usage.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getSessionContextUsage: getSessionContextUsageMock,
 }));
 
-vi.mock("easy/plugin-sdk/easy-model-tool-support", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/agents/tools/session-effort.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getResolvedSessionEffort: getResolvedSessionEffortMock,
+}));
+
+vi.mock("../../easyclaw/src/agents/providers/provider-display.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   resolveProviderDisplay: () => ({ name: "ChatGPT", vendor: "OpenAI" }),
+}));
+
+// `easy-model-tool-support` was one seam over three gateway modules; the
+// routing readers land here.
+vi.mock("../../easyclaw/src/agents/tools/model-routing-status.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   // The same rows this file's loopback mock serves for `routing.get`. The
   // reader lives behind the seam now and imports the gateway's loopback client
   // directly, so that mock no longer intercepts it -- and an empty stub here
@@ -28,12 +40,14 @@ vi.mock("easy/plugin-sdk/easy-model-tool-support", async (importOriginal) => ({
 // The backfill moved to the gateway in chunk 11 unit 3 and `whoami` reaches it
 // through the seam, so the double has to name the seam. Doubled against the old
 // module specifier it is inert, and the real backfill runs.
-vi.mock("easy/plugin-sdk/easy-auth-accounts", () => ({
+vi.mock("../../easyclaw/src/agents/auth-profiles/account-identity.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   backfillAccountProfiles: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/easy-paths", () => ({
-  getStateDir: () => "<state-dir>",
+vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveEasyStateDir: () => "<state-dir>",
 }));
 
 vi.mock("easy/plugin-sdk/easy-gateway", () => ({
@@ -52,7 +66,7 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
     }),
 }));
 
-import { createWhoamiTool } from "../../plugin/src/tools/whoami.js";
+import { createWhoamiTool } from "../../easyclaw/src/agents/tools/whoami-tool.js";
 
 const staleSessionUsage = {
   model: "grok-4.5",

@@ -49,7 +49,7 @@ describe("both delete paths share one binding rule", () => {
   });
 
   it("the tool's preview names real routes instead of the string 'binding'", () => {
-    const tool = read("plugin/src/tools/agent-delete.ts");
+    const tool = read("easyclaw/src/agents/tools/agent-delete-tool.ts");
     expect(tool).toContain("partitionBindingsForDeletedAgent");
     // The old shape read b.channel / b.scope against {agentId, match:{...}},
     // so every field was undefined and it printed the literal fallback.

@@ -203,7 +203,7 @@ async function seedFailedDeleteFixture(id: string) {
 
 describe("agent_delete confirm lock", () => {
   it("is a no-change preview without confirm", async () => {
-    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
     const file = writeAgentFile("scratch-a");
     const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-a" }));
     expect(res.deleted).toBe(false);
@@ -212,7 +212,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("a WRONG confirm string is still a preview", async () => {
-    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
     const file = writeAgentFile("scratch-b");
     for (const bad of ["scratch", "SCRATCH-B", "scratch-b ", "yes", true]) {
       const res = parse(
@@ -225,7 +225,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("preview enumerates channel bindings and cron jobs that will break", async () => {
-    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
     writeAgentFile("scratch-impact");
     fs.writeFileSync(
       path.join(stateDir, "openclaw.json"),
@@ -313,7 +313,7 @@ describe("agent_delete confirm lock", () => {
       ),
     );
 
-    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
     const res = parse(
       await createAgentDeleteTool().execute("t", { agentId: "rebuilt", confirm: "rebuilt" }),
     );
@@ -346,7 +346,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("deletes registration (entry + file + tombstone + profile) when confirm matches exactly", async () => {
-    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
     const file = writeAgentFile("scratch-c");
     const profile = path.join(stateDir, "agents", "scratch-c", "profile.json");
     fs.writeFileSync(profile, JSON.stringify({ agentId: "scratch-c" }));
@@ -407,7 +407,7 @@ describe("agent_delete confirm lock", () => {
     ],
     ["central write failure", Object.assign(new Error("replace failed"), { code: "EIO" })],
   ])("keeps every registration and teardown surface unchanged on %s", async (_label, failure) => {
-    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
     const { getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
     const id = failure.code === "EIO" ? "scratch-write-fail" : "scratch-conflict";
     const fixture = await seedFailedDeleteFixture(id);
@@ -605,7 +605,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("unregisters Memory Spaces owned by or living inside the deleted agent's workspace", async () => {
-    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
     const { registerMemorySystem, getMemorySystem } =
       await import("../../easyclaw/src/knowledge/memory-systems.js");
     writeAgentFile("scratch-mem");
@@ -670,7 +670,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("refuses main, core agents, and the default agent even with confirm", async () => {
-    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
     const tool = createAgentDeleteTool();
 
     const main = parse(await tool.execute("t", { agentId: "main", confirm: "main" }));
@@ -688,7 +688,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("returns not_found for unknown agents", async () => {
-    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
     const res = parse(
       await createAgentDeleteTool().execute("t", {
         agentId: "no-such-agent",

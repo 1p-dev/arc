@@ -30,14 +30,15 @@
 
 import * as fsSync from "node:fs";
 import * as path from "path";
-import { composeAgentsIntoConfig, readAgentEntryFile } from "easy/plugin-sdk/easy-config";
-import { getConfigPath, statePath } from "easy/plugin-sdk/easy-paths";
-import { isCoreAgentId } from "easy/plugin-sdk/easy-agent-provision";
-import { partitionBindingsForDeletedAgent } from "easy/plugin-sdk/config-runtime";
-import { isAgentSandboxed } from "easy/plugin-sdk/easy-agents";
-import { listMemorySystems } from "easy/plugin-sdk/easy-knowledge";
-import { teardownAgentRegistration } from "easy/plugin-sdk/easy-agent-lifecycle";
-import { emitAgentsUpdated } from "easy/plugin-sdk/easy-domain-events";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { readAgentEntryFile } from "../../config/agent-files.js";
+import { easyStatePath, resolveEasyConfigPath } from "../../canon/paths.js";
+import { isCoreAgentId } from "../registry/agent-entry-canon.js";
+import { partitionBindingsForDeletedAgent } from "../../config/bindings.js";
+import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
+import { listMemorySystems } from "../../knowledge/memory-systems.js";
+import { teardownAgentRegistration } from "../registry/delete.js";
+import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 
 function jsonText(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
@@ -51,7 +52,7 @@ function err(code: string, message: string) {
  *  path; the core re-reads fresh under the lock at execute time). */
 function readComposedConfig(): Record<string, any> | undefined {
   try {
-    const raw = fsSync.readFileSync(getConfigPath(), "utf-8");
+    const raw = fsSync.readFileSync(resolveEasyConfigPath(), "utf-8");
     return composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>);
   } catch {
     return undefined;
@@ -100,7 +101,7 @@ function bindingsForAgent(
  *  repoints or deletes them. */
 function cronJobsForAgent(agentId: string): string[] {
   try {
-    const raw = fsSync.readFileSync(statePath("cron", "jobs.json"), "utf-8");
+    const raw = fsSync.readFileSync(easyStatePath("cron", "jobs.json"), "utf-8");
     const store = JSON.parse(raw);
     const jobs = Array.isArray(store?.jobs) ? store.jobs : [];
     return jobs
@@ -119,7 +120,7 @@ function describeLeftovers(agentId: string, workspace: string | undefined) {
   }
   let sessionCount = 0;
   try {
-    sessionCount = fsSync.readdirSync(statePath("agents", agentId, "sessions")).filter((f) => f.endsWith(".jsonl")).length;
+    sessionCount = fsSync.readdirSync(easyStatePath("agents", agentId, "sessions")).filter((f) => f.endsWith(".jsonl")).length;
   } catch { /* no sessions dir */ }
 
   // Memory systems living under the agent's workspace. Rows are left intact —
@@ -209,7 +210,7 @@ export function createAgentDeleteTool() {
           agentId,
           would_remove: {
             config_entry: true,
-            registration_file: statePath("agents", agentId, "agent.json"),
+            registration_file: easyStatePath("agents", agentId, "agent.json"),
             security_group_and_credentials_link: true,
             registry_profile: true,
             sandbox_user: sandboxed && params.deprovision_sandbox !== false,

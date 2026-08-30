@@ -201,6 +201,14 @@
       "types": "./dist/plugin-sdk/easy-agent-child-runtime.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-child-runtime.js"
     },
+    "./plugin-sdk/easy-agent-delete-tool": {
+      "types": "./dist/plugin-sdk/easy-agent-delete-tool.d.ts",
+      "default": "./dist/plugin-sdk/easy-agent-delete-tool.js"
+    },
+    "./plugin-sdk/easy-agent-identity-tools": {
+      "types": "./dist/plugin-sdk/easy-agent-identity-tools.d.ts",
+      "default": "./dist/plugin-sdk/easy-agent-identity-tools.js"
+    },
     "./plugin-sdk/easy-agent-lifecycle": {
       "types": "./dist/plugin-sdk/easy-agent-lifecycle.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-lifecycle.js"
@@ -300,6 +308,10 @@
     "./plugin-sdk/easy-fold": {
       "types": "./dist/plugin-sdk/easy-fold.d.ts",
       "default": "./dist/plugin-sdk/easy-fold.js"
+    },
+    "./plugin-sdk/easy-forge-pack-source": {
+      "types": "./dist/plugin-sdk/easy-forge-pack-source.d.ts",
+      "default": "./dist/plugin-sdk/easy-forge-pack-source.js"
     },
     "./plugin-sdk/easy-forge-spec": {
       "types": "./dist/plugin-sdk/easy-forge-spec.d.ts",

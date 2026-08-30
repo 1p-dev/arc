@@ -1,8 +1,8 @@
 import * as nodePath from "path";
-import { configHomePath } from "easy/plugin-sdk/easy-paths";
+import { easyConfigHomePath } from "../../canon/paths.js";
 import * as fs from "fs/promises";
 import { spawn } from "child_process";
-import type { AgentSpec, PackSourceHandle } from "easy/plugin-sdk/easy-forge-spec";
+import type { AgentSpec, PackSourceHandle } from "./agent-spec.js";
 
 /**
  * Raised when an UNTRUSTED pack (synthesised today, remote later) fails the
@@ -24,7 +24,7 @@ export class PackVerifyError extends Error {
  * state dir (which differs on k8s) -- the same exception workspaces use.
  */
 function resolveScanSkillScript(): string {
-  return configHomePath("skill-data", "skill-marketplace", "scripts", "scan_skill.py");
+  return easyConfigHomePath("skill-data", "skill-marketplace", "scripts", "scan_skill.py");
 }
 
 /**
@@ -143,7 +143,7 @@ export async function materialisePack(
       // + dist-aware import.meta path). A naive `import.meta.url + "../.."`
       // resolves OUTSIDE the flattened dist bundle, so the install silently
       // finds no bodies -- bundledTemplatesDir() is the calibrated path.
-      const { bundledTemplatesDir } = await import("easy/plugin-sdk/easy-templates");
+      const { bundledTemplatesDir } = await import("../template-registry.js");
       return nodePath.join(bundledTemplatesDir(), "packs", handle.id, "skills");
     }
     case "synthesised": {
