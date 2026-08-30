@@ -1,0 +1,1509 @@
+/**
+ * Plugin-migration chunk 22: the prompt-visible BYTES of the
+ * `before_prompt_build` hook, section by section and in order, pinned before
+ * the builder moves into the gateway (`easyclaw/src/agents/prompt/`).
+ *
+ * The builder's output is the model's input, and the shared prefix is the
+ * provider's cache key: a renderer that changes one byte in a move rewrites
+ * every live session's cache. So every section that can appear in a prompt
+ * is rendered here from a fixture and compared byte for byte, and the order
+ * of the sections in each of the three halves (`systemPrompt`,
+ * `appendFinalSystemContext`, `appendTrailingModelContext`) is asserted as a
+ * whole string, not with `toContain`.
+ *
+ * Doubles are aimed at the GATEWAY modules the builder binds (the
+ * `easy/plugin-sdk/*` seams re-export them with live bindings), so the same
+ * doubles bite before and after the move. Three specifiers name modules that
+ * move with this chunk and are re-pointed in the move commit:
+ * `plugin/src/hooks/prompt-builder.js` (the subject),
+ * `plugin/src/component-versions.js` (driven, not doubled) and
+ * `plugin/src/disk-safeguard-seam.js` (doubled only until the move; the
+ * gateway builder reads `infra/resource-monitor.js`, doubled here too from
+ * the same state). `plugin/src/updates.js` is imported for the shipped-notes
+ * directory equality, which the R2 cut turns into a canon fact.
+ */
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as nodePath from "node:path";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+type SkillsVisibility = {
+  forceLoaded: Array<{ name: string; content: string; path: string; promptScope?: "shared" | "role" | "agent" }>;
+  hinted: Array<{ name: string; description: string; path: string; promptScope?: "shared" | "role" | "agent" }>;
+  discoverable: Array<{ name: string; description: string }>;
+};
+
+const state = vi.hoisted(() => ({
+  stateDir: "/data/state",
+  configFile: "/data/state/openclaw.json",
+  promptConfig: null as null | ((workspaceDir: string, role: string) => unknown),
+  promptConfigCalls: [] as Array<[string, string]>,
+  skillsVisibility: { forceLoaded: [], hinted: [], discoverable: [] } as SkillsVisibility,
+  skillFiles: {} as Record<string, string>,
+  skillResolveCalls: [] as Array<[string, unknown]>,
+  toolTiers: { forceLoaded: [], hinted: [], discoverable: [] } as {
+    forceLoaded: Array<{ name: string; description: string }>;
+    hinted: Array<{ name: string; description: string }>;
+    discoverable: Array<{ name: string; description: string }>;
+  },
+  registryTools: [] as Array<{ name: string; description: string }>,
+  toolsets: [] as Array<{ id: string; tools: string[]; description: string }>,
+  speakBack: false,
+  conversationMode: undefined as string | undefined,
+  sandboxed: new Set<string>(),
+  agentEntryFiles: {} as Record<string, unknown>,
+  preloadSkills: {} as Record<string, string[]>,
+  surfaceContext: undefined as string | undefined,
+  dynamicSurfaces: new Set<string>(),
+  asks: {} as Record<string, unknown[]>,
+  uploads: [] as Array<{ path: string; workspaceRoot: string; sizeBytes: number; isArchive: boolean; recordedAt: number }>,
+  updateDirective: "",
+  updateGateCalls: [] as unknown[],
+  diskSafeguard: null as null | Record<string, unknown>,
+  primaryMemory: {} as Record<string, unknown>,
+  files: {} as Record<string, string>,
+  cachedReads: [] as string[],
+  instructionsText: "",
+  instructionCalls: [] as unknown[],
+  notFoundWarning: null as string | null,
+  jobs: [] as any[],
+  tasks: {} as Record<string, any[]>,
+  runs: {} as Record<string, any[]>,
+  savedJobs: [] as any[],
+  updatedRuns: [] as unknown[],
+  sandboxKnowledge: null as string | null,
+  fsReadSync: [] as string[],
+  fsReadAsync: [] as string[],
+}));
+
+// ---------------------------------------------------------------------------
+// Doubles. Gateway modules, `importOriginal` spread wherever the real module
+// evaluates cleanly, so a partial double cannot strand a sibling export.
+// ---------------------------------------------------------------------------
+
+vi.mock("node:fs", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs")>();
+  const patched = {
+    ...real,
+    readFileSync: ((...args: Parameters<typeof real.readFileSync>) => {
+      state.fsReadSync.push(String(args[0]));
+      return real.readFileSync(...args);
+    }) as typeof real.readFileSync,
+  };
+  return { ...patched, default: patched };
+});
+vi.mock("fs", async (importOriginal) => {
+  const real = await importOriginal<typeof import("fs")>();
+  const patched = {
+    ...real,
+    readFileSync: ((...args: Parameters<typeof real.readFileSync>) => {
+      state.fsReadSync.push(String(args[0]));
+      return real.readFileSync(...args);
+    }) as typeof real.readFileSync,
+  };
+  return { ...patched, default: patched };
+});
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs/promises")>();
+  const patched = {
+    ...real,
+    readFile: ((...args: Parameters<typeof real.readFile>) => {
+      state.fsReadAsync.push(String(args[0]));
+      return real.readFile(...args);
+    }) as typeof real.readFile,
+  };
+  return { ...patched, default: patched };
+});
+vi.mock("fs/promises", async (importOriginal) => {
+  const real = await importOriginal<typeof import("fs/promises")>();
+  const patched = {
+    ...real,
+    readFile: ((...args: Parameters<typeof real.readFile>) => {
+      state.fsReadAsync.push(String(args[0]));
+      return real.readFile(...args);
+    }) as typeof real.readFile,
+  };
+  return { ...patched, default: patched };
+});
+
+vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => {
+  const p = await import("node:path");
+  return {
+    ...(await importOriginal<typeof import("../../easyclaw/src/canon/paths.js")>()),
+    resolveEasyStateDir: () => state.stateDir,
+    easyStatePath: (...segments: string[]) => p.join(state.stateDir, ...segments),
+    resolveEasyConfigPath: () => state.configFile,
+    resolveEasyConfigHome: () => "/oc-home",
+    easyConfigHomePath: (...segments: string[]) => p.join("/oc-home", ...segments),
+    resolveEasyWorkspacesDir: () => "/workspaces",
+    easyWorkspaceDir: (agentId: string) => `/workspaces/${agentId}`,
+  };
+});
+
+vi.mock("../../easyclaw/src/agents/prompt-config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/prompt-config/config.js")>()),
+  getPromptConfigCached: async (workspaceDir: string, role: string) => {
+    state.promptConfigCalls.push([workspaceDir, role]);
+    if (!state.promptConfig) throw new Error("fixture: no prompt config");
+    return state.promptConfig(workspaceDir, role);
+  },
+}));
+
+vi.mock("../../easyclaw/src/agents/prompt-config/roles.js", () => ({
+  resolveRoleHint: (agentId: string) =>
+    agentId === "coordinator" ? "coordinator" : agentId === "main" ? "main" : "worker",
+  resolveSkillsRoleHint: () => "general",
+}));
+
+vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
+  resolveAgentWorkspaceDirSync: (
+    agentId: string,
+    options?: { runtimeWorkspaceDir?: unknown; config?: any },
+  ) =>
+    typeof options?.runtimeWorkspaceDir === "string"
+      ? options.runtimeWorkspaceDir
+      : options?.config?.agents?.list?.find((entry: any) => entry.id === agentId)?.workspace ??
+        `/workspaces/${agentId}`,
+  resolveDefaultAgentId: (config: any) => config?.agents?.default ?? "main",
+}));
+
+vi.mock("../../easyclaw/src/agents/skills/visibility-resolve.js", () => ({
+  // A fresh copy per call: the builder mutates `forceLoaded` in place.
+  resolveSkillVisibility: async () => structuredClone(state.skillsVisibility),
+}));
+
+vi.mock("../../easyclaw/src/agents/skills/resolution.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/skills/resolution.js")>()),
+  resolveSkillWithContext: async (name: string, context: unknown) => {
+    state.skillResolveCalls.push([name, context]);
+    const content = state.skillFiles[name];
+    return content === undefined
+      ? undefined
+      : { content, skillFile: `/oc-home/skills/${name}/SKILL.md` };
+  },
+}));
+
+vi.mock("../../easyclaw/src/agents/tools/policy/visibility.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/visibility.js")>()),
+  resolveToolVisibilityFromInputs: () => structuredClone(state.toolTiers),
+}));
+vi.mock("../../easyclaw/src/agents/tools/policy/allowlist.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/allowlist.js")>()),
+  readAgentToolAllowlistSync: () => null,
+  readAgentToolPolicySync: () => null,
+}));
+vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js")>()),
+  getLoadedTools: () => [],
+}));
+vi.mock("../../easyclaw/src/agents/tools/policy/failure-loop-tracker.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/failure-loop-tracker.js")>()),
+  consumeNotFoundWarning: () => {
+    const warning = state.notFoundWarning;
+    state.notFoundWarning = null;
+    return warning;
+  },
+}));
+vi.mock("../../easyclaw/src/agents/tools/registry/catalog.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/registry/catalog.js")>()),
+  listTools: () => structuredClone(state.registryTools),
+}));
+vi.mock("../../easyclaw/src/agents/tools/registry/toolsets.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/registry/toolsets.js")>()),
+  listToolsets: () => structuredClone(state.toolsets),
+}));
+
+vi.mock("../../easyclaw/src/voice/conversation-modes.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/voice/conversation-modes.js")>()),
+  shouldUseSpeakBackMode: () => state.speakBack,
+  buildConversationModeContext: () => state.conversationMode,
+}));
+
+vi.mock("../../easyclaw/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/sandbox/sandboxed-agents.js")>()),
+  isAgentSandboxed: (agentId: string) => state.sandboxed.has(agentId),
+}));
+vi.mock("../../easyclaw/src/config/agent-files.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/config/agent-files.js")>()),
+  readAgentEntryFile: (agentId: string) => state.agentEntryFiles[agentId],
+}));
+vi.mock("../../easyclaw/src/agents/registry/profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/registry/profiles.js")>()),
+  getPreloadSkills: (agentId: string) => state.preloadSkills[agentId] ?? [],
+}));
+
+vi.mock("../../easyclaw/src/sessions/surface-presence.js", () => ({
+  // A bare factory: the real module reaches the system-entry writer and,
+  // through it, the channel extensions this lane cannot resolve.
+  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
+  attachSurface: vi.fn(),
+  refreshSurface: vi.fn(),
+  detachSurface: vi.fn(),
+  getActiveSurfaces: vi.fn(() => []),
+  recordSurfaceChange: vi.fn(),
+  hasDynamicSurface: (sessionKey: string, surface: string) =>
+    state.dynamicSurfaces.has(`${sessionKey}|${surface}`),
+  buildSurfaceContext: () => state.surfaceContext,
+}));
+vi.mock("../../easyclaw/src/chat-catalog/session-index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/chat-catalog/session-index.js")>()),
+  sessionIndexGet: () => null,
+}));
+vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/flowdown/runtime/pending-asks.js")>()),
+  listOpenAsksForMediator: (sessionKey: string) => structuredClone(state.asks[sessionKey] ?? []),
+}));
+vi.mock("../../easyclaw/src/workspaces/large-upload-tracker.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/workspaces/large-upload-tracker.js")>()),
+  hasPendingLargeUploads: () => state.uploads.length > 0,
+  getPendingLargeUploadsForDir: (dir: string) =>
+    state.uploads.filter((item) => item.workspaceRoot === dir),
+}));
+vi.mock("../../easyclaw/src/update-gate/gate.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/update-gate/gate.js")>()),
+  buildMainUpdateDirective: async (params: unknown) => {
+    state.updateGateCalls.push(params);
+    return state.updateDirective;
+  },
+}));
+vi.mock("../../easyclaw/src/infra/resource-monitor.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/infra/resource-monitor.js")>()),
+  getDiskSafeguardStatus: () => state.diskSafeguard,
+}));
+// The plugin's feature-detecting wrapper, until the move; same state.
+vi.mock("../../plugin/src/disk-safeguard-seam.js", () => ({
+  readCachedDiskSafeguardStatus: async () => state.diskSafeguard,
+  loadDiskSafeguardSeam: async () => null,
+}));
+
+vi.mock("../../easyclaw/src/platform/build-info.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/platform/build-info.js")>()),
+  getEasyBuildInfo: () => ({ version: "0.3.999", commit: "abcdef1" }),
+}));
+vi.mock("../../easyclaw/src/knowledge/fold-manager.js", () => ({
+  foldStatus: () => ({ configured: true }),
+  foldHealth: async () => ({ version: "0.5.50" }),
+}));
+vi.mock("../../easyclaw/src/search/search-indexer.js", () => ({
+  getSearchIndexerStatus: async () => ({ version: "0.3.174" }),
+}));
+vi.mock("../../easyclaw/src/knowledge/memory-systems.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/knowledge/memory-systems.js")>()),
+  getPrimaryAgentMemorySystem: (agentId: string) => state.primaryMemory[agentId] ?? null,
+}));
+vi.mock("../../easyclaw/src/infra/file-cache.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/infra/file-cache.js")>()),
+  readFileCached: async (filePath: string) => {
+    state.cachedReads.push(filePath);
+    return state.files[filePath] ?? null;
+  },
+}));
+vi.mock("../../easyclaw/src/agents/prompt-config/instruction-files.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/prompt-config/instruction-files.js")>()),
+  buildPersistentInstructionsSection: async (params: unknown) => {
+    state.instructionCalls.push(params);
+    return { text: state.instructionsText, scopes: [] };
+  },
+}));
+
+vi.mock("../../easyclaw/src/jobs/store/jobs.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/jobs.js")>()),
+  listJobs: async () => structuredClone(state.jobs),
+  saveJob: async (job: unknown) => {
+    state.savedJobs.push(structuredClone(job));
+  },
+}));
+vi.mock("../../easyclaw/src/jobs/store/tasks.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/tasks.js")>()),
+  listTasks: async (jobId: string) => structuredClone(state.tasks[jobId] ?? []),
+}));
+vi.mock("../../easyclaw/src/jobs/store/runs.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/runs.js")>()),
+  listRuns: async (jobId: string) => structuredClone(state.runs[jobId] ?? []),
+  updateRun: async (runId: string, patch: unknown) => {
+    state.updatedRuns.push([runId, patch]);
+  },
+}));
+vi.mock("../../easyclaw/src/jobs/model/coordination-context.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/model/coordination-context.js")>()),
+  buildCoordinatorContext: (job: any, tasks: unknown[], agentId: string) =>
+    `[COORDINATOR CONTEXT job=${job.id} tasks=${tasks.length} agent=${agentId}]`,
+  buildTaskWorkerContext: async (job: any, task: any) =>
+    `[TASK WORKER CONTEXT job=${job.id} task=${task.id}]`,
+  ensureJobWorkspace: async () => undefined,
+  ensureJobWorkspaceSelection: async () => ({ workspace: { id: "ws-job" }, workspaces: [] }),
+  readPlanFile: async () => "PLAN TEXT",
+}));
+vi.mock("../../easyclaw/src/jobs/model/prompt.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/model/prompt.js")>()),
+  buildJobSystemPrompt: async (job: any, run: any, role: string, plan: string) =>
+    `[JOB SYSTEM PROMPT job=${job.id} run=${run.id} role=${role} plan=${plan}]`,
+}));
+// The builder reaches this loader by a DYNAMIC import of the seam; the alias
+// this lane resolves it at is not the gateway source, so the seam is doubled
+// too, from the same state. The gateway builder imports the module directly.
+vi.mock("easy/plugin-sdk/easy-sandbox-knowledge", () => ({
+  loadSandboxKnowledge: async () =>
+    state.sandboxKnowledge === null ? null : { content: state.sandboxKnowledge, files: [] },
+}));
+vi.mock("../../easyclaw/src/agents/sandbox/knowledge.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/sandbox/knowledge.js")>()),
+  loadSandboxKnowledge: async () =>
+    state.sandboxKnowledge === null ? null : { content: state.sandboxKnowledge, files: [] },
+}));
+
+import { installPromptBuilderHook } from "../../plugin/src/hooks/prompt-builder.js";
+import { registerComponentVersionsRpc } from "../../plugin/src/component-versions.js";
+import { resolveShippedUpdatesDir } from "../../plugin/src/updates.js";
+import { getCacheSharedSkillNames, getEffectiveToolsConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
+import { forgeActiveSessions } from "../../easyclaw/src/agents/session-directives/forge.js";
+import { flowEditorSessions } from "../../easyclaw/src/agents/session-directives/flow-editor.js";
+
+// ---------------------------------------------------------------------------
+// The fixture
+// ---------------------------------------------------------------------------
+
+const CONFIG = {
+  agents: {
+    default: "assistant",
+    list: [
+      { id: "assistant", identity: { name: "Helper" }, workspace: "/workspaces/assistant" },
+      { id: "coordinator", workspace: "/workspaces/coordinator" },
+      { id: "main", workspace: "/workspaces/main" },
+      {
+        id: "jailbot",
+        sandbox: true,
+        workspace: "/workspaces/jailbot",
+        tools: { sandbox: { tools: { allow: ["read", "sandbox_search"], deny: ["exec"] } } },
+      },
+      { id: "jailbot-file", sandbox: true, workspace: "/workspaces/jailbot-file" },
+    ],
+  },
+};
+
+const ASSISTANT_SESSION = "agent:assistant:aa:pin-full";
+const ASSISTANT_WS = "/workspaces/assistant";
+
+type PromptConfigShape = {
+  version: 2;
+  basePrompt: { mode: "full" | "minimal" | "none" | "custom"; customText?: string };
+  bootstrap: { standard: Record<string, boolean>; custom: Array<{ path: string; enabled: boolean }> };
+  plugin: { jobContext: boolean; skillPreload: boolean; prependText?: string; appendText?: string };
+};
+
+function promptConfig(overrides: Partial<PromptConfigShape> = {}): PromptConfigShape {
+  return {
+    version: 2,
+    basePrompt: { mode: "custom" },
+    bootstrap: {
+      standard: {},
+      custom: [
+        { path: "notes/EXTRA.md", enabled: true },
+        { path: "notes/OFF.md", enabled: false },
+      ],
+    },
+    plugin: {
+      jobContext: false,
+      skillPreload: true,
+      prependText: "  Prepend text.  ",
+      appendText: " Append text. ",
+    },
+    ...overrides,
+  };
+}
+
+const HEAL_BODY = "# Heal Disk Space\n\nOPERATOR-GATED RECOVERY BODY";
+const LOOP_WARNING = "## Tool loop detected\n\nStop calling `oc_cron`; load it with `tools_load` first.";
+
+function fullFixture(): void {
+  state.promptConfig = () => promptConfig();
+  state.skillsVisibility = {
+    forceLoaded: [
+      {
+        name: "nano-loop",
+        content: "---\nname: nano-loop\n---\n# Shared Worker Loop",
+        path: "/oc-home/skills/nano-loop/SKILL.md",
+      },
+      {
+        name: "nano-saving-memory",
+        content: "# Direct Save Memory",
+        path: "/oc-home/skills/nano-saving-memory/SKILL.md",
+      },
+      {
+        name: "nano-worker-responsibilities",
+        content: "# Worker Responsibilities",
+        path: "/oc-home/skills-worker/nano-worker-responsibilities/SKILL.md",
+        promptScope: "role",
+      },
+      {
+        name: "heal-diskspace",
+        content: "# Configured duplicate of heal-diskspace",
+        path: "/oc-home/skills/heal-diskspace/SKILL.md",
+      },
+      {
+        name: "assistant-core",
+        content: "# Assistant-specific Core",
+        path: `${ASSISTANT_WS}/skills/assistant-core/SKILL.md`,
+      },
+    ],
+    hinted: [
+      { name: "system-knowledge", description: "Platform facts", path: "/oc-home/skills/system-knowledge/SKILL.md" },
+      { name: "role-skill", description: "Role only", path: "/oc-home/skills-worker/role-skill/SKILL.md", promptScope: "role" },
+      { name: "agent-skill", description: "Agent only", path: `${ASSISTANT_WS}/skills/agent-skill/SKILL.md` },
+    ],
+    discoverable: [{ name: "somewhere-else", description: "Found by search" }],
+  };
+  state.skillFiles = {
+    "heal-diskspace": HEAL_BODY,
+    "channel-webchat": "---\nname: channel-webchat\n---\n# Webchat Guidance",
+    "ui-assistant": "# Site Assistant Guidance",
+    "agent-router": "# Agent Router",
+    forge: "# Forge",
+    "flow-router": "# Flow Router",
+    flowdown: "# Flowdown",
+    attachment: "# Attachment Skill",
+  };
+  state.toolTiers = {
+    forceLoaded: [{ name: "read", description: "Read a file" }],
+    hinted: [
+      { name: "tools_manage", description: "  Manage   tools\n across lines " },
+      { name: "context_search", description: "" },
+      { name: "agent_create", description: "Create an agent" },
+    ],
+    discoverable: [{ name: "oc_cron", description: "Schedule" }],
+  };
+  state.registryTools = [
+    { name: "agent_create", description: "Create an agent" },
+    { name: "oc_cron", description: "Schedule" },
+  ];
+  state.toolsets = [
+    { id: "job-admin", tools: ["a", "b", "c"], description: "Job admin  ops" },
+    { id: "empty-set", tools: [], description: "" },
+  ];
+  state.surfaceContext = "[Active surfaces: webchat, site-assist]";
+  state.dynamicSurfaces = new Set([`${ASSISTANT_SESSION}|site-assist`]);
+  state.conversationMode = [
+    "[Active conversation mode: Speak back]",
+    "Call audio_say first with the exact reply wording, wait for it to finish, then write the same wording as ordinary text.",
+    "The audio-respond skill and audio_say tool are loaded for this mode.",
+  ].join("\n");
+  forgeActiveSessions.set(ASSISTANT_SESSION, 1);
+  flowEditorSessions.set(ASSISTANT_SESSION, {
+    workspaceId: "ws-1",
+    flowPath: "flows/alpha/FLOW.md",
+    flowName: "Alpha",
+    ts: 1,
+  });
+  state.asks = {
+    [ASSISTANT_SESSION]: [
+      {
+        correlationId: "ask-norm",
+        createdAt: "2026-08-30T06:00:00.000Z",
+        goal: null,
+        schema: { answer: "string" },
+        idleDeadline: "",
+        hardDeadline: "",
+        metadata: null,
+      },
+      {
+        correlationId: "ask-crit",
+        createdAt: "2026-08-30T07:00:00.000Z",
+        goal: "Approve the invoice",
+        schema: { type: "object" },
+        idleDeadline: "2026-08-30T08:00:00.000Z",
+        hardDeadline: "2026-08-30T09:00:00.000Z",
+        metadata: { urgency: "critical" },
+      },
+    ],
+  };
+  state.uploads = [
+    { path: "inbox/big.zip", workspaceRoot: ASSISTANT_WS, sizeBytes: 30 * 1024 * 1024, isArchive: true, recordedAt: 0 },
+  ];
+  state.updateDirective = "## Platform update pending\n\nLoad the `main-update` skill before anything else.";
+  state.diskSafeguard = {
+    active: true,
+    episodeId: "disk-episode-1",
+    enteredAtMs: 1,
+    updatedAtMs: 2,
+    recoverySamples: 0,
+    triggerMounts: [
+      { path: "/data/state", label: "state", totalBytes: 10 * 1024 ** 3, freeBytes: 100 * 1024 ** 2, fraction: 0.99 },
+    ],
+  };
+  state.primaryMemory = {
+    assistant: { system_root: "/memory/primary", title: "Primary Memory", slug: "primary", memory_id: "mem-1" },
+  };
+  state.files = {
+    [`${ASSISTANT_WS}/AGENTS.md`]: "agent rules",
+    [`${ASSISTANT_WS}/ROLE.md`]: "# ROLE.md\n\nYou are Helper.",
+    [`${ASSISTANT_WS}/USER.md`]: "<!-- template only -->\n# USER.md\n",
+    [`${ASSISTANT_WS}/MEMORY.md`]: "Remember X.",
+    [`${ASSISTANT_WS}/notes/EXTRA.md`]: "Extra notes.",
+    "/memory/primary/READ.md": "  Search decisions first.  ",
+  };
+  state.instructionsText =
+    "## Site instructions\n\nSite rule.\n\n## Project instructions\n\n(none)\n\n## Agent instructions\n\nagent rules";
+  state.notFoundWarning = LOOP_WARNING;
+}
+
+// Whether a hinted skill with no promptScope lands in the shared table or the
+// role table is decided by the cache-shared set (chunk 13's defaults; empty
+// for hinted skills as shipped). Derived here, so the pin says where the row
+// goes today and moves with the defaults rather than breaking on them.
+const SYSTEM_KNOWLEDGE_SHARED = getCacheSharedSkillNames().hinted.has("system-knowledge");
+
+type Handler = (event: Record<string, unknown>, ctx: Record<string, unknown>) => Promise<any>;
+
+function installHandler(): { handler: Handler; warns: string[] } {
+  let handler: Handler | undefined;
+  const warns: string[] = [];
+  installPromptBuilderHook({
+    config: CONFIG,
+    logger: { info: vi.fn(), warn: (m: string) => warns.push(m) },
+    on: vi.fn((name: string, candidate: Handler) => {
+      if (name === "before_prompt_build") handler = candidate;
+    }),
+  } as never);
+  if (!handler) throw new Error("before_prompt_build hook was not installed");
+  return { handler, warns };
+}
+
+function ctxFor(agentId: string, sessionKey: string, extra: Record<string, unknown> = {}) {
+  return { agentId, sessionKey, config: CONFIG, channelId: "webchat", ...extra };
+}
+
+const LATER_TURN = { messages: [{ role: "user", content: "Hello" }] };
+const FIRST_TURN = { messages: [] as unknown[] };
+
+// ---------------------------------------------------------------------------
+// Expected bytes, spelled out
+// ---------------------------------------------------------------------------
+
+const DISK_DIRECTIVE = [
+  "## Low-disk safeguard (mandatory)",
+  "Stop ordinary work now and follow the force-loaded `heal-diskspace` skill.",
+  "Do not diagnose, inspect, or delete anything until the operator explicitly chooses this chat or a new chat for recovery.",
+  "Tell the operator that agent-owned work has stopped. Recommend a new dedicated recovery chat, but let them choose whether to diagnose there or continue here, then wait for their answer.",
+  "Cached entry reading: state: 100 MiB free of 10 GiB (0.98% free).",
+].join("\n\n");
+
+const SYSTEM_PATHS_SHARED = [
+  "## System paths",
+  "",
+  "State dir (gateway runtime; read freely; do NOT write `openclaw.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
+  "  openclaw.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
+  "",
+  "Config file (single source of truth, lives inside the state dir above): `/data/state/openclaw.json`",
+  "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
+  "",
+  "## What survives a restart",
+  "Only the following locations persist across restarts and redeploys:",
+  "  - the State directory (and the Config file inside it): config, agents, engram and jobs",
+  "  - your agent Workspace directory, shown in the agent-specific section below",
+  "  - platform-managed skill and credential locations; use their tools and resolved paths rather than guessing a directory",
+  "  - the tools directory `/data/state/tools`: tools you install survive too (`npm i -g`, `pnpm add -g`, `pip install`, `pipx install`, `uv tool install`, or a binary placed in `/data/state/tools/bin`; these managers and your PATH already point here)",
+  "Everything else is temporary scratch space and is wiped on every restart: the home directory (including `~/.config`), app code, `/tmp`, the legacy `/data/tools`, and anything installed or saved outside the persistent locations above.",
+  "Install durable tools into `/data/state/tools`, and keep files you need under the State or Workspace directory.",
+  "Do not use `sudo` or `apt-get` to install software. You do not have sudo, and those changes land on the ephemeral image layer. Use the supplied package managers, which are already wired to the tools directory.",
+  "Public UI base URL: `https://easy.example` (prepend it to relative UI routes such as `/jobs/<id>` when linking from non-webchat channels)",
+].join("\n");
+
+const agentWorkspaceSection = (workspaceDir: string) =>
+  [
+    "## Agent workspace",
+    "",
+    `Workspace dir (your own files; free to read and write with \`write\`/\`edit\`): \`${workspaceDir}\``,
+    "  ROLE.md (your identity), USER.md (operator profile), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .openclaw/workspace-state.json (workspace metadata)",
+  ].join("\n");
+
+const COMPONENT_VERSIONS = "## Component versions\n- Gateway: v0.3.999\n- Fold: v0.5.50\n- Search: v0.3.174";
+
+const SYSTEM_KNOWLEDGE_ROW = "| system-knowledge | Platform facts |";
+
+const SHARED_SKILLS = [
+  "# Shared Worker Loop",
+  "# Direct Save Memory",
+  ...(SYSTEM_KNOWLEDGE_SHARED
+    ? [["## Available Skills", "", "| Skill | Description |", "|-------|-------------|", SYSTEM_KNOWLEDGE_ROW].join("\n")]
+    : []),
+].join("\n\n");
+
+const ROLE_SKILLS = [
+  "# Worker Responsibilities",
+  "# Agent Router",
+  "# Forge",
+  "# Flow Router",
+  "# Flowdown",
+  "# Webchat Guidance",
+  "# Site Assistant Guidance",
+  "# Attachment Skill",
+  [
+    "## Additional Skills",
+    "",
+    "| Skill | Description |",
+    "|-------|-------------|",
+    ...(SYSTEM_KNOWLEDGE_SHARED ? [] : [SYSTEM_KNOWLEDGE_ROW]),
+    "| role-skill | Role only |",
+  ].join("\n"),
+].join("\n\n");
+
+const AGENT_SKILLS = [
+  "# Assistant-specific Core",
+  ["## Agent Skills", "", "| Skill | Description |", "|-------|-------------|", "| agent-skill | Agent only |"].join("\n"),
+].join("\n\n");
+
+const PENDING_ASKS = [
+  "# PENDING_FLOW_ASKS",
+  "",
+  "The flow runtime has these open asks targeting this session. Handle",
+  "them alongside your normal conversation (see the `flow-ask-mediator`",
+  "skill for guidance). When you have a clean structured answer, call",
+  "`complete_ask({correlationId, payload})`. To give up cleanly, call",
+  "`fail_ask({correlationId, reason})`.",
+  "",
+  "  [ask-crit] urgency=critical",
+  "    Goal: Approve the invoice",
+  '    Schema (return shape via complete_ask): {"type":"object"}',
+  "    Idle deadline: 2026-08-30T08:00:00.000Z",
+  "    Hard deadline: 2026-08-30T09:00:00.000Z",
+  "    Tools: complete_ask({correlationId, payload}), fail_ask({correlationId, reason}), touch({correlationId}), extend({correlationId, addMs})",
+  "",
+  "  [ask-norm] urgency=normal",
+  '    Schema (return shape via complete_ask): {"answer":"string"}',
+  "    Tools: complete_ask({correlationId, payload}), fail_ask({correlationId, reason}), touch({correlationId}), extend({correlationId, addMs})",
+].join("\n");
+
+const UPLOADED_FILES = [
+  "# UPLOADED_FILES",
+  "",
+  "Someone just uploaded the file(s) below. This is the start of a task, not",
+  "noise. Follow the `attachment` skill (force-loaded for you this turn):",
+  "size it up first (do NOT blindly unpack a big archive), then work out what",
+  "they want -- build a memory space / knowledge base from it, organise it,",
+  "process or analyse it, or just store it. If the intent isn't already obvious",
+  "from the conversation, ask with `user_prompt` before doing the work.",
+  "",
+  "  - `inbox/big.zip` (30MB, archive)",
+].join("\n");
+
+const FORGE_DIRECTIVE = [
+  "## Forge session",
+  "The operator has the Agent Forge catalogue open (a read-only browse/select pane in the right panel). Help them pick and create an agent; don't drift into generic assistant chat.",
+  "",
+  "The pane's live state (mode, filter, selected template) arrives as a hidden `site-context` marker on the operator's latest message -- read it before replying.",
+  "",
+  "**Required first step (before replying)**:",
+  "1. `read_file` `/oc-home/skills-main/forge/SKILL.md` -- the governing behaviour spec (the catalogue verbs, and how creation works via the `agent_forge` tool once the operator picks one).",
+  '2. When the operator describes what they need ("a blog writer", "something for app store"), match with `context_search({ keywords: "<their words>", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true })` -- it returns the full section for each matching template (and any existing team agents that already cover the need). Reason over the sections, pick the 3-6 genuinely best-fit ids, and call `forge.gallery.filter(templateIds: [<ids>])`. Never guess ids; never pass `query` with a raw phrase to the filter -- the server rejects it.',
+  "3. Follow the create-agent skill for the conversation flow and decision tree.",
+  "",
+  "The skill path is absolute -- do not add a prefix. Read it fresh each forge session; never guess template ids from memory -- the template search is the matching surface.",
+].join("\n");
+
+const FLOW_EDITOR_DIRECTIVE = [
+  "## Flow editor session",
+  "This session is a **flow editor**. The operator opened it from the Flows management page to view and edit a specific flow. Stay in Flowdown v2 mode and route every flow action before acting.",
+  "",
+  "**Required first step (before replying)**:",
+  "1. `read_file` `/oc-home/skills/flow-router/SKILL.md` -- decides whether this is authoring, linting, compile, accept/run, provider setup, or debugging.",
+  "2. `read_file` `/oc-home/skills/flowdown/SKILL.md` -- the full Flowdown authoring/editing spec when the routed action touches source.",
+  '3. Open the flow in the visualiser: `workspace_preview({ workspaceId: "ws-1", path: "flows/alpha/FLOW.md", mode: "wide" })`',
+  "4. `read_file` the flow source so you understand its current content.",
+  "",
+  "**Flow being edited:**",
+  "- Name: **Alpha**",
+  "- Path: `flows/alpha/FLOW.md`",
+  "- Workspace: `ws-1`",
+  "",
+  "When editing the flow file, always write the full updated FLOW.md back. After each edit the visualiser auto-refreshes so the operator sees changes immediately.",
+  "If the operator asks to run/test/compile/approve/debug the flow, route through `flow-router` first. Use the Flowdown v2 lifecycle: lint the source, start a managed Flowdown compile job, let the coordinator handle validation and acceptance, then start the accepted artifact with `flow.runs.start`. The old interpreter tools have been removed.",
+].join("\n");
+
+const TOOLS_PROMPT = [
+  [
+    "## Available Tools",
+    "",
+    'Tools you can use this session. Their schemas are not loaded by default. Attach exact tools with `tools_load({ tools: ["<name>"] })`, or use `tools_search` with `name=` to inspect a schema inline.',
+    "",
+    "| Tool | Description |",
+    "|------|-------------|",
+    "| agent_create | Create an agent |",
+    "| context_search | — |",
+    "| tools_manage | Manage tools across lines |",
+  ].join("\n"),
+  [
+    "## Available Toolsets",
+    "",
+    'Named groups of related tools. Load a whole group only when the task genuinely needs several of its tools: `tools_load({ toolsets: ["<id>"] })`. To persist a group, use `tools_manage({ action: "hint", toolset: "<id>" })`.',
+    "",
+    "| Toolset | Tools | Description |",
+    "|---------|-------|-------------|",
+    "| job-admin | 3 | Job admin ops |",
+    "| empty-set | 0 | — |",
+  ].join("\n"),
+].join("\n\n");
+
+const BOOTSTRAP_BLOCK = [
+  "## ROLE.md\n\n# ROLE.md\n\nYou are Helper.",
+  "## MEMORY.md\n\nRemember X.",
+  "## notes/EXTRA.md\n\nExtra notes.",
+].join("\n\n");
+
+const PRIMARY_MEMORY = [
+  "## Primary memory READ.md",
+  "",
+  "Primary Memory Space identity:",
+  "- Name: Primary Memory",
+  "- Slug: `primary`",
+  "- ID: `mem-1`",
+  "",
+  "This is a copy of the READ.md from your primary memory system. Consider this when searching for things and when being asked to remember things.",
+  "",
+  "Search decisions first.",
+].join("\n");
+
+const runtimeFooter = (params: { name: string; agent: string; ws: string; source: string; channel: string }) =>
+  `## Runtime\nname=\`${params.name}\` | agent=\`${params.agent}\` | ws=\`${params.ws}\` | source=\`${params.source}\` | channel=\`${params.channel}\` | tz=\`UTC\``;
+
+// ---------------------------------------------------------------------------
+
+beforeAll(async () => {
+  // Populate the component-versions cache the way boot does: one refresh
+  // through the RPC that awaits it. The module keeps the values afterwards.
+  let refresh: ((ctx: { respond: (ok: boolean, body: unknown) => void }) => Promise<void>) | undefined;
+  registerComponentVersionsRpc({
+    registerGatewayMethod: (_name: string, fn: typeof refresh) => {
+      refresh = fn;
+    },
+  } as never);
+  await refresh?.({ respond: () => {} });
+});
+
+beforeEach(() => {
+  process.env.TZ = "UTC";
+  process.env.OPENCLAW_PUBLIC_URL = "https://easy.example/";
+  delete process.env.EASY_TOOLS;
+  delete process.env.OPENCLAW_HIDE_PERSISTENCE_NOTE;
+  delete process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES;
+  delete process.env.EASY_TURN_TIMING;
+  delete (globalThis as any).__updateGateMainWorkspace;
+  delete (globalThis as any).__updateGateCurrentVersion;
+  state.stateDir = "/data/state";
+  state.configFile = "/data/state/openclaw.json";
+  state.promptConfig = null;
+  state.promptConfigCalls = [];
+  state.skillsVisibility = { forceLoaded: [], hinted: [], discoverable: [] };
+  state.skillFiles = {};
+  state.skillResolveCalls = [];
+  state.toolTiers = { forceLoaded: [], hinted: [], discoverable: [] };
+  state.registryTools = [];
+  state.toolsets = [];
+  state.speakBack = false;
+  state.conversationMode = undefined;
+  state.sandboxed = new Set(["jailbot", "jailbot-file"]);
+  state.agentEntryFiles = {};
+  state.preloadSkills = {};
+  state.surfaceContext = undefined;
+  state.dynamicSurfaces = new Set();
+  state.asks = {};
+  state.uploads = [];
+  state.updateDirective = "";
+  state.updateGateCalls = [];
+  state.diskSafeguard = { active: false, episodeId: null, enteredAtMs: null, updatedAtMs: null, recoverySamples: 0, triggerMounts: [] };
+  state.primaryMemory = {};
+  state.files = {};
+  state.cachedReads = [];
+  state.instructionsText = "";
+  state.instructionCalls = [];
+  state.notFoundWarning = null;
+  state.jobs = [];
+  state.tasks = {};
+  state.runs = {};
+  state.savedJobs = [];
+  state.updatedRuns = [];
+  state.sandboxKnowledge = null;
+  state.fsReadSync = [];
+  state.fsReadAsync = [];
+  forgeActiveSessions.clear();
+  flowEditorSessions.clear();
+});
+
+afterEach(() => {
+  forgeActiveSessions.clear();
+  flowEditorSessions.clear();
+});
+
+describe("fixture guards", () => {
+  it("names shared skills the cache-shared set really holds, and injected skills it does not", () => {
+    const shared = getCacheSharedSkillNames();
+    expect(shared.forceLoaded.has("nano-loop")).toBe(true);
+    expect(shared.forceLoaded.has("nano-saving-memory")).toBe(true);
+    for (const injected of ["agent-router", "forge", "flow-router", "flowdown", "channel-webchat", "ui-assistant", "attachment", "channel-telegram", "heal-diskspace"]) {
+      expect(shared.forceLoaded.has(injected), injected).toBe(false);
+    }
+  });
+});
+
+describe("custom mode: every section, in order, byte for byte", () => {
+  it("renders the shared prefix and the final context for the default agent", async () => {
+    fullFixture();
+    const { handler, warns } = installHandler();
+
+    const result = await handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(warns).toEqual([]);
+    expect(result.systemPrompt).toBe(
+      [DISK_DIRECTIVE, HEAL_BODY, SHARED_SKILLS, SYSTEM_PATHS_SHARED, COMPONENT_VERSIONS].join("\n\n"),
+    );
+    expect(result.appendFinalSystemContext).toBe(
+      [
+        ROLE_SKILLS,
+        LOOP_WARNING,
+        PENDING_ASKS,
+        UPLOADED_FILES,
+        "## Platform update pending\n\nLoad the `main-update` skill before anything else.",
+        "Prepend text.",
+        FORGE_DIRECTIVE,
+        FLOW_EDITOR_DIRECTIVE,
+        TOOLS_PROMPT,
+        state.instructionsText,
+        BOOTSTRAP_BLOCK,
+        agentWorkspaceSection(ASSISTANT_WS),
+        "[Active surfaces: webchat, site-assist]",
+        state.conversationMode,
+        runtimeFooter({ name: "Helper", agent: "assistant", ws: ASSISTANT_WS, source: "webchat", channel: "webchat" }),
+        "Append text.",
+        AGENT_SKILLS,
+        PRIMARY_MEMORY,
+      ].join("\n\n"),
+    );
+    expect(result.appendTrailingModelContext).toBeUndefined();
+    expect(result.appendSystemContext).toBeUndefined();
+  });
+
+  it("resolves the injected skills once each, in the documented order, with the session context", async () => {
+    fullFixture();
+    await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    const context = { sessionKey: ASSISTANT_SESSION, workspaceDir: ASSISTANT_WS, agentId: "assistant" };
+    expect(state.skillResolveCalls).toEqual([
+      ["heal-diskspace", context],
+      ["agent-router", context],
+      ["forge", context],
+      ["flow-router", context],
+      ["flowdown", context],
+      ["channel-webchat", context],
+      ["ui-assistant", context],
+      ["attachment", context],
+    ]);
+  });
+
+  it("reads the prompt config once for the agent's workspace and role, and the instruction hierarchy with the AGENTS.md toggle", async () => {
+    fullFixture();
+    await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(state.promptConfigCalls).toEqual([[ASSISTANT_WS, "worker"]]);
+    expect(state.instructionCalls).toEqual([
+      { sessionKey: ASSISTANT_SESSION, workspaceDir: ASSISTANT_WS, includeAgentScope: true },
+    ]);
+  });
+
+  it("asks the update gate with the default agent's workspace, the build version and the plugin's shipped-notes directory", async () => {
+    fullFixture();
+    await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(state.updateGateCalls).toEqual([
+      {
+        mainWorkspace: ASSISTANT_WS,
+        currentVersion: "0.3.999",
+        shippedUpdatesDir: resolveShippedUpdatesDir(),
+        sessionKey: ASSISTANT_SESSION,
+      },
+    ]);
+    expect(resolveShippedUpdatesDir().endsWith(`${nodePath.sep}version-updates`)).toBe(true);
+  });
+
+  it("prefers the boot-published update-gate workspace and version when set", async () => {
+    fullFixture();
+    (globalThis as any).__updateGateMainWorkspace = "/ws/main-override";
+    (globalThis as any).__updateGateCurrentVersion = "9.9.9";
+    await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(state.updateGateCalls).toEqual([
+      expect.objectContaining({ mainWorkspace: "/ws/main-override", currentVersion: "9.9.9" }),
+    ]);
+  });
+
+  it("never asks the update gate or the disk safeguard for a non-default agent", async () => {
+    fullFixture();
+    const result = await installHandler().handler(LATER_TURN, ctxFor("main", "agent:main:aa:x"));
+
+    expect(state.updateGateCalls).toEqual([]);
+    expect(result.systemPrompt).not.toContain("Low-disk safeguard");
+    expect(state.skillResolveCalls.map(([name]) => name)).not.toContain("heal-diskspace");
+  });
+
+  it("consumes the loop warning: present on the turn it was armed, absent on the next", async () => {
+    fullFixture();
+    const { handler } = installHandler();
+    const first = await handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    const second = await handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(first.appendFinalSystemContext).toContain("## Tool loop detected");
+    expect(second.appendFinalSystemContext).not.toContain("## Tool loop detected");
+    expect(second.appendFinalSystemContext).toBe(
+      first.appendFinalSystemContext!.replace(`\n\n${LOOP_WARNING}`, ""),
+    );
+  });
+
+  it("renders the flow-editor directive's no-target variant when the flag is set without state", async () => {
+    fullFixture();
+    flowEditorSessions.delete(ASSISTANT_SESSION);
+    forgeActiveSessions.clear();
+    // The boolean comes from the map; no state means the editor was just opened.
+    flowEditorSessions.set(ASSISTANT_SESSION, undefined as never);
+    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(result.appendFinalSystemContext).toContain(
+      [
+        "2. `read_file` `/oc-home/skills/flowdown/SKILL.md` -- the full Flowdown authoring/editing spec when the routed action touches source.",
+        "",
+        "No flow target published yet -- the operator just opened the editor. Read the skill above and wait for them to describe what they want.",
+        "",
+        "When editing the flow file, always write the full updated FLOW.md back.",
+      ].join("\n"),
+    );
+    expect(result.appendFinalSystemContext).not.toContain("## Forge session");
+  });
+
+  it("drops every catalogue table behind OPENCLAW_HIDE_PROMPT_CATALOGUES and nothing else", async () => {
+    fullFixture();
+    process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES = "1";
+    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    const whole = `${result.systemPrompt}\n\n${result.appendFinalSystemContext}`;
+    for (const heading of ["## Available Skills", "## Additional Skills", "## Agent Skills", "## Available Tools", "## Available Toolsets"]) {
+      expect(whole, heading).not.toContain(heading);
+    }
+    expect(result.systemPrompt).toBe(
+      [DISK_DIRECTIVE, HEAL_BODY, "# Shared Worker Loop\n\n# Direct Save Memory", SYSTEM_PATHS_SHARED, COMPONENT_VERSIONS].join("\n\n"),
+    );
+    expect(result.appendFinalSystemContext).toContain("# Assistant-specific Core\n\n" + PRIMARY_MEMORY);
+  });
+
+  it("drops the persistence note off /data and behind OPENCLAW_HIDE_PERSISTENCE_NOTE, and the public URL line when unset", async () => {
+    fullFixture();
+    state.stateDir = "/home/x/.openclaw";
+    state.configFile = "/etc/easy/openclaw.json";
+    delete process.env.OPENCLAW_PUBLIC_URL;
+    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(result.systemPrompt).toContain(
+      [
+        "## System paths",
+        "",
+        "State dir (gateway runtime; read freely; do NOT write `openclaw.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/home/x/.openclaw`",
+        "  openclaw.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
+        "",
+        "Config file (single source of truth, explicit override via OPENCLAW_CONFIG_PATH): `/etc/easy/openclaw.json`",
+        "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
+        "",
+        COMPONENT_VERSIONS,
+      ].join("\n"),
+    );
+    expect(result.systemPrompt).not.toContain("## What survives a restart");
+    expect(result.systemPrompt).not.toContain("Public UI base URL");
+
+    state.stateDir = "/data/state";
+    process.env.OPENCLAW_HIDE_PERSISTENCE_NOTE = "yes";
+    const hidden = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(hidden.systemPrompt).not.toContain("## What survives a restart");
+  });
+
+  it("uses EASY_TOOLS for the tools directory when set", async () => {
+    fullFixture();
+    process.env.EASY_TOOLS = "/mnt/tools";
+    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(result.systemPrompt).toContain("Install durable tools into `/mnt/tools`,");
+    expect(result.systemPrompt).toContain("a binary placed in `/mnt/tools/bin`;");
+  });
+});
+
+describe("custom base, suppressed base and the legacy preload directive", () => {
+  it("custom base: the interrupts, the update gate and the base text; primary memory as the final context", async () => {
+    fullFixture();
+    state.promptConfig = () => promptConfig({ basePrompt: { mode: "custom", customText: "# Operator Custom Base" } });
+    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(result).toEqual({
+      systemPrompt: [
+        DISK_DIRECTIVE,
+        HEAL_BODY,
+        "## Platform update pending\n\nLoad the `main-update` skill before anything else.",
+        "# Operator Custom Base",
+      ].join("\n\n"),
+      appendFinalSystemContext: PRIMARY_MEMORY,
+    });
+    // Nothing past the base is rendered: no skills are resolved beyond the safeguard's.
+    expect(state.skillResolveCalls.map(([name]) => name)).toEqual(["heal-diskspace"]);
+  });
+
+  it("suppressed base (mode none) answers a single dot and reads nothing else", async () => {
+    fullFixture();
+    state.promptConfig = () => promptConfig({ basePrompt: { mode: "none" } });
+    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(result).toEqual({ systemPrompt: "." });
+    expect(state.updateGateCalls).toEqual([]);
+    expect(state.skillResolveCalls).toEqual([]);
+    expect(state.cachedReads).toEqual([]);
+  });
+
+  it("legacy preload directive: only when no skills rendered, preload is on and it is the first turn", async () => {
+    fullFixture();
+    state.skillsVisibility = { forceLoaded: [], hinted: [], discoverable: [] };
+    state.skillFiles = { "heal-diskspace": HEAL_BODY };
+    state.preloadSkills = { assistant: ["foo", "bar"] };
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    state.dynamicSurfaces = new Set();
+    const { handler } = installHandler();
+
+    const first = await handler(FIRST_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(first.appendFinalSystemContext).toContain(
+      [
+        "## Preloaded Skills (MANDATORY)",
+        "",
+        "Before starting work, read each of these skills using the `read` tool. They contain domain-specific protocols for your role:",
+        "",
+        "- `/oc-home/skills/foo/SKILL.md`",
+        "- `/oc-home/skills/bar/SKILL.md`",
+        "",
+      ].join("\n"),
+    );
+    // It sits between the conversation-mode context and the runtime footer.
+    expect(first.appendFinalSystemContext).toContain(
+      `${state.conversationMode}\n\n## Preloaded Skills (MANDATORY)`,
+    );
+    expect(first.appendFinalSystemContext).toContain(
+      "- `/oc-home/skills/bar/SKILL.md`\n\n\n## Runtime\n",
+    );
+
+    const later = await handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(later.appendFinalSystemContext).not.toContain("## Preloaded Skills");
+  });
+});
+
+describe("channels and voice", () => {
+  it("telegram: the channel skill is force-loaded into the role bucket and the footer names the transport", async () => {
+    fullFixture();
+    state.skillFiles["channel-telegram"] = "# Telegram Guidance";
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    const session = "agent:assistant:telegram:42";
+    const result = await installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: session, config: CONFIG });
+
+    expect(state.skillResolveCalls.map(([name]) => name)).toEqual(["heal-diskspace", "channel-telegram", "attachment"]);
+    expect(result.appendFinalSystemContext).toContain("# Worker Responsibilities\n\n# Telegram Guidance\n\n# Attachment Skill\n\n## Additional Skills");
+    expect(result.appendFinalSystemContext).toContain(
+      runtimeFooter({ name: "Helper", agent: "assistant", ws: ASSISTANT_WS, source: "channel", channel: "telegram" }),
+    );
+  });
+
+  it("a channel without an authored skill degrades silently", async () => {
+    fullFixture();
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    const { handler, warns } = installHandler();
+    const result = await handler(LATER_TURN, { agentId: "assistant", sessionKey: "agent:assistant:discord:1", config: CONFIG });
+
+    expect(warns).toEqual([]);
+    expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-discord");
+    expect(result.appendFinalSystemContext).toContain("# Worker Responsibilities\n\n# Attachment Skill");
+  });
+
+  it("voice-call: no channel skill is inferred (the call registry owns channel-voice) and the footer says voice", async () => {
+    fullFixture();
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    const session = "agent:assistant:voice:call-1";
+    const result = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: session,
+      config: CONFIG,
+      channelId: "voice-call",
+    });
+
+    expect(state.skillResolveCalls.map(([name]) => name)).toEqual(["heal-diskspace", "attachment"]);
+    expect(result.appendFinalSystemContext).toContain(
+      runtimeFooter({ name: "Helper", agent: "assistant", ws: ASSISTANT_WS, source: "voice", channel: "voice-call" }),
+    );
+  });
+
+  it("the live channel context wins over the session key", async () => {
+    fullFixture();
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    const result = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: "agent:assistant:telegram:42",
+      config: CONFIG,
+      messageProvider: "Slack",
+    });
+    expect(result.appendFinalSystemContext).toContain("| source=`channel` | channel=`slack` |");
+    expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-slack");
+  });
+});
+
+describe("a sandboxed agent", () => {
+  it("keeps its kernel in the shared prefix, sees no catalogue, no hierarchy and its KNOWLEDGE", async () => {
+    fullFixture();
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    state.dynamicSurfaces = new Set();
+    state.uploads = [];
+    state.asks = {};
+    state.notFoundWarning = null;
+    state.skillsVisibility = {
+      forceLoaded: [
+        { name: "sandbox-agent-core", content: "# Sandbox Kernel", path: "/oc-home/skills-sandbox/sandbox-agent-core/SKILL.md", promptScope: "role" },
+        { name: "jail-skill", content: "# Jail Skill", path: "/workspaces/jailbot/skills/jail-skill/SKILL.md" },
+      ],
+      hinted: [],
+      discoverable: [],
+    };
+    state.files = {
+      "/workspaces/jailbot/AGENTS.md": "jail rules",
+      "/workspaces/jailbot/ROLE.md": "# ROLE.md\n\nYou are Jailbot.",
+    };
+    state.sandboxKnowledge = "## KNOWLEDGE/facts.md\n\nThe sky is blue.";
+    state.surfaceContext = "[Active surfaces: webchat]";
+    const session = "agent:jailbot:aa:jail";
+    const result = await installHandler().handler(LATER_TURN, ctxFor("jailbot", session));
+
+    // The webchat channel skill lands in the role bucket, which a sandboxed
+    // agent keeps in its shared prefix.
+    expect(result.systemPrompt).toBe(
+      ["# Sandbox Kernel\n\n# Webchat Guidance", SYSTEM_PATHS_SHARED, COMPONENT_VERSIONS].join("\n\n"),
+    );
+    // No KNOWLEDGE block: the builder returns for every non-orchestration
+    // agent before the sandbox-knowledge branch (F5, pinned as found).
+    expect(result.appendFinalSystemContext).toBe(
+      [
+        "Prepend text.",
+        "## AGENTS.md\n\njail rules\n\n## ROLE.md\n\n# ROLE.md\n\nYou are Jailbot.",
+        agentWorkspaceSection("/workspaces/jailbot"),
+        "[Active surfaces: webchat]",
+        state.conversationMode,
+        runtimeFooter({ name: "jailbot", agent: "jailbot", ws: "/workspaces/jailbot", source: "webchat", channel: "webchat" }),
+        "Append text.",
+        "# Jail Skill",
+      ].join("\n\n"),
+    );
+    expect(state.instructionCalls).toEqual([]);
+    expect(state.skillResolveCalls.map(([name]) => name)).toEqual(["channel-webchat"]);
+  });
+
+  it("injects KNOWLEDGE only on the orchestration path: a sandboxed main sees it, a sandboxed forge agent does not (F5, as found)", async () => {
+    fullFixture();
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    state.dynamicSurfaces = new Set();
+    state.uploads = [];
+    state.asks = {};
+    state.notFoundWarning = null;
+    state.skillsVisibility = { forceLoaded: [], hinted: [], discoverable: [] };
+    state.files = {};
+    state.sandboxKnowledge = "## KNOWLEDGE/facts.md\n\nThe sky is blue.";
+    state.surfaceContext = undefined;
+    state.conversationMode = undefined;
+    state.sandboxed = new Set(["main", "jailbot"]);
+    const sandboxedMain = {
+      agents: { default: "assistant", list: [{ id: "main", sandbox: true, workspace: "/workspaces/main" }] },
+    };
+    const { handler } = installHandler();
+
+    const main = await handler(LATER_TURN, { agentId: "main", sessionKey: "agent:main:aa:k", config: sandboxedMain, channelId: "webchat" });
+    expect(main.appendFinalSystemContext).toBe(
+      [
+        "Prepend text.",
+        agentWorkspaceSection("/workspaces/main"),
+        "## KNOWLEDGE/facts.md\n\nThe sky is blue.",
+        runtimeFooter({ name: "main", agent: "main", ws: "/workspaces/main", source: "webchat", channel: "webchat" }),
+        "Append text.",
+      ].join("\n\n"),
+    );
+
+    const forged = await handler(LATER_TURN, ctxFor("jailbot", "agent:jailbot:aa:k"));
+    expect(forged.appendFinalSystemContext).not.toContain("KNOWLEDGE");
+  });
+});
+
+describe("the legacy (non-custom) builder", () => {
+  it("keeps the cache-first order in appendSystemContext with the agent tail as the final context", async () => {
+    fullFixture();
+    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
+    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(result.systemPrompt).toBeUndefined();
+    expect(result.appendSystemContext).toBe(
+      [
+        DISK_DIRECTIVE,
+        HEAL_BODY,
+        SHARED_SKILLS,
+        SYSTEM_PATHS_SHARED,
+        COMPONENT_VERSIONS,
+        ROLE_SKILLS,
+        PENDING_ASKS,
+        UPLOADED_FILES,
+        "## Platform update pending\n\nLoad the `main-update` skill before anything else.",
+        "Prepend text.",
+        "[Active surfaces: webchat, site-assist]",
+        state.conversationMode,
+        TOOLS_PROMPT,
+        state.instructionsText,
+        agentWorkspaceSection(ASSISTANT_WS),
+        "Append text.",
+      ].join("\n\n"),
+    );
+    expect(result.appendFinalSystemContext).toBe([AGENT_SKILLS, PRIMARY_MEMORY].join("\n\n"));
+  });
+});
+
+describe("job context for orchestration agents", () => {
+  const JOB = {
+    id: "job-1",
+    title: "Rollout",
+    runs: ["run-1"],
+    planUpdatedAt: "2026-08-30T00:00:00Z",
+    team: {
+      coordinator: { agentId: "coordinator", sessionKey: "" },
+      members: [{ agentId: "main" }],
+      config: { sandbox: { enabled: true, strategy: "gateway", denyNetwork: true } },
+    },
+  };
+  const COORD_SESSION = "agent:coordinator:subagent:job-job-1-run-1";
+
+  function jobFixture(): void {
+    fullFixture();
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    state.dynamicSurfaces = new Set();
+    state.uploads = [];
+    state.asks = {};
+    state.notFoundWarning = null;
+    state.promptConfig = () => promptConfig({ plugin: { jobContext: true, skillPreload: false } });
+    state.jobs = [structuredClone(JOB)];
+    state.runs = { "job-1": [{ id: "run-1", status: "active", coordinatorSessionKey: "" }] };
+    state.tasks = { "job-1": [{ id: "t1", status: "pending" }, { id: "t2", status: "claimed" }, { id: "t3", status: "done" }, { id: "t4", status: "failed" }] };
+  }
+
+  it("coordinator, first turn with a run: the job system prompt rides the model-bound tail, and the session binds", async () => {
+    jobFixture();
+    const result = await installHandler().handler(FIRST_TURN, ctxFor("coordinator", COORD_SESSION));
+
+    expect(result.appendTrailingModelContext).toBe("[JOB SYSTEM PROMPT job=job-1 run=run-1 role=captain plan=PLAN TEXT]");
+    expect(result.systemPrompt).not.toContain("JOB SYSTEM PROMPT");
+    expect(result.appendFinalSystemContext).not.toContain("JOB SYSTEM PROMPT");
+    expect(state.savedJobs).toEqual([expect.objectContaining({ id: "job-1", team: expect.objectContaining({ coordinator: { agentId: "coordinator", sessionKey: COORD_SESSION } }) })]);
+    expect(state.updatedRuns).toEqual([["run-1", { coordinatorSessionKey: COORD_SESSION }]]);
+  });
+
+  it("coordinator, later turn: the status line with the sandbox, runs and plan lines", async () => {
+    jobFixture();
+    const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
+
+    expect(result.appendTrailingModelContext).toBe(
+      [
+        '[Job "Rollout" status: 1 pending, 1 in progress, 1 done, 1 failed | Job ID: job-1] [sandbox: gateway | network: denied]',
+        "[Runs: 0 planned, 0 pending, 1 active, 0 done]",
+        "[Plan last updated: 2026-08-30T00:00:00Z. Check plan.md in workspace.]",
+      ].join("\n"),
+    );
+  });
+
+  it("coordinator without runs: the coordinator context on the first turn, the task tally later", async () => {
+    jobFixture();
+    state.jobs[0].runs = [];
+    state.runs = {};
+    const { handler } = installHandler();
+
+    const first = await handler(FIRST_TURN, ctxFor("coordinator", COORD_SESSION));
+    expect(first.appendTrailingModelContext).toBe("[COORDINATOR CONTEXT job=job-1 tasks=4 agent=coordinator]");
+
+    const later = await handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
+    expect(later.appendTrailingModelContext).toBe('[Job "Rollout" | Tasks: 1 pending, 1 in progress, 1 done | Job ID: job-1]');
+  });
+
+  it("coordinator in a session that names another job gets no job context", async () => {
+    jobFixture();
+    const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", "agent:coordinator:subagent:job-other-run-9"));
+    expect(result.appendTrailingModelContext).toBeUndefined();
+    expect(state.savedJobs).toEqual([]);
+  });
+
+  it("task worker: the worker context on its first turn, the task line with the sandbox status later", async () => {
+    jobFixture();
+    const session = "agent:main:subagent:task-t2";
+    state.tasks["job-1"][1] = { id: "t2", title: "Ship it", status: "claimed", assignedTo: "main", sessionKey: session };
+    const { handler } = installHandler();
+
+    const first = await handler(FIRST_TURN, ctxFor("main", session));
+    expect(first.appendTrailingModelContext).toBe("[TASK WORKER CONTEXT job=job-1 task=t2]");
+
+    const later = await handler(LATER_TURN, ctxFor("main", session));
+    expect(later.appendTrailingModelContext).toBe(
+      '[Task: "Ship it" (claimed) | Job: "Rollout" | Job ID: job-1] [sandbox: gateway | network: denied]',
+    );
+  });
+
+  it("job context is gated by the prompt config and never reaches a non-orchestration agent", async () => {
+    jobFixture();
+    state.promptConfig = () => promptConfig({ plugin: { jobContext: false, skillPreload: false } });
+    const off = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
+    expect(off.appendTrailingModelContext).toBeUndefined();
+
+    state.promptConfig = () => promptConfig({ plugin: { jobContext: true, skillPreload: false } });
+    const other = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(other.appendTrailingModelContext).toBeUndefined();
+  });
+
+  it("legacy mode carries the job context on the tail as well", async () => {
+    jobFixture();
+    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" }, plugin: { jobContext: true, skillPreload: false } });
+    const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
+    expect(result.appendTrailingModelContext).toContain('[Job "Rollout" status:');
+    expect(result.appendSystemContext).not.toContain('[Job "Rollout"');
+  });
+});
+
+describe("the tools phase", () => {
+  const TOOLS_EVENT = { phase: "tools", messages: [] as unknown[] };
+
+  it("gathers the visibility inputs for an ordinary agent and decides nothing", async () => {
+    fullFixture();
+    const result = await installHandler().handler(TOOLS_EVENT, { agentId: "assistant", sessionKey: ASSISTANT_SESSION });
+
+    expect(result).toEqual({
+      toolVisibilityInputs: {
+        agentId: "assistant",
+        isSandbox: false,
+        effective: getEffectiveToolsConfig(promptConfig() as never, "assistant", false),
+        allowlist: null,
+        toolPolicy: null,
+        loadedTools: [],
+        registryToolNames: ["agent_create", "oc_cron"],
+        modeForcedTools: [],
+      },
+    });
+    expect(state.promptConfigCalls).toEqual([[ASSISTANT_WS, "worker"]]);
+  });
+
+  it("appends the speak-back tool as a mode-forced tool", async () => {
+    fullFixture();
+    state.speakBack = true;
+    const result = await installHandler().handler(TOOLS_EVENT, { agentId: "assistant", sessionKey: ASSISTANT_SESSION });
+    expect(result.toolVisibilityInputs.modeForcedTools).toEqual(["audio_say"]);
+  });
+
+  it("a sandboxed agent's jail floor comes from its config entry", async () => {
+    fullFixture();
+    const result = await installHandler().handler(TOOLS_EVENT, { agentId: "jailbot", sessionKey: "agent:jailbot:aa:1" });
+    expect(result.toolVisibilityInputs.isSandbox).toBe(true);
+    expect(result.toolVisibilityInputs.sandboxFloor).toEqual({ persistedAllow: ["read", "sandbox_search"], deny: ["exec"] });
+    expect(result.toolVisibilityInputs.effective).toEqual(getEffectiveToolsConfig(promptConfig() as never, "jailbot", true));
+  });
+
+  it("falls back to the agent's registration file, then the global default, then the config on disk", async () => {
+    fullFixture();
+    const { handler } = installHandler();
+
+    state.agentEntryFiles["jailbot-file"] = { tools: { sandbox: { tools: { allow: ["read"], deny: ["write"] } } } };
+    const fromFile = await handler(TOOLS_EVENT, { agentId: "jailbot-file", sessionKey: "agent:jailbot-file:aa:1" });
+    expect(fromFile.toolVisibilityInputs.sandboxFloor).toEqual({ persistedAllow: ["read"], deny: ["write"] });
+
+    delete state.agentEntryFiles["jailbot-file"];
+    const withGlobal = await installHandler().handler(TOOLS_EVENT, {
+      agentId: "jailbot-file",
+      sessionKey: "agent:jailbot-file:aa:1",
+      // The tools phase normally carries no config; when it does, the global default wins over disk.
+      config: { ...CONFIG, tools: { sandbox: { tools: { allow: ["sandbox_search"] } } } },
+    });
+    expect(withGlobal.toolVisibilityInputs.sandboxFloor).toEqual({ persistedAllow: ["sandbox_search"], deny: [] });
+
+    const tmp = fs.mkdtempSync(nodePath.join(os.tmpdir(), "lane22-jail-"));
+    const configOnDisk = nodePath.join(tmp, "openclaw.json");
+    fs.writeFileSync(configOnDisk, JSON.stringify({ tools: { sandbox: { tools: { allow: ["read", "user_prompt"] } } } }));
+    state.configFile = configOnDisk;
+    state.fsReadSync = [];
+    try {
+      const fromDisk = await handler(TOOLS_EVENT, { agentId: "jailbot-file", sessionKey: "agent:jailbot-file:aa:1" });
+      expect(fromDisk.toolVisibilityInputs.sandboxFloor).toEqual({ persistedAllow: ["read", "user_prompt"], deny: [] });
+      // The one direct disk read a tools phase makes, and only on this branch.
+      expect(state.fsReadSync).toEqual([configOnDisk]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+
+    state.configFile = "/nonexistent/openclaw.json";
+    const unreadable = await handler(TOOLS_EVENT, { agentId: "jailbot-file", sessionKey: "agent:jailbot-file:aa:1" });
+    expect(unreadable.toolVisibilityInputs.sandboxFloor).toEqual({ persistedAllow: [], deny: [] });
+  });
+
+  it("answers an empty result and warns when the gather fails", async () => {
+    fullFixture();
+    state.promptConfig = () => {
+      throw new Error("prompt config exploded");
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const result = await installHandler().handler(TOOLS_EVENT, { agentId: "assistant", sessionKey: ASSISTANT_SESSION });
+      expect(result).toEqual({});
+      expect(warn).toHaveBeenCalledWith("[tools-visibility] tools phase failed: prompt config exploded");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe("the per-turn read set", () => {
+  it("reads bootstrap files and the primary READ.md through the stat cache and touches nothing else on disk", async () => {
+    fullFixture();
+    state.fsReadSync = [];
+    state.fsReadAsync = [];
+    await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(state.cachedReads).toEqual([
+      "/memory/primary/READ.md",
+      `${ASSISTANT_WS}/BOOTSTRAP.md`,
+      `${ASSISTANT_WS}/ONBOARDING.md`,
+      `${ASSISTANT_WS}/ROLE.md`,
+      `${ASSISTANT_WS}/USER.md`,
+      `${ASSISTANT_WS}/MEMORY.md`,
+      `${ASSISTANT_WS}/memory.md`,
+      `${ASSISTANT_WS}/notes/EXTRA.md`,
+    ]);
+    // The only direct read a context turn may make is the platform version's
+    // package.json probe (component versions); never the config file.
+    for (const read of state.fsReadSync) {
+      expect(read.endsWith("package.json"), read).toBe(true);
+    }
+    expect(state.fsReadAsync).toEqual([]);
+  });
+
+  it("a sandboxed agent's context turn reads its AGENTS.md through the cache and nothing from the hierarchy", async () => {
+    fullFixture();
+    state.files = { "/workspaces/jailbot/AGENTS.md": "jail rules" };
+    await installHandler().handler(LATER_TURN, ctxFor("jailbot", "agent:jailbot:aa:reads"));
+    expect(state.cachedReads).toEqual([
+      "/workspaces/jailbot/BOOTSTRAP.md",
+      "/workspaces/jailbot/ONBOARDING.md",
+      "/workspaces/jailbot/AGENTS.md",
+      "/workspaces/jailbot/ROLE.md",
+      "/workspaces/jailbot/USER.md",
+      "/workspaces/jailbot/MEMORY.md",
+      "/workspaces/jailbot/memory.md",
+      "/workspaces/jailbot/notes/EXTRA.md",
+    ]);
+  });
+});

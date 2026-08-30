@@ -21,12 +21,16 @@ vi.mock("../../easyclaw/src/search/search-indexer.js", () => ({
   getSearchIndexerStatus: () => sources.searchStatus(),
 }));
 
-vi.mock("easy/plugin-sdk/easy-platform", () => ({
-  getBuildInfo: () => ({ version: "0.0.0" }),
+// The gateway module the plugin-sdk seam re-exports, so the double bites on
+// both sides of the module's move into the gateway (plugin-migration chunk 22).
+vi.mock("../../easyclaw/src/platform/build-info.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/platform/build-info.js")>()),
+  getEasyBuildInfo: () => ({ version: "0.0.0", commit: "" }),
 }));
 
-const { getComponentVersions, registerComponentVersionsRpc } =
+const { buildComponentVersionsSection, getComponentVersions, registerComponentVersionsRpc } =
   await import("../../plugin/src/component-versions.js");
+const { resolveGlobalSingleton } = await import("../../easyclaw/src/shared/global-singleton.js");
 
 /** Drive one refresh through the RPC, which awaits refreshAllAsync by design. */
 async function refresh(): Promise<void> {
@@ -86,5 +90,68 @@ describe("component versions cache stability", () => {
     await refresh();
 
     expect(getComponentVersions().fold).toBeUndefined();
+  });
+});
+
+// Plugin-migration chunk 22: the block's bytes and the Voice slot, pinned
+// before the module moves into the gateway.
+describe("the ## Component versions block", () => {
+  it("renders one line per known source in Gateway, Fold, Search order, with the v prefix", async () => {
+    sources.foldConfigured = true;
+    sources.foldHealth = async () => ({ version: "0.5.50" });
+    sources.searchStatus = async () => ({ version: "0.3.174" });
+    await refresh();
+    const versions = getComponentVersions();
+    expect(versions.gateway).toBeTruthy();
+    expect(buildComponentVersionsSection()).toBe(
+      ["## Component versions", `- Gateway: v${versions.gateway}`, "- Fold: v0.5.50", "- Search: v0.3.174"].join("\n"),
+    );
+  });
+
+  it("omits Fold once it is deconfigured and keeps the others", async () => {
+    await refresh();
+    sources.foldConfigured = false;
+    await refresh();
+    const versions = getComponentVersions();
+    expect(buildComponentVersionsSection()).toBe(
+      ["## Component versions", `- Gateway: v${versions.gateway}`, "- Search: v0.3.174"].join("\n"),
+    );
+  });
+
+  it("reads the Voice version from globalThis.__voiceTunnelClient, which the gateway no longer sets (F1, pinned as found)", async () => {
+    // The live client sits on the voice domain's process-wide slot since chunk
+    // 12; the reader still looks at the old globalThis key. So a connected
+    // tunnel contributes no line today. The control proves the read path: the
+    // old key does produce the line. The flagged fix flips this pin.
+    const slot = resolveGlobalSingleton<{ client: unknown }>(
+      Symbol.for("easy.voice.tunnel-client"),
+      () => ({ client: null }),
+    );
+    const previous = slot.client;
+    slot.client = { status: () => ({ voiceBotVersion: "1.2.3" }) };
+    try {
+      expect(getComponentVersions().voice).toBeUndefined();
+      expect(buildComponentVersionsSection()).not.toContain("- Voice:");
+
+      (globalThis as any).__voiceTunnelClient = { status: () => ({ voiceBotVersion: "9.9.9" }) };
+      expect(getComponentVersions().voice).toBe("9.9.9");
+      expect(buildComponentVersionsSection()).toContain("\n- Voice: v9.9.9\n- Search: v");
+    } finally {
+      slot.client = previous;
+      delete (globalThis as any).__voiceTunnelClient;
+    }
+  });
+
+  it("the refresh timer starts once and is unref'd, and a second start is a no-op", async () => {
+    vi.useFakeTimers();
+    try {
+      const { startComponentVersionRefresh } = await import("../../plugin/src/component-versions.js");
+      const before = vi.getTimerCount();
+      startComponentVersionRefresh();
+      startComponentVersionRefresh();
+      expect(vi.getTimerCount()).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
