@@ -19,14 +19,36 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   shouldFallbackToLoopbackSubagent: () => false,
 }));
 
+/**
+ * The wiring reaches the domain-event publisher through
+ * `easy/plugin-sdk/easy-domain-events`, which re-exports this module with live
+ * bindings -- so doubling the REAL module bites on both sides of the move,
+ * where doubling the seam would go inert the moment the wiring becomes gateway
+ * code that imports the publisher directly.
+ */
+vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/infra/domain-events/publishers.js")>()),
+  emitContextConnectionsUpdated: vi.fn(),
+}));
+
 import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
+import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
+import { emitContextConnectionsUpdated } from "../../easyclaw/src/infra/domain-events/publishers.js";
+import { createManualFoldSource } from "../../easyclaw/src/context-sources/store.js";
+import { DEFAULT_PROJECT_ID, PASSTHROUGH_AGENT_ID } from "../../easyclaw/src/projects/types.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { upsertFoldSource } from "../../easyclaw/src/context-sources/store.js";
 import { getContextConnectionsService } from "../../plugin/src/context-connections/default-service.js";
 import { listSources } from "../../easyclaw/src/context-sources/service.js";
 import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { setGlobalMemoryAccess, setProjectMemoryAccess } from "../../easyclaw/src/projects/memory-access.js";
-import { createProject, setGlobalLink, setProjectLink } from "easy/plugin-sdk/projects";
+import {
+  createProject,
+  getGlobalLink,
+  listProjectsForEntity,
+  setGlobalLink,
+  setProjectLink,
+} from "easy/plugin-sdk/projects";
 
 let directory: string;
 let previousStateDir: string | undefined;
@@ -65,6 +87,61 @@ afterEach(() => {
   else process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
   rmSync(directory, { recursive: true, force: true });
 });
+
+/**
+ * Register an agent the way the authority reads it in this lane.
+ *
+ * Registration is `agents.list` in the config file and nowhere else: agent
+ * FILES are off under vitest (`agentFilesMode` defaults to "off" when VITEST is
+ * set), so a lone `agents/<id>/agent.json` admits nobody. `profile.json` on
+ * disk carries the routing card the wiring maps onto its agent rows.
+ */
+const registeredAgents = new Map<string, Record<string, unknown>>();
+
+function registerAgentFixture(
+  agentId: string,
+  card: { description?: string; strengths?: string; sandbox?: Record<string, unknown> } = {},
+): void {
+  const agentDir = join(directory, "agents", agentId);
+  mkdirSync(agentDir, { recursive: true });
+  writeFileSync(
+    join(agentDir, "agent.json"),
+    `${JSON.stringify({ schemaVersion: 1, agent: { id: agentId } })}\n`,
+  );
+  writeFileSync(
+    join(agentDir, "profile.json"),
+    `${JSON.stringify({
+      agentId,
+      name: agentId,
+      domain: "test",
+      role: "worker",
+      capabilities: [],
+      strengths: card.strengths ?? "",
+      antiPatterns: [],
+      ...(card.description === undefined ? {} : { description: card.description }),
+    })}\n`,
+  );
+  registeredAgents.set(agentId, {
+    id: agentId,
+    name: agentId,
+    ...(card.sandbox ? { sandbox: card.sandbox } : {}),
+  });
+  writeConfig();
+}
+
+/** Rewrite the config the roster and the sandbox flag both read. The sandbox
+ *  cache is keyed on mtime, so it is dropped explicitly rather than trusted to
+ *  notice a rewrite inside the same millisecond. */
+function writeConfig(): void {
+  writeFileSync(
+    process.env.OPENCLAW_CONFIG_PATH!,
+    `${JSON.stringify({
+      agents: { list: [{ id: "main", name: "main" }, ...registeredAgents.values()] },
+    })}\n`,
+  );
+  invalidateSandboxCache();
+  clearAgentProfileCache();
+}
 
 describe("context connections default adapter", () => {
   it("preserves direct project edges beside independent global policy", async () => {
@@ -284,5 +361,351 @@ describe("context connections default adapter", () => {
       membershipMutable: false,
       linkPolicy: "use",
     }));
+  });
+});
+
+/**
+ * The wiring's own contract (chunk 20 pins, 2026-08-30).
+ *
+ * The 24 cases in `context-connections.test.ts` drive the SERVICE against a
+ * fixture, which proves the service and says nothing about the adapters that
+ * bind it to the real stores. These cases drive `getContextConnectionsService()`
+ * -- the default wiring -- against real `easy.db` / `orchestration.db` fixtures,
+ * so every translation the wiring performs is observable at the service surface
+ * it feeds. They must read the same before and after the wiring moves into the
+ * gateway.
+ */
+describe("context connections default wiring", () => {
+  it("hands every caller the same wiring instance", async () => {
+    const first = await getContextConnectionsService();
+    const second = await getContextConnectionsService();
+    expect(second).toBe(first);
+  });
+
+  it("binds the canonical default project, primary agent and passthrough agent", async () => {
+    const service = await getContextConnectionsService();
+
+    // defaultProjectId AND passthroughAgentId: an unlinked passthrough agent
+    // reports the Default Project rather than an empty membership list.
+    const passthrough = await service.entityProjects(
+      { kind: "agents", entityId: PASSTHROUGH_AGENT_ID },
+      { actor: "test" },
+    );
+    expect(passthrough.projectIds).toEqual([DEFAULT_PROJECT_ID]);
+    expect(passthrough.membershipMutable).toBe(false);
+
+    // primaryAgentId "main": its memberships are reported locked and immutable.
+    const primary = await service.entityProjects(
+      { kind: "agents", entityId: "main" },
+      { actor: "test" },
+    );
+    expect(primary.membershipMutable).toBe(false);
+    expect(primary.lockedProjectIds).toEqual(primary.projectIds);
+
+    // passthroughAgentId: it cannot manage connections when access is required.
+    await expect(service.inspect(
+      { project: DEFAULT_PROJECT_ID, kind: "agents" },
+      { actor: "test", callerAgentId: PASSTHROUGH_AGENT_ID, requireProjectAccess: true },
+    )).rejects.toMatchObject({ code: "passthrough_agent_not_manageable" });
+  });
+
+  it("resolves a project by name as well as by id", async () => {
+    const project = createProject({ name: "Named Lookup", description: "By name" });
+    const service = await getContextConnectionsService();
+
+    const byName = await service.inspect({ project: "Named Lookup", kind: "agents" }, { actor: "test" });
+    expect(byName.project).toEqual({
+      id: project.id,
+      name: "Named Lookup",
+      description: "By name",
+    });
+    const byId = await service.inspect({ project: project.id, kind: "agents" }, { actor: "test" });
+    expect(byId.project).toEqual(byName.project);
+
+    await expect(service.inspect({ project: "no such project", kind: "agents" }, { actor: "test" }))
+      .rejects.toMatchObject({ code: "project_not_found" });
+  });
+
+  it("lists agents from the registration authority with the strengths fallback and the sandbox flag", async () => {
+    registerAgentFixture("describer", { description: "Writes the copy." });
+    registerAgentFixture("strong", { strengths: "Plans trips." });
+    registerAgentFixture("jailed", {
+      description: "Customer facing.",
+      sandbox: { mode: "docker" },
+    });
+    const service = await getContextConnectionsService();
+
+    const agents = await service.inspect(
+      { project: DEFAULT_PROJECT_ID, kind: "agents", membership: "all" },
+      { actor: "test" },
+    );
+    const byId = new Map(agents.items.map((item) => [item.id, item]));
+    // description wins when present; strengths is the fallback the wiring maps.
+    expect(byId.get("describer")).toMatchObject({ description: "Writes the copy.", sandboxed: false });
+    expect(byId.get("strong")).toMatchObject({ description: "Plans trips.", sandboxed: false });
+    expect(byId.get("jailed")).toMatchObject({ sandboxed: true });
+  });
+
+  it("lists only manual sources and hides the resource-derived bindings", async () => {
+    const now = new Date().toISOString();
+    getDb().prepare(`INSERT INTO memory_systems (
+      slug, workspace_path, system_root, audience, purpose, categories, access_json,
+      fold_project, fold_project_id, is_legacy_engram, created_at, updated_at,
+      space_kind, owner_agent_id
+    ) VALUES ('derived-memory', ?, ?, 'internal', NULL, '[]', ?, 'derived-memory', ?, 0, ?, ?, 'shared', NULL)`)
+      .run(
+        directory,
+        join(directory, "derived-memory"),
+        JSON.stringify({ audience: "internal", owners: [], agents: {} }),
+        "33333333-3333-4333-8333-333333333333",
+        now,
+        now,
+      );
+    listSources();
+    upsertFoldSource({
+      id: "fold:derived-memory",
+      name: "Derived memory source",
+      config: { slug: "derived-memory" },
+      foldProjectId: "33333333-3333-4333-8333-333333333333",
+    });
+    createManualFoldSource({
+      id: "manual-docs",
+      name: "Manual docs",
+      description: "Hand-registered",
+      endpointUrl: "https://fold-manual.invalid",
+      foldProjectId: "66666666-6666-4666-8666-666666666666",
+      config: { slug: "manual-docs" },
+    });
+
+    const service = await getContextConnectionsService();
+    const sources = await service.inspect(
+      { project: DEFAULT_PROJECT_ID, kind: "sources", membership: "all" },
+      { actor: "test" },
+    );
+    const ids = sources.items.map((item) => item.id);
+    expect(ids).toContain("manual-docs");
+    expect(ids).not.toContain("fold:derived-memory");
+    expect(sources.items.find((item) => item.id === "manual-docs")).toMatchObject({
+      entityType: "source",
+      name: "Manual docs",
+      description: "Hand-registered",
+      sourceType: "fold",
+    });
+  });
+
+  it("maps Memory Spaces and standalone Workspaces onto their Fold sources", async () => {
+    const now = new Date().toISOString();
+    const memoryFoldProjectId = "44444444-4444-4444-8444-444444444444";
+    const workspaceFoldProjectId = "55555555-5555-4555-8555-555555555555";
+    getDb().prepare(`INSERT INTO memory_systems (
+      slug, workspace_path, system_root, audience, purpose, categories, access_json,
+      fold_project, fold_project_id, is_legacy_engram, created_at, updated_at,
+      space_kind, owner_agent_id, title, summary
+    ) VALUES ('mapped-memory', ?, ?, 'internal', 'The purpose line', '[]', ?, 'mapped-memory', ?, 0, ?, ?, 'shared', NULL, 'Mapped Memory', 'The summary line')`)
+      .run(
+        directory,
+        join(directory, "mapped-memory"),
+        JSON.stringify({ audience: "internal", owners: ["main"], agents: {} }),
+        memoryFoldProjectId,
+        now,
+        now,
+      );
+    getDb().prepare(`INSERT INTO memory_systems (
+      slug, workspace_path, system_root, audience, purpose, categories, access_json,
+      fold_project, fold_project_id, is_legacy_engram, created_at, updated_at,
+      space_kind, owner_agent_id
+    ) VALUES ('bare-memory', ?, ?, 'internal', 'Only a purpose', '[]', ?, NULL, NULL, 0, ?, ?, 'shared', NULL)`)
+      .run(directory, join(directory, "bare-memory"), JSON.stringify({ audience: "internal", owners: [], agents: {} }), now, now);
+    getDb().prepare(`INSERT INTO workspaces (
+      id, slug, name, description, localPath, isDefault, createdAt, updatedAt, kind, foldProjectId
+    ) VALUES ('mapped-workspace', 'mapped-workspace', 'Mapped Workspace', 'A shared one', ?, 0, ?, ?, 'workspace', ?)`)
+      .run(join(directory, "mapped-workspace"), now, now, workspaceFoldProjectId);
+    getDb().prepare(`INSERT INTO workspaces (
+      id, slug, name, description, localPath, isDefault, createdAt, updatedAt, kind, foldProjectId
+    ) VALUES ('unattached-workspace', 'unattached-workspace', 'Unattached', NULL, ?, 0, ?, ?, 'workspace', NULL)`)
+      .run(join(directory, "unattached-workspace"), now, now);
+    listSources();
+    upsertFoldSource({
+      id: "fold:mapped-memory",
+      name: "Mapped memory source",
+      config: { slug: "mapped-memory" },
+      foldProjectId: memoryFoldProjectId,
+    });
+    upsertFoldSource({
+      id: "fold:mapped-workspace",
+      name: "Mapped workspace source",
+      config: { slug: "mapped-workspace" },
+      foldProjectId: workspaceFoldProjectId,
+    });
+
+    const service = await getContextConnectionsService();
+    const memories = await service.inspect(
+      { project: DEFAULT_PROJECT_ID, kind: "memory_spaces", membership: "all" },
+      { actor: "test" },
+    );
+    // title wins over slug for the name; summary wins over purpose.
+    expect(memories.items).toContainEqual(expect.objectContaining({
+      id: "mapped-memory",
+      name: "Mapped Memory",
+      description: "The summary line",
+      owners: ["main"],
+      sourceId: "fold:mapped-memory",
+      binding: "bound",
+    }));
+    // no title, no summary: the slug names it and the purpose describes it.
+    expect(memories.items).toContainEqual(expect.objectContaining({
+      id: "bare-memory",
+      name: "bare-memory",
+      description: "Only a purpose",
+      sourceId: null,
+      binding: "missing",
+    }));
+
+    const workspaces = await service.inspect(
+      { project: DEFAULT_PROJECT_ID, kind: "workspaces", membership: "all" },
+      { actor: "test" },
+    );
+    expect(workspaces.items).toContainEqual(expect.objectContaining({
+      id: "mapped-workspace",
+      name: "Mapped Workspace",
+      description: "A shared one",
+      workspaceKind: "workspace",
+      sourceId: "fold:mapped-workspace",
+      binding: "bound",
+    }));
+    expect(workspaces.items).toContainEqual(expect.objectContaining({
+      id: "unattached-workspace",
+      sourceId: null,
+      binding: "not_attached",
+    }));
+  });
+
+  it("reads and writes an entity's project memberships through the store", async () => {
+    const first = createProject({ name: "Assignment One" });
+    const second = createProject({ name: "Assignment Two" });
+    registerAgentFixture("mover", { description: "Moves between projects." });
+    const service = await getContextConnectionsService();
+
+    const before = await service.entityProjects({ kind: "agents", entityId: "mover" }, { actor: "test" });
+    expect(before.projectIds).not.toContain(first.id);
+
+    await service.bulkUpdate({
+      project: first.id,
+      agentIds: ["mover"],
+      membershipAction: "ensure",
+    }, { actor: "test" });
+    await service.bulkUpdate({
+      project: second.id,
+      agentIds: ["mover"],
+      membershipAction: "ensure",
+    }, { actor: "test" });
+
+    const after = await service.entityProjects({ kind: "agents", entityId: "mover" }, { actor: "test" });
+    expect(after.projectIds).toEqual(expect.arrayContaining([first.id, second.id]));
+    expect(after.membershipMutable).toBe(true);
+    expect(listProjectsForEntity("agent", "mover").map((project) => project.id))
+      .toEqual(expect.arrayContaining([first.id, second.id]));
+
+    await service.bulkUpdate({
+      project: second.id,
+      agentIds: ["mover"],
+      membershipAction: "remove",
+    }, { actor: "test" });
+    const removed = await service.entityProjects({ kind: "agents", entityId: "mover" }, { actor: "test" });
+    expect(removed.projectIds).not.toContain(second.id);
+    expect(removed.projectIds).toContain(first.id);
+  });
+
+  it("writes global Workspace policy through the global link store and refuses unconfirmed manage", async () => {
+    const project = createProject({ name: "Global Policy" });
+    const now = new Date().toISOString();
+    getDb().prepare(`INSERT INTO workspaces (
+      id, slug, name, description, localPath, isDefault, createdAt, updatedAt, kind, foldProjectId
+    ) VALUES ('global-workspace', 'global-workspace', 'Global Workspace', NULL, ?, 0, ?, ?, 'workspace', NULL)`)
+      .run(join(directory, "global-workspace"), now, now);
+    const service = await getContextConnectionsService();
+
+    // Prevalidation refuses before any adapter runs, so nothing is written.
+    // (The wiring carries its own "global Workspace manage requires explicit
+    // confirmation" guard behind this one; it is unreachable through the
+    // service, which is the point of keeping both.)
+    await expect(service.bulkUpdate({
+      project: project.id,
+      workspaceIds: ["global-workspace"],
+      membershipAction: "ensure",
+      connectionScope: "global",
+      linkPolicy: "manage",
+    }, { actor: "test" })).rejects.toMatchObject({
+      issues: expect.arrayContaining([
+        expect.objectContaining({ code: "global_write_confirmation_required" }),
+      ]),
+    });
+    expect(getGlobalLink("workspace", "global-workspace")).toBeNull();
+
+    const confirmed = await service.bulkUpdate({
+      project: project.id,
+      workspaceIds: ["global-workspace"],
+      membershipAction: "ensure",
+      connectionScope: "global",
+      linkPolicy: "manage",
+      confirmGlobalWrite: true,
+    }, { actor: "test" });
+    expect(confirmed.summary).toMatchObject({ updated: 1, failed: 0 });
+    expect(getGlobalLink("workspace", "global-workspace")).toMatchObject({ access: "manage" });
+
+    // Idempotence: the wiring reads the current link first, so a repeat is
+    // "unchanged" rather than a second write.
+    const repeat = await service.bulkUpdate({
+      project: project.id,
+      workspaceIds: ["global-workspace"],
+      membershipAction: "ensure",
+      connectionScope: "global",
+      linkPolicy: "manage",
+      confirmGlobalWrite: true,
+    }, { actor: "test" });
+    expect(repeat.summary).toMatchObject({ unchanged: 1, updated: 0 });
+
+    const disabled = await service.bulkUpdate({
+      project: project.id,
+      workspaceIds: ["global-workspace"],
+      membershipAction: "remove",
+      connectionScope: "global",
+    }, { actor: "test" });
+    expect(disabled.summary).toMatchObject({ updated: 1, failed: 0 });
+    expect(getGlobalLink("workspace", "global-workspace")).toBeNull();
+  });
+
+  it("previews with the canonical runtime source cap and the project's skills", async () => {
+    const project = createProject({ name: "Preview Scope" });
+    const service = await getContextConnectionsService();
+    const preview = await service.preview({ project: project.id, agentId: "main" }, { actor: "test" });
+    // MAX_SEARCH_SOURCES, the context_search fan-out ceiling, is what the
+    // wiring passes as sourceLimit. A different number here is a behaviour
+    // change to every project's runtime search.
+    expect(preview.runtimeSourceLimit.cap).toBe(8);
+    expect(preview.runtimeSourceLimit.applied).toBe(false);
+    expect(Array.isArray(preview.projectSkills)).toBe(true);
+  });
+
+  it("announces one context_connections.updated carrying the projects it changed", async () => {
+    const project = createProject({ name: "Announcing" });
+    registerAgentFixture("announced", { description: "Gets moved." });
+    const service = await getContextConnectionsService();
+    vi.mocked(emitContextConnectionsUpdated).mockClear();
+
+    await service.bulkUpdate({
+      project: project.id,
+      agentIds: ["announced"],
+      membershipAction: "ensure",
+    }, { actor: "test" });
+
+    expect(vi.mocked(emitContextConnectionsUpdated)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(emitContextConnectionsUpdated)).toHaveBeenCalledWith(
+      [project.id],
+      expect.objectContaining({
+        projectIds: [project.id],
+        summary: expect.objectContaining({ total: 1, updated: 1 }),
+      }),
+    );
   });
 });

@@ -1248,3 +1248,120 @@ describe("context connections adapters", () => {
     expect(called).toBe(false);
   });
 });
+
+/**
+ * The prompt-visible surface of `context_connections` (chunk 20 pins,
+ * 2026-08-30). Every byte here is sent to a model on every turn the tool is
+ * visible, so the move must not change one of them. A failure that is a
+ * deliberate wording change is fixed by updating the numbers in its own commit,
+ * flagged, never inside a move.
+ */
+describe("context connections tool surface", () => {
+  const tool = createContextConnectionsTool("main", "session", {
+    inspect: async () => ({}),
+    preview: async () => ({}),
+    bulkUpdate: async () => ({}),
+    entityProjects: async () => ({}),
+  } as unknown as ContextConnectionsService, () => "p1");
+
+  it("pins the tool identity and the prompt-visible byte counts", () => {
+    expect(tool.name).toBe("context_connections");
+    expect(tool.label).toBe("Context Connections");
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(1115);
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(2143);
+  });
+
+  it("pins the parameter surface: names, order, enums and required", () => {
+    expect(Object.keys(tool.parameters.properties)).toEqual([
+      "action",
+      "project",
+      "kind",
+      "membership",
+      "query",
+      "cursor",
+      "limit",
+      "agent_id",
+      "all_current_projects",
+      "agent_ids",
+      "memory_ids",
+      "workspace_ids",
+      "source_ids",
+      "membership_action",
+      "link_policy",
+      "connection_scope",
+      "confirm_global_write",
+      "confirm_sandbox_targets",
+    ]);
+    expect(tool.parameters.required).toEqual(["action"]);
+    expect(tool.parameters.properties.action.enum)
+      .toEqual(["inspect", "preview", "bulk_update", "unmanaged"]);
+    expect(tool.parameters.properties.kind.enum)
+      .toEqual(["agents", "memory_spaces", "workspaces", "sources"]);
+    expect(tool.parameters.properties.membership.enum).toEqual(["linked", "available", "all"]);
+    expect(tool.parameters.properties.membership_action.enum).toEqual(["ensure", "remove"]);
+    expect(tool.parameters.properties.link_policy.enum).toEqual(["use", "manage"]);
+    expect(tool.parameters.properties.connection_scope.enum).toEqual(["project", "global"]);
+  });
+
+  it("slims a preview: no resolver, and project skills capped at twenty", async () => {
+    const projectSkills = Array.from({ length: 25 }, (_, index) => ({
+      name: `skill-${index}`,
+      library: "project",
+      visibility: "enabled",
+    }));
+    const service = {
+      inspect: async () => ({}),
+      bulkUpdate: async () => ({}),
+      preview: async () => ({
+        project: { id: "p1", name: "P", description: null },
+        automatic: [],
+        onDemand: [],
+        unavailable: [],
+        resolver: { automatic: { allowedSourceIds: ["fold:secret"] }, explicit: {} },
+        projectSkills,
+      }),
+    } as unknown as ContextConnectionsService;
+    const previewTool = createContextConnectionsTool("main", "session", service, () => "p1");
+    const payload = JSON.parse((await previewTool.execute("call", { action: "preview" })).content[0]!.text);
+
+    expect(payload.resolver).toBeUndefined();
+    expect(payload.projectSkills).toMatchObject({ count: 25, truncated: true });
+    expect(payload.projectSkills.items).toHaveLength(20);
+    expect(payload.projectSkills.items[0]).toEqual({
+      name: "skill-0",
+      library: "project",
+      visibility: "enabled",
+    });
+    expect(payload.project).toEqual({ id: "p1", name: "P", description: null });
+  });
+
+  it("reports an unknown action and an unexpected failure without leaking a stack", async () => {
+    const unknown = JSON.parse((await tool.execute("call", { action: "nope" })).content[0]!.text);
+    expect(unknown).toMatchObject({ ok: false, error: "invalid_action" });
+
+    const throwing = createContextConnectionsTool("main", "session", {
+      inspect: async () => { throw new TypeError("reading 'id' of undefined"); },
+      preview: async () => ({}),
+      bulkUpdate: async () => ({}),
+    } as unknown as ContextConnectionsService, () => "p1");
+    const result = await throwing.execute("call", { action: "inspect", kind: "agents" });
+    const payload = JSON.parse(result.content[0]!.text);
+    expect(result.isError).toBe(true);
+    expect(payload).toEqual({
+      ok: false,
+      error: "context_connections_failed",
+      message: "reading 'id' of undefined",
+    });
+  });
+
+  it("gates the unmanaged listing on a resource kind it can answer for", async () => {
+    const payload = JSON.parse(
+      (await tool.execute("call", { action: "unmanaged", kind: "agents" })).content[0]!.text,
+    );
+    expect(payload).toMatchObject({
+      ok: false,
+      error: "invalid_kind",
+      message: "Use kind:workspaces or kind:memory_spaces.",
+    });
+  });
+});

@@ -49,6 +49,7 @@ import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestr
 import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
 import { setProjectMemoryAccess } from "../../easyclaw/src/projects/memory-access.js";
 import {
+  buildContextSearchResourceScope,
   buildProjectContextSearchScope,
   createContextSearchTool,
   handleSearch,
@@ -569,6 +570,32 @@ describe("context_search project source policy", () => {
     );
 
     expect(resolution.allowedSourceIds).toContain("fold:private-b");
+  });
+
+  /**
+   * Chunk 20 pin, 2026-08-30: the resource scope is always available, with or
+   * without a project, and the no-project shape is what every sessionless
+   * caller gets. Project-only edges must fail closed there while global ones
+   * still resolve -- the property that keeps a project's private Memory Space
+   * out of a search that carries no project at all.
+   */
+  it("resolves global context without a project and fails project-only edges closed", () => {
+    const { projectB } = seedMemorySource();
+
+    const withProject = buildContextSearchResourceScope(projectB, "main");
+    expect(withProject.memoryRelations?.get("private-b")).toBe("direct");
+
+    const withoutProject = buildContextSearchResourceScope(undefined, "main");
+    // No project means no project relation for anything, including a Memory
+    // Space that is linked to one.
+    expect(withoutProject.memoryRelations?.size ?? 0).toBe(0);
+    expect(withoutProject.workspaceRelations?.size ?? 0).toBe(0);
+
+    const sources = listSources();
+    const resolution = resolveContextSearchSources("main", sources, undefined, {
+      kind: "automatic",
+    });
+    expect(resolution.allowedSourceIds).not.toContain("fold:private-b");
   });
 
 });
