@@ -8,7 +8,6 @@ import { emptyPluginConfigSchema } from "easy/plugin-sdk";
 // below is just a top-to-bottom orchestration of these calls.
 import { runBootSequence } from "./src/boot/init.js";
 import { setGlobalPluginLogger } from "easy/plugin-sdk/easy-infra";
-import { registerAgentTools } from "./src/register-agent-tools.js";
 import { workspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 
 // Hooks
@@ -166,7 +165,10 @@ const teamOrchestration = {
     // through every helper. See plugin/src/log.ts.
     setGlobalPluginLogger(api.logger);
 
-    bootTimeSync("register:agent-tools", () => registerAgentTools(api));
+    // The 163 agent tools are CORE tool factories now
+    // (easyclaw/src/agents/tools/core-tools-install.ts, chunk 23, ruling R1):
+    // resolvePluginTools appends them after the registry's entries, and the
+    // installer records each definition into the tool registry itself.
 
     // The /trace command is the gateway's own core command
     // (easyclaw/src/agents/registry/trace-command-install.ts, chunk 23).

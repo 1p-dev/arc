@@ -220,6 +220,8 @@ import { startGatewaySidecars } from "./server-startup.js";
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Easy's HTTP surface as core routes (chunk 23, R1).
 import "./easy-http/install.js";
+// Side-effect import: registers the 163 agent tools as core factories (chunk 23, R1).
+import "../agents/tools/core-tools-install.js";
 import { startGatewayTailscaleExposure } from "./server-tailscale.js";
 import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";

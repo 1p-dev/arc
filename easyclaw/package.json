@@ -205,26 +205,6 @@
       "types": "./dist/plugin-sdk/easy-agent-child-runtime.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-child-runtime.js"
     },
-    "./plugin-sdk/easy-agent-delete-tool": {
-      "types": "./dist/plugin-sdk/easy-agent-delete-tool.d.ts",
-      "default": "./dist/plugin-sdk/easy-agent-delete-tool.js"
-    },
-    "./plugin-sdk/easy-agent-identity-tools": {
-      "types": "./dist/plugin-sdk/easy-agent-identity-tools.d.ts",
-      "default": "./dist/plugin-sdk/easy-agent-identity-tools.js"
-    },
-    "./plugin-sdk/easy-agent-lifecycle": {
-      "types": "./dist/plugin-sdk/easy-agent-lifecycle.d.ts",
-      "default": "./dist/plugin-sdk/easy-agent-lifecycle.js"
-    },
-    "./plugin-sdk/easy-agent-model-tools": {
-      "types": "./dist/plugin-sdk/easy-agent-model-tools.d.ts",
-      "default": "./dist/plugin-sdk/easy-agent-model-tools.js"
-    },
-    "./plugin-sdk/easy-agent-profiles": {
-      "types": "./dist/plugin-sdk/easy-agent-profiles.d.ts",
-      "default": "./dist/plugin-sdk/easy-agent-profiles.js"
-    },
     "./plugin-sdk/easy-agent-provision": {
       "types": "./dist/plugin-sdk/easy-agent-provision.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-provision.js"
@@ -257,10 +237,6 @@
       "types": "./dist/plugin-sdk/easy-auth-boot.d.ts",
       "default": "./dist/plugin-sdk/easy-auth-boot.js"
     },
-    "./plugin-sdk/easy-avatar-tools": {
-      "types": "./dist/plugin-sdk/easy-avatar-tools.d.ts",
-      "default": "./dist/plugin-sdk/easy-avatar-tools.js"
-    },
     "./plugin-sdk/easy-backup": {
       "types": "./dist/plugin-sdk/easy-backup.d.ts",
       "default": "./dist/plugin-sdk/easy-backup.js"
@@ -277,10 +253,6 @@
       "types": "./dist/plugin-sdk/easy-config.d.ts",
       "default": "./dist/plugin-sdk/easy-config.js"
     },
-    "./plugin-sdk/easy-context-connections": {
-      "types": "./dist/plugin-sdk/easy-context-connections.d.ts",
-      "default": "./dist/plugin-sdk/easy-context-connections.js"
-    },
     "./plugin-sdk/easy-context-sources": {
       "types": "./dist/plugin-sdk/easy-context-sources.d.ts",
       "default": "./dist/plugin-sdk/easy-context-sources.js"
@@ -292,10 +264,6 @@
     "./plugin-sdk/easy-dev-fake": {
       "types": "./dist/plugin-sdk/easy-dev-fake.d.ts",
       "default": "./dist/plugin-sdk/easy-dev-fake.js"
-    },
-    "./plugin-sdk/easy-diagnostic-tools": {
-      "types": "./dist/plugin-sdk/easy-diagnostic-tools.d.ts",
-      "default": "./dist/plugin-sdk/easy-diagnostic-tools.js"
     },
     "./plugin-sdk/easy-domain-events": {
       "types": "./dist/plugin-sdk/easy-domain-events.d.ts",
@@ -321,10 +289,6 @@
       "types": "./dist/plugin-sdk/easy-fold.d.ts",
       "default": "./dist/plugin-sdk/easy-fold.js"
     },
-    "./plugin-sdk/easy-forge-creation": {
-      "types": "./dist/plugin-sdk/easy-forge-creation.d.ts",
-      "default": "./dist/plugin-sdk/easy-forge-creation.js"
-    },
     "./plugin-sdk/easy-forge-spec": {
       "types": "./dist/plugin-sdk/easy-forge-spec.d.ts",
       "default": "./dist/plugin-sdk/easy-forge-spec.js"
@@ -349,10 +313,6 @@
       "types": "./dist/plugin-sdk/easy-infra.d.ts",
       "default": "./dist/plugin-sdk/easy-infra.js"
     },
-    "./plugin-sdk/easy-job-tools": {
-      "types": "./dist/plugin-sdk/easy-job-tools.d.ts",
-      "default": "./dist/plugin-sdk/easy-job-tools.js"
-    },
     "./plugin-sdk/easy-jobs": {
       "types": "./dist/plugin-sdk/easy-jobs.d.ts",
       "default": "./dist/plugin-sdk/easy-jobs.js"
@@ -372,10 +332,6 @@
     "./plugin-sdk/easy-llm-capture-hooks": {
       "types": "./dist/plugin-sdk/easy-llm-capture-hooks.d.ts",
       "default": "./dist/plugin-sdk/easy-llm-capture-hooks.js"
-    },
-    "./plugin-sdk/easy-memory": {
-      "types": "./dist/plugin-sdk/easy-memory.d.ts",
-      "default": "./dist/plugin-sdk/easy-memory.js"
     },
     "./plugin-sdk/easy-model-boot-writers": {
       "types": "./dist/plugin-sdk/easy-model-boot-writers.d.ts",
@@ -405,10 +361,6 @@
       "types": "./dist/plugin-sdk/easy-orchestration-db.d.ts",
       "default": "./dist/plugin-sdk/easy-orchestration-db.js"
     },
-    "./plugin-sdk/easy-panel-tools": {
-      "types": "./dist/plugin-sdk/easy-panel-tools.d.ts",
-      "default": "./dist/plugin-sdk/easy-panel-tools.js"
-    },
     "./plugin-sdk/easy-paths": {
       "types": "./dist/plugin-sdk/easy-paths.d.ts",
       "default": "./dist/plugin-sdk/easy-paths.js"
@@ -420,10 +372,6 @@
     "./plugin-sdk/easy-project-avatars": {
       "types": "./dist/plugin-sdk/easy-project-avatars.d.ts",
       "default": "./dist/plugin-sdk/easy-project-avatars.js"
-    },
-    "./plugin-sdk/easy-project-tools": {
-      "types": "./dist/plugin-sdk/easy-project-tools.d.ts",
-      "default": "./dist/plugin-sdk/easy-project-tools.js"
     },
     "./plugin-sdk/easy-projects-scope": {
       "types": "./dist/plugin-sdk/easy-projects-scope.d.ts",
@@ -441,10 +389,6 @@
       "types": "./dist/plugin-sdk/easy-sandbox-boot.d.ts",
       "default": "./dist/plugin-sdk/easy-sandbox-boot.js"
     },
-    "./plugin-sdk/easy-sandbox-tools": {
-      "types": "./dist/plugin-sdk/easy-sandbox-tools.d.ts",
-      "default": "./dist/plugin-sdk/easy-sandbox-tools.js"
-    },
     "./plugin-sdk/easy-search": {
       "types": "./dist/plugin-sdk/easy-search.d.ts",
       "default": "./dist/plugin-sdk/easy-search.js"
@@ -457,10 +401,6 @@
       "types": "./dist/plugin-sdk/easy-session-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-session-tools.js"
     },
-    "./plugin-sdk/easy-site-admin": {
-      "types": "./dist/plugin-sdk/easy-site-admin.d.ts",
-      "default": "./dist/plugin-sdk/easy-site-admin.js"
-    },
     "./plugin-sdk/easy-site-settings": {
       "types": "./dist/plugin-sdk/easy-site-settings.d.ts",
       "default": "./dist/plugin-sdk/easy-site-settings.js"
@@ -468,14 +408,6 @@
     "./plugin-sdk/easy-skills": {
       "types": "./dist/plugin-sdk/easy-skills.d.ts",
       "default": "./dist/plugin-sdk/easy-skills.js"
-    },
-    "./plugin-sdk/easy-skills-visibility": {
-      "types": "./dist/plugin-sdk/easy-skills-visibility.d.ts",
-      "default": "./dist/plugin-sdk/easy-skills-visibility.js"
-    },
-    "./plugin-sdk/easy-teammate-tools": {
-      "types": "./dist/plugin-sdk/easy-teammate-tools.d.ts",
-      "default": "./dist/plugin-sdk/easy-teammate-tools.js"
     },
     "./plugin-sdk/easy-templates": {
       "types": "./dist/plugin-sdk/easy-templates.d.ts",
@@ -485,21 +417,9 @@
       "types": "./dist/plugin-sdk/easy-tool-registry.d.ts",
       "default": "./dist/plugin-sdk/easy-tool-registry.js"
     },
-    "./plugin-sdk/easy-tool-visibility": {
-      "types": "./dist/plugin-sdk/easy-tool-visibility.d.ts",
-      "default": "./dist/plugin-sdk/easy-tool-visibility.js"
-    },
     "./plugin-sdk/easy-vault-tools": {
       "types": "./dist/plugin-sdk/easy-vault-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-vault-tools.js"
-    },
-    "./plugin-sdk/easy-voice": {
-      "types": "./dist/plugin-sdk/easy-voice.d.ts",
-      "default": "./dist/plugin-sdk/easy-voice.js"
-    },
-    "./plugin-sdk/easy-whatsapp-connect": {
-      "types": "./dist/plugin-sdk/easy-whatsapp-connect.d.ts",
-      "default": "./dist/plugin-sdk/easy-whatsapp-connect.js"
     },
     "./plugin-sdk/easy-workspaces": {
       "types": "./dist/plugin-sdk/easy-workspaces.d.ts",

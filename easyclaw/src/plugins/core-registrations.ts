@@ -63,6 +63,9 @@ type CoreRegistrationsState = {
   /** HTTP routes the gateway registers itself; the plugins-http dispatcher
    *  appends them AFTER the active registry's routes at match time. */
   httpRoutes: PluginHttpRouteRegistration[];
+  /** Tool factories the gateway registers itself; resolvePluginTools appends
+   *  them AFTER the active registry's tool entries. */
+  toolFactories: Array<(ctx: unknown) => unknown>;
   typed: PluginHookRegistration[] | null;
   legacy: LegacyRegistration[] | null;
   /** How many installers the cached registrations were built from. */
@@ -78,6 +81,7 @@ const state = resolveGlobalSingleton<CoreRegistrationsState>(
     installers: [],
     commands: [],
     httpRoutes: [],
+    toolFactories: [],
     typed: null,
     legacy: null,
     builtFrom: 0,
@@ -254,4 +258,26 @@ export function coreHttpRoutes(): PluginHttpRouteRegistration[] {
 
 export function clearCoreHttpRoutesForTest(): void {
   state.httpRoutes = [];
+}
+
+/**
+ * Tool factories the gateway registers ITSELF (plugin-migration chunk 23,
+ * ruling R1). Unlike methods and routes, tools are NOT name-keyed at
+ * registration -- a factory registered on both sides would serve the tool
+ * twice in one turn -- so the cutover that populates this list deletes the
+ * plugin's registrations in the same commit rather than relying on a
+ * migration-window collision rule. The installer records each definition
+ * into the tool registry itself (gateway-side probe), so nothing here names
+ * the registry's cone.
+ */
+export function registerCoreToolFactory(factory: (ctx: unknown) => unknown): void {
+  state.toolFactories.push(factory);
+}
+
+export function coreToolFactories(): Array<(ctx: unknown) => unknown> {
+  return state.toolFactories;
+}
+
+export function clearCoreToolFactoriesForTest(): void {
+  state.toolFactories = [];
 }

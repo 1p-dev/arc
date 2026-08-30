@@ -16,15 +16,10 @@
  * session-only promotion.
  */
 
-import {
-  getDefaultConfig,
-  getEffectiveToolsConfig,
-  inferPromptConfigRoleHint,
-  readPromptConfig,
-  type PromptConfig,
-} from "easy/plugin-sdk/easy-prompt-config";
-import { getLoadedTools } from "easy/plugin-sdk/easy-tool-visibility";
-import { listToolsets } from "easy/plugin-sdk/easy-tool-registry";
+import { getDefaultConfig, getEffectiveToolsConfig, inferPromptConfigRoleHint, readPromptConfig } from "../../agents/prompt-config/config.js";
+import type { PromptConfig } from "../../agents/prompt-config/config.js";
+import { getLoadedTools } from "../../agents/tools/policy/session-loaded-tools.js";
+import { listToolsets } from "./registry/toolsets.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

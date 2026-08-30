@@ -35,10 +35,10 @@ import {
  * gateway-bound runner that can actually issue the invisible prime.
  */
 
-type PluginSdkVoice = typeof import("../plugin-sdk/easy-voice.js");
+type SpeakBackModule = typeof import("./conversation-modes.js");
 type VoiceSessionsModule = typeof import("./sessions.js");
 
-let pluginGraph: PluginSdkVoice;
+let pluginGraph: SpeakBackModule;
 let pluginGraphSessions: VoiceSessionsModule;
 let stateDir: string;
 let previousStateDir: string | undefined;
@@ -55,14 +55,22 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of these modules in its graph.
-  expect(aliasMap["easy/plugin-sdk/easy-voice"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-voice\.ts$/,
+  // The premise guard names a LIVE subpath: easy-voice died with chunk 23's
+  // cutover, and the aliasing fact it proved is per-loader, not per-seam.
+  expect(aliasMap["easy/plugin-sdk/easy-skills"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/easy-skills\.ts$/,
   );
+
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-voice")) as PluginSdkVoice;
+  pluginGraph = (await jiti.import(
+    join(dirname(modulePath), "conversation-modes.ts"),
+  )) as SpeakBackModule;
+  // The easy-voice seam died with chunk 23's tool cutover; the speak-back
+  // proof compiles the module by path -- the same second evaluation any
+  // transitive plugin-graph import gets.
   // The call/session surface left the seam with chunk 23's series (the
   // configurator with the leaf series, the rest with the http move); the
   // cross-graph registry concern is unchanged, so the proof compiles the

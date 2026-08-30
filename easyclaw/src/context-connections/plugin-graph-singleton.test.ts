@@ -30,11 +30,9 @@ import {
  * what makes that impossible rather than merely unlikely.
  */
 
-type PluginSdkConnections = typeof import("../plugin-sdk/easy-context-connections.js");
 type DefaultServiceModule = typeof import("./default-service.js");
 
 let pluginGraph: DefaultServiceModule;
-let seamGraph: PluginSdkConnections;
 let stateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = ["EASY_CONFIG_PATH", "OPENCLAW_CONFIG_PATH", "OPENCLAW_STATE_DIR"] as const;
@@ -48,16 +46,10 @@ beforeAll(async () => {
 
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/easy-context-connections"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-context-connections\.ts$/,
-  );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  seamGraph = (await jiti.import(
-    "easy/plugin-sdk/easy-context-connections",
-  )) as PluginSdkConnections;
   pluginGraph = (await jiti.import(
     path.join(path.dirname(modulePath), "default-service.ts"),
   )) as DefaultServiceModule;
@@ -75,7 +67,6 @@ afterAll(async () => {
 describe("the context-connections wiring across the plugin loader's second graph", () => {
   it("is a genuinely separate module evaluation", () => {
     expect(pluginGraph.getContextConnectionsService).not.toBe(getContextConnectionsService);
-    expect(seamGraph.createContextConnectionsTool).toBeTypeOf("function");
   });
 
   it("builds one service, whichever graph asks first", async () => {

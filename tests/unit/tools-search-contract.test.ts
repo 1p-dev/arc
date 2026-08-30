@@ -10,13 +10,13 @@ vi.mock("easy/plugin-sdk/easy-voice", () => ({
 
 import { SessionStore, resolveStorePath } from "easy/plugin-sdk/config-runtime";
 import { listToolsets, recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
-import { __clearAllowlistCache } from "easy/plugin-sdk/easy-tool-visibility";
+import { __clearAllowlistCache } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
 import {
   getDefaultConfig,
   getEffectiveToolsConfig,
   inferPromptConfigRoleHint,
 } from "../../easyclaw/src/agents/prompt-config/config.js";
-import { createToolsSearchTool } from "../../plugin/src/tools/tools-search.js";
+import { createToolsSearchTool } from "../../easyclaw/src/agents/tools/tools-search.js";
 
 /**
  * Chunk 07 stage two characterisation: tools_search's discovery contract

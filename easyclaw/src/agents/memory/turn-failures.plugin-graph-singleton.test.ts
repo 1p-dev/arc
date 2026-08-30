@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -25,22 +26,30 @@ import {
  * was in the other copy. Both are silent: the symptom is an agent repeating
  * the call it just learned to work around.
  */
-type PluginSdkEasyMemory = typeof import("../../plugin-sdk/easy-memory.js");
+type TurnFailuresModule = typeof import("./turn-failures.js");
 
 const SESSION = "agent:zz-turn-failures-graph:probe";
-let pluginGraph: PluginSdkEasyMemory;
+let pluginGraph: TurnFailuresModule;
 
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/easy-memory"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-memory\.ts$/,
+  // The premise guard names a LIVE subpath: easy-memory died with chunk 23's
+  // cutover, and the aliasing fact it proved is per-loader, not per-seam.
+  expect(aliasMap["easy/plugin-sdk/easy-skills"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/easy-skills\.ts$/,
   );
+
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-memory")) as PluginSdkEasyMemory;
+  pluginGraph = (await jiti.import(
+    join(dirname(fileURLToPath(import.meta.url)), "turn-failures.ts"),
+  )) as TurnFailuresModule;
+  // The seam died with chunk 23's tool cutover; the proof compiles the module
+  // by path -- the same second evaluation any transitive plugin-graph import
+  // gets.
 }, 120_000);
 
 beforeEach(() => {

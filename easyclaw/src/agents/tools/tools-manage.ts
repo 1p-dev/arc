@@ -20,18 +20,11 @@
  * denies has no effect.
  */
 
-import {
-  getDefaultConfig,
-  getDefaultForceLoadedTools,
-  getDefaultHintedTools,
-  inferPromptConfigRoleHint,
-  readPromptConfig,
-  writePromptConfig,
-  type PromptConfig,
-} from "easy/plugin-sdk/easy-prompt-config";
-import { getTool } from "easy/plugin-sdk/easy-tool-registry";
-import { expandToolset, getToolset, listToolsets } from "easy/plugin-sdk/easy-tool-registry";
-import { ENGRAM_AGENT_ID } from "easy/plugin-sdk/easy-agents";
+import { ENGRAM_AGENT_ID } from "../../agents/policy/system-agents.js";
+import { getDefaultConfig, getDefaultForceLoadedTools, getDefaultHintedTools, inferPromptConfigRoleHint, readPromptConfig, writePromptConfig } from "../../agents/prompt-config/config.js";
+import type { PromptConfig } from "../../agents/prompt-config/config.js";
+import { getTool } from "./registry/catalog.js";
+import { expandToolset, getToolset, listToolsets } from "./registry/toolsets.js";
 
 type Action = "force" | "hint" | "remove" | "reset";
 

@@ -7,11 +7,14 @@
  * EasyClaw built-ins.
  */
 
-import { searchTools, getTool, listTools, type ToolEntry } from "easy/plugin-sdk/easy-tool-registry";
-import { searchToolsets } from "easy/plugin-sdk/easy-tool-registry";
-import { getEffectiveToolsConfig, readPromptConfig, getDefaultConfig, inferPromptConfigRoleHint, type PromptConfig } from "easy/plugin-sdk/easy-prompt-config";
-import { getLoadedTools } from "easy/plugin-sdk/easy-tool-visibility";
-import { readAgentToolAllowlist, policyDeniedRemedy } from "easy/plugin-sdk/easy-tool-visibility";
+import { getDefaultConfig, getEffectiveToolsConfig, inferPromptConfigRoleHint, readPromptConfig } from "../../agents/prompt-config/config.js";
+import type { PromptConfig } from "../../agents/prompt-config/config.js";
+import { readAgentToolAllowlist } from "../../agents/tools/policy/allowlist.js";
+import { policyDeniedRemedy } from "../../agents/tools/policy/not-found.js";
+import { getLoadedTools } from "../../agents/tools/policy/session-loaded-tools.js";
+import { getTool, listTools, searchTools } from "./registry/catalog.js";
+import type { ToolEntry } from "./registry/catalog.js";
+import { searchToolsets } from "./registry/toolsets.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

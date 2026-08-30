@@ -1,207 +1,139 @@
-import type { OpenClawPluginApi } from "easy/plugin-sdk";
-import { createEngramStatusTool } from "easy/plugin-sdk/engram";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { readRecentLogLines } from "../../logging/recent-log-lines.js";
+import { registerCoreToolFactory } from "../../plugins/core-registrations.js";
+import {
+  getGatewaySessionInputRuntime,
+  getGatewaySubagentRuntime,
+} from "../../plugins/runtime/index.js";
+import { recordPluginTool } from "./registry/catalog.js";
+import { provisionCoreAgentMemory } from "../../agents/memory/core-provision.js";
+import { createSaveMemoryTool } from "../../agents/memory/save-memory.js";
+import { createAgentCreateTool } from "../../agents/registry/create.js";
+import { createSandboxAgentEditTool } from "../../agents/sandbox/tools/agent-edit.js";
+import { createSandboxWorkspaceListTool, createSandboxWorkspaceShareTool, createSandboxWorkspaceUnshareTool } from "../../agents/sandbox/tools/workspace-share.js";
+import { createSkillsLoadTool } from "../../agents/skills/tools/load-tool.js";
+import { createSkillsSearchTool } from "../../agents/skills/tools/search-tool.js";
+import { bindTeammateSend } from "../../agents/team-chat/teammate-runtime-bindings.js";
+import { createTeammateBroadcastTool } from "../../agents/team-chat/tools/teammate-broadcast.js";
+import { createTeammateInboxTool } from "../../agents/team-chat/tools/teammate-inbox.js";
+import { createTeammateMessageTool } from "../../agents/team-chat/tools/teammate-message.js";
+import { createAgentDeleteTool } from "../../agents/tools/agent-delete-tool.js";
+import { createAgentForgeTool } from "../../agents/tools/agent-forge-tool.js";
+import { createAgentProfileUpdateTool } from "../../agents/tools/agent-profile-update-tool.js";
+import { createAvatarBrowseTool } from "../../agents/tools/avatar-browse-tool.js";
+import { createAvatarSetTool } from "../../agents/tools/avatar-set-tool.js";
+import { createChatInfoTool } from "../../agents/tools/chat-info.js";
+import { createCliMirrorTool } from "../../agents/tools/cli-mirror.js";
+import { createDebugJobTraceTool } from "../../agents/tools/debug-job-trace.js";
+import { createDebugSessionListTool } from "../../agents/tools/debug-session-list.js";
+import { createDebugSessionReadTool } from "../../agents/tools/debug-session-read.js";
+import { createToolCreateTool, createToolListTool, createToolReachableTool, createToolRetireTool, createToolSandboxMigrateTool, createToolSecretDeleteTool, createToolSecretListTool, createToolSecretSetTool, createToolTestTool, createToolUpdateTool } from "../../agents/tools/dynamic/tool-create.js";
+import { createEnvInfoTool } from "../../agents/tools/env-info.js";
+import { createFilesSearchTool } from "../../agents/tools/files-search.js";
+import { createListFlowsTool } from "../../agents/tools/flowdown/flow-admin.js";
+import { createFlowCompilationNotesTool } from "../../agents/tools/flowdown/flow-compilation-notes.js";
+import { bindFlowTriggerFire, createFlowTriggersListTool, createFlowTriggersSetStateTool, createFlowTriggersTestFireTool, createFlowTriggersUnregisterFlowTool } from "../../agents/tools/flowdown/flow-triggers.js";
+import { createFlowdownCheckCapabilitiesTool } from "../../agents/tools/flowdown/flowdown-check-capabilities.js";
+import { createFlowdownCheckReadinessTool } from "../../agents/tools/flowdown/flowdown-check-readiness.js";
+import { createFlowdownLintTool } from "../../agents/tools/flowdown/flowdown-lint.js";
+import { createFlowdownPrepareLocalTestsTool } from "../../agents/tools/flowdown/flowdown-prepare-local-tests.js";
+import { createFlowdownScanScriptsTool } from "../../agents/tools/flowdown/flowdown-scan-scripts.js";
+import { createForgePackOpenTool } from "../../agents/tools/forge-pack-open.js";
+import { createHostSiteTool } from "../../agents/tools/host-site.js";
+import { createJobCancelTool } from "../../agents/tools/jobs/job-cancel.js";
+import { createJobCloseTool } from "../../agents/tools/jobs/job-close.js";
+import { createJobCreateTool, resolveJobCreatedBySession } from "../../agents/tools/jobs/job-create.js";
+import { createJobDeleteTool } from "../../agents/tools/jobs/job-delete.js";
+import { createJobListTool } from "../../agents/tools/jobs/job-list.js";
+import { createJobProvideInputTool, createJobRequestInputTool } from "../../agents/tools/jobs/job-operator-input.js";
+import { createJobResumeTool } from "../../agents/tools/jobs/job-resume.js";
+import { createJobRunTool } from "../../agents/tools/jobs/job-run.js";
+import { createJobStatusTool } from "../../agents/tools/jobs/job-status.js";
+import { createJobWorkspaceRepairTool } from "../../agents/tools/jobs/job-workspace-repair.js";
+import { createRunCompleteTool } from "../../agents/tools/jobs/run-complete.js";
+import { createRunCreateTool } from "../../agents/tools/jobs/run-create.js";
+import { createRunStartTool } from "../../agents/tools/jobs/run-start.js";
+import { createTaskAddTool } from "../../agents/tools/jobs/task-add.js";
+import { createTaskApprovePlanTool } from "../../agents/tools/jobs/task-approve-plan.js";
+import { createTaskAttachTool } from "../../agents/tools/jobs/task-attach.js";
+import { createTaskClaimTool } from "../../agents/tools/jobs/task-claim.js";
+import { createTaskCompleteTool } from "../../agents/tools/jobs/task-complete.js";
+import { createTaskDropTool } from "../../agents/tools/jobs/task-drop.js";
+import { createTaskFailTool } from "../../agents/tools/jobs/task-fail.js";
+import { createTaskLinkSessionTool } from "../../agents/tools/jobs/task-link-session.js";
+import { createTaskLogTool } from "../../agents/tools/jobs/task-log.js";
+import { createTaskRejectPlanTool } from "../../agents/tools/jobs/task-reject-plan.js";
+import { createTaskRetryTool } from "../../agents/tools/jobs/task-retry.js";
+import { createTaskSpawnWorkerTool } from "../../agents/tools/jobs/task-spawn-worker.js";
+import { createTaskSubmitPlanTool } from "../../agents/tools/jobs/task-submit-plan.js";
+import { createWorkerCancelTool, createWorkerListTool, createWorkerStatusTool } from "../../agents/tools/jobs/workers.js";
+import { createLogsQueryTool } from "../../agents/tools/logs-query.js";
+import { createModelsTool } from "../../agents/tools/models.js";
+import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
+import { createOcVaultTool } from "../../agents/tools/oc-vault-tool.js";
+import { createOnboardingCompleteTool } from "../../agents/tools/onboarding-complete.js";
+import { createOperatorAskTool } from "../../agents/tools/operator/ask.js";
+import { createOperatorChannelConfigTool } from "../../agents/tools/operator/channel-config.js";
+import { createOperatorNotifyTool } from "../../agents/tools/operator/notify.js";
+import { createOperatorOpenChatTool } from "../../agents/tools/operator/open-chat.js";
+import { createPanelCommandTool } from "../../agents/tools/panel-command.js";
+import { createToolsLoadTool } from "../../agents/tools/policy/tools-load.js";
+import { createPreviewUrlTool } from "../../agents/tools/preview-url.js";
+import { createProjectAdminTool } from "../../agents/tools/project-admin.js";
+import { createProjectCurrentTool } from "../../agents/tools/project-current.js";
+import { createProjectGetTool } from "../../agents/tools/project-get.js";
+import { createProjectListTool } from "../../agents/tools/project-list.js";
+import { createProjectMembershipTool } from "../../agents/tools/project-membership.js";
+import { createProjectSessionsTool } from "../../agents/tools/project-sessions.js";
+import { createProjectSkillsAdminTool } from "../../agents/tools/project-skills-admin.js";
+import { createProjectSkillsTool } from "../../agents/tools/project-skills.js";
+import { createProvidersTool } from "../../agents/tools/providers.js";
+import { createRoutingTool } from "../../agents/tools/routing.js";
+import { createSearchIndexStatusTool, createSearchQueryTool, createSearchReindexTool } from "../../agents/tools/search-index-tools.js";
+import { createServeFileTool } from "../../agents/tools/serve-file.js";
+import { createSessionDigestTool } from "../../agents/tools/sessions/session-digest.js";
+import { createSiteAdminTool } from "../../agents/tools/site-admin.js";
+import { createSuggestionRecordTool } from "../../agents/tools/suggestion-record.js";
+import { createTodoTool } from "../../agents/tools/todo.js";
+import { createUserPromptTool } from "../../agents/tools/user-prompt.js";
+import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
+import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/whoami-tool.js";
+import { createContextConnectionsTool } from "../../context-connections/tool.js";
+import { createEngramStatusTool } from "../../engram/status-tool.js";
+import { fireCompiledTrigger } from "../../flowdown/runtime/trigger-fire.js";
+import { resumeJob } from "../../jobs/orchestrator/orchestrator.js";
+import { getJob } from "../../jobs/store/jobs.js";
+import { createFoldIndexingTool } from "../../knowledge/fold-runtime/indexing-tool.js";
+import { createFoldStatusTool } from "../../knowledge/fold-runtime/status-tool.js";
+import { createFoldSourcesTool } from "../../knowledge/fold-sources/tool.js";
+import { createMemorySystemCreateTool } from "../../knowledge/memory-system-create.js";
+import { createFoldRelocateTool, createMemorySystemAttachFoldTool, createMemorySystemDeleteTool, createMemorySystemGetTool, createMemorySystemListTool, createMemorySystemRegisterTool, createMemorySystemRescanTool, createMemorySystemSettingsGetTool, createMemorySystemSettingsSetTool, createMemorySystemSleepTriggerTool, createMemorySystemUpdateAccessTool } from "../../knowledge/memory-system-manage.js";
+import { createMemorySystemRebuildFoldTool } from "../../knowledge/memory-system-rebuild-fold.js";
+import { createSandboxMemorySearchTool, createSandboxSearchGetFileTool } from "../../knowledge/sandbox-memory-search.js";
+import { createTaggedLogger } from "../../logging/tagged-log.js";
+import { createContextSearchTool } from "../../search/context-search.js";
+import { createAudioSayTool } from "../../voice/audio-say-tool.js";
+import { createVoiceCredentialSaveTool } from "../../voice/setup-tool.js";
+import { workspaceCallerContext } from "../../workspaces/access.js";
+import { createWorkspaceCloudAttachTool, createWorkspaceCloudBrowseTool, createWorkspaceCloudConnectStatusTool, createWorkspaceCloudConnectTool, createWorkspaceCloudDetachTool, createWorkspaceCloudHistoryTool, createWorkspaceCloudMkdirTool, createWorkspaceCloudStatusTool, createWorkspaceCloudSyncTool } from "../../workspaces/cloud-tools.js";
+import { createWorkspaceCreateTool } from "../../workspaces/create-tool.js";
+import { ensureAgentWorkspaces } from "../../workspaces/manager.js";
+import { createWorkspaceDeleteFileTool, createWorkspaceDeleteTool, createWorkspaceEditFileTool, createWorkspaceGetTool, createWorkspaceListFilesTool, createWorkspaceListTool, createWorkspaceMoveFileTool, createWorkspacePreviewTool, createWorkspaceReadFileTool, createWorkspaceSearchTool, createWorkspaceShowTool, createWorkspaceUpdateTool, createWorkspaceWriteFileTool } from "../../workspaces/tools.js";
 
-import {
-  createJobCancelTool,
-  createJobCloseTool,
-  createJobDeleteTool,
-  createJobListTool,
-  createJobResumeTool,
-  createJobStatusTool,
-  createJobWorkspaceRepairTool,
-  createRunCompleteTool,
-  createRunCreateTool,
-  createRunStartTool,
-  createTaskAddTool,
-  createTaskApprovePlanTool,
-  createTaskAttachTool,
-  createTaskClaimTool,
-  createTaskCompleteTool,
-  createTaskDropTool,
-  createTaskFailTool,
-  createTaskLinkSessionTool,
-  createTaskLogTool,
-  createTaskRejectPlanTool,
-  createTaskRetryTool,
-  createTaskSpawnWorkerTool,
-  createTaskSubmitPlanTool,
-  createWorkerCancelTool,
-  createWorkerListTool,
-  createWorkerStatusTool,
-} from "easy/plugin-sdk/easy-job-tools";
-import { createJobCreateTool, resolveJobCreatedBySession } from "easy/plugin-sdk/easy-job-tools";
-import { resumeJob } from "easy/plugin-sdk/easy-jobs-orchestration";
-import { getJob } from "easy/plugin-sdk/easy-jobs";
-import { createTaggedLogger } from "easy/plugin-sdk/easy-infra";
-import { createJobRunTool } from "easy/plugin-sdk/easy-job-tools";
-import { createJobRequestInputTool, createJobProvideInputTool } from "easy/plugin-sdk/easy-job-tools";
-import {
-  bindTeammateSend,
-  createTeammateBroadcastTool,
-  createTeammateInboxTool,
-  createTeammateMessageTool,
-} from "easy/plugin-sdk/easy-teammate-tools";
-import {
-  createOperatorAskTool,
-  createOperatorChannelConfigTool,
-  createOperatorNotifyTool,
-  createOperatorOpenChatTool,
-} from "easy/plugin-sdk/easy-operator-channel";
-import { createAgentCreateTool } from "easy/plugin-sdk/easy-agent-lifecycle";
-import { createAgentDeleteTool } from "easy/plugin-sdk/easy-agent-delete-tool";
-import { createAgentProfileUpdateTool } from "easy/plugin-sdk/easy-agent-profiles";
-import { createAgentForgeTool } from "easy/plugin-sdk/easy-forge-creation";
-import { bundledRoots, refreshSkillIndex } from "./skills-sync.js";
-import { createWhoamiTool, createProvidersInfoTool } from "easy/plugin-sdk/easy-agent-identity-tools";
-import {
-  createModelsTool,
-  createProvidersTool,
-  createRoutingTool,
-} from "easy/plugin-sdk/easy-agent-model-tools";
-import {
-  createSandboxWorkspaceListTool,
-  createSandboxWorkspaceShareTool,
-  createSandboxWorkspaceUnshareTool,
-} from "easy/plugin-sdk/easy-sandbox-tools";
-import {
-  createSandboxMemorySearchTool,
-  createSandboxSearchGetFileTool,
-} from "easy/plugin-sdk/easy-knowledge";
-import { createSandboxAgentEditTool } from "easy/plugin-sdk/easy-sandbox-tools";
-import {
-  createAvatarBrowseTool,
-  createAvatarSetTool,
-} from "easy/plugin-sdk/easy-avatar-tools";
-import { createVoiceCredentialSaveTool } from "easy/plugin-sdk/easy-voice";
-import { createAudioSayTool } from "easy/plugin-sdk/easy-voice";
-import { createHostSiteTool, createServeFileTool } from "easy/plugin-sdk/easy-hosting";
-import {
-  createCliMirrorTool,
-  createDebugJobTraceTool,
-  createDebugSessionListTool,
-  createDebugSessionReadTool,
-  createLogsQueryTool,
-} from "easy/plugin-sdk/easy-diagnostic-tools";
-import { createWhatsAppConnectTool } from "easy/plugin-sdk/easy-whatsapp-connect";
-import { createSiteAdminTool } from "easy/plugin-sdk/easy-site-admin";
-import { createSessionDigestTool } from "easy/plugin-sdk/easy-session-index";
-import { createSkillsSearchTool } from "easy/plugin-sdk/easy-skills-visibility";
-import { createToolsSearchTool } from "./tools/tools-search.js";
-import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
-import { createToolsListTool } from "./tools/tools-list.js";
-import { createToolsManageTool } from "./tools/tools-manage.js";
-import { createSaveMemoryTool } from "easy/plugin-sdk/easy-memory";
-import { createMemorySystemCreateTool } from "easy/plugin-sdk/easy-knowledge";
-import { createMemorySystemRebuildFoldTool } from "easy/plugin-sdk/easy-knowledge";
-import {
-  createChatInfoTool,
-  createTodoTool,
-  createUserPromptTool,
-} from "easy/plugin-sdk/easy-session-tools";
-import {
-  createEnvInfoTool,
-  createForgePackOpenTool,
-  createOnboardingCompleteTool,
-  createSuggestionRecordTool,
-} from "easy/plugin-sdk/easy-agent-admin-tools";
-import {
-  createProjectAdminTool,
-  createProjectCurrentTool,
-  createProjectGetTool,
-  createProjectListTool,
-  createProjectMembershipTool,
-  createProjectSessionsTool,
-  createProjectSkillsAdminTool,
-  createProjectSkillsTool,
-} from "easy/plugin-sdk/easy-project-tools";
-import { createContextConnectionsTool } from "easy/plugin-sdk/easy-context-connections";
-import { createFoldSourcesTool } from "easy/plugin-sdk/easy-fold";
-import { createFoldStatusTool } from "easy/plugin-sdk/easy-fold";
-import { createFoldIndexingTool } from "easy/plugin-sdk/easy-fold";
-import {
-  createMemorySystemDeleteTool,
-  createMemorySystemListTool,
-  createMemorySystemGetTool,
-  createMemorySystemSettingsGetTool,
-  createMemorySystemSettingsSetTool,
-  createMemorySystemSleepTriggerTool,
-  createMemorySystemUpdateAccessTool,
-  createMemorySystemRegisterTool,
-  createMemorySystemRescanTool,
-  createMemorySystemAttachFoldTool,
-  createFoldRelocateTool,
-} from "easy/plugin-sdk/easy-knowledge";
-import { createSkillsRefreshTool } from "./tools/skills-refresh.js";
-import { createSkillsLoadTool } from "easy/plugin-sdk/easy-skills-visibility";
-import { createFlowdownLintTool } from "easy/plugin-sdk/easy-flowdown-tools";
-import { createFlowCompilationNotesTool } from "easy/plugin-sdk/easy-flowdown-tools";
-import { createFlowdownCheckCapabilitiesTool } from "easy/plugin-sdk/easy-flowdown-tools";
-import { createFlowdownCheckReadinessTool } from "easy/plugin-sdk/easy-flowdown-tools";
-import { createFlowdownPrepareLocalTestsTool } from "easy/plugin-sdk/easy-flowdown-tools";
-import { createFlowdownScanScriptsTool } from "easy/plugin-sdk/easy-flowdown-tools";
-import { fireCompiledTrigger } from "easy/plugin-sdk/easy-flowdown";
-import {
-  createFlowTriggersListTool,
-  createFlowTriggersUnregisterFlowTool,
-  createFlowTriggersSetStateTool,
-  createFlowTriggersTestFireTool,
-  bindFlowTriggerFire,
-} from "easy/plugin-sdk/easy-flowdown-tools";
-import { createListFlowsTool } from "easy/plugin-sdk/easy-flowdown-tools";
-import { createOcVaultManageTool, createOcVaultTool } from "easy/plugin-sdk/easy-vault-tools";
-import {
-  createToolCreateTool,
-  createToolUpdateTool,
-  createToolRetireTool,
-  createToolListTool,
-  createToolTestTool,
-  createToolSecretSetTool,
-  createToolSecretListTool,
-  createToolSecretDeleteTool,
-  createToolReachableTool,
-  createToolSandboxMigrateTool,
-} from "easy/plugin-sdk/easy-dynamic-tools";
-import { createWorkspaceCreateTool } from "easy/plugin-sdk/easy-workspaces";
-import { ensureAgentWorkspaces } from "easy/plugin-sdk/easy-workspaces";
-import { provisionCoreAgentMemory } from "easy/plugin-sdk/easy-core-agent-memory";
-import {
-  createWorkspaceListTool,
-  createWorkspaceGetTool,
-  createWorkspaceDeleteTool,
-  createWorkspaceListFilesTool,
-  createWorkspaceReadFileTool,
-  createWorkspaceWriteFileTool,
-  createWorkspaceEditFileTool,
-  createWorkspaceMoveFileTool,
-  createWorkspaceDeleteFileTool,
-  createWorkspaceSearchTool,
-  createWorkspaceShowTool,
-  createWorkspacePreviewTool,
-  createWorkspaceUpdateTool,
-} from "easy/plugin-sdk/easy-workspaces";
+import { resolveEasyBundledPluginDir } from "../../canon/bundled-plugin-dir.js";
+import { refreshSkillIndex as refreshSkillIndexWithRoots } from "../skills/sync.js";
+import { createToolsSearchTool } from "./tools-search.js";
+import { createToolsListTool } from "./tools-list.js";
+import { createToolsManageTool } from "./tools-manage.js";
+import { createSkillsRefreshTool } from "./skills-refresh.js";
+// The canon's bundled-content root (the chunk 23 roots step): the same answer
+// the plugin's skills-sync shim gives.
+const bundledRoots = () => [resolveEasyBundledPluginDir("")];
+const refreshSkillIndex = (log: { info: (msg: string) => void; warn: (msg: string) => void }) =>
+  refreshSkillIndexWithRoots(log, bundledRoots());
 // The operator's right-panel tools were written inside workspaces/tools.ts and
 // reached the plugin through easy-workspaces until 2026-08-29. They touch no
 // workspace, so they moved to chunk 14 and carry their own seam.
-import { createPanelCommandTool, createPreviewUrlTool } from "easy/plugin-sdk/easy-panel-tools";
-import {
-  createWorkspaceCloudStatusTool,
-  createWorkspaceCloudConnectTool,
-  createWorkspaceCloudConnectStatusTool,
-  createWorkspaceCloudBrowseTool,
-  createWorkspaceCloudMkdirTool,
-  createWorkspaceCloudAttachTool,
-  createWorkspaceCloudDetachTool,
-  createWorkspaceCloudSyncTool,
-  createWorkspaceCloudHistoryTool,
-} from "easy/plugin-sdk/easy-workspaces";
-import {
-  createSearchQueryTool,
-  createSearchIndexStatusTool,
-  createSearchReindexTool,
-} from "easy/plugin-sdk/easy-search";
-import { createContextSearchTool } from "easy/plugin-sdk/easy-search";
-import { createFilesSearchTool } from "easy/plugin-sdk/easy-search";
-import { workspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
 
 /**
  * Register every "agent-facing" tool factory with the plugin API. Each
@@ -217,7 +149,40 @@ import { workspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
  * included here — keeping them next to the verb registrations they pair
  * with is more readable than centralising every registerTool call.
  */
-export function registerAgentTools(api: OpenClawPluginApi): void {
+/**
+ * Install every agent-facing tool factory as a CORE tool factory
+ * (plugin-migration chunk 23, ruling R1; verbatim from the plugin's
+ * `register-agent-tools.ts`). `api` below is a local recorder with the four
+ * members the 163 registrations ever used: `registerTool` pushes onto the
+ * core factory list AND records the definition into the tool registry (the
+ * same stub-ctx probe the plugin's boot wrap performed, so `tools_search`
+ * and `context_search` keep seeing every tool); the runtime getters read the
+ * gateway's own process-global slots at call time.
+ */
+export function installCoreAgentTools(): void {
+  const log = createSubsystemLogger("core-tools");
+  const stubCtx: any = { agentId: "__registry_probe__", sessionKey: "", workspaceDir: "" };
+  const api = {
+    logger: log,
+    registerTool: (factory: (ctx: unknown) => unknown) => {
+      try {
+        const def = typeof factory === "function" ? factory(stubCtx) : factory;
+        if (def && typeof def === "object") recordPluginTool(def as never);
+      } catch {
+        /* factory needs real ctx -- skip registry capture */
+      }
+      registerCoreToolFactory(factory);
+    },
+    runtime: {
+      get subagent() {
+        return getGatewaySubagentRuntime();
+      },
+      get sessionInput() {
+        return getGatewaySessionInputRuntime();
+      },
+      logging: { readRecentLines: readRecentLogLines },
+    },
+  };
   // The subagent.run binding is retained for job cancellation, worker
   // cancellation and operator-input flows. Task lifecycle wakes use the
   // central session-input delivery service below.
@@ -241,7 +206,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
       ctx.sessionKey,
       ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth,
       resolveJobCreatedBySession(ctx.sessionKey, ctx.teamChat?.record),
-      (params) => api.runtime.subagent.spawn(params),
+      (params) => api.runtime.subagent.spawn(params as never),
       ctx.workspaceDir,
       workspaceCallerContext(ctx),
     ),
@@ -284,7 +249,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
       // Pass the subagent.spawn binding through so the tool can spawn a
       // registered child without importing api directly. Job workers then
       // participate in the normal subagent control and lifecycle surfaces.
-      (params) => api.runtime.subagent.spawn(params),
+      (params) => api.runtime.subagent.spawn(params as never),
     ),
   );
   api.registerTool((ctx: any) => createWorkerListTool(ctx.sessionKey));
@@ -447,7 +412,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
         })),
       );
       const { ensureFoldAttachedForAgentWorkspaces } = await import(
-        "easy/plugin-sdk/easy-fold"
+        "../../knowledge/fold-manager.js"
       );
       const fold = await ensureFoldAttachedForAgentWorkspaces(api.logger, {
         agentIds: requiredAgentIds,
@@ -599,7 +564,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     ctx.agentId,
     ctx.sessionKey,
     workspaceCallerContext(ctx),
-    () => api.runtime,
+    (() => api.runtime) as never,
   ));
   api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(
     ctx.workspaceDir,
@@ -653,3 +618,5 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createOcVaultTool(ctx));
   api.registerTool((ctx: any) => createOcVaultManageTool(ctx));
 }
+
+installCoreAgentTools();

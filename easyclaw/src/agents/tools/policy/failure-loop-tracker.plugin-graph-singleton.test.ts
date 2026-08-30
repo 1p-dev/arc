@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -18,22 +19,30 @@ import {
  * loop this module exists to break would run forever, silently.
  */
 
-type PluginSdkToolVisibility = typeof import("../../../plugin-sdk/easy-tool-visibility.js");
+type TrackerModule = typeof import("./failure-loop-tracker.js");
 
 const SESSION = "agent:zz-tracker-graph:probe";
-let pluginGraph: PluginSdkToolVisibility;
+let pluginGraph: TrackerModule;
 
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/easy-tool-visibility"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-tool-visibility\.ts$/,
+  // The premise guard names a LIVE subpath: easy-tool-visibility died with chunk 23's
+  // cutover, and the aliasing fact it proved is per-loader, not per-seam.
+  expect(aliasMap["easy/plugin-sdk/easy-skills"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/easy-skills\.ts$/,
   );
+
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-tool-visibility")) as PluginSdkToolVisibility;
+  pluginGraph = (await jiti.import(
+    join(dirname(fileURLToPath(import.meta.url)), "failure-loop-tracker.ts"),
+  )) as TrackerModule;
+  // The seam died with chunk 23's tool cutover; the proof compiles the module
+  // by path -- the same second evaluation any transitive plugin-graph import
+  // gets.
 });
 
 beforeEach(() => {

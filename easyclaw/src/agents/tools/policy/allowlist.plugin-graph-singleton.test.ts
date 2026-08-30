@@ -21,10 +21,10 @@ import { __clearAllowlistCache, readAgentToolAllowlistSync } from "./allowlist.j
  * one.
  */
 
-type PluginSdkToolVisibility = typeof import("../../../plugin-sdk/easy-tool-visibility.js");
+type AllowlistModule = typeof import("./allowlist.js");
 
 const AGENT = "zz-allowlist-graph";
-let pluginGraph: PluginSdkToolVisibility;
+let pluginGraph: AllowlistModule;
 let directory = "";
 let configPath = "";
 const previous: Record<string, string | undefined> = {};
@@ -51,7 +51,12 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-tool-visibility")) as PluginSdkToolVisibility;
+  pluginGraph = (await jiti.import(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "allowlist.ts"),
+  )) as AllowlistModule;
+  // The seam died with chunk 23's tool cutover; the proof compiles the module
+  // by path -- the same second evaluation any transitive plugin-graph import
+  // gets.
 });
 
 afterAll(() => {

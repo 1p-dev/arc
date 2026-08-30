@@ -5,8 +5,9 @@
  * bundle roots are the plugin's to supply. Signature unchanged.
  */
 
-import { createSkillsRefreshTool as createWithRoots } from "easy/plugin-sdk/easy-skills";
-import { bundledRoots } from "../skills-sync.js";
+import { createSkillsRefreshTool as createWithRoots } from "../../agents/skills/tools/refresh.js";
+import { resolveEasyBundledPluginDir } from "../../canon/bundled-plugin-dir.js";
+const bundledRoots = () => [resolveEasyBundledPluginDir("")];
 
 export function createSkillsRefreshTool(
   log: { info: (msg: string) => void; warn: (msg: string) => void },

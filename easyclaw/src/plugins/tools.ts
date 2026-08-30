@@ -1,3 +1,4 @@
+import { coreToolFactories } from "./core-registrations.js";
 import { normalizeToolName } from "../agents/tool-policy.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -84,7 +85,19 @@ export function resolvePluginTools(params: {
   const allowlist = normalizeAllowlist(params.toolAllowlist);
   const blockedPlugins = new Set<string>();
 
-  for (const entry of registry.tools) {
+  // The gateway's own tool factories ride AFTER the registry's (ruling R1,
+  // chunk 23). Tools are not name-keyed at registration, so the cutover that
+  // filled this list deleted the plugin's registrations in the same commit;
+  // the append itself makes no collision rule.
+  const coreEntries = coreToolFactories().map((factory) => ({
+    pluginId: "easy-core",
+    source: "core",
+    names: [] as string[],
+    optional: false,
+    pluginInstance: undefined,
+    factory,
+  })) as unknown as typeof registry.tools;
+  for (const entry of [...registry.tools, ...coreEntries]) {
     if (blockedPlugins.has(entry.pluginId)) {
       continue;
     }

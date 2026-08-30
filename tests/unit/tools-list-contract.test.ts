@@ -16,7 +16,7 @@ import {
   inferPromptConfigRoleHint,
   writePromptConfig,
 } from "../../easyclaw/src/agents/prompt-config/config.js";
-import { createToolsListTool } from "../../plugin/src/tools/tools-list.js";
+import { createToolsListTool } from "../../easyclaw/src/agents/tools/tools-list.js";
 
 /**
  * Chunk 07 stage two characterisation: tools_list, the read-only view of the
