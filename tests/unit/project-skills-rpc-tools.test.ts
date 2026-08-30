@@ -10,7 +10,7 @@ vi.mock("easy/plugin-sdk/system-entry", () => ({
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { createProjectSkill } from "../../easyclaw/src/plugin-sdk/projects.js";
 import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
-import { registerSkillsRpcs } from "../../plugin/src/rpc/skills.js";
+import { buildSkillsHandlers } from "../../easyclaw/src/agents/skills/rpc.js";
 import { createProjectSkillsTool } from "../../easyclaw/src/agents/tools/project-skills.js";
 import { createProjectSkillsAdminTool } from "../../easyclaw/src/agents/tools/project-skills-admin.js";
 import { createSkillsLoadTool } from "../../easyclaw/src/agents/skills/tools/load-tool.js";
@@ -74,13 +74,13 @@ describe("project skill RPCs and tools", () => {
         files: [{ filePath: "SKILL.md", content: body(name) }],
       });
     }
-    const methods = new Map<string, (request: any) => Promise<void>>();
-    registerSkillsRpcs({
-      logger: { info() {}, warn() {}, error() {} },
-      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
-        methods.set(name, handler);
-      },
-    } as any);
+    // Core handlers since chunk 23's cutover: the builder exists for these
+    // suites' fakes; production takes the exported map.
+    const methods = new Map<string, (request: any) => Promise<void>>(
+      Object.entries(buildSkillsHandlers({ log: { info() {}, warn() {} } })) as Array<
+        [string, (request: any) => Promise<void>]
+      >,
+    );
     const call = async (method: string, params: Record<string, unknown>) => {
       let response: { ok: boolean; payload: any } | undefined;
       await methods.get(method)!({

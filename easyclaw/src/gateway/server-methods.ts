@@ -19,6 +19,7 @@ import { agentHandlers } from "./server-methods/agent.js";
 import { agentInstructionsHandlers } from "./server-methods/agent-instructions.js";
 import { agentUsageHandlers } from "../agents/usage/rpc.js";
 import { agentManagementHandlers } from "../agents/registry/management-rpc.js";
+import { skillsRpcHandlers } from "../agents/skills/rpc.js";
 import { agentTagsHandlers } from "./server-methods/agent-tags.js";
 import { agentsHandlers } from "./server-methods/agents.js";
 import { apiKeysHandlers } from "./server-methods/api-keys.js";
@@ -187,6 +188,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...agentInstructionsHandlers,
   ...agentUsageHandlers,
   ...agentManagementHandlers,
+  ...skillsRpcHandlers,
   ...cooldownsHandlers,
   ...faultsHandlers,
   ...configHandlers,

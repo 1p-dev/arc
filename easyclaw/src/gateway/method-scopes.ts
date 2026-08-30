@@ -497,6 +497,25 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "flowEditor.session.activate",
     "forge.session.activate",
     "forge.session.deactivate",
+    // The skills and project.skills families (plugin-migration chunk 23,
+    // cutover batch 1): all thirteen were plugin-registered and unclassified,
+    // so all resolved to this WRITE default (four of them register through
+    // the mutation-pair loops, which is why a name census must read the
+    // handler MAP, not the register() literals). content/files/search/list
+    // are reads; loosening them is a separate decision.
+    "project.skills.copy",
+    "project.skills.create",
+    "project.skills.delete_permanently",
+    "project.skills.list",
+    "project.skills.move",
+    "project.skills.restore",
+    "project.skills.trash",
+    "project.skills.update",
+    "project.skills.visibility",
+    "skills.content",
+    "skills.files",
+    "skills.refresh",
+    "skills.search",
     "agent-tags.reorder",
     "agent-tags.bulk",
     "surface.presence",

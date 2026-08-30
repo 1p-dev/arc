@@ -1,3 +1,7 @@
+import { resolveEasyBundledPluginDir } from "../../canon/bundled-plugin-dir.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
+import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
 import {
@@ -461,3 +465,27 @@ export function registerSkillsRpcs(
     respond(true, { message: `Skills index refreshed`, count: result.count });
   });
 }
+
+/**
+ * Core handlers since plugin-migration chunk 23 (cutover batch 1): the nine
+ * skills.* and project.skills.* names in one map, bodies verbatim through the
+ * registrar above. `deps` exists for the contract suites; production takes
+ * the defaults -- the canon's bundled root (the roots step), the gateway's
+ * own workspace resolver and a subsystem logger.
+ */
+export function buildSkillsHandlers(deps: Partial<SkillsRpcDeps> = {}): GatewayRequestHandlers {
+  const handlers: Record<string, (ctx: any) => unknown> = {};
+  registerSkillsRpcs(
+    (method, handler) => {
+      handlers[method] = handler;
+    },
+    {
+      resolveAgentWorkspaceDir: deps.resolveAgentWorkspaceDir ?? resolveAgentWorkspaceDir,
+      bundledRoots: deps.bundledRoots ?? (() => [resolveEasyBundledPluginDir("")]),
+      log: deps.log ?? createSubsystemLogger("skills-rpc"),
+    },
+  );
+  return handlers as GatewayRequestHandlers;
+}
+
+export const skillsRpcHandlers = buildSkillsHandlers();

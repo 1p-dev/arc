@@ -25,7 +25,6 @@ import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";
 import { registerJobRpcs } from "easy/plugin-sdk/easy-jobs-orchestration";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
 import { registerFlowdownUiRpcs } from "easy/plugin-sdk/easy-flowdown-tools";
-import { registerSkillsRpcs } from "./src/rpc/skills.js";
 import { removeProjectAvatarImage } from "easy/plugin-sdk/easy-project-avatars";
 
 // Flowdown linting RPC handlers (one-line stubs registered here so the
@@ -563,8 +562,8 @@ const teamOrchestration = {
       // project.avatar.* are core gateway handlers
       // (easyclaw/src/gateway/server-methods/project-avatars.ts, chunk 23).
 
-      // skills.content / skills.search / skills.refresh moved to src/rpc/skills.ts.
-      registerSkillsRpcs(api);
+      // skills.* and project.skills.* are core gateway handlers
+      // (easyclaw/src/agents/skills/rpc.ts via server-methods.ts, chunk 23).
 
       // Agent lifecycle, profiles, forge.commit, agent.delete, forge/flowEditor
       // session activation -- all moved to src/rpc/agent-management.ts.
