@@ -225,6 +225,59 @@ export const FlowdownLintInput = {
   },
 };
 
+/**
+ * A refusal from `resolveAgentFlowPath`, carrying the machine code and the
+ * sentence a model reads as separate fields.
+ *
+ * `flowdown_lint`, `flowdown_check_readiness` and `flowdown_check_capabilities`
+ * all answer `workspace_access_failed` with this error's `message` verbatim, so
+ * whatever is thrown here is what the caller reads. A bare
+ * `workspace_not_found_or_inaccessible` names no recovering action, and the one
+ * refusal that did carry prose arrived with the code glued to the front of it:
+ * `workspace_owned_by_another_agent: 'Wanda' is agent wanda's private
+ * workspace`. A tool refusal is a routing decision, because a model is reading
+ * it (dev-skills/router-coding), and one layer owns each sentence
+ * (engram/concepts/decisions/capitalised-message-family.md).
+ *
+ * So: the sentences for the refusals THIS function decides are written here,
+ * and a refusal that bubbles up from `easyclaw/src/workspaces/access.ts` has its
+ * own `code: sentence` form split into these two fields, never rewritten.
+ */
+export class FlowPathAccessError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "FlowPathAccessError";
+    this.code = code;
+  }
+}
+
+/** The `<code>: <sentence>` form `describeInaccessibleWorkspace` composes. */
+const CODED_REFUSAL = /^([a-z][a-z0-9_]*): (.+)$/s;
+/** A refusal that is nothing but a code, e.g. `workspace_not_found_or_inaccessible`. */
+const BARE_CODE = /^[a-z][a-z0-9_]*$/;
+
+/**
+ * Split a workspace-layer refusal into its code and its sentence. The layer
+ * still owns the words; this only stops the code being printed in front of
+ * them.
+ *
+ * A bubbled refusal that carries no sentence at all keeps its bare code and is
+ * NOT given one here: `requireWorkspacePathAccess` throws bare when no
+ * Workspace contains the path, and inventing prose for another layer's code at
+ * this call site is how two surfaces end up describing the same verdict
+ * differently. That one is the workspaces layer's to fix.
+ */
+function asFlowPathAccessError(error: unknown): FlowPathAccessError {
+  if (error instanceof FlowPathAccessError) return error;
+  const message = error instanceof Error ? error.message : String(error);
+  const split = CODED_REFUSAL.exec(message);
+  if (split) return new FlowPathAccessError(split[1]!, split[2]!);
+  if (BARE_CODE.test(message)) return new FlowPathAccessError(message, message);
+  return new FlowPathAccessError("workspace_access_failed", message);
+}
+
 export async function resolveAgentFlowPath(input: {
   rawPath: string;
   workspaceId?: string;
@@ -234,16 +287,32 @@ export async function resolveAgentFlowPath(input: {
   const explicitWorkspaceId = input.workspaceId?.trim();
   if (explicitWorkspaceId) {
     const workspace = await workspaceGet(explicitWorkspaceId);
-    if (!workspace) throw new Error("workspace_not_found_or_inaccessible");
+    if (!workspace) {
+      throw new FlowPathAccessError(
+        "workspace_not_found_or_inaccessible",
+        `No Workspace called "${explicitWorkspaceId}" is visible from here. List the ones you can reach with \`workspace_list\`, or drop the workspaceId to use this agent's own Workspace.`,
+      );
+    }
     const resolved = nodePath.isAbsolute(input.rawPath)
       ? nodePath.resolve(input.rawPath)
       : nodePath.resolve(workspace.localPath, input.rawPath);
     if (!isPathWithinWorkspace(workspace.localPath, resolved)) {
-      throw new Error("invalid_workspace_path");
+      throw new FlowPathAccessError(
+        "invalid_workspace_path",
+        `"${input.rawPath}" resolves outside Workspace "${explicitWorkspaceId}", and a flow is only read from inside the Workspace it was asked for. Give a path relative to that Workspace's root.`,
+      );
     }
-    const access = await requireWorkspacePathAccess(resolved, input.context, "use");
+    let access: Awaited<ReturnType<typeof requireWorkspacePathAccess>>;
+    try {
+      access = await requireWorkspacePathAccess(resolved, input.context, "use");
+    } catch (error) {
+      throw asFlowPathAccessError(error);
+    }
     if (access.workspace.id !== workspace.id) {
-      throw new Error("workspace_not_found_or_inaccessible");
+      throw new FlowPathAccessError(
+        "workspace_not_found_or_inaccessible",
+        `"${input.rawPath}" is inside Workspace "${access.workspace.name || access.workspace.slug || access.workspace.id}", not the "${explicitWorkspaceId}" it was asked for. Name that Workspace instead, or give a path inside "${explicitWorkspaceId}".`,
+      );
     }
     return { resolved, workspaceRoot: workspace.localPath };
   }
@@ -254,8 +323,12 @@ export async function resolveAgentFlowPath(input: {
   if (isPathWithinWorkspace(input.workspaceDir, resolved)) {
     return { resolved, workspaceRoot: input.workspaceDir };
   }
-  const access = await requireWorkspacePathAccess(resolved, input.context, "use");
-  return { resolved, workspaceRoot: access.workspace.localPath };
+  try {
+    const access = await requireWorkspacePathAccess(resolved, input.context, "use");
+    return { resolved, workspaceRoot: access.workspace.localPath };
+  } catch (error) {
+    throw asFlowPathAccessError(error);
+  }
 }
 
 function findFlowFiles(target: string): string[] {
@@ -619,13 +692,15 @@ export function createFlowdownLintTool(
           ).resolved;
         }
       } catch (error) {
+        const refusal = asFlowPathAccessError(error);
         return {
           content: [
             {
               type: "text",
               text: JSON.stringify({
                 error: "workspace_access_failed",
-                message: (error as Error).message,
+                code: refusal.code,
+                message: refusal.message,
               }),
             },
           ],

@@ -226,7 +226,12 @@ export function createFlowdownCheckReadinessTool(
         resolved = resolution.resolved;
         workspaceRoot = resolution.workspaceRoot;
       } catch (error) {
-        return toolError("workspace_access_failed", (error as Error).message);
+        // The refusal carries its own code; the message is the sentence alone.
+        return toolError(
+          "workspace_access_failed",
+          (error as Error).message,
+          (error as { code?: string }).code,
+        );
       }
       if (!nodeFs.existsSync(resolved)) {
         return toolError("not_found", "The selected FLOW.md file does not exist.");
@@ -1067,6 +1072,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function toolError(error: string, message: string) {
-  return { content: [{ type: "text", text: JSON.stringify({ error, message }) }] };
+function toolError(error: string, message: string, code?: string) {
+  return {
+    content: [{ type: "text", text: JSON.stringify({ error, ...(code ? { code } : {}), message }) }],
+  };
 }

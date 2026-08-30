@@ -1013,6 +1013,34 @@ Do it.
     })).toMatchObject({ error: "flowdown_dispatch_permit_stale" });
   });
 
+  /**
+   * End to end through a tool's catch site, which is the shape a model actually
+   * reads. Deploy 54's verifier saw `workspace_access_failed` answered with
+   * `workspace_owned_by_another_agent: 'Wanda' is agent wanda's private
+   * workspace`; the code now travels in its own field and the message is the
+   * sentence alone.
+   */
+  it("answers a bad workspaceId with a code field and a sentence, not a bare code", async () => {
+    const fixture = createSignedFlow();
+    const tool = createFlowdownCheckCapabilitiesTool(
+      setup.defaultWorkspace.localPath,
+      { agentId: "main", projectId: setup.project.id },
+    );
+    const refused = resultJson(await tool.execute("no-such-workspace", {
+      path: fixture.relativeFlowPath,
+      workspaceId: "ws_does_not_exist",
+      available: ["channel:email"],
+      readiness: fixture.readiness,
+      ingress: fixture.ingress,
+    }));
+
+    expect(refused.error).toBe("workspace_access_failed");
+    expect(refused.code).toBe("workspace_not_found_or_inaccessible");
+    expect(refused.message).toContain('No Workspace called "ws_does_not_exist" is visible');
+    expect(refused.message).toContain("workspace_list");
+    expect(refused.message.startsWith("workspace_not_found_or_inaccessible")).toBe(false);
+  });
+
   it("does not issue a dispatch permit before semantic lint passes", async () => {
     const fixture = createSignedFlow({ semanticLint: false });
     const tool = createFlowdownCheckCapabilitiesTool(
@@ -1055,7 +1083,14 @@ Do it.
     expect(wrong).toMatchObject({
       ready: true,
       readyForJobDispatch: false,
-      readinessForJobDispatch: { ready: false, reason: "readiness_stale" },
+      readinessForJobDispatch: {
+        ready: false,
+        reason: "readiness_stale",
+        // The code is for branching; the sentence is what the agent reads. It
+        // is the registry's own wording, not one composed at this render site.
+        reasonMessage:
+          "The issued readiness report does not match this source, ingress contract, path or Workspace.",
+      },
       dispatchPermit: null,
     });
     const correct = resultJson(await tool.execute("correct-ingress", {
@@ -1195,6 +1230,8 @@ Return the calculated result.
       readinessForJobDispatch: {
         ready: false,
         reason: "ingress_contract_mismatch",
+        // This branch is the tool's own verdict, so the tool owns its sentence.
+        reasonMessage: expect.stringContaining("flowdown_check_readiness"),
         sourceRequirements: expect.arrayContaining([
           expect.objectContaining({ kind: "channel", channel: "email" }),
         ]),

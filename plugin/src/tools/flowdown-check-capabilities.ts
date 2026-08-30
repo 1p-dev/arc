@@ -132,6 +132,8 @@ function addCompileContext(
     sourceRequirements: FlowdownSourceIngressRequirement[];
     unsupportedTypes: string[];
     reason?: string;
+    /** The sentence behind `reason`. The code is for branching, this is for reading. */
+    reasonMessage?: string;
   };
   semanticLintForJobDispatch: {
     id: string | null;
@@ -169,6 +171,16 @@ function addCompileContext(
     ? readinessVerification.reason
     : ingressProfile.readinessRequired && !contractCoversSource
       ? "ingress_contract_mismatch"
+      : undefined;
+  // The registry already composes a sentence for every verdict it refuses on;
+  // reporting only its code left the caller to guess what `readiness_stale`
+  // meant. Code and sentence travel as separate fields, and the sentence stays
+  // the registry's (the mismatch branch is this tool's own verdict, so its
+  // sentence is written here).
+  const readinessReasonMessage = readinessVerification && !readinessVerification.ok
+    ? readinessVerification.message
+    : readinessReason === "ingress_contract_mismatch"
+      ? "The issued readiness report's ingress contract does not cover this flow's sources, so a job cannot be dispatched from it. Re-run flowdown_check_readiness for this flow."
       : undefined;
   const capabilityReportDigest = digestCapabilityReport(report);
   const semanticLint = inspectCurrentFlowdownSemanticLint({
@@ -214,6 +226,7 @@ function addCompileContext(
       sourceRequirements: ingressProfile.requirements,
       unsupportedTypes: ingressProfile.unsupportedTypes,
       ...(readinessReason ? { reason: readinessReason } : {}),
+      ...(readinessReasonMessage ? { reasonMessage: readinessReasonMessage } : {}),
     },
     semanticLintForJobDispatch: {
       id: semanticLint.id,
@@ -352,8 +365,11 @@ export function createFlowdownCheckCapabilitiesTool(
         resolved = resolution.resolved;
         workspaceRoot = resolution.workspaceRoot;
       } catch (error) {
+        // The refusal carries its own code; the message is the sentence alone.
+        const code = (error as { code?: string }).code;
         return { content: [{ type: "text", text: JSON.stringify({
           error: "workspace_access_failed",
+          ...(code ? { code } : {}),
           message: (error as Error).message,
         }) }] };
       }
