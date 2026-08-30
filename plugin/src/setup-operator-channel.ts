@@ -33,7 +33,7 @@ import {
   timeoutPastDeadline as opTimeoutPastDeadline,
   type OperatorConfig,
 } from "easy/plugin-sdk/easy-operator-channel";
-import { emitProviderEvent } from "./flowProviderRuntime.js";
+import { emitProviderEvent } from "easy/plugin-sdk/easy-flowdown";
 
 export function setupOperatorChannel(api: OpenClawPluginApi): void {
   // -- sync config reader -------------------------------------------------

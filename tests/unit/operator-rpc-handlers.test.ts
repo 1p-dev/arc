@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
 // of `easy/plugin-sdk/easy-operator-channel` would be inert against them and
 // the real store would read this machine's operator.json. Mocking the gateway
 // modules covers the plugin registrar too, because the seam re-exports them.
-vi.mock("../../plugin/src/flowProviderRuntime.js", () => ({
+vi.mock("../../easyclaw/src/flowdown/runtime/provider-events.js", () => ({
   emitProviderEvent: mocks.emitProviderEvent,
 }));
 
