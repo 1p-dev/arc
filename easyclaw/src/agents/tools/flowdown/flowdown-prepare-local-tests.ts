@@ -3,7 +3,7 @@ import nodePath from "node:path";
 
 import { vendorRuntimeIntoFlow } from "../../../flowdown/runtime/artifact-runner.js";
 import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
-import { resolveAgentFlowPath } from "./flowdown-lint.js";
+import { asFlowPathAccessError, resolveAgentFlowPath } from "./flowdown-lint.js";
 
 export const FlowdownPrepareLocalTestsInput = {
   type: "object",
@@ -49,11 +49,18 @@ export function createFlowdownPrepareLocalTestsTool(
           context,
         }));
       } catch (error) {
+        // `error` is the code slot here -- every other refusal in this tool puts
+        // a snake_case code in it -- so the sentence gets a field of its own
+        // rather than displacing the code. Before this, a workspace refusal put
+        // its whole message where the codes live, and a caller branching on
+        // `error` saw prose.
+        const refusal = asFlowPathAccessError(error);
         return {
           content: [{
             type: "text",
             text: JSON.stringify({
-              error: error instanceof Error ? error.message : "workspace_path_unavailable",
+              error: refusal.code,
+              message: refusal.message,
               prepared: false,
             }),
           }],

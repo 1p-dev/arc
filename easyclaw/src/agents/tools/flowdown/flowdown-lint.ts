@@ -259,8 +259,12 @@ export class FlowPathAccessError extends Error {
  * The split itself belongs to the layer that composes the form, so this only
  * adapts the result to the error type these tools throw -- the words are never
  * rewritten here.
+ *
+ * Exported for the sibling tools that catch what `resolveAgentFlowPath` throws
+ * and report it: a `FlowPathAccessError` already carries both fields, and
+ * splitting its message again would lose the specific code for the generic one.
  */
-function asFlowPathAccessError(error: unknown): FlowPathAccessError {
+export function asFlowPathAccessError(error: unknown): FlowPathAccessError {
   if (error instanceof FlowPathAccessError) return error;
   const { code, message } = splitWorkspaceRefusal(error);
   return new FlowPathAccessError(code, message);

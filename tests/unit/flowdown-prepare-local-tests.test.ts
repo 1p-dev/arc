@@ -290,3 +290,33 @@ describe("flowdown_prepare_local_tests: vendoring the runtime", () => {
     });
   });
 });
+
+/**
+ * The fourth tool in the family with the refusal leak fixed in 9b0776015 and
+ * 74a817615. `error` is the code slot in this tool -- every other refusal it
+ * returns puts a snake_case code there -- so a workspace refusal that wrote its
+ * whole message into that field handed prose to a caller branching on a code.
+ */
+describe("flowdown_prepare_local_tests: a workspace refusal", () => {
+  it("puts the code in the error field and the sentence beside it", async () => {
+    const payload = await prepare({
+      flowPath: "flows/a/FLOW.md",
+      workspaceId: "ws_does_not_exist",
+    });
+    expect(payload).toMatchObject({ prepared: false, error: "workspace_not_found_or_inaccessible" });
+    expect(payload.message).toContain('No Workspace called "ws_does_not_exist" is visible');
+    expect(payload.message).toContain("workspace_list");
+    expect(payload.error).not.toContain(" ");
+  });
+
+  /**
+   * The control: the same tool on the same fixture still reports its OWN codes
+   * in the same field, so `error` did not quietly become a message slot.
+   */
+  it("control: its own refusals still name a code in that field", async () => {
+    expect(await prepare({ flowPath: "" })).toEqual({
+      error: "missing_flowPath",
+      prepared: false,
+    });
+  });
+});
