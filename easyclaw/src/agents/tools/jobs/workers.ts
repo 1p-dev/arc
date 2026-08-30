@@ -1,11 +1,6 @@
-import type { WorkerRun, WorkerRunStatus } from "easy/plugin-sdk/easy-orchestration";
-import {
-  getWorkerRunBySession,
-  listWorkerRuns,
-  markWorkerTerminal,
-  type ListWorkerRunsParams,
-} from "easy/plugin-sdk/easy-jobs";
-import { terminationStateFromStops } from "easy/plugin-sdk/easy-jobs-core";
+import type { WorkerRun, WorkerRunStatus } from "../../../orchestration/types.js";
+import { getWorkerRunBySession, listWorkerRuns, markWorkerTerminal, type ListWorkerRunsParams } from "../../../jobs/store/worker-ledger.js";
+import { terminationStateFromStops } from "../../../jobs/model/termination-state.js";
 
 type SubagentRunFn = (params: {
   sessionKey: string;

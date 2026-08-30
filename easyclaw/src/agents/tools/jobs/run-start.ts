@@ -1,9 +1,12 @@
 import { randomUUID } from "crypto";
-import { RunStartInput, COORDINATOR_AGENT_ID } from "easy/plugin-sdk/easy-tool-registry";
-import { getJob, listRuns, saveJob, updateRun, saveTasks, listTasks, appendActivity, buildActivity, appendJobRunId } from "easy/plugin-sdk/easy-jobs";
-import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
-import { makeCoordinationSessionKey } from "easy/plugin-sdk/easy-jobs-core";
-import type { Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import { RunStartInput, COORDINATOR_AGENT_ID } from "../registry/tool-schemas.js";
+import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
+import { getJob, saveJob } from "../../../jobs/store/jobs.js";
+import { listRuns, updateRun, appendJobRunId } from "../../../jobs/store/runs.js";
+import { saveTasks, listTasks } from "../../../jobs/store/tasks.js";
+import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
+import { makeCoordinationSessionKey } from "../../../jobs/model/coordination-context.js";
+import type { Run, Task } from "../../../orchestration/types.js";
 
 const MIN_SPAWN_DEPTH = 2;
 

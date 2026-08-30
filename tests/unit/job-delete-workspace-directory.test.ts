@@ -21,7 +21,7 @@ import * as path from "node:path";
 
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { saveJob } from "easy/plugin-sdk/easy-jobs";
-import { createJobDeleteTool } from "../../plugin/src/tools/job-delete.js";
+import { createJobDeleteTool } from "../../easyclaw/src/agents/tools/jobs/job-delete.js";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 
 const BASE = "jobs/2026/Aug/probe";

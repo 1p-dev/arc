@@ -1,24 +1,13 @@
 import { randomUUID } from "node:crypto";
 
-import {
-  appendActivity,
-  buildActivity,
-  getJob,
-  listMessages,
-  listRuns,
-  listTasks,
-  saveJob,
-  saveMessages,
-  saveRuns,
-  saveTasks,
-} from "easy/plugin-sdk/easy-jobs";
-import { listWorkerRuns, markWorkerTerminal } from "easy/plugin-sdk/easy-jobs";
-import {
-  queueJobCancellationTurn,
-  type JobCancellationTurnResult,
-  type SessionInputDeliver,
-} from "easy/plugin-sdk/easy-jobs-orchestration";
-import { terminationStateFromStops } from "easy/plugin-sdk/easy-jobs-core";
+import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
+import { getJob, saveJob } from "../../../jobs/store/jobs.js";
+import { listMessages, saveMessages } from "../../../jobs/store/mailbox.js";
+import { listRuns, saveRuns } from "../../../jobs/store/runs.js";
+import { listTasks, saveTasks } from "../../../jobs/store/tasks.js";
+import { listWorkerRuns, markWorkerTerminal } from "../../../jobs/store/worker-ledger.js";
+import { queueJobCancellationTurn, type JobCancellationTurnResult, type SessionInputDeliver } from "../../../jobs/orchestrator/completion-turn.js";
+import { terminationStateFromStops } from "../../../jobs/model/termination-state.js";
 
 /**
  * Why a target was never signalled when the caller wired no way to signal it.

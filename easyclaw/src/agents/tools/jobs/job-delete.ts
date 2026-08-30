@@ -21,9 +21,9 @@
 // safety pre-checks and batch support that the raw RPC lacks.
 
 
-import { deleteJob, getJob } from "easy/plugin-sdk/easy-jobs";
-import type { WorkspaceOutcome } from "easy/plugin-sdk/easy-jobs";
-import { getTaggedLogger } from "easy/plugin-sdk/easy-infra";
+import { deleteJob, getJob } from "../../../jobs/store/jobs.js";
+import type { WorkspaceOutcome } from "../../../jobs/store/jobs.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
 
 const log = getTaggedLogger("job-delete");
 

@@ -1,13 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import {
-  getJob,
-  listMessages,
-  saveJob,
-  saveMessages,
-} from "easy/plugin-sdk/easy-jobs";
-import { clearTerminalNotifications } from "easy/plugin-sdk/easy-jobs-core";
-import { reviveCancelledJobWork } from "easy/plugin-sdk/easy-jobs-orchestration";
+import { getJob, saveJob } from "../../../jobs/store/jobs.js";
+import { listMessages, saveMessages } from "../../../jobs/store/mailbox.js";
+import { clearTerminalNotifications } from "../../../jobs/model/safety.js";
+import { reviveCancelledJobWork } from "../../../jobs/orchestrator/job-revive.js";
 
 const JobResumeInput = {
   type: "object",

@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
+import { createJobStatusTool } from "../../easyclaw/src/agents/tools/jobs/job-status.js";
 import { saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import type { Job, OrchestratorState } from "easy/plugin-sdk/easy-orchestration";
 

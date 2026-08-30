@@ -21,8 +21,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
-import { createWorkerCancelTool } from "../../plugin/src/tools/workers.js";
+import { createJobCancelTool } from "../../easyclaw/src/agents/tools/jobs/job-cancel.js";
+import { createWorkerCancelTool } from "../../easyclaw/src/agents/tools/jobs/workers.js";
 import { recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
 import { saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import { terminationStateFromStops } from "easy/plugin-sdk/easy-jobs-core";

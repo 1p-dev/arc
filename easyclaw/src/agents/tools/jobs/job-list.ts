@@ -1,4 +1,4 @@
-import { listJobs } from "easy/plugin-sdk/easy-jobs";
+import { listJobs } from "../../../jobs/store/jobs.js";
 
 export function createJobListTool() {
   return {

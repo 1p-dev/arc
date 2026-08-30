@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { appendMessage, insertRun, insertTask, saveJob } from "easy/plugin-sdk/easy-jobs";
-import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
+import { createJobStatusTool } from "../../easyclaw/src/agents/tools/jobs/job-status.js";
 import type { Job, MailboxMessage, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 /**

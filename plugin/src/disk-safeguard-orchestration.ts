@@ -21,7 +21,7 @@ import {
   type DiskSafeguardStatus,
 } from "easy/plugin-sdk/resource-monitor";
 import { listJobs } from "easy/plugin-sdk/easy-jobs";
-import { createJobCancelTool } from "./tools/job-cancel.js";
+import { createJobCancelTool } from "easy/plugin-sdk/easy-job-tools";
 
 const CALLER = "system:disk-safeguard";
 

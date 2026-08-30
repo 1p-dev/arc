@@ -13,11 +13,11 @@ import {
   saveRuns,
   saveTasks,
 } from "easy/plugin-sdk/easy-jobs";
-import { createJobCloseTool } from "../../plugin/src/tools/job-close.js";
-import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
-import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
-import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
-import { createRunCompleteTool } from "../../plugin/src/tools/run-complete.js";
+import { createJobCloseTool } from "../../easyclaw/src/agents/tools/jobs/job-close.js";
+import { createJobCancelTool } from "../../easyclaw/src/agents/tools/jobs/job-cancel.js";
+import { createJobResumeTool } from "../../easyclaw/src/agents/tools/jobs/job-resume.js";
+import { createJobStatusTool } from "../../easyclaw/src/agents/tools/jobs/job-status.js";
+import { createRunCompleteTool } from "../../easyclaw/src/agents/tools/jobs/run-complete.js";
 import { createTaskCompleteTool } from "../../easyclaw/src/agents/tools/jobs/task-complete.js";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 

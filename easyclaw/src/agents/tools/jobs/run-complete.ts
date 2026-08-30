@@ -1,28 +1,13 @@
 import { randomUUID } from "crypto";
-import { RunCompleteInput } from "easy/plugin-sdk/easy-tool-registry";
-import {
-  getJob,
-  listMessages,
-  listRuns,
-  listTasks,
-  saveJob,
-  saveMessages,
-  updateRun,
-} from "easy/plugin-sdk/easy-jobs";
-import { withJobLock } from "easy/plugin-sdk/easy-jobs-orchestration";
-import {
-  classifyTerminal,
-  clearOperatorAttention,
-  describeOutstandingPlanItems,
-  hasPendingOperatorWork,
-  MAX_LISTED_PLAN_ITEMS,
-  readJobPlanProgress,
-} from "easy/plugin-sdk/easy-jobs-core";
-import {
-  queueJobCompletionTurn,
-  type JobCompletionTurnResult,
-  type SessionInputDeliver,
-} from "easy/plugin-sdk/easy-jobs-orchestration";
+import { RunCompleteInput } from "../registry/tool-schemas.js";
+import { getJob, saveJob } from "../../../jobs/store/jobs.js";
+import { listMessages, saveMessages } from "../../../jobs/store/mailbox.js";
+import { listRuns, updateRun } from "../../../jobs/store/runs.js";
+import { listTasks } from "../../../jobs/store/tasks.js";
+import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
+import { describeOutstandingPlanItems, MAX_LISTED_PLAN_ITEMS, readJobPlanProgress } from "../../../jobs/model/plan-progress.js";
+import { classifyTerminal, clearOperatorAttention, hasPendingOperatorWork } from "../../../jobs/model/safety.js";
+import { queueJobCompletionTurn, type JobCompletionTurnResult, type SessionInputDeliver } from "../../../jobs/orchestrator/completion-turn.js";
 
 export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
   return {

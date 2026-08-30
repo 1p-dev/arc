@@ -20,7 +20,7 @@ import {
 import { resolveJobOperatorSession } from "easy/plugin-sdk/easy-jobs-core";
 import { getJob, saveJob } from "easy/plugin-sdk/easy-jobs";
 import { createJobProvideInputTool, createJobRequestInputTool } from "../../plugin/src/tools/job-operator-input.js";
-import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
+import { createJobResumeTool } from "../../easyclaw/src/agents/tools/jobs/job-resume.js";
 import type { Job } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-525";

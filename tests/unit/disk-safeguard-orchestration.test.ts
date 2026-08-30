@@ -11,7 +11,7 @@ vi.mock("easy/plugin-sdk/easy-jobs", () => ({
   listJobs: mocks.listJobs,
 }));
 
-vi.mock("../../plugin/src/tools/job-cancel.js", () => ({
+vi.mock("../../easyclaw/src/agents/tools/jobs/job-cancel.js", () => ({
   createJobCancelTool: () => ({ execute: mocks.cancelExecute }),
 }));
 

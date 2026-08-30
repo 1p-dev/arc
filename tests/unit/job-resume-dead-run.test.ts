@@ -161,7 +161,7 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     // underneath an active job was never revived and every task stayed
     // cancelled. That is the shape the shakedown hit: job_resume returned ok
     // with no `revived` block at all.
-    const { createJobResumeTool } = await import("../../plugin/src/tools/job-resume.js");
+    const { createJobResumeTool } = await import("../../easyclaw/src/agents/tools/jobs/job-resume.js");
     await seedCancelledBoard();
 
     const result = (await createJobResumeTool().execute("t", {
@@ -182,7 +182,7 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     // The whole reported scenario: revive the board, then resume. The
     // coordinator must continue in its original session rather than a fresh
     // one, which is what keeps its context and its run.
-    const { createJobResumeTool } = await import("../../plugin/src/tools/job-resume.js");
+    const { createJobResumeTool } = await import("../../easyclaw/src/agents/tools/jobs/job-resume.js");
     await seedCancelledBoard();
     await createJobResumeTool().execute("t", { jobId: JOB_ID, reason: "pick it back up" });
 
@@ -249,9 +249,9 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     // reactivateJobIfNeeded flips a cancelled job back to `active` without
     // touching the runs and tasks underneath, which is the exact state that
     // made the old revive gate skip and the resume dead-end.
-    const { createJobCancelTool } = await import("../../plugin/src/tools/job-cancel.js");
+    const { createJobCancelTool } = await import("../../easyclaw/src/agents/tools/jobs/job-cancel.js");
     const { reactivateJobIfNeeded } = await import("easy/plugin-sdk/easy-jobs-core");
-    const { createJobResumeTool } = await import("../../plugin/src/tools/job-resume.js");
+    const { createJobResumeTool } = await import("../../easyclaw/src/agents/tools/jobs/job-resume.js");
     const { listTasks } = await import("easy/plugin-sdk/easy-jobs");
 
     await saveJob(makeJob());
@@ -287,7 +287,7 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     // orchestrator's next 30s tick, which reads as a job that was told to
     // resume and then sat there. Observed on mai as a multi-second dead gap.
     it("fires the resume now and says so", async () => {
-      const { createJobResumeTool } = await import("../../plugin/src/tools/job-resume.js");
+      const { createJobResumeTool } = await import("../../easyclaw/src/agents/tools/jobs/job-resume.js");
       await seedCancelledBoard();
       const dispatch = vi.fn(async () => true);
 
@@ -304,7 +304,7 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     it("still resumes when the immediate dispatch fails", async () => {
       // The job is already armed at that point, so a dispatch failure costs
       // latency and nothing else: the 30s tick still picks it up.
-      const { createJobResumeTool } = await import("../../plugin/src/tools/job-resume.js");
+      const { createJobResumeTool } = await import("../../easyclaw/src/agents/tools/jobs/job-resume.js");
       await seedCancelledBoard();
       const dispatch = vi.fn(async () => {
         throw new Error("subagent runtime unavailable");
@@ -322,7 +322,7 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     });
 
     it("leaves callers that wired no dispatcher exactly as they were", async () => {
-      const { createJobResumeTool } = await import("../../plugin/src/tools/job-resume.js");
+      const { createJobResumeTool } = await import("../../easyclaw/src/agents/tools/jobs/job-resume.js");
       await seedCancelledBoard();
 
       const result = (await createJobResumeTool().execute("t", {

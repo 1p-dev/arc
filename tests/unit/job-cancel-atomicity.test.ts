@@ -23,8 +23,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const activity = vi.hoisted(() => ({ shouldThrow: false }));
-vi.mock("easy/plugin-sdk/easy-jobs", async (importOriginal) => {
-  const real = await importOriginal<typeof import("easy/plugin-sdk/easy-jobs")>();
+// job_cancel is gateway code now and binds `appendActivity` from the store
+// module directly, so a double aimed at the `easy-jobs` seam is inert against
+// it -- the audit line would have been written for real and the throw never
+// reached the tool.
+vi.mock("../../easyclaw/src/jobs/store/activities.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../easyclaw/src/jobs/store/activities.js")>();
   return {
     ...real,
     appendActivity: async (...args: Parameters<typeof real.appendActivity>) => {
@@ -40,7 +44,7 @@ import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
 import { getJob, listRuns, listTasks, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
 import { listWorkerRuns, recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
-import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
+import { createJobCancelTool } from "../../easyclaw/src/agents/tools/jobs/job-cancel.js";
 import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
 
 const JOB_ID = "job-cancel-atomicity";

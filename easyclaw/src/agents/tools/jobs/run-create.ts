@@ -1,8 +1,9 @@
 import { randomUUID } from "crypto";
-import { RunCreateInput } from "easy/plugin-sdk/easy-tool-registry";
-import { getJob, listRuns, insertRun, appendJobRunId } from "easy/plugin-sdk/easy-jobs";
-import type { Run } from "easy/plugin-sdk/easy-orchestration";
-import { reactivateJobIfNeeded } from "easy/plugin-sdk/easy-jobs-core";
+import { RunCreateInput } from "../registry/tool-schemas.js";
+import { getJob } from "../../../jobs/store/jobs.js";
+import { listRuns, insertRun, appendJobRunId } from "../../../jobs/store/runs.js";
+import type { Run } from "../../../orchestration/types.js";
+import { reactivateJobIfNeeded } from "../../../jobs/model/reactivate.js";
 
 export function createRunCreateTool() {
   return {

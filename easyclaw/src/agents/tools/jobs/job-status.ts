@@ -1,17 +1,14 @@
-import { JobStatusInput } from "easy/plugin-sdk/easy-tool-registry";
-import { getJob, listMessages, listRuns, listTasks } from "easy/plugin-sdk/easy-jobs";
-import type { Job } from "easy/plugin-sdk/easy-orchestration";
-import { getAgentProfile } from "easy/plugin-sdk/easy-agents";
-import {
-  deriveRunStatus,
-  MAX_LISTED_PLAN_ITEMS,
-  readJobPlanProgress,
-  orderJobRuns,
-} from "easy/plugin-sdk/easy-jobs-core";
-import {
-  ENGAGEMENT_WINDOW_MS,
-  lastOperatorMessageMs,
-} from "easy/plugin-sdk/easy-jobs-orchestration";
+import { JobStatusInput } from "../registry/tool-schemas.js";
+import { getJob } from "../../../jobs/store/jobs.js";
+import { listMessages } from "../../../jobs/store/mailbox.js";
+import { listRuns } from "../../../jobs/store/runs.js";
+import { listTasks } from "../../../jobs/store/tasks.js";
+import type { Job } from "../../../orchestration/types.js";
+import { getAgentProfile } from "../../registry/profiles.js";
+import { MAX_LISTED_PLAN_ITEMS, readJobPlanProgress } from "../../../jobs/model/plan-progress.js";
+import { orderJobRuns } from "../../../jobs/model/run-order.js";
+import { deriveRunStatus } from "../../../jobs/model/safety.js";
+import { ENGAGEMENT_WINDOW_MS, lastOperatorMessageMs } from "../../../sessions/operator-engagement.js";
 
 function buildAttentionState(job: Job) {
   const flags: Array<Record<string, unknown>> = [];

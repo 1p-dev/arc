@@ -1,5 +1,5 @@
 /**
- * The four job/run tools that had no test at all (chunk 19 pins, pre-move):
+ * The four job/run tools that had no test at all:
  * `job_list`, `run_create`, `run_start` and `job_workspace_repair`.
  *
  * `run_create` and `run_start` are the two halves of getting work moving, and
@@ -19,12 +19,16 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { listRuns } from "easy/plugin-sdk/easy-jobs";
-import { createJobListTool } from "../../plugin/src/tools/job-list.js";
-import { createRunCreateTool } from "../../plugin/src/tools/run-create.js";
-import { createRunStartTool } from "../../plugin/src/tools/run-start.js";
-import { createJobWorkspaceRepairTool } from "../../plugin/src/tools/job-workspace-repair.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../../easy-db/orchestration-store.js";
+import { listRuns } from "../../../jobs/store/runs.js";
+import { createJobListTool } from "./job-list.js";
+import { createRunCreateTool } from "./run-create.js";
+import { createRunStartTool } from "./run-start.js";
+import { createJobWorkspaceRepairTool } from "./job-workspace-repair.js";
 
 const JOB = "job-run-tools";
 
