@@ -4,6 +4,12 @@ import * as nodePath from "node:path";
 import { resolveDefaultAgentWorkspaceDirSync } from "../../agents/registry/agent-workspace.js";
 import { easyWorkspaceStatePath } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
+import {
+  isOnboardingDone,
+  setOnboardingDone,
+  updateGateCurrentVersion,
+  updateGateMainWorkspace,
+} from "../../infra/boot-state.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getEasyBuildInfo as getBuildInfo } from "../../platform/build-info.js";
 import {
@@ -32,10 +38,10 @@ import type { GatewayRequestHandlers } from "./types.js";
  * scopes are what they resolved to as plugin registrations: `update.*` is
  * ADMIN by prefix, the other three are the WRITE default (`method-scopes.ts`).
  *
- * `onboarding.status` and the `update.*` verbs read the boot-captured
- * `globalThis.__onboardingDone`, `__updateGateMainWorkspace` and
- * `__updateGateCurrentVersion`, written by the plugin's `boot/init.ts` -- a
- * bridge that retires with that file, when the writer becomes gateway boot.
+ * `onboarding.status` and the `update.*` verbs read the boot-published
+ * state in `src/infra/boot-state.ts`, written by the gateway's own boot
+ * sequence (`src/gateway/easy-boot.ts` -- the old `globalThis.__*` bridge
+ * retired with the plugin's `boot/init.ts`, chunk 23).
  * The config the default workspace is resolved from is the gateway's cached
  * config rather than the plugin's load-time snapshot.
  *
@@ -73,7 +79,7 @@ function isDevUpdatePreviewEnabled(): boolean {
 /**
  * Register the health / readiness / onboarding / update RPCs:
  *   - onboarding.status — has the operator completed first-run setup?
- *     (cached on `globalThis.__onboardingDone` once true; before that,
+ *     (cached in boot-state once true; before that,
  *     re-reads workspace-state.json each call so a mid-pod-life
  *     completion is observed without a gateway restart)
  *   - onboarding.kickoff — idempotently start or recover the fixed onboarding
@@ -91,10 +97,9 @@ function isDevUpdatePreviewEnabled(): boolean {
  *   - health.ready — Kubernetes readiness probe target; kicks the
  *     gateway warmup if idle, then reports current warmup state + uptime
  *
- * `update.status` reads the boot-time-captured main workspace + plugin
- * version from `globalThis.__updateGateMainWorkspace` /
- * `__updateGateCurrentVersion`, falling back to the config-resolved default
- * agent workspace + `getBuildInfo().version` if the gate didn't run.
+ * `update.status` reads the boot-published main workspace + build version
+ * from boot-state's update-gate target, falling back to the config-resolved
+ * default agent workspace + `getBuildInfo().version` if boot didn't publish.
  *
  * The agent records every terminal walkthrough through `site_admin`, including
  * partial results. The UI's explicit Skip action uses `update.skip`, which
@@ -103,15 +108,14 @@ function isDevUpdatePreviewEnabled(): boolean {
 const defaultWorkspace = () => resolveDefaultAgentWorkspaceDirSync(loadConfig());
 
 const onboardingCompleted = (): boolean => {
-  const g = globalThis as any;
-  if (!g.__onboardingDone) {
+  if (!isOnboardingDone()) {
     try {
       const statePath = easyWorkspaceStatePath(defaultWorkspace());
       const raw = fsSync.readFileSync(statePath, "utf-8");
-      if (raw.includes('"setupCompletedAt"')) g.__onboardingDone = true;
+      if (raw.includes('"setupCompletedAt"')) setOnboardingDone(true);
     } catch { /* leave false */ }
   }
-  return !!g.__onboardingDone;
+  return isOnboardingDone();
 };
 
 /** The warm-up host: readiness belongs to this process, which IS the gateway. */
@@ -168,10 +172,8 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
         });
         return;
       }
-      const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
-        ?? defaultWorkspace();
-      const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
-        ?? getBuildInfo().version;
+      const mainWs = updateGateMainWorkspace() ?? defaultWorkspace();
+      const currentVersion = updateGateCurrentVersion() ?? getBuildInfo().version;
       const status = await readUpdateStatus({
         mainWorkspace: mainWs,
         currentVersion,
@@ -186,10 +188,8 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
 
   "update.clear": async ({ respond }) => {
     try {
-      const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
-        ?? defaultWorkspace();
-      const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
-        ?? getBuildInfo().version;
+      const mainWs = updateGateMainWorkspace() ?? defaultWorkspace();
+      const currentVersion = updateGateCurrentVersion() ?? getBuildInfo().version;
       const reason = "operator-continued-to-site";
       const result = await clearUpdateGate({
         mainWorkspace: mainWs,
@@ -219,10 +219,8 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
         respond(true, { ...result, devPreview: true });
         return;
       }
-      const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
-        ?? defaultWorkspace();
-      const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
-        ?? getBuildInfo().version;
+      const mainWs = updateGateMainWorkspace() ?? defaultWorkspace();
+      const currentVersion = updateGateCurrentVersion() ?? getBuildInfo().version;
       const result = await skipUpdateGate({ mainWorkspace: mainWs, currentVersion });
       log.info(
         `[update-gate] operator skipped update ${result.fromVersion} -> ${result.lastVersion} ` +
@@ -242,8 +240,7 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
         return;
       }
 
-      const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
-        ?? defaultWorkspace();
+      const mainWs = updateGateMainWorkspace() ?? defaultWorkspace();
       const workspace = nodePath.join(mainWs, ".openclaw", "dev-update-preview");
       if (params?.action === "clear") {
         delete (globalThis as any).__updateGateDevPreview;

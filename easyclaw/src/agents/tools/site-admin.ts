@@ -43,6 +43,7 @@ import {
 } from "../../config/agent-files.js";
 import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
+import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 function configPath(): string { return resolveEasyConfigPath(); }
 function backupDir(): string { return path.join(resolveEasyStateDir(), "config-backups"); }
 
@@ -1262,9 +1263,7 @@ export function createSiteAdminTool(sessionKey?: string) {
             });
           }
           try {
-            const targetVersion =
-              ((globalThis as any).__updateGateCurrentVersion as string | undefined) ??
-              getEasyBuildInfo().version;
+            const targetVersion = updateGateCurrentVersion() ?? getEasyBuildInfo().version;
             const result = await beginUpdateWalkthrough({
               mainWorkspace: mainWs,
               sessionKey,

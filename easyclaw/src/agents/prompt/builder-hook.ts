@@ -57,6 +57,7 @@ import {
   rendersInstructionHierarchy,
 } from "../prompt-config/instruction-files.js";
 import { loadSandboxKnowledge } from "../sandbox/knowledge.js";
+import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
 
 // The seam names the plugin bound, kept as local aliases so the body below reads verbatim.
 const configHomePath = easyConfigHomePath;
@@ -220,12 +221,8 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     let updateGateDirective = "";
     if (isDefaultAgent) {
       try {
-        const mainWs =
-          ((globalThis as any).__updateGateMainWorkspace as string | undefined) ??
-          workspaceDir;
-        const currentVersion =
-          ((globalThis as any).__updateGateCurrentVersion as string | undefined) ??
-          getBuildInfo().version;
+        const mainWs = updateGateMainWorkspace() ?? workspaceDir;
+        const currentVersion = updateGateCurrentVersion() ?? getBuildInfo().version;
         updateGateDirective = await buildMainUpdateDirective({
           mainWorkspace: mainWs,
           currentVersion,

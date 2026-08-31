@@ -27,8 +27,9 @@
  *
  * State lives on globalThis: the plugin modules that still call in are
  * evaluated several times per process (hook ctx vs gateway ctx vs each agent
- * ctx), so the profiler must be a process singleton -- the same pattern as the
- * `__*` guards in the plugin's boot/init.ts.
+ * ctx), so the profiler must be a process singleton -- the same pattern the
+ * plugin's boot-era `__*` guards used (the boot sequence is gateway-owned
+ * now, `src/gateway/easy-boot.ts`).
  * Each unique span name is recorded only the FIRST time it completes, so the
  * report stays a clean cold-boot picture despite register() firing ~6 times.
  *
@@ -361,7 +362,7 @@ export function bootRecord(span: Partial<BootSpan> & { name: string; wallMs: num
 // ---------------------------------------------------------------------------
 // Bounded-concurrency boot scheduler
 // ---------------------------------------------------------------------------
-// runBootSequence + register() fire ~12 heavy async tasks at once. Unbounded,
+// Gateway boot (easy-boot.ts) + register() fire ~12 heavy async tasks at once. Unbounded,
 // they saturate the event loop and inflate every wall time 3-5x (the #89 live
 // trace shows nearly every task starting at ~+98s and running 38-95s under
 // mutual contention). Routing the heavy ones through the shared request-gate

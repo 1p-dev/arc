@@ -1,0 +1,318 @@
+/**
+ * Characterisation of the gateway boot sequence's OWN logic -- the decisions
+ * `runEasyBootSequence` makes rather than the steps it delegates (each step
+ * module carries its own suite). Pinned here:
+ *
+ *  - every step is wired and fires exactly once per call, in the boot order
+ *    the plugin's `boot/init.ts` ran (the move was verbatim; this is the
+ *    order proof that outlives the diff);
+ *  - the onboarding two-signal decision against a real filesystem
+ *    (workspace-state.json `setupCompletedAt`, else a MISSING BOOTSTRAP.md
+ *    means a legacy completed install);
+ *  - the update gate's seed-vs-check branch riding on that decision, with the
+ *    gateway's shipped-notes dir;
+ *  - what boot publishes into `src/infra/boot-state.ts`: the update-gate
+ *    target, the prompt suppress-sections set, and a profiles gate that is
+ *    ARMED synchronously and resolves once hydration lands;
+ *  - the warm-up host asserting gateway ownership (`isGateway: true`).
+ *
+ * The delayed passes (core memory at 500ms, the fold backfill at 3s, the
+ * fold heal at 10s) run under fake timers; `waitForFold` answers false so the
+ * 45s no-chunks heal stays untouched, exactly as a fold-less boot behaves.
+ */
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const stepMocks = vi.hoisted(() => {
+  const order: string[] = [];
+  const step = (name: string, result?: unknown) =>
+    vi.fn((..._args: unknown[]) => {
+      order.push(name);
+      return result;
+    });
+  return { order, step };
+});
+
+vi.mock("../infra/boot-profiler.js", () => ({
+  setBootLogger: vi.fn(),
+  bootTimeSync: (_label: string, fn: () => unknown) => fn(),
+  bootTime: async (_label: string, fn: () => unknown) => fn(),
+  bootRun: async (_label: string, fn: () => unknown) => fn(),
+}));
+vi.mock("../vault/broker-control.js", () => ({
+  startVaultBrokerControl: stepMocks.step("vault-broker"),
+}));
+vi.mock("../vault/exec-use.js", () => ({
+  registerVaultExecUseBridge: stepMocks.step("vault-exec-use"),
+}));
+vi.mock("../knowledge/fold-endpoint-credentials.js", () => ({
+  initialiseFoldEndpointCredentials: stepMocks.step("fold-credentials", { imported: 0, rotated: 0 }),
+}));
+vi.mock("../events/init.js", () => ({
+  initializePluginEvents: stepMocks.step("events-init"),
+}));
+vi.mock("../platform/component-versions.js", () => ({
+  startComponentVersionRefresh: stepMocks.step("component-versions"),
+}));
+vi.mock("../agents/skills/sync.js", () => ({
+  ensureOrchestrationSkills: stepMocks.step("skills-sync"),
+}));
+vi.mock("../agents/sandbox/cli-install.js", () => ({
+  ensureSandboxCliCurrent: stepMocks.step("sandbox-cli"),
+}));
+vi.mock("../agents/prompt-config/config.js", () => ({
+  enforceCustomModeOnDisk: stepMocks.step("prompt-mode", []),
+}));
+vi.mock("../agents/registry/provision.js", () => ({
+  ensureCoreAgents: stepMocks.step("core-agents"),
+}));
+vi.mock("../workspaces/manager.js", () => ({
+  ensureAgentWorkspaces: stepMocks.step("agent-workspaces", { registered: 0, cleanedUp: 0 }),
+  ensureDefaultWorkspace: stepMocks.step("default-workspace"),
+  ensureMemorySystemsWorkspace: stepMocks.step("memory-systems-workspace"),
+  workspaceAutoPinMain: stepMocks.step("workspace-auto-pin"),
+}));
+vi.mock("../agents/auth-profiles/boot-prepare.js", () => ({
+  prepareAuthProfilesForBoot: stepMocks.step("auth-profiles"),
+}));
+vi.mock("../agents/auth-profiles/auth-health.js", () => ({
+  startAuthHealthCheck: stepMocks.step("auth-health"),
+}));
+vi.mock("../chat-catalog/session-index.js", () => ({
+  sessionIndexReconcileProjectMirror: stepMocks.step("session-mirror", { updated: 0, scanned: 0 }),
+}));
+vi.mock("../sessions/passthrough-reaper.js", () => ({
+  startPassthroughReaper: stepMocks.step("passthrough-reaper"),
+}));
+vi.mock("../update-gate/gate.js", () => ({
+  checkUpdateGate: stepMocks.step("update-gate-check"),
+}));
+vi.mock("../update-gate/db.js", () => ({
+  seedUpdateDbIfMissing: stepMocks.step("update-gate-seed", true),
+}));
+vi.mock("../update-gate/agent-updates.js", () => ({
+  initUpdates: stepMocks.step("init-updates"),
+}));
+vi.mock("../platform/gateway-warmup.js", () => ({
+  ensureGatewayWarmup: stepMocks.step("gateway-warmup"),
+}));
+vi.mock("../platform/build-info.js", () => ({
+  getEasyBuildInfo: () => ({ version: "7.7.7-test", commit: "cafe", builtAt: "2026-08-31T00:00:00Z" }),
+}));
+vi.mock("../projects/setup.js", () => ({
+  ensureProjectDefaults: stepMocks.step("project-defaults", { failures: [] }),
+  registerProjectDefaultWorkspaceReconciler: stepMocks.step("project-reconciler"),
+}));
+vi.mock("../projects/entity-links.js", () => ({
+  reconcileAgentProjectLinks: stepMocks.step("project-links", 0),
+}));
+vi.mock("../connections/material-projector.js", () => ({
+  projectConnectionBrokerMaterial: vi.fn(),
+}));
+vi.mock("../agents/registry/profiles.js", () => ({
+  loadPreloadSkillsFromConfig: vi.fn(),
+  profilesForRegisteredAgents: (profiles: unknown[]) => profiles,
+}));
+vi.mock("../agents/registry/builtin-profiles.js", () => ({ BUILTIN_PROFILES: [] }));
+vi.mock("../agents/agent-registry.js", () => ({
+  listPersistedAgentProfiles: stepMocks.step("profiles-load", []),
+  writeAgentProfile: vi.fn(),
+}));
+vi.mock("../config/mutate.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../config/mutate.js")>();
+  return {
+    ...real,
+    composeAgentsIntoConfig: (c: unknown) => c,
+    mutateConfigFile: vi.fn(async () => real.SKIP_WRITE),
+  };
+});
+// The dynamic-import steps.
+vi.mock("../dev-fake/index.js", () => ({
+  reconcileDevFakeProvider: stepMocks.step("dev-fake"),
+}));
+vi.mock("../catalog/cleanup-legacy-model-keys.js", () => ({
+  cleanupLegacyModelKeys: stepMocks.step("legacy-model-keys", { changed: false, reason: "no legacy model keys" }),
+}));
+vi.mock("../catalog/model-routing-check.js", () => ({
+  checkAndFixModelRouting: stepMocks.step("model-routing", { scanned: false, edits: [] }),
+}));
+vi.mock("../knowledge/fold-manager.js", () => ({
+  ensureFoldAttachedForAgentWorkspaces: stepMocks.step("fold-attach", { attached: 0, failed: 0 }),
+}));
+vi.mock("../agents/memory/core-provision.js", () => ({
+  provisionCoreAgentMemory: stepMocks.step("core-memory"),
+}));
+vi.mock("../knowledge/memory-systems.js", () => ({
+  backfillMemoryRecallContracts: stepMocks.step("recall-backfill", { updated: [], errors: [] }),
+  backfillPrimaryAgentMemoryMetadata: stepMocks.step("primary-backfill", []),
+  backfillFoldBinding: stepMocks.step("fold-binding-backfill", []),
+}));
+vi.mock("../context-sources/service.js", () => ({
+  ensureContextSourceStoreReady: stepMocks.step("context-sources"),
+  repairOrphanedLegacyContextSourceImports: stepMocks.step("context-orphans", {
+    repairedSourceCount: 0,
+    removedProjectSourceCount: 0,
+  }),
+}));
+vi.mock("../knowledge/fold-heal.js", () => ({
+  waitForFold: stepMocks.step("wait-for-fold", false),
+  runFoldBindingHealSweep: stepMocks.step("fold-heal-sweep", { ran: false }),
+  runFoldEmptyIndexProbe: stepMocks.step("fold-heal-probe", { checked: 0, reindexed: [], errors: [] }),
+  runFoldNoChunksHeal: stepMocks.step("fold-heal-chunks", { ran: false }),
+}));
+
+import { runEasyBootSequence } from "./easy-boot.js";
+import {
+  isOnboardingDone,
+  profilesReadyGate,
+  promptSuppressSections,
+  updateGateCurrentVersion,
+  updateGateMainWorkspace,
+} from "../infra/boot-state.js";
+import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
+import { checkUpdateGate } from "../update-gate/gate.js";
+import { seedUpdateDbIfMissing } from "../update-gate/db.js";
+import { resolveEasyShippedUpdatesDir } from "../update-gate/shipped-updates-dir.js";
+import type { OpenClawConfig } from "../config/types.openclaw.js";
+
+const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+let root: string;
+let workspace: string;
+const savedEnv = new Map<string, string | undefined>();
+const ENV_KEYS = ["OPENCLAW_CONFIG_PATH", "EASY_CONFIG_PATH", "OPENCLAW_STATE_DIR", "EASY_BOOT_HEAPSNAPSHOT"] as const;
+
+function resetBootState() {
+  delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.boot.state")];
+}
+
+function cfgWithWorkspace(): OpenClawConfig {
+  return {
+    agents: { list: [{ id: "main", workspace, default: true }] },
+  } as unknown as OpenClawConfig;
+}
+
+async function bootAndSettle(cfg: OpenClawConfig): Promise<void> {
+  runEasyBootSequence({ cfg, log });
+  // Settle the fire-and-forget chains, then walk the delayed passes
+  // (500ms core memory, 3s fold backfill, 10s fold heal).
+  await vi.advanceTimersByTimeAsync(11_000);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  stepMocks.order.length = 0;
+  vi.clearAllMocks();
+  resetBootState();
+  root = mkdtempSync(join(tmpdir(), "easy-boot-test-"));
+  workspace = join(root, "workspace");
+  mkdirSync(workspace, { recursive: true });
+  for (const key of ENV_KEYS) savedEnv.set(key, process.env[key]);
+  const configPath = join(root, "openclaw.json");
+  writeFileSync(configPath, JSON.stringify({ agents: { list: [] } }), "utf-8");
+  process.env.OPENCLAW_CONFIG_PATH = configPath;
+  process.env.OPENCLAW_STATE_DIR = join(root, "state");
+  mkdirSync(join(root, "state"), { recursive: true });
+  delete process.env.EASY_BOOT_HEAPSNAPSHOT;
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  for (const [key, value] of savedEnv) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  resetBootState();
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("runEasyBootSequence", () => {
+  it("fires every step exactly once, in the boot order the plugin ran", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    await bootAndSettle(cfgWithWorkspace());
+
+    const once = (name: string) => stepMocks.order.filter((n) => n === name).length;
+    for (const name of [
+      "vault-broker", "vault-exec-use", "fold-credentials", "events-init",
+      "component-versions", "dev-fake", "legacy-model-keys", "model-routing",
+      "skills-sync", "sandbox-cli", "prompt-mode", "profiles-load",
+      "core-agents", "default-workspace", "project-defaults", "project-reconciler",
+      "session-mirror", "memory-systems-workspace", "auth-profiles",
+      "passthrough-reaper", "core-memory", "recall-backfill", "context-sources",
+      "wait-for-fold", "update-gate-seed", "gateway-warmup",
+    ]) {
+      expect(once(name), `${name} must fire exactly once`).toBe(1);
+    }
+    // The fold container never answered, so the sweep stayed untouched.
+    expect(once("fold-heal-sweep")).toBe(0);
+
+    // The synchronous spine, in the plugin's boot order.
+    const at = (name: string) => stepMocks.order.indexOf(name);
+    expect(at("vault-broker")).toBeLessThan(at("events-init"));
+    expect(at("events-init")).toBeLessThan(at("component-versions"));
+    expect(at("component-versions")).toBeLessThan(at("skills-sync"));
+    expect(at("skills-sync")).toBeLessThan(at("sandbox-cli"));
+    expect(at("sandbox-cli")).toBeLessThan(at("passthrough-reaper"));
+    expect(at("passthrough-reaper")).toBeLessThan(at("gateway-warmup"));
+  });
+
+  it("asserts gateway ownership to the warm-up and publishes the suppress set", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    await bootAndSettle(cfgWithWorkspace());
+
+    expect(vi.mocked(ensureGatewayWarmup)).toHaveBeenCalledWith(
+      expect.objectContaining({ runtime: { process: { isGateway: true } }, logger: log }),
+    );
+    expect(promptSuppressSections()).toEqual(new Set(["replyTags", "messaging", "heartbeats"]));
+  });
+
+  it("arms the profiles gate synchronously and resolves it after hydration", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    runEasyBootSequence({ cfg: cfgWithWorkspace(), log });
+    const gate = profilesReadyGate();
+    expect(gate).toBeInstanceOf(Promise);
+    await vi.advanceTimersByTimeAsync(11_000);
+    await expect(gate).resolves.toBeUndefined();
+  });
+
+  it("seeds the update db before onboarding completes (BOOTSTRAP.md present, no marker)", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    await bootAndSettle(cfgWithWorkspace());
+
+    expect(isOnboardingDone()).toBe(false);
+    expect(vi.mocked(seedUpdateDbIfMissing)).toHaveBeenCalledWith(
+      expect.objectContaining({ mainWorkspace: workspace, currentVersion: "7.7.7-test" }),
+    );
+    expect(vi.mocked(checkUpdateGate)).not.toHaveBeenCalled();
+    expect(updateGateMainWorkspace()).toBe(workspace);
+    expect(updateGateCurrentVersion()).toBe("7.7.7-test");
+  });
+
+  it("runs the full update check once workspace-state records completion", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    mkdirSync(join(workspace, ".openclaw"), { recursive: true });
+    writeFileSync(
+      join(workspace, ".openclaw", "workspace-state.json"),
+      JSON.stringify({ setupCompletedAt: "2026-01-01T00:00:00Z" }),
+      "utf-8",
+    );
+    await bootAndSettle(cfgWithWorkspace());
+
+    expect(isOnboardingDone()).toBe(true);
+    expect(vi.mocked(checkUpdateGate)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mainWorkspace: workspace,
+        currentVersion: "7.7.7-test",
+        shippedUpdatesDir: resolveEasyShippedUpdatesDir(),
+      }),
+    );
+    expect(vi.mocked(seedUpdateDbIfMissing)).not.toHaveBeenCalled();
+  });
+
+  it("treats a workspace with no BOOTSTRAP.md as a completed legacy install", async () => {
+    await bootAndSettle(cfgWithWorkspace());
+    expect(isOnboardingDone()).toBe(true);
+    expect(vi.mocked(checkUpdateGate)).toHaveBeenCalledTimes(1);
+  });
+});

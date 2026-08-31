@@ -17,9 +17,9 @@
  * (`easyclaw/src/agents/prompt/builder-hook.js`) and the pins did not change.
  * The component-versions cache is driven, not doubled; the disk safeguard is
  * read through the gateway's `jobs/orchestrator/disk-safeguard.js`, which
- * wraps `infra/resource-monitor.js`, doubled here. `plugin/src/updates.js` is
- * imported for the shipped-notes directory equality with the gateway fact the
- * builder now reads (ruling R2).
+ * wraps `infra/resource-monitor.js`, doubled here. The shipped-notes
+ * directory is the gateway's own fact (ruling R2; the plugin resolver retired
+ * with `boot/init.ts`, chunk 23).
  */
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -344,8 +344,8 @@ vi.mock("../../easyclaw/src/agents/sandbox/knowledge.js", async (importOriginal)
 }));
 
 import { installPromptBuilderHook } from "../../easyclaw/src/agents/prompt/builder-hook.js";
+import { setUpdateGateTarget } from "../../easyclaw/src/infra/boot-state.js";
 import { registerComponentVersionsRpc } from "../../easyclaw/src/platform/component-versions.js";
-import { resolveShippedUpdatesDir } from "../../plugin/src/updates.js";
 import { resolveEasyShippedUpdatesDir } from "../../easyclaw/src/update-gate/shipped-updates-dir.js";
 import { getCacheSharedSkillNames, getEffectiveToolsConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
 import { forgeActiveSessions } from "../../easyclaw/src/agents/session-directives/forge.js";
@@ -778,8 +778,7 @@ beforeEach(() => {
   delete process.env.OPENCLAW_HIDE_PERSISTENCE_NOTE;
   delete process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES;
   delete process.env.EASY_TURN_TIMING;
-  delete (globalThis as any).__updateGateMainWorkspace;
-  delete (globalThis as any).__updateGateCurrentVersion;
+  delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.boot.state")];
   state.stateDir = "/data/state";
   state.configFile = "/data/state/openclaw.json";
   state.promptConfig = null;
@@ -919,13 +918,11 @@ describe("custom mode: every section, in order, byte for byte", () => {
       },
     ]);
     expect(resolveEasyShippedUpdatesDir().endsWith(`${nodePath.sep}version-updates`)).toBe(true);
-    expect(resolveShippedUpdatesDir().endsWith(`${nodePath.sep}version-updates`)).toBe(true);
   });
 
   it("prefers the boot-published update-gate workspace and version when set", async () => {
     fullFixture();
-    (globalThis as any).__updateGateMainWorkspace = "/ws/main-override";
-    (globalThis as any).__updateGateCurrentVersion = "9.9.9";
+    setUpdateGateTarget("/ws/main-override", "9.9.9");
     await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
     expect(state.updateGateCalls).toEqual([

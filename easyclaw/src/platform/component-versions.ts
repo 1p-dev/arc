@@ -240,8 +240,8 @@ async function refreshAllAsync(): Promise<void> {
 
 /**
  * Kick off an immediate refresh of the async sources and schedule the
- * periodic refresh. Idempotent — safe to call multiple times. Should be
- * called once during plugin boot (see `boot/init.ts`).
+ * periodic refresh. Idempotent — safe to call multiple times. Called once
+ * from gateway boot (`src/gateway/easy-boot.ts`, chunk 23).
  */
 export function startComponentVersionRefresh(): void {
   if (state.refreshTimer) return;

@@ -573,7 +573,7 @@ export class VaultBrokerControlClient {
  * rather than a module `let`.
  *
  * It holds the single connection to the vault broker's unix control socket.
- * Boot starts it (`plugin/src/boot/init.ts` -> `startVaultBrokerControl`) while
+ * Gateway boot starts it (`src/gateway/easy-boot.ts` -> `startVaultBrokerControl`) while
  * five other plugin modules -- the artifact runner, the provider vault runtime,
  * `vault-exec-use` and the two vault tools -- reach it through the
  * `easy-flowdown-tools` seam with `getVaultBrokerControl()`. The plugin loader

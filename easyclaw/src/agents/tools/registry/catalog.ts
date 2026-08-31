@@ -166,7 +166,8 @@ const registry = resolveGlobalSingleton<Map<string, ToolEntry>>(
 );
 
 // ---------------------------------------------------------------------------
-// Plugin tool capture (called by the plugin's api.registerTool wrapper in boot/init.ts)
+// Plugin tool capture (called by the plugin's api.registerTool wrapper in
+// plugin/index.ts, and by core-tools-install's recorder api)
 // ---------------------------------------------------------------------------
 
 export function recordPluginTool(def: {

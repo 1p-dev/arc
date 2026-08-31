@@ -13,7 +13,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { parseSkillNames } from "../../plugin/src/runtime/skills-injection.js";
 import { resolveSkillWithContext } from "../../easyclaw/src/agents/skills/resolution.js";
-import { readCanonicalBundledSkill } from "../../plugin/src/skills-sync.js";
+import { readCanonicalBundledSkill as readCanonicalBundledSkillWithRoots } from "../../easyclaw/src/agents/skills/sync.js";
+import { resolveEasyBundledPluginDir } from "../../easyclaw/src/canon/bundled-plugin-dir.js";
+
+// The plugin's skills-sync shim retired with boot/init.ts (chunk 23); the
+// canon answers the bundled root the shim used to carry.
+const readCanonicalBundledSkill = (name: string) =>
+  readCanonicalBundledSkillWithRoots(name, [resolveEasyBundledPluginDir("")]);
 
 const NAMES = [
   "memory-style-agent-history",

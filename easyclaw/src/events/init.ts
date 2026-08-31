@@ -72,7 +72,7 @@ export function resetPluginEventsForTests(): void {
   state.agentConfigWatcher = null;
 }
 
-export function initializePluginEvents(api: OpenClawPluginApi): void {
+export function initializePluginEvents(api: Pick<OpenClawPluginApi, "logger">): void {
   if (state.initialized) return;
   state.initialized = true;
 

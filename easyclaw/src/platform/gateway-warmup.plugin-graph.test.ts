@@ -1,10 +1,12 @@
 /**
  * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so outside a dist runtime `platform/gateway-warmup.ts`
- * is evaluated a SECOND time in a registry of its own. That is the production
- * shape here: `plugin/src/boot/init.ts` STARTS the warm-up through the seam,
- * and `health.ready` reads its state -- today through the seam too, and through
- * the gateway module directly the moment `rpc/status.ts` moves.
+ * is evaluated a SECOND time in a registry of its own. The warm-up's starter
+ * and reader are both the gateway's now (`easy-boot.ts` starts it,
+ * `platform-status.ts` reads it; the easy-gateway-warmup seam died with
+ * `boot/init.ts`, chunk 23), but the process-global-state concern outlives the
+ * seam route: any future seam that rides into this module would compile a
+ * second copy, so the proof loads the module by path in the loader's jiti.
  *
  * Two copies of a readiness flag would not fail loudly. The gateway would warm
  * the catalogue once and report `idle` forever, or run two warm-ups because
@@ -30,7 +32,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { getGatewayWarmupState, persistGatewayWarmupState } from "./gateway-warmup.js";
 
-type PluginSdkWarmup = typeof import("../plugin-sdk/easy-gateway-warmup.js");
+type PluginSdkWarmup = typeof import("./gateway-warmup.js");
 
 const MARKER = "/tmp/gateway-ready";
 const STATUS = "/tmp/gateway-ready.json";
@@ -63,14 +65,18 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(fileURLToPath(import.meta.url));
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of this module in its graph.
-  expect(aliasMap["easy/plugin-sdk/easy-gateway-warmup"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-gateway-warmup\.ts$/,
+  // The premise guard rides on a LIVE subpath: the warmup seam is dead, but
+  // the alias map itself must still be the loader's (easy-skills is alive).
+  expect(aliasMap["easy/plugin-sdk/easy-skills"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/easy-skills\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-gateway-warmup")) as PluginSdkWarmup;
+  pluginGraph = (await jiti.import(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "gateway-warmup.ts"),
+  )) as PluginSdkWarmup;
 });
 
 afterEach(() => {
@@ -106,7 +112,7 @@ describe("gateway warm-up across the plugin loader's second graph", () => {
   });
 
   it("reads back, in core, the readiness the plugin graph persisted", () => {
-    // boot/init.ts drives the warm-up through the seam, in the plugin's graph.
+    // the second graph persists (the shape a seam-riding copy would take).
     pluginGraph.persistGatewayWarmupState(
       { status: "ready", finishedAt: "2026-08-29T00:00:00.000Z" },
       api(true),

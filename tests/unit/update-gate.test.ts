@@ -11,9 +11,10 @@ import {
   seedUpdateDbIfMissing,
   updateDbPath,
 } from "../../easyclaw/src/update-gate/index.js";
-// The gate is gateway-owned; the release notes are plugin-shipped content, so
-// the plugin still owns resolving where they are and passes it in.
-import { resolveShippedUpdatesDir } from "../../plugin/src/updates.js";
+// The gate is gateway-owned and so is resolving the shipped notes now
+// (chunk 23); the notes stay plugin-shipped CONTENT until the R4 move.
+import { easyShippedUpdatesDirCandidates } from "../../easyclaw/src/update-gate/shipped-updates-dir.js";
+import { resolveOpenClawPackageRootSync } from "../../easyclaw/src/infra/openclaw-root.js";
 
 let tmpDir: string;
 // Private per test: the gate takes this directory as an argument, so nothing
@@ -296,21 +297,21 @@ describe("listPendingUpdateVersions version window", () => {
 });
 
 /**
- * The plugin still owns finding the notes, because the notes are plugin content.
- * Its resolver walks `..` from its own runtime location, so they are found only
- * while the resolving module sits one level below the directory the deploy
- * copies them into (Dockerfile: `COPY updates
- * /app/team-orchestration/version-updates`, next to the bundle at
- * `/app/team-orchestration/dist/`).
- *
- * Nothing else asserts that adjacency and losing it is silent, which is exactly
- * why the gate itself no longer derives the path: compiled into the gateway the
- * same walk resolves a directory no tenant has, the gate finds zero notes,
- * auto-clears, and no operator ever sees a release note again.
+ * The gateway owns finding the notes now (`resolveEasyShippedUpdatesDir`,
+ * plugin-migration chunk 23 -- the plugin's own `..`-walk resolver retired
+ * with `boot/init.ts`; the per-layout candidates are pinned beside the
+ * gateway module). The notes are still plugin CONTENT until the R4 content
+ * move, so the adjacency this pins is the same one the deploy copies
+ * (Dockerfile: `COPY updates /app/team-orchestration/version-updates`).
+ * Losing the adjacency is silent -- the gate finds zero notes, auto-clears,
+ * and no operator ever sees a release note again -- so it stays asserted.
  */
-describe("resolveShippedUpdatesDir deploy shape", () => {
+describe("shipped updates dir deploy shape", () => {
   it("resolves version-updates beside the plugin manifest, not inside the source tree", () => {
-    const dir = resolveShippedUpdatesDir();
+    const packageRoot = resolveOpenClawPackageRootSync({
+      cwd: path.resolve(process.cwd(), "..", "easyclaw"),
+    });
+    const [dir] = easyShippedUpdatesDirCandidates(packageRoot);
     expect(path.basename(dir)).toBe("version-updates");
     expect(fs.existsSync(path.join(path.dirname(dir), "openclaw.plugin.json"))).toBe(true);
   });

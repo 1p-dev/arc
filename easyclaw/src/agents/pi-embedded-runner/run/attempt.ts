@@ -260,6 +260,7 @@ import {
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
+import { promptSuppressSections } from "../../../infra/boot-state.js";
 
 type PromptBuildHookRunner = {
   hasHooks: (hookName: "before_prompt_build" | "before_agent_start") => boolean;
@@ -2342,8 +2343,7 @@ export async function runEmbeddedAttempt(
           userTimeFormat,
           contextFiles,
           memoryCitationsMode: params.config?.memory?.citations,
-          suppressSections: (globalThis as { __promptSuppressSections?: Set<string> })
-            .__promptSuppressSections,
+          suppressSections: promptSuppressSections(),
         }),
     });
     const systemPromptReport = buildSystemPromptReport({

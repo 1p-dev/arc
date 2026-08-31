@@ -100,7 +100,8 @@ function registers(counter: string): number {
 /**
  * A plugin whose register() records a background service, counting both the
  * registration and every service start -- the shape of the orchestration
- * service in `plugin/src/boot/init.ts`.
+ * service in `plugin/index.ts` (moved there from `boot/init.ts` when the boot
+ * sequence became gateway boot, chunk 23).
  */
 function writeServicePlugin(
   dir: string,
@@ -323,7 +324,7 @@ describe("the plugin loader registers each plugin once per process", () => {
 
   it("starts a service registered by an earlier scoped pass exactly once, from the served registry", async () => {
     // The question lane 19 asked of the generation model (2026-08-30):
-    // `plugin/src/boot/init.ts` warns that its orchestration-service
+    // `plugin/index.ts` warns that its orchestration-service
     // registration must not be process-global guarded, because under the OLD
     // loader the first evaluation could belong to a short-lived registry the
     // gateway never starts. Under the generation model a scoped pass and the

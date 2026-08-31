@@ -589,7 +589,9 @@ describe("production config writer boundary", () => {
       // gateway's system handlers in plugin-migration chunk 14. The ratchet
       // follows the code: this writer must still go through mutateConfigFile.
       "easyclaw/src/gateway/server-methods/system.ts",
-      "plugin/src/boot/init.ts",
+      // The boot chain's pluginData migration, formerly plugin/src/boot/init.ts,
+      // moved into the gateway's boot sequence in plugin-migration chunk 23.
+      "easyclaw/src/gateway/easy-boot.ts",
       // Gateway-owned since chunk 11; a pin by path follows the file it pins.
       "easyclaw/src/dev-fake/index.ts",
     ]) {

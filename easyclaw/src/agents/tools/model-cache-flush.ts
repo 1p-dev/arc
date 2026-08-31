@@ -34,7 +34,7 @@ import type { OpenClawPluginApi } from "../../plugins/types.js";
  * `easy-models-disk-catalog` appears in no code anywhere -- it was in the
  * constant from the beginning (e7733fca6) and never corresponded to a cache.
  * The easy-models extension has no SIGUSR2 handler and clears nothing. The
- * only other handler this plugin ever had was in `boot/init.ts`, re-running the
+ * only other handler this plugin ever had was in the old `boot/init.ts`, re-running the
  * curated-models scrub -- reconciling config rows, not clearing a cache -- and
  * it was removed with that scrub. But the drift is the symptom. The defect is
  * that ANY list here is a prediction rather than a report, and would be even if

@@ -65,7 +65,7 @@ import { ensureCoreAgents } from "../../easyclaw/src/agents/registry/provision.j
  *    returns SKIP_WRITE when they match. The shapes that made it write for ever
  *    -- an Engram key outside the canonical seven, an unknown key on any entry
  *    -- are in `agent-provision-boot-idempotency.test.ts`.
- *  - the `plugin-data-migration` pass (`plugin/src/boot/init.ts:527`) -- NOT
+ *  - the `plugin-data-migration` pass (`easyclaw/src/gateway/easy-boot.ts`) -- NOT
  *    EXERCISABLE IN ISOLATION: it is written inline in the boot body rather than
  *    in a module this test can import, so the list is complete but the run below
  *    is five of six. It is SKIP_WRITE unless `pluginData` exists (it does not
@@ -155,7 +155,7 @@ function makeLogger() {
   return { lines, info: (m: string) => lines.push(m), warn: (m: string) => lines.push(m) };
 }
 
-/** The boot chain's config writers, in boot order (plugin/src/boot/init.ts).
+/** The boot chain's config writers, in boot order (easyclaw/src/gateway/easy-boot.ts).
  *  Errors are captured rather than thrown for the same reason boot captures
  *  them -- and asserted on, so a step that blew up cannot read as a no-op. */
 async function runBootConfigWriters(): Promise<{

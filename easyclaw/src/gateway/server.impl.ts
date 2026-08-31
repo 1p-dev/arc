@@ -216,6 +216,7 @@ import { resolveSessionKeyForRun } from "./server-session-key.js";
 import { logGatewayStartup } from "./server-startup-log.js";
 import { runStartupMatrixMigration } from "./server-startup-matrix-migration.js";
 import { startGatewaySidecars } from "./server-startup.js";
+import { runEasyBootSequence } from "./easy-boot.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Easy's HTTP surface as core routes (chunk 23, R1).
@@ -1006,6 +1007,12 @@ async function startOwnedGatewayServer(
   let baseGatewayMethods = baseMethods;
   coreBootMark("before-plugins"); // plugin bundles load + register() (our profiler anchor) happen next
   if (!minimalTestGateway) {
+    // The Easy boot sequence -- the one-shot process side effects that used to
+    // run from the plugin's register() (chunk 23). Before loadGatewayPlugins so
+    // every step keeps its old position ahead of the plugin's remaining
+    // registration work; inside the before-plugins mark so the profiler's
+    // attribution of this work is unchanged.
+    runEasyBootSequence({ cfg: cfgAtStart, log });
     ({ pluginRegistry, gatewayMethods: baseGatewayMethods } = loadGatewayPlugins({
       cfg: cfgAtStart,
       workspaceDir: defaultWorkspaceDir,

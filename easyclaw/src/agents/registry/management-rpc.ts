@@ -27,6 +27,7 @@ import { parseAgentIdFromKey } from "../../sessions/session-files.js";
 import { flowEditorSessions } from "../session-directives/flow-editor.js";
 import { forgeActiveSessions } from "../session-directives/forge.js";
 import type { AgentSpec } from "../forge/agent-spec.js";
+import { profilesReadyGate } from "../../infra/boot-state.js";
 import {
   type AgentToolsConfig,
   buildAgentsProfilesResponse,
@@ -98,15 +99,17 @@ export type AgentManagementHost = {
  * `registerAgentToolsRpc(api)` also runs here — it owns the per-agent
  * tool-configuration RPCs (`agent.tools.*`) that sit alongside this surface.
  *
- * Reads `globalThis.__aaStartupGate.profilesReady` (set by the startup gate
- * in `index.ts`) before responding to `agents.profiles` so the hydration
- * IIFE has finished seeding builtins + config-only agents.
+ * Awaits boot-state's `profilesReadyGate()` (armed and resolved by the
+ * gateway's boot sequence, `src/gateway/easy-boot.ts`) before responding to
+ * `agents.profiles` so the hydration pass has finished seeding builtins +
+ * config-only agents. A process whose boot never armed the gate (minimal or
+ * test gateways) answers immediately, as the old missing-gate read did.
  */
 function registerAgentManagementRpcs(api: AgentManagementHost): void {
   api.registerGatewayMethod("agents.profiles", async ({ params, respond }: any) => {
     // Wait for startup profile hydration to complete before responding
-    const gate = (globalThis as any).__aaStartupGate as { profilesReady?: Promise<void> } | undefined;
-    if (gate?.profilesReady) await gate.profilesReady;
+    const profilesReady = profilesReadyGate();
+    if (profilesReady) await profilesReady;
     const detail = readAgentsProfilesDetailFlag(params);
     const { getAllAgentProfiles } = await import("./profiles.js");
     let profiles = getAllAgentProfiles();
@@ -209,7 +212,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       preloadSkills: preloadSkills ?? existing.preloadSkills ?? [],
     };
 
-    // Persist profile.json -- WITHOUT `model`: boot/init applies the
+    // Persist profile.json -- WITHOUT `model`: boot (easy-boot.ts) applies the
     // openclaw.json model.primary override in-memory only ("runtime only,
     // not persisted"), so writing it here would leave a stale pin in
     // profile.json that outlives the config override being changed/removed.

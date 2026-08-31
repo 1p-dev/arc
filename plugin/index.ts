@@ -4,11 +4,23 @@ import * as os from "os";
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { emptyPluginConfigSchema } from "easy/plugin-sdk";
 
-// Boot + glue: each helper owns its block end-to-end. The slim register()
-// below is just a top-to-bottom orchestration of these calls.
-import { runBootSequence } from "./src/boot/init.js";
-import { setGlobalPluginLogger } from "easy/plugin-sdk/easy-infra";
+// Glue: each helper owns its block end-to-end. The slim register() below is
+// just a top-to-bottom orchestration of these calls. The one-shot boot
+// sequence is the gateway's own now (easyclaw/src/gateway/easy-boot.ts,
+// chunk 23) -- what remains here is REGISTRY work: the pieces that must be
+// recorded on every plugin registry generation.
+import { setGlobalPluginLogger, setBootLogger } from "easy/plugin-sdk/easy-infra";
 import { workspaceCallerContext } from "easy/plugin-sdk/easy-workspaces";
+import { registerComponentVersionsRpc } from "easy/plugin-sdk/easy-component-versions";
+import { createOrchestrationService, startResourcePressureWatcher } from "easy/plugin-sdk/easy-jobs-orchestration";
+import { createMemorySpaceProviderService } from "easy/plugin-sdk/easy-search";
+import { createEngramCoordinatorClientService } from "easy/plugin-sdk/engram";
+import { recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
+import { ensureToolsDenied, registerToolDenyHook } from "./src/tool-deny.js";
+import { registerCoordinatorSpawnGuard } from "./src/coordinator-spawn-guard.js";
+import { registerSpawnNoopGuard } from "./src/spawn-noop-guard.js";
+import { registerMediaWorkspaceReferenceHooks } from "./src/media-workspace-references.js";
+import { startCredentialDegradationWatcher } from "./src/credential-degradation-watcher.js";
 
 // Hooks
 import { installSilentExitReminderHook } from "./src/silent-exit-reminder.js";
@@ -161,7 +173,82 @@ const teamOrchestration = {
       return;
     }
 
-    const { stateDir } = bootTimeSync("runBootSequence", () => runBootSequence(api));
+    // ── Registry-facing remnants of the old runBootSequence ─────────────
+    // The one-shot boot side effects run from the gateway now
+    // (easyclaw/src/gateway/easy-boot.ts, before loadGatewayPlugins), so this
+    // block keeps ONLY what must be recorded on every registry generation, in
+    // the same relative order the boot sequence registered it.
+    setBootLogger(api.logger);
+    const buildInfo = getBuildInfo();
+    api.logger.info(`[plugin] build: ${buildInfo.commit} @ ${buildInfo.builtAt}`);
+    const stateDir = api.runtime.state.resolveStateDir();
+
+    // The `platform.versions` RPC over the gateway's component-versions cache
+    // (the cache itself starts in gateway boot).
+    registerComponentVersionsRpc(api);
+
+    // Ensure denied tools are in the config (persisted). The one-shot guard is
+    // gone with the boot move: register() runs once per registry generation
+    // (register-once loader), the writer is lock-serialised and SKIP_WRITE
+    // idempotent, so the at-most-three sequential generation passes are safe.
+    // The whole tool-deny module moves to the gateway with the hook remnants.
+    // Deliberately NOT routed through the boot limiter (bootRun): its runtime
+    // is dominated by waiting its turn on the shared config lock (near-zero
+    // CPU), and a lock waiter camping one of the two boot-gate slots stalls
+    // unrelated boot tasks -- the 0.3.120 trace showed an 18.8s slot hold for
+    // a SKIP_WRITE no-op.
+    bootTime("tools-denied", () => ensureToolsDenied(api.logger)).catch(() => {});
+    bootTimeSync("guards:register", () => {
+      registerToolDenyHook(api);
+      registerCoordinatorSpawnGuard(api);
+      registerSpawnNoopGuard(api);
+      registerMediaWorkspaceReferenceHooks(api);
+    });
+
+    // Do not process-global guard this registration. Under the old loader the
+    // first evaluation could belong to a short-lived registry the gateway never
+    // starts; under the generation loader (chunk 23, 2026-08-30) every register()
+    // pass extends its generation's ONE shared registry, so a service recorded by
+    // an earlier scoped pass IS in the registry the gateway serves and starts --
+    // pinned by "starts a service registered by an earlier scoped pass exactly
+    // once" in easyclaw/src/plugins/loader.register-once.test.ts. The rule stands
+    // either way: register() runs once per generation, and a NEW generation
+    // (fresh discovery after an install) must record the service again, which a
+    // process-global guard would prevent.
+    api.registerService(
+      createOrchestrationService({
+        subagentRun: (params) => api.runtime.subagent.run(params),
+        sessionInputDeliver: (params) => api.runtime.sessionInput.deliver(params),
+      }),
+    );
+    api.registerService(createMemorySpaceProviderService(api));
+    api.registerService(createEngramCoordinatorClientService(api));
+    // Resource pressure alerts (#138): operator notifications by tier + the
+    // critical "resource guard" chat. Internally globalThis-guarded, so the
+    // multi-callsite plugin loading cannot double-subscribe.
+    startResourcePressureWatcher(api);
+    startCredentialDegradationWatcher(api);
+
+    // --- Wrap api.registerTool so every plugin tool definition lands in
+    // the tool-registry (used by tools_search and context_search "tool"
+    // source). The wrapper invokes the factory with a stub ctx to extract
+    // name/description/parameters; if the factory needs real ctx and throws,
+    // we silently skip registry insertion (the tool still registers normally).
+    // MUST run before any registerTool call below.
+    {
+      const origRegisterTool = (api as any).registerTool.bind(api);
+      const stubCtx: any = { agentId: "__registry_probe__", sessionKey: "", workspaceDir: "" };
+      (api as any).registerTool = (factory: any, ...rest: any[]) => {
+        try {
+          const def = typeof factory === "function" ? factory(stubCtx) : factory;
+          if (def && typeof def === "object") recordPluginTool(def);
+        } catch {
+          /* factory needs real ctx -- skip registry capture */
+        }
+        return origRegisterTool(factory, ...rest);
+      };
+    }
+
     bootTimeSync("vault:reference-sources", () => registerEasyVaultReferenceSources(stateDir));
     // Wire the global tagged-logger sink so tools executed via the tool
     // registry (which don't receive `api` per call) can emit structured
@@ -417,8 +504,9 @@ const teamOrchestration = {
     // src/gateway/passthrough-hooks.ts (plugin-migration chunk 16).
     installPassthroughHook(api);
 
-    // Passthrough session cleanup is handled by the periodic reaper
-    // (startPassthroughReaper) -- 72h retention, hourly sweep. The previous
+    // Passthrough session cleanup is handled by the periodic reaper the
+    // gateway boot starts (startPassthroughReaper, easy-boot.ts) -- 72h
+    // retention, hourly sweep. The previous
     // agent_end hook was unreliable and left thousands of orphan transcripts.
 
     // session_start/end + session_index before_message_write + llm_output token

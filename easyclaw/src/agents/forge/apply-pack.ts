@@ -58,10 +58,10 @@ export interface ApplyPackToAgentParams {
    *
    * INJECTED, because the only implementation that can answer correctly lives
    * in the plugin: the gateway's `refreshSkillIndex` needs the roots of the
-   * plugin's own BUNDLED content, and `__dirname` means the plugin root only
-   * inside the built bundle. `plugin/src/skills-sync.ts` is the 62-line wrapper
-   * that supplies them, and it stays in the plugin for exactly that reason
-   * (chunk 23). Called at most once per apply.
+   * bundled content, and the canon answers them for every layout
+   * (`resolveEasyBundledPluginDir("")` -- the chunk 23 roots step; the
+   * plugin's skills-sync wrapper retired with `boot/init.ts`). Called at
+   * most once per apply.
    */
   refreshSkillIndex: (logger: ForgeLogger) => Promise<unknown>;
 }
