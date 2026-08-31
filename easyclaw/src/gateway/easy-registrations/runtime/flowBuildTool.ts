@@ -52,6 +52,102 @@ import { getWorkerRunBySession } from "../../../jobs/store/worker-ledger.js";
 
 const log = getTaggedLogger("flow-build");
 
+/**
+ * Which fact of the compiler lane is not active, in one sentence, plus the
+ * move that actually works for it.
+ *
+ * This gate reads NINE facts and used to answer one sentence for all of them
+ * -- "job, run, task or worker session is no longer active" -- with the
+ * remedy "retry and resume this job's existing compiler task and session".
+ * A caller looking at an active job, run and task read that as a broken gate
+ * and reached for the nearest-looking tool: `task_link_session` re-links the
+ * same session, reports success, and changes nothing, because
+ * `markWorkerLinked` promotes `spawning` to `running` and deliberately leaves
+ * every other status alone. The worker whose first turn failed is then stuck
+ * with a `failed` ledger row and a refusal that names the wrong thing.
+ *
+ * A failed worker CAN be revived, through exactly one door (ruled
+ * 2026-07-31, `resumeWorkerSessionForActiveClaim`): an explicit `task_retry`
+ * followed by a self-`task_claim` from that same worker session. That is what
+ * this now says, by name. Dispatching a second compiler is not offered: the
+ * single-compiler invariant refuses it.
+ */
+function describeInactiveCompilerLane(input: {
+  jobStatus: string;
+  workerStatus: string;
+  workerRunId: string;
+  task?: { runId: string; status: string; assignedTo?: string; sessionKey?: string };
+  run?: { status: string };
+  sessionKey?: string;
+}): { fact: string; message: string; remedy: string } | null {
+  const RESUME =
+    " The coordinator must task_retry this task and then have this same worker session task_claim it again;"
+    + " re-linking the session does not revive a worker.";
+  const FRESH_STAGE =
+    " Re-seal the workflow and dispatch a fresh compile stage; this lane cannot be resumed.";
+  if (input.jobStatus !== "active") {
+    return {
+      fact: "job",
+      message: `The sealed Flowdown compiler job is ${input.jobStatus}, not active.`,
+      remedy: FRESH_STAGE,
+    };
+  }
+  if (!input.run || input.run.status !== "active") {
+    return {
+      fact: "run",
+      message: input.run
+        ? `The compiler run is ${input.run.status}, not active.`
+        : "The compiler run this worker belongs to no longer exists.",
+      remedy: FRESH_STAGE,
+    };
+  }
+  if (!input.task) {
+    return {
+      fact: "task",
+      message: "The reserved compile task no longer exists.",
+      remedy: FRESH_STAGE,
+    };
+  }
+  if (input.task.runId !== input.workerRunId) {
+    return {
+      fact: "task_run",
+      message: "The reserved compile task belongs to a different run than this worker.",
+      remedy: FRESH_STAGE,
+    };
+  }
+  if (input.task.status !== "claimed") {
+    return {
+      fact: "task_status",
+      message: `The reserved compile task is ${input.task.status}, not claimed.`,
+      remedy: RESUME,
+    };
+  }
+  if (input.task.assignedTo !== FLOWDOWN_COMPILER_AGENT_ID) {
+    return {
+      fact: "task_assignee",
+      message: `The reserved compile task is assigned to ${input.task.assignedTo ?? "nobody"}, not ${FLOWDOWN_COMPILER_AGENT_ID}.`,
+      remedy: RESUME,
+    };
+  }
+  if (Boolean(input.task.sessionKey) && input.task.sessionKey !== input.sessionKey) {
+    return {
+      fact: "task_session",
+      message: "The reserved compile task is linked to a different worker session than this one.",
+      remedy: FRESH_STAGE,
+    };
+  }
+  if (input.workerStatus !== "running") {
+    return {
+      fact: "worker",
+      // The one the operator actually meets: job, run and task all active,
+      // and only the worker's own ledger row is terminal.
+      message: `This worker session's ledger row is "${input.workerStatus}", so the session can no longer accept a build (the job, run and task are still active).`,
+      remedy: RESUME,
+    };
+  }
+  return null;
+}
+
 type ToolResult =
   | { status: "ok"; [k: string]: unknown }
   | { status: "error"; error: string; message: string; [k: string]: unknown };
@@ -236,20 +332,22 @@ async function verifyFlowdownBuildSeal(input: {
   ]);
   const task = tasks.find((candidate) => candidate.id === compilerDispatch.taskId);
   const run = runs.find((candidate) => candidate.id === worker.runId);
-  if (
-    job!.status !== "active"
-    || worker.status !== "running"
-    || !task
-    || task.runId !== worker.runId
-    || task.status !== "claimed"
-    || task.assignedTo !== FLOWDOWN_COMPILER_AGENT_ID
-    || (Boolean(task.sessionKey) && task.sessionKey !== input.sessionKey)
-    || !run
-    || run.status !== "active"
-  ) {
+  const inactiveLane = describeInactiveCompilerLane({
+    jobStatus: job!.status,
+    workerStatus: worker.status,
+    workerRunId: worker.runId,
+    task,
+    run,
+    sessionKey: input.sessionKey,
+  });
+  if (inactiveLane) {
+    log.info(
+      { evt: "flowdown-build-refused", job: jobId ?? undefined, session: input.sessionKey, reason: "caller_inactive", fact: inactiveLane.fact },
+      "flow_build refused: the compiler lane is no longer active",
+    );
     return err(
       "flowdown_build_caller_inactive",
-      "The sealed Flowdown compiler job, run, task or worker session is no longer active. No build row or trigger change was written; the coordinator must retry and resume this job's existing compiler task and session."
+      `${inactiveLane.message} No build row or trigger change was written.${inactiveLane.remedy}`
       // #613: resuming is impossible once that session has ended, and this
       // refusal was one of the three that left a corrected artifact nowhere to
       // go. If the flow already has an accepted build, revision is the door.

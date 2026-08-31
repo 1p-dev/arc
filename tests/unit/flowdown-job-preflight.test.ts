@@ -54,6 +54,7 @@ import {
 } from "../../easyclaw/src/agents/tools/jobs/job-operator-input.js";
 import { createTaskLogTool } from "../../easyclaw/src/agents/tools/jobs/task-log.js";
 import { createTaskClaimTool } from "../../easyclaw/src/agents/tools/jobs/task-claim.js";
+import { createTaskLinkSessionTool } from "../../easyclaw/src/agents/tools/jobs/task-link-session.js";
 import { createTaskRetryTool } from "../../easyclaw/src/agents/tools/jobs/task-retry.js";
 import { createTaskSpawnWorkerTool } from "../../easyclaw/src/agents/tools/jobs/task-spawn-worker.js";
 import {
@@ -2642,6 +2643,97 @@ ON TIMEOUT: after one minute, STOP.
       endedAt: undefined,
       error: undefined,
     });
+  });
+
+  // D3. A worker whose FIRST turn fails ends `failed` in the ledger within a
+  // second. Re-linking the same session with task_link_session reports success
+  // and changes nothing (markWorkerLinked only promotes `spawning`), so
+  // flow_build still refuses -- and it used to refuse with "job, run, task or
+  // worker session is no longer active" over a job, run and task that were all
+  // active, telling the coordinator to "retry and resume". This pins the
+  // refusal naming the fact that is actually inactive and the one move that
+  // revives a failed worker: task_retry, then a self-claim from this session.
+  it("names the worker's terminal ledger row, not the whole lane, when only it is inactive", async () => {
+    const fixture = createSignedFlow({
+      source: "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nProcess the input.\n",
+    });
+    const running = await createRunningFlowdownJob(fixture.workflow, "first-turn-failed-lane");
+    const taskId = "13000000-0000-4000-8000-000000000001";
+    await addFlowdownTask({
+      jobId: running.jobId,
+      runId: running.runId,
+      id: taskId,
+      title: "Compile after a failed first turn",
+    });
+    const spawn = resultJson(await createTaskSpawnWorkerTool(
+      "coordinator",
+      running.coordinatorSessionKey,
+      vi.fn(async (params: { sessionKey?: string }) => ({
+        runId: "first-turn-failed-worker",
+        childSessionKey: params.sessionKey!,
+      })),
+    ).execute("spawn-first-turn-failed", {
+      jobId: running.jobId,
+      taskId,
+      agentId: "flowdown-compiler",
+      brief: "Compile the flow.",
+      taskType: "coding",
+    }));
+    const workerSessionKey = spawn.workerSessionKey as string;
+    const runBuild = vi.fn(async (): Promise<never> => {
+      throw new Error("a failed worker reached build acceptance");
+    });
+    const buildTool = createFlowBuildTool(workerSessionKey, "flowdown-compiler", runBuild);
+    const buildParams = {
+      workspaceId: setup.defaultWorkspace.id,
+      flowName: "preflight-example",
+      flowPath: fixture.flowPath,
+      artifact: { command: "node", args: ["artifact.mjs"] },
+      smokeRuns: [{ name: "main branch", input: {}, tape: [] }],
+      project_id: setup.project.id,
+    };
+
+    // The first turn dies on its model call.
+    markWorkerTerminal({ workerSessionKey, status: "failed", error: "All models failed (2)" });
+
+    // The move a caller reaches for: re-link the same session. It succeeds and
+    // revives nothing -- the control that this test is about the ledger row.
+    expect(resultJson(await createTaskLinkSessionTool(
+      "flowdown-compiler",
+      workerSessionKey,
+    ).execute("relink-failed-worker", { jobId: running.jobId, taskId }))).toMatchObject({
+      linked: true,
+    });
+    expect(getWorkerRunBySession(workerSessionKey)).toMatchObject({ status: "failed" });
+
+    const refused = await buildTool.execute("build-after-failed-turn", buildParams) as {
+      status: string;
+      error: string;
+      message: string;
+    };
+    expect(refused).toMatchObject({ status: "error", error: "flowdown_build_caller_inactive" });
+    expect(refused.message).toContain('ledger row is "failed"');
+    expect(refused.message).toContain("the job, run and task are still active");
+    expect(refused.message).toContain("task_retry");
+    expect(refused.message).toContain("task_claim");
+    // The move that the single-compiler invariant would refuse must not be
+    // offered here (2026-07-31: the old text sent coordinators into it).
+    expect(refused.message).not.toContain("fresh compile stage");
+    expect(runBuild).not.toHaveBeenCalled();
+
+    // The control on the other side of the same gate: when the JOB is the
+    // inactive fact, the refusal says so instead, and the remedy changes.
+    getDb().prepare("UPDATE job_worker_runs SET status = 'running' WHERE workerSessionKey = ?").run(workerSessionKey);
+    getDb().prepare("UPDATE jobs SET status = 'completed' WHERE id = ?").run(running.jobId);
+    const jobRefused = await buildTool.execute("build-after-job-closed", buildParams) as {
+      error: string;
+      message: string;
+    };
+    expect(jobRefused).toMatchObject({ error: "flowdown_build_caller_inactive" });
+    expect(jobRefused.message).toContain("job is completed, not active");
+    expect(jobRefused.message).not.toContain("ledger row");
+    getDb().prepare("UPDATE jobs SET status = 'active' WHERE id = ?").run(running.jobId);
+    expect(runBuild).not.toHaveBeenCalled();
   });
 
   it("enforces planner completion, compact context, build caller and one compiler for a complex flow", async () => {
