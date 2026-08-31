@@ -13,6 +13,10 @@
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
 import { resumeArtifactRun } from "./resumeRunner.js";
 import {
+  appendRuntimeEvent,
+  getFlowRuntimeAskReplyHost,
+} from "easy/plugin-sdk/easy-flowdown";
+import {
   type EventMatcher,
   findChannelByAddress,
   findDueTimeouts as findDueAskTimeouts,
@@ -419,7 +423,7 @@ async function tryCompletePendingAskFromInbound(api: OpenClawPluginApi, event: F
   };
 
   const replyText = (rawBody || plainText || "").trim();
-  await completeAskWithReply(api, ask, replyText, replyPayload, "internal:channel-dispatcher");
+  await completeAskWithReply(ask, replyText, replyPayload, "internal:channel-dispatcher");
   return { correlationId: ask.correlationId, ownerRunId: ask.ownerRunId };
 }
 
@@ -438,7 +442,6 @@ async function tryCompletePendingAskFromInbound(api: OpenClawPluginApi, event: F
  * parse failure leaves the raw payload untouched.
  */
 export async function completeAskWithReply(
-  api: OpenClawPluginApi,
   ask: {
     correlationId: string;
     ownerRunId: string;
@@ -452,28 +455,40 @@ export async function completeAskWithReply(
 ): Promise<void> {
   const replyPayload: Record<string, unknown> = { text: replyText, ...basePayload };
   if (replyText && schemaWantsStructuredParse(ask.schema)) {
-    try {
-      const metadata = isPlainObject(ask.metadata) ? ask.metadata : null;
-      const metadataStep = typeof metadata?.step === "string" ? metadata.step.trim() : "";
-      const ownerStep = typeof ask.ownerStep === "string" && ask.ownerStep.trim()
-        ? ask.ownerStep.trim()
-        : metadataStep || null;
-      const parsed = await parseReplyAgainstSchema(
-        api,
-        ask.ownerRunId,
-        ask.schema,
-        replyText,
-        ownerStep,
-      );
-      if (parsed && typeof parsed === "object") {
-        for (const [k, v] of Object.entries(parsed)) {
-          if (!(k in replyPayload)) replyPayload[k] = v;
+    const host = getFlowRuntimeAskReplyHost();
+    if (!host) {
+      // The schema wanted a structured parse and nothing can do one. Keeping the
+      // raw text is the right fallback -- it is what a failed parse already does
+      // -- but it must not be silent: a reply landing as raw text reads exactly
+      // like a schema that never wanted parsing.
+      appendRuntimeEvent(ask.ownerRunId, "ask_reply_parse_unavailable", {
+        correlationId: ask.correlationId,
+        message:
+          "no flow runtime ask-reply host is registered, so the reply was kept as raw text",
+      }, "runtime");
+    } else {
+      try {
+        const metadata = isPlainObject(ask.metadata) ? ask.metadata : null;
+        const metadataStep = typeof metadata?.step === "string" ? metadata.step.trim() : "";
+        const ownerStep = typeof ask.ownerStep === "string" && ask.ownerStep.trim()
+          ? ask.ownerStep.trim()
+          : metadataStep || null;
+        const parsed = await host.parseReplyAgainstSchema({
+          ownerRunId: ask.ownerRunId,
+          schema: ask.schema,
+          replyText,
+          ownerStep,
+        });
+        if (parsed && typeof parsed === "object") {
+          for (const [k, v] of Object.entries(parsed)) {
+            if (!(k in replyPayload)) replyPayload[k] = v;
+          }
+          replyPayload.parsed = parsed;
+          host.info(`[runtime ask-match] parsed reply against ask schema correlationId=${ask.correlationId} keys=${Object.keys(parsed).join(",")}`);
         }
-        replyPayload.parsed = parsed;
-        api.logger?.info?.(`[runtime ask-match] parsed reply against ask schema correlationId=${ask.correlationId} keys=${Object.keys(parsed).join(",")}`);
+      } catch (err) {
+        host.warn(`[runtime ask-match] reply schema-parse failed (using raw): ${(err as Error).message}`);
       }
-    } catch (err) {
-      api.logger?.warn?.(`[runtime ask-match] reply schema-parse failed (using raw): ${(err as Error).message}`);
     }
   }
   markAskCompleted(ask.correlationId, replyPayload);
@@ -561,7 +576,7 @@ function flattenDecisionSchema(schema: unknown): Record<string, unknown> {
  * removed mediator subagent used to do: an ask that asked for {outcome} now gets
  * {outcome} even when the person answered in plain prose.
  */
-async function parseReplyAgainstSchema(
+export async function parseReplyAgainstSchema(
   api: OpenClawPluginApi,
   ownerRunId: string,
   schema: unknown,

@@ -233,7 +233,6 @@ type RuntimeToolName = keyof typeof RUNTIME_TOOL_DESCRIPTORS;
 // Module handle to the plugin api, set at registration. Used by runAcceptanceSmoke
 // (a standalone export that isn't passed api) to parse scripted replies during the
 // live-resume build check.
-let _gatewayApi: OpenClawPluginApi | null = null;
 
 export interface FlowRuntimeCredentialExecutorInput {
   /** Present for normal flow runs; provider runtimes use the same broker executor. */
@@ -295,7 +294,6 @@ export function executeInstalledFlowRuntimeCredentialRequest(
 }
 
 export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
-  _gatewayApi = api;
   configureFlowConnectionRuntime(api.runtime.connections);
   const handlers = createFlowRuntimeHandlers(api);
   for (const [method, handler] of handlers) {
@@ -3271,7 +3269,7 @@ async function runAcceptanceSmokeAttempt(
   // instead of a live run. Opt-in + additive: tapes with no replies behave as
   // before (the older "suspended is proof it started" acceptance).
   const tapeReplies = extractTapeReplies(params.smokeTape);
-  if (v4Mode && tapeReplies.length > 0 && _gatewayApi) {
+  if (v4Mode && tapeReplies.length > 0) {
     // Track which asks we've answered by correlationId. Completing an ask wakes the
     // run ASYNCHRONOUSLY (publish ask.completed -> dispatcher resumes a fresh
     // artifact process), so right after completeAskWithReply the run is still in its
@@ -3293,7 +3291,6 @@ async function runAcceptanceSmokeAttempt(
         const reply = matchTapeReply(tapeReplies, ask);
         if (reply == null) continue;
         await completeAskWithReply(
-          _gatewayApi,
           {
             correlationId: ask.correlationId,
             ownerRunId: ask.ownerRunId,

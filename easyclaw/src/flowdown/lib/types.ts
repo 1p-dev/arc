@@ -463,6 +463,11 @@ export type FlowEventKind =
   // request that quietly did nothing reads exactly like one that ran and
   // found nothing to change, which is the reading #479 exists to prevent.
   | "healing_unavailable"
+  // A reply needed a structured parse and no ask-reply host was registered, so
+  // the raw text was kept. Distinct from a parse that ran and failed: a reply
+  // silently landing as raw text reads exactly like a schema that did not want
+  // parsing, which is the reading this event exists to prevent.
+  | "ask_reply_parse_unavailable"
   // What healing DID, recorded when the healing subagent settles (#479). Before
   // these, a run that healed and a run whose healing died a second after
   // handover left identical trails. `healing_timed_out` means the observer

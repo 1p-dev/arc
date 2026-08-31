@@ -32,7 +32,11 @@ import { handleFlowdownCheckCapabilities } from "easy/plugin-sdk/easy-flowdown-t
 import { setupOperatorChannel } from "easy/plugin-sdk/easy-operator-channel";
 import { registerFlowRuntimeGateway } from "./src/flowRuntimeGateway.js";
 import { installFlowRuntimeCredentialExecutor } from "./src/flow-runtime-credential-executor.js";
-import { registerFlowRuntimeHealingHost } from "easy/plugin-sdk/easy-flowdown";
+import {
+  registerFlowRuntimeAskReplyHost,
+  registerFlowRuntimeHealingHost,
+} from "easy/plugin-sdk/easy-flowdown";
+import { parseReplyAgainstSchema } from "./src/runtime/dispatcher.js";
 import { createPluginSubagentBackend } from "easy/plugin-sdk/easy-gateway";
 import { notifyOperator } from "./src/runtime/askHuman.js";
 import { registerFlowTriggerGateway } from "./src/flowTriggerRuntime.js";
@@ -201,6 +205,21 @@ const teamOrchestration = {
     // The healing host goes on its slot before anything that can fail a run is
     // registered: a run that fails between boot and registration would find no
     // host and record `healing_unavailable` instead of being healed.
+    // Completing a human ask needs one plugin capability: turning a prose reply
+    // into the ask's schema. Registered here rather than threaded, which is what
+    // retired the module-level `_gatewayApi` handle in flowRuntimeGateway.ts.
+    registerFlowRuntimeAskReplyHost({
+      parseReplyAgainstSchema: (params) =>
+        parseReplyAgainstSchema(
+          api,
+          params.ownerRunId,
+          params.schema,
+          params.replyText,
+          params.ownerStep,
+        ),
+      info: (message: string) => api.logger?.info?.(message),
+      warn: (message: string) => api.logger?.warn?.(message),
+    });
     registerFlowRuntimeHealingHost({
       createSubagentBackend: () => createPluginSubagentBackend(api),
       notifyOperator: (message: string) => notifyOperator(api, message),

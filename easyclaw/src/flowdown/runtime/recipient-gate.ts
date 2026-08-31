@@ -24,7 +24,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import { countContacts, getContactList, listContacts } from "easy/plugin-sdk/easy-flowdown";
+import { countContacts, getContactList, listContacts } from "./contacts.js";
 
 function resolveArtifactPath(params: { flowPath: string; artifactCwd?: string }): string | null {
   if (!params.flowPath) return null;
