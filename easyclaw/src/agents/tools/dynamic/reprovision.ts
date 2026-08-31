@@ -47,7 +47,7 @@ export async function reprovisionSandboxAgentTools(agentId: string, log?: Logger
       if (sameResolvedConfig(entry.tools ?? {}, target)) return SKIP_WRITE;
       entry.tools = target;
       return true;
-    });
+    }, { label: "sandbox-tools-reprovision" });
     if (result === SKIP_WRITE) return false;
     log?.info(`agent-reprovision: made dynamic tools live for sandboxed '${agentId}' (no restart)`);
     return true;

@@ -287,7 +287,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
         if (entry.identity.avatar === "avatar.webp") return SKIP_WRITE;
         entry.identity.avatar = "avatar.webp";
         return true;
-      });
+      }, { label: "agent-avatar-set-rpc" });
     } catch {
       // Non-fatal -- file was written
     }

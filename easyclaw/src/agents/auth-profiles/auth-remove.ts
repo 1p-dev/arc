@@ -111,7 +111,7 @@ export async function handleOnboardAuthRemove(params: {
         if (!config.env?.vars?.[envVar]) return SKIP_WRITE;
         delete config.env.vars[envVar];
         return true;
-      });
+      }, { label: "auth-remove-env-var" });
       if (outcome !== SKIP_WRITE) {
         log.info(`Removed env var ${envVar} from ${path.basename(canonicalPath)}`);
       }
@@ -207,7 +207,7 @@ export async function handleOnboardAuthRemove(params: {
   try {
     const outcome = await mutateConfigFile((config) => {
       return removeProfileReferencesFromConfig(config, profileId) ? true : SKIP_WRITE;
-    });
+    }, { label: "auth-profile-remove" });
     if (outcome !== SKIP_WRITE) {
       log.info(`Removed profile ${profileId} from ${path.basename(canonicalConfigPath)}`);
     }

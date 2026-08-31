@@ -183,7 +183,7 @@ export function createAvatarSetTool(callerAgentId?: string) {
           if (entry.identity.avatar === AVATAR_FILENAME) return SKIP_WRITE;
           entry.identity.avatar = AVATAR_FILENAME;
           return true;
-        });
+        }, { label: "agent-avatar-set-tool" });
       } catch {
         // Non-fatal -- the avatar file itself was written
       }

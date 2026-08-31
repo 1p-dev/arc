@@ -64,16 +64,19 @@ export async function patchGatewayConfig(
   // credential's profile entry.
   const canonicalPath = getConfigPath();
   try {
-    const outcome = await mutateConfigFile((config) => {
-      if (!config.auth) config.auth = {};
-      if (!config.auth.profiles) config.auth.profiles = {};
-      const existing = config.auth.profiles[profileId];
-      if (existing && existing.provider === provider && existing.mode === mode) {
-        return SKIP_WRITE;
-      }
-      config.auth.profiles[profileId] = { provider, mode };
-      return true;
-    });
+    const outcome = await mutateConfigFile(
+      (config) => {
+        if (!config.auth) config.auth = {};
+        if (!config.auth.profiles) config.auth.profiles = {};
+        const existing = config.auth.profiles[profileId];
+        if (existing && existing.provider === provider && existing.mode === mode) {
+          return SKIP_WRITE;
+        }
+        config.auth.profiles[profileId] = { provider, mode };
+        return true;
+      },
+      { label: "auth-profile-register" },
+    );
     if (outcome !== SKIP_WRITE) {
       log.info(`Patched ${path.basename(canonicalPath)} with auth profile ${profileId}`);
       changed = true;

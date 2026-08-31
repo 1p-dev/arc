@@ -124,32 +124,35 @@ export async function setChannelAdapterEnabled(
   target: ChannelAdapterTarget,
   enabled: boolean,
 ): Promise<void> {
-  await mutateConfigFile((config) => {
-    const channels = isPlainObject(config.channels)
-      ? config.channels
-      : (config.channels = {} as Record<string, unknown>);
-    const channelValueRaw = channels[target.channelId];
-    const channelValue: Record<string, unknown> | null = isPlainObject(channelValueRaw)
-      ? channelValueRaw
-      : null;
-    if (!channelValue) {
-      throw new Error(`channel "${target.channelId}" not found in openclaw.json`);
-    }
-    const accountsRaw = channelValue.accounts;
-    const accounts: Record<string, unknown> | null = isPlainObject(accountsRaw)
-      ? accountsRaw
-      : null;
-    if (accounts && isPlainObject(accounts[target.accountId])) {
-      (accounts[target.accountId] as Record<string, unknown>).enabled = enabled;
-    } else if (target.accountId === "default") {
-      channelValue.enabled = enabled;
-    } else {
-      throw new Error(
-        `channel account "${target.channelId}/${target.accountId}" not found in openclaw.json`,
-      );
-    }
-    return true;
-  });
+  await mutateConfigFile(
+    (config) => {
+      const channels = isPlainObject(config.channels)
+        ? config.channels
+        : (config.channels = {} as Record<string, unknown>);
+      const channelValueRaw = channels[target.channelId];
+      const channelValue: Record<string, unknown> | null = isPlainObject(channelValueRaw)
+        ? channelValueRaw
+        : null;
+      if (!channelValue) {
+        throw new Error(`channel "${target.channelId}" not found in openclaw.json`);
+      }
+      const accountsRaw = channelValue.accounts;
+      const accounts: Record<string, unknown> | null = isPlainObject(accountsRaw)
+        ? accountsRaw
+        : null;
+      if (accounts && isPlainObject(accounts[target.accountId])) {
+        (accounts[target.accountId] as Record<string, unknown>).enabled = enabled;
+      } else if (target.accountId === "default") {
+        channelValue.enabled = enabled;
+      } else {
+        throw new Error(
+          `channel account "${target.channelId}/${target.accountId}" not found in openclaw.json`,
+        );
+      }
+      return true;
+    },
+    { label: "channel-provider-reconcile" },
+  );
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

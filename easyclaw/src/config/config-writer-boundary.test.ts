@@ -343,6 +343,41 @@ function findRawCanonicalConfigWrites(
   return matches;
 }
 
+/**
+ * Every `mutateConfigFile` call, with the object literal it passes as options
+ * (or null when it passes none).
+ */
+function findMutateConfigFileCalls(
+  source: string,
+  filePath: string,
+): Array<{ line: number; options: ts.ObjectLiteralExpression | null }> {
+  const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true);
+  const calls: Array<{ line: number; options: ts.ObjectLiteralExpression | null }> = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && callName(node.expression) === "mutateConfigFile") {
+      const second = node.arguments[1];
+      calls.push({
+        line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
+        options: second && ts.isObjectLiteralExpression(second) ? second : null,
+      });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return calls;
+}
+
+function optionsCarryWriterLabel(options: ts.ObjectLiteralExpression | null): boolean {
+  if (!options) return false;
+  return options.properties.some((property) => {
+    const name = property.name && ts.isIdentifier(property.name) ? property.name.text : null;
+    if (name !== "label") return false;
+    if (!ts.isPropertyAssignment(property)) return true;
+    const value = property.initializer;
+    return !ts.isStringLiteralLike(value) || value.text.trim().length > 0;
+  });
+}
+
 describe("production config writer boundary", () => {
   it("keeps the known CLI and gateway mutation callers on the central writer", async () => {
     const callers = [
@@ -797,6 +832,56 @@ describe("production config writer boundary", () => {
       expect(cleanupIndex, caller).toBeGreaterThan(durablePublishIndex);
       expect(durableCleanupIndex, caller).toBeGreaterThan(cleanupIndex);
     }
+  });
+
+  /**
+   * Every config write names its writer.
+   *
+   * `mutateConfigFile` carries its `label` through to the `Config overwrite:`
+   * line, so an unlabelled call leaves `writer=unlabelled` on the trail and the
+   * reader has to guess from the neighbouring log lines. Nine of twenty-three
+   * call sites were unlabelled, which is how an auth-profile registration wrote
+   * openclaw.json twice on mai (13:48Z and 16:37Z, 2026-08-31) with nothing
+   * saying who did it. The label is the whole mechanism, so the guard is on the
+   * call rather than on the output.
+   */
+  it("names the writer on every central config mutation", async () => {
+    const offenders: string[] = [];
+    for (const root of [path.join(EASYCLAW_ROOT, "src"), path.join(EASYCLAW_ROOT, "extensions")]) {
+      for (const filePath of await listProductionCodeFiles(root)) {
+        const source = await fs.readFile(filePath, "utf8");
+        if (!source.includes("mutateConfigFile")) continue;
+        for (const call of findMutateConfigFileCalls(source, filePath)) {
+          if (optionsCarryWriterLabel(call.options)) continue;
+          offenders.push(`${path.relative(REPO_ROOT, filePath)}:${call.line}`);
+        }
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
+  // Control: the finder is looking at the right thing. Without this, the sweep
+  // above would read clean against a detector that had stopped matching.
+  it("the writer-label finder sees a bare call and an empty label", () => {
+    const bare = findMutateConfigFileCalls(
+      "await mutateConfigFile((config) => { return true; });\n",
+      "probe.ts",
+    );
+    expect(bare).toHaveLength(1);
+    expect(optionsCarryWriterLabel(bare[0]!.options)).toBe(false);
+
+    const empty = findMutateConfigFileCalls(
+      'await mutateConfigFile((config) => true, { label: "" });\n',
+      "probe.ts",
+    );
+    expect(optionsCarryWriterLabel(empty[0]!.options)).toBe(false);
+
+    const named = findMutateConfigFileCalls(
+      'await mutateConfigFile((config) => true, { lockTimeoutMs: 5, label: "probe" });\n',
+      "probe.ts",
+    );
+    expect(optionsCarryWriterLabel(named[0]!.options)).toBe(true);
   });
 
   it("keeps sandbox lifecycle OS-only while retaining shipped no-op flags", async () => {

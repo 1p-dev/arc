@@ -143,7 +143,7 @@ export async function handleMigrateProviderFromEnv(opts: {
         if (Object.keys(config.env).length === 0) delete config.env;
       }
       return true;
-    });
+    }, { label: "auth-migrate-from-env" });
     configEnvRemoved = result === true;
   } catch (error) {
     // The credential write already succeeded (auth-profiles wins at dispatch), so

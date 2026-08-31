@@ -320,7 +320,7 @@ async function reconcileAgentTools(agentId: string, logger: Logger): Promise<Res
       }
       entry.tools = target;
       return true;
-    });
+    }, { label: "agent-tools-reconcile" });
     if (result === SKIP_WRITE && !found) {
       logger.warn(`agent.tools.set: agent ${agentId} not found in openclaw.json`);
       return {};
