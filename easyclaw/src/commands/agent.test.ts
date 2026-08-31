@@ -48,6 +48,7 @@ import {
 } from "../config/sessions.js";
 import * as sessionPathsModule from "../config/sessions/paths.js";
 import { ensureSessionTranscriptHeader } from "../config/sessions/transcript.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { migrateEasyDb } from "../easy-db/schema.js";
 import { createEngramLaunchAdmission } from "../engram/admission.js";
 import { ENGRAM_EMBEDDED_RUNTIME_REQUIRED_ERROR } from "../engram/runtime-policy.js";
@@ -73,6 +74,8 @@ import {
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
+import { resolveProjectSkillLibraryRoot } from "../projects/skills-store.js";
+import { createProject, setSessionProjectId } from "../projects/store.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { createOutboundTestPlugin, createTestRegistry } from "../test-utils/channel-plugins.js";
@@ -3623,6 +3626,107 @@ describe("agentCommand", () => {
       });
 
       expect(runtime.log).toHaveBeenCalledWith("ok");
+    });
+  });
+
+  // This is the live agent-run handler: the gateway `agent` RPC (UI / homepage
+  // chat), the CLI and HTTP ingress all arrive here. The project-owned skills
+  // feature only ever patched `agents/agent-command.ts`, which engram had
+  // already recorded as the dead twin six weeks earlier, so this path has never
+  // built a snapshot from the session's project library. #657 needs it, because
+  // the project half of the snapshot's cache key cannot be compared against a
+  // build that ignores the project.
+  describe("skills snapshot: the session's project (#657)", () => {
+    async function withProjectHome<T>(
+      fn: (params: {
+        home: string;
+        store: string;
+        projectId: string;
+        skillsDir: string;
+      }) => Promise<T>,
+    ): Promise<T> {
+      return await withTempHome(async (home) => {
+        const stateDir = process.env.OPENCLAW_STATE_DIR ?? path.join(home, ".openclaw");
+        fs.mkdirSync(stateDir, { recursive: true });
+        setEasyDbPathForTests(path.join(stateDir, "easy.db"));
+        try {
+          const project = createProject({ name: "Destination" });
+          const skillsDir = resolveProjectSkillLibraryRoot(project.id, "skills");
+          return await fn({
+            home,
+            store: path.join(home, "sessions.json"),
+            projectId: project.id,
+            skillsDir,
+          });
+        } finally {
+          closeEasyDb();
+          setEasyDbPathForTests(null);
+        }
+      });
+    }
+
+    it("builds from the project library the chat actually belongs to", async () => {
+      await withProjectHome(async ({ home, store, projectId, skillsDir }) => {
+        const sessionKey = "agent:main:aa:project-build";
+        setSessionProjectId(sessionKey, projectId);
+        writeSessionStoreSeed(store, {});
+        mockConfig(home, store);
+
+        await agentCommand({ message: "hi", sessionKey, deliver: false }, runtime);
+
+        expect(buildWorkspaceSkillSnapshot).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({ projectSkillsDir: skillsDir, projectId }),
+        );
+      });
+    });
+
+    it("rebuilds a snapshot that was built under a different project", async () => {
+      await withProjectHome(async ({ home, store, projectId }) => {
+        const sessionKey = "agent:main:aa:project-moved";
+        setSessionProjectId(sessionKey, projectId);
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "moved-session",
+            updatedAt: Date.now(),
+            // Same workspace skills version, different project: only the
+            // project dimension of the key can see this.
+            skillsSnapshot: { prompt: "source project", skills: [], projectId: "some-other-id" },
+          } as unknown as SessionEntry,
+        });
+        mockConfig(home, store);
+
+        await agentCommand({ message: "hi", sessionKey, deliver: false }, runtime);
+
+        expect(buildWorkspaceSkillSnapshot).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({ projectId }),
+        );
+      });
+    });
+
+    it("keeps a snapshot already built for this project (control)", async () => {
+      await withProjectHome(async ({ home, store, projectId }) => {
+        const sessionKey = "agent:main:aa:project-steady";
+        setSessionProjectId(sessionKey, projectId);
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "steady-session",
+            updatedAt: Date.now(),
+            skillsSnapshot: { prompt: "cached", skills: [], projectId },
+          } as unknown as SessionEntry,
+        });
+        mockConfig(home, store);
+
+        await agentCommand({ message: "hi", sessionKey, deliver: false }, runtime);
+
+        // Nothing rebuilt: no filesystem scan on a turn whose project and
+        // skills version have both stayed put.
+        expect(buildWorkspaceSkillSnapshot).not.toHaveBeenCalled();
+        expect(vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0]?.skillsSnapshot).toEqual(
+          expect.objectContaining({ prompt: "cached", projectId }),
+        );
+      });
     });
   });
 });

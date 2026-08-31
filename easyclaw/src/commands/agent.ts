@@ -102,7 +102,10 @@ import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
-import { resolveAgentSkillsSnapshotForRun } from "../agents/skills/session-snapshot-policy.js";
+import {
+  isSkillsSnapshotStale,
+  resolveAgentSkillsSnapshotForRun,
+} from "../agents/skills/session-snapshot-policy.js";
 import { normalizeSpawnedRunMetadata } from "../agents/spawned-context.js";
 import { resolveAgentTimeoutMs } from "../agents/timeout.js";
 import { ensureAgentWorkspace } from "../agents/workspace.js";
@@ -173,6 +176,7 @@ import {
 } from "../infra/agent-events.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
+import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
@@ -1465,10 +1469,19 @@ async function agentCommandInternalAdmitted(
           // (catalog sweeps, write paths, watchers) bump the version, and this
           // comparison is what lets stale snapshots self-invalidate instead of
           // relying on the plugin's former boot-time clear-every-session sweep.
-          // Mirrors session-updates.ts's shouldRefreshSnapshot.
-          const staleSnapshot =
-            skillsSnapshotVersion > 0 &&
-            (sessionEntry?.skillsSnapshot?.version ?? 0) < skillsSnapshotVersion;
+          // The project is the other half of the key (#657): a project change
+          // moves which library the snapshot must be built from while every
+          // workspace version stays put. Same predicate as session-updates.ts.
+          const projectSkills = resolveSessionProjectSkillsContext({
+            cfg,
+            sessionKey,
+            agentId: sessionAgentId,
+          });
+          const staleSnapshot = isSkillsSnapshotStale({
+            snapshot: sessionEntry?.skillsSnapshot,
+            snapshotVersion: skillsSnapshotVersion,
+            projectId: projectSkills?.projectId,
+          });
           const needsPersistence = isNewSession || !sessionEntry?.skillsSnapshot || staleSnapshot;
           const skillFilter = resolveAgentSkillsFilter(cfg, sessionAgentId);
           return {
@@ -1478,6 +1491,8 @@ async function agentCommandInternalAdmitted(
                   eligibility: { remote: getRemoteSkillEligibility() },
                   snapshotVersion: skillsSnapshotVersion,
                   skillFilter,
+                  projectSkillsDir: projectSkills?.skillsDir,
+                  projectId: projectSkills?.projectId,
                 })
               : sessionEntry?.skillsSnapshot,
             needsPersistence,
