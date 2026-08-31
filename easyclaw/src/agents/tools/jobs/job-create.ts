@@ -5,6 +5,7 @@ import { listJobs, persistJobRecord, publishJobSaved, saveJob } from "../../../j
 import { appendJobRunId, insertRun, updateRun } from "../../../jobs/store/runs.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../../../workspaces/files.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../../../jobs/model/coordination-context.js";
+import { findWorkspaceRefInputProblems } from "../../../orchestration/types.js";
 import type { FlowdownCompileWorkflow, FlowdownCompileWorkflowRequest, Job, Run, SandboxConfig, WorkspaceRef } from "../../../orchestration/types.js";
 import { linkEntity } from "../../../projects/store.js";
 import { resolveProjectDefaultWorkspace } from "../../../projects/setup.js";
@@ -141,7 +142,7 @@ export function createJobCreateTool(
     name: "job_create",
     label: "Create Job",
     description:
-      "Create a new job. By default, creates a run and durably starts its coordinator in the same tool call (set autoRun: false to create without running). A job with a flowdown-compiler member must be a genuinely fresh compile and include a current typed workflow permit from the operator-present build-chat pre-flight; an existing accepted build returns its original job/run revision target instead of creating a replacement. Missing or stale permits stop creation before anything is written. The job is created in this chat's Project; to run one in another Project, move the chat with project_current first. When workspaces is omitted, the job uses the Project's default Workspace. An explicit local Workspace wins when it is registered and the caller, coordinator, and every declared worker have manage access in that Project. If any required Workspace access or the Project default is unavailable, creation stops before writing anything and explains how to repair it.",
+      "Create a new job. By default, creates a run and durably starts its coordinator in the same tool call (set autoRun: false to create without running). A job with a flowdown-compiler member must be a genuinely fresh compile and include a current typed workflow permit from the operator-present build-chat pre-flight; an existing accepted build returns its original job/run revision target instead of creating a replacement. Missing or stale permits stop creation before anything is written. The job is created in this chat's Project; to run one in another Project, move the chat with project_current first. When workspaces is omitted, the job uses the Project's default Workspace. Each declared Workspace needs provider and uri; a workspaceId on its own is refused at creation. An explicit local Workspace wins when it is registered and the caller, coordinator, and every declared worker have manage access in that Project. If any required Workspace access or the Project default is unavailable, creation stops before writing anything and explains how to repair it.",
     parameters: JobCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
@@ -179,6 +180,32 @@ export function createJobCreateTool(
                 "`description` is required and was empty -- it becomes the coordinator's entire brief. " +
                 "Pass the full task in `description` (`shortDescription` is only a one-line label for lists, " +
                 "and there is no `instruction` parameter). No job was created.",
+            }),
+          }],
+        };
+      }
+      // A declared Workspace is checked for SHAPE here, with the other
+      // input-shape refusals, so the refusal precedes every side effect this
+      // tool has -- the mkdir, the job record, and the Flowdown dispatch
+      // permit it would otherwise consume. `{ workspaceId }` with no
+      // provider/uri passed straight through the local-provider branches
+      // below and was stored verbatim; the job read as created and the
+      // invalidity surfaced minutes later as poll errors, a failed
+      // before_prompt_build hook and flowdown_compile_context_stale.
+      const workspaceProblems = findWorkspaceRefInputProblems(input.workspaces ?? []);
+      if (workspaceProblems.length > 0) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "workspace_ref_invalid",
+              message:
+                `Every entry in \`workspaces\` needs \`provider\` and \`uri\`: ` +
+                workspaceProblems
+                  .map((problem) => `workspaces[${problem.index}] ${problem.message}`)
+                  .join("; ") +
+                ". No job was created.",
+              problems: workspaceProblems,
             }),
           }],
         };

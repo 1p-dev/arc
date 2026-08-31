@@ -8,6 +8,49 @@ export type WorkspaceRef = {
   path?: string;
 };
 
+/**
+ * Is this thing a WorkspaceRef a writer may store? `provider` and `uri` are
+ * required by the type and by every schema that takes one, but a tool's
+ * parameters are not validated against that schema at the boundary, so an
+ * entry like `{ workspaceId }` used to be written into the job verbatim. The
+ * job then looked created and every later reader -- the plan file, the
+ * before_prompt_build hook, the Flowdown build gate -- failed on it minutes
+ * afterwards, with nothing pointing back at the call that caused it.
+ *
+ * An empty `uri` is legal ONLY for the local provider, where it is the
+ * platform's way of saying "use the Project's default Workspace".
+ *
+ * Returns one problem per offending entry (index + sentence), empty when the
+ * list is fine, so a caller can refuse by name before writing anything.
+ */
+export function findWorkspaceRefInputProblems(
+  refs: readonly unknown[],
+): Array<{ index: number; message: string }> {
+  const problems: Array<{ index: number; message: string }> = [];
+  for (const [index, raw] of refs.entries()) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      problems.push({ index, message: "must be an object with `provider` and `uri`" });
+      continue;
+    }
+    const ref = raw as Record<string, unknown>;
+    const provider = typeof ref.provider === "string" ? ref.provider.trim() : "";
+    const uri = typeof ref.uri === "string" ? ref.uri.trim() : "";
+    if (!provider) {
+      problems.push({
+        index,
+        message: ref.workspaceId
+          ? "has a `workspaceId` but no `provider`/`uri`; a Workspace id alone is not a Workspace reference. Pass `{ provider: \"local\", uri: <the Workspace's local path> }`, or omit `workspaces` to use the Project's default Workspace"
+          : "is missing `provider` (e.g. \"local\")",
+      });
+      continue;
+    }
+    if (!uri && provider !== "local") {
+      problems.push({ index, message: `is missing \`uri\` for provider "${provider}"` });
+    }
+  }
+  return problems;
+}
+
 export const OAUTH_PROVIDERS = ["gdrive", "dropbox", "onedrive", "box"] as const;
 
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];

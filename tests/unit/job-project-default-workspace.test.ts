@@ -291,6 +291,91 @@ describe("job Project default Workspace", () => {
     expect(await listJobs()).toEqual([]);
   });
 
+  // D2. `workspaces: [{ workspaceId }]` satisfies no schema -- WorkspaceRefInput
+  // requires provider and uri -- but nothing validated the tool's parameters
+  // against it, and every branch below keys on `provider === "local"`, so the
+  // entry fell through to `workspaces.push(item)` and was stored verbatim. The
+  // job read as created and the invalidity surfaced minutes later as poll
+  // errors, a failed before_prompt_build hook and flowdown_compile_context_stale.
+  it("refuses a Workspace given as a bare workspaceId, and writes nothing", async () => {
+    const setup = await createProvisionedProject({ name: "Bare id" });
+    const explicit = await workspaceCreate({
+      name: "Chosen files",
+      localPath: join(directory, "bare-id-files"),
+      projectIds: [setup.project.id],
+    });
+    setProjectLink({
+      projectId: setup.project.id,
+      entityType: "workspace",
+      entityId: explicit.id,
+      access: "manage",
+    });
+    const callerSessionKey = callerIn(setup.project.id, "agent:main:aa:bare-id-job");
+
+    const refused = await createJobCreateTool("main", callerSessionKey).execute("tool", {
+      title: "Compile with a bare id",
+      description: "The Workspace was declared by id alone.",
+      workspaces: [{ workspaceId: explicit.id }],
+      autoRun: false,
+    });
+
+    expect(textBody(refused)).toMatchObject({
+      error: "workspace_ref_invalid",
+      problems: [{ index: 0, message: expect.stringContaining("workspaceId") }],
+    });
+    expect(textBody(refused).message).toContain("No job was created.");
+    expect(await listJobs()).toEqual([]);
+    expect(existsSync(join(explicit.localPath, "jobs"))).toBe(false);
+
+    // The control on the SAME fixture: the corrected shape does create, so the
+    // empty store above is a refusal and not an inert fixture.
+    const accepted = await createJobCreateTool("main", callerSessionKey).execute("tool", {
+      title: "Compile with a real reference",
+      description: "The Workspace was declared by provider and uri.",
+      workspaces: [{ provider: "local", uri: explicit.localPath }],
+      autoRun: false,
+    });
+
+    expect(textBody(accepted)).toMatchObject({ workspaces: [{ workspaceId: explicit.id }] });
+    expect(await listJobs()).toHaveLength(1);
+  });
+
+  it("refuses a non-local Workspace with no uri", async () => {
+    const setup = await createProvisionedProject({ name: "No uri" });
+    const result = await createJobCreateTool(
+      "main",
+      callerIn(setup.project.id, "agent:main:aa:no-uri-job"),
+    ).execute("tool", {
+      title: "Cannot resolve this",
+      description: "The provider was named without a uri.",
+      workspaces: [{ provider: "gdrive" }],
+      autoRun: false,
+    });
+
+    expect(textBody(result)).toMatchObject({ error: "workspace_ref_invalid" });
+    expect(textBody(result).message).toContain("gdrive");
+    expect(await listJobs()).toEqual([]);
+  });
+
+  // The one shape where an empty uri is meaningful: the platform's own way of
+  // saying "use the Project's default Workspace". The refusal must not take it.
+  it("still accepts a local Workspace with an empty uri", async () => {
+    const setup = await createProvisionedProject({ name: "Empty uri" });
+    const result = await createJobCreateTool(
+      "main",
+      callerIn(setup.project.id, "agent:main:aa:empty-uri-job"),
+    ).execute("tool", {
+      title: "Use the Project default",
+      description: "An empty local uri means the Project default Workspace.",
+      workspaces: [{ provider: "local", uri: "" }],
+      autoRun: false,
+    });
+
+    expect(textBody(result)).toMatchObject({
+      workspaces: [{ provider: "local", workspaceId: setup.defaultWorkspace.id }],
+    });
+  });
+
   it("fails closed before creating a job when the Project default is missing", async () => {
     const project = createProject({ name: "Unrepaired" });
     const result = await createJobCreateTool(
