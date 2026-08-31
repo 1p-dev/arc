@@ -11,6 +11,7 @@
 // same events (plus internal ones) to AWAITS (resuming runs).
 
 import type { OpenClawPluginApi } from "easy/plugin-sdk";
+import { completeAskWithReply } from "easy/plugin-sdk/easy-flowdown";
 import { resumeArtifactRun } from "./resumeRunner.js";
 import {
   appendRuntimeEvent,
@@ -427,147 +428,9 @@ async function tryCompletePendingAskFromInbound(api: OpenClawPluginApi, event: F
   return { correlationId: ask.correlationId, ownerRunId: ask.ownerRunId };
 }
 
-/**
- * Complete an open human ask with a reply and wake its run. This is the ONE place
- * that turns a reply into a resume — used both by the live dispatcher (inbound
- * email/telegram) and by the build-acceptance smoke (scripted reply tape), so the
- * smoke exercises the EXACT same path a real reply takes: schema-parse → mark
- * completed → publish ask.completed (which the dispatcher matches to resume).
- *
- * When the ask declared a decision-like schema (an enum-constrained field, e.g.
- * {outcome: approved|rejected}), the human answers in prose ("yes, go ahead"), so
- * we parse the prose against the ask's own schema and merge the structured fields
- * IN ADDITION to the raw text (never clobbering it) — `replyTo()`/payload.<field>
- * then work, and the agent shape still reads the original words. Best-effort: any
- * parse failure leaves the raw payload untouched.
- */
-export async function completeAskWithReply(
-  ask: {
-    correlationId: string;
-    ownerRunId: string;
-    ownerStep?: string | null;
-    metadata?: unknown;
-    schema?: unknown;
-  },
-  replyText: string,
-  basePayload: Record<string, unknown> = {},
-  source = "internal:reply",
-): Promise<void> {
-  const replyPayload: Record<string, unknown> = { text: replyText, ...basePayload };
-  if (replyText && schemaWantsStructuredParse(ask.schema)) {
-    const host = getFlowRuntimeAskReplyHost();
-    if (!host) {
-      // The schema wanted a structured parse and nothing can do one. Keeping the
-      // raw text is the right fallback -- it is what a failed parse already does
-      // -- but it must not be silent: a reply landing as raw text reads exactly
-      // like a schema that never wanted parsing.
-      appendRuntimeEvent(ask.ownerRunId, "ask_reply_parse_unavailable", {
-        correlationId: ask.correlationId,
-        message:
-          "no flow runtime ask-reply host is registered, so the reply was kept as raw text",
-      }, "runtime");
-    } else {
-      try {
-        const metadata = isPlainObject(ask.metadata) ? ask.metadata : null;
-        const metadataStep = typeof metadata?.step === "string" ? metadata.step.trim() : "";
-        const ownerStep = typeof ask.ownerStep === "string" && ask.ownerStep.trim()
-          ? ask.ownerStep.trim()
-          : metadataStep || null;
-        const parsed = await host.parseReplyAgainstSchema({
-          ownerRunId: ask.ownerRunId,
-          schema: ask.schema,
-          replyText,
-          ownerStep,
-        });
-        if (parsed && typeof parsed === "object") {
-          for (const [k, v] of Object.entries(parsed)) {
-            if (!(k in replyPayload)) replyPayload[k] = v;
-          }
-          replyPayload.parsed = parsed;
-          host.info(`[runtime ask-match] parsed reply against ask schema correlationId=${ask.correlationId} keys=${Object.keys(parsed).join(",")}`);
-        }
-      } catch (err) {
-        host.warn(`[runtime ask-match] reply schema-parse failed (using raw): ${(err as Error).message}`);
-      }
-    }
-  }
-  markAskCompleted(ask.correlationId, replyPayload);
-  publishEvent({
-    type: "ask.completed",
-    source,
-    correlationId: ask.correlationId,
-    payload: replyPayload,
-  });
-}
 
-/**
- * A "decision-like" ask schema is one a human answers in prose that we should turn
- * into structured fields. Two compiler shapes qualify:
- *  - a plain object whose properties include an enum/const-constrained field
- *    (e.g. {outcome: "approved"|"rejected"}); or
- *  - a oneOf/anyOf union of such objects — the discriminated form the compiler
- *    actually emits, e.g. oneOf:[{outcome:{const:"approved"}},
- *    {outcome:{const:"rejected"}, reason}, {outcome:{const:"unclear"}, rawReply}].
- * Free-text asks (no enum/const, no union) are left as raw text so we don't add an
- * LLM hop where none is needed.
- */
-function schemaWantsStructuredParse(schema: unknown): boolean {
-  if (!schema || typeof schema !== "object") return false;
-  const s = schema as Record<string, unknown>;
-  const branches = unionBranches(s);
-  if (branches.length > 0) return branches.some(objectHasConstrainedField);
-  return objectHasConstrainedField(s);
-}
 
-/** The object variants of a oneOf/anyOf union (empty array if not a union). */
-function unionBranches(s: Record<string, unknown>): Record<string, unknown>[] {
-  const u = (Array.isArray(s.oneOf) ? s.oneOf : Array.isArray(s.anyOf) ? s.anyOf : []) as unknown[];
-  return u.filter((b): b is Record<string, unknown> => !!b && typeof b === "object");
-}
 
-/** True if an object schema has at least one enum- or const-constrained property. */
-function objectHasConstrainedField(s: Record<string, unknown>): boolean {
-  if (s.type !== "object" || !s.properties || typeof s.properties !== "object") return false;
-  return Object.values(s.properties as Record<string, unknown>).some((p) => {
-    if (!p || typeof p !== "object") return false;
-    const pp = p as { enum?: unknown };
-    return (Array.isArray(pp.enum) && pp.enum.length > 0) || "const" in (p as object);
-  });
-}
-
-/**
- * Reduce a decision schema to a single flat object schema the agent's json_schema
- * response format always accepts. A oneOf/anyOf union of object variants is merged:
- * a field expressed as `const` across the branches becomes an `enum` of those
- * consts (the discriminant the model picks); other properties are unioned; a field
- * required in EVERY branch stays required, the rest become optional. A plain object
- * schema is returned unchanged. This is what lets a prose reply be parsed into
- * {outcome:"approved"} even though the source schema is a discriminated union a
- * provider would reject at the root.
- */
-function flattenDecisionSchema(schema: unknown): Record<string, unknown> {
-  const s = (schema && typeof schema === "object" ? schema : {}) as Record<string, unknown>;
-  const branches = unionBranches(s);
-  if (branches.length === 0) return s;
-  const properties: Record<string, unknown> = {};
-  const constsByProp: Record<string, unknown[]> = {};
-  const requiredCounts: Record<string, number> = {};
-  for (const b of branches) {
-    const props = (b.properties && typeof b.properties === "object" ? b.properties : {}) as Record<string, unknown>;
-    for (const [k, v] of Object.entries(props)) {
-      const vv = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
-      if ("const" in vv) (constsByProp[k] ??= []).push(vv.const);
-      else if (!(k in properties)) properties[k] = vv;
-    }
-    const req = Array.isArray(b.required) ? b.required : [];
-    for (const r of req) if (typeof r === "string") requiredCounts[r] = (requiredCounts[r] ?? 0) + 1;
-  }
-  for (const [k, consts] of Object.entries(constsByProp)) {
-    properties[k] = { enum: Array.from(new Set(consts)) };
-  }
-  const required = Object.keys(requiredCounts).filter((k) => requiredCounts[k] === branches.length);
-  return { type: "object", properties, ...(required.length ? { required } : {}) };
-}
 
 /**
  * Parse a human's prose reply into the ask's JSON schema via the runtime's agent
@@ -723,4 +586,48 @@ function firstString(...values: unknown[]): string | undefined {
 function randomEvtId(): string {
   // Lightweight; events.id is for correlation, not security.
   return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// `parseReplyAgainstSchema` stays here (it needs the plugin api for the LLM
+// hop), so the two schema helpers it uses stay with it. `unionBranches` is a
+// six-line reader of oneOf/anyOf that the moved half also uses; copied rather
+// than exported across the seam.
+/** The object variants of a oneOf/anyOf union (empty array if not a union). */
+function unionBranches(s: Record<string, unknown>): Record<string, unknown>[] {
+  const u = (Array.isArray(s.oneOf) ? s.oneOf : Array.isArray(s.anyOf) ? s.anyOf : []) as unknown[];
+  return u.filter((b): b is Record<string, unknown> => !!b && typeof b === "object");
+}
+
+/**
+ * Reduce a decision schema to a single flat object schema the agent's json_schema
+ * response format always accepts. A oneOf/anyOf union of object variants is merged:
+ * a field expressed as `const` across the branches becomes an `enum` of those
+ * consts (the discriminant the model picks); other properties are unioned; a field
+ * required in EVERY branch stays required, the rest become optional. A plain object
+ * schema is returned unchanged. This is what lets a prose reply be parsed into
+ * {outcome:"approved"} even though the source schema is a discriminated union a
+ * provider would reject at the root.
+ */
+function flattenDecisionSchema(schema: unknown): Record<string, unknown> {
+  const s = (schema && typeof schema === "object" ? schema : {}) as Record<string, unknown>;
+  const branches = unionBranches(s);
+  if (branches.length === 0) return s;
+  const properties: Record<string, unknown> = {};
+  const constsByProp: Record<string, unknown[]> = {};
+  const requiredCounts: Record<string, number> = {};
+  for (const b of branches) {
+    const props = (b.properties && typeof b.properties === "object" ? b.properties : {}) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(props)) {
+      const vv = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+      if ("const" in vv) (constsByProp[k] ??= []).push(vv.const);
+      else if (!(k in properties)) properties[k] = vv;
+    }
+    const req = Array.isArray(b.required) ? b.required : [];
+    for (const r of req) if (typeof r === "string") requiredCounts[r] = (requiredCounts[r] ?? 0) + 1;
+  }
+  for (const [k, consts] of Object.entries(constsByProp)) {
+    properties[k] = { enum: Array.from(new Set(consts)) };
+  }
+  const required = Object.keys(requiredCounts).filter((k) => requiredCounts[k] === branches.length);
+  return { type: "object", properties, ...(required.length ? { required } : {}) };
 }

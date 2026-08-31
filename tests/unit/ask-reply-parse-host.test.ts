@@ -9,7 +9,7 @@ import {
   clearFlowRuntimeAskReplyHostForTests,
   registerFlowRuntimeAskReplyHost,
 } from "../../easyclaw/src/flowdown/runtime/ask-reply-host.js";
-import { completeAskWithReply } from "../../plugin/src/runtime/dispatcher.js";
+import { completeAskWithReply } from "../../easyclaw/src/flowdown/runtime/ask-reply.js";
 
 /**
  * Completing a human ask needs one plugin capability -- turning a prose reply
