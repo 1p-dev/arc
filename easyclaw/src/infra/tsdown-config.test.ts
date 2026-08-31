@@ -74,6 +74,17 @@ describe("tsdown config", () => {
     );
 
     expect(distGraph).toBeDefined();
-    expect(distGraph?.deps?.neverBundle).toEqual(["@lancedb/lancedb", "@larksuiteoapi/node-sdk"]);
+    // The email trio joined when the email channel became a bundled gateway
+    // extension (997097674): imapflow, mailparser and nodemailer carry
+    // dynamic requires and iconv data tables that do not survive bundling,
+    // so they stay external and resolve at runtime from the staged
+    // dist/extensions/email/node_modules -- see tsdown.config.ts.
+    expect(distGraph?.deps?.neverBundle).toEqual([
+      "@lancedb/lancedb",
+      "@larksuiteoapi/node-sdk",
+      "imapflow",
+      "mailparser",
+      "nodemailer",
+    ]);
   });
 });

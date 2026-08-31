@@ -41,7 +41,13 @@ const { appendSystemEntry, entries, hasActiveVoiceCall, SessionStore } = vi.hois
 
 // Doubled at the modules this one imports, not at a seam: a double aimed one
 // level off is inert, and the suite then passes for the wrong reason.
-vi.mock("../config/sessions.js", () => ({ SessionStore }));
+vi.mock("../config/sessions.js", async (importOriginal) => ({
+  // Partial, not wholesale: the unit-fast lane runs --isolate=false, so a
+  // factory that REPLACES this high-traffic barrel blanks every export a
+  // fork-sharing sibling needs (the wholesale-module-mocks ratchet).
+  ...(await importOriginal<typeof import("../config/sessions.js")>()),
+  SessionStore,
+}));
 vi.mock("../gateway/system-entry.js", () => ({ appendSystemEntry }));
 vi.mock("./sessions.js", () => ({ hasActiveVoiceCall }));
 

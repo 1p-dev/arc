@@ -10,6 +10,7 @@
 // flow trigger SUBSCRIPTIONS (spawning new runs); v4 dispatches the
 // same events (plus internal ones) to AWAITS (resuming runs).
 
+import { randomBytes } from "node:crypto";
 import type { OpenClawPluginApi } from "../../../plugins/types.js";
 import { completeAskWithReply } from "../../../flowdown/runtime/ask-reply.js";
 import { resumeArtifactRun } from "./resumeRunner.js";
@@ -567,8 +568,11 @@ function firstString(...values: unknown[]): string | undefined {
 }
 
 function randomEvtId(): string {
-  // Lightweight; events.id is for correlation, not security.
-  return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  // Lightweight; events.id is for correlation, not security -- but the id
+  // still comes from crypto randomness (temp-path-guard's weak-randomness
+  // ratchet caught the now+Math.random idiom when this module moved into the
+  // gateway tree with the flip).
+  return `${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
 }
 
 // `parseReplyAgainstSchema` stays here (it needs the plugin api for the LLM

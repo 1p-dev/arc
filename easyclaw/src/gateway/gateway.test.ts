@@ -147,7 +147,12 @@ describe("gateway e2e", () => {
       } finally {
         await disconnectGatewayClient(client);
         await server.close({ reason: "mock openai test complete" });
-        await fs.rm(tempHome, { recursive: true, force: true });
+        // Retried: the boot-time skills sync (easy-boot.ts, fire-and-forget
+        // by design) may still be copying the bundled skill trees into this
+        // mock HOME when teardown runs -- the copy is bounded, so retrying
+        // the sweep wins once it finishes. Surfaced when the install
+        // idempotency fix let these boots complete (deploy-63 class).
+        await fs.rm(tempHome, { recursive: true, force: true, maxRetries: 120, retryDelay: 500 });
         restore();
         envSnapshot.restore();
       }
@@ -268,7 +273,12 @@ describe("gateway e2e", () => {
         expect(resToken.ok).toBe(true);
       } finally {
         await server2.close({ reason: "wizard auth verify" });
-        await fs.rm(tempHome, { recursive: true, force: true });
+        // Retried: the boot-time skills sync (easy-boot.ts, fire-and-forget
+        // by design) may still be copying the bundled skill trees into this
+        // mock HOME when teardown runs -- the copy is bounded, so retrying
+        // the sweep wins once it finishes. Surfaced when the install
+        // idempotency fix let these boots complete (deploy-63 class).
+        await fs.rm(tempHome, { recursive: true, force: true, maxRetries: 120, retryDelay: 500 });
         envSnapshot.restore();
       }
     },

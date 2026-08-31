@@ -88,8 +88,6 @@ const ALLOWED_WHOLESALE_MOCKS = new Set([
   "src/acp/server.startup.test.ts|config/config.js",
   "src/acp/server.startup.test.ts|gateway/call.js",
   "src/channels/session.test.ts|config/sessions.js",
-  "src/chat-catalog/transcript-metadata-backfill.test.ts|config/config.js",
-  "src/chat-catalog/transcript-metadata-backfill.test.ts|config/sessions.js",
   "src/cli/browser-cli-inspect.test.ts|config/config.js",
   "src/cli/channel-auth.test.ts|config/config.js",
   "src/cli/command-secret-gateway.test.ts|gateway/call.js",

@@ -23,7 +23,6 @@ import { afterEach, describe, expect, it } from "vitest";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "..", "..");
 const SCRIPT = path.join(REPO_ROOT, "easyclaw/scripts/add-seam.mjs");
-const REAL_GENERATOR = path.join(REPO_ROOT, "plugin/scripts/generate-sdk-mocks.mjs");
 
 const created: string[] = [];
 afterEach(() => {
@@ -46,7 +45,7 @@ function git(root: string, args: string[]): string {
 }
 
 function addSeam(root: string, name: string): void {
-  execFileSync(process.execPath, [SCRIPT, name, "--exports", path.join(root, "exports-body.d.ts"), "--root", root], {
+  execFileSync(process.execPath, [SCRIPT, name, "--root", root], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -111,11 +110,6 @@ function fixture(seams: string[]): string {
   exports["./package.json"] = "./package.json";
   put(root, "easyclaw/package.json", `${JSON.stringify({ name: "easy", exports }, null, 2)}\n`);
 
-  put(root, "plugin/src/consumer.ts", `export const used = 1;\n`);
-  put(root, "plugin/test/real-seams.json", `{\n  "_why": "fixture"\n}\n`);
-  fs.mkdirSync(path.join(root, "plugin/test/sdk-mocks"), { recursive: true });
-  fs.mkdirSync(path.join(root, "plugin/scripts"), { recursive: true });
-  fs.copyFileSync(REAL_GENERATOR, path.join(root, "plugin/scripts/generate-sdk-mocks.mjs"));
   put(
     root,
     "tests/vitest.config.ts",
@@ -134,7 +128,6 @@ function fixture(seams: string[]): string {
       ``,
     ].join("\n"),
   );
-  put(root, "exports-body.d.ts", `export const seamValue: number;\n`);
 
   git(root, ["init", "-q", "-b", "base"]);
   git(root, ["add", "-A"]);

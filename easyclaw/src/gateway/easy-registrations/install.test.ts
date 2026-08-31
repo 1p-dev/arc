@@ -111,6 +111,9 @@ afterAll(() => {
   clearCoreHttpRoutesForTest();
   clearCoreServicesForTest();
   resetCoreRegistrationsForTests();
+  // The registries above are cleared, so the install once-guard must not
+  // outlive them: a later install in this graph needs a real pass.
+  void import("./install.js").then((m) => m.resetEasyRegistrationsInstallForTests());
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -177,5 +180,36 @@ describe("the flipped registration surface", () => {
 
   it("registers no commands, as pinned", () => {
     expect(pinned.commands).toEqual([]);
+  });
+
+  /**
+   * The register-twice guard, restored (deploy 63's rule: a repeat is a
+   * no-op, never a throw; refusal is for cross-owner collisions). The flip
+   * commit replaced the old harness guard with this parity suite and lost
+   * the twice-case; the in-process restart path (runGatewayLoop's fallback
+   * arm, reachable from config.patch / the gateway tool / /restart) calls
+   * startGatewayServer -> installEasyRegistrations AGAIN in the same module
+   * graph, and the second pass threw "core gateway method already
+   * registered: platform.versions" -- a deploy-63-class exit one config
+   * change away ({971} full-site run, 137 reds, 2026-08-31).
+   */
+  it("installs twice in one module graph: zero throws, one registration per name, the order pin exact", async () => {
+    const toolsAfterFirst = coreToolFactories().length;
+    const servicesAfterFirst = coreServices().length;
+    const hooksAfterFirst = coreTypedHooks().length;
+    const routesAfterFirst = coreHttpRoutes().length;
+
+    const { installEasyRegistrations } = await import("./install.js");
+    const second = installEasyRegistrations({
+      cfg: { agents: { list: [] } } as never,
+    });
+
+    // The repeat pass answers the first pass's result, and records nothing.
+    expect(second.methodNames).toEqual(result.methodNames);
+    expect(second.methodNames).toEqual(pinned.methods);
+    expect(coreToolFactories().length).toBe(toolsAfterFirst);
+    expect(coreServices().length).toBe(servicesAfterFirst);
+    expect(coreTypedHooks().length).toBe(hooksAfterFirst);
+    expect(coreHttpRoutes().length).toBe(routesAfterFirst);
   });
 });

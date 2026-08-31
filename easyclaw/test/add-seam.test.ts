@@ -6,24 +6,24 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 /**
- * scripts/add-seam.mjs registers a plugin-sdk seam in the seven places a seam
- * has to be registered. The failure it exists to prevent is a partial
- * registration: a seam with an entrypoint but no package export type-checks and
- * then cannot be resolved by the bundler; one with no harness mock leaves every
- * plugin suite that touches it dead at collection; one with no SEAM_BUDGETS row
- * is invisible to the guard that keeps seams out of the channel extensions.
+ * scripts/add-seam.mjs registers a plugin-sdk seam in the four places a seam
+ * has to be registered since THE FLIP retired the plugin-facing half (the
+ * ambient d.ts mirror, the harness sdk-mocks and the plugin-import census
+ * died with plugin/src and plugin/test -- their cases here retired with
+ * them, reasons in the commit). The failure the tool still exists to
+ * prevent is a partial registration: a seam with an entrypoint but no
+ * package export type-checks and then cannot be resolved; one with no
+ * budget row is invisible to the guard that keeps seams out of the channel
+ * extensions.
  *
  * Everything here runs against a temporary FIXTURE repository, never a real
  * seam: a real one would make the test a restatement of the tree, and a green
- * run would prove only that nobody had changed the tree that day. The fixture
- * carries the real generator (copied, not stubbed) so "the generator ran" is a
- * fact rather than a mocked call.
+ * run would prove only that nobody had changed the tree that day.
  */
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "..", "..");
 const SCRIPT = path.join(REPO_ROOT, "easyclaw/scripts/add-seam.mjs");
-const REAL_GENERATOR = path.join(REPO_ROOT, "plugin/scripts/generate-sdk-mocks.mjs");
 
 const created: string[] = [];
 afterEach(() => {
@@ -54,7 +54,7 @@ const readJson = (root: string, rel: string) =>
   JSON.parse(fs.readFileSync(path.join(root, rel), "utf8"));
 const readText = (root: string, rel: string) => fs.readFileSync(path.join(root, rel), "utf8");
 
-/** A repository with all five registration files and one already-registered seam. */
+/** A repository with the registration files and one already-registered seam. */
 function fixture(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "add-seam-"));
   created.push(root);
@@ -100,20 +100,6 @@ function fixture(): string {
   );
   put(
     root,
-    "plugin/src/types/openclaw-plugin-sdk.d.ts",
-    `declare module "easy/plugin-sdk/easy-old" {\n  export const old: number;\n}\n`,
-  );
-  put(
-    root,
-    "plugin/src/consumer.ts",
-    `import { fixtureFn } from "easy/plugin-sdk/easy-fixture";\nimport { old } from "easy/plugin-sdk/easy-old";\nexport const used = fixtureFn() + old;\n`,
-  );
-  put(root, "plugin/test/real-seams.json", `{\n  "_why": "fixture"\n}\n`);
-  fs.mkdirSync(path.join(root, "plugin/test/sdk-mocks"), { recursive: true });
-  fs.mkdirSync(path.join(root, "plugin/scripts"), { recursive: true });
-  fs.copyFileSync(REAL_GENERATOR, path.join(root, "plugin/scripts/generate-sdk-mocks.mjs"));
-  put(
-    root,
     "tests/vitest.config.ts",
     [
       `export default {`,
@@ -130,7 +116,6 @@ function fixture(): string {
       ``,
     ].join("\n"),
   );
-  put(root, "exports-body.d.ts", `export const fixtureValue: number;\nexport function fixtureFn(): number;\n`);
   return root;
 }
 
@@ -142,10 +127,9 @@ describe("add-seam.mjs", () => {
     const before = run(root, ["--check", "easy-fixture"]);
     expect(before.status).toBe(1);
     expect(before.stdout).toContain("no entrypoint file");
-    expect(before.stdout).toContain("no ambient declare block");
     expect(before.stdout).toContain("no budget file");
 
-    const added = run(root, ["easy-fixture", "--exports", path.join(root, "exports-body.d.ts")]);
+    const added = run(root, ["easy-fixture"]);
     expect(added.stderr).toBe("");
     expect(added.status).toBe(0);
 
@@ -166,20 +150,14 @@ describe("add-seam.mjs", () => {
       "./plugin-sdk/easy-old",
       "./package.json",
     ]);
-    // 3. ambient block, carrying the body given on the command line
-    const ambient = readText(root, "plugin/src/types/openclaw-plugin-sdk-easy-fixture.d.ts");
-    expect(ambient).toContain(`declare module "easy/plugin-sdk/easy-fixture" {`);
-    expect(ambient).toContain("export function fixtureFn(): number;");
-    // 4. NO tests alias. The catch-all already maps every subpath to its gateway
+    // 3. NO tests alias. The catch-all already maps every subpath to its gateway
     // source, which is exactly what an explicit seam entry used to say; writing
     // one would put this lane on the same line as every other lane's for no
-    // change in resolution.
+    // change in resolution. (The ambient d.ts and harness-mock registrations
+    // retired with the plugin -- THE FLIP.)
     const vitestConfig = readText(root, "tests/vitest.config.ts");
     expect(vitestConfig).not.toContain("easy-fixture");
-    // 5. the harness mock the real generator wrote from plugin/src's own imports
-    const mock = readText(root, "plugin/test/sdk-mocks/easy-fixture.ts");
-    expect(mock).toContain("export const fixtureFn = vi.fn();");
-    // 6. a MEASURED budget file: the seam module plus its one leaf
+    // 4. a MEASURED budget file: the seam module plus its one leaf
     const budget = readJson(root, "easyclaw/src/plugin-sdk/budgets/easy-fixture.json");
     expect(budget.subpath).toBe("easy-fixture");
     expect(budget.modules).toBe(2);
@@ -214,7 +192,7 @@ describe("add-seam.mjs", () => {
     fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
     const beforeExports = JSON.parse(readText(root, "easyclaw/package.json")).exports;
 
-    const added = run(root, ["easy-fixture", "--exports", path.join(root, "exports-body.d.ts")]);
+    const added = run(root, ["easy-fixture"]);
     expect(added.stderr).toBe("");
     expect(added.status).toBe(0);
 
@@ -241,36 +219,20 @@ describe("add-seam.mjs", () => {
 
   it("is idempotent: a second run changes nothing", () => {
     const root = fixture();
-    run(root, ["easy-fixture", "--exports", path.join(root, "exports-body.d.ts")]);
+    run(root, ["easy-fixture"]);
     const files = [
       "easyclaw/scripts/lib/plugin-sdk-entrypoints/easy-fixture.json",
       "easyclaw/package.json",
-      "plugin/src/types/openclaw-plugin-sdk-easy-fixture.d.ts",
       "tests/vitest.config.ts",
       "easyclaw/src/plugin-sdk/budgets/easy-fixture.json",
     ];
     const snapshot = files.map((file) => readText(root, file));
 
-    const second = run(root, ["easy-fixture", "--exports", path.join(root, "exports-body.d.ts")]);
+    const second = run(root, ["easy-fixture"]);
     expect(second.status).toBe(0);
     expect(second.stdout).toContain("nothing to do");
     expect(files.map((file) => readText(root, file))).toEqual(snapshot);
   });
-
-  it("updates the ambient block in place when it already lives in the monolithic d.ts", () => {
-    const root = fixture();
-    put(root, "exports-body.d.ts", `export const old: number;\nexport const alsoOld: string;\n`);
-    const result = run(root, ["easy-old", "--exports", path.join(root, "exports-body.d.ts")]);
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain("updated the block in plugin/src/types/openclaw-plugin-sdk.d.ts");
-    const monolith = readText(root, "plugin/src/types/openclaw-plugin-sdk.d.ts");
-    expect(monolith).toContain("export const alsoOld: string;");
-    // One declaration, not two: a second `declare module` for the same specifier
-    // merges silently and the stale half keeps answering.
-    expect(monolith.match(/declare module "easy\/plugin-sdk\/easy-old"/g)).toHaveLength(1);
-    expect(fs.existsSync(path.join(root, "plugin/src/types/openclaw-plugin-sdk-easy-old.d.ts"))).toBe(false);
-  });
-
   it("refuses to write a budget row for a seam that reaches a channel extension", () => {
     const root = fixture();
     put(root, "easyclaw/extensions/discord/index.ts", `export const discord = 1;\n`);
@@ -279,7 +241,7 @@ describe("add-seam.mjs", () => {
       "easyclaw/src/plugin-sdk/easy-leaky.ts",
       `import { discord } from "../../extensions/discord/index";\nexport const leaky = discord;\n`,
     );
-    const result = run(root, ["easy-leaky", "--exports", path.join(root, "exports-body.d.ts")]);
+    const result = run(root, ["easy-leaky"]);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("reaches a channel extension");
     expect(result.stderr).toContain("extensions/discord/index.ts");
@@ -290,7 +252,7 @@ describe("add-seam.mjs", () => {
 
   it("refuses to register a seam whose module does not exist", () => {
     const root = fixture();
-    const result = run(root, ["easy-imaginary", "--exports", path.join(root, "exports-body.d.ts")]);
+    const result = run(root, ["easy-imaginary"]);
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("write easyclaw/src/plugin-sdk/easy-imaginary.ts first");
     expect(
@@ -301,11 +263,23 @@ describe("add-seam.mjs", () => {
   });
 
   it("--check-all names the seam with the gap and exits 1", () => {
+    // Reshaped with the flip: the old gap here was the plugin-import census
+    // demanding a harness mock, which retired with the plugin. The surviving
+    // gap class is a registration losing a limb -- here, the package export.
     const root = fixture();
-    // easy-fixture is imported by plugin/src and registered nowhere.
+    const clean = run(root, ["--check-all"]);
+    expect(clean.status).toBe(0);
+    expect(clean.stdout).toContain("0 with gaps");
+
+    const pkgPath = path.join(root, "easyclaw/package.json");
+    const pkg = JSON.parse(readText(root, "easyclaw/package.json"));
+    delete pkg.exports["./plugin-sdk/easy-old"];
+    fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
+
     const result = run(root, ["--check-all"]);
     expect(result.status).toBe(1);
     expect(result.stdout).toContain("easy-old");
+    expect(result.stdout).toContain('no "./plugin-sdk/easy-old" export');
     expect(result.stdout).toContain("1 seams checked");
   });
 
@@ -317,7 +291,6 @@ describe("add-seam.mjs", () => {
     // for the four files by name. A seam is now also discovered from the
     // artefacts that exist ONLY for a seam.
     const root = fixture();
-    put(root, "plugin/test/sdk-mocks/easy-orphan.ts", `export const orphan = 1;\n`);
     put(
       root,
       "easyclaw/src/plugin-sdk/budgets/easy-orphan.json",
@@ -329,36 +302,12 @@ describe("add-seam.mjs", () => {
     expect(result.stdout).toContain("easy-orphan");
     expect(result.stdout).toContain("no entrypoint file");
   });
-
-  it("--check-all reads the ambient files for what they DECLARE, not their names", () => {
-    // The control for the case above, and it is not hypothetical: deriving the
-    // seam name from the ambient FILENAME reported three false gaps on its
-    // first run. Those files are named for a topic, and one can declare several
-    // subpaths -- `openclaw-plugin-sdk-media.d.ts` declares `agent-runtime` and
-    // `media-understanding-runtime`, and there is no subpath called `media`.
-    const root = fixture();
-    // The fixture always has one gap of its own, so "exits 0" is not available
-    // as the assertion. What must hold is that adding the file changes NOTHING.
-    const before = run(root, ["--check-all"]).stdout;
-    put(
-      root,
-      "plugin/src/types/openclaw-plugin-sdk-topic.d.ts",
-      `declare module "easy/plugin-sdk/easy-old" {\n  export const old: number;\n}\n`,
-    );
-    const after = run(root, ["--check-all"]).stdout;
-
-    // `easy-old` is registered and no seam called `topic` exists, so the
-    // filename must not become a name.
-    expect(after).not.toContain("topic");
-    expect(after).toBe(before);
-  });
-
   it("flags an explicit tests alias that only restates the catch-all", () => {
     // The control for the check above: it must actually fire, or "no redundant
     // alias" is a clean zero from a finder aimed one level off. Fifty such
     // entries were deleted on 2026-08-29 and this is what stops them returning.
     const root = fixture();
-    run(root, ["easy-fixture", "--exports", path.join(root, "exports-body.d.ts")]);
+    run(root, ["easy-fixture"]);
     expect(run(root, ["--check", "easy-fixture"]).status).toBe(0);
 
     const config = readText(root, "tests/vitest.config.ts");
@@ -381,163 +330,5 @@ describe("add-seam.mjs", () => {
     const flagged = run(root, ["--check", "easy-fixture"]);
     expect(flagged.status).toBe(1);
     expect(flagged.stdout).toContain("only restates the catch-all");
-  });
-
-  it("sees a consumer in the plugin ROOT file, and one that imports dynamically", () => {
-    const root = fixture();
-
-    // Both of these used to read as "not imported", and the consequence was
-    // not a false gap but a MISSING one: `--check` asks for a harness mock
-    // only for a subpath it believes the plugin imports, so `--check-all`
-    // answered zero gaps while the harness had no double at all. Found by
-    // chunk 21 -- `easy-backup` (consumed from the plugin root AND
-    // dynamically), and then `easy-agent-management` and
-    // `easy-llm-capture-hooks`, which had no mock file on the branch.
-    for (const name of ["easy-root-only", "easy-dynamic-only"]) {
-      put(root, `easyclaw/src/plugin-sdk/${name}.ts`, `export const value = 1;\n`);
-      put(
-        root,
-        `easyclaw/scripts/lib/plugin-sdk-entrypoints/${name}.json`,
-        `${JSON.stringify({ subpath: name }, null, 2)}\n`,
-      );
-      put(
-        root,
-        `easyclaw/src/plugin-sdk/budgets/${name}.json`,
-        `${JSON.stringify({ subpath: name, modules: 1 }, null, 2)}\n`,
-      );
-      put(
-        root,
-        `plugin/src/types/openclaw-plugin-sdk-${name}.d.ts`,
-        `declare module "easy/plugin-sdk/${name}" {\n  export const value: number;\n}\n`,
-      );
-    }
-    const pkgPath = path.join(root, "easyclaw/package.json");
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as {
-      exports: Record<string, unknown>;
-    };
-    for (const name of ["easy-root-only", "easy-dynamic-only"]) {
-      pkg.exports[`./plugin-sdk/${name}`] = {
-        types: `./dist/plugin-sdk/${name}.d.ts`,
-        default: `./dist/plugin-sdk/${name}.js`,
-      };
-    }
-    fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
-
-    // The plugin ROOT entry point, outside plugin/src entirely.
-    put(
-      root,
-      "plugin/index.ts",
-      `import { value } from "easy/plugin-sdk/easy-root-only";\nexport const bootValue = value;\n`,
-    );
-    // A dynamic import, with the specifier on its own line as a formatter
-    // leaves it -- the pattern has to span the newline.
-    put(
-      root,
-      "plugin/src/dynamic-consumer.ts",
-      [
-        `export async function load() {`,
-        `  const { value } = await import(`,
-        `    "easy/plugin-sdk/easy-dynamic-only"`,
-        `  );`,
-        `  return value;`,
-        `}`,
-        ``,
-      ].join("\n"),
-    );
-
-    // Scoped per seam: the base fixture carries a deliberate gap of its own
-    // (easy-fixture has no entrypoint), so --check-all exits 1 either way and
-    // would pass this test for the wrong reason.
-    for (const name of ["easy-root-only", "easy-dynamic-only"]) {
-      const before = run(root, ["--check", name]);
-      expect(before.status, name).toBe(1);
-      expect(before.stdout + before.stderr, name).toContain("no harness mock");
-    }
-
-    // The real generator, run the way a lane runs it, closes both.
-    execFileSync(process.execPath, ["scripts/generate-sdk-mocks.mjs"], {
-      cwd: path.join(root, "plugin"),
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    expect(readText(root, "plugin/test/sdk-mocks/easy-root-only.ts")).toContain(
-      "export const value = vi.fn();",
-    );
-    expect(readText(root, "plugin/test/sdk-mocks/easy-dynamic-only.ts")).toContain(
-      "export const value = vi.fn();",
-    );
-
-    for (const name of ["easy-root-only", "easy-dynamic-only"]) {
-      const after = run(root, ["--check", name]);
-      expect(after.stdout + after.stderr, name).toContain("all registrations consistent");
-      expect(after.status, name).toBe(0);
-    }
-  });
-
-  it("reads .ts under plugin/scripts but never .mjs, including its own source", () => {
-    const root = fixture();
-    // `scripts/` is walked now and is almost all `.mjs` -- including the mock
-    // generator, whose own source carries the very patterns both tools match.
-    // Reading it would invent a consumer for a subpath nothing imports. The
-    // walk is therefore `.ts` only, and this pins both halves of that.
-    const name = "easy-scripts-only";
-    put(root, `easyclaw/src/plugin-sdk/${name}.ts`, `export const value = 1;\n`);
-    put(
-      root,
-      `easyclaw/scripts/lib/plugin-sdk-entrypoints/${name}.json`,
-      `${JSON.stringify({ subpath: name }, null, 2)}\n`,
-    );
-    put(
-      root,
-      `easyclaw/src/plugin-sdk/budgets/${name}.json`,
-      `${JSON.stringify({ subpath: name, modules: 1 }, null, 2)}\n`,
-    );
-    put(
-      root,
-      `plugin/src/types/openclaw-plugin-sdk-${name}.d.ts`,
-      `declare module "easy/plugin-sdk/${name}" {\n  export const value: number;\n}\n`,
-    );
-    const pkgPath = path.join(root, "easyclaw/package.json");
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as {
-      exports: Record<string, unknown>;
-    };
-    pkg.exports[`./plugin-sdk/${name}`] = {
-      types: `./dist/plugin-sdk/${name}.d.ts`,
-      default: `./dist/plugin-sdk/${name}.js`,
-    };
-    fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
-
-    // NEGATIVE: an .mjs script importing it is not a consumer, so no harness
-    // mock is required and the seam reads as consistent without one. The real
-    // generator already sits beside it in plugin/scripts.
-    put(
-      root,
-      "plugin/scripts/tool.mjs",
-      `import { value } from "easy/plugin-sdk/${name}";\nexport const v = value;\n`,
-    );
-    const asMjs = run(root, ["--check", name]);
-    expect(asMjs.stdout + asMjs.stderr).not.toContain("no harness mock");
-    expect(asMjs.status).toBe(0);
-
-    // POSITIVE: the same import in a .ts script IS a consumer, so the missing
-    // mock becomes a gap. Without this half the negative above would also pass
-    // on a walk that skipped plugin/scripts entirely.
-    put(
-      root,
-      "plugin/scripts/tool.ts",
-      `import { value } from "easy/plugin-sdk/${name}";\nexport const v = value;\n`,
-    );
-    const asTs = run(root, ["--check", name]);
-    expect(asTs.status).toBe(1);
-    expect(asTs.stdout + asTs.stderr).toContain("no harness mock");
-  });
-
-  it("flags a subpath that is both mocked and routed at the real module", () => {
-    const root = fixture();
-    run(root, ["easy-fixture", "--exports", path.join(root, "exports-body.d.ts")]);
-    put(root, "plugin/test/real-seams.json", `{\n  "_why": "fixture",\n  "easy-fixture": "real"\n}\n`);
-    const result = run(root, ["--check", "easy-fixture"]);
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain("the mock is inert");
   });
 });

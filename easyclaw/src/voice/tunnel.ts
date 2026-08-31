@@ -7,7 +7,7 @@
  * streamed back, and `control.*` requests start, acknowledge, end and configure
  * calls through the same registry the `voice.*` RPCs use.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import WebSocket from "ws";
 
@@ -165,7 +165,10 @@ export class VoiceTunnelClient {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       throw new Error("tunnel not connected");
     }
-    const id = `ping-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    // Correlation id for the echo; crypto randomness keeps the
+    // weak-randomness ratchet (temp-path-guard) clean now the voice stack
+    // lives in the gateway tree.
+    const id = `ping-${randomBytes(6).toString("hex")}`;
     const t0 = performance.now();
 
     return new Promise<number>((resolve, reject) => {

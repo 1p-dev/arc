@@ -146,9 +146,10 @@ export function runEasyBootSequence({
   // Search). Module-scoped, no disk persistence -- cleared automatically
   // on every gateway restart. The async sources (Fold + Search) refresh
   // every 5 min in the background; sync sources are read on demand by
-  // the prompt builder. The `platform.versions` RPC (still registered by the
-  // plugin's register(), until the methods move) exposes the same cache to
-  // the Settings UI so both surfaces share one source of truth.
+  // the prompt builder. The `platform.versions` RPC (registered by the flip
+  // recorder, installEasyRegistrations -> registerComponentVersionsRpc)
+  // exposes the same cache to the Settings UI so both surfaces share one
+  // source of truth.
   bootTimeSync("component-versions:start", () => {
     startComponentVersionRefresh();
   });

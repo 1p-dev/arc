@@ -33,12 +33,13 @@ describe("session directive flags across plugin loader module graphs", () => {
     const modulePath = fileURLToPath(import.meta.url);
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
-    // source. The writer of these maps (agents/registry/management-rpc.ts) is
-    // reached by the plugin through easy-agent-management, so the loader's
-    // graph holds a second copy of both modules; the reader (the prompt
-    // builder) is core since chunk 22 and lives in this graph.
-    expect(aliasMap["easy/plugin-sdk/easy-agent-management"]?.replace(/\\/g, "/")).toMatch(
-      /\/src\/plugin-sdk\/easy-agent-management\.ts$/,
+    // source. The easy-agent-management seam this guard used to name retired
+    // with THE FLIP (its writer is core-called by the flip recorder now), but
+    // the premise survives it: bundled extensions still load through the
+    // loader's second graph, so the alias map must still point plugin-sdk
+    // subpaths at source -- pinned on the surviving seam.
+    expect(aliasMap["easy/plugin-sdk/easy-filesystem-migrations"]?.replace(/\\/g, "/")).toMatch(
+      /\/src\/plugin-sdk\/easy-filesystem-migrations\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
       ...buildPluginLoaderJitiOptions(aliasMap),

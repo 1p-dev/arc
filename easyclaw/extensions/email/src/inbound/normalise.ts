@@ -5,6 +5,7 @@
 // Does NOT run filters, bounce classification, or security checks. Those are
 // separate stages in the inbound pipeline. This is pure I/O-free parsing.
 
+import { createHash } from "node:crypto";
 import { simpleParser, type ParsedMail } from "mailparser";
 import { resolveThreadRoot, unbracket } from "../outbound/threading.js";
 import { stripQuotedText } from "./quote-strip.js";
@@ -25,7 +26,7 @@ export function mapParsed(
   source: "imap" | "webhook",
   accountId: string,
 ): NormalisedInboundEmail {
-  const messageId = unbracket(parsed.messageId ?? generatePlaceholderId());
+  const messageId = unbracket(parsed.messageId ?? generatePlaceholderId(parsed));
   const references = toArray(parsed.references).map((r) => unbracket(r));
   const inReplyToRaw = parsed.inReplyTo ?? null;
   const inReplyTo = inReplyToRaw ? unbracket(inReplyToRaw) : null;
@@ -64,10 +65,24 @@ export function mapParsed(
   };
 }
 
-function generatePlaceholderId(): string {
-  // Emails without a Message-ID are rare and malformed; we still want a
-  // stable identifier for dedupe purposes. Synthesise one from now + random.
-  return `no-id.${Date.now()}.${Math.random().toString(36).slice(2)}@unknown`;
+function generatePlaceholderId(parsed: ParsedMail): string {
+  // Emails without a Message-ID are rare and malformed; dedupe still needs a
+  // STABLE identifier, so derive it from the message's own content. The old
+  // now+random id contradicted its own comment -- the same email got a fresh
+  // identity on every normalise, so dedupe could never hold -- and tripped
+  // the weak-randomness ratchet (temp-path-guard) when the email channel
+  // moved into the gateway tree as a bundled extension.
+  const digest = createHash("sha256")
+    .update(parsed.date instanceof Date ? parsed.date.toISOString() : "")
+    .update("\n")
+    .update(parsed.subject ?? "")
+    .update("\n")
+    .update(parsed.from?.text ?? "")
+    .update("\n")
+    .update((parsed.text ?? "").slice(0, 512))
+    .digest("hex")
+    .slice(0, 24);
+  return `no-id.${digest}@unknown`;
 }
 
 function toArray(v: string | string[] | undefined): string[] {

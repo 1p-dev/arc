@@ -178,9 +178,37 @@ type EasyRegistrationsInput = {
   log?: PluginLogger;
 };
 
+/**
+ * The register-once guard (deploy 63's rule: a repeat is a no-op, never a
+ * throw; refusal is for cross-owner collisions). `runGatewayLoop`'s
+ * in-process restart arm -- the fallback when a full process respawn fails
+ * or is disabled, reachable live from config.patch/apply, the gateway tool,
+ * site-admin and /restart -- calls `startGatewayServer` again in the SAME
+ * module graph, and a second pass here would hit
+ * `registerCoreGatewayHandler`'s cross-owner refusal on its own names
+ * ("core gateway method already registered: platform.versions") and crash
+ * the restarted boot. Module-scoped deliberately: every registry this
+ * function writes (core handlers, tool factories, hooks, services, routes)
+ * is module-scoped in the same graph, so guard and state live and die
+ * together -- a fresh graph gets a fresh install, exactly as it should.
+ * install.test.ts carries the restored register-twice case.
+ */
+let installedResult: { methodNames: string[] } | null = null;
+
+/** Test-only: forget the once-guard, for suites that also reset the core registries. */
+export function resetEasyRegistrationsInstallForTests(): void {
+  installedResult = null;
+}
+
 export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): {
   methodNames: string[];
 } {
+  if (installedResult) {
+    (log ?? createSubsystemLogger("plugins")).info(
+      "[easy-registrations] already installed in this process; repeat pass is a no-op",
+    );
+    return installedResult;
+  }
   const methodNames: string[] = [];
   const hookRecords: Array<{ event: string; handler: unknown; opts?: unknown }> = [];
   const logger = log ?? createSubsystemLogger("plugins");
@@ -768,5 +796,6 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
       },
     ]);
 
-    return { methodNames };
+    installedResult = { methodNames };
+    return installedResult;
 }

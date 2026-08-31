@@ -30,7 +30,13 @@ const { appendSystemEntry, entries, hasActiveVoiceCall, SessionStore } = vi.hois
 // Doubled at the modules `conversation-modes.ts` imports, not at a seam: chunk
 // 12 moved this code into the gateway, so a double aimed at
 // `easy/plugin-sdk/*` would be inert and the suite would pass regardless.
-vi.mock("../config/sessions.js", () => ({ SessionStore }));
+vi.mock("../config/sessions.js", async (importOriginal) => ({
+  // Partial, not wholesale: the unit-fast lane runs --isolate=false, so a
+  // factory that REPLACES this high-traffic barrel blanks every export a
+  // fork-sharing sibling needs (the wholesale-module-mocks ratchet).
+  ...(await importOriginal<typeof import("../config/sessions.js")>()),
+  SessionStore,
+}));
 vi.mock("../gateway/system-entry.js", () => ({ appendSystemEntry }));
 vi.mock("./sessions.js", () => ({ hasActiveVoiceCall }));
 

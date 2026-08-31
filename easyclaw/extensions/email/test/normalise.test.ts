@@ -42,6 +42,25 @@ describe("normaliseInbound", () => {
     expect(msg.bodyText).toContain("invoice #123 is wrong");
   });
 
+  it("gives a Message-ID-less email a STABLE synthetic id", async () => {
+    // The placeholder used to be now+Math.random, which contradicted its own
+    // "stable identifier for dedupe" comment -- the same malformed email got
+    // a new identity on every normalise. It is content-derived now (and the
+    // weak-randomness ratchet, temp-path-guard, bans the old idiom).
+    const noId = SIMPLE_EMAIL.replace(/^Message-ID:.*\n/m, "");
+    const first = await normaliseInbound({ source: "imap", accountId: "support", raw: noId });
+    const second = await normaliseInbound({ source: "imap", accountId: "support", raw: noId });
+    expect(first.messageId).toMatch(/^no-id\.[0-9a-f]{24}@unknown$/);
+    expect(second.messageId).toBe(first.messageId);
+    // ...and it really is derived from the content, not a constant.
+    const different = await normaliseInbound({
+      source: "imap",
+      accountId: "support",
+      raw: noId.replace("Invoice issue", "A different subject"),
+    });
+    expect(different.messageId).not.toBe(first.messageId);
+  });
+
   it("resolves thread root from Message-ID when no chain", async () => {
     const msg = await normaliseInbound({ source: "imap", accountId: "support", raw: SIMPLE_EMAIL });
     expect(msg.threadRoot).toBe("abc@customer.com");
