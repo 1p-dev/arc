@@ -25,6 +25,7 @@
  */
 
 import * as fs from "fs/promises";
+import { existsSync } from "node:fs";
 import * as path from "path";
 import { easyConfigHomePath as configHomePath } from "../canon/paths.js";
 import { resolveEasyBundledTemplatesDir } from "../canon/bundled-templates.js";
@@ -269,10 +270,15 @@ function toStringArray(val: unknown): string[] {
 
 export function bundledTemplatesDir(): string {
   // Build-time override: the index pre-builder (build-gallery-index.mjs) sets
-  // this because it loads this module as CJS and points it at the plugin it is
-  // building the index for.
+  // this because it loads this module as CJS and points it at the gallery it
+  // is building the index for. EXISTENCE-CHECKED, like the three flowdown
+  // content overrides: an override naming a directory that is gone must fall
+  // through to the canon, not serve an empty gallery. A stale Apr-23 systemd
+  // drop-in pointing at the retired $EXT/templates did exactly that on mai
+  // when ruling R4's convergence removed the directory -- 0 of 77 templates,
+  // createFromTemplate blocked (verify-77 D1).
   const override = process.env.AGENCY_BUNDLED_TEMPLATES_DIR;
-  if (override) return override;
+  if (override && existsSync(override)) return override;
   // Otherwise the canon answers, for all three install layouts. This module
   // used to find the gallery by adjacency to itself, which was true only while
   // it lived inside the plugin bundle; from the gateway that resolves a

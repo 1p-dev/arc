@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import * as nodeFs from "node:fs";
 import { homedir } from "node:os";
 import * as nodePath from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   applyAgentRuntimePrincipalEnv,
   buildAgentRuntimeBaseEnv,
@@ -2206,13 +2207,41 @@ export async function reconcileOrphanedRunsOnBoot(): Promise<{
   return result;
 }
 
+/**
+ * The module anchor for this file's shipped-path ladders.
+ *
+ * NEVER `typeof __dirname === "string" ? __dirname : null`. The gateway ships
+ * this module as ESM, where `__dirname` is undefined -- so that idiom handed
+ * the ladders a NULL anchor in production and every module-relative rung
+ * silently vanished. It went unnoticed for as long as a dead-layout rung
+ * (the bare-metal $EXT copy) happened to answer instead; ruling R4 removed
+ * that rung, and deploy 77 failed with backbone-not-found on every conductor
+ * run start (verify-77 D2). Same shape as pass2.ts's moduleDirectory(): the
+ * CJS `__dirname` when a CJS build defines it, else the module's own URL,
+ * else the working directory.
+ *
+ * `cjsDirname` is a parameter so the ESM arm is drivable under vitest, whose
+ * transform DEFINES `__dirname` for source files -- the deployed condition is
+ * otherwise untestable in-process (flow-backbone-resolution.test.ts pins it).
+ */
+export function artifactRunnerModuleDir(
+  cjsDirname: string | null = typeof __dirname === "string" ? __dirname : null,
+): string {
+  if (cjsDirname) return cjsDirname;
+  try {
+    return nodePath.dirname(fileURLToPath(import.meta.url));
+  } catch {
+    return process.cwd();
+  }
+}
+
 function resolveFlowdownCliPath(): string {
   const fromEnv = process.env.FLOWDOWN_CLI_PATH;
   if (fromEnv && nodeFs.existsSync(fromEnv)) return fromEnv;
   const cwd = process.cwd();
   return (
     flowdownCliCandidates({
-      moduleDir: typeof __dirname === "string" ? __dirname : null,
+      moduleDir: artifactRunnerModuleDir(),
       home: process.env.HOME ?? "",
       cwd,
     }).find((candidate) => nodeFs.existsSync(candidate)) ?? flowdownCliFallbackPath(cwd)
@@ -2254,7 +2283,7 @@ export function resolveFlowdownRuntimeJsDir(): string | null {
   if (fromEnv && flowdownRuntimeJsDirHoldsRuntime(fromEnv)) return fromEnv;
   return (
     flowdownRuntimeJsCandidates({
-      moduleDir: typeof __dirname === "string" ? __dirname : null,
+      moduleDir: artifactRunnerModuleDir(),
       home: process.env.HOME ?? "",
       cwd: process.cwd(),
     }).find(flowdownRuntimeJsDirHoldsRuntime) ?? null
@@ -2322,10 +2351,18 @@ export function vendorRuntimeIntoFlow(flowDir: string): { runtimeVersion: string
 // baked into the artifact.
 // ---------------------------------------------------------------------------
 
-/** Locate the shipped agent backbone source dir (containing artifact.mjs + manifest.json). */
-function resolveBackboneDir(name: string): string | null {
+/**
+ * Locate the shipped agent backbone source dir (containing artifact.mjs +
+ * manifest.json). Exported for the deploy-77 wiring pin: the anchor must be
+ * `artifactRunnerModuleDir()`, never the bare CJS-only `__dirname` check --
+ * see that helper's comment for the incident.
+ */
+export function resolveBackboneDir(
+  name: string,
+  moduleDir: string = artifactRunnerModuleDir(),
+): string | null {
   const roots = flowBackboneRootCandidates({
-    moduleDir: typeof __dirname === "string" ? __dirname : null,
+    moduleDir,
     home: process.env.HOME ?? "",
     cwd: process.cwd(),
     fromEnv: process.env.FLOWDOWN_BACKBONES_DIR,
