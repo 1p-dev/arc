@@ -17,7 +17,7 @@ const RoutingPredicateSchema = z
 const RoutingListRefSchema = z.union([
   z.object({ list: z.string().min(1) }).strict(),
   z.object({ models: z.array(z.string()) }).strict(),
-  z.object({ role: z.string().min(1) }).strict(),
+  z.object({ role: z.string().min(1), provider: z.string().min(1).optional() }).strict(),
 ]);
 
 const RoutingListSchema = z

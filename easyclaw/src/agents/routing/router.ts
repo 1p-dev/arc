@@ -491,6 +491,24 @@ function compileChain(params: {
   return { refs, raw, dropped };
 }
 
+/**
+ * Narrow a role's catalogue-graded models to one provider class.
+ *
+ * The grading and its flagship-first order come first, so the answer stays
+ * catalogue-derived; this only drops the rows belonging to other providers.
+ * A provider that grades nothing for the role (or a name that matches no
+ * provider at all) leaves an empty chain, which the caller already reports as
+ * "resolves to no usable models" and ignores -- the same answer an empty role
+ * gives, so no new outcome is introduced.
+ */
+function narrowRoleModelsToProvider(models: string[], provider: string | undefined): string[] {
+  const wanted = provider?.trim();
+  if (!wanted) {
+    return models;
+  }
+  return models.filter((ref) => ref.slice(0, ref.indexOf("/")) === wanted);
+}
+
 function resolveListRef(params: {
   use: RoutingListRef;
   compiled: CompiledRoutes;
@@ -513,7 +531,10 @@ function resolveListRef(params: {
       return null;
     }
     const chain = compileChain({
-      models: curatedModelsForRole(params.use.role),
+      models: narrowRoleModelsToProvider(
+        curatedModelsForRole(params.use.role),
+        params.use.provider,
+      ),
       cacheKey: params.compiled.cacheKey,
       where: params.where,
       aliasIndex: params.compiled.aliasIndex,

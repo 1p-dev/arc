@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
+import { ModelRoutingSchema } from "../../config/zod-schema.model-routing.js";
 import { resolveSubagentSpawnModelSelection } from "../model-selection.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { type RouteEvent, setRouteEventSink } from "./events.js";
@@ -1486,6 +1487,108 @@ describe("coding/research capability scope (built-in fallback)", () => {
     expect(route.source).toBe("rule");
     const chain = [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
     expect(chain).toEqual(CODERS);
+  });
+
+  // The operator's sanctioned "catalogue-graded role, one provider class"
+  // shape. Without it, a lane that must stay on one harness (a codex coding
+  // lane) could only be written as a hardcoded id list -- the exact rot the
+  // role form exists to avoid, and the reason 0 of mai's 22 rules used the
+  // role form at all.
+  it("a { role, provider } ref keeps the catalogue grading and narrows to one provider", () => {
+    freshStore();
+    const codexCoders = CODERS.filter((ref) => ref.startsWith("openai-codex/"));
+    expect(codexCoders.length).toBeGreaterThan(0);
+    // The control that the narrowing is doing something: the role alone is
+    // wider than the narrowed answer.
+    expect(CODERS.length).toBeGreaterThan(codexCoders.length);
+
+    writeRoutingTable({
+      rules: [
+        {
+          id: "codex-coding-role",
+          when: [{ provider: "scope", value: "coding" }],
+          use: { role: "coding", provider: "openai-codex" },
+        },
+      ],
+      default: { models: [SONNET] },
+    });
+    const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
+
+    expect(route.source).toBe("rule");
+    expect(route.matchedRuleId).toBe("codex-coding-role");
+    const chain = [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
+    // Order is the catalogue's, not the filter's.
+    expect(chain).toEqual(codexCoders);
+  });
+
+  it("a { role } ref with no provider is unchanged", () => {
+    freshStore();
+    writeRoutingTable({
+      rules: [
+        {
+          id: "plain-coding-role",
+          when: [{ provider: "scope", value: "coding" }],
+          use: { role: "coding" },
+        },
+      ],
+      default: { models: [SONNET] },
+    });
+    const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
+    const chain = [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
+    expect(chain).toEqual(CODERS);
+  });
+
+  // The empty-answer contract is the resolver's existing one, not a new
+  // outcome: an empty chain collapses the rule, which is announced once and
+  // ignored, and resolution carries on down the ladder -- here to the built-in
+  // capability fallback, which sits below operator rules and above the default.
+  it("a provider the role grades nothing for collapses the rule and resolution carries on", () => {
+    freshStore();
+    writeRoutingTable({
+      rules: [
+        {
+          id: "nowhere-coding-role",
+          when: [{ provider: "scope", value: "coding" }],
+          use: { role: "coding", provider: "no-such-provider" },
+        },
+      ],
+      default: { models: [SONNET] },
+    });
+    const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
+
+    expect(route.matchedRuleId).not.toBe("nowhere-coding-role");
+    expect(route.source).not.toBe("rule");
+    // The next rung down for a known scope is the capability fallback, so the
+    // answer is the coding role's flagship rather than the default chain.
+    expect(route.source).toBe("capability");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(CODERS[0]);
+  });
+
+  it("the strict write-boundary schema accepts { role, provider } and still rejects junk", () => {
+    expect(
+      ModelRoutingSchema.safeParse({
+        rules: [
+          {
+            id: "codex-coding-role",
+            when: [{ provider: "scope", value: "coding" }],
+            use: { role: "coding", provider: "openai-codex" },
+          },
+        ],
+      }).success,
+    ).toBe(true);
+    // Control: the union is still strict, so a stray key is refused rather
+    // than silently carried into the store.
+    expect(
+      ModelRoutingSchema.safeParse({
+        rules: [
+          {
+            id: "bad",
+            when: [],
+            use: { role: "coding", providerr: "openai-codex" },
+          },
+        ],
+      }).success,
+    ).toBe(false);
   });
 
   it("an unknown scope produces no capability route (falls through to default/platform)", () => {

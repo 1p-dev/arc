@@ -34,8 +34,19 @@ export type RoutingPredicate = {
  * `{ role }` resolves at compile time to the catalogue's models graded for that
  * role (flagship-first) — model-agnostic, so a capability route never pins
  * model ids and follows the catalogue as it changes.
+ *
+ * `provider` narrows that role to one provider class while keeping the models
+ * catalogue-graded: a lane that must run on one harness (a codex coding lane,
+ * say) could otherwise only be written as a hardcoded id list, which is the
+ * rot the role form exists to avoid. Filtering happens after the grading, so
+ * the order is the catalogue's. A provider with no graded model for the role
+ * leaves the ref with no usable models, reported and ignored exactly as an
+ * empty role is.
  */
-export type RoutingListRef = { list: string } | { models: string[] } | { role: string };
+export type RoutingListRef =
+  | { list: string }
+  | { models: string[] }
+  | { role: string; provider?: string };
 
 /** Named, reusable ordered model chain ("provider/model" strings; index 0 = primary). */
 export type RoutingList = {
