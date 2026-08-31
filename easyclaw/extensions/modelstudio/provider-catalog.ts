@@ -35,6 +35,21 @@ const MODELSTUDIO_MODEL_CATALOG: ReadonlyArray<ModelDefinitionConfig> = [
     maxTokens: 65_536,
   },
   {
+    // Qwen3.8-Flash-Next (public Aug 2026; production id qwen3.8-flash):
+    // Alibaba's cost-efficient flash tier, text+image input and a thinking mode,
+    // tuned for coding and office tasks -- ~$0.16/$0.47 per 1M on Model Studio.
+    // 262k native context (scales to ~1M via YaRN); set to the native served
+    // window here, raise once a live /v1/models probe of the configured key
+    // confirms the window on this endpoint (no local key to probe with).
+    id: "qwen3.8-flash-next",
+    name: "qwen3.8-flash-next",
+    reasoning: true,
+    input: ["text", "image"],
+    cost: MODELSTUDIO_DEFAULT_COST,
+    contextWindow: 262_144,
+    maxTokens: 65_536,
+  },
+  {
     id: "qwen3-max-2026-01-23",
     name: "qwen3-max-2026-01-23",
     reasoning: false,
