@@ -109,6 +109,23 @@ export type ProfileUsageStats = {
   usageCooldownUntil?: number;
   /** Why the usage cooldown was set (e.g. "meter", "burst") — for the UI/RPC. */
   usageCooldownReason?: string;
+  /**
+   * The earliest this account may be PROBED again: a floor the provider itself
+   * stated, taken from a 429's `Retry-After`.
+   *
+   * The cooldown above says when the account is expected back. This says how
+   * often we are allowed to go and check, which is a different question and the
+   * one that was unanswered. The in-memory probe throttle keyed by provider
+   * (`_probeThrottleInternals`) does not survive a restart and does not see the
+   * account at all, so a caller that retries the whole walk -- the passthrough
+   * lane retrying a ModelFallbackFailureError -- bought a fresh probe on every
+   * attempt. Measured on mai 2026-08-31: ~12 probe+429 pairs in 80 seconds
+   * against a provider that had answered `retryAfter=86400s` each time.
+   *
+   * Absent means "no floor recorded": probing follows the existing rules. This
+   * field only ever WITHHOLDS a probe, never authorises one.
+   */
+  nextProbeAt?: number;
   /** Provider refresh backoff/suppression for the current OAuth credential. */
   oauthRefreshFailure?: OAuthRefreshFailureState;
 };

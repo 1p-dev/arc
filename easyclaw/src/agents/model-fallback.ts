@@ -25,8 +25,11 @@ import { sanitizeForLog } from "../terminal/ansi.js";
 import { abortLogFields, makeAbortReason } from "./abort-reason.js";
 import {
   ensureAuthProfileStore,
+  everyProfileInsideProbeFloor,
+  everyProfileUnderProviderStatedUsageWindow,
   formatUsageCooldownMessage,
   getSoonestCooldownExpiry,
+  getSoonestProbeFloor,
   isProfileInCooldown,
   listActiveUsageCooldowns,
   resolveProfilesUnavailableReason,
@@ -955,6 +958,49 @@ function resolveCooldownDecision(params: {
   authStore: ReturnType<typeof ensureAuthProfileStore>;
   profileIds: string[];
 }): CooldownDecision {
+  // The provider's own floor, ahead of every other consideration that could
+  // authorise a live request while all accounts are cooled.
+  //
+  // The existing throttle is in memory and keyed by provider+agentDir, so it
+  // cannot survive a restart and cannot see an account. Neither limitation
+  // mattered until a caller began retrying the whole walk: the passthrough
+  // lane's ModelFallbackFailureError retry re-enters here, and each entry was
+  // a fresh chance to probe. Live on mai 2026-08-31, 10:14:19-10:15:40: about
+  // a dozen `probe_cooldown_candidate` + `429 retryAfter=86400s` pairs in 80
+  // seconds, asking a provider that had just said "not for a day" -- while the
+  // store already held the answer (weekly-limit, resets 24 September).
+  //
+  // A probe still happens: one per account per floor window, which is what
+  // catching an early recovery actually needs. `everyProfileInsideProbeFloor`
+  // fails open on a missing or lapsed floor, so nothing here can withhold a
+  // request that today's code would make for any other reason.
+  const probeFloorClosed = everyProfileInsideProbeFloor(
+    params.authStore,
+    params.profileIds,
+    params.now,
+  );
+  const declineForProbeFloor = (reason: FailoverReason): CooldownDecision => {
+    const until = getSoonestProbeFloor(params.authStore, params.profileIds);
+    // Carry the same account detail the ordinary cooldown skip carries. A
+    // declined probe is still a candidate the user never got, so the record it
+    // leaves must name WHO is limited and WHEN they return -- otherwise a walk
+    // where every candidate declined would aggregate into a terminal error that
+    // mentions no account at all, which is worse copy than the one we replaced.
+    const usageDetail = formatUsageCooldownMessage({
+      providerLabel: providerDisplayName(params.candidate.provider),
+      cooldowns: listActiveUsageCooldowns(params.authStore, params.profileIds, params.now),
+      now: params.now,
+    });
+    const floorPhrase =
+      `Provider ${params.candidate.provider} asked us not to retry before ` +
+      `${until !== null ? new Date(until).toISOString() : "its stated retry time"}`;
+    return {
+      type: "skip",
+      reason,
+      error: usageDetail ? `${floorPhrase}: ${usageDetail}` : floorPhrase,
+    };
+  };
+
   const shouldProbe = shouldProbePrimaryDuringCooldown({
     isPrimary: params.isPrimary,
     hasFallbackCandidates: params.hasFallbackCandidates,
@@ -991,7 +1037,9 @@ function resolveCooldownDecision(params: {
       !params.hasFallbackCandidates &&
       isProbeThrottleOpen(params.now, params.probeThrottleKey);
     if (params.isPrimary && (shouldProbe || shouldProbeSingleProviderBilling)) {
-      return { type: "attempt", reason: inferredReason, markProbe: true };
+      return probeFloorClosed
+        ? declineForProbeFloor(inferredReason)
+        : { type: "attempt", reason: inferredReason, markProbe: true };
     }
     return {
       type: "skip",
@@ -1003,9 +1051,29 @@ function resolveCooldownDecision(params: {
   // For primary: try when requested model or when probe allows.
   // For same-provider fallbacks: only relax cooldown on transient provider
   // limits, which are often model-scoped and can recover on a sibling model.
+  //
+  // "Often model-scoped" is the whole justification for that hop, and it is
+  // false for one case the reason vocabulary cannot express on its own: every
+  // account cooled by a window the PROVIDER stated about the account. A maxed
+  // weekly limit blocks every model equally, so the sibling can only re-walk
+  // the same accounts and collect the same refusal. `resolveProfilesUnavailableReason`
+  // scores a deliberate usage cooldown as `rate_limit` (usage.ts), which is
+  // right for what it answers -- "why is nothing usable" -- but leaves this
+  // decision unable to see the difference between a throttle worth a sibling
+  // and a ceiling that is not. So ask the store the narrower question the
+  // accounts already recorded at mark time.
+  //
+  // Measured on 2026-08-31: with every ChatGPT account under a weekly window 24 days out, the primary skipped instantly
+  // and the same-provider sibling `gpt-5.6-terra` still dispatched, costing
+  // 213.7 s of provider calls before failing with the message the primary had
+  // already produced in 195 ms.
+  const siblingCannotEscapeAccountWideCeiling =
+    !params.isPrimary &&
+    everyProfileUnderProviderStatedUsageWindow(params.authStore, params.profileIds, params.now);
   const shouldAttemptDespiteCooldown =
     (params.isPrimary && (!params.requestedModel || shouldProbe)) ||
     (!params.isPrimary &&
+      !siblingCannotEscapeAccountWideCeiling &&
       (inferredReason === "rate_limit" ||
         inferredReason === "overloaded" ||
         inferredReason === "unknown"));
@@ -1025,6 +1093,10 @@ function resolveCooldownDecision(params: {
         ? `Provider ${params.candidate.provider} is in cooldown: ${usageDetail}`
         : `Provider ${params.candidate.provider} is in cooldown (all profiles unavailable)`,
     };
+  }
+
+  if (probeFloorClosed) {
+    return declineForProbeFloor(inferredReason);
   }
 
   return {

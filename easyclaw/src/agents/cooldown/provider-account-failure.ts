@@ -6,6 +6,7 @@ import {
   type AuthProfileFailureReason,
   type AuthProfileStore,
   markAuthProfileFailure,
+  markProfileProbeFloor,
 } from "../auth-profiles.js";
 import { describeFailoverError } from "../failover-error.js";
 import { classifyFailoverReason, type FailoverReason } from "../pi-embedded-helpers.js";
@@ -60,13 +61,25 @@ export type ProviderAccountFailureReporter = {
 
 const reporterDeps = {
   markAuthProfileFailure,
+  markProfileProbeFloor,
   noteGenuineProviderRateLimitAsync,
 };
+
+/**
+ * The shortest probe floor we will record, so a provider answering
+ * `Retry-After: 0` (or a second) cannot re-authorise the every-request probing
+ * this floor exists to stop. Deliberately the same 30 s as the in-memory
+ * per-provider throttle (`_probeThrottleInternals.MIN_PROBE_INTERVAL_MS`);
+ * `agents/model-fallback.probe-floor.test.ts` pins the two equal.
+ */
+export const MIN_PROBE_FLOOR_MS = 30_000;
 
 export const providerAccountFailureTesting = {
   setDepsForTest(overrides: Partial<typeof reporterDeps> | null) {
     reporterDeps.markAuthProfileFailure =
       overrides?.markAuthProfileFailure ?? markAuthProfileFailure;
+    reporterDeps.markProfileProbeFloor =
+      overrides?.markProfileProbeFloor ?? markProfileProbeFloor;
     reporterDeps.noteGenuineProviderRateLimitAsync =
       overrides?.noteGenuineProviderRateLimitAsync ?? noteGenuineProviderRateLimitAsync;
   },
@@ -122,6 +135,30 @@ async function recordProviderAccountFailure(
       })
       .catch(() => {
         // Failure bookkeeping is best-effort and must not mask the provider error.
+      });
+  }
+
+  // The provider told us when to come back; record it against THIS account so
+  // the probe path honours it however many callers retry the walk above us.
+  // Only on a genuine account limit -- a transient throttle keeps today's
+  // probing, and an injected fault has already returned without writing.
+  const retryAfterMs = describeFailoverError(error).retryAfterMs;
+  if (
+    verdict.genuineRateLimit &&
+    typeof retryAfterMs === "number" &&
+    Number.isFinite(retryAfterMs) &&
+    retryAfterMs > 0
+  ) {
+    const now = params.now?.() ?? Date.now();
+    await reporterDeps
+      .markProfileProbeFloor({
+        store: params.store,
+        profileId,
+        until: now + Math.max(retryAfterMs, MIN_PROBE_FLOOR_MS),
+        agentDir: params.agentDir,
+      })
+      .catch(() => {
+        // Fail open: an unrecorded floor costs a probe, never a request.
       });
   }
 

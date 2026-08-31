@@ -5,10 +5,20 @@ import type { OpenClawConfig } from "../config/config.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 
 // Mock auth-profiles module — must be before importing model-fallback
+// This mock BLANKS the module rather than spreading the original, which is
+// deliberate -- the suite drives the cooldown decision by choosing what the
+// store layer answers. The cost is that it goes stale the moment
+// model-fallback.ts imports a name that is not listed here, and vitest then
+// fails every case with "No <name> export is defined on the mock". The three
+// store readers below answer the value that means "nothing recorded", so this
+// suite keeps testing exactly what it tested before they existed.
 vi.mock("./auth-profiles.js", () => ({
   ensureAuthProfileStore: vi.fn(),
+  everyProfileInsideProbeFloor: vi.fn(() => false),
+  everyProfileUnderProviderStatedUsageWindow: vi.fn(() => false),
   formatUsageCooldownMessage: vi.fn(() => null),
   getSoonestCooldownExpiry: vi.fn(),
+  getSoonestProbeFloor: vi.fn(() => null),
   isProfileInCooldown: vi.fn(),
   listActiveUsageCooldowns: vi.fn(() => []),
   resolveProfilesUnavailableReason: vi.fn(),

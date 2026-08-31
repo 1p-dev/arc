@@ -2,6 +2,7 @@ import {
   hasTerminalOAuthRefreshEvidence,
   isAccountUsable,
   isAuthCooldownBypassedProvider,
+  isProviderStatedUsageCooldownActive,
   isUsageCooldownActive,
   resolveAccountAvailability,
   resolveUnusableUntil,
@@ -293,6 +294,15 @@ function usageCooldownReasonLabel(reason: string | undefined): string {
   return (reason && USAGE_COOLDOWN_REASON_LABELS[reason]) || "usage limit";
 }
 
+
+/**
+ * One user-facing sentence naming WHO is usage-limited and WHEN it resets,
+ * e.g. `Your Claude account (<signed-in email>) hit its 5-hour usage limit;
+ * it is usable again in about 25 minutes (09:55 UTC).` -- instead of an opaque
+ * "provider is not available". Relative time first because the gateway clock's
+ * timezone is not the user's; the absolute time is pinned as UTC. Returns null
+ * when nothing is usage-cooled (callers fall back to their generic copy).
+ */
 function formatApproxDelay(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));
   if (minutes < 90) {
@@ -306,14 +316,6 @@ function formatApproxDelay(ms: number): string {
   return `${days} day${days === 1 ? "" : "s"}`;
 }
 
-/**
- * One user-facing sentence naming WHO is usage-limited and WHEN it resets,
- * e.g. `Your Claude account (<signed-in email>) hit its 5-hour usage limit;
- * it is usable again in about 25 minutes (09:55 UTC).` -- instead of an opaque
- * "provider is not available". Relative time first because the gateway clock's
- * timezone is not the user's; the absolute time is pinned as UTC. Returns null
- * when nothing is usage-cooled (callers fall back to their generic copy).
- */
 export function formatUsageCooldownMessage(params: {
   /** Display label for the provider, e.g. "Claude" (pass providerDisplayName). */
   providerLabel: string;
@@ -335,6 +337,136 @@ export function formatUsageCooldownMessage(params: {
   }
   const labels = cooldowns.map((c) => c.accountLabel).join(", ");
   return `All ${cooldowns.length} ${providerLabel} accounts (${labels}) hit their usage limits; the first is ${resetPhrase}.`;
+}
+
+/**
+ * The soonest recorded probe floor among these accounts, or null when none of
+ * them carries one. Used for the "declined, until X" decision log line.
+ */
+export function getSoonestProbeFloor(store: AuthProfileStore, profileIds: string[]): number | null {
+  let soonest: number | null = null;
+  for (const profileId of profileIds) {
+    const at = store.usageStats?.[profileId]?.nextProbeAt;
+    if (typeof at !== "number" || !Number.isFinite(at) || at <= 0) {
+      continue;
+    }
+    if (soonest === null || at < soonest) {
+      soonest = at;
+    }
+  }
+  return soonest;
+}
+
+/**
+ * Is EVERY one of these accounts still inside a probe floor the PROVIDER set?
+ *
+ * A probe exists to catch recovery that arrives before the recorded reset, so
+ * it is worth a real request -- once per floor window. What it is not worth is
+ * one request per caller: the passthrough lane retries a failed walk, each
+ * retry re-entered the walk, and each entry bought another probe, so a provider
+ * that had said `Retry-After: 86400` was asked a dozen times in 80 seconds.
+ *
+ * The floor is per ACCOUNT and on disk, which is what makes this survive both a
+ * restart and a caller that knows nothing about probing. One account whose
+ * floor has lapsed (or was never recorded) is enough to allow the probe: the
+ * point is to find the account that came back early, and the answer to "may I
+ * ask?" defaults to yes.
+ */
+export function everyProfileInsideProbeFloor(
+  store: AuthProfileStore,
+  profileIds: string[],
+  now?: number,
+): boolean {
+  if (profileIds.length === 0) {
+    return false;
+  }
+  const ts = now ?? Date.now();
+  return profileIds.every((profileId) => {
+    const at = store.usageStats?.[profileId]?.nextProbeAt;
+    return typeof at === "number" && Number.isFinite(at) && at > ts;
+  });
+}
+
+/**
+ * Record the earliest this account may be probed again, from a provider's own
+ * `Retry-After`. Extend-only, like the usage cooldown: a shorter floor never
+ * shortens a longer one, so concurrent writers compose to the same answer.
+ *
+ * Deliberately NOT capped by the account's `usageCooldownUntil`. The cooldown
+ * is when we expect the account back; the floor is when the provider is willing
+ * to be asked. Capping the floor at the cooldown would forbid exactly the early
+ * recovery the probe exists to find (live: retryAfter 1 day, reset 24 days).
+ */
+export async function markProfileProbeFloor(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  until: number;
+  agentDir?: string;
+}): Promise<void> {
+  const { store, profileId, until, agentDir } = params;
+  if (typeof until !== "number" || !Number.isFinite(until) || until <= 0) {
+    return;
+  }
+  if (!store.profiles[profileId]) {
+    return;
+  }
+
+  const applyExtend = (existing: ProfileUsageStats | undefined): ProfileUsageStats => {
+    const current = existing?.nextProbeAt;
+    if (typeof current === "number" && Number.isFinite(current) && current >= until) {
+      return existing ?? {};
+    }
+    return { ...existing, nextProbeAt: until };
+  };
+
+  const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
+    agentDir,
+    updater: (freshStore) => {
+      if (!freshStore.profiles[profileId]) {
+        return false;
+      }
+      updateUsageStatsEntry(freshStore, profileId, applyExtend);
+      return true;
+    },
+  });
+  if (updated) {
+    store.usageStats = updated.usageStats;
+    return;
+  }
+  if (!store.profiles[profileId]) {
+    return;
+  }
+  updateUsageStatsEntry(store, profileId, applyExtend);
+}
+
+/**
+ * Is EVERY one of these accounts sitting under a provider-stated, account-wide
+ * usage window that has not reset yet?
+ *
+ * Asked by the failover walk before it dispatches a SIBLING MODEL of the same
+ * provider. That hop exists because a transient throttle is often model-scoped,
+ * so another model on the same accounts can still answer. An account-wide usage
+ * window is the opposite: the provider stated a limit about the ACCOUNT, so
+ * every model on it is equally blocked and the hop can only buy a full round of
+ * doomed HTTP calls (measured on mai, 2026-08-31: 213.7 s for one such hop, one
+ * account walk per candidate, with the reset 24 days out).
+ *
+ * Every half of this fails towards today's behaviour, because the answer gates
+ * whether work is SKIPPED: no profiles, a profile with no active window, or a
+ * window whose reason nobody recorded all answer false and the walk still tries.
+ */
+export function everyProfileUnderProviderStatedUsageWindow(
+  store: AuthProfileStore,
+  profileIds: string[],
+  now?: number,
+): boolean {
+  if (profileIds.length === 0) {
+    return false;
+  }
+  const ts = now ?? Date.now();
+  return profileIds.every((profileId) =>
+    isProviderStatedUsageCooldownActive(store.usageStats?.[profileId], ts),
+  );
 }
 
 /**
@@ -424,6 +556,19 @@ export function clearExpiredCooldowns(store: AuthProfileStore, now?: number): bo
     if (usageCooldownExpired) {
       stats.usageCooldownUntil = undefined;
       stats.usageCooldownReason = undefined;
+      profileMutated = true;
+    }
+    // The probe floor expires on its own clock, independently of every window
+    // above it: the provider's Retry-After is usually far SHORTER than the
+    // reset it accompanies, and leaving a lapsed floor on disk would make the
+    // record read as though probing were still withheld.
+    if (
+      typeof stats.nextProbeAt === "number" &&
+      Number.isFinite(stats.nextProbeAt) &&
+      stats.nextProbeAt > 0 &&
+      ts >= stats.nextProbeAt
+    ) {
+      stats.nextProbeAt = undefined;
       profileMutated = true;
     }
 
@@ -819,6 +964,7 @@ export async function clearAuthProfileCooldown(params: {
         resetUsageStats(existing, {
           usageCooldownUntil: undefined,
           usageCooldownReason: undefined,
+          nextProbeAt: undefined,
         }),
       );
       return true;
@@ -833,7 +979,11 @@ export async function clearAuthProfileCooldown(params: {
   }
 
   updateUsageStatsEntry(store, profileId, (existing) =>
-    resetUsageStats(existing, { usageCooldownUntil: undefined, usageCooldownReason: undefined }),
+    resetUsageStats(existing, {
+      usageCooldownUntil: undefined,
+      usageCooldownReason: undefined,
+      nextProbeAt: undefined,
+    }),
   );
 }
 
@@ -911,10 +1061,14 @@ export async function clearProfileUsageCooldown(params: {
   agentDir?: string;
 }): Promise<void> {
   const { store, profileId, agentDir } = params;
+  // The operator's explicit "try it again now" lifts the provider's probe floor
+  // too: withholding a probe after being told to retry is the lockout this
+  // whole mechanism must never create.
   const clear = (existing: ProfileUsageStats | undefined): ProfileUsageStats => ({
     ...existing,
     usageCooldownUntil: undefined,
     usageCooldownReason: undefined,
+    nextProbeAt: undefined,
   });
   const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
     agentDir,

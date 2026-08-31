@@ -1,3 +1,4 @@
+import { BURST_USAGE_COOLDOWN_REASON } from "../../../canon/availability.js";
 import type { CooldownContext, CooldownDecision, CooldownStrategy } from "../types.js";
 
 /**
@@ -30,7 +31,10 @@ export const genericStrategy: CooldownStrategy = {
     }
     return {
       until: ctx.now + GENERIC_COOLDOWN_MS,
-      reason: "rate-limit-burst",
+      // Canon owns this string: the failover walk reads it to tell an inferred
+      // burst floor from a window the provider stated, so the two sides must
+      // never be two literals that drift.
+      reason: BURST_USAGE_COOLDOWN_REASON,
     };
   },
 };

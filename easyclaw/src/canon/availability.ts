@@ -302,6 +302,63 @@ export function isUsageCooldownActive(
 }
 
 /**
+ * The reason the generic (no-meter) strategy writes when a burst of genuine
+ * rate-limits trips a flat cooldown. Owned here because two sides read it: the
+ * strategy that WRITES it (`agents/cooldown/strategies/generic.ts`) and the
+ * failover walk that must tell it apart from a provider-stated window.
+ */
+export const BURST_USAGE_COOLDOWN_REASON = "rate-limit-burst";
+
+/**
+ * Does this recorded `usageCooldownReason` denote a window the PROVIDER stated,
+ * rather than a floor we inferred ourselves?
+ *
+ * The two producers record the difference at mark time, which is the fact this
+ * predicate reads -- never a duration heuristic, because "long" and
+ * "account-wide" are different things and only one of them is knowable:
+ *
+ * - `strategies/usage-meter.ts` cools until a maxed account-wide window's own
+ *   `resetAt` and names it `reasonForWindow(label)` -> `<label>-limit`
+ *   ("weekly-limit", "5h-limit", "usage-limit"). The provider said so, and it
+ *   said so about the ACCOUNT, not about one model.
+ * - `strategies/generic.ts` cannot see a meter at all. It infers a flat hour
+ *   from a burst and names it `rate-limit-burst`. That is our guess about a
+ *   throttle, and a throttle really can be model-scoped.
+ *
+ * Unknown and absent reasons answer FALSE. Every caller uses this to decide
+ * whether to SKIP work, so the unknown case must keep today's behaviour (try)
+ * rather than invent a skip from a reason nobody wrote.
+ */
+export function isProviderStatedUsageWindowReason(reason: string | undefined): boolean {
+  if (typeof reason !== "string") {
+    return false;
+  }
+  const normalized = reason.trim().toLowerCase();
+  if (normalized === BURST_USAGE_COOLDOWN_REASON) {
+    return false;
+  }
+  return normalized.endsWith("-limit");
+}
+
+/**
+ * Is this account cooled by a provider-stated, account-wide usage window that
+ * has not yet reset? Both halves are required: an active `usageCooldownUntil`
+ * AND a reason recording that the provider stated the window.
+ *
+ * This is the question "would a DIFFERENT model on this same account help?" --
+ * and for an account-wide window the answer is no, whoever asks.
+ */
+export function isProviderStatedUsageCooldownActive(
+  stats: Pick<AvailabilityStats, "usageCooldownUntil" | "usageCooldownReason"> | undefined,
+  now: number,
+): boolean {
+  return (
+    isUsageCooldownActive(stats, now) &&
+    isProviderStatedUsageWindowReason(stats?.usageCooldownReason)
+  );
+}
+
+/**
  * Provider-level availability as the pure join over its accounts' verdicts
  * (ruling 23's choosing surfaces ask one question per provider; this is the
  * one derivation every surface shares instead of composing its own):
