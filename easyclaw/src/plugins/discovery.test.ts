@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  BUNDLED_PLUGIN_METADATA,
+  type GeneratedBundledPluginMetadata,
+} from "./bundled-plugin-metadata.js";
 import { clearPluginDiscoveryCache, discoverOpenClawPlugins } from "./discovery.js";
 import {
   cleanupTrackedTempDirs,
@@ -751,5 +755,114 @@ describe("discoverOpenClawPlugins", () => {
 
     expect(first.candidates.map((candidate) => candidate.idHint)).toEqual(["alpha", "beta"]);
     expect(second.candidates.map((candidate) => candidate.idHint)).toEqual(["beta", "alpha"]);
+  });
+});
+
+// A bundled plugin root that is missing some of the known bundled plugins used
+// to answer with a smaller plugin list and NO diagnostics, which is
+// indistinguishable from a healthy root (the observed case: a dev checkout's
+// dist-runtime/ holding 78 of 80, easy-models and email absent, diagnostics
+// empty). The first and fourth cases below are the pins -- both fail against
+// the unfixed discovery walk. The second and third are controls: they pass with
+// the fix reverted, and they are what stops the fix from shouting at every
+// fixture root.
+describe("bundled plugin root completeness diagnostics", () => {
+  function materialiseBundledEntry(root: string, entry: GeneratedBundledPluginMetadata) {
+    const dir = path.join(root, entry.dirName);
+    mkdirSafe(dir);
+    const built = path.resolve(dir, entry.source.built);
+    mkdirSafe(path.dirname(built));
+    fs.writeFileSync(built, "export default {}", "utf-8");
+    return dir;
+  }
+
+  function discoverWithBundledRoot(bundledRoot: string, stateDir: string) {
+    return discoverOpenClawPlugins({
+      cache: false,
+      env: {
+        OPENCLAW_STATE_DIR: stateDir,
+        OPENCLAW_HOME: undefined,
+        OPENCLAW_BUNDLED_PLUGINS_DIR: bundledRoot,
+      },
+    });
+  }
+
+  function missingDirDiagnostics(diagnostics: Array<{ message: string }>) {
+    return diagnostics.filter((entry) =>
+      entry.message.includes("bundled plugin directory missing from bundled plugin root"),
+    );
+  }
+
+  it("names every bundled plugin directory missing from a partially populated root", () => {
+    const stateDir = makeTempDir();
+    const bundledRoot = path.join(stateDir, "dist-runtime", "extensions");
+    mkdirSafe(bundledRoot);
+    const [present, absent] = BUNDLED_PLUGIN_METADATA;
+    expect(present).toBeDefined();
+    expect(absent).toBeDefined();
+    materialiseBundledEntry(bundledRoot, present as GeneratedBundledPluginMetadata);
+
+    const result = discoverWithBundledRoot(bundledRoot, stateDir);
+
+    // Positive control: the one plugin that IS staged is discovered, so the
+    // fixture is a working bundled root rather than an inert directory.
+    expect(result.candidates.map((candidate) => candidate.idHint)).toContain(present?.idHint);
+
+    const missing = missingDirDiagnostics(result.diagnostics);
+    expect(missing).toHaveLength(BUNDLED_PLUGIN_METADATA.length - 1);
+    const forAbsent = missing.find((entry) =>
+      entry.message.includes(path.join(bundledRoot, absent?.dirName ?? "")),
+    );
+    expect(forAbsent).toBeDefined();
+    expect(forAbsent?.message).toContain(
+      `root holds 1 of ${BUNDLED_PLUGIN_METADATA.length} known bundled plugins`,
+    );
+  });
+
+  it("stays silent when the bundled root holds every known bundled plugin", () => {
+    const stateDir = makeTempDir();
+    const bundledRoot = path.join(stateDir, "dist", "extensions");
+    mkdirSafe(bundledRoot);
+    for (const entry of BUNDLED_PLUGIN_METADATA) {
+      materialiseBundledEntry(bundledRoot, entry);
+    }
+
+    const result = discoverWithBundledRoot(bundledRoot, stateDir);
+
+    expect(result.candidates).toHaveLength(BUNDLED_PLUGIN_METADATA.length);
+    expect(missingDirDiagnostics(result.diagnostics)).toEqual([]);
+  });
+
+  it("stays silent for a root that holds none of the known bundled plugins", () => {
+    const stateDir = makeTempDir();
+    const bundledRoot = path.join(stateDir, "custom", "extensions");
+    mkdirSafe(bundledRoot);
+    fs.writeFileSync(path.join(bundledRoot, "solo.ts"), "export default {}", "utf-8");
+
+    const result = discoverWithBundledRoot(bundledRoot, stateDir);
+
+    expect(result.candidates.map((candidate) => candidate.idHint)).toEqual(["solo"]);
+    expect(missingDirDiagnostics(result.diagnostics)).toEqual([]);
+  });
+
+  it("names a staged bundled directory whose entry file is absent", () => {
+    const stateDir = makeTempDir();
+    const bundledRoot = path.join(stateDir, "dist-runtime", "extensions");
+    mkdirSafe(bundledRoot);
+    const [present, hollow] = BUNDLED_PLUGIN_METADATA;
+    materialiseBundledEntry(bundledRoot, present as GeneratedBundledPluginMetadata);
+    const hollowDir = path.join(bundledRoot, hollow?.dirName ?? "");
+    mkdirSafe(hollowDir);
+
+    const result = discoverWithBundledRoot(bundledRoot, stateDir);
+
+    const entryDiagnostic = result.diagnostics.find(
+      (entry) =>
+        entry.message.includes("bundled plugin entry not found") &&
+        entry.message.includes(hollowDir),
+    );
+    expect(entryDiagnostic).toBeDefined();
+    expect(entryDiagnostic?.level).toBe("warn");
+    expect(result.candidates.map((candidate) => candidate.idHint)).not.toContain(hollow?.idHint);
   });
 });

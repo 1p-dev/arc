@@ -5,6 +5,7 @@ import { resolveUserPath } from "../utils.js";
 import { detectBundleManifestFormat, loadBundleManifest } from "./bundle-manifest.js";
 import {
   BUNDLED_PLUGIN_METADATA,
+  type GeneratedBundledPluginMetadata,
   resolveBundledPluginGeneratedPath,
 } from "./bundled-plugin-metadata.js";
 import {
@@ -799,14 +800,45 @@ function discoverBundledMetadataInDirectory(params: {
   }
 
   const coveredDirectories = new Set<string>();
+  const presentEntries: GeneratedBundledPluginMetadata[] = [];
+  const missingEntries: GeneratedBundledPluginMetadata[] = [];
   for (const entry of BUNDLED_PLUGIN_METADATA) {
-    const rootDir = path.join(params.dir, entry.dirName);
-    if (!fs.existsSync(rootDir)) {
-      continue;
+    if (fs.existsSync(path.join(params.dir, entry.dirName))) {
+      presentEntries.push(entry);
+    } else {
+      missingEntries.push(entry);
     }
+  }
+
+  // A bundled plugin root that holds SOME of the known bundled plugins but not
+  // all of them is stale or incomplete (a dev checkout's dist-runtime/ staged
+  // before the newest extensions existed, a half-copied image layer). Reporting
+  // the absent ones by name is the only thing that separates that from a
+  // healthy root: the answer is otherwise a smaller plugin count with no
+  // diagnostics at all. A root holding NONE of them is not a metadata-shaped
+  // bundled root (a test fixture, an operator override) and says nothing.
+  if (presentEntries.length > 0) {
+    for (const entry of missingEntries) {
+      params.diagnostics.push({
+        level: "warn",
+        pluginId: entry.manifest.id,
+        source: path.join(params.dir, entry.dirName),
+        message: `bundled plugin directory missing from bundled plugin root: ${path.join(params.dir, entry.dirName)} (root holds ${presentEntries.length} of ${BUNDLED_PLUGIN_METADATA.length} known bundled plugins; rebuild or remove the stale root)`,
+      });
+    }
+  }
+
+  for (const entry of presentEntries) {
+    const rootDir = path.join(params.dir, entry.dirName);
     coveredDirectories.add(entry.dirName);
     const source = resolveBundledPluginGeneratedPath(rootDir, entry.source);
     if (!source) {
+      params.diagnostics.push({
+        level: "warn",
+        pluginId: entry.manifest.id,
+        source: rootDir,
+        message: `bundled plugin entry not found: ${rootDir} (looked for "${entry.source.built}" and "${entry.source.source}"); the directory is present but cannot be loaded`,
+      });
       continue;
     }
     const setupSource = resolveBundledPluginGeneratedPath(rootDir, entry.setupSource);
