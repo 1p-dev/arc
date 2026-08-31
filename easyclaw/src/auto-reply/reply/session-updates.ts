@@ -4,6 +4,7 @@ import path from "node:path";
 import { resolveUserTimezone } from "../../agents/date-time.js";
 import { buildWorkspaceSkillSnapshot } from "../../agents/skills.js";
 import { ensureSkillsWatcher, getSkillsSnapshotVersion } from "../../agents/skills/refresh.js";
+import { isSkillsSnapshotStale } from "../../agents/skills/session-snapshot-policy.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
   createConservativeSessionTokenUsage,
@@ -197,8 +198,25 @@ export async function ensureSkillSnapshot(params: {
   const projectSkills = resolveSessionProjectSkillsContext({ cfg, sessionKey });
   const snapshotVersion = getSkillsSnapshotVersion(workspaceDir);
   ensureSkillsWatcher({ workspaceDir, config: cfg });
-  const shouldRefreshSnapshot =
-    snapshotVersion > 0 && (nextEntry?.skillsSnapshot?.version ?? 0) < snapshotVersion;
+  // One builder for all three sites, so the project a snapshot is stamped with
+  // is by construction the project whose library was read into it.
+  const buildSnapshot = () =>
+    buildWorkspaceSkillSnapshot(workspaceDir, {
+      config: cfg,
+      skillFilter,
+      eligibility: { remote: remoteEligibility },
+      snapshotVersion,
+      projectSkillsDir: projectSkills?.skillsDir,
+      projectId: projectSkills?.projectId,
+    });
+  // #657: the project is half the cache key. `projectSkills` is resolved above
+  // on every turn regardless, so this adds a string comparison to the per-turn
+  // path and no filesystem work.
+  const shouldRefreshSnapshot = isSkillsSnapshotStale({
+    snapshot: nextEntry?.skillsSnapshot,
+    snapshotVersion,
+    projectId: projectSkills?.projectId,
+  });
 
   if (isFirstTurnInSession && sessionStore && sessionKey) {
     const current = nextEntry ??
@@ -208,13 +226,7 @@ export async function ensureSkillSnapshot(params: {
       };
     const skillSnapshot =
       isFirstTurnInSession || !current.skillsSnapshot || shouldRefreshSnapshot
-        ? buildWorkspaceSkillSnapshot(workspaceDir, {
-            config: cfg,
-            skillFilter,
-            eligibility: { remote: remoteEligibility },
-            snapshotVersion,
-            projectSkillsDir: projectSkills?.skillsDir,
-          })
+        ? buildSnapshot()
         : current.skillsSnapshot;
     nextEntry = {
       ...current,
@@ -228,23 +240,8 @@ export async function ensureSkillSnapshot(params: {
   }
 
   const skillsSnapshot = shouldRefreshSnapshot
-    ? buildWorkspaceSkillSnapshot(workspaceDir, {
-        config: cfg,
-        skillFilter,
-        eligibility: { remote: remoteEligibility },
-        snapshotVersion,
-        projectSkillsDir: projectSkills?.skillsDir,
-      })
-    : (nextEntry?.skillsSnapshot ??
-      (isFirstTurnInSession
-        ? undefined
-        : buildWorkspaceSkillSnapshot(workspaceDir, {
-            config: cfg,
-            skillFilter,
-            eligibility: { remote: remoteEligibility },
-            snapshotVersion,
-            projectSkillsDir: projectSkills?.skillsDir,
-          })));
+    ? buildSnapshot()
+    : (nextEntry?.skillsSnapshot ?? (isFirstTurnInSession ? undefined : buildSnapshot()));
   if (
     skillsSnapshot &&
     sessionStore &&

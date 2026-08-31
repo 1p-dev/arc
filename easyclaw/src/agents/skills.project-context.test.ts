@@ -2,7 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildWorkspaceSkillCommandSpecs, loadWorkspaceSkillEntries } from "./skills.js";
+import {
+  buildWorkspaceSkillCommandSpecs,
+  buildWorkspaceSkillSnapshot,
+  loadWorkspaceSkillEntries,
+} from "./skills.js";
 
 const roots: string[] = [];
 
@@ -40,5 +44,37 @@ describe("native project skill loading", () => {
     expect(buildWorkspaceSkillCommandSpecs(workspace, { projectSkillsDir: projectSkills })).toEqual(
       expect.arrayContaining([expect.objectContaining({ skillName: "project-command" })]),
     );
+  });
+});
+
+describe("the snapshot's project stamp (#657)", () => {
+  // The stamp is the cache key a session's next turn is compared against, so a
+  // snapshot must never claim a project whose skills are not in it.
+  function workspaceWithProject(): { workspace: string; projectSkills: string } {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "snapshot-project-stamp-"));
+    roots.push(root);
+    const workspace = path.join(root, "workspace");
+    const projectSkills = path.join(root, "project", "skills");
+    writeSkill(path.join(workspace, "skills"), "workspace-only", "WORKSPACE");
+    writeSkill(projectSkills, "project-only", "PROJECT");
+    return { workspace, projectSkills };
+  }
+
+  it("records the project whose library it read", () => {
+    const { workspace, projectSkills } = workspaceWithProject();
+    const snapshot = buildWorkspaceSkillSnapshot(workspace, {
+      projectSkillsDir: projectSkills,
+      projectId: "project-42",
+    });
+    expect(snapshot.projectId).toBe("project-42");
+    expect(snapshot.prompt).toContain("project-only");
+  });
+
+  it("records nothing when no project library was read, whatever id it is handed", () => {
+    const { workspace } = workspaceWithProject();
+    const snapshot = buildWorkspaceSkillSnapshot(workspace, { projectId: "project-42" });
+    expect(snapshot.projectId).toBeUndefined();
+    expect(snapshot.prompt).toContain("workspace-only");
+    expect(snapshot.prompt).not.toContain("project-only");
   });
 });

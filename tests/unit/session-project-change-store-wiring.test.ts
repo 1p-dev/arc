@@ -136,16 +136,21 @@ describe("changeSessionProject against the real session store (#650)", () => {
     // Loaded TOOLS are untouched by a project change, so the snapshot's copy of
     // them is still the live truth and must survive this same write.
     expect(entry?.loadedTools).toEqual(["oc_cron"]);
-    // Pinned as it IS, not as intended. `skillsSnapshot` is NOT a field the
-    // live row owns: the reply lifecycle legitimately originates and refreshes
-    // it, so the guard cannot hold the live value (a refresh would stop
-    // persisting) nor the live absence (a first build would stop persisting) --
-    // both directions were tried. The stale run-start copy therefore comes back
-    // through the plain spread, and the next turn reads a cached skills prompt
-    // built for the OLD project. That half of #650 belongs at the producer: the
-    // snapshot is a cache keyed on the workspace and its version but not on the
-    // project, and the fix is to key it on the project too. Recorded here so it
-    // cannot be mistaken for fixed.
+    // Still pinned as it IS, and it is still right that it is. `skillsSnapshot`
+    // is NOT a field the live row owns: the reply lifecycle legitimately
+    // originates and refreshes it, so the guard cannot hold the live value (a
+    // refresh would stop persisting) nor the live absence (a first build would
+    // stop persisting) -- both directions were tried. The stale run-start copy
+    // therefore comes back through the plain spread, exactly as below.
+    //
+    // What changed is the reader, not this write. #657 fixed the other half at
+    // the PRODUCER: the snapshot is a cache over the workspace's skills version
+    // AND the session's project, and a copy that names the project it was built
+    // for cannot be mistaken for one built for the destination. So the row may
+    // still carry this stale value and the next turn rebuilds anyway --
+    // tests/unit/session-skills-snapshot-project-key.test.ts drives that on the
+    // real store and producer. This assertion stays because the store-level
+    // behaviour it records has not changed and must not be "fixed" here.
     expect(entry?.skillsSnapshot).toEqual({ prompt: "old project" });
   });
 

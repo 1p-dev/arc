@@ -614,6 +614,12 @@ export type SessionSkillSnapshot = {
   skillFilter?: string[];
   resolvedSkills?: Skill[];
   version?: number;
+  /**
+   * Easy project whose skill library was folded into this snapshot; undefined
+   * means none was. Part of the cache key (#657) -- see `SkillSnapshot`, which
+   * this mirrors.
+   */
+  projectId?: string;
 };
 
 export type SessionSystemPromptReport = {

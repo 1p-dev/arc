@@ -1,0 +1,250 @@
+/**
+ * Wiring pin for #657: the cached skills snapshot is keyed on the session's
+ * project, so a chat that moved reads the destination project's skills.
+ *
+ * The store-level half of the same issue (#650) is pinned next door in
+ * `session-project-change-store-wiring.test.ts`, and that suite records why the
+ * session-store guard cannot fix this half in either direction: `skillsSnapshot`
+ * is not a field the live row owns, so holding the live value stops a refresh
+ * persisting and holding the live absence stops a first build persisting. The
+ * residue it leaves is here: the project change clears the snapshot, a
+ * lifecycle writer holding a run-start copy writes it straight back, and the
+ * next turn reads a skills prompt built for the OLD project.
+ *
+ * So this pin drives the PRODUCER, not the store guard: the real session store,
+ * the real projects store, the real project skill libraries on disk and the
+ * real `ensureSkillSnapshot`, with only `appendSystemEntry` (the transcript
+ * write, the outermost boundary) doubled.
+ *
+ * The first case fails against the unfixed code -- it reads the old project's
+ * skill. Everything under "controls" passes with the fix reverted and is here
+ * to prove the surrounding lifecycle still does its own job: a refresh still
+ * persists, a first build still persists, and an unchanged project still costs
+ * no filesystem read at all.
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "project-change-notice" })),
+}));
+
+vi.mock("../../easyclaw/src/gateway/system-entry.js", () => ({
+  appendSystemEntry: mocks.appendSystemEntry,
+}));
+
+import { bumpSkillsSnapshotVersion } from "../../easyclaw/src/agents/skills/refresh.js";
+import { ensureSkillSnapshot } from "../../easyclaw/src/auto-reply/reply/session-updates.js";
+import type { OpenClawConfig } from "../../easyclaw/src/config/config.js";
+import { resolveStorePath, SessionStore } from "../../easyclaw/src/config/sessions.js";
+import type { SessionEntry } from "../../easyclaw/src/config/sessions/types.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import {
+  closeOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { changeSessionProject } from "../../easyclaw/src/sessions/session-project-change.js";
+import { createProject, resolveProjectSkillLibraryRoot } from "easy/plugin-sdk/projects";
+
+const AGENT_ID = "main";
+
+let directory: string;
+let workspaceDir: string;
+let previousStateDir: string | undefined;
+let previousFastTests: string | undefined;
+
+// The watcher is a per-workspace fs.watch; these cases assert on reads, not on
+// invalidation, so leaving watchers behind would only leak handles.
+const cfg = { skills: { load: { watch: false } } } as unknown as OpenClawConfig;
+
+function writeSkill(skillsDir: string, name: string, marker: string): void {
+  const dir = join(skillsDir, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "SKILL.md"),
+    `---\nname: ${name}\ndescription: ${marker}\n---\n\n# ${marker}\n`,
+    "utf8",
+  );
+}
+
+function makeProjectWithSkill(name: string, skillName: string): { id: string; skillsDir: string } {
+  const project = createProject({ name });
+  const skillsDir = resolveProjectSkillLibraryRoot(project.id, "skills");
+  writeSkill(skillsDir, skillName, `${skillName} description`);
+  return { id: project.id, skillsDir };
+}
+
+function storePath(): string {
+  return resolveStorePath(undefined, { agentId: AGENT_ID });
+}
+
+function read(sessionKey: string): SessionEntry | undefined {
+  return SessionStore.get(storePath(), sessionKey) as SessionEntry | undefined;
+}
+
+async function turn(params: {
+  sessionKey: string;
+  sessionEntry?: SessionEntry;
+  isFirstTurnInSession?: boolean;
+}) {
+  return await ensureSkillSnapshot({
+    sessionEntry: params.sessionEntry,
+    sessionStore: {},
+    sessionKey: params.sessionKey,
+    storePath: storePath(),
+    sessionId: `sid-${params.sessionKey}`,
+    isFirstTurnInSession: params.isFirstTurnInSession ?? false,
+    workspaceDir,
+    cfg,
+  });
+}
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "skills-snapshot-project-key-"));
+  workspaceDir = join(directory, "workspace");
+  writeSkill(join(workspaceDir, "skills"), "workspace-skill", "WORKSPACE SKILL");
+  previousStateDir = process.env.EASY_STATE_DIR;
+  previousFastTests = process.env.OPENCLAW_TEST_FAST;
+  process.env.EASY_STATE_DIR = directory;
+  // `ensureSkillSnapshot` returns the stored snapshot untouched under the fast
+  // flag, which is exactly the code this suite exists to drive.
+  delete process.env.OPENCLAW_TEST_FAST;
+  setEasyDbPathForTests(join(directory, "easy.db"));
+  setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
+  mocks.appendSystemEntry.mockClear();
+});
+
+afterEach(() => {
+  closeEasyDb();
+  closeOrchestrationDb();
+  setEasyDbPathForTests(null);
+  setOrchestrationDbPathForTests(null);
+  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousFastTests === undefined) delete process.env.OPENCLAW_TEST_FAST;
+  else process.env.OPENCLAW_TEST_FAST = previousFastTests;
+  rmSync(directory, { recursive: true, force: true });
+});
+
+describe("the skills snapshot is keyed on the session's project (#657)", () => {
+  it("reads the destination project after a run that spanned the move writes the old snapshot back", async () => {
+    const source = makeProjectWithSkill("Source", "alpha-skill");
+    const destination = makeProjectWithSkill("Destination", "beta-skill");
+    const sessionKey = "agent:main:aa:snapshot-key";
+
+    await changeSessionProject(sessionKey, source.id);
+    const first = await turn({ sessionKey, isFirstTurnInSession: true });
+    // The fixture is the one the producer will read. True at head as well: the
+    // source project's skills DO reach the prompt on this path.
+    expect(first.skillsSnapshot?.prompt).toContain("alpha-skill");
+
+    // A lifecycle writer captures the row at run start; the chat moves under it;
+    // the run ends and persists the copy it has been carrying (#650's residue,
+    // pinned as-is in session-project-change-store-wiring.test.ts).
+    const runStartSnapshot = read(sessionKey) as SessionEntry;
+    await changeSessionProject(sessionKey, destination.id);
+    expect(read(sessionKey)).not.toHaveProperty("skillsSnapshot");
+    await SessionStore.upsert(storePath(), sessionKey, {
+      ...runStartSnapshot,
+      updatedAt: Date.now(),
+    });
+    // Control that the residue really is present: without it there would be
+    // nothing stale for the key to reject.
+    expect(read(sessionKey)?.skillsSnapshot?.prompt).toContain("alpha-skill");
+
+    const next = await turn({ sessionKey, sessionEntry: read(sessionKey) });
+
+    // The assertion that fails at head: the moved chat reads the destination
+    // project's skills, not the ones the run-start copy was built from.
+    expect(next.skillsSnapshot?.prompt).toContain("beta-skill");
+    expect(next.skillsSnapshot?.prompt).not.toContain("alpha-skill");
+    // The workspace's own skills are untouched by the move.
+    expect(next.skillsSnapshot?.prompt).toContain("workspace-skill");
+    // And the rebuild is persisted, so a later reader does not repeat it.
+    expect(read(sessionKey)?.skillsSnapshot?.prompt).toContain("beta-skill");
+    expect(next.skillsSnapshot?.projectId).toBe(destination.id);
+  });
+
+  it("rebuilds a snapshot that predates the key, then leaves it alone", async () => {
+    // Every row written before this fix carries no projectId. It is stale by
+    // definition -- there is no way to tell which project built it -- so it is
+    // rebuilt exactly once and then matches like any other. Bounded: one build
+    // per session, on the path that already builds when a snapshot is stale.
+    const project = makeProjectWithSkill("Legacy", "gamma-skill");
+    const sessionKey = "agent:main:aa:legacy-snapshot";
+    await changeSessionProject(sessionKey, project.id);
+    await SessionStore.upsert(storePath(), sessionKey, {
+      sessionId: `sid-${sessionKey}`,
+      updatedAt: Date.now(),
+      skillsSnapshot: { prompt: "built before #657", skills: [] },
+    } as unknown as SessionEntry);
+
+    const first = await turn({ sessionKey, sessionEntry: read(sessionKey) });
+    expect(first.skillsSnapshot?.prompt).toContain("gamma-skill");
+    expect(first.skillsSnapshot?.projectId).toBe(project.id);
+
+    const stored = read(sessionKey) as SessionEntry;
+    const second = await turn({ sessionKey, sessionEntry: stored });
+    // Rebuilt once, then cached like any other snapshot.
+    expect(second.skillsSnapshot).toBe(stored.skillsSnapshot);
+  });
+});
+
+describe("controls: the snapshot lifecycle is otherwise unchanged (#657)", () => {
+  it("costs no filesystem read on a turn whose project and skills version have not moved", async () => {
+    const project = makeProjectWithSkill("Steady", "delta-skill");
+    const sessionKey = "agent:main:aa:steady";
+    await changeSessionProject(sessionKey, project.id);
+    const first = await turn({ sessionKey, isFirstTurnInSession: true });
+    expect(first.skillsSnapshot?.prompt).toContain("delta-skill");
+
+    // Delete every skill directory the builder reads. A turn that rebuilds now
+    // could only produce an empty prompt, so a prompt that still names both
+    // skills proves nothing was read from disk -- the per-turn path is a
+    // comparison of two values the caller already holds.
+    rmSync(join(workspaceDir, "skills"), { recursive: true, force: true });
+    rmSync(project.skillsDir, { recursive: true, force: true });
+
+    const sessionEntry = read(sessionKey) as SessionEntry;
+    const second = await turn({ sessionKey, sessionEntry });
+
+    expect(second.skillsSnapshot?.prompt).toContain("delta-skill");
+    expect(second.skillsSnapshot?.prompt).toContain("workspace-skill");
+    // Identity, not equality: the cached object came back, so no build ran.
+    expect(second.skillsSnapshot).toBe(sessionEntry.skillsSnapshot);
+  });
+
+  it("still refreshes and persists when the workspace skills version moves", async () => {
+    const project = makeProjectWithSkill("Bumped", "epsilon-skill");
+    const sessionKey = "agent:main:aa:version-bump";
+    await changeSessionProject(sessionKey, project.id);
+    await turn({ sessionKey, isFirstTurnInSession: true });
+
+    writeSkill(join(workspaceDir, "skills"), "late-skill", "LATE SKILL");
+    bumpSkillsSnapshotVersion({ workspaceDir, reason: "manual" });
+
+    const refreshed = await turn({ sessionKey, sessionEntry: read(sessionKey) });
+
+    // No projectId assertion here on purpose: this case must pass with the fix
+    // reverted, which is what makes it a control on the version dimension.
+    expect(refreshed.skillsSnapshot?.prompt).toContain("late-skill");
+    expect(refreshed.skillsSnapshot?.prompt).toContain("epsilon-skill");
+    expect(read(sessionKey)?.skillsSnapshot?.prompt).toContain("late-skill");
+  });
+
+  it("still builds and persists the first snapshot of a new session", async () => {
+    const project = makeProjectWithSkill("First turn", "zeta-skill");
+    const sessionKey = "agent:main:aa:first-turn";
+    await changeSessionProject(sessionKey, project.id);
+    expect(read(sessionKey)?.skillsSnapshot).toBeUndefined();
+
+    const first = await turn({ sessionKey, isFirstTurnInSession: true });
+
+    expect(first.systemSent).toBe(true);
+    expect(first.skillsSnapshot?.prompt).toContain("zeta-skill");
+    expect(read(sessionKey)?.skillsSnapshot?.prompt).toContain("zeta-skill");
+  });
+});
