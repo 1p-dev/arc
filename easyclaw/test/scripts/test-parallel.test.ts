@@ -6,6 +6,7 @@ import {
 } from "../../scripts/test-parallel-memory.mjs";
 import {
   appendCapturedOutput,
+  formatSubLanePlanLine,
   hasFatalTestRunOutput,
   resolveTestRunExitCode,
 } from "../../scripts/test-parallel-utils.mjs";
@@ -106,5 +107,23 @@ describe("scripts/test-parallel memory trace parsing", () => {
         },
       ],
     });
+  });
+});
+
+describe("scripts/test-parallel sub-lane plan announcement", () => {
+  it("names every planned sub-lane so a missing done line is decidable", () => {
+    const line = formatSubLanePlanLine([{ name: "unit-fast" }, { name: "gateway" }]);
+
+    expect(line).toBe("[test-parallel] plan 2 sub-lane(s): unit-fast, gateway");
+  });
+
+  it("still states the count when an entry carries no name", () => {
+    expect(formatSubLanePlanLine([{}])).toBe("[test-parallel] plan 1 sub-lane(s)");
+  });
+
+  // Control: the plan line must not be mistaken for a completion line by the
+  // reader that counts `[test-parallel] done ` occurrences.
+  it("does not look like a done line", () => {
+    expect(formatSubLanePlanLine([{ name: "unit-fast" }])).not.toContain("[test-parallel] done ");
   });
 });

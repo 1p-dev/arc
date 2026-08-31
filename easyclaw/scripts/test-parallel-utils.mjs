@@ -51,3 +51,18 @@ export function resolveTestRunExitCode({ code, signal, output, fatalSeen = false
   }
   return code ?? 0;
 }
+
+// The runner prints one `[test-parallel] done <name>` line per sub-lane and
+// returns early on the first non-zero one, so a log that ends after a failing
+// sub-lane looks exactly like a log that was cut off: the reader cannot tell a
+// deliberate early return from a truncation, and a summariser has to hedge.
+// Announcing the plan before the loop starts makes it decidable in both
+// directions -- the planned names are known, so a missing `done` line is either
+// explained by an earlier failure or is a real gap.
+export function formatSubLanePlanLine(entries) {
+  const names = entries
+    .map((entry) => entry?.name)
+    .filter((name) => typeof name === "string" && name.length > 0);
+  const suffix = names.length > 0 ? `: ${names.join(", ")}` : "";
+  return `[test-parallel] plan ${entries.length} sub-lane(s)${suffix}`;
+}

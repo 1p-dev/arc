@@ -12,6 +12,7 @@ import {
 import {
   appendCapturedOutput,
   formatCapturedOutputTail,
+  formatSubLanePlanLine,
   hasFatalTestRunOutput,
   resolveTestRunExitCode,
 } from "./test-parallel-utils.mjs";
@@ -1417,6 +1418,8 @@ const runEntriesWithLimit = async (entries, extraArgs = [], concurrency = 1) => 
   if (entries.length === 0) {
     return undefined;
   }
+
+  console.log(formatSubLanePlanLine(entries));
 
   const normalizedConcurrency = Math.max(1, Math.floor(concurrency));
   if (normalizedConcurrency <= 1) {
